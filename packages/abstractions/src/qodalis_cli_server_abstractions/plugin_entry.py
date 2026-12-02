@@ -27,6 +27,10 @@ weather")``) and may set ``order`` (:data:`CLI_PLUGIN_LOAD_ORDER`) to load befor
 A plugin whose required settings (``required=True``) have no value returns
 ``context.needs_configuration(provider.missing_required())``: it registers nothing, its state is
 ``needs-configuration``, and it runs once they are saved and the server restarts.
+
+The entry's ``plugin`` declares its dependencies on other plugins (``requires``, ``optional``,
+``requires_capability``, ``provides``; see :mod:`.plugin_dependencies`): they load first, and without them the plugin
+is ``needs-dependencies`` (it registers nothing).
 """
 
 from __future__ import annotations
@@ -50,6 +54,8 @@ CLI_SERVER_PLUGIN_LOADED = "loaded"
 CLI_SERVER_PLUGIN_FAILED = "failed"
 CLI_SERVER_PLUGIN_SKIPPED = "skipped"
 CLI_SERVER_PLUGIN_NEEDS_CONFIGURATION = "needs-configuration"
+#: A plugin it requires is missing, incompatible or did not load: it registered nothing.
+CLI_SERVER_PLUGIN_NEEDS_DEPENDENCIES = "needs-dependencies"
 
 
 class CLI_PLUGIN_LOAD_ORDER:  # noqa: N801 - a constant namespace, as on Node and .NET
@@ -68,7 +74,8 @@ class CLI_PLUGIN_LOAD_ORDER:  # noqa: N801 - a constant namespace, as on Node an
 @dataclass
 class CliPluginEntryInfo:
     """The plugin an entry belongs to (``plugin = CliPluginEntryInfo(...)`` in the entry's module), for
-    ``builder.add_plugin`` (the marketplace's record says it for an installed one)."""
+    ``builder.add_plugin`` (the marketplace's record says it for an installed one), with its dependencies on other
+    plugins (``requires={"users": "before:*"}``; a field here wins over the installed record's)."""
 
     #: The marketplace entry's id (``users``): the default id of its settings provider.
     id: str
@@ -78,6 +85,24 @@ class CliPluginEntryInfo:
     title: Optional[str] = None
     icon: Optional[str] = None
     description: Optional[str] = None
+    #: The plugins it needs: ``{"contacts": ">=1.2", "users": "before:*"}`` (or ``{"range": "*", "order":
+    #: "before"}``); it does not load without them.
+    requires: Optional[dict[str, Any]] = None
+    #: The plugins it uses when present (loaded first); never blocks.
+    optional: Optional[dict[str, str]] = None
+    #: Capabilities it needs (``requiresCapability`` in JSON): any plugin that ``provides`` one.
+    requires_capability: Optional[list[str]] = None
+    #: Capabilities it provides (its own id always).
+    provides: Optional[list[str]] = None
+
+
+@dataclass
+class CliPluginInfo:
+    """A plugin as ``context.plugin(id)`` describes it."""
+
+    id: str
+    status: str
+    version: Optional[str] = None
 
 
 class ICliPluginServices(Protocol):
@@ -146,6 +171,14 @@ class CliPluginContext:
     #: The server's notifications (``ICliNotifications``): ``notify({"key", "kind", "severity", "title", "message"})``
     #: tells the dashboard's users, ``resolve(key)`` removes it once the condition ended.  ``None`` on servers before it.
     notifications: Any = None
+    #: ``context.provide(name, value)``: shares a service (``services.set``) remembering this plugin as its provider:
+    #: a warning is logged when another plugin replaces it.  By convention a capability's name is the name of the
+    #: service its provider shares.  ``None`` on servers before it.
+    provide: Optional[Callable[[str, Any], None]] = None
+    #: ``context.plugin(id)``: a plugin or host package of this start (:class:`CliPluginInfo`: ``id``, ``version``,
+    #: ``status``), ``None`` when there is none or it has not been attempted yet (it loads later): how a plugin checks
+    #: an optional dependency (``(context.plugin("search") or ...).status == "loaded"``).  ``None`` on servers before it.
+    plugin: Optional[Callable[[str], Optional[CliPluginInfo]]] = None
 
 
 #: ``create_plugin(context)``: sync or async, returns a plugin result, a module or ``None``.
@@ -154,8 +187,9 @@ CliPluginEntry = Callable[[CliPluginContext], Any]
 
 @dataclass
 class CliServerPluginState:
-    """A plugin the server tried to load at startup: ``loaded``, ``failed``, ``skipped`` or ``needs-configuration``
-    (``error`` why, ``missing`` the required settings without a value)."""
+    """A plugin the server tried to load at startup: ``loaded``, ``failed``, ``skipped``, ``needs-configuration``
+    (``error`` why, ``missing`` the required settings without a value) or ``needs-dependencies`` (a plugin it requires
+    is missing, incompatible or did not load: ``dependencies``)."""
 
     name: str
     package: str
@@ -168,7 +202,19 @@ class CliServerPluginState:
     missing: Optional[list[str]] = None
     #: The id of its settings provider, when it registered one.
     settings: Optional[str] = None
+    #: Its load order (its own: the effective order only drives the loading).
     order: int = 50
+    #: Its dependencies on other plugins as declared (normalized: ``before:<range>``); ``None`` when none.
+    requires: Optional[dict[str, str]] = None
+    optional: Optional[dict[str, str]] = None
+    #: ``requiresCapability`` in JSON.
+    requires_capability: Optional[list[str]] = None
+    provides: Optional[list[str]] = None
+    #: Its declared dependencies and how each is doing (dicts with the JSON keys; ``needs-dependencies``: some are
+    #: not ``ok``).
+    dependencies: Optional[list[dict[str, Any]]] = None
+    #: Ids of the plugins of this start that hard-require it.
+    dependents: Optional[list[str]] = None
 
     def to_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {
@@ -181,6 +227,18 @@ class CliServerPluginState:
             out["missing"] = list(self.missing)
         if self.settings:
             out["settings"] = self.settings
+        if self.requires:
+            out["requires"] = dict(self.requires)
+        if self.optional:
+            out["optional"] = dict(self.optional)
+        if self.requires_capability:
+            out["requiresCapability"] = list(self.requires_capability)
+        if self.provides:
+            out["provides"] = list(self.provides)
+        if self.dependencies:
+            out["dependencies"] = [dict(d) for d in self.dependencies]
+        if self.dependents:
+            out["dependents"] = list(self.dependents)
         return out
 
 
@@ -194,10 +252,12 @@ __all__ = [
     "CLI_SERVER_PLUGIN_KIND",
     "CLI_SERVER_PLUGIN_LOADED",
     "CLI_SERVER_PLUGIN_NEEDS_CONFIGURATION",
+    "CLI_SERVER_PLUGIN_NEEDS_DEPENDENCIES",
     "CLI_SERVER_PLUGIN_SKIPPED",
     "CliPluginContext",
     "CliPluginEntry",
     "CliPluginEntryInfo",
+    "CliPluginInfo",
     "CliPluginNeedsConfiguration",
     "CliServerPluginState",
     "ICliPluginServices",
