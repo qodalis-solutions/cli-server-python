@@ -52,7 +52,7 @@ class ICliConfigStore(abc.ABC):
 
     # Stores may define ``describe() -> CliConfigStoreDescription``: where they
     # keep the settings, shown by ``GET /config`` (each stored provider's
-    # ``store``, and ``defaultStore``), the dashboard's Config page and
+    # ``store``, and ``defaultStore``), the Console's Config page and
     # ``config list``: the file name, the database and table or the Redis
     # host, never credentials.  A store without it is shown as a ``custom``
     # store (:func:`describe_cli_config_store`).

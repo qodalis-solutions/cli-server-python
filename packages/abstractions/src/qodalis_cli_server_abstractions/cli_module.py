@@ -56,8 +56,8 @@ class ICliModule(abc.ABC):
 
     @property
     def icon(self) -> str | None:
-        """One emoji or an image URL shown for the module (the admin
-        dashboard's plugins page); ``None`` = none."""
+        """One emoji or an image URL shown for the module (the Qodalis
+        Console's plugins page); ``None`` = none."""
         return None
 
 

@@ -1,7 +1,7 @@
 """Config providers: the server's configuration, read and changed through
 providers that the server, its plugins and the host application register.
 The same contract and JSON in the Node, .NET and Python servers
-(cli-server-dashboard#61)."""
+(cli-server-dashboard#61, now qodalis-console)."""
 
 from __future__ import annotations
 
@@ -11,7 +11,9 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable, Literal, Mapping, Optional, Sequence, Union
 
-#: The type of a setting; it decides the input the dashboard shows and how a value is validated.
+from ..permission_aliases import canonical_cli_permission
+
+#: The type of a setting; it decides the input the Console shows and how a value is validated.
 CliConfigEntryType = Literal["string", "number", "boolean", "string[]", "enum", "secret", "json", "duration", "url"]
 
 #: Every entry type.
@@ -282,6 +284,10 @@ class ICliConfigProvider(abc.ABC):
 
     #: Unique: lower-case letters, digits, ``_`` and ``-`` (``cors``, ``my-app``).
     id: str
+    #: Other ids that find the provider, e.g. its old id after a rename (``dashboard-plugins`` for
+    #: ``console-plugins``): config requests, ``config get|set|reset``, MCP and the host's store set for an old id
+    #: resolve to it.  Views and events carry ``id``.
+    aliases: Sequence[str] = ()
     title: str
     description: Optional[str] = None
     #: Sort order of the providers (ascending, then by id); default 100.
@@ -450,9 +456,10 @@ class ICliConfigService(abc.ABC):
 def cli_permission_matches(granted: str, required: str) -> bool:
     """``resource:action`` permission matching: a ``*`` as the last segment
     matches that level and everything below (``*``, ``config:*``); a ``*``
-    elsewhere matches one segment.  Case-insensitive."""
-    g = granted.strip().lower().split(":")
-    r = required.strip().lower().split(":")
+    elsewhere matches one segment.  Case-insensitive.  Renamed permissions
+    match under either name (``dashboard:install`` is ``console:install``)."""
+    g = canonical_cli_permission(granted).split(":")
+    r = canonical_cli_permission(required).split(":")
     for i, part in enumerate(g):
         if part == "*" and i == len(g) - 1:
             return True

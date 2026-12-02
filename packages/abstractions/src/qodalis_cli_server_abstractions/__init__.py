@@ -1,4 +1,4 @@
-#: The package's icon on the admin dashboard's plugins page (``CliInstalledPlugin.icon``).
+#: The package's icon on the Qodalis Console's plugins page (``CliInstalledPlugin.icon``).
 __plugin_icon__ = "🧱"
 
 from .cli_command_author import ICliCommandAuthor, CliCommandAuthor, DEFAULT_LIBRARY_AUTHOR
@@ -64,6 +64,8 @@ from .table_names import (
     qcli_table_name,
 )
 from .route_permissions import CliRoutePermission
+from .permission_aliases import *  # noqa: F401,F403 (dashboard:install = console:install)
+from .permission_aliases import __all__ as _permission_aliases_all
 from .config import *  # noqa: F401,F403 (config providers)
 from .config import __all__ as _config_all
 from .restart import *  # noqa: F401,F403 (restarting the server)
@@ -81,6 +83,7 @@ __all__ = [
     *_plugin_entry_all,
     *_notifications_all,
     *_plugin_dependencies_all,
+    *_permission_aliases_all,
     "DEFAULT_TABLE_PREFIX",
     "CliTableNameOptions",
     "is_sql_identifier",

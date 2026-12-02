@@ -1,4 +1,4 @@
-"""Restarting the server from the dashboard, the ``admin restart`` command or the API
+"""Restarting the server from the Console, the ``admin restart`` command or the API
 (``/api/v1/qcli/server/restart``), and the list of changes waiting for a restart.  The server implements
 :class:`ICliServerRestart` (``builder.restart``); plugins mark their own pending changes with ``mark_required``.
 The same contract and JSON as the Node and .NET servers."""

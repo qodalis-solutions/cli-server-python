@@ -20,7 +20,7 @@ builders give), a module (``name`` and ``processors``), or ``None`` when it regi
 
 The same entry serves a plugin added in code: ``builder.add_plugin(entry, options)`` calls ``create_plugin`` with
 ``context.options`` (the code's values: the defaults of its settings, origin ``code``; a saved setting overrides
-them) and ``context.source`` ``code``.  Both install paths show the same settings on the dashboard's Config page.
+them) and ``context.source`` ``code``.  Both install paths show the same settings on the Console's Config page.
 The entry module names its plugin (``plugin = CliPluginEntryInfo(id="weather", package="qodalis-cli-server-plugin-
 weather")``) and may set ``order`` (:data:`CLI_PLUGIN_LOAD_ORDER`) to load before or after the others.
 
@@ -169,7 +169,7 @@ class CliPluginContext:
     #: must not live in the server's config store (the config-redis plugin's own URL).
     settings_file: Any = None
     #: The server's notifications (``ICliNotifications``): ``notify({"key", "kind", "severity", "title", "message"})``
-    #: tells the dashboard's users, ``resolve(key)`` removes it once the condition ended.  ``None`` on servers before it.
+    #: tells the Console's users, ``resolve(key)`` removes it once the condition ended.  ``None`` on servers before it.
     notifications: Any = None
     #: ``context.provide(name, value)``: shares a service (``services.set``) remembering this plugin as its provider:
     #: a warning is logged when another plugin replaces it.  By convention a capability's name is the name of the
