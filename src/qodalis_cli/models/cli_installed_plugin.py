@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import importlib
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from importlib import metadata
 from typing import Any
 
@@ -34,12 +34,25 @@ class CliInstalledPlugin:
     #: ``marketplace`` for a server plugin installed at runtime, ``code`` for one the host added through its entry
     #: (``builder.add_plugin``); ``None`` for the host's own.
     source: str | None = None
-    #: ``needs-configuration`` when its required settings have no value (it registered nothing).
+    #: ``needs-configuration`` when its required settings have no value (it registered nothing);
+    #: ``needs-dependencies`` when a plugin it requires is missing, incompatible or did not load.
     status: str | None = None
     #: Those settings (``section.key``) or the reason.
     missing: tuple[str, ...] | None = None
     #: The id of its settings provider (``config get <id>``).
     settings: str | None = None
+    #: The plugin's marketplace id (``users``), for a package loaded through its entry.
+    plugin_id: str | None = None
+    #: Its dependencies on other plugins as declared (normalized: ``before:<range>``); ``None`` when none.
+    requires: dict[str, str] | None = field(default=None, hash=False)
+    optional: dict[str, str] | None = field(default=None, hash=False)
+    #: ``requiresCapability`` in JSON.
+    requires_capability: tuple[str, ...] | None = None
+    provides: tuple[str, ...] | None = None
+    #: Its declared dependencies and how each is doing (dicts with the JSON keys).
+    dependencies: tuple[Any, ...] | None = field(default=None, hash=False)
+    #: Ids of the plugins that hard-require it.
+    dependents: tuple[str, ...] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {
@@ -57,6 +70,20 @@ class CliInstalledPlugin:
             out["missing"] = list(self.missing)
         if self.settings:
             out["settings"] = self.settings
+        if self.plugin_id:
+            out["pluginId"] = self.plugin_id
+        if self.requires:
+            out["requires"] = dict(self.requires)
+        if self.optional:
+            out["optional"] = dict(self.optional)
+        if self.requires_capability:
+            out["requiresCapability"] = list(self.requires_capability)
+        if self.provides:
+            out["provides"] = list(self.provides)
+        if self.dependencies:
+            out["dependencies"] = [dict(d) for d in self.dependencies]
+        if self.dependents:
+            out["dependents"] = list(self.dependents)
         return out
 
     @classmethod
