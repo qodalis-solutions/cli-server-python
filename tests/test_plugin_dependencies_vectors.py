@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 
 from qodalis_cli_server_abstractions import (
+    blocking_plugin_dependencies,
     compare_plugin_versions,
     is_valid_plugin_version_range,
     normalize_plugin_dependencies,
@@ -136,6 +137,10 @@ def test_describes_the_problems_in_one_line():
         {"id": "store", "requires": {"contacts": "*", "messaging": ">=1.2"}}, {"id": "messaging", "version": "1.1.0"},
     ])
     assert plugin_dependency_problems(r.blocked["store"]) == "contacts (missing), messaging >=1.2 (found 1.1.0)"
+    # never an optional dependency, present or not
+    with_optional = resolve_plugin_dependencies([{"id": "store", "requires": {"contacts": "*"}, "optional": {"search": "*"}}])
+    assert plugin_dependency_problems(with_optional.plugins[0].dependencies) == "contacts (missing)"
+    assert blocking_plugin_dependencies(with_optional.plugins[0].dependencies) == [with_optional.plugins[0].dependencies[0]]
     assert [d["message"] for d in r.blocked["store"]] == [
         "needs contacts: not installed", "needs messaging >=1.2: 1.1.0 is installed",
     ]

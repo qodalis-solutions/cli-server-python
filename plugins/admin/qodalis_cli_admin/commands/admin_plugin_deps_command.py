@@ -11,6 +11,7 @@ from qodalis_cli_server_abstractions import (
     CliCommandExample,
     CliCommandParameterDescriptor,
     CliCommandProcessor,
+    CliCommandRefusal,
     CliProcessCommand,
     get_positionals,
 )
@@ -67,16 +68,21 @@ class AdminPluginsDepsProcessor(CliCommandProcessor):
     async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
         graph = self._graph()
         words = get_positionals(command)
+        # An error (more than one id, an unknown plugin): exit code 1 and the error style
         if len(words) > 1:
-            return "Error: name one plugin: admin plugins deps [id]"
+            return CliCommandRefusal("Error: name one plugin: admin plugins deps [id]")
         as_json = _flag(command, "json")
-        return self._one(graph, words[0], as_json) if words else self._all(graph, as_json)
+        if not words:
+            return self._all(graph, as_json)
+        text = self._one(graph, words[0], as_json)
+        return CliCommandRefusal(f"Error: unknown plugin: {words[0]} (admin plugins deps lists them)") if text is None else text
 
     @staticmethod
-    def _one(graph: dict[str, Any], plugin_id: str, as_json: bool) -> str:
+    def _one(graph: dict[str, Any], plugin_id: str, as_json: bool) -> str | None:
+        """``None`` for an unknown plugin."""
         node = next((n for n in graph["nodes"] if n["id"] == plugin_id or n.get("package") == plugin_id), None)
         if node is None or node["status"] == "missing":
-            return f"Error: unknown plugin: {plugin_id} (admin plugins deps lists them)"
+            return None
         out = [e for e in graph["edges"] if e["from"] == node["id"]]
         dependents = _dependents(graph, node["id"])
         if as_json:

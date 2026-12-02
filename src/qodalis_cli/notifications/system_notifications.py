@@ -11,6 +11,7 @@ from qodalis_cli_server_abstractions import (
     CLI_SERVER_PLUGIN_NEEDS_CONFIGURATION,
     CLI_SERVER_PLUGIN_NEEDS_DEPENDENCIES,
     CliNotificationKeys,
+    blocking_plugin_dependencies,
     plugin_dependency_message,
 )
 
@@ -101,7 +102,8 @@ def sync_plugin_notifications(notifications: Any, states: Iterable[Any]) -> None
         elif s.status == CLI_SERVER_PLUGIN_NEEDS_DEPENDENCIES:
             key = f"{CliNotificationKeys.PLUGIN_NEEDS_DEPENDENCIES_PREFIX}{s.name}"
             dependencies.append(key)
-            problems = [d for d in getattr(s, "dependencies", None) or [] if d.get("status") != "ok"]
+            # Only what blocks it: an optional plugin that is absent is no problem
+            problems = blocking_plugin_dependencies(getattr(s, "dependencies", None) or [])
             message = "\n".join(d.get("message") or plugin_dependency_message(d) for d in problems)
             notifications.notify({
                 "key": key,

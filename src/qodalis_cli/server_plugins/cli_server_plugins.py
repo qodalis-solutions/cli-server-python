@@ -46,6 +46,7 @@ from qodalis_cli_server_abstractions.plugin_entry import (
 )
 from qodalis_cli_server_abstractions.plugin_dependencies import (
     CliPluginResolved,
+    blocking_plugin_dependencies,
     normalize_plugin_dependencies,
     plugin_dependencies_at_load,
     plugin_dependency_fields,
@@ -464,7 +465,7 @@ class CliServerPlugins:
             elif s.status == CLI_SERVER_PLUGIN_NEEDS_DEPENDENCIES:
                 # Named so: ``dependencies`` are the PyPI packages installed with it
                 r["status"] = CLI_SERVER_PLUGIN_NEEDS_DEPENDENCIES
-                r["unmetDependencies"] = [dict(d) for d in s.dependencies or [] if d.get("status") != "ok"]
+                r["unmetDependencies"] = [dict(d) for d in blocking_plugin_dependencies(s.dependencies or [])]
             else:
                 r.pop("status", None)
             if s.settings:

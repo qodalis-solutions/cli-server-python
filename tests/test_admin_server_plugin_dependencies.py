@@ -364,7 +364,12 @@ def test_the_dependency_graph_nodes_and_edges_with_their_status_the_installed_li
     assert "store" in every
     assert "users-postgres" in every
     assert "1 plugin(s) need other plugins:\n  mailer: messaging.email (missing)" in every
-    assert run("admin plugins deps nope") == "Error: unknown plugin: nope (admin plugins deps lists them)"
+    unknown = h.run("admin plugins deps nope")
+    assert unknown.text == "Error: unknown plugin: nope (admin plugins deps lists them)"
+    assert unknown.exit_code == 1
+    two = h.run("admin plugins deps a b")
+    assert (two.text, two.exit_code) == ("Error: name one plugin: admin plugins deps [id]", 1)
+    assert h.run("admin plugins deps store").exit_code == 0
     as_json = json.loads(run("admin plugins deps users --json"))
     assert (as_json["node"]["id"], as_json["dependents"]) == ("users", ["users-postgres"])
 
