@@ -8,6 +8,14 @@ from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
 
 from ..services.module_registry import ModuleRegistry
+from ..services.plugin_dependency_graph import installed_plugins_with_ids, plugin_dependency_graph
+
+
+def plugin_states(builder: Any) -> list[Any]:
+    """What this start loaded through the plugins' entries (``builder.server_plugins.states()``)."""
+    server_plugins = getattr(builder, "server_plugins", None)
+    states = getattr(server_plugins, "states", None)
+    return list(states()) if callable(states) else []
 
 
 def create_plugins_router(
@@ -17,7 +25,8 @@ def create_plugins_router(
     marketplace: Any = None,
 ) -> APIRouter:
     """Create a router with ``GET /plugins``, ``GET /plugins/installed``,
-    ``GET /plugins/{id}`` and ``POST /plugins/{id}/toggle``."""
+    ``GET /plugins/dependencies``, ``GET /plugins/{id}`` and
+    ``POST /plugins/{id}/toggle``."""
     router = APIRouter()
 
     @router.get("/plugins/installed")
@@ -25,9 +34,20 @@ def create_plugins_router(
         _user: dict[str, Any] = Depends(auth_dependency),
     ) -> list[dict[str, Any]]:
         """The installed server plugin packages (core, users, admin, jobs,
-        storage providers, ...) with their versions, in the order added."""
+        storage providers, ...) with their versions, in the order added; each
+        with its ``pluginId`` and, for a plugin loaded through its entry, its
+        ``requires``, ``optional``, ``requiresCapability``, ``provides``,
+        ``dependencies`` and ``dependents``."""
         plugins = getattr(builder, "installed_plugins", None) or []
-        return [p.to_dict() for p in plugins]
+        return installed_plugins_with_ids(plugins, plugin_states(builder))
+
+    @router.get("/plugins/dependencies")
+    async def dependency_graph(
+        _user: dict[str, Any] = Depends(auth_dependency),
+    ) -> dict[str, Any]:
+        """The plugins' dependency graph (``{ nodes, edges }``)."""
+        plugins = getattr(builder, "installed_plugins", None) or []
+        return plugin_dependency_graph(plugin_states(builder), plugins)
 
     @router.get("/dashboard/extensions")
     async def list_dashboard_extensions(

@@ -62,6 +62,8 @@ class AdminCommandDeps:
     restart: Any = None
     #: Server plugins from the marketplace (``admin plugins search|installed|install|update|remove``).
     server_marketplace: Any = None
+    #: The plugins' dependency graph (``admin plugins deps``); ``None``: the command is not offered.
+    dependency_graph: Optional[Callable[[], dict[str, Any]]] = None
 
 
 def _json(value: Any) -> str:
@@ -306,14 +308,18 @@ class AdminPluginsSwitchProcessor(CliCommandProcessor):
 class AdminPluginsProcessor(CliCommandProcessor):
     command = "plugins"
     aliases = ["modules"]
-    description = "Command modules: list them, enable or disable one; server plugins from the marketplace: search, installed, install, update, remove"
+    description = "Command modules: list them, enable or disable one; plugin dependencies (deps); server plugins from the marketplace: search, installed, install, update, remove"
     parameters = [_JSON]
 
-    def __init__(self, registry: ModuleRegistry, server_marketplace: Any = None) -> None:
+    def __init__(self, registry: ModuleRegistry, server_marketplace: Any = None, dependency_graph: Any = None) -> None:
         self._list = AdminPluginsListProcessor(registry)
         self._processors: list[ICliCommandProcessor] = [
             self._list, AdminPluginsSwitchProcessor(registry, True), AdminPluginsSwitchProcessor(registry, False),
         ]
+        if dependency_graph is not None:
+            from .admin_plugin_deps_command import AdminPluginsDepsProcessor
+
+            self._processors.append(AdminPluginsDepsProcessor(dependency_graph))
         if server_marketplace is not None:
             from .admin_server_plugins_command import server_plugin_processors
 
@@ -745,7 +751,7 @@ class CliAdminCommandProcessor(CliCommandProcessor):
         self._status = AdminStatusProcessor(deps)
         self._processors: list[ICliCommandProcessor] = [
             self._status,
-            AdminPluginsProcessor(deps.module_registry, deps.server_marketplace),
+            AdminPluginsProcessor(deps.module_registry, deps.server_marketplace, deps.dependency_graph),
             AdminClientsProcessor(deps.event_socket_manager),
             AdminLogsProcessor(deps.log_buffer),
         ]

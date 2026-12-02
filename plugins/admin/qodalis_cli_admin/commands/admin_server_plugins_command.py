@@ -57,9 +57,25 @@ async def _call(fn: Callable[[], Awaitable[str]]) -> str:
     try:
         return await fn()
     except DashboardMarketplaceError as exc:
-        text = f"Error: {exc.message}"
+        hint = (
+            "\nInstall it alone with --no-deps (it then waits for its dependencies)."
+            if (exc.details or {}).get("code") == "dependency-conflict" else ""
+        )
+        text = f"Error: {exc.message}{hint}"
         # Sign-in required / missing permission: exit code 1, as on Node
         return CliCommandRefusal(text) if exc.status == 403 else text
+
+
+def _force_param(what: str) -> CliCommandParameterDescriptor:
+    return CliCommandParameterDescriptor("force", f"{what} even when installed plugins require it", False, "boolean")
+
+
+def _with_it(r: dict[str, Any]) -> list[str]:
+    """The plugins installed or updated with it."""
+    others = [i for i in r.get("installed") or [] if i["name"] != r["name"]]
+    if not others:
+        return []
+    return [f"With the plugins it requires: {', '.join(i['name'] + ' ' + i['version'] for i in others)}."]
 
 
 def _spec(text: str) -> tuple[str, Any]:
@@ -194,13 +210,17 @@ class AdminServerPluginsInstalledProcessor(CliCommandProcessor):
 
 class AdminServerPluginsInstallProcessor(CliCommandProcessor):
     command = "install"
-    description = "Installs a server plugin from the marketplace (this server's package, the newest compatible version or name@version); runs after a restart"
+    description = "Installs a server plugin from the marketplace (this server's package, the newest compatible version or name@version) with the plugins it requires; runs after a restart"
     accepts_value = True
     value_required = True
     required_permissions = [PLUGINS_INSTALL_PERMISSION]
+    parameters = [
+        CliCommandParameterDescriptor("no-deps", "Install the plugin alone, not the plugins it requires (it waits for them)", False, "boolean"),
+    ]
     examples = [
         CliCommandExample("admin plugins install weather", "The newest compatible version"),
         CliCommandExample("admin plugins install jobs@1.0.0b31", "A given version"),
+        CliCommandExample("admin plugins install store --no-deps", "Without the plugins it requires"),
     ]
 
     def __init__(self, marketplace: ServerPluginMarketplace) -> None:
@@ -212,18 +232,25 @@ class AdminServerPluginsInstallProcessor(CliCommandProcessor):
             if len(words) != 1:
                 return "Error: name one plugin: admin plugins install <name>[@version]"
             name, version = _spec(words[0])
-            r = await self._marketplace.install_plugin(name, version, _actor())
-            return "\n".join([f"Installed {r['name']}: {r['package']}=={r['version']}.", _restart_line(r), *_needs_line(r)])
+            deps = (command.args or {}).get("deps")
+            no_deps = _flag(command, "no-deps") or deps is False or deps == "false"
+            r = await self._marketplace.install_plugin(name, version, _actor(), dependencies=not no_deps)
+            skipped = [f"Not installed with it (--no-deps): {', '.join(r['requires'])}."] if no_deps and r.get("requires") else []
+            return "\n".join([
+                f"Installed {r['name']}: {r['package']}=={r['version']}.", *_with_it(r), *skipped, _restart_line(r),
+                *_needs_line(r),
+            ])
 
         return await _call(run)
 
 
 class AdminServerPluginsUpdateProcessor(CliCommandProcessor):
     command = "update"
-    description = "Updates an installed server plugin to the newest compatible version (or name@version); runs after a restart"
+    description = "Updates an installed server plugin to the newest compatible version (or name@version) with what it requires; refused when installed plugins need the current version, unless --force; runs after a restart"
     accepts_value = True
     value_required = True
     required_permissions = [PLUGINS_INSTALL_PERMISSION]
+    parameters = [_force_param("Update it")]
 
     def __init__(self, marketplace: ServerPluginMarketplace) -> None:
         self._marketplace = marketplace
@@ -234,10 +261,13 @@ class AdminServerPluginsUpdateProcessor(CliCommandProcessor):
             if len(words) != 1:
                 return "Error: name one plugin: admin plugins update <name>[@version]"
             name, version = _spec(words[0])
-            r = await self._marketplace.update_plugin(name, version, _actor())
+            r = await self._marketplace.update_plugin(name, version, _actor(), force=_flag(command, "force"))
             if r.get("changed") is False:
                 return f"{r['name']} is already at {r['version']}."
-            return "\n".join([f"Updated {r['name']} from {r['previousVersion']} to {r['version']}.", _restart_line(r), *_needs_line(r)])
+            return "\n".join([
+                f"Updated {r['name']} from {r['previousVersion']} to {r['version']}.", *_with_it(r), _restart_line(r),
+                *_needs_line(r),
+            ])
 
         return await _call(run)
 
@@ -245,10 +275,11 @@ class AdminServerPluginsUpdateProcessor(CliCommandProcessor):
 class AdminServerPluginsRemoveProcessor(CliCommandProcessor):
     command = "remove"
     aliases = ["uninstall"]
-    description = "Removes a server plugin installed from the marketplace; it runs until a restart"
+    description = "Removes a server plugin installed from the marketplace (refused while installed plugins require it, unless --force); it runs until a restart"
     accepts_value = True
     value_required = True
     required_permissions = [PLUGINS_INSTALL_PERMISSION]
+    parameters = [_force_param("Remove it")]
 
     def __init__(self, marketplace: ServerPluginMarketplace) -> None:
         self._marketplace = marketplace
@@ -258,7 +289,7 @@ class AdminServerPluginsRemoveProcessor(CliCommandProcessor):
             words = get_positionals(command)
             if len(words) != 1:
                 return "Error: name one plugin: admin plugins remove <name>"
-            r = await self._marketplace.remove_plugin(words[0], _actor())
+            r = await self._marketplace.remove_plugin(words[0], _actor(), force=_flag(command, "force"))
             return "\n".join([f"Removed {r['name']} ({r['package']}=={r['version']}).", _restart_line(r)])
 
         return await _call(run)

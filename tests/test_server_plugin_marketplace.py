@@ -52,6 +52,7 @@ class Host:
         self, data_dir: str, *, net: Optional[FakeServerNet] = None, install: Optional[str] = None,
         users: Optional[dict[str, list[str]]] = None, server_plugins: Any = None, lifespan: bool = False,
         trusted: Optional[list[str]] = None, anonymous_admin: bool = False, notifications: Any = None,
+        configure: Any = None,
     ) -> None:
         self.net = net or FakeServerNet()
         self.pip = FakePip()
@@ -60,6 +61,9 @@ class Host:
             data_dir=data_dir, server_plugins=server_plugins, allow_anonymous_admin=anonymous_admin,
             notifications=notifications,
         ))
+        if configure is not None:
+            # Before the plugins load (the app's startup): code plugins, host packages
+            configure(self.result.builder)
         self.audit: list[Any] = []
         self.events: list[Any] = []
         if users is None:

@@ -4,7 +4,10 @@ sha256 against PyPI's and the marketplace's, checks the wheel itself (its name, 
 point and the server range of its ``Requires-Dist``), then runs ``pip install --target <dir> --no-deps`` on it in a
 staging directory, with the dependencies the server's environment lacks (the server's own packages never), and moves
 the result into ``<data dir>/server-plugins``.  The plugin is recorded in ``installed.json`` and a restart is marked
-as required: the loader runs it at the next start.  The same contract and JSON as the Node server."""
+as required: the loader runs it at the next start.  The plugins a plugin requires (the marketplace version's
+``requires``, ``requiresCapability``) are installed with it, dependencies first (``GET /plan`` says what a change does);
+removing or updating a plugin others require is refused unless forced.  The same contract and JSON as the Node
+server."""
 
 from __future__ import annotations
 
@@ -41,6 +44,13 @@ from qodalis_cli_server_abstractions.plugin_entry import (
     CLI_PLUGINS_INSTALL_PERMISSION,
     CLI_SERVER_PLUGIN_ENTRY_GROUP,
     CLI_SERVER_PLUGIN_KIND,
+)
+from qodalis_cli_server_abstractions.plugin_dependencies import (
+    normalize_plugin_dependencies,
+    plugin_dependency_entries,
+    plugin_dependency_fields,
+    plugin_id_of_package,
+    satisfies_plugin_version_range,
 )
 
 from .plugins_folder import DATA_DIR_HINT, plugins_folder_error
@@ -622,6 +632,44 @@ def uninstall_from(directory: str, package: str) -> list[str]:
 
 # ---------------------------------------------------------------------- the service
 
+#: The states of a plugin that runs in this process (registered, or waiting for its settings or its dependencies).
+_RUNNING = ("loaded", "needs-configuration", "needs-dependencies")
+
+
+def _range_of(value: str) -> str:
+    """``before:*`` -> ``*``."""
+    return (value[len("before:"):] if value.startswith("before:") else value).strip() or "*"
+
+
+def _empty_plan(action: str, name: str, version: Optional[str]) -> dict[str, Any]:
+    """A plan with nothing in it (``GET /plan``)."""
+    return {
+        "action": action, "ok": True, "plugin": {"name": name, "version": version}, "install": [], "update": [],
+        "satisfied": [], "optional": [], "capabilities": [], "conflicts": [], "dependents": [],
+    }
+
+
+@dataclass
+class _Present:
+    """A plugin present on this server for the plan: installed from the marketplace, added in code, or a host
+    package."""
+
+    name: str
+    package: str
+    version: Optional[str]
+    #: ``marketplace``, ``code`` or ``host``.
+    source: str
+    dependencies: dict[str, Any]
+    bundled: bool = False
+
+
+@dataclass
+class _PlanStep:
+    """One install or update the plan carries out, dependencies first."""
+
+    action: str
+    item: dict[str, Any]
+
 
 class ServerPluginMarketplace:
     """Server plugins from the marketplace (see the module's docstring)."""
@@ -850,22 +898,25 @@ class ServerPluginMarketplace:
     def _loaded_of(self, name: str) -> Any:
         return next((
             s for s in self._plugins.states()
-            if s.name == name and s.source == "marketplace" and s.status in ("loaded", "needs-configuration")
+            if s.name == name and s.source == "marketplace" and s.status in _RUNNING
         ), None)
 
     def view(self, record: Mapping[str, Any]) -> dict[str, Any]:
         """One installed plugin with how it runs in this process: ``loaded``, ``pending`` (runs after a restart),
-        ``failed``, ``skipped``, ``needs-configuration`` (``missing``) or ``removed``."""
+        ``failed``, ``skipped``, ``needs-configuration`` (``missing``), ``needs-dependencies`` (``dependencies``) or
+        ``removed``; its declared dependencies, those of this start and the plugins that require it."""
         state = next((s for s in self._plugins.states() if s.name == record["name"] and s.source == "marketplace"), None)
-        # Running: loaded, or waiting for its settings (its version is this process's all the same)
-        running = state is not None and state.status in ("loaded", "needs-configuration")
+        # Running: loaded, or waiting for its settings or dependencies (its version is this process's all the same)
+        running = state is not None and state.status in _RUNNING
         loaded = state.version if running else None
         error = record.get("error")
         missing = None
+        dependencies = None
         if loaded == record["version"]:
             status = state.status
             if status == "needs-configuration":
                 missing = state.missing or record.get("missing") or []
+            dependencies = getattr(state, "dependencies", None)
         elif state is not None and state.version == record["version"]:
             status = state.status
             error = state.error or error
@@ -892,6 +943,16 @@ class ServerPluginMarketplace:
             out["missing"] = list(missing)
         if isinstance(settings, str) and settings:
             out["settings"] = settings
+        if not dependencies and isinstance(record.get("unmetDependencies"), list) and record["unmetDependencies"]:
+            dependencies = record["unmetDependencies"]
+        out.update(plugin_dependency_fields(normalize_plugin_dependencies(record)))
+        if dependencies:
+            out["dependencies"] = [dict(d) for d in dependencies if isinstance(d, dict)]
+        dependents = [d["name"] for d in self.dependents_of(record["name"])]
+        if dependents:
+            out["dependents"] = dependents
+        if record.get("auto") is True:
+            out["auto"] = True
         return out
 
     async def installed(self, check_updates: bool = False) -> list[dict[str, Any]]:
@@ -900,7 +961,7 @@ class ServerPluginMarketplace:
         records = self._plugins.records()
         views = [self.view(r) for r in records]
         for s in self._plugins.states():
-            if s.source != "marketplace" or s.status not in ("loaded", "needs-configuration") or any(r["name"] == s.name for r in records):
+            if s.source != "marketplace" or s.status not in _RUNNING or any(r["name"] == s.name for r in records):
                 continue
             views.append({
                 "name": s.name, "package": s.package, "version": s.version, "title": s.name, "icon": None,
@@ -941,27 +1002,56 @@ class ServerPluginMarketplace:
                     raise
                 raise DashboardMarketplaceError(500, message) from None
 
-    async def install_plugin(self, name: Any, version: Any, actor: DashboardMarketplaceActor) -> dict[str, Any]:
-        """``POST /installed``: installs the Python package of ``name`` (the newest compatible version, or ``version``)."""
+    async def install_plugin(
+        self, name: Any, version: Any, actor: DashboardMarketplaceActor, dependencies: bool = True,
+    ) -> dict[str, Any]:
+        """``POST /installed``: installs the Python package of ``name`` (the newest compatible version, or ``version``),
+        with the plugins it requires first (the plan's ``install`` and ``update``, dependencies before dependents;
+        ``dependencies=False`` installs it alone, it then shows ``needs-dependencies``).  A conflict refuses everything
+        (409 ``dependency-conflict`` with the plan); a failure stops there and says what was installed
+        (``installed``)."""
         require_signed_in(actor, self._deps.anonymous_allowed, PLUGINS_INSTALL_PERMISSION)
         async with self._exclusive():
             plugin, own, target = await self._prepare(name, version)
             existing = self._record_of(plugin["name"])
             if existing is not None:
                 raise DashboardMarketplaceError(409, f"already installed: {plugin['name']}@{existing['version']}")
-            bundled = self._bundled(own["package"])
-            record = (
-                self._bundled_record(plugin, own, bundled, actor) if bundled is not None
-                else await self._install_package(plugin, own, target, actor, None)
-            )
+            installed: list[dict[str, str]] = []
+            if dependencies:
+                plan, steps = await self._plan_change("install", plugin, own, target)
+                if not plan["ok"]:
+                    raise DashboardMarketplaceError(
+                        409, f"dependency conflict: {'; '.join(c['message'] for c in plan['conflicts'])}",
+                        details={"code": "dependency-conflict", "plan": plan},
+                    )
+                await self._run_steps(steps, actor, installed)
+            record = await self._install_one(plugin, own, target, actor, None)
             self._plugins.save([*(r for r in self._plugins.records() if r["name"] != record["name"]), record])
             restart_required = self._sync_restart(record["name"], f"Install {record['name']} {record['version']}")
             await self._changed("install", record, actor)
-            return {**self.view(record), "restartRequired": restart_required, **self._needs(plugin, own, target)}
+            installed.append({"name": record["name"], "version": record["version"]})
+            return {
+                **self.view(record), "restartRequired": restart_required, **self._needs(plugin, own, target),
+                "installed": installed,
+            }
 
-    async def update_plugin(self, name: Any, version: Any, actor: DashboardMarketplaceActor) -> dict[str, Any]:
-        """``PUT /installed/{name}``: updates to ``version`` (default: the newest compatible); ``changed: False`` when
-        it already is."""
+    async def _install_one(
+        self, plugin: Mapping[str, Any], own: Mapping[str, Any], target: Mapping[str, Any],
+        actor: DashboardMarketplaceActor, current: Optional[Mapping[str, Any]],
+    ) -> dict[str, Any]:
+        """The record of a package installed (downloaded and checked), or enabled when the server's environment has it
+        (``bundled``)."""
+        bundled = self._bundled(own["package"]) if current is None else None
+        if bundled is not None:
+            return self._bundled_record(plugin, own, bundled, actor, target)
+        return await self._install_package(plugin, own, target, actor, current)
+
+    async def update_plugin(
+        self, name: Any, version: Any, actor: DashboardMarketplaceActor, force: bool = False,
+    ) -> dict[str, Any]:
+        """``PUT /installed/{name}``: updates to ``version`` (default: the newest compatible), with what the new version
+        requires first; ``changed: False`` when it already is.  Refused (409 ``breaks-dependents`` with the plan) when
+        an installed plugin requires a range the new version leaves, unless ``force``."""
         require_signed_in(actor, self._deps.anonymous_allowed, PLUGINS_INSTALL_PERMISSION)
         async with self._exclusive():
             if not is_valid_server_plugin_name(name):
@@ -983,19 +1073,38 @@ class ServerPluginMarketplace:
                     **self.view(current), "restartRequired": self._restart_pending(current["name"]), "changed": False,
                     "previousVersion": current["version"],
                 }
+            plan, steps = await self._plan_change("update", plugin, own, target)
+            breaks = [c for c in plan["conflicts"] if c["reason"] == "breaks-dependent"]
+            others = [c for c in plan["conflicts"] if c["reason"] != "breaks-dependent"]
+            if others:
+                raise DashboardMarketplaceError(
+                    409, f"dependency conflict: {'; '.join(c['message'] for c in others)}",
+                    details={"code": "dependency-conflict", "plan": plan},
+                )
+            if breaks and not force:
+                raise DashboardMarketplaceError(
+                    409, f"breaks dependents: {'; '.join(c['message'] for c in breaks)} (force to update anyway)",
+                    details={"code": "breaks-dependents", "plan": plan},
+                )
+            installed: list[dict[str, str]] = []
+            await self._run_steps(steps, actor, installed)
             record = await self._install_package(plugin, own, target, actor, current)
+            if current.get("auto") is True:
+                record["auto"] = True
             self._plugins.save([record if r["name"] == record["name"] else r for r in self._plugins.records()])
             restart_required = self._sync_restart(
                 record["name"], f"Update {record['name']} {current['version']} -> {record['version']}",
             )
             await self._changed("update", record, actor, current["version"])
+            installed.append({"name": record["name"], "version": record["version"]})
             return {
                 **self.view(record), "restartRequired": restart_required, "changed": True,
-                "previousVersion": current["version"], **self._needs(plugin, own, target),
+                "previousVersion": current["version"], **self._needs(plugin, own, target), "installed": installed,
             }
 
-    async def remove_plugin(self, name: Any, actor: DashboardMarketplaceActor) -> dict[str, Any]:
-        """``DELETE /installed/{name}``: removes the package (its dependencies stay); it runs until a restart."""
+    async def remove_plugin(self, name: Any, actor: DashboardMarketplaceActor, force: bool = False) -> dict[str, Any]:
+        """``DELETE /installed/{name}``: removes the package (its dependencies stay); it runs until a restart.  Refused
+        (409 ``has-dependents`` with them) while installed or loaded plugins require it, unless ``force``."""
         require_signed_in(actor, self._deps.anonymous_allowed, PLUGINS_INSTALL_PERMISSION)
         async with self._exclusive():
             if not is_valid_server_plugin_name(name):
@@ -1005,6 +1114,14 @@ class ServerPluginMarketplace:
             current = self._record_of(name)
             if current is None:
                 raise DashboardMarketplaceError(404, f"not installed: {name}")
+            dependents = self.dependents_of(current["name"])
+            if dependents and not force:
+                raise DashboardMarketplaceError(
+                    409,
+                    f"has dependents: {', '.join(d['name'] for d in dependents)} require {current['name']} "
+                    "(force to remove it anyway)",
+                    details={"code": "has-dependents", "dependents": dependents},
+                )
             if current.get("bundled") is not True:
                 await asyncio.to_thread(uninstall_from, self._plugins.dir, current["package"])
                 self._remove_wheel(current)
@@ -1015,6 +1132,295 @@ class ServerPluginMarketplace:
             if self._loaded_of(current["name"]) is not None:
                 view["status"] = "removed"
             return {**view, "restartRequired": restart_required}
+
+    # ------------------------------------------------------------------ dependencies
+
+    async def plan(self, action: Any, name: Any, version: Any = None) -> dict[str, Any]:
+        """``GET /plan``: what installing (``install``), updating (``update``) or removing (``remove``) a plugin does to
+        the others: the plugins installed or updated with it, those already there, the conflicts, its dependents."""
+        if action not in ("install", "update", "remove"):
+            raise DashboardMarketplaceError(400, "invalid action (install, update, remove)")
+        if not is_valid_server_plugin_name(name):
+            raise DashboardMarketplaceError(400, "invalid plugin name")
+        if action == "remove":
+            current = self._record_of(name)
+            if current is None:
+                raise DashboardMarketplaceError(404, f"not installed: {name}")
+            dependents = self.dependents_of(current["name"])
+            return {**_empty_plan("remove", current["name"], current["version"]), "ok": not dependents, "dependents": dependents}
+        if action == "update" and self._record_of(name) is None:
+            raise DashboardMarketplaceError(404, f"not installed: {name}")
+        plugin, own, target = await self._prepare(name, None if version == "" else version)
+        plan, _steps = await self._plan_change(action, plugin, own, target)
+        return plan
+
+    def _present(self) -> dict[str, _Present]:
+        """What is on this server for the dependencies: the installed records, the plugins added in code, the host's
+        packages."""
+        present: dict[str, _Present] = {}
+
+        def add(p: _Present) -> None:
+            present.setdefault(p.name, p)
+
+        for r in self._plugins.records():
+            add(_Present(r["name"], r["package"], r["version"], "marketplace", normalize_plugin_dependencies(r), r.get("bundled") is True))
+        states = self._plugins.states()
+        for s in states:
+            if s.source == "code":
+                add(_Present(s.name, s.package, s.version, "code", normalize_plugin_dependencies(s)))
+        entry_packages = {canonicalize_name(s.package) for s in states}
+        for p in self._deps.installed_plugins():
+            pid = str(getattr(p, "id", ""))
+            if getattr(p, "source", None) == "marketplace" or canonicalize_name(pid) in entry_packages:
+                continue
+            add(_Present(plugin_id_of_package(pid), pid, getattr(p, "version", None), "host", normalize_plugin_dependencies()))
+        return present
+
+    def dependents_of(self, name: str, present: Optional[dict[str, _Present]] = None) -> list[dict[str, Any]]:
+        """The installed or loaded plugins that hard-require ``name``: by id, or through a capability no other plugin
+        present provides."""
+        present = self._present() if present is None else present
+        out: list[dict[str, Any]] = []
+
+        def version(p: _Present) -> dict[str, Any]:
+            return {"version": p.version} if p.version else {}
+
+        def providers(cap: str) -> list[str]:
+            return [p.name for p in present.values() if p.name == cap or cap in p.dependencies["provides"]]
+
+        for p in present.values():
+            if p.name == name:
+                continue
+            required = p.dependencies["requires"].get(name)
+            if required is not None:
+                out.append({"name": p.name, **version(p), "range": _range_of(required)})
+                continue
+            for cap in p.dependencies["requiresCapability"]:
+                by = [i for i in providers(cap) if i != p.name]
+                if len(by) == 1 and by[0] == name:
+                    out.append({"name": p.name, **version(p), "range": "*"})
+                    break
+        return out
+
+    async def _plan_change(
+        self, action: str, plugin: Mapping[str, Any], own: Mapping[str, Any], target: Mapping[str, Any],
+    ) -> tuple[dict[str, Any], list[_PlanStep]]:
+        """The plan of installing or updating ``plugin`` at ``target``: depth first through what it requires (a plugin
+        present and in range is satisfied; one installed from the marketplace and out of range is updated to the
+        newest version in the range and its dependents' ranges; an absent one is installed at the newest version in
+        range the server can install; the host's own out of range, an unknown plugin, a capability nobody present
+        provides are conflicts).  ``steps``: the installs and updates in order, dependencies first."""
+        plan = _empty_plan(action, plugin["name"], target["version"])
+        steps: list[_PlanStep] = []
+        present = self._present()
+        # What will be there once the plan is carried out: id -> version, dependencies and its step
+        planned: dict[str, dict[str, Any]] = {
+            plugin["name"]: {"version": target["version"], "dependencies": normalize_plugin_dependencies(target)},
+        }
+
+        def conflict(c: dict[str, Any]) -> None:
+            same = next((x for x in plan["conflicts"] if x["id"] == c["id"] and x["reason"] == c["reason"] and x["kind"] == c["kind"]), None)
+            if same is None:
+                plan["conflicts"].append(c)
+            elif c.get("requiredBy"):
+                same["requiredBy"] = list(dict.fromkeys([*(same.get("requiredBy") or []), *c["requiredBy"]]))
+
+        def version_of(pid: str) -> Optional[str]:
+            if pid in planned:
+                return planned[pid]["version"]
+            return present[pid].version if pid in present else None
+
+        def provides(pid: str, cap: str) -> bool:
+            if pid == cap:
+                return True
+            deps = planned[pid]["dependencies"] if pid in planned else present[pid].dependencies if pid in present else None
+            return deps is not None and cap in deps["provides"]
+
+        async def visit(frm: str, dependencies: dict[str, Any]) -> None:
+            for entry in plugin_dependency_entries(frm, dependencies):
+                if entry.kind == "optional":
+                    if not any(o["name"] == entry.id for o in plan["optional"]):
+                        found = version_of(entry.id)
+                        plan["optional"].append({
+                            "name": entry.id, "range": entry.range, "installed": found is not None,
+                            **({"version": found} if found else {}),
+                        })
+                    continue
+                if entry.invalid:
+                    conflict({
+                        "id": entry.id, "kind": "capability" if entry.kind == "capability" else "requires",
+                        "reason": "invalid", "message": f"{frm}: {entry.invalid}", "requiredBy": [frm],
+                    })
+                    continue
+                if entry.kind == "capability":
+                    by = [pid for pid in dict.fromkeys([*present, *planned]) if pid != frm and provides(pid, entry.id)]
+                    if by:
+                        known = next((c for c in plan["capabilities"] if c["capability"] == entry.id), None)
+                        if known is not None:
+                            known["providedBy"] = list(dict.fromkeys([*known["providedBy"], *by]))
+                        else:
+                            plan["capabilities"].append({"capability": entry.id, "providedBy": by})
+                        continue
+                    offered = await self._capability_providers(entry.id)
+                    conflict({
+                        "id": entry.id, "kind": "capability", "reason": "capability",
+                        "message": f"{frm} needs a plugin that provides {entry.id}: none is installed"
+                        + (f" (the marketplace has: {', '.join(offered)})" if offered else ""),
+                        "requiredBy": [frm],
+                    })
+                    continue
+                pid, range_ = entry.id, entry.range
+                already = planned.get(pid)
+                if already is not None:
+                    if not satisfies_plugin_version_range(already["version"], range_):
+                        conflict({
+                            "id": pid, "kind": "requires", "reason": "incompatible", "range": range_,
+                            "found": already["version"],
+                            "message": f"{frm} needs {pid} {range_}: {already['version']} is planned", "requiredBy": [frm],
+                        })
+                    elif already.get("step") is not None and frm not in already["step"].item["requiredBy"]:
+                        already["step"].item["requiredBy"].append(frm)
+                    continue
+                current = present.get(pid)
+                if current is not None and current.version is not None and satisfies_plugin_version_range(current.version, range_):
+                    if not any(x["name"] == pid for x in plan["satisfied"]):
+                        plan["satisfied"].append({"name": pid, "version": current.version, "range": range_, "source": current.source})
+                    continue
+                if current is not None and (current.source != "marketplace" or current.bundled):
+                    has = current.version or "an unknown version"
+                    conflict({
+                        "id": pid, "kind": "requires", "reason": "incompatible", "range": range_,
+                        **({"found": current.version} if current.version else {}),
+                        "message": (
+                            f"{frm} needs {pid} {range_}: the server has {has} ({current.package} comes with the server)"
+                            if current.bundled else f"{frm} needs {pid} {range_}: the host has {has} (update it in code)"
+                        ),
+                        "requiredBy": [frm],
+                    })
+                    continue
+                # From the marketplace: the newest version in the range (and in the ranges of what already requires it)
+                ranges = [range_]
+                if current is not None:
+                    ranges += [
+                        d["range"] for d in self.dependents_of(pid, present)
+                        if d["name"] != plugin["name"] and d["name"] not in planned
+                    ]
+                picked = await self._pick_version(pid, ranges)
+                if "reason" in picked:
+                    conflict({
+                        "id": pid, "kind": "requires", "reason": picked["reason"], "range": range_,
+                        **({"found": current.version} if current is not None and current.version else {}),
+                        "message": f"{frm} needs {pid} {range_}: {picked['message']}", "requiredBy": [frm],
+                    })
+                    continue
+                item: dict[str, Any] = {
+                    "name": pid, "package": picked["package"], "version": picked["version"]["version"],
+                    **({"from": current.version} if current is not None and current.version else {}),
+                    "range": range_, "requiredBy": [frm],
+                }
+                step = _PlanStep("update" if current is not None else "install", item)
+                deps = normalize_plugin_dependencies(picked["version"])
+                planned[pid] = {"version": item["version"], "dependencies": deps, "step": step}
+                await visit(pid, deps)
+                # Its own dependencies first
+                steps.append(step)
+                (plan["update"] if current is not None else plan["install"]).append(item)
+
+        await visit(plugin["name"], planned[plugin["name"]]["dependencies"])
+
+        if action == "update":
+            plan["dependents"] = self.dependents_of(plugin["name"], present)
+            for d in plan["dependents"]:
+                if not satisfies_plugin_version_range(target["version"], d["range"]):
+                    conflict({
+                        "id": d["name"], "kind": "dependent", "reason": "breaks-dependent", "range": d["range"],
+                        "found": target["version"],
+                        "message": f"{d['name']} needs {plugin['name']} {d['range']}, not {target['version']}",
+                    })
+        plan["ok"] = not plan["conflicts"]
+        return plan, steps
+
+    async def _pick_version(self, name: str, ranges: list[str]) -> dict[str, Any]:
+        """The newest listed version of a marketplace plugin in every range, that this server can install (its server
+        range, ``autoInstall``, the install policy): ``{package, version}``; else ``{reason, message}``."""
+        try:
+            plugin = await self._fetch_plugin(name)
+        except DashboardMarketplaceError as exc:
+            if exc.status == 404:
+                return {"reason": "missing", "message": "the marketplace has no such plugin"}
+            raise
+        own = _platforms_of(plugin).get(SERVER_PLUGIN_PLATFORM)
+        if plugin.get("kind") != "server" or own is None or not _is_package(own.get("package")):
+            return {"reason": "blocked", "message": f"not available for {SERVER_PLUGIN_PLATFORM}"}
+        if self.install == "off":
+            return {"reason": "blocked", "message": "install disabled"}
+        if self.install == "verified" and (plugin.get("publisher") or {}).get("verified") is not True:
+            return {"reason": "blocked", "message": "publisher not verified"}
+        if self._added_in_code(own["package"]) is not None:
+            return {"reason": "incompatible", "message": f"added in code: {own['package']}"}
+        server = self.server_version
+        fitting = [
+            v for v in _listed_versions(plugin, own)
+            if all(satisfies_plugin_version_range(v["version"], r) for r in ranges)
+            and (not server or satisfies_server_range(server, v.get("serverRange", own.get("serverRange"))))
+        ]
+        installable = next((v for v in fitting if _auto_install_of(plugin, own, v)[0]), None)
+        if installable is not None:
+            return {"package": own["package"], "version": installable}
+        if fitting:
+            _auto, reason = _auto_install_of(plugin, own, fitting[0])
+            return {"reason": "needs-setup", "message": f"needs setup in code{': ' + reason if reason else ''}"}
+        return {"reason": "incompatible", "message": f"no version of it in {' and '.join(ranges)} runs on this server"}
+
+    async def _capability_providers(self, capability: str) -> list[str]:
+        """The marketplace's plugins that provide a capability (``GET /plugins?kind=server&provides=``); none when it
+        cannot say."""
+        try:
+            qs = {**self._platform_query(), "provides": capability}
+            body = await self._get_json(f"{self.url}{MARKETPLACE_API_PATH}/plugins?{urlencode(qs)}")
+            items = body.get("items") if isinstance(body, dict) else None
+            return [
+                i["name"] for i in items or []
+                if isinstance(i, dict) and isinstance(i.get("name"), str) and is_valid_server_plugin_name(i["name"])
+            ]
+        except Exception:  # noqa: BLE001
+            return []
+
+    async def _run_steps(self, steps: list[_PlanStep], actor: DashboardMarketplaceActor, installed: list[dict[str, str]]) -> None:
+        """Carries out the plan's installs and updates in order; a failure stops there, naming what was installed."""
+        for step in steps:
+            try:
+                plugin, own, target = await self._prepare(step.item["name"], step.item["version"])
+                current = self._record_of(plugin["name"])
+                record = await self._install_one(plugin, own, target, actor, current)
+                if step.action == "install" or (current is not None and current.get("auto") is True):
+                    record["auto"] = True
+                if current is not None:
+                    self._plugins.save([record if r["name"] == record["name"] else r for r in self._plugins.records()])
+                    self._sync_restart(record["name"], f"Update {record['name']} {current['version']} -> {record['version']}")
+                    await self._changed("update", record, actor, current["version"])
+                else:
+                    self._plugins.save([*(r for r in self._plugins.records() if r["name"] != record["name"]), record])
+                    self._sync_restart(
+                        record["name"],
+                        f"Install {record['name']} {record['version']} (required by {', '.join(step.item['requiredBy'])})",
+                    )
+                    await self._changed("install", record, actor)
+                installed.append({"name": record["name"], "version": record["version"]})
+            except Exception as exc:  # noqa: BLE001
+                if isinstance(exc, DashboardMarketplaceError):
+                    status, message = exc.status, exc.message
+                else:
+                    status = 500
+                    folder = plugins_folder_error(exc, self._plugins.dir, self._deps.folder_hint or DATA_DIR_HINT) if isinstance(exc, OSError) else None
+                    message = folder or f"install failed: {exc}"
+                done = ""
+                if installed:
+                    done = "; installed before it: " + ", ".join(f"{i['name']}@{i['version']}" for i in installed)
+                raise DashboardMarketplaceError(
+                    status, f"{step.item['name']} (required by {', '.join(step.item['requiredBy'])}): {message}{done}",
+                    details={"code": "dependency-failed", "failed": step.item["name"], "installed": list(installed)},
+                ) from None
 
     @staticmethod
     def _needs(plugin: Mapping[str, Any], own: Mapping[str, Any], target: Mapping[str, Any]) -> dict[str, Any]:
@@ -1085,6 +1491,7 @@ class ServerPluginMarketplace:
 
     def _bundled_record(
         self, plugin: Mapping[str, Any], own: Mapping[str, Any], dist: Any, actor: DashboardMarketplaceActor,
+        target: Optional[Mapping[str, Any]] = None,
     ) -> dict[str, Any]:
         """A package already in the server's environment is enabled, not downloaded: its entry point is checked and
         it is recorded with ``bundled`` (its version the environment's)."""
@@ -1104,6 +1511,8 @@ class ServerPluginMarketplace:
             record["description"] = description[:500]
         record["installedAt"] = _now_iso()
         record["installedBy"] = actor.user_name
+        # Its dependencies on other plugins, from the marketplace's version: its dependents are known without loading it
+        record.update(plugin_dependency_fields(normalize_plugin_dependencies(target)))
         return record
 
     async def _install_package(
@@ -1197,6 +1606,8 @@ class ServerPluginMarketplace:
             record["description"] = description[:500]
         record["installedAt"] = _now_iso()
         record["installedBy"] = actor.user_name
+        # Its dependencies on other plugins, from the marketplace's version: its dependents are known without loading it
+        record.update(plugin_dependency_fields(normalize_plugin_dependencies(target)))
         return record
 
     def _dependency_plan(self, requires: list[str], target: Mapping[str, Any], directory: str) -> dict[str, Any]:

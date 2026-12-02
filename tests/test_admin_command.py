@@ -98,7 +98,7 @@ def test_is_the_admin_module_with_its_sub_commands_and_permissions(host: Host):
     assert any(m.name == "admin" for m in host.result.builder.modules)
     plugins = next(p for p in root.processors if p.command == "plugins")
     assert [p.command for p in plugins.processors] == [
-        "list", "enable", "disable", "search", "installed", "install", "update", "remove",
+        "list", "enable", "disable", "deps", "search", "installed", "install", "update", "remove",
     ]
 
 

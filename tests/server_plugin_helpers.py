@@ -79,9 +79,16 @@ def hello_record(**extra: Any) -> dict[str, Any]:
     return {"name": "hello", "package": HELLO_PACKAGE, "version": HELLO_VERSION, "integrity": "sha256-x", **extra}
 
 
+#: The modules of the plugins of the dependency tests (``qcli-deps-<name>``).
+DEPS_MODULE_PREFIX = "qcli_deps_"
+
+
 def forget_fixture_modules() -> None:
     """Drops the fixture's imported modules and the plugins directories from ``sys.path`` (each test has its own)."""
-    for name in [m for m in sys.modules if m == HELLO_MODULE or m.startswith(HELLO_MODULE + ".")]:
+    for name in [
+        m for m in sys.modules
+        if m == HELLO_MODULE or m.startswith(HELLO_MODULE + ".") or m.startswith(DEPS_MODULE_PREFIX)
+    ]:
         del sys.modules[name]
     sys.path[:] = [p for p in sys.path if not p.endswith("server-plugins")]
 
@@ -105,6 +112,27 @@ def make_wheel(
         z.writestr(f"{info}/entry_points.txt", entry_points_text() if entry_points is None else entry_points)
         z.writestr(f"{info}/WHEEL", "Wheel-Version: 1.0\nGenerator: tests\nRoot-Is-Purelib: true\nTag: py3-none-any\n")
         names += [f"{info}/METADATA", f"{info}/entry_points.txt", f"{info}/WHEEL", f"{info}/RECORD"]
+        z.writestr(f"{info}/RECORD", "\n".join(f"{n},," for n in names) + "\n")
+    return out.getvalue()
+
+
+def deps_package(name: str) -> str:
+    """The PyPI distribution of a plugin of the dependency tests."""
+    return f"qcli-deps-{name}"
+
+
+def make_deps_wheel(name: str, version: str) -> bytes:
+    """A wheel of a small server plugin ``qcli-deps-<name>`` (module ``qcli_deps_<name>``, entry point ``<name>``,
+    no requirements) whose ``create_plugin`` registers nothing."""
+    module = DEPS_MODULE_PREFIX + name.replace("-", "_").replace(".", "_")
+    info = f"{module}-{version}.dist-info"
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as z:
+        z.writestr(f"{module}/__init__.py", "def create_plugin(context):\n    return None\n")
+        z.writestr(f"{info}/METADATA", f"Metadata-Version: 2.1\nName: {deps_package(name)}\nVersion: {version}\nSummary: The {name} plugin\n")
+        z.writestr(f"{info}/entry_points.txt", f"[qodalis_cli.plugins]\n{name} = {module}:create_plugin\n")
+        z.writestr(f"{info}/WHEEL", "Wheel-Version: 1.0\nGenerator: tests\nRoot-Is-Purelib: true\nTag: py3-none-any\n")
+        names = [f"{module}/__init__.py", f"{info}/METADATA", f"{info}/entry_points.txt", f"{info}/WHEEL", f"{info}/RECORD"]
         z.writestr(f"{info}/RECORD", "\n".join(f"{n},," for n in names) + "\n")
     return out.getvalue()
 
@@ -263,6 +291,44 @@ class FakeServerNet:
                 item["versions"].append(record)
         self.plugins[name] = item
 
+    def publish_deps(self, name: str, versions: list[dict[str, Any]]) -> None:
+        """A plugin of the dependency tests (``qcli-deps-<name>``) whose versions declare dependencies as the
+        marketplace lists them (``requires``, ``optional``, ``requiresCapability``, ``provides``); ``tampered``: the
+        wheel served is not the one hashed; ``autoInstall: False``: needs the host's code."""
+        from packaging.version import Version
+
+        package = deps_package(name)
+        latest = max((v["version"] for v in versions), key=Version)
+        item: dict[str, Any] = {
+            "name": name, "kind": "server", "title": name.title(), "description": f"The {name} plugin", "icon": "🧩",
+            "publisher": {"name": "acme", "verified": True},
+            "platforms": {
+                "node": {"package": f"@acme/cli-server-plugin-{name}", "registry": "node", "latest": latest},
+                "python": {"package": package, "registry": "python", "latest": latest},
+            },
+            "versions": [],
+        }
+        for v in versions:
+            version = v["version"]
+            declared = {k: v[k] for k in ("requires", "optional", "requiresCapability", "provides") if k in v}
+            data = make_deps_wheel(name, version)
+            filename = f"{DEPS_MODULE_PREFIX}{name.replace('-', '_')}-{version}-py3-none-any.whl"
+            url = f"{FILES}/{filename}"
+            self.files[url] = data + b"tampered" if v.get("tampered") else data
+            self.releases[(package, version)] = {"info": {"name": package, "version": version}, "urls": [{
+                "filename": filename, "url": url, "packagetype": "bdist_wheel", "digests": {"sha256": sha256_hex(data)},
+            }]}
+            for p in ("node", "python"):
+                record: dict[str, Any] = {"version": version, "platform": p, "status": "listed", "serverRange": ">=1.0.0b7", **declared}
+                if p == "python":
+                    record["integrity"] = sri(data)
+                    record["files"] = [{"path": filename, "integrity": record["integrity"], "size": len(data)}]
+                if v.get("autoInstall") is False:
+                    record["autoInstall"] = False
+                    record["autoInstallReason"] = "set up in code"
+                item["versions"].append(record)
+        self.plugins[name] = item
+
     async def fetch(self, url: str, headers: Any, timeout: float) -> MarketplaceResponse:
         self.calls.append(url)
         if url.startswith(MARKET):
@@ -285,10 +351,22 @@ class FakeServerNet:
                         return {"latest": None, "version": None, "compatible": False, "reason": f"not available for {platform}"}
                     return {"latest": own["latest"], "version": own["latest"], "compatible": True}
 
+                provides = parse_qs(parts.query).get("provides", [None])[0]
+
+                def providing(p: dict[str, Any]) -> bool:
+                    # ``provides=``: the plugins whose newest version provides the capability
+                    if not provides:
+                        return True
+                    from packaging.version import Version
+
+                    listed = sorted((v for v in p["versions"] if v.get("status") == "listed"), key=lambda v: Version(v["version"]), reverse=True)
+                    return bool(listed) and provides in (listed[0].get("provides") or [])
+
                 items = [
                     {**{k: v for k, v in p.items() if k != "versions"}, **view(p)}
                     for p in self.plugins.values()
-                    if (not q or q in p["name"]) and (not platform or not self.platform_filter or platform in p["platforms"])
+                    if (not q or q in p["name"]) and providing(p)
+                    and (not platform or not self.platform_filter or platform in p["platforms"])
                 ]
                 return response(200, {"items": items, "total": len(items), "page": 1, "pageSize": 50})
             if path.startswith("/plugins/"):

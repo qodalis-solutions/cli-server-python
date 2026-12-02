@@ -21,7 +21,8 @@ from .auth.auth_middleware import create_auth_dependency, create_users_auth_depe
 from .auth.auth_controller import create_auth_router
 from .commands.admin_command import AdminCommandDeps, AdminModule, CliAdminCommandProcessor
 from .controllers.status_controller import create_status_router, status_snapshot
-from .controllers.plugins_controller import create_plugins_router
+from .controllers.plugins_controller import create_plugins_router, plugin_states
+from .services.plugin_dependency_graph import plugin_dependency_graph
 from .controllers.config_controller import create_config_router
 from .controllers.logs_controller import create_logs_router
 from .controllers.ws_clients_controller import create_ws_clients_router
@@ -571,6 +572,9 @@ class CliAdminBuilder:
             marketplace=marketplace,
             restart=getattr(deps.builder, "restart", None),
             server_marketplace=server_marketplace,
+            dependency_graph=lambda: plugin_dependency_graph(
+                plugin_states(deps.builder), list(getattr(deps.builder, "installed_plugins", None) or []),
+            ),
         ))
 
         return CliAdminPlugin(

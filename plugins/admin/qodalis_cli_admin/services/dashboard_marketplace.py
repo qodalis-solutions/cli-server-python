@@ -109,11 +109,16 @@ class DashboardMarketplaceError(Exception):
     """A refused or failed marketplace operation: the HTTP status and the ``{ error }`` text (``errors``: per-key
     messages of settings)."""
 
-    def __init__(self, status: int, message: str, errors: Optional[dict[str, str]] = None) -> None:
+    def __init__(
+        self, status: int, message: str, errors: Optional[dict[str, str]] = None,
+        details: Optional[dict[str, Any]] = None,
+    ) -> None:
         super().__init__(message)
         self.status = status
         self.message = message
         self.errors = errors
+        #: More fields of the error's body (``code``, ``plan``, ``dependents``, ``installed``).
+        self.details = details
 
 
 @dataclass
