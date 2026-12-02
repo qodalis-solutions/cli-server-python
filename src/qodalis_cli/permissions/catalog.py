@@ -1,7 +1,7 @@
 """The permission catalog: the permissions a token can be given, with a
 description and a group, declared by the core, its plugins and the host.
 
-The catalog is for choosing (the dashboard's and console's pickers, host
+The catalog is for choosing (the Qodalis Console's and the web terminal's pickers, host
 tokens), not for validation: ``cli`` tokens keep accepting any permission.
 Entries are registered at startup and read-only afterwards.
 """
@@ -134,8 +134,12 @@ CORE_PERMISSIONS: tuple[CliPermission, ...] = (
     _core("jobs:read", "Jobs", "See jobs and their runs"),
     _core("jobs:manage", "Jobs", "Start, stop, pause and change jobs"),
     _core("logs:read", "Server", "Read the server's logs"),
-    _core("admin:access", "Server", "Open the admin dashboard and its server pages"),
-    _core("dashboard:install", "Server", "Install, update and remove dashboard plugins from the marketplace"),
+    _core("admin:access", "Server", "Open the Qodalis Console and its server pages"),
+    _core(
+        "console:install",
+        "Server",
+        "Install, update and remove Console plugins from the marketplace (dashboard:install, its old name, is the same)",
+    ),
     _core("plugins:install", "Server", "Install, update and remove server plugins from the marketplace"),
     _core("server:restart", "Server", "Restart the server"),
     _core("updates:read", "Server", "See the available updates and check for them"),

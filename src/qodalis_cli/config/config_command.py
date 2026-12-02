@@ -28,6 +28,7 @@ from qodalis_cli_server_abstractions.config import (
     parse_cli_config_input,
 )
 
+from ..security import auth_can
 from ..services.cli_command_executor_service import command_auth
 
 #: ``--expected-version``: the section version a change is based on.  Not
@@ -55,7 +56,7 @@ def config_context_of_auth(auth: Any, via: str) -> CliConfigContext:
         user_name=getattr(user, "name", None) or getattr(auth, "user_name", None),
         permissions=tuple(getattr(auth, "permissions", None) or ()),
     )
-    return cli_config_context(caller, via, has_permission=lambda p: bool(auth.can(p)))
+    return cli_config_context(caller, via, has_permission=lambda p: auth_can(auth, p))
 
 
 def _context() -> CliConfigContext:

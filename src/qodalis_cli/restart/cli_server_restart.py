@@ -35,7 +35,7 @@ from qodalis_cli_server_abstractions.restart import (
 
 logger = logging.getLogger("qodalis_cli.restart")
 
-#: The permission the restart events are published to (the dashboard's audience).
+#: The permission the restart events are published to (the Console's audience).
 _ADMIN_ACCESS = "admin:access"
 #: The exit code of ``exit`` mode unless ``exit_code`` says otherwise (EX_TEMPFAIL: "try again").
 DEFAULT_RESTART_EXIT_CODE = 75

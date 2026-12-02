@@ -15,7 +15,7 @@ from qodalis_cli_server_abstractions import (
     plugin_dependency_message,
 )
 
-#: The permission the server's own notifications need (the dashboard's audience).
+#: The permission the server's own notifications need (the Console's audience).
 SYSTEM_NOTIFICATION_PERMISSION = "admin:access"
 
 

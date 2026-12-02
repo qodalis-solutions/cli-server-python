@@ -1,4 +1,4 @@
-"""The server plugin packages a host installed (admin dashboard's plugins page)."""
+"""The server plugin packages a host installed (the Qodalis Console's plugins page)."""
 
 from __future__ import annotations
 

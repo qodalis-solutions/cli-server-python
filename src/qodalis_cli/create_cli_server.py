@@ -53,7 +53,7 @@ from qodalis_cli_server_abstractions.config import create_custom_config_provider
 from qodalis_cli_filesystem.providers.os_provider import OsFileStorageProvider, OsProviderOptions
 
 from .controllers import create_cli_router, create_cli_version_router
-from .dashboard_modules import data_explorer_page, filesystem_page
+from .console_modules import data_explorer_page, filesystem_page
 from .controllers.filesystem_controller import create_filesystem_router
 from .extensions import CliBuilder
 from .filesystem import FileSystemPathValidator
@@ -103,7 +103,7 @@ from .notifications import (
     sync_plugin_notifications,
     sync_restart_notification,
 )
-from .security import LiveCorsMiddleware, WebSocketOriginMiddleware, get_auth_context
+from .security import LiveCorsMiddleware, WebSocketOriginMiddleware, auth_can, get_auth_context
 from .shell_security import CliShellOptions, ShellAccessProvider, remote_address
 from .services.cli_command_executor_service import command_auth
 from .services import (
@@ -169,7 +169,7 @@ class CliServerOptions:
     #: ``True`` when requests are authenticated by the host application rather
     #: than by the CLI's own sign-in.  Set by an authentication plugin (the
     #: users plugin with an external auth adapter) when mounted; the admin
-    #: dashboard then signs in through the host (``GET /api/v1/qcli/auth/mode``).
+    #: Console then signs in through the host (``GET /api/v1/qcli/auth/mode``).
     external_authentication: bool = False
     #: ``False`` serves none of the CLI's HTTP routes and sockets
     #: (``/api/qcli/*``, ``/api/v1/qcli/*``, ``/ws/*``, MCP, filesystem, data
@@ -181,14 +181,17 @@ class CliServerOptions:
     #: ``False`` turns off FastAPI's own ``/docs``, ``/redoc`` and
     #: ``/openapi.json`` for the whole app.
     app_docs: bool = True
-    #: The dashboard pages the core serves (``filesystem``, ``data-explorer``, see
-    #: :mod:`qodalis_cli.dashboard_modules`): by id, another build's directory or ``False`` to leave the page out.
+    #: The Console pages the core serves (``filesystem``, ``data-explorer``, see
+    #: :mod:`qodalis_cli.console_modules`): by id, another build's directory or ``False`` to leave the page out.
     #: By default each is served from the copy in its package when the feature is on.
-    dashboard_pages: dict[str, str | bool] = field(default_factory=dict)
+    console_pages: dict[str, str | bool] = field(default_factory=dict)
+    #: Deprecated: use ``console_pages`` (the admin UI became the Qodalis Console).  An alias of it: reading gives
+    #: ``console_pages``, giving or setting it merges the pages into ``console_pages``.
+    dashboard_pages: Optional[dict[str, str | bool]] = None
     #: Config providers: the stores of writable settings (default and per provider), what the ``host``
     #: provider shows, the ``config`` command (:class:`CliServerConfigOptions`).
     config: CliServerConfigOptions | None = None
-    #: Restarting the server from the dashboard, ``admin restart`` or ``POST /api/v1/qcli/server/restart``
+    #: Restarting the server from the Console, ``admin restart`` or ``POST /api/v1/qcli/server/restart``
     #: (:class:`CliServerRestartOptions` or a dict of its fields): ``mode`` ``auto`` (default: ``exit`` under a
     #: detected supervisor, else not supported), ``exit`` (graceful shutdown, then exit with ``exit_code``, default
     #: 75, for Docker, systemd, PM2 or Kubernetes to start it again), ``self`` (graceful shutdown, then the same
@@ -196,19 +199,19 @@ class CliServerOptions:
     restart: CliServerRestartOptions | dict[str, Any] | None = None
     #: The server's data directory (default: the ``QCLI_DATA_DIR`` environment variable, else ``./qcli-data``, from
     #: the working directory): runtime-installed server plugins (``server-plugins/``), their own data
-    #: (``plugin-data/<id>/``) and the admin plugin's dashboard plugins (``dashboard-plugins/``).  It must be writable.
+    #: (``plugin-data/<id>/``) and the admin plugin's Console plugins (``console-plugins/``).  It must be writable.
     data_dir: Optional[str] = None
     #: Server plugins installed at runtime from the marketplace (the admin plugin installs them): loaded at the app's
     #: startup from ``<data_dir>/server-plugins`` (``dir`` to keep them elsewhere); ``False`` loads none.
     server_plugins: CliServerPluginsOptions | dict[str, Any] | bool | None = None
     #: Let callers who are not signed in install, update and remove plugins (``plugins:install``: ``admin plugins
-    #: install|update|remove``; ``dashboard:install``: ``admin dashboard install|update|remove``), change settings
+    #: install|update|remove``; ``console:install``: ``admin console install|update|remove``), change settings
     #: (``config:write``: ``config set|reset``, the ``config_set`` MCP tool) and restart (``server:restart``) a server
     #: no auth provider protects.  Default false: refused with "sign-in required: protect the server (users plugin)
     #: or set allow_anonymous_admin=True", since anyone who reaches the server could run code on it.  Reads stay
     #: open, secrets masked.  Only for a server nobody else can reach; a WARNING is logged at startup when set.
     allow_anonymous_admin: bool = False
-    #: System notifications (``/api/v1/qcli/notifications``, the ``notifications`` command, the dashboard's bell):
+    #: System notifications (``/api/v1/qcli/notifications``, the ``notifications`` command, the Console's bell):
     #: kept in ``<data_dir>/notifications.json`` (``file``; ``False`` keeps them in memory), at most ``max_items``
     #: (500), ``max_age_days`` (30) after their last change.  A :class:`CliNotificationsOptions` or a dict of its fields.
     notifications: CliNotificationsOptions | dict[str, Any] | None = None
@@ -219,6 +222,22 @@ class CliServerOptions:
 CORE_CLI_ROUTE_PREFIXES: tuple[str, ...] = (
     "/api/qcli", "/api/v1/qcli", "/api/cli", "/api/v1/cli", "/ws/qcli", "/ws/v1/qcli",
 )
+
+
+class _ConsolePagesAlias:
+    """``CliServerOptions.dashboard_pages``: reads ``console_pages``; a value given or set is merged into it (the
+    given pages win)."""
+
+    def __get__(self, obj: Any, owner: Any = None) -> Any:
+        return None if obj is None else obj.console_pages
+
+    def __set__(self, obj: Any, value: Any) -> None:
+        if value is None or value is getattr(obj, "console_pages", None):
+            return
+        obj.console_pages = {**(getattr(obj, "console_pages", None) or {}), **dict(value)}
+
+
+CliServerOptions.dashboard_pages = _ConsolePagesAlias()  # type: ignore[assignment]
 
 
 @dataclass
@@ -243,7 +262,7 @@ class CliServerResult:
     #: with ``mount_plugin`` publish through it.
     event_bus: CliEventBus = field(default_factory=CliEventBus)
     #: Path prefixes of the CLI's own routes: the core's API and sockets, the
-    #: custom ``base_path`` and the prefixes (API and dashboard) of every
+    #: custom ``base_path`` and the prefixes (API and Console) of every
     #: plugin mounted with :meth:`mount_plugin`.  Anything else the app
     #: serves is the host application's.  Kept up to date as plugins mount.
     cli_route_prefixes: list[str] = field(default_factory=lambda: list(CORE_CLI_ROUTE_PREFIXES))
@@ -299,19 +318,23 @@ class CliServerResult:
         if normalized not in self.cli_route_prefixes:
             self.cli_route_prefixes.append(normalized)
 
-    def add_dashboard_page(self, page: Any) -> None:
-        """Serve a dashboard module page (:class:`DashboardModulePage`: files at its prefix, outside the API) and
-        list its extension in the admin dashboard.  A second page with the same id is skipped with a warning;
+    def add_console_page(self, page: Any) -> None:
+        """Serve a Console module page (:class:`ConsoleModulePage`: files at its prefix, outside the API) and
+        list its extension in the Qodalis Console.  A second page with the same id is skipped with a warning;
         without CLI routes nothing is served."""
         if not self.options.cli_routes:
             return
         page_id = page.extension.get("id")
-        if any(e.id == page_id for e in self.builder.dashboard_extensions):
-            logger.warning("[qcli] the dashboard page %s is already served; %s is not mounted", page_id, page.prefix)
+        if any(e.id == page_id for e in self.builder.console_extensions):
+            logger.warning("[qcli] the Console page %s is already served; %s is not mounted", page_id, page.prefix)
             return
         self.add_cli_route_prefix(page.prefix)
-        self.builder.add_dashboard_extension(page.extension)
+        self.builder.add_console_extension(page.extension)
         self.app.mount(page.prefix, page.app)
+
+    def add_dashboard_page(self, page: Any) -> None:
+        """Deprecated: use :meth:`add_console_page` (the admin UI became the Qodalis Console)."""
+        self.add_console_page(page)
 
     def set_shell_access_provider(self, provider: ShellAccessProvider | None) -> None:
         """Let an auth plugin own shell access (the users plugin calls this
@@ -323,8 +346,10 @@ class CliServerResult:
         """Mount a plugin using its built-in prefix.
 
         Reads ``prefix`` and ``router`` from the plugin result, and optionally
-        ``dashboard_prefix`` / ``dashboard_app`` for plugins that serve a UI and
-        ``dashboard_pages`` (dashboard module pages, see :meth:`add_dashboard_page`).
+        ``console_prefix`` / ``console_app`` for plugins that serve a UI and
+        ``console_pages`` (Console module pages, see :meth:`add_console_page`); the old
+        ``dashboard_prefix``, ``dashboard_app``, ``dashboard_pages`` and ``dashboard_extensions`` are
+        still read when the new member is absent.
         A plugin with ``cli_routes = False`` serves host routes (public API,
         docs, portal): its prefix is not counted among the CLI's routes, and
         it is the only kind mounted on a server without CLI routes.
@@ -335,7 +360,7 @@ class CliServerResult:
             result.mount_plugin(jobs_plugin)
             result.mount_plugin(admin_plugin)
         """
-        # Listed among the installed plugins (admin dashboard), once, in the
+        # Listed among the installed plugins (the Console), once, in the
         # order mounted; a plugin object of the host's own code is not listed.
         self.builder.add_installed_plugin(plugin)
 
@@ -350,7 +375,7 @@ class CliServerResult:
         serves_cli_routes = getattr(plugin, "cli_routes", True) is not False
         if serves_cli_routes:
             self.add_cli_route_prefix(prefix)
-            self.add_cli_route_prefix(getattr(plugin, "dashboard_prefix", None))
+            self.add_cli_route_prefix(_new_or_old(plugin, "console_prefix", "dashboard_prefix"))
         public_paths = [] if serves_cli_routes else _checked_public_paths(plugin, prefix, self.cli_route_prefixes)
         routes_off = serves_cli_routes and not self.options.cli_routes
         if routes_off:
@@ -399,12 +424,12 @@ class CliServerResult:
             if not self.builder.config_registry.has(provider.id):
                 self.builder.add_config_provider(provider)
 
-        # Pages the plugin adds to the admin dashboard
-        for extension in getattr(plugin, "dashboard_extensions", None) or []:
-            self.builder.add_dashboard_extension(extension)
+        # Pages the plugin adds to the Qodalis Console
+        for extension in _new_or_old(plugin, "console_extensions", "dashboard_extensions") or []:
+            self.builder.add_console_extension(extension)
         if not routes_off:
-            for page in getattr(plugin, "dashboard_pages", None) or []:
-                self.add_dashboard_page(page)
+            for page in _new_or_old(plugin, "console_pages", "dashboard_pages") or []:
+                self.add_console_page(page)
             # Files the plugin serves outside the API (no sign-in); a route declines what it does not serve
             for asset in getattr(plugin, "asset_routes", None) or []:
                 self.app.router.routes.append(_AssetRoute(asset))
@@ -427,14 +452,20 @@ class CliServerResult:
         if callable(dispose):
             self.restart.on_shutdown(f"plugin {prefix or type(plugin).__name__}", dispose)
 
-        dashboard_prefix = getattr(plugin, "dashboard_prefix", None)
-        dashboard_app = getattr(plugin, "dashboard_app", None)
-        if dashboard_prefix and dashboard_app and routes_off:
+        console_prefix = _new_or_old(plugin, "console_prefix", "dashboard_prefix")
+        console_app = _new_or_old(plugin, "console_app", "dashboard_app")
+        if console_prefix and console_app and routes_off:
             logger.warning(
-                "[qcli] the CLI routes are turned off (cli_routes=False); the admin dashboard is not served",
+                "[qcli] the CLI routes are turned off (cli_routes=False); the Qodalis Console is not served",
             )
-        elif dashboard_prefix and dashboard_app:
-            self.app.mount(dashboard_prefix, dashboard_app)
+        elif console_prefix and console_app:
+            self.app.mount(console_prefix, console_app)
+
+
+def _new_or_old(plugin: object, new: str, old: str) -> Any:
+    """A plugin member under its new name, else its old name (plugins built before the Console rename)."""
+    value = getattr(plugin, new, None)
+    return value if value is not None else getattr(plugin, old, None)
 
 
 class _AssetRoute(Mount):
@@ -611,7 +642,7 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
         user_id = getattr(user, "id", None) or getattr(auth, "user_id", None)
         if not user_id:
             return ANONYMOUS_NOTIFICATION_VIEWER
-        return CliNotificationViewer(str(user_id), lambda permission: bool(auth.can(permission)))
+        return CliNotificationViewer(str(user_id), lambda permission: auth_can(auth, permission))
 
     def personalize_notification(message: dict[str, Any], principal: Any) -> dict[str, Any]:
         """Each socket gets its own unread count and read flag."""
@@ -816,15 +847,15 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
         result, opts, package_version, cors_mode, mcp_options, fs_limits, fs_storage_name(),
     )
 
-    # The dashboard pages of the APIs the core serves
+    # The Console pages of the APIs the core serves
     if fs_provider is not None:
-        page = filesystem_page(opts.dashboard_pages.get("filesystem"))
+        page = filesystem_page(opts.console_pages.get("filesystem"))
         if page is not None:
-            result.add_dashboard_page(page)
+            result.add_console_page(page)
     if builder.data_explorer_enabled:
-        page = data_explorer_page(opts.dashboard_pages.get("data-explorer"))
+        page = data_explorer_page(opts.console_pages.get("data-explorer"))
         if page is not None:
-            result.add_dashboard_page(page)
+            result.add_console_page(page)
 
     def after_plugins_loaded() -> None:
         """Wires what the plugins loaded at runtime set on the builder: the filesystem API (with its config provider
@@ -839,13 +870,13 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
             if not builder.config_registry.has("filesystem"):
                 roots = builder.filesystem_options.allowed_paths if builder.filesystem_options is not None else None
                 builder.add_config_provider(create_filesystem_config_provider(fs_storage_name(), wired["fs_limits"], roots))
-            page = filesystem_page(opts.dashboard_pages.get("filesystem"))
+            page = filesystem_page(opts.console_pages.get("filesystem"))
             if page is not None:
-                result.add_dashboard_page(page)
+                result.add_console_page(page)
         if not had_de and wired["de_registry"] is not None:
-            page = data_explorer_page(opts.dashboard_pages.get("data-explorer"))
+            page = data_explorer_page(opts.console_pages.get("data-explorer"))
             if page is not None:
-                result.add_dashboard_page(page)
+                result.add_console_page(page)
         late_routes.extend(r for r in app.router.routes if r not in before)
         _routes_first(app, late_routes)
 
@@ -897,7 +928,7 @@ def data_explorer_caller(auth: Any, remote: str | None = None) -> Any:
         user_id=getattr(auth, "user_id", None) or getattr(user, "id", None),
         user_name=getattr(auth, "user_name", None) or getattr(user, "name", None),
         remote_address=remote,
-        has_permission=(lambda p: bool(auth.can(p))) if auth is not None else None,
+        has_permission=(lambda p: auth_can(auth, p)) if auth is not None else None,
     )
 
 

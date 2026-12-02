@@ -9,6 +9,8 @@ import re
 from dataclasses import dataclass, field, replace
 from typing import Any, Awaitable, Callable, Protocol, Union, runtime_checkable
 
+from ..security import auth_can
+
 logger = logging.getLogger(__name__)
 
 TOOL_NAME_RE = re.compile(r"^[a-z0-9_-]{1,64}$")
@@ -96,7 +98,7 @@ class McpCallContext:
     request: Any = None
 
     def can(self, permission: str) -> bool:
-        return self.auth is None or bool(self.auth.can(permission))
+        return auth_can(self.auth, permission)
 
 
 ToolHandler = Callable[[dict[str, Any], McpCallContext], Awaitable[McpToolResult]]
