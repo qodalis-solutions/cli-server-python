@@ -9,10 +9,15 @@ installing, updating and removing ``plugins:install``.  Every change takes effec
   anything else). Plugins without a Python package are not installable here.
 - ``GET /plugins/{name}`` — one plugin with its platforms and versions
 - ``GET /installed`` — the installed plugins and how they run (``status``, ``loadedVersion``, ``error``, ``missing``,
-  ``updateAvailable``)
-- ``POST /installed`` ``{ name, version? }`` — 202, the installed plugin with ``restartRequired``
-- ``PUT /installed/{name}`` ``{ version? }`` — 202 (200 with ``changed: false`` when it already is that version)
-- ``DELETE /installed/{name}`` — 202, the removed plugin
+  ``updateAvailable``, ``requires``, ``dependencies``, ``dependents``)
+- ``GET /plan?action=install|update|remove&name=&version=`` — what the change does to the other plugins: installed or
+  updated with it, already there, conflicts, dependents (``ok`` false when it cannot be done as is)
+- ``POST /installed`` ``{ name, version?, dependencies? }`` — 202, the installed plugin with ``restartRequired`` and
+  ``installed`` (its dependencies first); ``dependencies: false`` installs it alone; 409 ``dependency-conflict`` with
+  the plan
+- ``PUT /installed/{name}`` ``{ version?, force? }`` — 202 (200 with ``changed: false`` when it already is that
+  version); 409 ``breaks-dependents`` with the plan unless ``force``
+- ``DELETE /installed/{name}?force=true`` — 202, the removed plugin; 409 ``has-dependents`` with them unless ``force``
 """
 
 from __future__ import annotations
@@ -24,7 +29,7 @@ from fastapi.responses import JSONResponse
 
 from qodalis_cli_server_abstractions.config import has_cli_permission
 
-from ..services.dashboard_marketplace import DashboardMarketplaceActor
+from ..services.dashboard_marketplace import DashboardMarketplaceActor, DashboardMarketplaceError
 from ..services.server_plugin_marketplace import PLUGINS_INSTALL_PERMISSION, ServerPluginMarketplace
 from .dashboard_marketplace_controller import _body, _caller, _error, _int_param, _json
 
@@ -64,6 +69,14 @@ def create_server_marketplace_router(marketplace: ServerPluginMarketplace, auth_
         except Exception as exc:  # noqa: BLE001
             return _error(exc)
 
+    @router.get("/plan")
+    async def plan(request: Request, _user: Any = Depends(auth_dependency)) -> JSONResponse:
+        try:
+            q = request.query_params
+            return _json(await marketplace.plan(q.get("action"), q.get("name"), q.get("version")))
+        except Exception as exc:  # noqa: BLE001
+            return _error(exc)
+
     @router.get("/installed")
     async def installed(_user: Any = Depends(auth_dependency)) -> JSONResponse:
         try:
@@ -78,7 +91,12 @@ def create_server_marketplace_router(marketplace: ServerPluginMarketplace, auth_
             return actor
         try:
             body = await _body(request)
-            return _json(await marketplace.install_plugin(body.get("name"), body.get("version"), actor), 202)
+            dependencies = body.get("dependencies")
+            if dependencies is not None and not isinstance(dependencies, bool):
+                raise DashboardMarketplaceError(400, "invalid dependencies (true or false)")
+            return _json(await marketplace.install_plugin(
+                body.get("name"), body.get("version"), actor, dependencies=dependencies is not False,
+            ), 202)
         except Exception as exc:  # noqa: BLE001
             return _error(exc)
 
@@ -89,7 +107,10 @@ def create_server_marketplace_router(marketplace: ServerPluginMarketplace, auth_
             return actor
         try:
             body = await _body(request)
-            result = await marketplace.update_plugin(name, body.get("version"), actor)
+            force = body.get("force")
+            if force is not None and not isinstance(force, bool):
+                raise DashboardMarketplaceError(400, "invalid force (true or false)")
+            result = await marketplace.update_plugin(name, body.get("version"), actor, force=force is True)
             return _json(result, 200 if result.get("changed") is False else 202)
         except Exception as exc:  # noqa: BLE001
             return _error(exc)
@@ -100,7 +121,10 @@ def create_server_marketplace_router(marketplace: ServerPluginMarketplace, auth_
         if isinstance(actor, JSONResponse):
             return actor
         try:
-            return _json(await marketplace.remove_plugin(name, actor), 202)
+            force = request.query_params.get("force")
+            if force is not None and force not in ("true", "false"):
+                raise DashboardMarketplaceError(400, "invalid force (true or false)")
+            return _json(await marketplace.remove_plugin(name, actor, force=force == "true"), 202)
         except Exception as exc:  # noqa: BLE001
             return _error(exc)
 

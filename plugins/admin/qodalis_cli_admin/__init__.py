@@ -77,6 +77,7 @@ from .services.server_plugin_marketplace import (
     satisfies_server_range,
     sha256_integrity,
 )
+from .services.plugin_dependency_graph import installed_plugins_with_ids, plugin_dependency_graph
 from .services.update_checker import (
     UPDATES_FILE,
     UPDATES_LINK,
@@ -106,6 +107,8 @@ from .services.dashboard_plugin_config import (
 )
 
 __all__ = [
+    "installed_plugins_with_ids",
+    "plugin_dependency_graph",
     "UPDATES_FILE",
     "UPDATES_LINK",
     "UPDATES_READ_PERMISSION",

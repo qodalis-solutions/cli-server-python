@@ -180,7 +180,9 @@ class TestAdminInstalledPlugins:
             CORE, "qodalis-cli-server-plugin-filesystem", ADMIN, USERS,
         ]
         assert body[0]["name"] == "Core"
-        assert set(body[3]) == {"id", "name", "version", "description", "icon"}
+        # Every item has its plugin id (a host package's derived from its name)
+        assert set(body[3]) == {"id", "name", "version", "description", "icon", "pluginId"}
+        assert body[3]["pluginId"] == "users"
         assert body[3]["icon"] == "👥"
 
     async def test_requires_authentication(self, client: AsyncClient) -> None:

@@ -66,6 +66,8 @@ def _error(exc: Exception) -> JSONResponse:
         body: dict[str, Any] = {"error": exc.message}
         if exc.errors:
             body["errors"] = exc.errors
+        if exc.details:
+            body.update(exc.details)
         return _json(body, exc.status)
     logger.error("dashboard marketplace request failed: %s", exc)
     return _json({"error": "internal server error"}, 500)
