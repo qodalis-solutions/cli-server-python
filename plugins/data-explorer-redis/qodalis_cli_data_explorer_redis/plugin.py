@@ -1,5 +1,5 @@
 """The Redis data explorer source's entry point (``qodalis_cli.plugins``): one source of the data explorer
-(``/api/qcli/data-explorer``, the dashboard's Data explorer page, the ``data_*`` MCP tools), its connection as settings
+(``/api/qcli/data-explorer``, the Console's Data explorer page, the ``data_*`` MCP tools), its connection as settings
 (a ``secret``: kept server-side, never returned).  Read-only by default.  Nothing is added until it is configured
 (then a restart): until then the plugin needs configuration."""
 

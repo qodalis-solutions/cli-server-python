@@ -1,6 +1,6 @@
 """The databases plugin's entry point (``qodalis_cli.plugins``, ``builder.add_plugin``): one database from its
 settings (dialect, connection a secret, migrations folder, apply on startup), shown with its size, load, largest
-tables and migrations on the dashboard, in the terminal (``databases``), over MCP and at ``/api/v1/qcli/databases``.
+tables and migrations on the Console, in the terminal (``databases``), over MCP and at ``/api/v1/qcli/databases``.
 It loads before the plugins that use it (``CLI_PLUGIN_LOAD_ORDER.CORE``) and is shared as the ``databases`` service.
 In code, ``configure(builder)`` adds the host's own databases to the same plugin.  The driver (``asyncpg``,
 ``aiomysql``, ``pymssql``; ``sqlite3`` comes with Python) comes from the server's environment or the plugins folder.
@@ -33,7 +33,7 @@ def settings() -> list[CliConfigSettingDefinition]:
     """Its settings (code options of the same keys are their defaults; ``configure`` and ``audit_store`` from code)."""
     restart = {"requires_restart": True}
     return [
-        CliConfigSettingDefinition(key="name", label="Name", description="The database in the API, the terminal and the dashboard",
+        CliConfigSettingDefinition(key="name", label="Name", description="The database in the API, the terminal and the Console",
                                    type="string", default="main",
                                    validation=CliConfigValidation(required=True, pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"), **restart),
         CliConfigSettingDefinition(key="dialect", label="Dialect", type="enum", default="postgres",

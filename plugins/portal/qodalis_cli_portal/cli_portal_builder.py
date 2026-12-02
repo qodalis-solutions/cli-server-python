@@ -192,7 +192,7 @@ class CliPortalBuilder:
 
     def set_theme(self, theme: dict[str, Any] | None) -> CliPortalBuilder:
         """``{"mode": "dark" | "light" | "system", "dark": {...}, "light":
-        {...}}`` with the dashboard's colour tokens (camelCase or
+        {...}}`` with the Console's colour tokens (camelCase or
         snake_case); the mode defaults to ``system``."""
         self._theme = theme
         return self

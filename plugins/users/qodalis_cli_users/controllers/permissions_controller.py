@@ -3,7 +3,7 @@
 - ``GET /permissions``           the catalog entries the caller holds
 - ``GET /permissions?all=true``  every catalog entry (``users:read``)
 
-The dashboard's and console's token pickers are built from it.
+The Console's and the web terminal's token pickers are built from it.
 """
 
 from __future__ import annotations

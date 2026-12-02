@@ -1,6 +1,6 @@
 """Qodalis CLI jobs plugin — background job scheduler."""
 
-#: The package's icon on the admin dashboard's plugins page (``CliInstalledPlugin.icon``).
+#: The package's icon on the Qodalis Console's plugins page (``CliInstalledPlugin.icon``).
 __plugin_icon__ = "⏱️"
 
 from .cli_job_execution_context import CliJobExecutionContext

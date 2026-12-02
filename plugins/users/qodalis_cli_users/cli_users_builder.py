@@ -29,9 +29,9 @@ from typing import Any, Optional
 from fastapi import APIRouter, Request
 
 from qodalis_cli_audit import CliAuditBuilder, CliAuditPlugin
-from qodalis_cli_server_abstractions.dashboard_modules import (
-    DASHBOARD_MODULES_PREFIX,
-    dashboard_module_page,
+from qodalis_cli_server_abstractions.console_modules import (
+    CONSOLE_MODULES_PREFIX,
+    console_module_page,
     module_page_of,
 )
 from qodalis_cli_server_abstractions.events import ICliEventBus
@@ -92,9 +92,10 @@ logger = logging.getLogger(__name__)
 
 PREFIX = "/api/v1/qcli"
 
-#: The dashboard's API tokens page (``@qodalis/cli-dashboard-module-tokens``): its registration, served at
+#: The Console's API tokens page (``@qodalis/console-module-tokens``, formerly ``@qodalis/cli-dashboard-module-tokens``):
+#: its registration, served at
 #: ``/qcli/modules/tokens``. No permission: every user sees their own tokens.
-TOKENS_DASHBOARD_PAGE = {
+TOKENS_CONSOLE_PAGE = {
     "id": "tokens",
     "title": "API tokens",
     "titles": {
@@ -106,9 +107,10 @@ TOKENS_DASHBOARD_PAGE = {
     "order": 10,
 }
 
-#: The dashboard's Users page (users, groups, sessions; ``@qodalis/cli-dashboard-module-users``), served at
+#: The Console's Users page (users, groups, sessions; ``@qodalis/console-module-users``, formerly
+#: ``@qodalis/cli-dashboard-module-users``), served at
 #: ``/qcli/modules/users``.
-USERS_DASHBOARD_PAGE = {
+USERS_CONSOLE_PAGE = {
     "id": "users",
     "title": "Users",
     "titles": {
@@ -123,8 +125,8 @@ USERS_DASHBOARD_PAGE = {
 }
 
 #: The signed-in user's Account page (profile, password change): the Users build, which renders it for this id,
-#: served again at ``/qcli/modules/account`` and listed in the dashboard's account menu. No permission: every user.
-ACCOUNT_DASHBOARD_PAGE = {
+#: served again at ``/qcli/modules/account`` and listed in the Console's account menu. No permission: every user.
+ACCOUNT_CONSOLE_PAGE = {
     "id": "account",
     "title": "Account",
     "titles": {
@@ -218,9 +220,9 @@ class CliUsersPlugin:
     audit_plugin: Optional[CliAuditPlugin] = None
     #: Link requests (``/link``): terminals linked through the browser.
     link_service: Optional[LinkService] = None
-    #: The dashboard's Users, Account and API tokens pages, when the package carries their builds (not in
+    #: The Console's Users, Account and API tokens pages, when the package carries their builds (not in
     #: guard-only mode).
-    dashboard_pages: list = field(default_factory=list)
+    console_pages: list = field(default_factory=list)
     #: The ``users`` config provider (sessions, lockout, passwords), registered by ``mount_plugin``.
     config_providers: list = field(default_factory=list)
     _link_limiter: Optional[LinkRateLimiter] = field(default=None, repr=False)
@@ -247,6 +249,15 @@ class CliUsersPlugin:
                 return
             await self.auth_service.seed(self.default_admin_password)
             self._seeded = True
+
+    @property
+    def dashboard_pages(self) -> list:
+        """Deprecated: use ``console_pages`` (the same list; servers built before the rename read this name)."""
+        return self.console_pages
+
+    @dashboard_pages.setter
+    def dashboard_pages(self, value: list) -> None:
+        self.console_pages = value
 
     @property
     def auth(self) -> AuthService:
@@ -316,7 +327,7 @@ class CliUsersPlugin:
         # sockets without a user (read on every event).
         if manager is not None and hasattr(manager, "set_authentication_required"):
             manager.set_authentication_required(lambda: True)
-        # The host application signs users in (read by the admin dashboard).
+        # The host application signs users in (read by the Qodalis Console).
         if self.auth_service.external_auth and hasattr(options, "external_authentication"):
             options.external_authentication = True
         # The server's live list (the ``cors`` config provider changes it at
@@ -538,8 +549,8 @@ class CliUsersBuilder:
         self._cleanup_interval_ms = DEFAULT_CLEANUP_INTERVAL_MS
         self._link_approval_url = DEFAULT_LINK_APPROVAL_URL
         self._guard_only = False
-        self._dashboard_dir: str | bool | None = None
-        self._users_dashboard_dir: str | bool | None = None
+        self._console_dir: str | bool | None = None
+        self._users_console_dir: str | bool | None = None
         self._config_store: Any = None
 
     def set_config_store(self, store: Any) -> CliUsersBuilder:
@@ -617,7 +628,7 @@ class CliUsersBuilder:
         """The page where users approve a terminal's link request
         (``server add`` in the web CLI): an http(s) URL or a root-relative
         path, ``{code}`` replaced by the code (otherwise ``?code=`` is
-        appended).  Defaults to the admin dashboard's ``/qcli/admin/link``.
+        appended).  Defaults to the Qodalis Console's ``/qcli/admin/link``.
         Raises ``ValueError`` for anything else (e.g. ``//host``)."""
         self._link_approval_url = validate_link_approval_url(url)
         return self
@@ -675,18 +686,26 @@ class CliUsersBuilder:
         self._protect_server = protect
         return self
 
-    def set_dashboard_dir(self, directory: str | bool) -> CliUsersBuilder:
-        """Where the dashboard's API tokens page is (``@qodalis/cli-dashboard-module-tokens``'s build); by
-        default the copy in this package (``scripts/copy_dashboard.py``). ``False`` leaves the page out."""
-        self._dashboard_dir = directory
+    def set_console_dir(self, directory: str | bool) -> CliUsersBuilder:
+        """Where the Console's API tokens page is (``@qodalis/console-module-tokens``'s build); by default the
+        copy in this package (``console/``, ``scripts/copy_console.py``). ``False`` leaves the page out."""
+        self._console_dir = directory
         return self
 
-    def set_users_dashboard_dir(self, directory: str | bool) -> CliUsersBuilder:
-        """Where the dashboard's Users and Account pages are (``@qodalis/cli-dashboard-module-users``'s build, served
-        at ``/qcli/modules/users`` and ``/qcli/modules/account``); by default the copy in this package
-        (``dashboard_users``, ``scripts/copy_dashboard.py``). ``False`` leaves both pages out."""
-        self._users_dashboard_dir = directory
+    def set_users_console_dir(self, directory: str | bool) -> CliUsersBuilder:
+        """Where the Console's Users and Account pages are (``@qodalis/console-module-users``'s build, served at
+        ``/qcli/modules/users`` and ``/qcli/modules/account``); by default the copy in this package
+        (``console_users``, ``scripts/copy_console.py``). ``False`` leaves both pages out."""
+        self._users_console_dir = directory
         return self
+
+    def set_dashboard_dir(self, directory: str | bool) -> CliUsersBuilder:
+        """Deprecated: use :meth:`set_console_dir`."""
+        return self.set_console_dir(directory)
+
+    def set_users_dashboard_dir(self, directory: str | bool) -> CliUsersBuilder:
+        """Deprecated: use :meth:`set_users_console_dir`."""
+        return self.set_users_console_dir(directory)
 
     def set_guard_only(self, on: bool = True) -> CliUsersBuilder:
         """Guard-only mode, for a service that only validates tokens (e.g. a
@@ -803,18 +822,18 @@ class CliUsersBuilder:
         if not self._guard_only:
             package_dir = os.path.dirname(os.path.abspath(__file__))
             pages = []
-            if self._users_dashboard_dir is not False:
-                users_dir = self._users_dashboard_dir if isinstance(self._users_dashboard_dir, str) \
-                    else os.path.join(package_dir, "dashboard_users")
-                users_page = module_page_of(package_dir, users_dir, f"{DASHBOARD_MODULES_PREFIX}/users", USERS_DASHBOARD_PAGE)
+            if self._users_console_dir is not False:
+                users_dir = self._users_console_dir if isinstance(self._users_console_dir, str) \
+                    else os.path.join(package_dir, "console_users")
+                users_page = module_page_of(package_dir, users_dir, f"{CONSOLE_MODULES_PREFIX}/users", USERS_CONSOLE_PAGE)
                 if users_page:
                     # The same build, at the Account page's own prefix
-                    account_page = dashboard_module_page(users_dir, f"{DASHBOARD_MODULES_PREFIX}/account", ACCOUNT_DASHBOARD_PAGE)
+                    account_page = console_module_page(users_dir, f"{CONSOLE_MODULES_PREFIX}/account", ACCOUNT_CONSOLE_PAGE)
                     pages += [users_page, account_page]
             tokens_page = module_page_of(
-                package_dir, self._dashboard_dir, f"{DASHBOARD_MODULES_PREFIX}/tokens", TOKENS_DASHBOARD_PAGE,
+                package_dir, self._console_dir, f"{CONSOLE_MODULES_PREFIX}/tokens", TOKENS_CONSOLE_PAGE,
             )
-            plugin.dashboard_pages = pages + ([tokens_page] if tokens_page else [])
+            plugin.console_pages = pages + ([tokens_page] if tokens_page else [])
 
         # The users plugin records its events in the audit plugin's store,
         # also after it joined the host's audit plugin (another store).
@@ -866,3 +885,13 @@ class CliUsersBuilder:
             auth_service, plugin.link_service, get_cli_auth, plugin._link_limiter,
         ))
         return plugin
+
+
+# Deprecated names (the admin UI was the "dashboard" before it became the Qodalis Console)
+
+#: Deprecated: use :data:`TOKENS_CONSOLE_PAGE`.
+TOKENS_DASHBOARD_PAGE = TOKENS_CONSOLE_PAGE
+#: Deprecated: use :data:`USERS_CONSOLE_PAGE`.
+USERS_DASHBOARD_PAGE = USERS_CONSOLE_PAGE
+#: Deprecated: use :data:`ACCOUNT_CONSOLE_PAGE`.
+ACCOUNT_DASHBOARD_PAGE = ACCOUNT_CONSOLE_PAGE

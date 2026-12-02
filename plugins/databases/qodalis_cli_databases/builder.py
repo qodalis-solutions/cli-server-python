@@ -11,7 +11,7 @@ from fastapi import APIRouter
 from qodalis_cli_server_abstractions import CliModule, CliRoutePermission, IAuditStore, ICliCommandProcessor
 
 from .commands import CliDatabasesCommandProcessor
-from .dashboard_page import databases_page
+from .console_page import databases_page
 from .controller import create_databases_router
 from .databases import DATABASES_READ, DATABASES_MIGRATE, CliDatabases
 from .runner import CliMigrationDatabaseOptions, CliMigrationRun, CliMigrationRunner, CliMigrationRunOptions
@@ -66,9 +66,18 @@ class CliDatabasesPlugin:
     route_permissions: list[CliRoutePermission] = field(default_factory=list)
     #: ``databases:read`` and ``databases:migrate``, added to the server's permission catalog when mounted.
     permissions: list[dict[str, str]] = field(default_factory=list)
-    #: The dashboard's Databases page (``/qcli/databases``), when its build is there.
-    dashboard_pages: list[Any] = field(default_factory=list)
+    #: The Console's Databases page (``/qcli/databases``), when its build is there.
+    console_pages: list[Any] = field(default_factory=list)
     _startup: list[str] = field(default_factory=list, repr=False)
+
+    @property
+    def dashboard_pages(self) -> list[Any]:
+        """Deprecated: use ``console_pages`` (the same list; servers built before the rename read this name)."""
+        return self.console_pages
+
+    @dashboard_pages.setter
+    def dashboard_pages(self, value: list[Any]) -> None:
+        self.console_pages = value
 
     @property
     def mcp_providers(self) -> list[Any]:
@@ -103,7 +112,7 @@ class CliDatabasesBuilder:
     """The databases plugin: the server's relational databases (PostgreSQL, MySQL, SQL Server, SQLite), their
     stats (size, connections, load, largest tables) and their migrations: versioned schema changes applied under
     a lock, recorded in ``QcliMigrations`` / ``QcliMigrationRuns``, and shown, run and rolled back from the
-    dashboard, the terminal (``databases``), MCP and the API at ``/api/v1/qcli/databases``.
+    Console, the terminal (``databases``), MCP and the API at ``/api/v1/qcli/databases``.
 
     Example::
 
@@ -120,10 +129,10 @@ class CliDatabasesBuilder:
     def __init__(self) -> None:
         self._databases: list[tuple[str, CliMigrationDatabaseOptions, list[CliMigrationSource]]] = []
         self._audit_store: IAuditStore | None = None
-        self._dashboard_dir: str | bool | None = None
+        self._console_dir: str | bool | None = None
 
     def add_database(self, name: str, options: CliMigrationDatabaseOptions) -> "CliDatabasesBuilder":
-        """Registers a database (its name is used in the API, the terminal and the dashboard)."""
+        """Registers a database (its name is used in the API, the terminal and the Console)."""
         if not _DATABASE_NAME.match(name or ""):
             raise ValueError(f"invalid database name: {name}")
         if any(n == name for n, _, _ in self._databases):
@@ -152,11 +161,15 @@ class CliDatabasesBuilder:
         self._audit_store = store
         return self
 
-    def set_dashboard_dir(self, directory: str | bool) -> "CliDatabasesBuilder":
-        """Where the dashboard's Databases page is (``@qodalis/cli-dashboard-module-databases``'s build); by
-        default the copy inside the package.  ``False`` leaves the page out."""
-        self._dashboard_dir = directory
+    def set_console_dir(self, directory: str | bool) -> "CliDatabasesBuilder":
+        """Where the Console's Databases page is (``@qodalis/console-module-databases``'s build); by default the
+        copy inside the package (``console/``).  ``False`` leaves the page out."""
+        self._console_dir = directory
         return self
+
+    def set_dashboard_dir(self, directory: str | bool) -> "CliDatabasesBuilder":
+        """Deprecated: use :meth:`set_console_dir`."""
+        return self.set_console_dir(directory)
 
     def build(self) -> CliDatabasesPlugin:
         databases = CliDatabases()
@@ -166,7 +179,7 @@ class CliDatabasesBuilder:
                 runner.add_source(source)
             databases.add(runner)
         databases.audit_store = self._audit_store
-        page = databases_page(self._dashboard_dir)
+        page = databases_page(self._console_dir)
         return CliDatabasesPlugin(
             prefix=DATABASES_PREFIX,
             router=create_databases_router(databases),
@@ -174,6 +187,6 @@ class CliDatabasesBuilder:
             module=_DatabasesModule(CliDatabasesCommandProcessor(databases)),
             route_permissions=[CliRoutePermission(DATABASES_PREFIX, DATABASES_READ, DATABASES_MIGRATE)],
             permissions=list(DATABASES_PERMISSION_ENTRIES),
-            dashboard_pages=[page] if page else [],
+            console_pages=[page] if page else [],
             _startup=[name for name, options, _ in self._databases if options.apply_on_startup],
         )

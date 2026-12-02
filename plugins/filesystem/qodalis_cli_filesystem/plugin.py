@@ -1,5 +1,5 @@
 """The filesystem plugin's entry point (``qodalis_cli.plugins``): the filesystem API, the ``fs_*`` MCP tools and the
-dashboard's Files page over folders of the server's disk.  The folders are a required setting (none by default: the
+Console's Files page over folders of the server's disk.  The folders are a required setting (none by default: the
 plugin needs configuration until some are set, then a restart), and the storage is read-only unless ``readOnly`` is
 turned off.  Refused when the host (or another plugin) already set the filesystem storage.
 

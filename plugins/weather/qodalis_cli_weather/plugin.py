@@ -1,5 +1,5 @@
 """The weather plugin's entry point (``qodalis_cli.plugins``): the ``weather`` commands, with the default place as a
-setting (``config set weather.settings.defaultLocation Paris``), read on every command.  Installed from the dashboard
+setting (``config set weather.settings.defaultLocation Paris``), read on every command.  Installed from the Console
 or added in code: ``builder.add_plugin(qodalis_cli_weather.plugin, {"defaultLocation": "Paris"})``."""
 
 from __future__ import annotations

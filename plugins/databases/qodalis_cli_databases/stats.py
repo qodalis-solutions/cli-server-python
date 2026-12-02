@@ -2,7 +2,7 @@
 
 Each metric group is read on its own: one that fails (a missing permission, e.g. SQL Server without
 ``VIEW SERVER STATE``) is left out and listed in ``unavailable``, so the rest still shows.  Counters are
-cumulative since the server started; the dashboard turns two samples into rates.
+cumulative since the server started; the Console turns two samples into rates.
 """
 
 from __future__ import annotations

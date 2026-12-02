@@ -44,4 +44,4 @@ packages = ["qodalis_cli_jobs"]
 include = ["qodalis_cli_jobs/**"]
 
 [tool.hatch.build]
-artifacts = ["qodalis_cli_jobs/dashboard/**"]
+artifacts = ["qodalis_cli_jobs/console/**"]

@@ -26,7 +26,7 @@ from typing import Any, Awaitable, Callable, Optional
 from fastapi import APIRouter, Request
 
 from qodalis_cli_server_abstractions.audit import AuditEntry, IAuditStore
-from qodalis_cli_server_abstractions.dashboard_modules import DASHBOARD_MODULES_PREFIX, module_page_of
+from qodalis_cli_server_abstractions.console_modules import CONSOLE_MODULES_PREFIX, module_page_of
 from qodalis_cli_server_abstractions.events import CliEventAudience, ICliEventBus
 
 from .cli_audit_controller import create_audit_router
@@ -34,9 +34,10 @@ from .in_memory_audit_store import InMemoryAuditStore
 
 PREFIX = "/api/v1/qcli/audit"
 
-#: The dashboard's Audit page (``@qodalis/cli-dashboard-module-audit``): its registration, served at
+#: The Console's Audit page (``@qodalis/console-module-audit``, formerly ``@qodalis/cli-dashboard-module-audit``):
+#: its registration, served at
 #: ``/qcli/modules/audit`` by the audit plugin that serves the log (once per server).
-AUDIT_DASHBOARD_PAGE = {
+AUDIT_CONSOLE_PAGE = {
     "id": "audit",
     "title": "Audit",
     "titles": {
@@ -88,10 +89,19 @@ class CliAuditPlugin:
     #: The server's event bus (set when mounted): ``audit:recorded`` after
     #: each entry recorded through :meth:`log` (or by the users plugin).
     event_bus: Optional[ICliEventBus] = None
-    #: The dashboard's Audit page, when the package carries its build.
-    dashboard_pages: list = field(default_factory=list)
+    #: The Console's Audit page, when the package carries its build.
+    console_pages: list = field(default_factory=list)
     router: APIRouter = field(init=False, repr=False)
     _listeners: list = field(default_factory=list, repr=False)
+
+    @property
+    def dashboard_pages(self) -> list[Any]:
+        """Deprecated: use ``console_pages`` (the same list; servers built before the rename read this name)."""
+        return self.console_pages
+
+    @dashboard_pages.setter
+    def dashboard_pages(self, value: list[Any]) -> None:
+        self.console_pages = value
 
     def __post_init__(self) -> None:
         self.router = create_audit_router(self)
@@ -165,7 +175,7 @@ class CliAuditBuilder:
 
     def __init__(self) -> None:
         self._store: IAuditStore | None = None
-        self._dashboard_dir: str | bool | None = None
+        self._console_dir: str | bool | None = None
 
     def set_store(self, store: IAuditStore) -> CliAuditBuilder:
         """Keep the log in ``store`` (default: in memory, the latest 1000
@@ -173,20 +183,28 @@ class CliAuditBuilder:
         self._store = store
         return self
 
-    def set_dashboard_dir(self, directory: str | bool) -> CliAuditBuilder:
-        """Where the dashboard's Audit page is (``@qodalis/cli-dashboard-module-audit``'s build); by default the
-        copy in this package (``scripts/copy_dashboard.py``). ``False`` leaves the page out."""
-        self._dashboard_dir = directory
+    def set_console_dir(self, directory: str | bool) -> CliAuditBuilder:
+        """Where the Console's Audit page is (``@qodalis/console-module-audit``'s build); by default the copy in this
+        package (``console/``, ``scripts/copy_console.py``). ``False`` leaves the page out."""
+        self._console_dir = directory
         return self
+
+    def set_dashboard_dir(self, directory: str | bool) -> CliAuditBuilder:
+        """Deprecated: use :meth:`set_console_dir`."""
+        return self.set_console_dir(directory)
 
     def build(self) -> CliAuditPlugin:
         page = module_page_of(
-            os.path.dirname(os.path.abspath(__file__)), self._dashboard_dir,
-            f"{DASHBOARD_MODULES_PREFIX}/audit", AUDIT_DASHBOARD_PAGE,
+            os.path.dirname(os.path.abspath(__file__)), self._console_dir,
+            f"{CONSOLE_MODULES_PREFIX}/audit", AUDIT_CONSOLE_PAGE,
         )
         return CliAuditPlugin(
             prefix=PREFIX,
             store=self._store or InMemoryAuditStore(),
             store_set=self._store is not None,
-            dashboard_pages=[page] if page else [],
+            console_pages=[page] if page else [],
         )
+
+
+#: Deprecated: use :data:`AUDIT_CONSOLE_PAGE`.
+AUDIT_DASHBOARD_PAGE = AUDIT_CONSOLE_PAGE

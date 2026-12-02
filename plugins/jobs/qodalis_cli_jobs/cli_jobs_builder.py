@@ -8,7 +8,7 @@ from typing import Any, Callable, Awaitable
 
 from fastapi import APIRouter
 
-from qodalis_cli_server_abstractions.dashboard_modules import DASHBOARD_MODULES_PREFIX, module_page_of
+from qodalis_cli_server_abstractions.console_modules import CONSOLE_MODULES_PREFIX, module_page_of
 from qodalis_cli_server_abstractions.events import ICliEventBus
 from qodalis_cli_server_abstractions.jobs import (
     CliJobOptions,
@@ -23,9 +23,10 @@ from .cli_jobs_controller import create_cli_jobs_router
 from .in_memory_job_storage_provider import InMemoryJobStorageProvider
 
 
-#: The dashboard's Jobs page (``@qodalis/cli-dashboard-module-jobs``): its registration, served at
+#: The Console's Jobs page (``@qodalis/console-module-jobs``, formerly ``@qodalis/cli-dashboard-module-jobs``): its
+#: registration, served at
 #: ``/qcli/modules/jobs`` with cards on the Overview, entries in the command palette (jump to a job) and a search.
-JOBS_DASHBOARD_PAGE = {
+JOBS_CONSOLE_PAGE = {
     "id": "jobs",
     "title": "Jobs",
     "titles": {
@@ -48,10 +49,19 @@ class CliJobsPlugin:
     prefix: str
     router: APIRouter
     scheduler: CliJobScheduler
-    #: The dashboard's Jobs page, when the package carries its build (mounted with the plugin).
-    dashboard_pages: list[Any] = field(default_factory=list)
+    #: The Console's Jobs page, when the package carries its build (mounted with the plugin).
+    console_pages: list[Any] = field(default_factory=list)
     #: The ``jobs`` config provider (history retention defaults), registered by ``mount_plugin``.
     config_providers: list[Any] = field(default_factory=list)
+
+    @property
+    def dashboard_pages(self) -> list[Any]:
+        """Deprecated: use ``console_pages`` (the same list; servers built before the rename read this name)."""
+        return self.console_pages
+
+    @dashboard_pages.setter
+    def dashboard_pages(self, value: list[Any]) -> None:
+        self.console_pages = value
 
     def on_mount(self, server: object) -> None:
         """Hook called by ``CliServerResult.mount_plugin``: publishes the
@@ -74,7 +84,7 @@ class CliJobsBuilder:
         self._registrations: list[tuple[ICliJob, CliJobOptions]] = []
         self._storage_provider: ICliJobStorageProvider | None = None
         self._history_retention: JobHistoryRetention | None = None
-        self._dashboard_dir: str | bool | None = None
+        self._console_dir: str | bool | None = None
         self._config_store: Any = None
 
     def set_config_store(self, store: Any) -> CliJobsBuilder:
@@ -85,11 +95,15 @@ class CliJobsBuilder:
         self._config_store = store
         return self
 
-    def set_dashboard_dir(self, directory: str | bool) -> CliJobsBuilder:
-        """Where the dashboard's Jobs page is (``@qodalis/cli-dashboard-module-jobs``'s build); by default the
-        copy in this package (``scripts/copy_dashboard.py``). ``False`` leaves the page out."""
-        self._dashboard_dir = directory
+    def set_console_dir(self, directory: str | bool) -> CliJobsBuilder:
+        """Where the Console's Jobs page is (``@qodalis/console-module-jobs``'s build); by default the copy in this
+        package (``console/``, ``scripts/copy_console.py``). ``False`` leaves the page out."""
+        self._console_dir = directory
         return self
+
+    def set_dashboard_dir(self, directory: str | bool) -> CliJobsBuilder:
+        """Deprecated: use :meth:`set_console_dir`."""
+        return self.set_console_dir(directory)
 
     def add_job(self, job: ICliJob, options: CliJobOptions) -> CliJobsBuilder:
         """Register a background job with the given options."""
@@ -138,11 +152,15 @@ class CliJobsBuilder:
         router = create_cli_jobs_router(scheduler, storage)
 
         page = module_page_of(
-            os.path.dirname(os.path.abspath(__file__)), self._dashboard_dir,
-            f"{DASHBOARD_MODULES_PREFIX}/jobs", JOBS_DASHBOARD_PAGE,
+            os.path.dirname(os.path.abspath(__file__)), self._console_dir,
+            f"{CONSOLE_MODULES_PREFIX}/jobs", JOBS_CONSOLE_PAGE,
         )
         return CliJobsPlugin(
             prefix="/api/v1/qcli/jobs", router=router, scheduler=scheduler,
-            dashboard_pages=[page] if page else [],
+            console_pages=[page] if page else [],
             config_providers=[create_jobs_config_provider(scheduler).set_store(self._config_store)],
         )
+
+
+#: Deprecated: use :data:`JOBS_CONSOLE_PAGE`.
+JOBS_DASHBOARD_PAGE = JOBS_CONSOLE_PAGE

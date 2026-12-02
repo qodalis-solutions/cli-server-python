@@ -41,7 +41,7 @@ async def authenticate_request(
     if auth_service.external_auth:
         # Ambient (adapter/cookie) credentials: state-changing requests
         # without a bearer token must come from an allowed Origin (CSRF);
-        # same-origin requests (e.g. the bundled dashboard) always pass.
+        # same-origin requests (e.g. the bundled Console) always pass.
         if request.method.upper() not in SAFE_METHODS and not has_bearer(request.headers):
             if not origin_allowed(
                 request.headers.get("origin"),

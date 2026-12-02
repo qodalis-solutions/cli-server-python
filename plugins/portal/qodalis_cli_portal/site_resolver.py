@@ -20,7 +20,7 @@ PortalSiteSource = Literal["siteDir", "package", "checkout", "bundled"]
 PORTAL_SITE_SOURCES: dict[str, str] = {
     "siteDir": "set_site_dir",
     "package": "@qodalis/cli-server-portal",
-    "checkout": "cli-server-dashboard/portal/dist",
+    "checkout": "qodalis-console/portal/dist (or cli-server-dashboard/portal/dist)",
     "bundled": "bundled with the plugin",
 }
 
@@ -38,7 +38,8 @@ def resolve_site(explicit_path: str | None = None) -> tuple[str, PortalSiteSourc
     Otherwise, in order: the npm package
     (``node_modules/@qodalis/cli-server-portal/dist``, searched upwards from
     the working directory), the sibling repository's build in a development
-    checkout (``cli-server-dashboard/portal/dist`` next to this repository)
+    checkout (``qodalis-console/portal/dist``, else its old name ``cli-server-dashboard/portal/dist``, next to this
+    repository)
     and the copy embedded in the package (``site/``, see
     ``scripts/copy_portal.py``).
     """
@@ -57,9 +58,10 @@ def resolve_site(explicit_path: str | None = None) -> tuple[str, PortalSiteSourc
     # plugins/portal/qodalis_cli_portal in a checkout of cli-server-python.
     checkout = os.path.abspath(os.path.join(this_dir, "..", "..", ".."))
     if os.path.isfile(os.path.join(checkout, "plugins", "portal", "pyproject.toml")):
-        found = _site(os.path.join(checkout, "..", "cli-server-dashboard", "portal", "dist"))
-        if found:
-            return found, "checkout"
+        for repo in ("qodalis-console", "cli-server-dashboard"):
+            found = _site(os.path.join(checkout, "..", repo, "portal", "dist"))
+            if found:
+                return found, "checkout"
 
     found = _site(os.path.join(this_dir, "site"))
     return (found, "bundled") if found else None

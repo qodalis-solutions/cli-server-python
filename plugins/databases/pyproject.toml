@@ -48,4 +48,4 @@ packages = ["qodalis_cli_databases"]
 include = ["qodalis_cli_databases/**"]
 
 [tool.hatch.build]
-artifacts = ["qodalis_cli_databases/dashboard/**"]
+artifacts = ["qodalis_cli_databases/console/**"]

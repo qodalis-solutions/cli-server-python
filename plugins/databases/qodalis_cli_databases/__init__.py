@@ -1,10 +1,10 @@
 """Qodalis CLI databases plugin: the server's PostgreSQL, MySQL/MariaDB, SQL Server and SQLite databases, their
 stats (size, connections, load, largest tables) and their migrations (versioned schema changes applied under a
-lock, recorded, and shown, run and rolled back from the dashboard, the terminal, MCP and the API)."""
+lock, recorded, and shown, run and rolled back from the Console, the terminal, MCP and the API)."""
 
 from __future__ import annotations
 
-#: The package's icon on the admin dashboard's plugins page (``CliInstalledPlugin.icon``).
+#: The package's icon on the Qodalis Console's plugins page (``CliInstalledPlugin.icon``).
 __plugin_icon__ = "🗄️"
 
 from .builder import (

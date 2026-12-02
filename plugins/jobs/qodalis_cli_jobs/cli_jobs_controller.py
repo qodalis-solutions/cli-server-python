@@ -197,7 +197,7 @@ def create_cli_jobs_router(
         until: str | None = Query(None),
         buckets: str | None = Query(None),
     ) -> Any:
-        """Run statistics for the dashboard's charts: runs started in
+        """Run statistics for the Console's charts: runs started in
         ``[since, until)`` (default: the last 24 hours) per time column by
         outcome, totals and per-job figures.  ``job``/``group``/``tag`` filter as in
         ``GET /executions``.  Declared before ``/{job_id}``."""

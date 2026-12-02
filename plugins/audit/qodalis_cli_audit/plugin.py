@@ -1,4 +1,4 @@
-"""The audit plugin's entry point (``qodalis_cli.plugins``): the audit log (``/api/v1/qcli/audit``) and the dashboard's
+"""The audit plugin's entry point (``qodalis_cli.plugins``): the audit log (``/api/v1/qcli/audit``) and the Console's
 Audit page, kept in memory (its size a setting).  On a server protected by the users plugin the host already has it
 (the users plugin brings it): the plugin's copy then declines to be mounted."""
 
