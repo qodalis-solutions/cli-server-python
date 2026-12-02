@@ -1,4 +1,4 @@
-"""``GET /api/v1/qcli/auth/mode`` tells the admin dashboard which sign-in to
+"""``GET /api/v1/qcli/auth/mode`` tells the Qodalis Console which sign-in to
 show: its own password form, or the host application's sign-in when the users
 plugin uses an external auth adapter (mirrors the .NET
 ``AdminAuthModeTests``)."""

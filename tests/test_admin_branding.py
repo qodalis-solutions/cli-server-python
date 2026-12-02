@@ -1,11 +1,11 @@
-"""Admin dashboard name and icon: validation and the ``branding`` of theme.json."""
+"""Qodalis Console name and icon: validation and the ``branding`` of theme.json."""
 
 from __future__ import annotations
 
 import pytest
 
 from qodalis_cli_admin import CliAdminBuilder, is_branding_icon, validate_admin_branding
-from tests.test_admin_theme import _dashboard_app, _get
+from tests.test_admin_theme import _console_app, _get
 
 
 def test_unset_branding_is_left_out():
@@ -50,7 +50,7 @@ def test_rejects_long_names_and_control_characters():
 
 
 async def test_branding_is_served_in_theme_json(tmp_path):
-    app = _dashboard_app(tmp_path, CliAdminBuilder().set_branding({"name": "RateBell", "cli_name": "RateBell CLI"}))
+    app = _console_app(tmp_path, CliAdminBuilder().set_branding({"name": "RateBell", "cli_name": "RateBell CLI"}))
     res = await _get(app, "/qcli/admin/theme.json")
     assert res.json() == {
         "mode": "dark",

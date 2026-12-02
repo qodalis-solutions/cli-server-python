@@ -1,4 +1,4 @@
-"""Comprehensive smoke tests for the admin dashboard plugin."""
+"""Comprehensive smoke tests for the admin plugin (the Qodalis Console)."""
 
 from __future__ import annotations
 
@@ -758,7 +758,7 @@ class TestRateLimiting:
 
 
 class TestModuleRegistryShape:
-    """The plugins API matches the node and .NET servers (dashboard contract)."""
+    """The plugins API matches the node and .NET servers (Console contract)."""
 
     def test_ids_are_module_names_with_metadata(self) -> None:
         builder = _StubBuilder(modules=[_StubModule("weather", 1), _StubModule("aws", 1)])
@@ -782,7 +782,7 @@ class TestModuleRegistryShape:
 
 
 # ---------------------------------------------------------------------------
-# Live log entries (the dashboard's Logs page tail)
+# Live log entries (the Console's Logs page tail)
 # ---------------------------------------------------------------------------
 
 
@@ -800,7 +800,7 @@ class _RecordingBus:
 
 
 class TestLogRingBufferLiveEntries:
-    """Every entry added is published as ``log:entry`` (audience ``logs:read``), so the dashboard's live tail follows."""
+    """Every entry added is published as ``log:entry`` (audience ``logs:read``), so the Console's live tail follows."""
 
     @pytest.mark.asyncio
     async def test_add_publishes_log_entry_on_the_event_bus(self) -> None:

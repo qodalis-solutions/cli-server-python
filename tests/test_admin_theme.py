@@ -1,4 +1,4 @@
-"""Admin dashboard color scheme: validation and GET /qcli/admin/theme.json."""
+"""Qodalis Console color scheme: validation and GET /qcli/admin/theme.json."""
 
 from __future__ import annotations
 
@@ -91,15 +91,15 @@ class _Stub:
         return []
 
 
-def _dashboard_app(tmp_path, builder: CliAdminBuilder) -> FastAPI:
+def _console_app(tmp_path, builder: CliAdminBuilder) -> FastAPI:
     (tmp_path / "index.html").write_text("<!doctype html><div id=root></div>")
     plugin = (
         builder.set_credentials("admin", "secret")
-        .set_dashboard_path(str(tmp_path))
+        .set_console_path(str(tmp_path))
         .build(AdminBuildDeps(registry=_Stub(), event_socket_manager=_Stub(), builder=_Stub()))
     )
     app = FastAPI()
-    app.mount(plugin.dashboard_prefix, plugin.dashboard_app)
+    app.mount(plugin.console_prefix, plugin.console_app)
     return app
 
 
@@ -109,7 +109,7 @@ async def _get(app: FastAPI, path: str):
 
 
 async def test_serves_configured_theme_without_auth(tmp_path):
-    app = _dashboard_app(
+    app = _console_app(
         tmp_path, CliAdminBuilder().set_theme({"mode": "light", "light": {"primary": "#2a6bba"}})
     )
     res = await _get(app, "/qcli/admin/theme.json")
@@ -120,7 +120,7 @@ async def test_serves_configured_theme_without_auth(tmp_path):
 
 
 async def test_serves_defaults_and_keeps_spa_fallback(tmp_path):
-    app = _dashboard_app(tmp_path, CliAdminBuilder())
+    app = _console_app(tmp_path, CliAdminBuilder())
     res = await _get(app, "/qcli/admin/theme.json")
     assert json.loads(res.content) == {"mode": "dark", "dark": {}, "light": {}}
     spa = await _get(app, "/qcli/admin/jobs")

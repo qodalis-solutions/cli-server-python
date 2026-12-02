@@ -439,19 +439,19 @@ def test_a_data_explorer_source_added_at_runtime_follows_the_data_explorer_rules
 
 def test_the_data_explorer_alone_serves_its_api_and_page_without_sources(tmp_path):
     """Installed without a source (the marketplace's ``data-explorer``), its API answers an empty list instead of the
-    framework's 404, which the dashboard's page reads as "server plugin not installed"."""
+    framework's 404, which the Console's page reads as "server plugin not installed"."""
     from qodalis_cli_data_explorer import plugin as data_explorer
 
     page = tmp_path / "page"
     page.mkdir()
     (page / "extension.js").write_text("export default {};")
     (page / "extension.css").write_text("")
-    result = server(tmp_path, lambda b: b.add_plugin(data_explorer), dashboard_pages={"data-explorer": str(page)})
+    result = server(tmp_path, lambda b: b.add_plugin(data_explorer), console_pages={"data-explorer": str(page)})
     with TestClient(result.app) as client:
         assert states(result)["data-explorer"]["status"] == "loaded"
         sources = client.get("/api/qcli/data-explorer/sources")
         assert sources.status_code == 200 and sources.json() == []
-        assert "data-explorer" in [e.id for e in result.builder.dashboard_extensions]
+        assert "data-explorer" in [e.id for e in result.builder.console_extensions]
 
 
 def test_without_the_data_explorer_its_api_is_missing(tmp_path):

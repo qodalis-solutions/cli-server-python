@@ -16,7 +16,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli_admin import AdminBuildDeps, CliAdminBuilder, DashboardMarketplaceOptions, read_wheel, satisfies_server_range
+from qodalis_cli_admin import AdminBuildDeps, CliAdminBuilder, ConsoleMarketplaceOptions, read_wheel, satisfies_server_range
 
 from .command_helpers import V1, add_users, protect, run_command
 from .server_plugin_helpers import (
@@ -76,8 +76,8 @@ class Host:
             self.result.builder.set_config_audit_store(_Store())
         self.result.event_bus.subscribe("server:*", self.events.append)
         self.users = protect(self.result) if users is not None else None
-        builder = CliAdminBuilder().set_marketplace(DashboardMarketplaceOptions(
-            url=MARKET, dir=os.path.join(data_dir, "dashboard-plugins"), fetch=self.net.fetch, install=install,
+        builder = CliAdminBuilder().set_marketplace(ConsoleMarketplaceOptions(
+            url=MARKET, dir=os.path.join(data_dir, "console-plugins"), fetch=self.net.fetch, install=install,
             pypi_url=PYPI, pip=self.pip, server_version=SERVER_VERSION, trusted_dependencies=trusted,
         ))
         secret = "server-marketplace-test-secret-0123456789"
@@ -859,7 +859,7 @@ def test_admin_plugins_search_installed_install_update_remove(start):
     search = host.run("admin plugins search hello").text
     assert "hello" in search and HELLO_PACKAGE in search and "installable" in search
     out = host.run("admin plugins install hello@1.1.0").text
-    assert out == f"Installed hello: {HELLO_PACKAGE}==1.1.0.\nRestart the server to apply it: admin restart (or the dashboard)."
+    assert out == f"Installed hello: {HELLO_PACKAGE}==1.1.0.\nRestart the server to apply it: admin restart (or the Console)."
     listed = host.run("admin plugins installed").text
     assert "pending restart" in listed and "1.1.0" in listed
     assert host.run("admin plugins update hello").text.startswith("Updated hello from 1.1.0 to 1.2.0.")

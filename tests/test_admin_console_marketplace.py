@@ -1,9 +1,9 @@
-"""Dashboard plugins from the marketplace (admin plugin): browsing with annotations, the trust policy (verified, listed,
-off), the dashboard API, downloads from jsDelivr then unpkg checked against the marketplace's sha384 (a mismatch
+"""Console plugins from the marketplace (admin plugin): browsing with annotations, the trust policy (verified, listed,
+off), the Console API, downloads from jsDelivr then unpkg checked against the marketplace's sha384 (a mismatch
 stores nothing), an unreachable marketplace, install / update / remove, live registration and serving at
 /qcli/modules/<id>/, persistence across a restart, id clashes, path-traversal-safe names, permissions on a protected
-server, audit and events, and the ``admin dashboard`` command.  A fake marketplace and CDN
-(dashboard_marketplace_helpers): no network."""
+server, audit and events, and the ``admin console`` command.  A fake marketplace and CDN
+(console_marketplace_helpers): no network."""
 
 from __future__ import annotations
 
@@ -24,16 +24,16 @@ from qodalis_cli_admin import (
     AdminBuildDeps,
     CliAdminBuilder,
     MarketplaceResponse,
-    compare_dashboard_plugin_versions,
-    dashboard_plugin_dir_name,
-    dashboard_plugin_id,
-    is_valid_dashboard_plugin_name,
+    compare_console_plugin_versions,
+    console_plugin_dir_name,
+    console_plugin_id,
+    is_valid_console_plugin_name,
     python_server_package,
     sha384_integrity,
 )
 
 from .command_helpers import V1
-from .dashboard_marketplace_helpers import (  # noqa: F401 - start is a fixture
+from .console_marketplace_helpers import (  # noqa: F401 - start is a fixture
     API,
     BASE,
     JOBS,
@@ -52,27 +52,27 @@ from .dashboard_marketplace_helpers import (  # noqa: F401 - start is a fixture
 
 
 def test_derives_the_page_id_official_modules_by_suffix_else_the_extension_id_else_the_name():
-    assert dashboard_plugin_id("@qodalis/cli-dashboard-module-jobs") == "jobs"
-    assert dashboard_plugin_id("@qodalis/cli-dashboard-module-data-explorer", "other") == "data-explorer"
-    assert dashboard_plugin_id("@acme/cli-dashboard-tickets", "helpdesk") == "helpdesk"
-    assert dashboard_plugin_id("@acme/cli-dashboard-tickets", "Bad Id") == "tickets"
-    assert dashboard_plugin_id("@acme/cli-dashboard-plugin-crm") == "crm"
-    assert dashboard_plugin_id("my.page_v2") == "my-page-v2"
-    assert dashboard_plugin_id("___") is None
+    assert console_plugin_id("@qodalis/cli-dashboard-module-jobs") == "jobs"
+    assert console_plugin_id("@qodalis/cli-dashboard-module-data-explorer", "other") == "data-explorer"
+    assert console_plugin_id("@acme/cli-dashboard-tickets", "helpdesk") == "helpdesk"
+    assert console_plugin_id("@acme/cli-dashboard-tickets", "Bad Id") == "tickets"
+    assert console_plugin_id("@acme/cli-dashboard-plugin-crm") == "crm"
+    assert console_plugin_id("my.page_v2") == "my-page-v2"
+    assert console_plugin_id("___") is None
 
 
 def test_keeps_names_inside_the_storage_directory():
-    assert dashboard_plugin_dir_name("@acme/tickets") == "@acme+tickets"
-    assert dashboard_plugin_dir_name("tickets") == "tickets"
+    assert console_plugin_dir_name("@acme/tickets") == "@acme+tickets"
+    assert console_plugin_dir_name("tickets") == "tickets"
     for bad in ["../etc", "..", ".hidden", "@acme/../../x", "a/b", "@acme/x/y", "UPPER", "a\\b", "", "x" * 215, "@/x", "a\0b", "x\n"]:
-        assert is_valid_dashboard_plugin_name(bad) is False
+        assert is_valid_console_plugin_name(bad) is False
         with pytest.raises(Exception, match="invalid package name"):
-            dashboard_plugin_dir_name(bad)
+            console_plugin_dir_name(bad)
 
 
 def test_compares_versions_as_semver_prereleases_before_their_release():
     versions = ["1.0.0", "1.0.0-beta.10", "1.0.0-beta.2", "0.9.9", "1.0.0-alpha", "1.10.0", "1.2.0"]
-    assert sorted(versions, key=functools.cmp_to_key(compare_dashboard_plugin_versions)) == [
+    assert sorted(versions, key=functools.cmp_to_key(compare_console_plugin_versions)) == [
         "0.9.9", "1.0.0-alpha", "1.0.0-beta.2", "1.0.0-beta.10", "1.0.0", "1.2.0", "1.10.0",
     ]
 
@@ -93,7 +93,7 @@ def test_get_root_reports_the_marketplace_the_policy_and_the_dashboard_api(start
     res = h.get(BASE)
     assert res.status_code == 200
     assert res.headers["cache-control"] == "no-store"
-    assert res.json() == {"marketplaceUrl": MARKET, "install": "verified", "dashboardApi": 1}
+    assert res.json() == {"marketplaceUrl": MARKET, "install": "verified", "consoleApi": 1, "dashboardApi": 1}
     assert h.client.get(BASE).status_code == 401
 
 
@@ -124,7 +124,7 @@ def test_get_plugins_proxies_kind_dashboard_and_annotates_each_item(start):
         False, "unverified publisher", None,
     )
     assert (by_name["@acme/cli-dashboard-next"]["allowed"], by_name["@acme/cli-dashboard-next"]["blockedReason"]) == (
-        False, "needs dashboard API 2",
+        False, "needs Console API 2",
     )
 
 
@@ -182,7 +182,7 @@ def test_get_plugin_returns_details_and_versions_annotated_scoped_names_raw_or_e
         assert versions["1.0.0"]["allowed"] is True
         assert [f["path"] for f in versions["1.0.0"]["files"]] == ["dist/extension.js", "dist/extension.css"]
         assert (versions["1.1.0"]["allowed"], versions["1.1.0"]["blockedReason"]) == (False, "version flagged")
-        assert (versions["2.0.0"]["allowed"], versions["2.0.0"]["blockedReason"]) == (False, "needs dashboard API 2")
+        assert (versions["2.0.0"]["allowed"], versions["2.0.0"]["blockedReason"]) == (False, "needs Console API 2")
     assert h.get(f"{BASE}/plugins/@acme/missing").json() == {"error": "plugin not found: @acme/missing"}
     assert h.get(f"{BASE}/plugins/..%2F..%2Fetc").status_code == 400
 
@@ -270,10 +270,10 @@ def test_installs_the_newest_fitting_version_stored_registered_live_and_served(s
     assert len(h.audit) == 1
     entry = h.audit[0]
     assert (entry.event, entry.username, entry.actor, entry.target, entry.details, entry.properties) == (
-        "dashboard.plugin.install", "admin", "admin", JOBS, f"{JOBS}@1.1.0", {"name": JOBS, "version": "1.1.0", "id": "jobs"},
+        "console.plugin.install", "admin", "admin", JOBS, f"{JOBS}@1.1.0", {"name": JOBS, "version": "1.1.0", "id": "jobs"},
     )
     assert [(e.type, e.data, e.audience.permission) for e in h.events] == [
-        ("dashboard:extensions-changed", {"action": "install", "name": JOBS, "version": "1.1.0", "id": "jobs"}, "admin:access"),
+        ("console:extensions-changed", {"action": "install", "name": JOBS, "version": "1.1.0", "id": "jobs"}, "admin:access"),
     ]
 
     # GET /installed, the list item now annotated
@@ -287,7 +287,7 @@ def test_installs_a_given_version_and_refuses_unknown_unlisted_invalid_and_too_n
     h = start(net=net)
     assert h.post({"name": TICKETS, "version": "9.9.9"}).json() == {"error": f"version not found: {TICKETS}@9.9.9"}
     assert h.post({"name": TICKETS, "version": "1.1.0"}).status_code == 404
-    assert h.post({"name": TICKETS, "version": "2.0.0"}).json() == {"error": "needs dashboard API 2"}
+    assert h.post({"name": TICKETS, "version": "2.0.0"}).json() == {"error": "needs Console API 2"}
     assert h.post({"name": TICKETS, "version": "../1"}).json() == {"error": "invalid version"}
     assert h.post({}).json() == {"error": "invalid package name"}
     assert h.post({"name": "@acme/missing"}).json() == {"error": "plugin not found: @acme/missing"}
@@ -304,7 +304,7 @@ def test_refuses_a_newer_dashboard_api_a_web_plugin_and_bad_file_records(start):
     net.publish("@acme/cli-dashboard-bad", [{"version": "1.0.0"}])
     net.plugins["@acme/cli-dashboard-bad"]["versions"][0]["files"][0]["path"] = "../../evil.js"
     h = start(net=net)
-    assert h.post({"name": "@acme/cli-dashboard-next"}).json() == {"error": "needs dashboard API 2"}
+    assert h.post({"name": "@acme/cli-dashboard-next"}).json() == {"error": "needs Console API 2"}
     # The marketplace answers 404 for a plugin of another kind
     assert h.post({"name": "@acme/web-thing"}).json() == {"error": "plugin not found: @acme/web-thing"}
     bad = h.post({"name": "@acme/cli-dashboard-bad"})
@@ -388,13 +388,13 @@ def test_a_page_added_in_code_is_installed_with_source_code_and_install_is_refus
     net.publish("@acme/cli-dashboard-billing", [{"version": "1.0.0"}], extension_id="billing")
 
     def configure(r: Any) -> None:
-        r.builder.add_dashboard_extension(
+        r.builder.add_console_extension(
             {"id": "jobs", "title": "Jobs", "entry": "/qcli/modules/jobs/extension.js", "package": JOBS, "version": "1.0.0"},
         )
         # no package: an official module's page by its id
-        r.builder.add_dashboard_extension({"id": "users", "title": "Users", "entry": "/qcli/modules/users/extension.js"})
+        r.builder.add_console_extension({"id": "users", "title": "Users", "entry": "/qcli/modules/users/extension.js"})
         # a third-party page without a package is not matched by its id
-        r.builder.add_dashboard_extension({"id": "billing", "title": "Billing", "entry": "/x/billing.js"})
+        r.builder.add_console_extension({"id": "billing", "title": "Billing", "entry": "/x/billing.js"})
 
     h = start(net=net, configure=configure)
     items = {i["name"]: i for i in h.get(f"{BASE}/plugins").json()["items"]}
@@ -410,14 +410,14 @@ def test_a_page_added_in_code_is_installed_with_source_code_and_install_is_refus
     # not a marketplace install: nothing to update or remove here
     assert h.put(JOBS, {}).status_code == 404
     assert h.delete(JOBS).status_code == 404
-    assert "added in code 1.0.0, newer version in the marketplace" in h.run("admin dashboard search").text
+    assert "added in code 1.0.0, newer version in the marketplace" in h.run("admin console search").text
 
 
 def test_an_id_taken_by_another_extension_is_a_409(start):
     net = FakeNet()
     net.publish(JOBS, [{"version": "1.0.0"}])
     net.publish("@acme/cli-dashboard-billing", [{"version": "1.0.0"}], extension_id="billing")
-    h = start(net=net, configure=lambda r: r.builder.add_dashboard_extension(
+    h = start(net=net, configure=lambda r: r.builder.add_console_extension(
         {"id": "jobs", "title": "Jobs", "entry": "/qcli/modules/jobs/extension.js"},
     ))
     res = h.post({"name": JOBS})
@@ -472,7 +472,7 @@ def test_updates_to_the_newest_version_same_page_id_old_version_deleted(start):
     assert "version: '1.2.0'" in h.client.get("/qcli/modules/tickets/extension.js").text
     update = h.audit[1]
     assert (update.event, update.details, update.properties) == (
-        "dashboard.plugin.update", f"{TICKETS} 1.0.0 -> 1.2.0",
+        "console.plugin.update", f"{TICKETS} 1.0.0 -> 1.2.0",
         {"name": TICKETS, "version": "1.2.0", "id": "tickets", "previousVersion": "1.0.0"},
     )
     assert [e.data["action"] for e in h.events] == ["install", "update"]
@@ -505,7 +505,7 @@ def test_removes_a_plugin_page_unregistered_files_deleted_audited_and_published(
     ids = [e["id"] for e in h.extensions()]
     assert "jobs" in ids and "tickets" not in ids
     assert h.client.get("/qcli/modules/tickets/extension.js").status_code == 404
-    assert [a.event for a in h.audit] == ["dashboard.plugin.install", "dashboard.plugin.install", "dashboard.plugin.remove"]
+    assert [a.event for a in h.audit] == ["console.plugin.install", "console.plugin.install", "console.plugin.remove"]
     assert h.events[2].data == {"action": "remove", "name": TICKETS, "version": "1.0.0", "id": "tickets"}
     with open(os.path.join(h.dir, "installed.json"), encoding="utf-8") as f:
         assert [p["name"] for p in json.load(f)["plugins"]] == [JOBS]
@@ -560,7 +560,7 @@ def test_skips_tampered_files_and_taken_ids_and_survives_a_broken_installed_json
     with open(os.path.join(first.dir, "@acme+cli-dashboard-tickets", "1.0.0", "extension.js"), "w", encoding="utf-8") as f:
         f.write('alert("tampered")')
 
-    second = start(net=net, dir=first.dir, configure=lambda r: r.builder.add_dashboard_extension(
+    second = start(net=net, dir=first.dir, configure=lambda r: r.builder.add_console_extension(
         {"id": "jobs", "title": "Host jobs", "entry": "/jobs.js"},
     ))
     extensions = second.extensions()
@@ -587,7 +587,7 @@ def test_set_marketplace_false_serves_no_marketplace_routes_and_loads_nothing():
         client = TestClient(result.app)
         token = client.post(f"{V1}/auth/login", json={"username": "admin", "password": "pass"}).json()["token"]
         assert client.get(BASE, headers={"Authorization": f"Bearer {token}"}).status_code == 404
-        assert not any(p.command == "dashboard" for p in result.registry.find_processor("admin").processors)
+        assert not any(p.command == "console" for p in result.registry.find_processor("admin").processors)
     finally:
         admin.log_buffer.uninstall_handler()
 
@@ -616,9 +616,11 @@ def test_the_default_directory_is_qcli_data_dashboard_plugins_below_the_working_
     )
     admin.log_buffer.uninstall_handler()
     assert admin.marketplace is not None
-    assert admin.marketplace.dir == os.path.join(str(tmp_path.resolve()), "qcli-data", "dashboard-plugins") or \
-        os.path.realpath(admin.marketplace.dir) == os.path.realpath(os.path.join(tmp_path, "qcli-data", "dashboard-plugins"))
-    assert admin.marketplace.info() == {"marketplaceUrl": "https://plugins.qodalis.com", "install": "verified", "dashboardApi": 1}
+    assert admin.marketplace.dir == os.path.join(str(tmp_path.resolve()), "qcli-data", "console-plugins") or \
+        os.path.realpath(admin.marketplace.dir) == os.path.realpath(os.path.join(tmp_path, "qcli-data", "console-plugins"))
+    assert admin.marketplace.info() == {
+        "marketplaceUrl": "https://plugins.qodalis.com", "install": "verified", "consoleApi": 1, "dashboardApi": 1,
+    }
 
 
 # --------------------------------------------------------------------------- protected server
@@ -626,7 +628,7 @@ def test_the_default_directory_is_qcli_data_dashboard_plugins_below_the_working_
 
 def test_reading_needs_admin_access_changes_need_dashboard_install(start):
     h = start(users={
-        "viewer": ["admin:access"], "installer": ["admin:access", "dashboard:install"], "outsider": ["files:read"],
+        "viewer": ["admin:access"], "installer": ["admin:access", "console:install"], "outsider": ["files:read"],
     })
     h.net.publish(TICKETS, [{"version": "1.0.0"}])
     assert h.client.get(BASE).status_code == 401
@@ -636,7 +638,7 @@ def test_reading_needs_admin_access_changes_need_dashboard_install(start):
 
     denied = h.post({"name": TICKETS}, "viewer")
     assert denied.status_code == 403
-    assert "dashboard:install" in denied.text
+    assert "console:install" in denied.text
     assert h.put(TICKETS, {}, "viewer").status_code == 403
     assert h.delete(TICKETS, "viewer").status_code == 403
 
@@ -645,14 +647,15 @@ def test_reading_needs_admin_access_changes_need_dashboard_install(start):
     assert ok.json()["installedBy"] == "installer"
     assert h.delete(TICKETS, "root").status_code == 200
     # the users plugin's audit log has both
-    audit = h.get(f"{V1}/audit?event=dashboard.plugin.install", "root")
+    audit = h.get(f"{V1}/audit?event=console.plugin.install", "root")
     assert audit.status_code == 200
     assert "installer" in audit.text
-    assert "dashboard.plugin.remove" in h.get(f"{V1}/audit?event=dashboard.plugin.remove", "root").text
-    # dashboard:install is in the catalog
+    assert "console.plugin.remove" in h.get(f"{V1}/audit?event=console.plugin.remove", "root").text
+    # console:install is in the catalog
     catalog = h.get(f"{V1}/permissions", "root").json()
     assert {
-        "name": "dashboard:install", "description": "Install, update and remove dashboard plugins from the marketplace",
+        "name": "console:install",
+        "description": "Install, update and remove Console plugins from the marketplace (dashboard:install, its old name, is the same)",
         "group": "Server", "surface": "cli",
     } in catalog
 
@@ -667,21 +670,21 @@ def test_the_files_of_installed_plugins_are_served_without_sign_in(start):
 def test_the_command_install_update_remove_need_dashboard_install_list_and_search_admin_access(start):
     h = start(users={
         "viewer": ["admin:access", "commands:execute"],
-        "installer": ["admin:access", "commands:execute", "dashboard:install"],
+        "installer": ["admin:access", "commands:execute", "console:install"],
     })
     h.net.publish(TICKETS, [{"version": "1.0.0"}])
-    dashboard = next(p for p in h.result.registry.find_processor("admin").processors if p.command == "dashboard")
-    assert {p.command: p.required_permissions for p in dashboard.processors} == {
-        "list": None, "search": None, "info": None, "install": ["dashboard:install"], "update": ["dashboard:install"], "remove": ["dashboard:install"],
+    console = next(p for p in h.result.registry.find_processor("admin").processors if p.command == "console")
+    assert {p.command: p.required_permissions for p in console.processors} == {
+        "list": None, "search": None, "info": None, "install": ["console:install"], "update": ["console:install"], "remove": ["console:install"],
     }
-    assert h.run("admin dashboard search", "viewer").status == 200
-    assert h.run(f"admin dashboard install {TICKETS}", "viewer").status == 403
-    installed = h.run(f"admin dashboard install {TICKETS}", "installer")
-    assert installed.text == f'Installed {TICKETS}@1.0.0: the dashboard page "cli-dashboard-tickets" (/x/tickets).'
+    assert h.run("admin console search", "viewer").status == 200
+    assert h.run(f"admin console install {TICKETS}", "viewer").status == 403
+    installed = h.run(f"admin console install {TICKETS}", "installer")
+    assert installed.text == f'Installed {TICKETS}@1.0.0: the Console page "cli-dashboard-tickets" (/x/tickets).'
     assert h.get(f"{BASE}/installed", "root").json()[0]["installedBy"] == "installer"
 
 
-# --------------------------------------------------------------------------- the admin dashboard command
+# --------------------------------------------------------------------------- the admin console command
 
 
 def test_command_list_search_install_name_at_version_update_remove(start):
@@ -694,42 +697,42 @@ def test_command_list_search_install_name_at_version_update_remove(start):
     def run(line: str) -> str:
         return h.run(line).text
 
-    assert run("admin dashboard") == (
-        f"No dashboard plugins installed (marketplace {MARKET}, install: verified; admin dashboard search <query> finds some)."
+    assert run("admin console") == (
+        f"No Console plugins installed (marketplace {MARKET}, install: verified; admin console search <query> finds some)."
     )
-    assert run("admin dashboard search") == "\n".join([
+    assert run("admin console search") == "\n".join([
         "Package                      Version  Publisher         Status",
         f"{TICKETS}  1.1.0    @acme (verified)  installable; needs server plugin acme-cli-server-plugin-tickets",
         "@other/cli-dashboard-crm     0.1.0    @other            blocked: unverified publisher",
     ])
-    assert run("admin dashboard search nothing-like-this") == 'No dashboard plugins match "nothing-like-this".'
+    assert run("admin console search nothing-like-this") == 'No Console plugins match "nothing-like-this".'
 
-    assert run(f"admin dashboard install {TICKETS}@1.0.0") == f'Installed {TICKETS}@1.0.0: the dashboard page "Tickets" (/x/tickets).'
-    assert run(f"admin dashboard install {TICKETS}") == f"Error: already installed: {TICKETS}@1.0.0"
-    assert run("admin dashboard install @other/cli-dashboard-crm") == "Error: publisher not verified"
-    assert run("admin dashboard install ../../etc") == "Error: invalid package name"
-    assert run("admin dashboard install") == "Error: name one package: admin dashboard install <name>[@version]"
+    assert run(f"admin console install {TICKETS}@1.0.0") == f'Installed {TICKETS}@1.0.0: the Console page "Tickets" (/x/tickets).'
+    assert run(f"admin console install {TICKETS}") == f"Error: already installed: {TICKETS}@1.0.0"
+    assert run("admin console install @other/cli-dashboard-crm") == "Error: publisher not verified"
+    assert run("admin console install ../../etc") == "Error: invalid package name"
+    assert run("admin console install") == "Error: name one package: admin console install <name>[@version]"
 
-    lines = run("admin dashboard list").split("\n")
-    assert lines[0] == f"1 dashboard plugin(s) from {MARKET} (install: verified)"
+    lines = run("admin console list").split("\n")
+    assert lines[0] == f"1 Console plugin(s) from {MARKET} (install: verified)"
     assert lines[1] == "ID       Package                      Version                   Installed            By"
     assert re.fullmatch(
         rf"tickets  {re.escape(TICKETS)}  1\.0\.0 \(update available\)  \d{{4}}-\d\d-\d\d \d\d:\d\d:\d\d  anonymous", lines[2],
     )
-    listed = json.loads(run("admin dashboard --json"))
+    listed = json.loads(run("admin console --json"))
     assert len(listed) == 1
     assert (listed[0]["name"], listed[0]["version"], listed[0]["updateAvailable"]) == (TICKETS, "1.0.0", True)
-    assert "installed 1.0.0, update available" in run("admin dashboard search tickets")
+    assert "installed 1.0.0, update available" in run("admin console search tickets")
 
-    assert run(f"admin dashboard update {TICKETS}") == f"Updated {TICKETS} from 1.0.0 to 1.1.0."
-    assert run(f"admin dashboard update {TICKETS}") == f"{TICKETS} is already at 1.1.0, the newest version."
-    assert run("admin dashboard update @acme/none") == "Error: not installed: @acme/none"
-    assert run(f"admin dashboard remove {TICKETS}") == f"Removed {TICKETS}@1.1.0 (the page tickets)."
-    assert run(f"admin dashboard remove {TICKETS}") == f"Error: not installed: {TICKETS}"
+    assert run(f"admin console update {TICKETS}") == f"Updated {TICKETS} from 1.0.0 to 1.1.0."
+    assert run(f"admin console update {TICKETS}") == f"{TICKETS} is already at 1.1.0, the newest version."
+    assert run("admin console update @acme/none") == "Error: not installed: @acme/none"
+    assert run(f"admin console remove {TICKETS}") == f"Removed {TICKETS}@1.1.0 (the page tickets)."
+    assert run(f"admin console remove {TICKETS}") == f"Error: not installed: {TICKETS}"
     assert [(a.event, a.username) for a in h.audit] == [
-        ("dashboard.plugin.install", "anonymous"),
-        ("dashboard.plugin.update", "anonymous"),
-        ("dashboard.plugin.remove", "anonymous"),
+        ("console.plugin.install", "anonymous"),
+        ("console.plugin.update", "anonymous"),
+        ("console.plugin.remove", "anonymous"),
     ]
 
 
@@ -749,12 +752,12 @@ def test_command_install_update_remove_refused_to_anonymous_callers_reads_allowe
     net = FakeNet()
     net.publish(TICKETS, [{"version": "1.0.0"}], title="Tickets")
     h = start(net=net)
-    refused = "Error: sign-in required: protect the server (users plugin) or set allow_anonymous_admin=True (dashboard:install)"
-    for line in (f"admin dashboard install {TICKETS}", f"admin dashboard update {TICKETS}", f"admin dashboard remove {TICKETS}"):
+    refused = "Error: sign-in required: protect the server (users plugin) or set allow_anonymous_admin=True (console:install)"
+    for line in (f"admin console install {TICKETS}", f"admin console update {TICKETS}", f"admin console remove {TICKETS}"):
         res = h.run(line)
         assert (res.text, res.exit_code) == (refused, 1)  # exit code 1, as on Node
         assert res.body["outputs"][0]["style"] == "error"
-    search = h.run("admin dashboard search")
+    search = h.run("admin console search")
     assert TICKETS in search.text and search.exit_code == 0
     assert h.get(f"{BASE}/installed").json() == []
 
@@ -763,5 +766,5 @@ def test_command_reports_an_unreachable_marketplace(start):
     net = FakeNet()
     net.marketplace_down = True
     h = start(net=net, anonymous_admin=True)
-    assert h.run("admin dashboard search").text == "Error: marketplace unreachable"
-    assert h.run(f"admin dashboard install {TICKETS}").text == "Error: marketplace unreachable"
+    assert h.run("admin console search").text == "Error: marketplace unreachable"
+    assert h.run(f"admin console install {TICKETS}").text == "Error: marketplace unreachable"

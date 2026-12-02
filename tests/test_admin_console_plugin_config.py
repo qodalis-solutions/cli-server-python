@@ -1,9 +1,9 @@
-"""Settings of dashboard plugins from the marketplace (admin plugin): the ``dashboard-plugins`` config provider with a
+"""Settings of Console plugins from the marketplace (admin plugin): the ``console-plugins`` config provider with a
 section per installed plugin with settings (entries and defaults from the version's ``config.entries``), install-time
 values checked before anything is downloaded, values kept or dropped on update, deleted on remove, restored after a
 restart from installed.json (offline), invalid or secret settings from the marketplace refused, GET
 /installed/{name}/config, ``config set`` through the existing command, ``config:changed``, the store resolution,
-permissions, and ``admin dashboard install|update --config`` and ``admin dashboard info``.  No network."""
+permissions, and ``admin console install|update --config`` and ``admin console info``.  No network."""
 
 from __future__ import annotations
 
@@ -18,17 +18,17 @@ import pytest
 
 from qodalis_cli import CliServerConfigOptions
 from qodalis_cli_admin import (
-    DASHBOARD_PLUGIN_CONFIG_MAX_ENTRIES,
-    parse_dashboard_plugin_config,
-    validate_dashboard_plugin_config_values,
+    CONSOLE_PLUGIN_CONFIG_MAX_ENTRIES,
+    parse_console_plugin_config,
+    validate_console_plugin_config_values,
 )
 from qodalis_cli_server_abstractions.config import InMemoryConfigStore, JsonFileConfigStore
 
 from .command_helpers import V1
-from .dashboard_marketplace_helpers import BASE, MARKET, TICKETS, FakeNet, Host, start  # noqa: F401 - start is a fixture
+from .console_marketplace_helpers import BASE, MARKET, TICKETS, FakeNet, Host, start  # noqa: F401 - start is a fixture
 
 CONFIG = f"{V1}/config"
-SECTION = f"{CONFIG}/dashboard-plugins/tickets"
+SECTION = f"{CONFIG}/console-plugins/tickets"
 
 #: The settings of the tickets page, version 1.
 SETTINGS_V1 = {
@@ -76,11 +76,11 @@ def values_of(h: Host, user: Optional[str] = None) -> Any:
 
 
 def sections(h: Host, user: Optional[str] = None) -> list[dict[str, Any]]:
-    return h.get(f"{CONFIG}/dashboard-plugins", user).json()["sections"]
+    return h.get(f"{CONFIG}/console-plugins", user).json()["sections"]
 
 
 def parsed(raw: Any) -> Any:
-    config = parse_dashboard_plugin_config(raw)
+    config = parse_console_plugin_config(raw)
     return config.to_dict() if config is not None else None
 
 
@@ -113,9 +113,9 @@ def test_parses_a_config_known_fields_kept_defaults_filled_with_none_no_entries_
             {"key": "f", "type": "boolean", "default": False},
         ],
     }
-    assert parse_dashboard_plugin_config(None) is None
-    assert parse_dashboard_plugin_config({"entries": []}) is None
-    assert parse_dashboard_plugin_config({}) is None
+    assert parse_console_plugin_config(None) is None
+    assert parse_console_plugin_config({"entries": []}) is None
+    assert parse_console_plugin_config({}) is None
 
 
 def _entry(**e: Any) -> dict[str, Any]:
@@ -123,11 +123,11 @@ def _entry(**e: Any) -> dict[str, Any]:
 
 
 @pytest.mark.parametrize("config, reason", [
-    (_entry(type="secret"), "k: secret settings are not allowed (a dashboard plugin runs in the browser)"),
+    (_entry(type="secret"), "k: secret settings are not allowed (a Console plugin runs in the browser)"),
     ("text", "config must be an object"),
     ([], "config must be an object"),
     ({"entries": "x"}, "config.entries must be a list"),
-    ({"entries": [{"key": f"k{i}", "type": "string"} for i in range(DASHBOARD_PLUGIN_CONFIG_MAX_ENTRIES + 1)]}, "config has more than 50 entries"),
+    ({"entries": [{"key": f"k{i}", "type": "string"} for i in range(CONSOLE_PLUGIN_CONFIG_MAX_ENTRIES + 1)]}, "config has more than 50 entries"),
     ({"entries": [{"key": "k", "type": "string", "default": "x" * (33 * 1024)}]}, "config is larger than 32 KB"),
     ({"entries": ["k"]}, "every config entry must be an object"),
     ({"entries": [{"key": "1abc", "type": "string"}]}, "invalid config key: 1abc"),
@@ -151,20 +151,20 @@ def _entry(**e: Any) -> dict[str, Any]:
 ])
 def test_refuses_a_secret_entry_and_every_malformed_config_with_the_reason(config: Any, reason: str):
     with pytest.raises(ValueError, match=re.escape(reason)):
-        parse_dashboard_plugin_config(config)
+        parse_console_plugin_config(config)
 
 
 def test_checks_values_against_the_settings_unknown_keys_types_and_rules_none_keeps_the_default():
-    config = parse_dashboard_plugin_config(SETTINGS_V1)
-    assert validate_dashboard_plugin_config_values(config, {"refreshSeconds": 60, "columns": ["a"], "mode": "full"}) == {}
-    assert validate_dashboard_plugin_config_values(config, {"refreshSeconds": None}) == {}
-    assert validate_dashboard_plugin_config_values(config, {"refreshSeconds": 1, "columns": "a", "mode": "huge", "nope": 1}) == {
+    config = parse_console_plugin_config(SETTINGS_V1)
+    assert validate_console_plugin_config_values(config, {"refreshSeconds": 60, "columns": ["a"], "mode": "full"}) == {}
+    assert validate_console_plugin_config_values(config, {"refreshSeconds": None}) == {}
+    assert validate_console_plugin_config_values(config, {"refreshSeconds": 1, "columns": "a", "mode": "huge", "nope": 1}) == {
         "refreshSeconds": "must be at least 5",
         "columns": "must be a list of strings",
         "mode": "must be one of: compact, full",
         "nope": "unknown setting",
     }
-    assert validate_dashboard_plugin_config_values(None, {"a": 1}) == {"a": "unknown setting"}
+    assert validate_console_plugin_config_values(None, {"a": 1}) == {"a": "unknown setting"}
 
 
 # --------------------------------------------------------------------------- install
@@ -180,11 +180,11 @@ def test_install_creates_the_plugins_section_with_the_versions_entries_and_their
     assert (body["name"], body["id"], body["hasConfig"]) == (TICKETS, "tickets", True)
     assert "warnings" not in body
 
-    provider = h.get(f"{CONFIG}/dashboard-plugins")
+    provider = h.get(f"{CONFIG}/console-plugins")
     assert provider.status_code == 200
     view = provider.json()
     assert (view["id"], view["title"], view["writable"], view["storage"]["kind"], view["store"]["kind"]) == (
-        "dashboard-plugins", "Dashboard plugins", True, "store", "memory",
+        "console-plugins", "Console plugins", True, "store", "memory",
     )
     assert view["sections"] == [
         {
@@ -215,7 +215,7 @@ def test_install_creates_the_plugins_section_with_the_versions_entries_and_their
     ]
     # the entries are kept with the plugin, for restarts
     assert saved_plugins(h)[0]["config"] == parsed(SETTINGS_V1)
-    # the values the dashboard passes to the page
+    # the values the Console passes to the page
     values = h.get(f"{BASE}/installed/{TICKETS}/config")
     assert values.status_code == 200
     assert values.headers["cache-control"] == "no-store"
@@ -267,12 +267,12 @@ def test_applies_valid_values_given_with_the_install_stored_audited_config_chang
     assert [(e.type, e.data, e.audience.permission) for e in events] == [(
         "config:changed",
         {
-            "provider": "dashboard-plugins", "section": "tickets", "keys": ["refreshSeconds", "mode"], "version": "1",
+            "provider": "console-plugins", "section": "tickets", "keys": ["refreshSeconds", "mode"], "version": "1",
             "requiresRestart": False, "store": "memory", "user": "admin",
         },
         "config:read",
     )]
-    assert audit_of(h, "dashboard.plugin.install").properties == {
+    assert audit_of(h, "console.plugin.install").properties == {
         "name": TICKETS, "version": "1.0.0", "id": "tickets", "config": ["refreshSeconds", "mode"],
     }
 
@@ -325,7 +325,7 @@ def test_a_secret_entry_or_a_malformed_config_from_the_marketplace_installs_with
     assert secret.json()["hasConfig"] is False
     assert secret.json()["warnings"] == [
         "the settings of @acme/cli-dashboard-secret@1.0.0 are invalid and were ignored: "
-        "token: secret settings are not allowed (a dashboard plugin runs in the browser)",
+        "token: secret settings are not allowed (a Console plugin runs in the browser)",
     ]
     assert h.post({"name": "@acme/cli-dashboard-broken"}).json()["warnings"] == [
         "the settings of @acme/cli-dashboard-broken@2.0.0 are invalid and were ignored: n: the default must be at least 5",
@@ -370,10 +370,10 @@ def test_update_keeps_the_stored_values_the_new_version_still_accepts_and_drops_
     assert [f"{e['key']}:{e['source']}" for e in section["entries"]] == ["refreshSeconds:default", "columns:runtime", "theme:default"]
     assert saved_plugins(h)[0]["config"] == parsed(SETTINGS_V2)
     assert [e.data for e in events] == [{
-        "provider": "dashboard-plugins", "section": "tickets", "keys": ["refreshSeconds", "mode"], "version": "2",
+        "provider": "console-plugins", "section": "tickets", "keys": ["refreshSeconds", "mode"], "version": "2",
         "requiresRestart": False, "store": "memory", "user": "admin",
     }]
-    assert audit_of(h, "dashboard.plugin.update").properties == {
+    assert audit_of(h, "console.plugin.update").properties == {
         "name": TICKETS, "version": "2.0.0", "id": "tickets", "previousVersion": "1.0.0", "configDropped": ["refreshSeconds", "mode"],
     }
 
@@ -410,7 +410,7 @@ def test_values_given_with_an_update_are_checked_against_the_new_version_before_
     assert ok.status_code == 200
     assert (ok.json()["version"], ok.json()["configDropped"]) == ("2.0.0", ["mode"])
     assert values_of(h)["values"] == {"refreshSeconds": 20, "columns": ["name"], "theme": "dark"}
-    properties = audit_of(h, "dashboard.plugin.update").properties
+    properties = audit_of(h, "console.plugin.update").properties
     assert (properties["config"], properties["configDropped"]) == (["theme", "refreshSeconds"], ["mode"])
 
 
@@ -445,19 +445,19 @@ def test_removing_a_plugin_deletes_its_section_and_stored_values_installed_again
     net = FakeNet()
     publish_tickets(net)
     store = InMemoryConfigStore()
-    h = start(net=net, config=CliServerConfigOptions(stores={"dashboard-plugins": store}))
+    h = start(net=net, config=CliServerConfigOptions(stores={"console-plugins": store}))
     assert h.post({"name": TICKETS, "config": {"refreshSeconds": 60, "mode": "full"}}).status_code == 201
-    assert asyncio.run(store.read("dashboard-plugins", "tickets")).values == {"refreshSeconds": 60, "mode": "full"}
+    assert asyncio.run(store.read("console-plugins", "tickets")).values == {"refreshSeconds": 60, "mode": "full"}
     events = config_events(h)
 
     assert h.delete(TICKETS).status_code == 200
-    stored = asyncio.run(store.read("dashboard-plugins", "tickets"))
+    stored = asyncio.run(store.read("console-plugins", "tickets"))
     assert (stored.values, stored.version) == ({}, 2)
     assert sections(h) == []
     assert h.get(f"{BASE}/installed/{TICKETS}/config").status_code == 404
     assert h.client.patch(SECTION, headers=h.auth(), json={"changes": {"mode": "full"}}).status_code == 404
     assert [e.data for e in events] == [{
-        "provider": "dashboard-plugins", "section": "tickets", "keys": ["refreshSeconds", "mode"], "version": "2",
+        "provider": "console-plugins", "section": "tickets", "keys": ["refreshSeconds", "mode"], "version": "2",
         "requiresRestart": False, "store": "memory", "user": "admin",
     }]
 
@@ -469,10 +469,10 @@ def test_values_left_in_the_store_from_an_earlier_install_of_the_page_are_cleare
     net = FakeNet()
     publish_tickets(net)
     store = InMemoryConfigStore()
-    asyncio.run(store.write("dashboard-plugins", "tickets", {"mode": "full", "stale": 1}))
-    h = start(net=net, config=CliServerConfigOptions(stores={"dashboard-plugins": store}))
+    asyncio.run(store.write("console-plugins", "tickets", {"mode": "full", "stale": 1}))
+    h = start(net=net, config=CliServerConfigOptions(stores={"console-plugins": store}))
     assert h.post({"name": TICKETS, "config": {"refreshSeconds": 10}}).status_code == 201
-    assert asyncio.run(store.read("dashboard-plugins", "tickets")).values == {"refreshSeconds": 10}
+    assert asyncio.run(store.read("console-plugins", "tickets")).values == {"refreshSeconds": 10}
 
 
 # --------------------------------------------------------------------------- restart and stores
@@ -483,15 +483,15 @@ def test_re_creates_the_sections_from_installed_json_after_a_restart_offline_wit
     publish_tickets(net)
     directory = str(tmp_path / "plugins")
     file = str(tmp_path / "qcli-config.json")
-    h1 = start(net=net, dir=directory, config=CliServerConfigOptions(stores={"dashboard-plugins": JsonFileConfigStore(file)}))
+    h1 = start(net=net, dir=directory, config=CliServerConfigOptions(stores={"console-plugins": JsonFileConfigStore(file)}))
     assert h1.post({"name": TICKETS, "config": {"refreshSeconds": 120}}).status_code == 201
     with open(file, encoding="utf-8") as f:
-        assert json.load(f)["dashboard-plugins"]["tickets"] == {"values": {"refreshSeconds": 120}, "version": 1}
+        assert json.load(f)["console-plugins"]["tickets"] == {"values": {"refreshSeconds": 120}, "version": 1}
 
     offline = FakeNet()
     offline.marketplace_down = True
-    h2 = start(net=offline, dir=directory, config=CliServerConfigOptions(stores={"dashboard-plugins": JsonFileConfigStore(file)}))
-    provider = h2.get(f"{CONFIG}/dashboard-plugins").json()
+    h2 = start(net=offline, dir=directory, config=CliServerConfigOptions(stores={"console-plugins": JsonFileConfigStore(file)}))
+    provider = h2.get(f"{CONFIG}/console-plugins").json()
     assert (provider["store"]["kind"], provider["store"]["persistent"]) == ("file", True)
     assert [(s["id"], s["title"], s["version"]) for s in provider["sections"]] == [("tickets", "Tickets", "1")]
     assert values_of(h2) == {"values": {"refreshSeconds": 120, "columns": ["name", "status"], "mode": "compact"}, "version": "1"}
@@ -523,23 +523,23 @@ def test_the_providers_store_the_hosts_store_for_dashboard_plugins_else_the_defa
     publish_tickets(net)
     own = InMemoryConfigStore()
     fallback = InMemoryConfigStore()
-    with_own = start(net=net, config=CliServerConfigOptions(store=fallback, stores={"dashboard-plugins": own}))
-    assert with_own.result.builder.config_registry.store_of("dashboard-plugins") is own
+    with_own = start(net=net, config=CliServerConfigOptions(store=fallback, stores={"console-plugins": own}))
+    assert with_own.result.builder.config_registry.store_of("console-plugins") is own
     assert with_own.post({"name": TICKETS, "config": {"mode": "full"}}).status_code == 201
-    assert asyncio.run(own.read("dashboard-plugins", "tickets")).values == {"mode": "full"}
-    assert asyncio.run(fallback.read("dashboard-plugins", "tickets")).version == 0
+    assert asyncio.run(own.read("console-plugins", "tickets")).values == {"mode": "full"}
+    assert asyncio.run(fallback.read("console-plugins", "tickets")).version == 0
 
     default_store = InMemoryConfigStore()
     with_default = start(net=net, config=CliServerConfigOptions(store=default_store))
-    assert with_default.result.builder.config_registry.store_of("dashboard-plugins") is default_store
+    assert with_default.result.builder.config_registry.store_of("console-plugins") is default_store
     assert with_default.post({"name": TICKETS, "config": {"mode": "full"}}).status_code == 201
-    assert asyncio.run(default_store.read("dashboard-plugins", "tickets")).values == {"mode": "full"}
+    assert asyncio.run(default_store.read("console-plugins", "tickets")).values == {"mode": "full"}
 
     plain = start(net=net)
-    assert plain.get(f"{CONFIG}/dashboard-plugins").json()["store"] == {
+    assert plain.get(f"{CONFIG}/console-plugins").json()["store"] == {
         "kind": "memory", "title": "In memory", "detail": "", "persistent": False,
     }
-    assert [p.id for p in plain.admin.config_providers] == ["auth", "logs", "dashboard-plugins"]
+    assert [p.id for p in plain.admin.config_providers] == ["auth", "logs", "console-plugins"]
 
 
 # --------------------------------------------------------------------------- through the config providers
@@ -555,40 +555,40 @@ def test_config_set_validated_by_the_existing_command_versions_audit_and_config_
     def run(line: str) -> str:
         return h.run(line).text
 
-    assert run("config set dashboard-plugins.tickets.refreshSeconds 2") == "Error: validation failed\n  refreshSeconds: must be at least 5"
-    assert run("config set dashboard-plugins.tickets.refreshSeconds soon") == "Error: validation failed\n  refreshSeconds: must be a number"
-    assert run("config set dashboard-plugins.tickets.mode huge") == "Error: validation failed\n  mode: must be one of: compact, full"
-    assert run("config set dashboard-plugins.tickets.nope 1") == "Error: validation failed\n  nope: unknown setting"
-    assert run("config set dashboard-plugins.other.mode full") == "Error: unknown config section: dashboard-plugins.other.mode"
+    assert run("config set console-plugins.tickets.refreshSeconds 2") == "Error: validation failed\n  refreshSeconds: must be at least 5"
+    assert run("config set console-plugins.tickets.refreshSeconds soon") == "Error: validation failed\n  refreshSeconds: must be a number"
+    assert run("config set console-plugins.tickets.mode huge") == "Error: validation failed\n  mode: must be one of: compact, full"
+    assert run("config set console-plugins.tickets.nope 1") == "Error: validation failed\n  nope: unknown setting"
+    assert run("config set console-plugins.other.mode full") == "Error: unknown config section: console-plugins.other.mode"
     assert events == []
 
-    assert run("config set dashboard-plugins.tickets.refreshSeconds 60") == "Updated dashboard-plugins.tickets.refreshSeconds = 60 (version 1)"
-    assert run("config set dashboard-plugins.tickets.columns id,title") == 'Updated dashboard-plugins.tickets.columns = ["id","title"] (version 2)'
-    assert run("config set dashboard-plugins.tickets.mode full --expected-version 1") == "Error: version conflict (current version 2)"
-    assert run("config get dashboard-plugins.tickets") == "\n".join([
-        "dashboard-plugins.tickets  Tickets  (version 2)",
+    assert run("config set console-plugins.tickets.refreshSeconds 60") == "Updated console-plugins.tickets.refreshSeconds = 60 (version 1)"
+    assert run("config set console-plugins.tickets.columns id,title") == 'Updated console-plugins.tickets.columns = ["id","title"] (version 2)'
+    assert run("config set console-plugins.tickets.mode full --expected-version 1") == "Error: version conflict (current version 2)"
+    assert run("config get console-plugins.tickets") == "\n".join([
+        "console-plugins.tickets  Tickets  (version 2)",
         "  refreshSeconds  60  [number, runtime]",
         '  columns         ["id","title"]  [string[], runtime]',
         "  mode            compact  [enum, default]",
     ])
     assert [(e.type, e.data) for e in events] == [
         ("config:changed", {
-            "provider": "dashboard-plugins", "section": "tickets", "keys": ["refreshSeconds"], "version": "1",
+            "provider": "console-plugins", "section": "tickets", "keys": ["refreshSeconds"], "version": "1",
             "requiresRestart": False, "store": "memory",
         }),
         ("config:changed", {
-            "provider": "dashboard-plugins", "section": "tickets", "keys": ["columns"], "version": "2",
+            "provider": "console-plugins", "section": "tickets", "keys": ["columns"], "version": "2",
             "requiresRestart": False, "store": "memory",
         }),
     ]
     assert [(a.target, a.properties["changes"]) for a in h.audit if a.event == "config.update"] == [
-        ("config:dashboard-plugins.tickets", [{"key": "refreshSeconds", "old": 30, "new": 60}]),
-        ("config:dashboard-plugins.tickets", [{"key": "columns", "old": ["name", "status"], "new": ["id", "title"]}]),
+        ("config:console-plugins.tickets", [{"key": "refreshSeconds", "old": 30, "new": 60}]),
+        ("config:console-plugins.tickets", [{"key": "columns", "old": ["name", "status"], "new": ["id", "title"]}]),
     ]
     # the page's values follow
     assert values_of(h) == {"values": {"refreshSeconds": 60, "columns": ["id", "title"], "mode": "compact"}, "version": "2"}
     # reset to the default
-    assert "dashboard-plugins.tickets.refreshSeconds" in run("config reset dashboard-plugins.tickets.refreshSeconds")
+    assert "console-plugins.tickets.refreshSeconds" in run("config reset console-plugins.tickets.refreshSeconds")
     assert values_of(h)["values"]["refreshSeconds"] == 30
 
 
@@ -602,7 +602,7 @@ def test_patch_config_dashboard_plugins_400_per_key_409_on_a_stale_version(start
     assert bad.json() == {"error": "validation failed", "errors": {"refreshSeconds": "must be at most 3600", "columns": "must be a list of strings"}}
     ok = h.client.patch(SECTION, headers=h.auth(), json={"changes": {"mode": "full"}, "version": "0"})
     assert ok.status_code == 200
-    assert (ok.json()["provider"], ok.json()["applied"], ok.json()["version"]) == ("dashboard-plugins", ["mode"], "1")
+    assert (ok.json()["provider"], ok.json()["applied"], ok.json()["version"]) == ("console-plugins", ["mode"], "1")
     stale = h.client.patch(SECTION, headers=h.auth(), json={"changes": {"mode": "compact"}, "version": "0"})
     assert stale.status_code == 409
     assert stale.json() == {"error": "version conflict", "version": "1"}
@@ -616,7 +616,7 @@ def test_values_need_admin_access_changes_config_write_install_time_values_dashb
         "viewer": ["admin:access"],
         "reader": ["admin:access", "config:read"],
         "writer": ["admin:access", "config:read", "config:write"],
-        "installer": ["admin:access", "dashboard:install"],
+        "installer": ["admin:access", "console:install"],
         "outsider": ["files:read"],
     })
     publish_tickets(h.net)
@@ -624,7 +624,7 @@ def test_values_need_admin_access_changes_config_write_install_time_values_dashb
     def install(user: str) -> Any:
         return h.post({"name": TICKETS, "config": {"refreshSeconds": 60}}, user)
 
-    # install-time values: dashboard:install, not config:write
+    # install-time values: console:install, not config:write
     assert install("writer").status_code == 403
     installed = install("installer")
     assert installed.status_code == 201
@@ -636,15 +636,15 @@ def test_values_need_admin_access_changes_config_write_install_time_values_dashb
     assert h.client.get(f"{BASE}/installed/{TICKETS}/config").status_code == 401
 
     # the config API: config:read to see, config:write to change
-    assert h.get(f"{CONFIG}/dashboard-plugins", "viewer").status_code == 403
-    assert h.get(f"{CONFIG}/dashboard-plugins", "reader").json()["writable"] is False
+    assert h.get(f"{CONFIG}/console-plugins", "viewer").status_code == 403
+    assert h.get(f"{CONFIG}/console-plugins", "reader").json()["writable"] is False
     assert h.client.patch(SECTION, headers=h.auth("reader"), json={"changes": {"mode": "full"}}).status_code == 403
     assert h.client.patch(SECTION, headers=h.auth("installer"), json={"changes": {"mode": "full"}}).status_code == 403
     assert h.client.patch(SECTION, headers=h.auth("writer"), json={"changes": {"mode": "full"}}).status_code == 200
     values = values_of(h, "viewer")["values"]
     assert (values["refreshSeconds"], values["mode"]) == (60, "full")
 
-    # updating with values: dashboard:install
+    # updating with values: console:install
     assert h.put(TICKETS, {"config": {"mode": "compact"}}, "writer").status_code == 403
     assert h.put(TICKETS, {"config": {"mode": "compact"}}, "installer").status_code == 200
 
@@ -652,18 +652,18 @@ def test_values_need_admin_access_changes_config_write_install_time_values_dashb
 def test_the_command_install_and_update_config_need_dashboard_install_info_admin_access(start):
     h = start(users={
         "viewer": ["admin:access", "commands:execute"],
-        "installer": ["admin:access", "commands:execute", "dashboard:install"],
+        "installer": ["admin:access", "commands:execute", "console:install"],
     })
     publish_tickets(h.net)
-    dashboard = next(p for p in h.result.registry.find_processor("admin").processors if p.command == "dashboard")
-    assert not next(p for p in dashboard.processors if p.command == "info").required_permissions
-    assert h.run(f"admin dashboard install {TICKETS} --config '{{\"mode\":\"full\"}}'", "viewer").status == 403
-    assert f"Installed {TICKETS}@1.0.0" in h.run(f"admin dashboard install {TICKETS} --config '{{\"mode\":\"full\"}}'", "installer").text
-    assert "mode            full *" in h.run(f"admin dashboard info {TICKETS}", "viewer").text
-    assert h.run(f"admin dashboard update {TICKETS} --config '{{\"mode\":\"compact\"}}'", "viewer").status == 403
+    console = next(p for p in h.result.registry.find_processor("admin").processors if p.command == "console")
+    assert not next(p for p in console.processors if p.command == "info").required_permissions
+    assert h.run(f"admin console install {TICKETS} --config '{{\"mode\":\"full\"}}'", "viewer").status == 403
+    assert f"Installed {TICKETS}@1.0.0" in h.run(f"admin console install {TICKETS} --config '{{\"mode\":\"full\"}}'", "installer").text
+    assert "mode            full *" in h.run(f"admin console info {TICKETS}", "viewer").text
+    assert h.run(f"admin console update {TICKETS} --config '{{\"mode\":\"compact\"}}'", "viewer").status == 403
 
 
-# --------------------------------------------------------------------------- the admin dashboard command
+# --------------------------------------------------------------------------- the admin console command
 
 
 def test_install_config_applied_per_key_errors_listed_a_bad_config_refused(start):
@@ -675,27 +675,27 @@ def test_install_config_applied_per_key_errors_listed_a_bad_config_refused(start
     def run(line: str) -> str:
         return h.run(line).text
 
-    assert run(f"admin dashboard install {TICKETS} --config '{{\"refreshSeconds\":1,\"mode\":\"huge\",\"nope\":1}}'") == "\n".join([
+    assert run(f"admin console install {TICKETS} --config '{{\"refreshSeconds\":1,\"mode\":\"huge\",\"nope\":1}}'") == "\n".join([
         "Error: validation failed",
         "  refreshSeconds: must be at least 5",
         "  mode: must be one of: compact, full",
         "  nope: unknown setting",
     ])
     invalid = "Error: invalid --config: use a JSON object, e.g. --config '{\"key\":\"value\"}'"
-    assert run(f"admin dashboard install {TICKETS} --config 'not json'") == invalid
-    assert run(f"admin dashboard install {TICKETS} --config '[1]'") == invalid
+    assert run(f"admin console install {TICKETS} --config 'not json'") == invalid
+    assert run(f"admin console install {TICKETS} --config '[1]'") == invalid
     assert cdn_calls(net) == []
 
-    assert run(f"admin dashboard install {TICKETS} --config '{{\"refreshSeconds\":60,\"columns\":[\"id\"]}}'") == "\n".join([
-        f'Installed {TICKETS}@1.0.0: the dashboard page "Tickets" (/x/tickets).',
-        f"Its settings: admin dashboard info {TICKETS}",
+    assert run(f"admin console install {TICKETS} --config '{{\"refreshSeconds\":60,\"columns\":[\"id\"]}}'") == "\n".join([
+        f'Installed {TICKETS}@1.0.0: the Console page "Tickets" (/x/tickets).',
+        f"Its settings: admin console info {TICKETS}",
     ])
     assert values_of(h)["values"] == {"refreshSeconds": 60, "columns": ["id"], "mode": "compact"}
 
-    assert run("admin dashboard install @acme/cli-dashboard-secret") == "\n".join([
-        'Installed @acme/cli-dashboard-secret@1.0.0: the dashboard page "cli-dashboard-secret" (/x/secret).',
+    assert run("admin console install @acme/cli-dashboard-secret") == "\n".join([
+        'Installed @acme/cli-dashboard-secret@1.0.0: the Console page "cli-dashboard-secret" (/x/secret).',
         "Warning: the settings of @acme/cli-dashboard-secret@1.0.0 are invalid and were ignored: "
-        "token: secret settings are not allowed (a dashboard plugin runs in the browser)",
+        "token: secret settings are not allowed (a Console plugin runs in the browser)",
     ])
 
 
@@ -708,36 +708,36 @@ def test_info_the_page_files_and_settings_with_their_values_defaults_and_rules(s
     def run(line: str) -> str:
         return h.run(line).text
 
-    run(f"admin dashboard install {TICKETS} --config '{{\"refreshSeconds\":60}}'")
-    run("admin dashboard install @acme/cli-dashboard-plain")
+    run(f"admin console install {TICKETS} --config '{{\"refreshSeconds\":60}}'")
+    run("admin console install @acme/cli-dashboard-plain")
 
-    info = run(f"admin dashboard info {TICKETS}").split("\n")
+    info = run(f"admin console info {TICKETS}").split("\n")
     assert info[0] == f"{TICKETS}@1.0.0"
     assert info[1] == "  Page        Tickets (/x/tickets)"
     assert re.fullmatch(r"  Installed   \d{4}-\d\d-\d\d \d\d:\d\d:\d\d by anonymous", info[2])
     assert re.fullmatch(r"  Files       extension\.js \(\d+ bytes\), extension\.css \(\d+ bytes\)", info[3])
     assert info[4:] == [
-        "Settings (config set dashboard-plugins.tickets.<key> <value>; version 1):",
+        "Settings (config set console-plugins.tickets.<key> <value>; version 1):",
         "Key             Value              Type      Default            Rule",
         "refreshSeconds  60 *               number    30                 min 5; max 3600",
         'columns         ["name","status"]  string[]  ["name","status"]  -',
         "mode            compact            enum      compact            one of compact, full",
         "* changed from the default",
     ]
-    plain = run("admin dashboard info @acme/cli-dashboard-plain").split("\n")
+    plain = run("admin console info @acme/cli-dashboard-plain").split("\n")
     assert re.fullmatch(r"  Files       extension\.js \(\d+ bytes\)", plain[3])
     assert plain[4] == "  Settings    none"
 
-    data = json.loads(run(f"admin dashboard info {TICKETS} --json"))
+    data = json.loads(run(f"admin console info {TICKETS} --json"))
     assert (data["plugin"]["name"], data["plugin"]["id"], data["plugin"]["hasConfig"], data["configVersion"]) == (TICKETS, "tickets", True, "1")
     assert data["settings"][0] == {
         "key": "refreshSeconds", "label": "Refresh every", "description": "Seconds between two refreshes", "type": "number",
         "default": 30, "validation": {"min": 5, "max": 3600}, "value": 60, "isDefault": False,
     }
 
-    assert run("admin dashboard info @acme/none") == "Error: not installed: @acme/none"
-    assert run("admin dashboard info ../x") == "Error: invalid package name"
-    assert run("admin dashboard info") == "Error: name one package: admin dashboard info <name>"
+    assert run("admin console info @acme/none") == "Error: not installed: @acme/none"
+    assert run("admin console info ../x") == "Error: invalid package name"
+    assert run("admin console info") == "Error: name one package: admin console info <name>"
 
 
 def test_update_config_and_the_settings_it_drops_reported(start):
@@ -748,16 +748,16 @@ def test_update_config_and_the_settings_it_drops_reported(start):
     def run(line: str) -> str:
         return h.run(line).text
 
-    run(f"admin dashboard install {TICKETS} --config '{{\"refreshSeconds\":120,\"mode\":\"full\"}}'")
-    assert run(f"admin dashboard update {TICKETS} --config '{{\"mode\":\"compact\"}}'") == (
+    run(f"admin console install {TICKETS} --config '{{\"refreshSeconds\":120,\"mode\":\"full\"}}'")
+    assert run(f"admin console update {TICKETS} --config '{{\"mode\":\"compact\"}}'") == (
         f"{TICKETS} is already at 1.0.0, the newest version. Its settings were changed."
     )
-    assert run(f"admin dashboard update {TICKETS} --config '{{\"mode\":\"x\"}}'") == "Error: validation failed\n  mode: must be one of: compact, full"
+    assert run(f"admin console update {TICKETS} --config '{{\"mode\":\"x\"}}'") == "Error: validation failed\n  mode: must be one of: compact, full"
 
     publish_tickets(net, [{"version": "1.0.0", "config": SETTINGS_V1}, {"version": "2.0.0", "config": SETTINGS_V2}])
-    assert run(f"admin dashboard update {TICKETS} --config '{{\"theme\":\"dark\"}}'") == "\n".join([
+    assert run(f"admin console update {TICKETS} --config '{{\"theme\":\"dark\"}}'") == "\n".join([
         f"Updated {TICKETS} from 1.0.0 to 2.0.0.",
         "Settings dropped (the new version no longer accepts them): refreshSeconds, mode",
-        f"Its settings: admin dashboard info {TICKETS}",
+        f"Its settings: admin console info {TICKETS}",
     ])
     assert values_of(h)["values"] == {"refreshSeconds": 15, "columns": ["name"], "theme": "dark"}

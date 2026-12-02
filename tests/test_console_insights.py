@@ -357,7 +357,7 @@ class TestLogHistogram:
             logs = (await client.get(f"{BASE}/logs?level=WARN,ERROR", headers=h)).json()
             assert logs["total"] == 5
 
-            # GET /logs answers like the .NET server, so the dashboard filters on the server
+            # GET /logs answers like the .NET server, so the Console filters on the server
             logs = (await client.get(f"{BASE}/logs?limit=3", headers=h)).json()
             assert set(logs) == {"entries", "total", "limit", "offset", "hasMore", "store", "persistent", "services"}
             assert logs["total"] == 10 and len(logs["entries"]) == 3 and logs["hasMore"] is True

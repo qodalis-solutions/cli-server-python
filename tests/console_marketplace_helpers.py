@@ -1,4 +1,4 @@
-"""The fake marketplace and CDN and the marketplace test servers shared by the dashboard marketplace tests (no
+"""The fake marketplace and CDN and the marketplace test servers shared by the Console marketplace tests (no
 network)."""
 
 from __future__ import annotations
@@ -19,9 +19,9 @@ from qodalis_cli import CliServerOptions, create_cli_server
 from qodalis_cli_admin import (
     AdminBuildDeps,
     CliAdminBuilder,
-    DashboardMarketplaceOptions,
+    ConsoleMarketplaceOptions,
     MarketplaceResponse,
-    compare_dashboard_plugin_versions,
+    compare_console_plugin_versions,
 )
 
 from .command_helpers import V1, add_users, protect, run_command
@@ -30,7 +30,9 @@ MARKET = "https://market.test"
 API = f"{MARKET}/api/v1/qcli/marketplace"
 JSDELIVR = "https://cdn.jsdelivr.net/npm"
 UNPKG = "https://unpkg.com"
-BASE = f"{V1}/dashboard/marketplace"
+BASE = f"{V1}/console/marketplace"
+#: The old path of the same routes, still served.
+LEGACY_BASE = f"{V1}/dashboard/marketplace"
 TICKETS = "@acme/cli-dashboard-tickets"
 JOBS = "@qodalis/cli-dashboard-module-jobs"
 _UNSET: Any = object()
@@ -55,7 +57,7 @@ class FakeNet:
         self.marketplace_down = False
         #: Answer details without ``files`` (an older marketplace): the version record has them.
         self.files_only_in_version_record = False
-        #: Ignore the ``kind`` filter (the marketplace before dashboard plugins): every plugin listed and counted.
+        #: Ignore the ``kind`` filter (the marketplace before Console plugins): every plugin listed and counted.
         self.ignores_kind = False
         #: Answer details without the versions' ``config``: the version record has it.
         self.config_only_in_version_record = False
@@ -72,8 +74,10 @@ class FakeNet:
     def publish(
         self, name: str, versions: list[dict[str, Any]], *, verified: bool = True, kind: str = "dashboard",
         title: Optional[str] = None, icon: Optional[str] = None, server_packages: Any = None,
-        extension_id: Optional[str] = None,
+        extension_id: Optional[str] = None, aliases: Optional[list[str]] = None,
     ) -> None:
+        """Publishes ``name``; ``aliases``: old names that find the entry (an official module published under its old
+        name); a version's ``consoleApi`` is sent next to ``dashboardApi`` (a newer marketplace)."""
         records = []
         for v in versions:
             js = v.get("js") or f"export default {{ id: '{name}', version: '{v['version']}' }};"
@@ -98,6 +102,8 @@ class FakeNet:
                 "version": v["version"], "status": v.get("status", "listed"), "kind": kind, "files": files,
                 "dashboardApi": v.get("dashboardApi", 1), "publishedAt": "2026-11-20T10:00:00.000Z",
             }
+            if "consoleApi" in v:
+                record["consoleApi"] = v["consoleApi"]
             if server_packages:
                 record["serverPackages"] = server_packages
             if "config" in v:
@@ -106,7 +112,7 @@ class FakeNet:
             records.append(record)
         listed = sorted(
             (r["version"] for r in records if r["status"] == "listed"),
-            key=functools.cmp_to_key(compare_dashboard_plugin_versions),
+            key=functools.cmp_to_key(compare_console_plugin_versions),
         )
         latest = listed[-1] if listed else None
         scope = name[: name.index("/")] if name.startswith("@") else name
@@ -125,6 +131,8 @@ class FakeNet:
             plugin["serverPackages"] = server_packages
         if extension_id:
             plugin["extension"] = {"id": extension_id}
+        if aliases:
+            plugin["aliases"] = list(aliases)
         latest_record = next((r for r in records if r["version"] == latest), None)
         if latest_record is not None and "config" in latest_record:
             plugin["config"] = latest_record["config"]
@@ -148,7 +156,11 @@ class FakeNet:
             })
         m = re.fullmatch(r"/plugins/(.+?)(?:/versions/([^/]+))?", path)
         if m:
-            plugin = self.plugins.get(unquote(m.group(1)))
+            asked = unquote(m.group(1))
+            # As the marketplace: an old official name answers the entry under the new one
+            plugin = self.plugins.get(asked) or next(
+                (p for p in self.plugins.values() if asked in (p.get("aliases") or [])), None,
+            )
             # As the marketplace: a lookup names the plugin's kind, else 404
             if not plugin or (not self.ignores_kind and query.get("kind") != plugin["kind"]):
                 return response(404, {"error": "plugin not found"})
@@ -189,12 +201,12 @@ class Host:
                     audit.append(entry)
 
             self.result.builder.set_config_audit_store(_Store())
-        self.result.event_bus.subscribe("dashboard:*", self.events.append)
+        self.result.event_bus.subscribe("console:*", self.events.append)
         if configure:
             configure(self.result)
         self.users = protect(self.result) if users is not None else None
         builder = CliAdminBuilder().set_marketplace(
-            DashboardMarketplaceOptions(url=MARKET, dir=self.dir, fetch=self.net.fetch, install=install),
+            ConsoleMarketplaceOptions(url=MARKET, dir=self.dir, fetch=self.net.fetch, install=install),
         )
         if self.users is not None:
             builder.set_users_plugin(self.users).set_jwt_secret("marketplace-test-secret-0123456789abcdef")
@@ -230,7 +242,7 @@ class Host:
         return self.client.delete(f"{BASE}/installed/{name}", headers=self.auth(user))
 
     def extensions(self) -> list[dict[str, Any]]:
-        return self.get(f"{V1}/dashboard/extensions").json()["extensions"]
+        return self.get(f"{V1}/console/extensions").json()["extensions"]
 
     def run(self, line: str, user: Optional[str] = None) -> Any:
         return run_command(self.client, self.result, line, self.tokens[user] if user else None)

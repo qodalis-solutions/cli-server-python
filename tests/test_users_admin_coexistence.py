@@ -1,7 +1,7 @@
 """Regression: users and admin plugins mounted together must not collide.
 
 Both plugins are mounted at /api/v1/qcli in the demo server. The admin
-dashboard keeps /auth/login; the users plugin logs in via POST /sessions.
+Console keeps /auth/login; the users plugin logs in via POST /sessions.
 """
 
 from __future__ import annotations

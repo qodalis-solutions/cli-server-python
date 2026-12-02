@@ -232,12 +232,12 @@ def test_serves_the_dashboards_databases_page_to_anyone_and_registers_it(tmp_pat
     plugin = (
         CliDatabasesBuilder()
         .add_database("main", CliMigrationDatabaseOptions(sqlite_connection(db)))
-        .set_dashboard_dir(str(tmp_path))
+        .set_console_dir(str(tmp_path))
         .build()
     )
     result.mount_plugin(plugin)
 
-    extension = next(e for e in result.builder.dashboard_extensions if e.id == "databases")
+    extension = next(e for e in result.builder.console_extensions if e.id == "databases")
     assert (extension.title, extension.group, extension.permission, extension.icon) == ("Databases", "data", "databases:read", "🗄️")
     assert extension.titles["ro"] == "Baze de date"
     assert re.fullmatch(r"/qcli/databases/extension\.js\?v=[0-9a-f]{12}", extension.entry)
@@ -249,4 +249,4 @@ def test_serves_the_dashboards_databases_page_to_anyone_and_registers_it(tmp_pat
         assert c.get(API).status_code == 401
 
     assert extension.widgets == ("overview",)
-    assert CliDatabasesBuilder().set_dashboard_dir(False).build().dashboard_pages == []
+    assert CliDatabasesBuilder().set_console_dir(False).build().console_pages == []

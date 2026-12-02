@@ -30,7 +30,7 @@ CORE_NAMES = [
     "jobs:manage",
     "logs:read",
     "admin:access",
-    "dashboard:install",
+    "console:install",
     "plugins:install",
     "server:restart",
     "updates:read",
@@ -77,7 +77,7 @@ def test_core_permissions_text():
         "Server",
         "Read the server's logs",
     )
-    assert by_name["admin:access"].description == "Open the admin dashboard and its server pages"
+    assert by_name["admin:access"].description == "Open the Qodalis Console and its server pages"
     assert (by_name["audit:read"].group, by_name["audit:read"].description) == (
         "Audit",
         "Read the audit log",
