@@ -64,7 +64,7 @@ One store may serve several providers: their data never mixes (one key per provi
   changed from their defaults, as JSON), `version` (grows by one on every write) and `updatedAt` (ISO 8601).
 - **Atomic, versioned writes**: a write reads the section, applies the changes (`None` removes a key) and stores them
   with a Lua script (`REDIS_CONFIG_WRITE_SCRIPT`) that first checks the version is still the one read. A change made
-  with an expected version (the dashboard, `config set --expected-version`, `PATCH` with `version`) that is stale, or
+  with an expected version (the Console, `config set --expected-version`, `PATCH` with `version`) that is stale, or
   that loses the race to another server, is refused with `CliConfigConflictError` (HTTP 409 with the current version);
   one without is retried on the new values, so concurrent writers never lose a change.
 - **Source** `database`, **persistent**: the settings survive server restarts (as long as Redis keeps its data).
@@ -94,9 +94,9 @@ installed, else a small in-test fake running the write script's logic). Set `QCL
 None of its own: the settings are read and changed with the server's [`config` command](../../README.md#permissions-audit-events-mcp-terminal)
 (`config list`, `config get`, `config set`, `config reset`).
 
-## Install from the dashboard
+## Install from the Console
 
-Installable at runtime from the server marketplace (the dashboard's Plugins → Marketplace, or
+Installable at runtime from the server marketplace (the Console's Plugins → Marketplace, or
 `admin plugins install config-redis`; it loads at the next start), or in code through the same entry, its options the
 defaults of the settings below (a saved setting overrides them):
 

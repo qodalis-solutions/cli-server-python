@@ -2,7 +2,7 @@
 
 A public REST API for the host application of a [Qodalis CLI Server (Python)](https://github.com/qodalis-solutions/cli-server-python):
 the host's own routes, guarded by `host` API tokens of the [users plugin](../users/README.md), counted and limited per
-account, with usage per token on the token views (`GET /api/v1/qcli/tokens`, the admin dashboard).
+account, with usage per token on the token views (`GET /api/v1/qcli/tokens`, the Qodalis Console).
 
 ## Install
 
@@ -222,9 +222,9 @@ Day         website  ci-bot  Total
 Total             5      10     15
 ```
 
-## Install from the dashboard
+## Install from the Console
 
-Installable at runtime from the server marketplace (the dashboard's Plugins → Marketplace, or
+Installable at runtime from the server marketplace (the Console's Plugins → Marketplace, or
 `admin plugins install public-api`; it loads at the next start), or in code through the same entry, its options the
 defaults of the settings below (a saved setting overrides them):
 

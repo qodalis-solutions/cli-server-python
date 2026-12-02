@@ -63,9 +63,9 @@ If no method is specified, `GET` is used by default. The `_cat` endpoints automa
 None of its own: the provider is queried through the [data explorer plugin](../data-explorer/README.md#terminal-commands)
 (`data-explorer` in the web CLI).
 
-## Install from the dashboard
+## Install from the Console
 
-Installable at runtime from the server marketplace (the dashboard's Plugins → Marketplace, or
+Installable at runtime from the server marketplace (the Console's Plugins → Marketplace, or
 `admin plugins install data-explorer-elasticsearch`; it loads at the next start), or in code through the same entry, its options the
 defaults of the settings below (a saved setting overrides them):
 

@@ -170,7 +170,7 @@ plugin = (
 ### At runtime: the `jobs` config provider
 
 The plugin brings the `jobs` config provider (`config_providers`, registered by `mount_plugin`): section `history`
-with `maxAge`, `maxRunsPerJob`, `failedMaxAge` and `failedMaxRunsPerJob`, changeable from the dashboard's Config page,
+with `maxAge`, `maxRunsPerJob`, `failedMaxAge` and `failedMaxRunsPerJob`, changeable from the Console's Config page,
 `config set jobs.history.maxAge 30d` or MCP `config_set`; the next `jobs:prune-history` run applies them
 (`scheduler.set_history_defaults(retention)`). `pruneInterval` is read-only (set in code). Changes are kept in the
 server's config store, so they survive a restart with a file, database or Redis store;
@@ -263,16 +263,21 @@ since a time and the start of the newest one (`JobExecutionSummary`), without lo
 
 Lists may leave the log entries out: `JobExecutionQuery.include_logs` (default `False`) asks for them, and a store that
 leaves them out sets `log_count` on each run (the API's `logCount` reads `log_entry_count`, either one).
-`get_execution` returns one run with its logs; the run detail endpoint, `server jobs logs` and the dashboard read logs
+`get_execution` returns one run with its logs; the run detail endpoint, `server jobs logs` and the Console read logs
 through it, and the scheduler asks for the logs of the runs it finishes after a restart. The in-memory store keeps the
 logs in its lists.
 
-## Dashboard page
+## Console page
 
-The admin dashboard's Jobs page is the module `@qodalis/cli-dashboard-module-jobs`, embedded in this package
-(`qodalis_cli_jobs/dashboard`, copied at build by `scripts/copy_dashboard.py` from the sibling `cli-server-dashboard` repo, else
-the npm package) and served at `/qcli/modules/jobs`, outside the API, when the plugin is mounted; it is listed as a
-dashboard extension (permission `jobs:read`), with cards on the Overview (`widgets`: `overview`), entries in the command palette (`palette`) and a search (`/?q=`). `CliJobsBuilder().set_dashboard_dir(path)` serves another build, `set_dashboard_dir(False)` leaves the page out.
+The Qodalis Console's Jobs page is the module `@qodalis/console-module-jobs` (formerly
+`@qodalis/cli-dashboard-module-jobs`), embedded in this package (`qodalis_cli_jobs/console`, copied at build by
+`scripts/copy_console.py` from the sibling `qodalis-console` repo (or `cli-server-dashboard`), else the npm package
+under either name) and served at `/qcli/modules/jobs`, outside the API, when the plugin is mounted; it is listed as a
+Console extension (permission `jobs:read`), with cards on the Overview (`widgets`: `overview`), entries in the command
+palette (`palette`) and a search (`/?q=`). `CliJobsBuilder().set_console_dir(path)` serves another build,
+`set_console_dir(False)` leaves the page out.
+
+The old names still work: `set_dashboard_dir`, the result's `dashboard_pages` and `JOBS_DASHBOARD_PAGE`.
 
 ## Terminal commands
 
@@ -298,9 +303,9 @@ changes.
 
 History retention is also a setting: `config get jobs` / `config set jobs.history.<key> <value>` (core `config` command).
 
-## Install from the dashboard
+## Install from the Console
 
-Installable at runtime from the server marketplace (the dashboard's Plugins → Marketplace, or
+Installable at runtime from the server marketplace (the Console's Plugins → Marketplace, or
 `admin plugins install jobs`; it loads at the next start), or in code through the same entry, its options the
 defaults of the settings below (a saved setting overrides them):
 

@@ -133,9 +133,9 @@ opens a console on a source (`data-explorer [--server <name>]`, `data:query` on 
 `\templates`, `\use`, `\schema`, `\history`, `\help` and `\quit`. With the MCP endpoint on, AI clients get the `data_*`
 tools.
 
-## Install from the dashboard
+## Install from the Console
 
-Installable at runtime from the server marketplace (the dashboard's Plugins → Marketplace, or
+Installable at runtime from the server marketplace (the Console's Plugins → Marketplace, or
 `admin plugins install data-explorer`; it loads at the next start), or in code through the same entry, its options the
 defaults of the settings below (a saved setting overrides them):
 
@@ -159,9 +159,10 @@ Entry point `data-explorer = "qodalis_cli_data_explorer.plugin:create_plugin"` (
 
 MIT
 
-## Dashboard page
+## Console page
 
-The admin dashboard's Data explorer page (`@qodalis/cli-dashboard-module-data-explorer`) is embedded in this package
-(`qodalis_cli_data_explorer/dashboard`, copied at build by `scripts/copy_dashboard.py`). The server serves it at
-`/qcli/modules/data-explorer` and lists it (permission `data:query`) when a provider is registered;
-`CliServerOptions(dashboard_pages={"data-explorer": path})` serves another build, `False` leaves it out.
+The Qodalis Console's Data explorer page (`@qodalis/console-module-data-explorer`, formerly
+`@qodalis/cli-dashboard-module-data-explorer`) is embedded in this package (`qodalis_cli_data_explorer/console`,
+copied at build by `scripts/copy_console.py`). The server serves it at `/qcli/modules/data-explorer` and lists it
+(permission `data:query`) when a provider is registered; `CliServerOptions(console_pages={"data-explorer": path})`
+serves another build, `False` leaves it out (`dashboard_pages`, the option's old name, still works).
