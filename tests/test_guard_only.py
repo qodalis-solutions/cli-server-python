@@ -266,19 +266,19 @@ async def test_guard_only_runs_no_sweeps():
 def test_admin_dashboard_not_served_without_cli_routes(caplog, tmp_path):
     from qodalis_cli_admin import AdminBuildDeps, CliAdminBuilder
 
-    (tmp_path / "index.html").write_text("<html>dashboard</html>", encoding="utf-8")
+    (tmp_path / "index.html").write_text("<html>Console</html>", encoding="utf-8")
     options = CliServerOptions(cli_routes=False)
     server = create_cli_server(options)
-    admin = CliAdminBuilder().set_credentials("admin", "secret-pass-1").set_dashboard_path(str(tmp_path)).build(
+    admin = CliAdminBuilder().set_credentials("admin", "secret-pass-1").set_console_path(str(tmp_path)).build(
         AdminBuildDeps(
             registry=server.registry, event_socket_manager=server.event_socket_manager,
             builder=server.builder, server_options=options,
         ),
     )
-    assert admin.dashboard_app is not None
+    assert admin.console_app is not None
     with caplog.at_level(logging.WARNING):
         server.mount_plugin(admin)
-    assert "[qcli] the CLI routes are turned off (cli_routes=False); the admin dashboard is not served" in caplog.text
+    assert "[qcli] the CLI routes are turned off (cli_routes=False); the Qodalis Console is not served" in caplog.text
     with TestClient(server.app) as client:
         assert client.get("/qcli/admin/").status_code == 404
         assert client.post("/api/v1/qcli/auth/login", json={}).status_code == 404

@@ -383,12 +383,12 @@ def test_admin_plugins_install_with_the_plugins_it_requires_no_deps_remove_and_u
     assert run("admin plugins install store@1.0.0") == "\n".join([
         f"Installed store: {deps_package('store')}==1.0.0.",
         "With the plugins it requires: contacts 1.3.0, media 1.0.0.",
-        "Restart the server to apply it: admin restart (or the dashboard).",
+        "Restart the server to apply it: admin restart (or the Console).",
     ])
     assert run("admin plugins install site --no-deps") == "\n".join([
         f"Installed site: {deps_package('site')}==1.0.0.",
         "Not installed with it (--no-deps): store.",
-        "Restart the server to apply it: admin restart (or the dashboard).",
+        "Restart the server to apply it: admin restart (or the Console).",
     ])
     assert run("admin plugins install orphan") == (
         "Error: dependency conflict: orphan needs nowhere *: the marketplace has no such plugin\n"

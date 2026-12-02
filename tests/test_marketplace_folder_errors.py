@@ -1,5 +1,5 @@
-"""The marketplace's plugins folders: dashboard plugins default to ``<data_dir>/dashboard-plugins`` (``data_dir`` from
-the option, else QCLI_DATA_DIR), a file system failure while installing, updating or removing a dashboard or server
+"""The marketplace's plugins folders: Console plugins default to ``<data_dir>/console-plugins`` (``data_dir`` from
+the option, else QCLI_DATA_DIR), a file system failure while installing, updating or removing a Console or server
 plugin answers 500 naming the folder and what to set (the commands print it), and a startup WARNING names a folder
 that cannot be created or written."""
 
@@ -14,7 +14,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli_admin import AdminBuildDeps, CliAdminBuilder, DashboardMarketplaceOptions
+from qodalis_cli_admin import AdminBuildDeps, CliAdminBuilder, ConsoleMarketplaceOptions
 from qodalis_cli_admin.services.plugins_folder import (
     plugins_folder_error,
     unwritable_folder_code,
@@ -22,7 +22,7 @@ from qodalis_cli_admin.services.plugins_folder import (
 )
 
 from .command_helpers import V1, run_command
-from .dashboard_marketplace_helpers import BASE, MARKET, TICKETS, FakeNet
+from .console_marketplace_helpers import BASE, MARKET, TICKETS, FakeNet
 from .test_server_plugin_marketplace import Host as ServerHost
 
 DATA_HINT = "Set data_dir (or QCLI_DATA_DIR) to a writable folder"
@@ -45,7 +45,7 @@ def lock():
 
 
 class DataDirHost:
-    """A server whose admin plugin keeps dashboard plugins in its data directory (no ``dir``)."""
+    """A server whose admin plugin keeps Console plugins in its data directory (no ``dir``)."""
 
     def __init__(self, net: FakeNet, data_dir: Optional[str] = None, dir: Optional[str] = None) -> None:
         # Notifications in memory: the security warning would create the data directory these tests lock
@@ -53,7 +53,7 @@ class DataDirHost:
             data_dir=data_dir, allow_anonymous_admin=True, notifications={"file": False},
         ))
         self.admin = CliAdminBuilder().set_marketplace(
-            DashboardMarketplaceOptions(url=MARKET, fetch=net.fetch, dir=dir),
+            ConsoleMarketplaceOptions(url=MARKET, fetch=net.fetch, dir=dir),
         ).set_credentials("admin", "pass").set_jwt_secret("folder-test-secret-0123456789abcdef").build(AdminBuildDeps(
             registry=self.result.registry, event_socket_manager=self.result.event_socket_manager, builder=self.result.builder,
         ))
@@ -89,7 +89,7 @@ def _fs_error(path: str, code: int = errno.EACCES) -> OSError:
 
 
 def test_names_the_folder_the_reason_and_the_hint_only_for_file_system_errors_on_it():
-    folder = os.path.abspath("/srv/app/qcli-data/dashboard-plugins")
+    folder = os.path.abspath("/srv/app/qcli-data/console-plugins")
     message = f"cannot write the plugins folder {folder}: permission denied (EACCES). {DATA_HINT}"
     assert plugins_folder_error(_fs_error("/srv/app/qcli-data"), folder, DATA_HINT) == message
     assert plugins_folder_error(PermissionError(errno.EACCES, "x", os.path.join(folder, "installed.json.tmp")), folder, DATA_HINT) == message
@@ -124,7 +124,7 @@ def test_keeps_dashboard_plugins_in_the_data_directory(tmp_path):
     data_dir = str(tmp_path / "data")
     host = DataDirHost(_tickets(FakeNet()), data_dir)
     assert host.install({"name": TICKETS}).status_code == 201
-    assert os.path.isfile(os.path.join(data_dir, "dashboard-plugins", "installed.json"))
+    assert os.path.isfile(os.path.join(data_dir, "console-plugins", "installed.json"))
 
 
 def test_reads_qcli_data_dir_when_data_dir_is_not_given_and_data_dir_and_dir_win(tmp_path, monkeypatch):
@@ -135,7 +135,7 @@ def test_reads_qcli_data_dir_when_data_dir_is_not_given_and_data_dir_and_dir_win
     assert host.result.builder.server_plugins.data_dir == os.path.abspath(from_env)
     assert host.result.builder.server_plugins.dir == os.path.join(os.path.abspath(from_env), "server-plugins")
     assert host.install({"name": TICKETS}).status_code == 201
-    assert os.path.isfile(os.path.join(from_env, "dashboard-plugins", "installed.json"))
+    assert os.path.isfile(os.path.join(from_env, "console-plugins", "installed.json"))
 
     own = str(tmp_path / "own")
     assert create_cli_server(CliServerOptions(data_dir=own)).builder.server_plugins.data_dir == os.path.abspath(own)
@@ -154,13 +154,13 @@ def test_dashboard_plugins_install_update_and_remove_answer_500_naming_the_folde
     parent.mkdir()
     data_dir = str(parent / "qcli-data")
     host = DataDirHost(_tickets(FakeNet(), ("1.0.0", "1.1.0")), data_dir)
-    folder = os.path.join(data_dir, "dashboard-plugins")
+    folder = os.path.join(data_dir, "console-plugins")
     expected = {"error": f"cannot write the plugins folder {folder}: permission denied (EACCES). {DATA_HINT}"}
 
     lock(str(parent))
     install = host.install({"name": TICKETS, "version": "1.0.0"})
     assert (install.status_code, install.json()) == (500, expected)
-    assert host.run(f"admin dashboard install {TICKETS}@1.0.0").text == f"Error: {expected['error']}"
+    assert host.run(f"admin console install {TICKETS}@1.0.0").text == f"Error: {expected['error']}"
 
     # installed while writable, then the folder turns read-only
     os.chmod(parent, 0o755)
@@ -209,7 +209,7 @@ def test_logs_one_warning_at_startup_when_a_folder_cannot_be_written(tmp_path, l
         DataDirHost(FakeNet(), data_dir)
     lines = [r.getMessage() for r in caplog.records if "plugins folder" in r.getMessage()]
     assert lines == [
-        f"the marketplace cannot write the plugins folders {os.path.join(data_dir, 'dashboard-plugins')}: permission denied (EACCES); "
+        f"the marketplace cannot write the plugins folders {os.path.join(data_dir, 'console-plugins')}: permission denied (EACCES); "
         f"{os.path.join(data_dir, 'server-plugins')}: permission denied (EACCES). "
         f"Installing, updating and removing plugins will fail. {DATA_HINT}.",
     ]

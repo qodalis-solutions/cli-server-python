@@ -373,7 +373,7 @@ class TestSockets:
 
 class TestProtectedServerRoutes:
     """A host route under ``/api/`` next to the CLI's routes, the admin
-    dashboard and plugins mounted at their own prefixes."""
+    Console and plugins mounted at their own prefixes."""
 
     @pytest.fixture()
     def full(self):
@@ -444,7 +444,7 @@ class TestProtectedServerRoutes:
         srv, _ = full
         prefixes = srv.result.cli_route_prefixes
         assert "/qcli/admin" in prefixes and "/plugins/reports" in prefixes
-        # Without a bearer the dashboard's static files stay public.
+        # Without a bearer the Console's static files stay public.
         assert srv.request("GET", "/qcli/admin/", None).status_code != 403
 
 

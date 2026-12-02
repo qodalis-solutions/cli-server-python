@@ -1,5 +1,5 @@
 """Dashboard extensions (cli-server-dashboard ``docs/extensions.md``):
-``builder.add_dashboard_extension``, a mounted plugin's ``dashboard_extensions``
+``builder.add_console_extension``, a mounted plugin's ``console_extensions``
 and ``GET /api/v1/qcli/dashboard/extensions`` (admin plugin)."""
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from qodalis_cli import CliServerOptions, create_cli_server  # noqa: E402
 from qodalis_cli.extensions import CliBuilder  # noqa: E402
-from qodalis_cli.models import CliDashboardExtension  # noqa: E402
+from qodalis_cli.models import CliConsoleExtension  # noqa: E402
 from qodalis_cli.services import CliCommandRegistry  # noqa: E402
 from qodalis_cli_admin import AdminBuildDeps, CliAdminBuilder  # noqa: E402
 from qodalis_cli_users import CliUsersBuilder  # noqa: E402
@@ -43,28 +43,28 @@ def _builder() -> CliBuilder:
 class TestRegistration:
     def test_keeps_the_registration_order_and_the_json_shape(self) -> None:
         builder = _builder()
-        builder.add_dashboard_extension(MARKETPLACE)
-        builder.add_dashboard_extension(
-            CliDashboardExtension(id="billing", title="Billing", entry="https://cdn.example.com/billing.js")
+        builder.add_console_extension(MARKETPLACE)
+        builder.add_console_extension(
+            CliConsoleExtension(id="billing", title="Billing", entry="https://cdn.example.com/billing.js")
         )
-        assert [e.to_dict() for e in builder.dashboard_extensions] == [
+        assert [e.to_dict() for e in builder.console_extensions] == [
             MARKETPLACE,
             {"id": "billing", "title": "Billing", "entry": "https://cdn.example.com/billing.js"},
         ]
 
     def test_refuses_an_id_registered_twice(self) -> None:
-        builder = _builder().add_dashboard_extension(MARKETPLACE)
-        with pytest.raises(ValueError, match="^dashboard extension already registered: marketplace$"):
-            builder.add_dashboard_extension({**MARKETPLACE, "title": "Again"})
+        builder = _builder().add_console_extension(MARKETPLACE)
+        with pytest.raises(ValueError, match="^Console extension already registered: marketplace$"):
+            builder.add_console_extension({**MARKETPLACE, "title": "Again"})
 
     def test_removes_an_extension_at_runtime_and_its_id_can_be_registered_again(self) -> None:
-        builder = _builder().add_dashboard_extension(MARKETPLACE)
-        builder.add_dashboard_extension({"id": "billing", "title": "Billing", "entry": "/b.js"})
-        assert builder.remove_dashboard_extension("marketplace") is True
-        assert builder.remove_dashboard_extension("marketplace") is False
-        assert [e.id for e in builder.dashboard_extensions] == ["billing"]
-        builder.add_dashboard_extension({**MARKETPLACE, "title": "Again"})
-        assert [e.title for e in builder.dashboard_extensions] == ["Billing", "Again"]
+        builder = _builder().add_console_extension(MARKETPLACE)
+        builder.add_console_extension({"id": "billing", "title": "Billing", "entry": "/b.js"})
+        assert builder.remove_console_extension("marketplace") is True
+        assert builder.remove_console_extension("marketplace") is False
+        assert [e.id for e in builder.console_extensions] == ["billing"]
+        builder.add_console_extension({**MARKETPLACE, "title": "Again"})
+        assert [e.title for e in builder.console_extensions] == ["Billing", "Again"]
 
     async def test_audit_sink_is_the_config_audit_store_else_none(self) -> None:
         builder = _builder()
@@ -80,8 +80,8 @@ class TestRegistration:
         assert logged == [{"event": "x.y"}]
 
     def test_turns_an_unknown_group_into_system(self) -> None:
-        builder = _builder().add_dashboard_extension({"id": "x", "title": "X", "entry": "/x.js", "group": "elsewhere"})
-        assert builder.dashboard_extensions[0].group == "system"
+        builder = _builder().add_console_extension({"id": "x", "title": "X", "entry": "/x.js", "group": "elsewhere"})
+        assert builder.console_extensions[0].group == "system"
 
     @pytest.mark.parametrize(
         ("extension", "reason"),
@@ -107,32 +107,32 @@ class TestRegistration:
     )
     def test_refuses_an_invalid_extension(self, extension: dict, reason: str) -> None:
         with pytest.raises(ValueError) as error:
-            _builder().add_dashboard_extension(extension)
-        assert str(error.value).startswith("invalid dashboard extension: ")
+            _builder().add_console_extension(extension)
+        assert str(error.value).startswith("invalid Console extension: ")
         assert reason in str(error.value)
 
     @pytest.mark.parametrize("icon", ["🧩", "🇷🇴", "👨‍👩‍👧", "🖥️", "/icons/billing.svg", "https://cdn.example.com/i.png"])
     def test_accepts_emoji_and_image_urls_as_icons(self, icon: str) -> None:
-        builder = _builder().add_dashboard_extension({"id": "x", "title": "X", "entry": "/x.js", "icon": icon})
-        assert builder.dashboard_extensions[0].icon == icon
+        builder = _builder().add_console_extension({"id": "x", "title": "X", "entry": "/x.js", "icon": icon})
+        assert builder.console_extensions[0].icon == icon
 
 
 class _Plugin:
-    """A host plugin bringing its own dashboard page."""
+    """A host plugin bringing its own Console page."""
 
     prefix = "/billing"
     cli_routes = False
 
     def __init__(self, extensions: list) -> None:
         self.router = APIRouter()
-        self.dashboard_extensions = extensions
+        self.console_extensions = extensions
 
 
 @pytest.fixture()
 async def admin_client():
     builder = _builder()
-    builder.add_dashboard_extension(MARKETPLACE)
-    builder.add_dashboard_extension({"id": "billing", "title": "Billing", "entry": "/billing/admin.js"})
+    builder.add_console_extension(MARKETPLACE)
+    builder.add_console_extension({"id": "billing", "title": "Billing", "entry": "/billing/admin.js"})
     admin = CliAdminBuilder().set_credentials("admin", "pw").set_jwt_secret("s" * 32).build(
         AdminBuildDeps(registry=_StubRegistry(), event_socket_manager=_StubEventSocketManager(), builder=builder)
     )
@@ -144,11 +144,11 @@ async def admin_client():
 
 class TestEndpoint:
     async def test_lists_the_extensions_in_registration_order(self, admin_client: AsyncClient) -> None:
-        assert (await admin_client.get("/api/v1/qcli/dashboard/extensions")).status_code == 401
+        assert (await admin_client.get("/api/v1/qcli/console/extensions")).status_code == 401
         login = await admin_client.post("/api/v1/qcli/auth/login", json={"username": "admin", "password": "pw"})
         admin_client.headers["Authorization"] = f"Bearer {login.json()['token']}"
 
-        res = await admin_client.get("/api/v1/qcli/dashboard/extensions")
+        res = await admin_client.get("/api/v1/qcli/console/extensions")
 
         assert res.status_code == 200
         assert res.headers["cache-control"] == "no-cache"
@@ -158,19 +158,19 @@ class TestEndpoint:
 
     def test_mount_plugin_registers_a_plugins_extensions(self) -> None:
         server = create_cli_server(CliServerOptions())
-        server.builder.add_dashboard_extension(MARKETPLACE)
+        server.builder.add_console_extension(MARKETPLACE)
         server.mount_plugin(_Plugin([{"id": "billing", "title": "Billing", "entry": "/billing/admin.js"}]))
-        assert [e.id for e in server.builder.dashboard_extensions] == ["marketplace", "billing"]
-        with pytest.raises(ValueError, match="dashboard extension already registered: marketplace"):
+        assert [e.id for e in server.builder.console_extensions] == ["marketplace", "billing"]
+        with pytest.raises(ValueError, match="Console extension already registered: marketplace"):
             server.mount_plugin(_Plugin([MARKETPLACE]))
-        with pytest.raises(ValueError, match="invalid dashboard extension: n: entry must be"):
+        with pytest.raises(ValueError, match="invalid Console extension: n: entry must be"):
             server.mount_plugin(_Plugin([{"id": "n", "title": "N", "entry": "n.js"}]))
 
     def test_needs_a_sign_in_on_a_protected_server(self) -> None:
         server = create_cli_server(CliServerOptions())
         users = CliUsersBuilder().set_default_admin_password("root-pass-123").build()
         server.mount_plugin(users)
-        server.builder.add_dashboard_extension(MARKETPLACE)
+        server.builder.add_console_extension(MARKETPLACE)
         admin = CliAdminBuilder().set_jwt_secret("s" * 32).set_users_plugin(users).build(
             AdminBuildDeps(
                 registry=server.registry,
@@ -180,11 +180,11 @@ class TestEndpoint:
         )
         server.mount_plugin(admin)
         with TestClient(server.app) as client:
-            assert client.get("/api/v1/qcli/dashboard/extensions").status_code == 401
+            assert client.get("/api/v1/qcli/console/extensions").status_code == 401
             login = client.post("/api/v1/qcli/sessions", json={"username": "root", "password": "root-pass-123"})
             assert login.status_code in (200, 201)
             res = client.get(
-                "/api/v1/qcli/dashboard/extensions",
+                "/api/v1/qcli/console/extensions",
                 headers={"Authorization": f"Bearer {login.json()['token']}"},
             )
             assert res.status_code == 200

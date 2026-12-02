@@ -98,7 +98,7 @@ def _real(path) -> str:
 
 
 async def test_a_folder_above_the_roots_lists_the_folders_leading_to_them(tmp_path) -> None:
-    """The dashboard's Files page opens at "/": it lists the way to the roots instead of "Access denied: /"."""
+    """The Console's Files page opens at "/": it lists the way to the roots instead of "Access denied: /"."""
     (tmp_path / "srv" / "files").mkdir(parents=True)
     (tmp_path / "srv" / "other").mkdir()
     (tmp_path / "srv" / "secret.txt").write_text("no")

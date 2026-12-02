@@ -801,7 +801,7 @@ class TestSocketFanOut:
 
 
 # =========================================================================
-# Log entries (admin plugin): the dashboard's live log tail
+# Log entries (admin plugin): the Console's live log tail
 # =========================================================================
 
 

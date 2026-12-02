@@ -1,4 +1,4 @@
-"""The update checker: dashboard and server plugins installed from the marketplace with a newer version (Update),
+"""The update checker: Console and server plugins installed from the marketplace with a newer version (Update),
 plugins added in code (Update in code, with the install commands), the server package (PyPI), the notifications it
 publishes and resolves, its schedule (a job of the jobs plugin, else a task), its persisted result,
 ``/api/v1/qcli/updates`` with its permissions, the ``updates_list`` MCP tool, and the jobs scheduler scheduling a job
@@ -26,7 +26,7 @@ from qodalis_cli_admin import (
 from qodalis_cli_jobs import CliJobScheduler, InMemoryJobStorageProvider
 from qodalis_cli_server_abstractions import CliJobOptions, ICliJob
 
-from .dashboard_marketplace_helpers import BASE, JOBS, TICKETS, FakeNet, start  # noqa: F401 (fixture)
+from .console_marketplace_helpers import BASE, JOBS, TICKETS, FakeNet, start  # noqa: F401 (fixture)
 
 V1 = "/api/v1/qcli"
 UPDATES = f"{V1}/updates"
@@ -284,8 +284,8 @@ async def test_keeps_the_last_result_across_a_restart(tmp_path):
 def test_before_the_first_check():
     c, _ = checker()
     assert c.result() == {
-        "checkedAt": None, "checking": False, "server": None, "dashboardPlugins": [], "serverPlugins": [],
-        "codePlugins": [], "count": 0,
+        "checkedAt": None, "checking": False, "server": None, "consolePlugins": [], "dashboardPlugins": [],
+        "serverPlugins": [], "codePlugins": [], "count": 0,
     }
 
 
@@ -414,7 +414,7 @@ def test_finds_a_newer_installed_dashboard_plugin_and_a_page_added_in_code_updat
     net = FakeNet()
     net.publish(TICKETS, [{"version": "1.0.0"}], title="Tickets")
     net.publish(JOBS, [{"version": "1.0.0"}, {"version": "1.3.0"}], title="Jobs")
-    h = start(net=net, configure=lambda r: r.builder.add_dashboard_extension(
+    h = start(net=net, configure=lambda r: r.builder.add_console_extension(
         {"id": "jobs", "title": "Jobs", "entry": "/qcli/modules/jobs/extension.js", "package": JOBS, "version": "1.0.0"},
     ))
     assert h.post({"name": TICKETS}).status_code == 201
@@ -422,15 +422,15 @@ def test_finds_a_newer_installed_dashboard_plugin_and_a_page_added_in_code_updat
     # before any check
     before = h.get(UPDATES)
     assert before.status_code == 200 and before.headers["cache-control"] == "no-store"
-    assert {k: before.json()[k] for k in ("checkedAt", "count", "dashboardPlugins")} == {
-        "checkedAt": None, "count": 0, "dashboardPlugins": [],
+    assert {k: before.json()[k] for k in ("checkedAt", "count", "consolePlugins")} == {
+        "checkedAt": None, "count": 0, "consolePlugins": [],
     }
 
     net.publish(TICKETS, [{"version": "1.0.0"}, {"version": "1.1.0"}], title="Tickets")
     res = h.client.post(f"{UPDATES}/check", headers=h.auth())
     assert res.status_code == 200, res.text
     checked = res.json()
-    [tickets] = checked["dashboardPlugins"]
+    [tickets] = checked["consolePlugins"]
     assert {k: tickets[k] for k in ("kind", "name", "package", "title", "current", "latest", "source", "canUpdate")} == {
         "kind": "dashboard", "name": TICKETS, "package": TICKETS, "title": "Tickets", "current": "1.0.0", "latest": "1.1.0",
         "source": "marketplace", "canUpdate": True,
@@ -449,7 +449,7 @@ def test_finds_a_newer_installed_dashboard_plugin_and_a_page_added_in_code_updat
     # updated from the dashboard: gone from the list, its notification resolved
     assert h.put(TICKETS, {}).status_code == 200
     after = h.get(UPDATES).json()
-    assert (after["count"], after["dashboardPlugins"]) == (1, [])
+    assert (after["count"], after["consolePlugins"]) == (1, [])
     assert h.result.notifications.get(f"update:dashboard:{TICKETS}") is None
 
 
@@ -462,8 +462,8 @@ def test_the_marketplace_down_keeps_the_last_items_and_says_why(start):  # noqa:
     assert h.client.post(f"{UPDATES}/check", headers=h.auth()).json()["count"] == 1
     net.marketplace_down = True
     res = h.client.post(f"{UPDATES}/check", headers=h.auth()).json()
-    assert res["error"] == "dashboard plugins: marketplace unreachable; server plugins: marketplace unreachable"
-    assert [i["name"] for i in res["dashboardPlugins"]] == [TICKETS]
+    assert res["error"] == "Console plugins: marketplace unreachable; server plugins: marketplace unreachable"
+    assert [i["name"] for i in res["consolePlugins"]] == [TICKETS]
 
 
 def test_needs_the_admin_sign_in(start):  # noqa: F811
@@ -511,13 +511,13 @@ def test_no_updates_without_the_marketplace(tmp_path):
 
 def test_the_updates_list_mcp_tool(tmp_path):
     from qodalis_cli import CliServerOptions, create_cli_server
-    from qodalis_cli_admin import AdminBuildDeps, CliAdminBuilder, DashboardMarketplaceOptions
+    from qodalis_cli_admin import AdminBuildDeps, CliAdminBuilder, ConsoleMarketplaceOptions
 
     net = FakeNet()
     result = create_cli_server(CliServerOptions(data_dir=str(tmp_path), mcp=True))
     admin = (
         CliAdminBuilder().set_credentials("admin", "pass")
-        .set_marketplace(DashboardMarketplaceOptions(url="https://market.test", fetch=net.fetch))
+        .set_marketplace(ConsoleMarketplaceOptions(url="https://market.test", fetch=net.fetch))
         .set_update_checks(False)
         .build(AdminBuildDeps(registry=result.registry, event_socket_manager=result.event_socket_manager, builder=result.builder))
     )
@@ -544,7 +544,7 @@ def test_the_updates_list_mcp_tool(tmp_path):
 
 def test_the_check_starts_with_the_app_through_the_jobs_plugin_and_stops_with_it(tmp_path):
     from qodalis_cli import CliServerOptions, create_cli_server
-    from qodalis_cli_admin import AdminBuildDeps, CliAdminBuilder, DashboardMarketplaceOptions
+    from qodalis_cli_admin import AdminBuildDeps, CliAdminBuilder, ConsoleMarketplaceOptions
     from qodalis_cli_jobs import CliJobsBuilder
 
     net = FakeNet()
@@ -554,7 +554,7 @@ def test_the_check_starts_with_the_app_through_the_jobs_plugin_and_stops_with_it
     assert result.builder.plugin_services.get("jobs.scheduler") is jobs.scheduler
     admin = (
         CliAdminBuilder().set_credentials("admin", "pass")
-        .set_marketplace(DashboardMarketplaceOptions(url="https://market.test", fetch=net.fetch))
+        .set_marketplace(ConsoleMarketplaceOptions(url="https://market.test", fetch=net.fetch))
         .set_update_checks({"initial_delay": 3600})
         .build(AdminBuildDeps(registry=result.registry, event_socket_manager=result.event_socket_manager, builder=result.builder))
     )
