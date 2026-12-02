@@ -9,9 +9,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends nodejs npm \
 
 COPY plugins/ plugins/
 
-# Copy dashboard SPA into admin plugin before installing
+# Copy the Qodalis Console into the admin plugin before installing (the npm package keeps its old name,
+# @qodalis/cli-server-dashboard, until @qodalis/console is published; copy_console.py takes either)
 RUN cd plugins/admin && npm init -y && npm install @qodalis/cli-server-dashboard \
-    && python3 scripts/copy_dashboard.py \
+    && python3 scripts/copy_console.py \
     && rm -rf node_modules package.json package-lock.json
 
 # Portal site: TEMPORARY SKIP while @qodalis/cli-server-portal is not published

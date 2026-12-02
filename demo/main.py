@@ -1,7 +1,7 @@
 """Demo CLI server with sample processors.
 
 This demo showcases core CLI commands, the weather plugin, the jobs plugin,
-the admin dashboard plugin, and the pluggable file-storage provider system.
+the admin plugin (the Qodalis Console), and the pluggable file-storage provider system.
 By default the server uses an in-memory file store, but you can switch to any
 of the available providers by uncommenting the relevant section below.
 """
@@ -130,7 +130,7 @@ def create_demo_server():  # noqa: ANN201
     """The demo server (``CliServerResult``), without running it."""
 
     # -----------------------------------------------------------------------
-    # Config stores: settings changed from the dashboard's Config page,
+    # Config stores: settings changed from the Console's Config page,
     # `config set` or MCP `config_set` are kept and applied again at the next
     # start.  Each provider may keep its settings in a store of its own:
     #
@@ -307,7 +307,7 @@ def create_demo_server():  # noqa: ANN201
 
     # Local dev origins (docs/demos on 4200, 4300-4303).  Used for CORS and
     # the WebSocket Origin check.  The server's own origin (the bundled admin
-    # dashboard) needs no entry: same-origin requests are always allowed.
+    # Console) needs no entry: same-origin requests are always allowed.
     dev_ports = [4200, 4300, 4301, 4302, 4303]
     allowed_origins = [
         f"http://{h}:{p}" for p in dev_ports for h in ("localhost", "127.0.0.1")
@@ -318,7 +318,7 @@ def create_demo_server():  # noqa: ANN201
             configure=configure,
             allowed_origins=allowed_origins,
             config=CliServerConfigOptions(store=config_store, stores=config_stores),
-            # Restart from the dashboard or `admin restart --yes`: the demo runs bare (python demo/main.py, nohup),
+            # Restart from the Console or `admin restart --yes`: the demo runs bare (python demo/main.py, nohup),
             # with no supervisor, so it runs itself again ("self": the same command, environment, working directory
             # and output).  Under Docker, systemd or PM2 leave the mode out ("auto" exits with 75 for the supervisor
             # to start it again).
@@ -364,7 +364,7 @@ def create_demo_server():  # noqa: ANN201
 
     result.mount_plugin(jobs_plugin)
 
-    # Build the admin plugin — the dashboard logs in through the users plugin
+    # Build the admin plugin — the Console logs in through the users plugin
     # (requires the admin:access permission; root has '*').
     admin_plugin = (
         CliAdminBuilder()
@@ -381,7 +381,7 @@ def create_demo_server():  # noqa: ANN201
     result.mount_plugin(admin_plugin)
 
     # Register the module registry as a processor filter so that toggling
-    # a plugin off in the admin dashboard actually blocks command execution.
+    # a plugin off in the Qodalis Console actually blocks command execution.
     if admin_plugin.module_registry and result.executor:
         result.executor.add_filter(admin_plugin.module_registry)
 
@@ -468,8 +468,8 @@ def main() -> None:
     logger.info("  Users API: http://%s:%d/api/v1/qcli/users", host, port)
     logger.info("  Audit API: http://%s:%d/api/v1/qcli/audit", host, port)
     logger.info("  Admin API: http://%s:%d/api/v1/qcli/admin", host, port)
-    if admin_plugin.dashboard_app:
-        logger.info("  Admin Dashboard: http://%s:%d/qcli/admin", host, port)
+    if admin_plugin.console_app:
+        logger.info("  Console: http://%s:%d/qcli/admin/", host, port)
     logger.info("  MCP: http://%s:%d/api/qcli/mcp", host, port)
     logger.info("  Public API: http://%s:%d/qcli/api/swagger", host, port)
     if result.demo_portal_plugin.site_dir:  # type: ignore[attr-defined]
