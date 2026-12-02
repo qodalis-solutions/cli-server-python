@@ -63,7 +63,8 @@ All endpoints are mounted at the plugin's built-in prefix (`/api/v1/qcli`). Exce
 | GET | `/status` | Server status, uptime, process memory (`memoryUsageMb`), the machine's memory (`systemMemoryTotalMb`, `systemMemoryUsedMb`, `memoryLimited`), connected clients, enabled features |
 | GET | `/status/history?minutes=` | Status samples (every 15 s, kept 24 h in memory), oldest first: `memoryMb`, `systemMemoryUsedMb`, `systemMemoryTotalMb`, `cpuPercent`, `activeWsConnections`, `activeShellSessions`; `minutes` defaults to 60, clamped to 1..1440 |
 | GET | `/plugins` | List registered plugin modules |
-| GET | `/plugins/installed` | List the installed server plugin packages (`id`, `name`, `version`, `description`) |
+| GET | `/plugins/installed` | List the installed server plugin packages (`id`, `name`, `version`, `description`, `pluginId`); a plugin loaded through its entry adds its dependencies (`requires`, `dependencies`, `dependents`, ...) |
+| GET | `/plugins/dependencies` | The plugins' dependency graph: `{ nodes, edges }` ([plugin dependencies](../../README.md#plugin-dependencies)) |
 | GET | `/plugins/{id}` | One plugin module by name (ignoring case); 404 `PLUGIN_NOT_FOUND` |
 | POST | `/plugins/{id}/toggle` | Enable or disable a plugin module |
 | GET | `/config` | The store providers use unless they have their own and the server's config providers the caller may see (`config:read`), each with its `storage` and, when it saves to a store, its `store`: `{"defaultStore": {"kind", "title", "detail", "persistent"}, "providers": [...]}` |
@@ -520,10 +521,11 @@ catalog, group Server). Errors are `{ "error": "..." }`.
 | GET | `/` | `{ marketplaceUrl, install, platform: "python", serverVersion, enabled }` |
 | GET | `/plugins?query=&page=&pageSize=&platform=` | The marketplace's server plugins: `platform` `this` (default: asked with `kind=server&platform=python&serverVersion=`), `all` (`kind=server`, every server plugin), `node`, `python` or `dotnet` (passed on as `platform=`), 400 for anything else; a plugin without a Python package is listed with `platform: null`, `allowed: false`, `blockedReason: "not available for python"`. Each with `platform` (`{ package, latest, installed, compatible, reason? }`), `otherPlatforms`, `autoInstall`, `needsConfiguration`, `updateAvailable`, `allowed`, `blockedReason` |
 | GET | `/plugins/{name}` | One plugin with its platforms and versions (Python versions with `allowed` and `blockedReason`) |
-| GET | `/installed` | The installed plugins: `status` `loaded`, `pending` (runs after a restart), `needs-configuration` (`missing`), `failed` (`error`), `skipped` or `removed` (still running), `loadedVersion` (the version this process runs, also while it waits for its settings), `settings` (its settings provider, `config get <id>`, once it registered one), `updateAvailable` |
-| POST | `/installed` | `{ name, version? }`: 202 with the plugin, `restartRequired` and `needsConfiguration` (its settings to fill in after the restart) |
-| PUT | `/installed/{name}` | `{ version? }`: 202 with `previousVersion` (200 `changed: false` when it already is that version) |
-| DELETE | `/installed/{name}` | 202 with the removed plugin |
+| GET | `/installed` | The installed plugins: `status` `loaded`, `pending` (runs after a restart), `needs-configuration` (`missing`), `needs-dependencies` (`dependencies`), `failed` (`error`), `skipped` or `removed` (still running), `loadedVersion` (the version this process runs, also while it waits for its settings), `settings` (its settings provider, `config get <id>`, once it registered one), `updateAvailable`; its plugin dependencies (`requires`, `optional`, `requiresCapability`, `provides`, `dependencies`, `dependents`, `auto` for one installed as a dependency) |
+| GET | `/plan?action=install\|update\|remove&name=&version=` | What the change does to the other plugins: `install`, `update`, `satisfied`, `optional`, `capabilities`, `conflicts`, `dependents`, `ok` ([plugin dependencies](../../README.md#plugin-dependencies)) |
+| POST | `/installed` | `{ name, version?, dependencies? }`: 202 with the plugin, `restartRequired`, `needsConfiguration` (its settings to fill in after the restart) and `installed` (the plugins it requires first, then it); `dependencies: false` installs it alone; 409 `{ code: "dependency-conflict", plan }` |
+| PUT | `/installed/{name}` | `{ version?, force? }`: 202 with `previousVersion` and `installed` (200 `changed: false` when it already is that version); 409 `{ code: "breaks-dependents", plan }` unless `force` |
+| DELETE | `/installed/{name}?force=true` | 202 with the removed plugin; 409 `{ code: "has-dependents", dependents }` while installed plugins require it, unless `force` |
 
 ## Updates
 
@@ -758,7 +760,7 @@ Restart mode: exit (exits for docker to start it again)
 No changes are waiting for a restart.
 ```
 
-### `admin plugins search|installed|install|update|remove`
+### `admin plugins search|installed|install|update|remove|deps`
 
 Server plugins from the marketplace (`search` and `installed` need `admin:access`; changes `plugins:install`):
 
@@ -777,6 +779,21 @@ weather  qodalis-cli-server-plugin-weather  1.0.0b31  pending restart  2026-11-2
 it can be installed (`blocked: <reason>`, or the settings to set after the install); `--platform this|all|node|python|dotnet`
 lists another platform's plugins (default `this`); `update <name>[@version]`,
 `remove <name>`. Lists take `--json`.
+
+`install` installs the plugins a plugin requires with it (`With the plugins it requires: contacts 1.3.0, media 1.0.0.`;
+`--no-deps` installs it alone); `update` and `remove` refuse while installed plugins need it, unless `--force`.
+`admin plugins deps [<id>] [--json]` (`admin:access`) shows what a plugin requires (a status per line) and what requires
+it; without an id, every plugin with dependencies and the problems (`GET /plugins/dependencies`):
+
+```text
+> admin plugins deps store
+store 1.0.0 (loaded, code)
+Requires:
+  contacts >=1.2  ok (1.3.0)
+Optional:
+  search          missing: needs search: not installed
+Required by: none
+```
 
 ## License
 
