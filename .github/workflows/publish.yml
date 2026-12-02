@@ -66,26 +66,28 @@ jobs:
 
       # -- Plugin packages --
 
-      # The wheels embed the dashboard's pages of their APIs, from the npm packages @qodalis/cli-dashboard-module-*
-      - name: Embed the dashboard pages
+      # The wheels embed the Console's pages of their APIs (console/), from the npm packages of the Console modules. They
+      # are installed under their old names (@qodalis/cli-dashboard-module-*) until @qodalis/console-module-* is
+      # published; copy_console.py takes either.
+      - name: Embed the Console pages
         run: |
           for pair in jobs:jobs:qodalis_cli_jobs audit:audit:qodalis_cli_audit \
                       filesystem:filesystem:qodalis_cli_filesystem data-explorer:data-explorer:qodalis_cli_data_explorer; do
             IFS=: read -r plugin module package <<< "$pair"
             npm install --no-save --no-package-lock --ignore-scripts --prefix plugins/$plugin @qodalis/cli-dashboard-module-$module
-            python plugins/$plugin/scripts/copy_dashboard.py
-            test -f plugins/$plugin/$package/dashboard/extension.js
+            python plugins/$plugin/scripts/copy_console.py
+            test -f plugins/$plugin/$package/console/extension.js
           done
           # The users plugin: API tokens, and Users + Account (one build, @qodalis/cli-dashboard-module-users)
           npm install --no-save --no-package-lock --ignore-scripts --prefix plugins/users @qodalis/cli-dashboard-module-tokens @qodalis/cli-dashboard-module-users
-          python plugins/users/scripts/copy_dashboard.py
-          test -f plugins/users/qodalis_cli_users/dashboard/extension.js
-          test -f plugins/users/qodalis_cli_users/dashboard_users/extension.js
+          python plugins/users/scripts/copy_console.py
+          test -f plugins/users/qodalis_cli_users/console/extension.js
+          test -f plugins/users/qodalis_cli_users/console_users/extension.js
 
       - name: Build filesystem plugin
         run: |
           python -m build plugins/filesystem/ --outdir dist-plugin-filesystem/
-          python -m zipfile -l dist-plugin-filesystem/*.whl | grep -q "qodalis_cli_filesystem/dashboard/extension.js"
+          python -m zipfile -l dist-plugin-filesystem/*.whl | grep -q "qodalis_cli_filesystem/console/extension.js"
 
       - name: Publish filesystem plugin to PyPI
         uses: pypa/gh-action-pypi-publish@release/v1
@@ -108,14 +110,15 @@ jobs:
           verbose: true
           attestations: false
 
-      # The wheel embeds the dashboard's Databases page from the npm package @qodalis/cli-dashboard-module-databases
+      # The wheel embeds the Console's Databases page from the npm package @qodalis/cli-dashboard-module-databases (the
+      # old name of @qodalis/console-module-databases, until that one is published)
       - name: Build databases plugin
         run: |
           npm install --no-save --no-package-lock --ignore-scripts --prefix plugins/databases @qodalis/cli-dashboard-module-databases
-          python plugins/databases/scripts/copy_dashboard.py
-          test -f plugins/databases/qodalis_cli_databases/dashboard/extension.js
+          python plugins/databases/scripts/copy_console.py
+          test -f plugins/databases/qodalis_cli_databases/console/extension.js
           python -m build plugins/databases/ --outdir dist-plugin-databases/
-          python -m zipfile -l dist-plugin-databases/*.whl | grep -q "qodalis_cli_databases/dashboard/extension.js"
+          python -m zipfile -l dist-plugin-databases/*.whl | grep -q "qodalis_cli_databases/console/extension.js"
 
       - name: Publish databases plugin to PyPI
         uses: pypa/gh-action-pypi-publish@release/v1
@@ -165,7 +168,7 @@ jobs:
       - name: Build jobs plugin
         run: |
           python -m build plugins/jobs/ --outdir dist-plugin-jobs/
-          python -m zipfile -l dist-plugin-jobs/*.whl | grep -q "qodalis_cli_jobs/dashboard/extension.js"
+          python -m zipfile -l dist-plugin-jobs/*.whl | grep -q "qodalis_cli_jobs/console/extension.js"
 
       - name: Publish jobs plugin to PyPI
         uses: pypa/gh-action-pypi-publish@release/v1
@@ -180,7 +183,7 @@ jobs:
       - name: Build audit plugin
         run: |
           python -m build plugins/audit/ --outdir dist-plugin-audit/
-          python -m zipfile -l dist-plugin-audit/*.whl | grep -q "qodalis_cli_audit/dashboard/extension.js"
+          python -m zipfile -l dist-plugin-audit/*.whl | grep -q "qodalis_cli_audit/console/extension.js"
 
       - name: Publish audit plugin to PyPI
         uses: pypa/gh-action-pypi-publish@release/v1
@@ -194,8 +197,8 @@ jobs:
       - name: Build users plugin
         run: |
           python -m build plugins/users/ --outdir dist-plugin-users/
-          python -m zipfile -l dist-plugin-users/*.whl | grep -q "qodalis_cli_users/dashboard/extension.js"
-          python -m zipfile -l dist-plugin-users/*.whl | grep -q "qodalis_cli_users/dashboard_users/extension.js"
+          python -m zipfile -l dist-plugin-users/*.whl | grep -q "qodalis_cli_users/console/extension.js"
+          python -m zipfile -l dist-plugin-users/*.whl | grep -q "qodalis_cli_users/console_users/extension.js"
 
       - name: Publish users plugin to PyPI
         uses: pypa/gh-action-pypi-publish@release/v1
@@ -212,7 +215,7 @@ jobs:
                         data-explorer-mssql data-explorer-mongo data-explorer-redis data-explorer-elasticsearch; do
             python -m build plugins/$plugin/ --outdir dist-plugins/
           done
-          python -m zipfile -l dist-plugins/qodalis_cli_server_plugin_data_explorer-*.whl | grep -q "qodalis_cli_data_explorer/dashboard/extension.js"
+          python -m zipfile -l dist-plugins/qodalis_cli_server_plugin_data_explorer-*.whl | grep -q "qodalis_cli_data_explorer/console/extension.js"
 
       - name: Publish aws, public API, docs, config-redis and data explorer plugins to PyPI
         uses: pypa/gh-action-pypi-publish@release/v1
@@ -227,17 +230,18 @@ jobs:
         with:
           node-version: 22
 
-      # The wheel embeds the dashboard SPA from the npm package @qodalis/cli-server-dashboard
-      - name: Bundle the dashboard into the admin plugin
+      # The wheel embeds the Qodalis Console from the npm package pinned in plugins/admin/package.json
+      # (@qodalis/cli-server-dashboard until @qodalis/console is published; copy_console.py takes either)
+      - name: Bundle the Console into the admin plugin
         run: |
           npm ci --ignore-scripts --prefix plugins/admin
-          python plugins/admin/scripts/copy_dashboard.py
-          test -f plugins/admin/qodalis_cli_admin/dashboard/index.html
+          python plugins/admin/scripts/copy_console.py
+          test -f plugins/admin/qodalis_cli_admin/console/index.html
 
       - name: Build admin plugin
         run: |
           python -m build plugins/admin/ --outdir dist-plugin-admin/
-          python -m zipfile -l dist-plugin-admin/*.whl | grep -q "qodalis_cli_admin/dashboard/index.html"
+          python -m zipfile -l dist-plugin-admin/*.whl | grep -q "qodalis_cli_admin/console/index.html"
 
       - name: Publish admin plugin to PyPI
         uses: pypa/gh-action-pypi-publish@release/v1

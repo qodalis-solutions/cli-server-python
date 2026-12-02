@@ -20,7 +20,7 @@ from processors import (
 
 class DemoModule(CliModule):
     """The demo's own example commands (echo, status, time, hello, math, system, hash, base64): ``GET /commands``
-    lists them with ``module: "demo"`` and the dashboard's plugins page shows them as the demo
+    lists them with ``module: "demo"`` and the Console's plugins page shows them as the demo
     plugin (enable/disable)."""
 
     def __init__(self) -> None:
