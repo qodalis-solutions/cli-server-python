@@ -19,19 +19,19 @@ from qodalis_cli_server_abstractions.config import (
 from .admin_config import AdminConfig
 from .log_ring_buffer import LOG_BUFFER_MAX_CAPACITY, LOG_BUFFER_MIN_CAPACITY, LOG_LEVELS, LogRingBuffer
 
-#: How the dashboard signs users in: ``password``, ``users`` or ``external``.
+#: How the Console signs users in: ``password``, ``users`` or ``external``.
 ADMIN_SIGN_IN_MODES = ["password", "users", "external"]
 
 
 class AdminAuthConfigProvider(ICliConfigProvider):
-    """``auth`` (read-only): how the admin dashboard signs users in: the mode,
+    """``auth`` (read-only): how the Qodalis Console signs users in: the mode,
     the static admin's username, whether the default credentials or an
     explicit JWT secret are in use, and the host's sign-in URL.  Never a
     password or the secret itself."""
 
     id = "auth"
     title = "Authentication"
-    description = "How the admin dashboard signs users in (read-only)"
+    description = "How the Qodalis Console signs users in (read-only)"
     order = 10
     storage = CliConfigProviderStorage(kind="options", description="Read from the admin plugin's options", sources=[])
 
@@ -42,7 +42,7 @@ class AdminAuthConfigProvider(ICliConfigProvider):
     def get_sections(self, context: Any = None) -> list[CliConfigSection]:
         mode = self._mode()
         config = self._config
-        return [CliConfigSection(id="admin", title="Admin dashboard", entries=[
+        return [CliConfigSection(id="admin", title="Qodalis Console", entries=[
             CliConfigEntry(
                 key="mode", label="Sign-in mode", type="enum", value=mode,
                 description=(
@@ -75,7 +75,7 @@ class AdminAuthConfigProvider(ICliConfigProvider):
 
 
 def create_logs_config_provider(buffer: LogRingBuffer) -> CliStoredConfigProvider:
-    """``logs``: the admin log buffer (what the dashboard's Logs page and the
+    """``logs``: the admin log buffer (what the Console's Logs page and the
     logs socket show), changeable at runtime."""
     initial_capacity = buffer.capacity
     initial_level = buffer.min_level
@@ -92,7 +92,7 @@ def create_logs_config_provider(buffer: LogRingBuffer) -> CliStoredConfigProvide
     return CliStoredConfigProvider(
         id="logs",
         title="Logs",
-        description="The log buffer of the admin dashboard",
+        description="The log buffer of the Qodalis Console",
         order=80,
         sections=[CliConfigSectionDefinition(id="buffer", title="Log buffer", settings=[
             CliConfigSettingDefinition(

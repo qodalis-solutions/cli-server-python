@@ -1,4 +1,4 @@
-"""Admin dashboard controllers."""
+"""The admin plugin's controllers (the Qodalis Console's API)."""
 
 from .status_controller import create_status_router
 from .plugins_controller import create_plugins_router

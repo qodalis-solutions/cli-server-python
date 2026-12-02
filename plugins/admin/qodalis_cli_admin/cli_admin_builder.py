@@ -26,15 +26,16 @@ from .services.plugin_dependency_graph import plugin_dependency_graph
 from .controllers.config_controller import create_config_router
 from .controllers.logs_controller import create_logs_router
 from .controllers.ws_clients_controller import create_ws_clients_router
-from .controllers.dashboard_marketplace_controller import create_dashboard_marketplace_router
+from .controllers.console_marketplace_controller import create_console_marketplace_router
 from .controllers.server_marketplace_controller import create_server_marketplace_router
 from .controllers.updates_controller import create_updates_router
-from .services.dashboard_marketplace import (
-    DASHBOARD_INSTALL_PERMISSION,
-    DashboardMarketplace,
-    DashboardMarketplaceAssetRoute,
-    DashboardMarketplaceDeps,
-    DashboardMarketplaceOptions,
+from .services.console_marketplace import (
+    CONSOLE_INSTALL_PERMISSION,
+    ConsoleMarketplace,
+    ConsoleMarketplaceAssetRoute,
+    ConsoleMarketplaceDeps,
+    ConsoleMarketplaceOptions,
+    resolve_console_plugins_dir,
 )
 from .services.server_plugin_marketplace import (
     DEFAULT_PYPI_URL,
@@ -55,7 +56,7 @@ from .services.admin_theme import validate_admin_theme
 from .services.log_ring_buffer import LogRingBuffer
 from .services.module_registry import ModuleRegistry
 from .services.status_history import StatusHistory
-from .dashboard_resolver import resolve_dashboard_dir
+from .console_resolver import resolve_console_dir
 
 logger = logging.getLogger("qcli-admin")
 
@@ -86,11 +87,11 @@ class AdminBuildDeps:
     #: by ``mount_plugin`` when neither it nor ``broadcast_fn`` is given.
     event_bus: Any = None
     enabled_features: list[str] | None = None
-    #: When set, the dashboard authenticates through the users plugin
+    #: When set, the Console authenticates through the users plugin
     #: (``admin:access`` permission); static credentials are not used.
     users_plugin: Any = None
     #: The server's ``CliServerOptions`` (``result.options``): its
-    #: ``external_authentication`` selects the dashboard's sign-in mode.
+    #: ``external_authentication`` selects the Console's sign-in mode.
     #: Taken from the server by ``mount_plugin`` when not given.
     server_options: Any = None
 
@@ -100,11 +101,13 @@ class CliAdminPlugin:
     """Result of building the admin plugin."""
 
     prefix: str
-    dashboard_prefix: str
+    #: Where the Qodalis Console is served (``/qcli/admin``).
+    console_prefix: str
     router: APIRouter
     auth_dependency: Any
     log_buffer: LogRingBuffer
-    dashboard_app: Any  # ASGI app (SPA fallback) or None
+    #: The Console's files (an ASGI app with the SPA fallback), or ``None`` when its build was not found.
+    console_app: Any
     module_registry: ModuleRegistry | None = None
     #: Status samples of ``GET /status/history``; sampling runs with the
     #: app's lifespan once the plugin is mounted.
@@ -116,14 +119,14 @@ class CliAdminPlugin:
     #: ``logs``), registered by ``mount_plugin``; needs ``admin:access`` on a
     #: protected server (``admin logs`` also ``logs:read``).
     module: Any = None
-    #: The ``auth`` (read-only), ``logs`` and ``dashboard-plugins`` (with the
+    #: The ``auth`` (read-only), ``logs`` and ``console-plugins`` (with the
     #: marketplace) config providers, registered with the server's (also by
     #: ``build`` when the builder takes them).
     config_providers: list[Any] = field(default_factory=list)
-    #: Dashboard plugins from the marketplace (``set_marketplace``), served at
-    #: ``/api/v1/qcli/dashboard/marketplace``; ``None`` when turned off
+    #: Console plugins from the marketplace (``set_marketplace``), served at ``/api/v1/qcli/console/marketplace``
+    #: (and the old ``/api/v1/qcli/dashboard/marketplace``); ``None`` when turned off
     #: (``set_marketplace(False)``) or the builder cannot add pages at runtime.
-    marketplace: DashboardMarketplace | None = None
+    marketplace: ConsoleMarketplace | None = None
     #: Server plugins from the marketplace (``/api/v1/qcli/server/marketplace``); ``None`` when the marketplace is
     #: off or the server has no runtime plugins (``builder.server_plugins``).
     server_marketplace: ServerPluginMarketplace | None = None
@@ -138,20 +141,31 @@ class CliAdminPlugin:
     #: Holds the server options read by ``GET /auth/mode`` (see on_mount).
     _server: dict = field(default_factory=dict, repr=False)
 
+    @property
+    def dashboard_prefix(self) -> str:
+        """Deprecated: use ``console_prefix`` (the same value; servers built before the rename read this name)."""
+        return self.console_prefix
+
+    @property
+    def dashboard_app(self) -> Any:
+        """Deprecated: use ``console_app`` (the same app; servers built before the rename read this name)."""
+        return self.console_app
+
     def on_mount(self, server: Any) -> None:
         """Hook called by ``CliServerResult.mount_plugin``: the sign-in mode
         follows the server's ``options.external_authentication`` and the log
         entries go to the server's event bus."""
         if self._server.get("options") is None:
             self._server["options"] = getattr(server, "options", None)
-        # ``dashboard:extensions-changed`` goes to the server's bus unless the plugin was built with one
+        # ``console:extensions-changed`` (and the old ``dashboard:extensions-changed``) goes to the server's bus unless
+        # the plugin was built with one
         if self._server.get("event_bus") is None:
             self._server["event_bus"] = getattr(server, "event_bus", None)
         # Log entries are published on the server's bus (``log:entry``, audience ``logs:read``)
         # unless the plugin was built with a bus or a broadcast function
         if self.log_buffer.event_bus is None and self.log_buffer.broadcast_fn is None:
             self.log_buffer.event_bus = getattr(server, "event_bus", None)
-        # A module disabled from the dashboard or ``admin plugins disable`` is refused by the executor
+        # A module disabled from the Console or ``admin plugins disable`` is refused by the executor
         executor = getattr(server, "executor", None)
         if self.module_registry is not None and executor is not None and hasattr(executor, "add_filter"):
             executor.add_filter(self.module_registry)
@@ -168,20 +182,20 @@ class CliAdminPlugin:
 
 
 class CliAdminBuilder:
-    """Fluent builder for the admin dashboard plugin."""
+    """Fluent builder for the admin plugin, which hosts the Qodalis Console."""
 
     def __init__(self) -> None:
         self._username: str = ""
         self._password: str = ""
         self._jwt_secret: str = ""
-        self._dashboard_path: str | None = None
+        self._console_path: str | None = None
         self._trust_proxy = False
         self._users_plugin: Any = None
         self._theme: dict[str, Any] = validate_admin_theme(None)
         self._branding: dict[str, Any] | None = None
         self._sign_in_url: str | None = None
         self._config_store: Any = None
-        self._marketplace: DashboardMarketplaceOptions | None = DashboardMarketplaceOptions()
+        self._marketplace: ConsoleMarketplaceOptions | None = ConsoleMarketplaceOptions()
         self._updates = UpdateCheckOptions()
 
     def set_update_checks(self, options: UpdateCheckOptions | Mapping[str, Any] | bool) -> CliAdminBuilder:
@@ -199,22 +213,23 @@ class CliAdminBuilder:
             self._updates = UpdateCheckOptions(**dict(options))
         return self
 
-    def set_marketplace(self, options: DashboardMarketplaceOptions | Mapping[str, Any] | bool) -> CliAdminBuilder:
-        """Dashboard plugins from the marketplace: ``url`` (default ``https://plugins.qodalis.com``), ``install``
+    def set_marketplace(self, options: ConsoleMarketplaceOptions | Mapping[str, Any] | bool) -> CliAdminBuilder:
+        """Console plugins from the marketplace: ``url`` (default ``https://plugins.qodalis.com``), ``install``
         (``verified``, the default: listed versions of verified publishers only; ``listed``: any listed version;
-        ``off``: browse only), ``dir`` (default ``<data_dir>/dashboard-plugins``: the server's ``data_dir``, else
-        ``QCLI_DATA_DIR``, else ``./qcli-data``),
-        and ``fetch`` / ``cdns`` / ``timeout`` for the HTTP client.  A :class:`DashboardMarketplaceOptions` or a
+        ``off``: browse only), ``dir`` (default ``<data_dir>/console-plugins``: the server's ``data_dir``, else
+        ``QCLI_DATA_DIR``, else ``./qcli-data``; an old ``dashboard-plugins`` folder there is moved to it on the first
+        start, a ``dir`` given is used as given),
+        and ``fetch`` / ``cdns`` / ``timeout`` for the HTTP client.  A :class:`ConsoleMarketplaceOptions` or a
         dict of its fields; ``False`` turns the marketplace off (no routes, installed plugins not loaded),
         ``True`` restores the defaults.  An invalid url or policy raises :class:`ValueError` in :meth:`build`."""
         if options is False:
             self._marketplace = None
         elif options is True:
-            self._marketplace = DashboardMarketplaceOptions()
-        elif isinstance(options, DashboardMarketplaceOptions):
+            self._marketplace = ConsoleMarketplaceOptions()
+        elif isinstance(options, ConsoleMarketplaceOptions):
             self._marketplace = options
         else:
-            self._marketplace = DashboardMarketplaceOptions(**dict(options))
+            self._marketplace = ConsoleMarketplaceOptions(**dict(options))
         return self
 
     def set_config_store(self, store: Any) -> CliAdminBuilder:
@@ -236,10 +251,14 @@ class CliAdminBuilder:
         self._jwt_secret = secret
         return self
 
-    def set_dashboard_path(self, path: str) -> CliAdminBuilder:
-        """Set an explicit path to the dashboard dist directory."""
-        self._dashboard_path = path
+    def set_console_path(self, path: str) -> CliAdminBuilder:
+        """Set an explicit path to the Qodalis Console's build directory."""
+        self._console_path = path
         return self
+
+    def set_dashboard_path(self, path: str) -> CliAdminBuilder:
+        """Deprecated: use :meth:`set_console_path`."""
+        return self.set_console_path(path)
 
     def set_trust_proxy(self, trust: bool | int = True) -> CliAdminBuilder:
         """Trust ``X-Forwarded-For`` for login rate limiting (behind a proxy only).
@@ -252,10 +271,10 @@ class CliAdminBuilder:
         return self
 
     def set_theme(self, theme: Mapping[str, Any]) -> CliAdminBuilder:
-        """Set the dashboard's color scheme.
+        """Set the Console's color scheme.
 
         ``{"mode": "dark" | "light" | "system", "dark": {...}, "light": {...}}``
-        with color overrides per scheme; tokens left out keep the dashboard
+        with color overrides per scheme; tokens left out keep the Console's
         defaults. Token keys are camelCase (``primaryHover``) or snake_case
         (``primary_hover``). Values must be plain CSS colors (hex,
         ``rgb()``/``hsl()``/``oklch()``... or a named color); anything else
@@ -273,7 +292,7 @@ class CliAdminBuilder:
         return self
 
     def set_branding(self, branding: Mapping[str, Any]) -> CliAdminBuilder:
-        """Ship the dashboard under your own name and icon, and name its terminal.
+        """Ship the Console under your own name and icon, and name its terminal.
 
         ``{"name": "RateBell", "icon_url": "/favicon.svg", "cli_name": "RateBell CLI"}``:
         the name and icon of the browser tab, sidebar and sign-in page, and the
@@ -291,19 +310,19 @@ class CliAdminBuilder:
         return json.dumps(doc, separators=(",", ":")).encode()
 
     def set_sign_in_url(self, url: str | None) -> CliAdminBuilder:
-        """Where the host application signs users in, shown by the dashboard
+        """Where the host application signs users in, shown by the Console
         in external sign-in mode (users plugin with an external auth adapter)
         and returned by ``GET /api/v1/qcli/auth/mode``.  An absolute
         ``http(s)`` URL or a root-relative path (``/sign-in``); anything else
-        raises :class:`ValueError` in :meth:`build`.  The dashboard fills
-        ``{returnTo}`` in it, or appends ``returnTo=``, with the dashboard page
+        raises :class:`ValueError` in :meth:`build`.  The Console fills
+        ``{returnTo}`` in it, or appends ``returnTo=``, with the Console page
         to come back to; the host opens that URL with ``#token=`` after
         signing the user in."""
         self._sign_in_url = url
         return self
 
     def set_users_plugin(self, users_plugin: Any) -> CliAdminBuilder:
-        """Authenticate the dashboard through the users plugin."""
+        """Authenticate the Console through the users plugin."""
         self._users_plugin = users_plugin
         return self
 
@@ -373,7 +392,7 @@ class CliAdminBuilder:
         )
         router.include_router(status_router)
 
-        # Dashboard plugins from the marketplace: pages added and removed at runtime, served from this server
+        # Console plugins from the marketplace: pages added and removed at runtime, served from this server
         server["event_bus"] = deps.event_bus
         updates_ref: list[UpdateChecker] = []
 
@@ -384,16 +403,28 @@ class CliAdminBuilder:
                     checker.refresh_installed()
                 except Exception as exc:  # noqa: BLE001
                     logger.error("refreshing the updates failed: %s", exc)
-        marketplace: DashboardMarketplace | None = None
+        marketplace: ConsoleMarketplace | None = None
         # Kept in the server's data directory unless the marketplace names its own folder
         server_plugins = getattr(deps.builder, "server_plugins", None)
         data_dir = getattr(server_plugins, "data_dir", None) or os.path.abspath(
             os.environ.get(QCLI_DATA_DIR_ENV) or "qcli-data"
         )
-        explicit_dashboard_dir = self._marketplace.dir if self._marketplace is not None else None
-        dashboard_folder_hint = "Set the marketplace's dir to a writable folder" if explicit_dashboard_dir else DATA_DIR_HINT
-        add_extension = getattr(deps.builder, "add_dashboard_extension", None)
-        remove_extension = getattr(deps.builder, "remove_dashboard_extension", None)
+        explicit_console_dir = self._marketplace.dir if self._marketplace is not None else None
+        console_folder_hint = "Set the marketplace's dir to a writable folder" if explicit_console_dir else DATA_DIR_HINT
+        # A core before the rename has only the old methods
+        add_extension = getattr(deps.builder, "add_console_extension", None) or getattr(
+            deps.builder, "add_dashboard_extension", None,
+        )
+        remove_extension = getattr(deps.builder, "remove_console_extension", None) or getattr(
+            deps.builder, "remove_dashboard_extension", None,
+        )
+
+        def registered_extensions() -> list[Any]:
+            extensions = getattr(deps.builder, "console_extensions", None)
+            if extensions is None:
+                extensions = getattr(deps.builder, "dashboard_extensions", None)
+            return list(extensions or [])
+
         if self._marketplace is not None and callable(add_extension) and callable(remove_extension):
 
             async def publish(event_type: str, data: dict[str, Any]) -> None:
@@ -417,15 +448,16 @@ class CliAdminBuilder:
                 if callable(ready):
                     await ready()
 
+            # An explicit dir is used as given; the default one is moved from its old name on the first start
             marketplace_options = dataclasses.replace(
-                self._marketplace, dir=explicit_dashboard_dir or os.path.join(data_dir, "dashboard-plugins"),
+                self._marketplace, dir=explicit_console_dir or resolve_console_plugins_dir(data_dir),
             )
-            marketplace = DashboardMarketplace(marketplace_options, DashboardMarketplaceDeps(
-                folder_hint=dashboard_folder_hint,
-                extension_ids=lambda: [e.id for e in getattr(deps.builder, "dashboard_extensions", None) or []],
+            marketplace = ConsoleMarketplace(marketplace_options, ConsoleMarketplaceDeps(
+                folder_hint=console_folder_hint,
+                extension_ids=lambda: [e.id for e in registered_extensions()],
                 extensions=lambda: [
                     e.to_dict() if hasattr(e, "to_dict") else dict(e)
-                    for e in getattr(deps.builder, "dashboard_extensions", None) or []
+                    for e in registered_extensions()
                 ],
                 add_extension=add_extension,
                 remove_extension=remove_extension,
@@ -437,9 +469,10 @@ class CliAdminBuilder:
                 anonymous_allowed=anonymous_admin_allowed,
             ))
             marketplace.load()
-            router.include_router(
-                create_dashboard_marketplace_router(marketplace, auth_dep), prefix="/dashboard/marketplace",
-            )
+            # One router, at the new path and the old one (Consoles before the rename call it)
+            marketplace_router = create_console_marketplace_router(marketplace, auth_dep)
+            router.include_router(marketplace_router, prefix="/console/marketplace")
+            router.include_router(marketplace_router, prefix="/dashboard/marketplace")
 
         # Server plugins from the marketplace: Python packages installed into <data dir>/server-plugins, loaded at the
         # next start (the same marketplace options)
@@ -499,7 +532,7 @@ class CliAdminBuilder:
             updates = UpdateChecker(UpdateCheckerDeps(
                 server_version=server_version,
                 fetch=m.download or m.fetch or default_wheel_fetch,
-                dashboard=marketplace,
+                console=marketplace,
                 server=server_marketplace,
                 pypi_url=(m.pypi_url or DEFAULT_PYPI_URL).strip().rstrip("/"),
                 timeout=m.timeout,
@@ -513,7 +546,7 @@ class CliAdminBuilder:
         # One WARNING at startup when installing would fail: a folder that cannot be created or written
         writable_folders: list[tuple[str, str]] = []
         if marketplace is not None and marketplace.install != "off":
-            writable_folders.append((marketplace.dir, dashboard_folder_hint))
+            writable_folders.append((marketplace.dir, console_folder_hint))
         if server_marketplace is not None and server_marketplace.install != "off" and getattr(server_plugins, "enabled", False):
             writable_folders.append((server_plugins.dir, server_folder_hint))
         folder_warning = unwritable_folders_warning(writable_folders)
@@ -534,7 +567,8 @@ class CliAdminBuilder:
             create_logs_config_provider(log_buffer).set_store(self._config_store),
         ]
         if marketplace is not None:
-            # The dashboard plugins' settings: the host's store for ``dashboard-plugins``, else the default store
+            # The Console plugins' settings: the host's store for ``console-plugins`` (or its old id
+            # ``dashboard-plugins``), else the default store
             config_providers.append(marketplace.config)
         add_config_provider = getattr(deps.builder, "add_config_provider", None)
         registry = getattr(deps.builder, "config_registry", None)
@@ -551,12 +585,12 @@ class CliAdminBuilder:
         ws_clients_router = create_ws_clients_router(deps.event_socket_manager, auth_dep)
         router.include_router(ws_clients_router)
 
-        dashboard_dir = resolve_dashboard_dir(self._dashboard_path)
-        dashboard_app = None
+        console_dir = resolve_console_dir(self._console_path)
+        console_app = None
 
-        if dashboard_dir:
-            dashboard_app = SPAStaticFiles(
-                directory=dashboard_dir, html=True, theme_json=self._theme_json(),
+        if console_dir:
+            console_app = SPAStaticFiles(
+                directory=console_dir, html=True, theme_json=self._theme_json(),
             )
 
         admin_command = CliAdminCommandProcessor(AdminCommandDeps(
@@ -580,19 +614,23 @@ class CliAdminBuilder:
         return CliAdminPlugin(
             module=AdminModule(admin_command, _package_version()),
             prefix="/api/v1/qcli",
-            dashboard_prefix="/qcli/admin",
+            console_prefix="/qcli/admin",
             router=router,
             auth_dependency=auth_dep,
             log_buffer=log_buffer,
-            dashboard_app=dashboard_app,
+            console_app=console_app,
             module_registry=module_registry,
             status_history=status_history,
             route_permissions=[
                 CliRoutePermission(
                     path="/api/v1/qcli/config", read=CliConfigPermissions.READ, write=CliConfigPermissions.WRITE,
                 ),
+                # The same rule for the old path: an alias path is never less protected
                 CliRoutePermission(
-                    path="/api/v1/qcli/dashboard/marketplace", read="admin:access", write=DASHBOARD_INSTALL_PERMISSION,
+                    path="/api/v1/qcli/console/marketplace", read="admin:access", write=CONSOLE_INSTALL_PERMISSION,
+                ),
+                CliRoutePermission(
+                    path="/api/v1/qcli/dashboard/marketplace", read="admin:access", write=CONSOLE_INSTALL_PERMISSION,
                 ),
                 CliRoutePermission(
                     path="/api/v1/qcli/server/marketplace", read="admin:access", write=PLUGINS_INSTALL_PERMISSION,
@@ -601,7 +639,7 @@ class CliAdminBuilder:
             config_providers=config_providers,
             marketplace=marketplace,
             server_marketplace=server_marketplace,
-            asset_routes=[DashboardMarketplaceAssetRoute(marketplace)] if marketplace is not None else [],
+            asset_routes=[ConsoleMarketplaceAssetRoute(marketplace)] if marketplace is not None else [],
             updates=updates,
             mcp_providers=[UpdatesMcpToolProvider(updates)] if updates is not None else [],
             _server=server,

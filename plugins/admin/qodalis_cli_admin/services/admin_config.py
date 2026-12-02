@@ -1,5 +1,5 @@
 """Admin configuration: the credentials, JWT secret and sign-in URL, read
-from environment variables.  The dashboard's settings are served by the
+from environment variables.  The Console's settings are served by the
 config providers (``auth`` here, the server's built-in ones, and the
 plugins')."""
 
@@ -17,7 +17,7 @@ logger = logging.getLogger("qcli-admin")
 
 @dataclass
 class AdminConfig:
-    """Holds admin dashboard configuration.
+    """Holds Qodalis Console configuration.
 
     Credentials default to ``QCLI_ADMIN_USERNAME`` / ``QCLI_ADMIN_PASSWORD``
     environment variables, falling back to ``admin`` / ``admin``.
@@ -27,12 +27,12 @@ class AdminConfig:
     password: str = ""
     jwt_secret: str = ""
     warn_default: bool = True
-    #: Where the host application signs users in, shown by the dashboard in
+    #: Where the host application signs users in, shown by the Console in
     #: external sign-in mode and returned by ``GET /api/v1/qcli/auth/mode``.
     #: An absolute ``http(s)`` URL or a root-relative path (``/sign-in``).
-    #: ``None``: the dashboard tells users to sign in through the host app.
-    #: The dashboard sends users back: it fills ``{returnTo}`` in the URL, or
-    #: appends ``returnTo=``, with the dashboard page they were on (e.g. a
+    #: ``None``: the Console tells users to sign in through the host app.
+    #: The Console sends users back: it fills ``{returnTo}`` in the URL, or
+    #: appends ``returnTo=``, with the Console page they were on (e.g. a
     #: terminal link's approval page); after signing in, the host opens that
     #: URL with ``#token=<bearer token>``.
     sign_in_url: str | None = None

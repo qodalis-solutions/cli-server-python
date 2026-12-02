@@ -1,4 +1,4 @@
-"""Query time ranges of the dashboard's chart endpoints (``from``/``to``,
+"""Query time ranges of the Console's chart endpoints (``from``/``to``,
 ``buckets``), parsed the same way on every server."""
 
 from __future__ import annotations

@@ -23,7 +23,7 @@ def create_users_auth_dependency(users_plugin: Any):
         if auth_service.external_auth:
             # The host application signs users in: its external auth adapter
             # authenticates the request (e.g. the bearer token handed to the
-            # dashboard through /qcli/admin/#token=…).
+            # Console through /qcli/admin/#token=…).
             # The users plugin's CLI variant refuses host tokens itself; a
             # users plugin released before host tokens has only require_auth.
             authenticate = getattr(users_plugin, "require_cli_auth", None) or users_plugin.require_auth

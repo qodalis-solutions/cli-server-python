@@ -1,6 +1,6 @@
-"""Name and icon of the admin dashboard, served with its color scheme.
+"""Name and icon of the Qodalis Console, served with its color scheme.
 
-An application ships the dashboard under its own name and icon (browser tab,
+An application ships the Console under its own name and icon (browser tab,
 sidebar, sign-in page) and names its terminal (the CLI's welcome banner).
 Anything left out keeps the Qodalis default (Qodalis Cli Admin, the Qodalis
 Solutions logo, Web CLI).

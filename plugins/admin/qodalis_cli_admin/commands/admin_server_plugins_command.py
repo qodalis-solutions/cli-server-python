@@ -18,7 +18,7 @@ from qodalis_cli_server_abstractions import (
     get_positionals,
 )
 
-from ..services.dashboard_marketplace import DashboardMarketplaceActor, DashboardMarketplaceError
+from ..services.console_marketplace import ConsoleMarketplaceActor, ConsoleMarketplaceError
 from ..services.server_plugin_marketplace import (
     PLUGINS_INSTALL_PERMISSION,
     SERVER_PLUGIN_PLATFORM,
@@ -42,21 +42,21 @@ def _short_time(iso: str) -> str:
     return re.sub(r"(\.\d+)?(Z|[+-]00:00)$", "", iso.replace("T", " ", 1)) if iso else "-"
 
 
-def _actor() -> DashboardMarketplaceActor:
+def _actor() -> ConsoleMarketplaceActor:
     try:
         from qodalis_cli import get_cli_caller  # the server package, optional here
     except ImportError:  # pragma: no cover
-        return DashboardMarketplaceActor(user_name="anonymous", anonymous=True)
+        return ConsoleMarketplaceActor(user_name="anonymous", anonymous=True)
     caller = get_cli_caller()
     if caller is None:
-        return DashboardMarketplaceActor(user_name="anonymous", anonymous=True)
-    return DashboardMarketplaceActor(user_name=caller.user_name, user_id=caller.user_id)
+        return ConsoleMarketplaceActor(user_name="anonymous", anonymous=True)
+    return ConsoleMarketplaceActor(user_name=caller.user_name, user_id=caller.user_id)
 
 
 async def _call(fn: Callable[[], Awaitable[str]]) -> str:
     try:
         return await fn()
-    except DashboardMarketplaceError as exc:
+    except ConsoleMarketplaceError as exc:
         hint = (
             "\nInstall it alone with --no-deps (it then waits for its dependencies)."
             if (exc.details or {}).get("code") == "dependency-conflict" else ""
@@ -89,14 +89,14 @@ def _spec(text: str) -> tuple[str, Any]:
 
 def _restart_line(r: dict[str, Any]) -> str:
     return (
-        "Restart the server to apply it: admin restart (or the dashboard)."
+        "Restart the server to apply it: admin restart (or the Console)."
         if r.get("restartRequired") else "No restart needed: the server already runs this."
     )
 
 
 def _needs_line(r: dict[str, Any]) -> list[str]:
     needs = r.get("needsConfiguration") or []
-    return [f"Settings to fill in after the restart: {', '.join(needs)} (config, or the dashboard)."] if needs else []
+    return [f"Settings to fill in after the restart: {', '.join(needs)} (config, or the Console)."] if needs else []
 
 
 def _table(headers: list[str], rows: list[list[str]]) -> str:

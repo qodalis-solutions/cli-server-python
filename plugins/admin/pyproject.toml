@@ -5,14 +5,14 @@ build-backend = "hatchling.build"
 [project]
 name = "qodalis-cli-server-plugin-admin"
 version = "1.0.0b35"
-description = "Admin dashboard plugin for Qodalis CLI servers"
+description = "Admin plugin for Qodalis CLI servers: hosts the Qodalis Console"
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.10"
 authors = [
     { name = "Nicolae Lupei", email = "nicolae.lupei@qodalis.com" },
 ]
-keywords = ["cli", "qodalis", "admin", "dashboard", "plugin"]
+keywords = ["cli", "qodalis", "admin", "console", "dashboard", "plugin"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
@@ -43,4 +43,4 @@ packages = ["qodalis_cli_admin"]
 include = ["qodalis_cli_admin/**"]
 
 [tool.hatch.build]
-artifacts = ["qodalis_cli_admin/dashboard/**"]
+artifacts = ["qodalis_cli_admin/console/**"]

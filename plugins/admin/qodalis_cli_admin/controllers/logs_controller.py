@@ -66,7 +66,7 @@ def create_logs_router(
             "limit": limit,
             "offset": offset,
             "hasMore": offset + len(items) < total,
-            # The dashboard filters on the server when it names its store.
+            # The Console filters on the server when it names its store.
             "store": "memory",
             "persistent": False,
             "services": [],

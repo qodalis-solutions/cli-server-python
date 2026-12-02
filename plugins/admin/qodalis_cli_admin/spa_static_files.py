@@ -24,7 +24,7 @@ class SPAStaticFiles(StaticFiles):
     file (e.g. ``/login``, ``/dashboard/settings``) is served the SPA shell
     so the JS router can take over.
 
-    ``theme.json`` (the dashboard's color scheme) is answered from
+    ``theme.json`` (the Console's color scheme) is answered from
     *theme_json* instead of the directory.
     """
 

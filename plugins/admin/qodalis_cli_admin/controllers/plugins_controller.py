@@ -49,14 +49,20 @@ def create_plugins_router(
         plugins = getattr(builder, "installed_plugins", None) or []
         return plugin_dependency_graph(plugin_states(builder), plugins)
 
+    @router.get("/console/extensions")
     @router.get("/dashboard/extensions")
-    async def list_dashboard_extensions(
+    async def list_console_extensions(
         _user: dict[str, Any] = Depends(auth_dependency),
     ) -> JSONResponse:
-        """Pages plugins add to the dashboard, in registration order.  Every
-        page is listed; the dashboard hides those the user may not see and
-        each plugin's own API enforces access."""
-        extensions = getattr(builder, "dashboard_extensions", None) or []
+        """Pages plugins add to the Qodalis Console, in registration order
+        (also served at the old ``/dashboard/extensions``).  Every page is
+        listed; the Console hides those the user may not see and each
+        plugin's own API enforces access."""
+        # A core before the rename has only the old member
+        extensions = getattr(builder, "console_extensions", None)
+        if extensions is None:
+            extensions = getattr(builder, "dashboard_extensions", None)
+        extensions = extensions or []
 
         def view(e: Any) -> dict[str, Any]:
             # Pages installed from the marketplace are marked as such

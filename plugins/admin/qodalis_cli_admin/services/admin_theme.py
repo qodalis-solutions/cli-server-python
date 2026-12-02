@@ -1,7 +1,7 @@
 """Color scheme of the admin dashboard.
 
-The dashboard reads it from ``GET /qcli/admin/theme.json`` before its first
-render; every token left out keeps the dashboard's default (see the README for
+The Console reads it from ``GET /qcli/admin/theme.json`` before its first
+render; every token left out keeps the Console's default (see the README for
 the list and the defaults).
 """
 
@@ -12,7 +12,7 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
-#: Color tokens of the dashboard, the same names on every server.
+#: Color tokens of the Console, the same names on every server.
 ADMIN_THEME_TOKENS: tuple[str, ...] = (
     "primary",
     "primaryHover",
@@ -55,7 +55,7 @@ _SNAKE_TO_TOKEN = {
 
 
 def is_theme_color(value: Any) -> bool:
-    """Return *True* when *value* is a color the dashboard accepts."""
+    """Return *True* when *value* is a color the Console accepts."""
     if not isinstance(value, str):
         return False
     v = value.strip()

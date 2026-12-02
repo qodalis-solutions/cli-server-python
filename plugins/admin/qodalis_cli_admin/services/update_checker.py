@@ -1,4 +1,4 @@
-"""The update checker: dashboard and server plugins installed from the marketplace with a newer version (updated
+"""The update checker: Console and server plugins installed from the marketplace with a newer version (updated
 here), plugins the host adds in code (updated in code), and the server package (``qodalis-cli-server`` on PyPI).
 Every update becomes a notification (``update:…``, permission ``updates:read``) resolved once it no longer applies.
 Runs every 6 hours (a job ``updates:check`` of the jobs plugin when one is mounted, else a task) and on demand
@@ -20,7 +20,7 @@ from urllib.parse import quote
 
 from qodalis_cli_server_abstractions import CliJobOptions, ICliJob
 
-from .dashboard_marketplace import MarketplaceFetch, compare_dashboard_plugin_versions
+from .console_marketplace import MarketplaceFetch, compare_console_plugin_versions
 from .server_plugin_marketplace import (
     DEFAULT_PYPI_URL,
     SERVER_CORE_PACKAGE,
@@ -44,7 +44,7 @@ UPDATE_CHECK_INITIAL_DELAY = 60.0
 UPDATE_CHECK_JOB_ID = "updates:check"
 #: The file the last result is kept in, below the data directory.
 UPDATES_FILE = "updates.json"
-#: The dashboard tab the update notifications open.
+#: The Console tab the update notifications open.
 UPDATES_LINK = "/plugins?tab=updates"
 #: Where an update of the server package comes from (``npm`` on Node).
 SERVER_PACKAGE_SOURCE = "pypi"
@@ -79,7 +79,9 @@ class UpdateCheckerDeps:
     server_version: Callable[[], Optional[str]]
     #: The HTTP client of the package index (``await fetch(url, headers, timeout)``).
     fetch: MarketplaceFetch
-    #: The dashboard marketplace (``search``, ``records``), when on.
+    #: The Console plugins' marketplace (``search``, ``records``, ``record_of``), when on.
+    console: Any = None
+    #: Deprecated: use ``console`` (read when ``console`` is not given).
     dashboard: Any = None
     #: The server marketplace (``search``, ``installed_records``), when on.
     server: Any = None
@@ -95,10 +97,18 @@ class UpdateCheckerDeps:
     now: Callable[[], datetime] = field(default=_utc_now)
 
 
+def _with_console_plugins(result: dict[str, Any], items: list[dict[str, Any]]) -> dict[str, Any]:
+    """``consolePlugins`` and its old name ``dashboardPlugins`` hold the same list (one list object)."""
+    result["consolePlugins"] = items
+    result["dashboardPlugins"] = items
+    return result
+
+
 def _empty_result() -> dict[str, Any]:
+    items: list[dict[str, Any]] = []
     return {
         "checkedAt": None, "checking": False, "server": None,
-        "dashboardPlugins": [], "serverPlugins": [], "codePlugins": [], "count": 0,
+        "consolePlugins": items, "dashboardPlugins": items, "serverPlugins": [], "codePlugins": [], "count": 0,
     }
 
 
@@ -115,7 +125,7 @@ def _iso(value: datetime) -> str:
 def _count(result: Mapping[str, Any]) -> int:
     server = result.get("server") or {}
     return (
-        len(result["dashboardPlugins"]) + len(result["serverPlugins"]) + len(result["codePlugins"])
+        len(result["consolePlugins"]) + len(result["serverPlugins"]) + len(result["codePlugins"])
         + (1 if server.get("updateAvailable") else 0)
     )
 
@@ -187,6 +197,11 @@ class UpdateChecker:
         self._running: Optional[asyncio.Future[dict[str, Any]]] = None
         self._tasks: list[asyncio.Task[Any]] = []
         self._started = False
+
+    @property
+    def _console(self) -> Any:
+        """The Console plugins' marketplace (``deps.console``, else its old name ``deps.dashboard``)."""
+        return self.deps.console if self.deps.console is not None else self.deps.dashboard
 
     # ------------------------------------------------------------------ reading and checking
 
@@ -277,20 +292,27 @@ class UpdateChecker:
     def refresh_installed(self) -> None:
         """After an install, update or removal: drops the marketplace updates whose installed version caught up (or
         that were removed) and resolves their notifications, without asking the marketplace again."""
-        dashboard = self.deps.dashboard
+        console = self._console
         server = self.deps.server
-        installed_dashboard = {r["name"]: r["version"] for r in (dashboard.records() if dashboard is not None else [])}
         installed_server = {r["name"]: r["version"] for r in (server.installed_records() if server is not None else [])}
 
         def stale(item: Mapping[str, Any], versions: Mapping[str, str], compare: Callable[[str, str], int]) -> bool:
             current = versions.get(item["name"])
             return not current or not item.get("latest") or compare(item["latest"], current) <= 0
 
-        gone = [i for i in self._last["dashboardPlugins"] if stale(i, installed_dashboard, compare_dashboard_plugin_versions)]
+        def stale_console(item: Mapping[str, Any]) -> bool:
+            # An official module installed under its old name stays an update until it is installed under the new one
+            record = console.record_of(item["name"]) if console is not None else None
+            if not record or not item.get("latest"):
+                return True
+            order = compare_console_plugin_versions(item["latest"], record["version"])
+            return order <= 0 if record["name"] == item["name"] else order < 0
+
+        gone = [i for i in self._last["consolePlugins"] if stale_console(i)]
         gone += [i for i in self._last["serverPlugins"] if stale(i, installed_server, compare_server_plugin_versions)]
         if not gone:
             return
-        self._last["dashboardPlugins"] = [i for i in self._last["dashboardPlugins"] if i not in gone]
+        _with_console_plugins(self._last, [i for i in self._last["consolePlugins"] if i not in gone])
         self._last["serverPlugins"] = [i for i in self._last["serverPlugins"] if i not in gone]
         self._last["count"] = _count(self._last)
         notifications = self.deps.notifications()
@@ -308,20 +330,22 @@ class UpdateChecker:
         prefix = UPDATE_NOTIFICATION_PREFIX
         nxt = _empty_result()
 
-        if self.deps.dashboard is not None:
+        console = self._console
+        if console is not None:
             try:
-                for item in await self._items(lambda page: self.deps.dashboard.search(page=page, page_size=_PAGE_SIZE)):
+                for item in await self._items(lambda page: console.search(page=page, page_size=_PAGE_SIZE)):
                     installed = item.get("installed")
                     if not isinstance(installed, Mapping) or not item.get("updateAvailable"):
                         continue
                     latest = _text(item.get("version")) or _text(item.get("latest"))
+                    # The wire value of a Console plugin's kind stays ``dashboard`` (the Console also accepts ``console``)
                     base = {
                         "kind": "dashboard", "name": item["name"], "package": item["name"],
                         "title": _text(item.get("title")) or item["name"], "icon": _text(item.get("icon")),
                         "current": installed.get("version"), "latest": latest, "updateAvailable": True,
                     }
                     if installed.get("source") == "marketplace":
-                        nxt["dashboardPlugins"].append(self._marketplace_item(base, item))
+                        nxt["consolePlugins"].append(self._marketplace_item(base, item))
                     else:
                         nxt["codePlugins"].append({
                             **base, "source": "code", "canUpdate": False, "reason": "update in code",
@@ -329,7 +353,7 @@ class UpdateChecker:
                         })
                 answered += [f"{prefix}dashboard:", f"{prefix}code:dashboard:"]
             except Exception as exc:  # noqa: BLE001
-                errors.append(f"dashboard plugins: {_reason(exc)}")
+                errors.append(f"Console plugins: {_reason(exc)}")
 
         if self.deps.server is not None:
             try:
@@ -368,7 +392,7 @@ class UpdateChecker:
 
         # A category that did not answer keeps its last items
         if f"{prefix}dashboard:" not in answered:
-            nxt["dashboardPlugins"] = self._last["dashboardPlugins"]
+            _with_console_plugins(nxt, self._last["consolePlugins"])
             nxt["codePlugins"] += [i for i in self._last["codePlugins"] if i.get("kind") == "dashboard"]
         if f"{prefix}server:" not in answered:
             nxt["serverPlugins"] = self._last["serverPlugins"]
@@ -405,7 +429,7 @@ class UpdateChecker:
             return
         server = result.get("server")
         items = [
-            *result["dashboardPlugins"], *result["serverPlugins"], *result["codePlugins"],
+            *result["consolePlugins"], *result["serverPlugins"], *result["codePlugins"],
             *([server] if isinstance(server, dict) and server.get("updateAvailable") else []),
         ]
         keys: list[str] = []
@@ -489,7 +513,11 @@ class UpdateChecker:
         result["checkedAt"] = parsed.get("checkedAt") if isinstance(parsed.get("checkedAt"), str) else None
         if isinstance(parsed.get("error"), str):
             result["error"] = parsed["error"]
-        result["dashboardPlugins"] = items(parsed.get("dashboardPlugins"))
+        # A file written before the rename has only ``dashboardPlugins``
+        console_plugins = parsed.get("consolePlugins")
+        _with_console_plugins(
+            result, items(console_plugins if console_plugins is not None else parsed.get("dashboardPlugins")),
+        )
         result["serverPlugins"] = items(parsed.get("serverPlugins"))
         result["codePlugins"] = items(parsed.get("codePlugins"))
         server = parsed.get("server")

@@ -26,7 +26,7 @@ class LogEntry:
 
 BroadcastFn = Callable[[str], Awaitable[None]]
 
-#: The event of every entry added, for the dashboard's live log tail.
+#: The event of every entry added, for the Console's live log tail.
 LOG_ENTRY_EVENT = "log:entry"
 #: Who receives it: the sockets of users who may read the logs.
 LOG_ENTRY_AUDIENCE = CliEventAudience(permission="logs:read")
