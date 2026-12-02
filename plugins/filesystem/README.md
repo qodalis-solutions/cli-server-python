@@ -61,12 +61,14 @@ All providers implement the following async methods:
 
 Requests to paths outside the whitelist raise `FileStoragePermissionError`. An allowed root itself cannot be removed or moved/renamed (as source or target) either: those calls raise `FileStoragePermissionError` too (403 over HTTP), while everything inside the root can.
 
-## Dashboard page
+## Console page
 
-The admin dashboard's Filesystem page (`@qodalis/cli-dashboard-module-filesystem`) is embedded in this package
-(`qodalis_cli_filesystem/dashboard`, copied at build by `scripts/copy_dashboard.py`). The server serves it at
+The Qodalis Console's Filesystem page (`@qodalis/console-module-filesystem`, formerly
+`@qodalis/cli-dashboard-module-filesystem`) is embedded in this package (`qodalis_cli_filesystem/console`, copied at
+build by `scripts/copy_console.py`). The server serves it at
 `/qcli/modules/filesystem` and lists it (permission `files:read`) when the filesystem API is on;
-`CliServerOptions(dashboard_pages={"filesystem": path})` serves another build, `False` leaves it out.
+`CliServerOptions(console_pages={"filesystem": path})` serves another build, `False` leaves it out
+(`dashboard_pages`, the option's old name, still works).
 
 ## Terminal commands
 
@@ -83,9 +85,9 @@ protected server) through [`@qodalis/cli-scp`](https://www.npmjs.com/package/@qo
 The `ls`, `cat`, `cd`, ... commands of `@qodalis/cli-files` work on the browser's own file system, not the server's.
 The upload limit and the allowed paths are settings too: `config get filesystem` (core `config` command).
 
-## Install from the dashboard
+## Install from the Console
 
-Installable at runtime from the server marketplace (the dashboard's Plugins → Marketplace, or
+Installable at runtime from the server marketplace (the Console's Plugins → Marketplace, or
 `admin plugins install filesystem`; it loads at the next start), or in code through the same entry, its options the
 defaults of the settings below (a saved setting overrides them):
 

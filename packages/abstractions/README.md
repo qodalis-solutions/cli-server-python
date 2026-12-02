@@ -76,6 +76,8 @@ Register it on the server with `builder.add_module(GreetingsModule())`; see the 
 | Where settings come from | `CliConfigStoreDescription` (`kind` `memory`, `file`, `database`, `redis` or `custom`), `describe_cli_config_store` (`custom` for a store without `describe()`), `describe_cli_config_store_line` (the `Default store:` line), `describe_cli_config_store_name` (a store in `config list`: `Redis (cache:6379/0, prefix qcli:config)`), `CliConfigProviderStorage`, `cli_config_store_storage`, `ICliConfigService.describe_default_store` |
 | Config values | `validate_cli_config_value`, `parse_cli_config_input`, `parse_cli_config_duration`, `format_cli_config_duration`, `infer_cli_config_entry_type` |
 | Plugin dependencies | `CliPluginEntryInfo` (`requires`, `optional`, `requires_capability`, `provides`), `CliPluginInfo` (`context.plugin(id)`), `normalize_plugin_version`, `parse_plugin_version`, `compare_plugin_versions` (`1.0.0b35` -> `1.0.0-beta.35`, semver precedence), `parse_plugin_version_range`, `satisfies_plugin_version_range` (`*`, `>=1.2 <2`, `^1.2`, `~1.2`, `1.2.3`, `1.2`; a comparator without a prerelease tag compares the release only), `normalize_plugin_dependencies` (declarations merged field by field, the entry over the record), `plugin_id_of_package`, `resolve_plugin_dependencies` (the load order: static check, cycles, effective order, stable topological sort), `plugin_dependencies_at_load`, `plugin_dependency_message`, `plugin_dependency_problems`, `blocking_plugin_dependencies` (the hard ones not ok: never an optional one): pure, the same as on the Node and .NET servers (shared test vectors) |
+| Permission aliases | `canonical_cli_permission`, `equivalent_cli_permissions`, `with_cli_permission_aliases`, `CONSOLE_INSTALL_PERMISSION` (`console:install`), `DASHBOARD_INSTALL_PERMISSION` (`dashboard:install`, its old name): the two are the same permission wherever one is checked or granted (`has_cli_permission`, `dashboard:*` / `console:*`) |
+| Console pages | module `qodalis_cli_server_abstractions.console_modules`: `find_console_module`, `console_module_page`, `console_module_identity`, `module_page_of`, `official_console_module_id`, `console_module_package_names` (`@qodalis/console-module-<id>`, then its old name `@qodalis/cli-dashboard-module-<id>`), `ConsoleModulePage`. The old module `dashboard_modules` and its names (`find_dashboard_module`, `DashboardModulePage`, ...) still work |
 | Data explorer | `IDataExplorerProvider`, `DataExplorerProviderOptions`, `DataExplorerExecutionContext`, `DataExplorerResult`, `DataExplorerLanguage`, `DataExplorerOutputFormat`, `DataExplorerTemplate`, `DataExplorerParameterDescriptor`, schema types |
 
 ### Processor properties
@@ -96,7 +98,7 @@ Register it on the server with `builder.add_module(GreetingsModule())`; see the 
 
 ## Config providers
 
-The server's configuration is read and changed through providers (the admin dashboard's Config page, the server's
+The server's configuration is read and changed through providers (the Qodalis Console's Config page, the server's
 `config` command and the `config_*` MCP tools). A plugin brings its settings like this:
 
 ```python

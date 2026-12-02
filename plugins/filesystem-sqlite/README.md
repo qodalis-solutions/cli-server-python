@@ -44,7 +44,7 @@ plugin's table. The schema is versioned by the [databases plugin](../databases/R
 first operation: a database of a previous release has its `files` table and columns renamed, the data kept.
 `legacy_table_names=True` keeps the old names instead.
 
-To see the schema in the dashboard and the terminal, register the provider's database with the databases plugin:
+To see the schema in the Console and the terminal, register the provider's database with the databases plugin:
 
 ```python
 databases = (
@@ -66,9 +66,9 @@ result.mount_plugin(databases)
 None of its own: the storage is reached through the [filesystem plugin](../filesystem/README.md#terminal-commands)
 (`scp` in the web CLI).
 
-## Install from the dashboard
+## Install from the Console
 
-Installable at runtime from the server marketplace (the dashboard's Plugins → Marketplace, or
+Installable at runtime from the server marketplace (the Console's Plugins → Marketplace, or
 `admin plugins install filesystem-sqlite`; it loads at the next start), or in code through the same entry, its options the
 defaults of the settings below (a saved setting overrides them):
 

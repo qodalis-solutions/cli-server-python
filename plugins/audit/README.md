@@ -2,7 +2,7 @@
 
 The audit log of the [Qodalis CLI Server (Python)](https://github.com/qodalis-solutions/cli-server-python): who did
 what, to whom or what, and when. It keeps the entries (`IAuditStore`), serves them at `/api/v1/qcli/audit` and is the
-admin dashboard's **Audit** page and the CLI's `audit` command. The [users plugin](../users/README.md) mounts it and
+Qodalis Console's **Audit** page and the CLI's `audit` command. The [users plugin](../users/README.md) mounts it and
 records sign-ins, failed sign-ins, user, group, token and shell events; an application records its own changes in the
 same log.
 
@@ -81,12 +81,17 @@ audit_plugin = CliAuditBuilder().set_store(MyAuditStore()).build()
 `IAuditStore.prune(before)` (Unix time in ms) deletes old entries; run it on a schedule for a store that keeps
 everything (the default implementation keeps everything and returns 0).
 
-## Dashboard page
+## Console page
 
-The admin dashboard's Audit page is the module `@qodalis/cli-dashboard-module-audit`, embedded in this package
-(`qodalis_cli_audit/dashboard`, copied at build by `scripts/copy_dashboard.py` from the sibling `cli-server-dashboard` repo, else
-the npm package) and served at `/qcli/modules/audit`, outside the API, when the plugin is mounted; it is listed as a
-dashboard extension (permission `audit:read`), with a search (`/?q=`); the audit plugin that serves the log serves it, once per server. `CliAuditBuilder().set_dashboard_dir(path)` serves another build, `set_dashboard_dir(False)` leaves the page out.
+The Qodalis Console's Audit page is the module `@qodalis/console-module-audit` (formerly
+`@qodalis/cli-dashboard-module-audit`), embedded in this package (`qodalis_cli_audit/console`, copied at build by
+`scripts/copy_console.py` from the sibling `qodalis-console` repo (or `cli-server-dashboard`), else the npm package
+under either name) and served at `/qcli/modules/audit`, outside the API, when the plugin is mounted; it is listed as a
+Console extension (permission `audit:read`), with a search (`/?q=`); the audit plugin that serves the log serves it,
+once per server. `CliAuditBuilder().set_console_dir(path)` serves another build, `set_console_dir(False)` leaves the
+page out.
+
+The old names still work: `set_dashboard_dir`, the result's `dashboard_pages` and `AUDIT_DASHBOARD_PAGE`.
 
 ## Terminal commands
 
@@ -99,9 +104,9 @@ reads the log through `GET/DELETE /api/v1/qcli/audit`.
 | `last [user]` | `audit:read` | Sign-in history (logins, logouts, failures) |
 | `audit clear` | `audit:clear` | Clears the audit log (asks first) |
 
-## Install from the dashboard
+## Install from the Console
 
-Installable at runtime from the server marketplace (the dashboard's Plugins → Marketplace, or
+Installable at runtime from the server marketplace (the Console's Plugins → Marketplace, or
 `admin plugins install audit`; it loads at the next start), or in code through the same entry, its options the
 defaults of the settings below (a saved setting overrides them):
 

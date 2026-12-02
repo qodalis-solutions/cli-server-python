@@ -83,7 +83,7 @@ with `//` or `/\` answers 400 `{"error": "invalid path base"}`.
 | `set_path(path)` | `/qcli/portal` | starts with `/`, no trailing `/` (except `/` itself), no `//`, `\`, whitespace, `?`, `#`, quotes, `<` or `>` (`invalid portal path: <path>`) |
 | `set_name(name)` | `Documentation` | 1-80 characters without control characters (`portal name must be 1-80 characters without control characters`) |
 | `set_logo_url(url)` | none | an http(s) URL, a root-relative path or a base64 `data:image/…` URL up to 200 000 characters (`portal logo must be an http(s) URL, a root-relative path or a data:image URL`) |
-| `set_theme(theme)` | `{"mode": "system"}` | `mode` `dark`/`light`/`system` (`invalid portal theme mode: <mode>`); `dark` / `light` map the admin dashboard's 21 colour tokens (camelCase or snake_case) to colours the admin theme accepts (`invalid portal colour <scheme>.<token>: <value>`) |
+| `set_theme(theme)` | `{"mode": "system"}` | `mode` `dark`/`light`/`system` (`invalid portal theme mode: <mode>`); `dark` / `light` map the Qodalis Console's 21 colour tokens (camelCase or snake_case) to colours the admin theme accepts (`invalid portal colour <scheme>.<token>: <value>`) |
 | `add_footer_link(label, url)` | — | at most 20; label 1-80 characters, url http(s) or root-relative (`invalid portal footer link: <label>`) |
 | `add_section(plugin)` | — | the docs or public-api plugin (or its `portal_section`); one per kind (`portal section already registered: <kind>`) |
 | `set_site_dir(path)` | found | serve the site from this directory only |
@@ -96,7 +96,7 @@ with `//` or `/\` answers 400 `{"error": "invalid path base"}`.
 
 Without `set_site_dir`, the site is looked up in this order: the npm package
 (`node_modules/@qodalis/cli-server-portal/dist`, searched upwards from the working directory), the sibling repository's
-build in a development checkout (`cli-server-dashboard/portal/dist`), then the copy embedded in the package
+build in a development checkout (`qodalis-console/portal/dist`, else `cli-server-dashboard/portal/dist`), then the copy embedded in the package
 (`qodalis_cli_portal/site`). When none is found the plugin logs `[qcli] portal site not found; the portal is not served`
 once and serves nothing, `portal.json` included.
 
@@ -130,7 +130,8 @@ Branding:
 Change the branding with config set portal.branding.<key> <value> (name, logoUrl, themeMode, footerLinks).
 ```
 
-Where the site came from: `set_site_dir`, `@qodalis/cli-server-portal`, `cli-server-dashboard/portal/dist` or
+Where the site came from: `set_site_dir`, `@qodalis/cli-server-portal`,
+`qodalis-console/portal/dist (or cli-server-dashboard/portal/dist)` or
 `bundled with the plugin`; without one, `Site: not found, the portal is not served (...)`. Without sections:
 `Sections: none (the site shows "Nothing published yet")`.
 
@@ -153,7 +154,7 @@ Where the site came from: `set_site_dir`, `@qodalis/cli-server-portal`, `cli-ser
 ## Configuration
 
 The plugin brings the `portal` config provider (the server's [config providers](../../README.md)): the branding
-changes at runtime, through `config set`, the dashboard's Settings page or `PATCH /api/v1/qcli/config/portal/branding`
+changes at runtime, through `config set`, the Console's Settings page or `PATCH /api/v1/qcli/config/portal/branding`
 (`config:write`). The builder's values are the defaults, stored values override them, and every change is in the next
 `/portal.json`, no restart. `null` (`config reset`) brings the builder's value back. Changes are kept in the server's
 default config store, or in the provider's own with `set_config_store(store)` on the builder.
@@ -176,9 +177,9 @@ $ config reset portal.branding.logoUrl
 The theme's colour tokens (`set_theme({"dark": ..., "light": ...})`) stay in code: 21 tokens per scheme would make a
 long settings page, and a wrong colour is easier to catch in review.
 
-## Install from the dashboard
+## Install from the Console
 
-Installable at runtime from the server marketplace (the dashboard's Plugins → Marketplace, or
+Installable at runtime from the server marketplace (the Console's Plugins → Marketplace, or
 `admin plugins install portal`; it loads at the next start), or in code through the same entry, its options the
 defaults of the settings below (a saved setting overrides them):
 

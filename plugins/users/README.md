@@ -107,7 +107,7 @@ Groups carry `permissions` (`resource:action` strings, `*` wildcards such as `us
 
 ### Permission catalog
 
-The server keeps a catalog of the permissions a token can be given, each with a description and a group, for the dashboard's and the web CLI's token pickers. Core registers 14 entries (`commands:execute`, `shell:execute`, `http:request`, `files:read`, `files:write`, `data:query`, `jobs:read`, `jobs:manage`, `logs:read`, `admin:access`, `config:read`, `config:write`, `audit:read`, `audit:clear`) and this plugin adds 12 when mounted (`users:*`, `groups:*`, `sessions:read|revoke`, `tokens:read|revoke`), all with surface `cli`. The host adds its own routes' permissions with surface `host`:
+The server keeps a catalog of the permissions a token can be given, each with a description and a group, for the Console's and the web CLI's token pickers. Core registers 14 entries (`commands:execute`, `shell:execute`, `http:request`, `files:read`, `files:write`, `data:query`, `jobs:read`, `jobs:manage`, `logs:read`, `admin:access`, `config:read`, `config:write`, `audit:read`, `audit:clear`) and this plugin adds 12 when mounted (`users:*`, `groups:*`, `sessions:read|revoke`, `tokens:read|revoke`), all with surface `cli`. The host adds its own routes' permissions with surface `host`:
 
 ```python
 from qodalis_cli import CliPermission
@@ -152,11 +152,11 @@ When mounted on a CLI server, every route and socket requires a users session ex
 | events WebSocket | authenticated |
 | logs WebSocket | `logs:read` |
 | shell WebSocket (opt-in `enable_shell`) | `shell:execute` |
-| admin dashboard (admin plugin with `set_users_plugin`) | `admin:access` |
+| Qodalis Console (admin plugin with `set_users_plugin`) | `admin:access` |
 
 WebSockets authenticate with a single-use ticket: `POST /sessions/ws-ticket` → `201 { ticket, expiresIn: 30 }`, then connect with `?ticket=<ticket>`. Missing/invalid tickets close with 4401, missing permissions with 4403 `forbidden`, a pending password change with 4403 `password change required`. Bearer tokens are not accepted in query strings, nor as a way to open a socket: a host token sent as the `Authorization` bearer closes it with 4403 `forbidden: host tokens cannot use CLI routes`.
 
-**Host tokens are refused on every CLI route and socket**, with `403 forbidden: host tokens cannot use CLI routes` (4403 with that text on sockets), whether or not the server is protected. CLI routes are the core's (`/api/qcli`, `/api/v1/qcli`, `/ws/qcli`, `/ws/v1/qcli`, ...), the server's `base_path`, and the API and dashboard prefixes of every plugin mounted with `result.mount_plugin(...)` (`result.cli_route_prefixes`). A plugin router you include by hand counts only after `result.add_cli_route_prefix(prefix)`. With `set_protect_server(False)` the CLI routes stay unauthenticated, and anonymous and `cli`-token requests are untouched; only `qcli_pat_` bearers that are host tokens are refused (a look-up by hash: no `lastUsedAt` update, no adapter call).
+**Host tokens are refused on every CLI route and socket**, with `403 forbidden: host tokens cannot use CLI routes` (4403 with that text on sockets), whether or not the server is protected. CLI routes are the core's (`/api/qcli`, `/api/v1/qcli`, `/ws/qcli`, `/ws/v1/qcli`, ...), the server's `base_path`, and the API and Console prefixes of every plugin mounted with `result.mount_plugin(...)` (`result.cli_route_prefixes`). A plugin router you include by hand counts only after `result.add_cli_route_prefix(prefix)`. With `set_protect_server(False)` the CLI routes stay unauthenticated, and anonymous and `cli`-token requests are untouched; only `qcli_pat_` bearers that are host tokens are refused (a look-up by hash: no `lastUsedAt` update, no adapter call).
 
 Events and logs sockets stay bound to the session behind their ticket: on logout, revoke (kick), the user being disabled or deleted, or session expiry (detected on every session/user/group change and by the background sweep) they are closed with 4401 `session ended`. Revocations (kick, disable, delete, password reset) first send `session-kicked` to the user's event sockets. Sockets opened through an external auth adapter are re-checked through the adapter every `session_check_interval` (see [External auth adapter](#external-auth-adapter)).
 
@@ -202,7 +202,7 @@ All routes are mounted under `/api/v1/qcli`; collections accept paths with and w
 | `GET /link/code/{userCode}` | authenticated | The request the approval page shows |
 | `POST /link/code/{userCode}/approve` \| `deny` | **session only** (approve) | Approve creates the approver's API token for the terminal; deny → 204 |
 
-The admin dashboard plugin keeps its own login at `/auth/login`; both plugins can be mounted at the same prefix.
+The Qodalis Console plugin keeps its own login at `/auth/login`; both plugins can be mounted at the same prefix.
 
 ### Rules
 
@@ -307,28 +307,34 @@ result.mount_plugin(users)
 Tokens must be created and revoked from one service only: the name's uniqueness and the 20-token limit are checked in
 the process that creates the token.
 
-## Dashboard pages
+## Console pages
 
-The plugin serves three pages of the admin dashboard, embedded in this package (copied at build by
-`scripts/copy_dashboard.py` from the sibling `cli-server-dashboard` repo, else the npm package) and served outside the
+The plugin serves three pages of the Qodalis Console, embedded in this package (copied at build by
+`scripts/copy_console.py` from the sibling `qodalis-console` repo (or `cli-server-dashboard`), else the npm package
+under either name) and served outside the
 API when the plugin is mounted (not in guard-only mode; also when the host application signs users in):
 
 - **Users** (users, groups, sessions; `users:read`, with the palette's user search): the module
-  `@qodalis/cli-dashboard-module-users` in `qodalis_cli_users/dashboard_users`, served at `/qcli/modules/users`.
-- **Account** (the signed-in user's profile and password change; every user, in the dashboard's account menu, group
+  `@qodalis/console-module-users` (formerly `@qodalis/cli-dashboard-module-users`) in `qodalis_cli_users/console_users`,
+  served at `/qcli/modules/users`.
+- **Account** (the signed-in user's profile and password change; every user, in the Console's account menu, group
   `account`): the same build, served again at `/qcli/modules/account`; the module renders the page for this id and
   hides the password change when the host application signs users in.
-- **API tokens** (each user sees their own tokens): `@qodalis/cli-dashboard-module-tokens` in
-  `qodalis_cli_users/dashboard`, served at `/qcli/modules/tokens`.
+- **API tokens** (each user sees their own tokens): `@qodalis/console-module-tokens` (formerly
+  `@qodalis/cli-dashboard-module-tokens`) in `qodalis_cli_users/console`, served at `/qcli/modules/tokens`.
 
-`CliUsersBuilder().set_users_dashboard_dir(path)` (Users and Account) and `set_dashboard_dir(path)` (API tokens) serve
-another build; `False` leaves the pages out.
+`CliUsersBuilder().set_users_console_dir(path)` (Users and Account) and `set_console_dir(path)` (API tokens) serve
+another build; `False` leaves the pages out. The old names still work: `set_users_dashboard_dir`, `set_dashboard_dir`,
+the result's `dashboard_pages` and `USERS_DASHBOARD_PAGE`, `ACCOUNT_DASHBOARD_PAGE`, `TOKENS_DASHBOARD_PAGE`.
+
+A permission granted under its old name `dashboard:install` is the same as `console:install`: it passes every check,
+and session and API token permission lists name `console:install` next to it.
 
 ## Linking a terminal
 
 `server add` in the web CLI links a terminal to the server through the browser, like the OAuth device flow:
 
-1. The terminal sends `POST /link` with its name (`{ "client": "Qodalis CLI on Pixel 7" }`, optionally `permissions` for a scoped token) and gets a `linkId` (secret), a code such as `ABCD-2345` and the approval page (`/qcli/admin/link?code=ABCD-2345`, the admin dashboard).
+1. The terminal sends `POST /link` with its name (`{ "client": "Qodalis CLI on Pixel 7" }`, optionally `permissions` for a scoped token) and gets a `linkId` (secret), a code such as `ABCD-2345` and the approval page (`/qcli/admin/link?code=ABCD-2345`, the Qodalis Console).
 2. The user opens the page, signs in, compares the code and approves. Approving creates an API token for that user named `link <client>`, with the requested permissions (never more than the user has), listed and revocable like any token.
 3. The terminal polls `GET /link/{linkId}` every `interval` seconds and receives the token once.
 
@@ -378,7 +384,7 @@ optional fields make it fit an application's own changes:
 - `target`: what the event is about when it is not a user, e.g. `group:admins` (the plugin's group events), a role or a job.
 - `properties`: the application's own values, e.g. the old and new value of a setting.
 
-An application records its own changes in the same log through `IAuditStore.log`, so the dashboard's Audit page and
+An application records its own changes in the same log through `IAuditStore.log`, so the Console's Audit page and
 `GET /audit` show them all. Filter by `event`, `username` (the subject) and `actor`, and page with `limit` and
 `offset` (without a `limit` the newest 100, at most 1000 per request). The default store keeps the latest 1000 entries in memory; bound a store of your own with
 `IAuditStore.prune(before)` (Unix time in ms; the default keeps everything).
@@ -395,7 +401,7 @@ An `IApiTokenStore` must persist `ApiToken.audience`: a store that drops it turn
 
 ## External auth adapter
 
-The middleware order and a complete setup with the admin dashboard are in [Use with your app's sign-in](../../README.md#use-with-your-apps-sign-in).
+The middleware order and a complete setup with the Qodalis Console are in [Use with your app's sign-in](../../README.md#use-with-your-apps-sign-in).
 
 If the host application already authenticates requests, call `set_auth_adapter(adapter)`. The adapter (sync or async) receives the request and returns an `ExternalAuthResult` (user + admin flag + optional permissions) or `None`. Login, logout, password change and `verify-password` then answer `501`; no `root` user is seeded (the built-in groups still are), and adapter sessions are not stored or listed. Permissions come from the groups the adapter returns (`is_admin` adds `admin`) plus the result's `permissions`; group names missing from the group store grant nothing (and break nothing).
 
@@ -475,12 +481,12 @@ command (`config get users`).
 | `w` (`who`), `sessions` | signed in, `sessions:read` | Who is signed in, active sessions |
 | `session-kick <id>` | signed in (`sessions:revoke` for others) | Ends a session |
 | `token create <name>`, `token list` (`ls`), `token revoke <id>` (`rm`), `token permissions` | signed in (`tokens:revoke` for others' tokens) | API tokens |
-| `link approve <code> [--yes]`, `link deny <code>` | signed in | Approves or denies another terminal's link request (as the dashboard does) |
+| `link approve <code> [--yes]`, `link deny <code>` | signed in | Approves or denies another terminal's link request (as the Console does) |
 | `last [user]`, `audit`, `audit clear` | `audit:read`, `audit:clear` | Sign-in history and the audit log (the [audit plugin](../audit/README.md)) |
 
-## Install from the dashboard
+## Install from the Console
 
-Installable at runtime from the server marketplace (the dashboard's Plugins → Marketplace, or
+Installable at runtime from the server marketplace (the Console's Plugins → Marketplace, or
 `admin plugins install users`; it loads at the next start), or in code through the same entry, its options the
 defaults of the settings below (a saved setting overrides them):
 
@@ -498,7 +504,7 @@ Entry point `users = "qodalis_cli_users.plugin:create_plugin"` (group `qodalis_c
 | `defaultAdminPassword` | secret |  | The seeded root user's password; empty: a random one, logged once |
 | `protectServer` | boolean | `true` | Every route and socket needs a sign-in |
 | `allowNonExpiringTokens` | boolean | `false` | API tokens may be created without an expiry date |
-| `linkApprovalUrl` | string |  | Where users approve a terminal's link request; empty: the dashboard's |
+| `linkApprovalUrl` | string |  | Where users approve a terminal's link request; empty: the Console's |
 
 ## License
 

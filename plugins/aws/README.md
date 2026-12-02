@@ -163,9 +163,9 @@ $ aws s3 rm s3://reports/2026-11.csv      (signed in with aws:read only)
 forbidden: missing permission aws:write
 ```
 
-## Install from the dashboard
+## Install from the Console
 
-Installable at runtime from the server marketplace (the dashboard's Plugins → Marketplace, or
+Installable at runtime from the server marketplace (the Console's Plugins → Marketplace, or
 `admin plugins install aws`; it loads at the next start), or in code through the same entry, its options the
 defaults of the settings below (a saved setting overrides them):
 

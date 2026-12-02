@@ -3,7 +3,7 @@
 The server's relational databases (PostgreSQL, MySQL/MariaDB, SQL Server and SQLite) for the Qodalis CLI server:
 their stats (size, connections, load, largest tables) and their migrations. Migrations are versioned schema changes,
 applied under a lock and recorded with who ran them, when and how long they took. You see the databases, and run and
-roll back their migrations, from the admin dashboard, the web terminal (`databases`), MCP and the API. The Node and
+roll back their migrations, from the Qodalis Console, the web terminal (`databases`), MCP and the API. The Node and
 .NET servers have the same plugin, with the same API, tables and commands.
 
 ```bash
@@ -58,7 +58,7 @@ The plugin needs none of the drivers itself. A database with no migrations is st
 | `cacheHitRatio` | 0 to 1. |
 | `tables` | The 10 largest tables, with rows and bytes. |
 
-The dashboard turns two samples of `counters` into rates.
+The Console turns two samples of `counters` into rates.
 
 Each group is read on its own. A group the database user may not read is left out and listed in `unavailable` with
 the error, and the rest still shows. On SQL Server, for example, connections and counters need `VIEW SERVER STATE`.
@@ -119,17 +119,20 @@ With the server's MCP endpoint on, AI clients get these tools; runs they start a
 - `databases:read`: `databases_list`, `databases_stats`, `migrations_status`, `migrations_runs`, `migrations_sql`
 - `databases:migrate`: `migrations_up`, `migrations_down`
 
-## Dashboard page
+## Console page
 
-The admin dashboard shows a Databases page (group Data, `databases:read`): the databases with their size. For each
+The Qodalis Console shows a Databases page (group Data, `databases:read`): the databases with their size. For each
 one, it shows an overview (size, connections, load over time, largest tables), its migrations by status and the runs.
 With `databases:migrate`, it adds Apply pending, Migrate to here and Roll back to here, each showing the SQL the run
 executes.
 
-The page is `@qodalis/cli-dashboard-module-databases`. It is copied into the package at build
-(`scripts/copy_dashboard.py`), served at `/qcli/databases` and registered as a dashboard extension when mounted, with cards on the dashboard's
-Overview (`widgets`: `overview`).
-`set_dashboard_dir(path)` serves another build, and `set_dashboard_dir(False)` leaves the page out.
+The page is `@qodalis/console-module-databases` (formerly `@qodalis/cli-dashboard-module-databases`). It is copied
+into the package at build (`console/`, `scripts/copy_console.py`), served at `/qcli/databases` and registered as a
+Console extension when mounted, with cards on the Console's Overview (`widgets`: `overview`).
+`set_console_dir(path)` serves another build, and `set_console_dir(False)` leaves the page out.
+
+The old names still work: `set_dashboard_dir`, the result's `dashboard_pages`, the module
+`qodalis_cli_databases.dashboard_page`, `DATABASES_DASHBOARD_PAGE` and `DATABASES_DASHBOARD_PREFIX`.
 
 ## Config store
 
@@ -145,7 +148,7 @@ store = CliDatabaseConfigStore(postgres_connection(pool))
 result = create_cli_server(CliServerOptions(config=CliServerConfigOptions(store=store)))
 ```
 
-`describe()` (the `store` of `GET /api/v1/qcli/config`, the dashboard's Config page and `config list`) names the
+`describe()` (the `store` of `GET /api/v1/qcli/config`, the Console's Config page and `config list`) names the
 dialect, the database and the table: `{"kind": "database", "title": "Database", "detail": "PostgreSQL database qcli,
 table QcliConfig", "persistent": true}`. The name comes from the driver (asyncpg's `database` or the last segment of
 its DSN, aiomysql's `db`, a SQLite file's name; `connection.database`) or the adapters' `database` argument
@@ -189,9 +192,9 @@ Started             Dir  Status    Count Trigger
 2026-11-25 10:00:00 up   succeeded     2 startup
 ```
 
-## Install from the dashboard
+## Install from the Console
 
-Installable at runtime from the server marketplace (the dashboard's Plugins → Marketplace, or
+Installable at runtime from the server marketplace (the Console's Plugins → Marketplace, or
 `admin plugins install databases`; it loads at the next start), or in code through the same entry, its options the
 defaults of the settings below (a saved setting overrides them):
 
@@ -206,7 +209,7 @@ Entry point `databases = "qodalis_cli_databases.plugin:create_plugin"` (group `q
 
 | Setting | Type | Default | |
 |---|---|---|---|
-| `name` | string | `"main"` | The database in the API, the terminal and the dashboard |
+| `name` | string | `"main"` | The database in the API, the terminal and the Console |
 | `dialect` | enum | `"postgres"` | Dialect |
 | `connectionString` | secret (required) |  | A connection string (postgresql://, mysql://, mssql://user:password@host:1433/db), or the SQLite file (relative: the plugin data folder); kept as a secret |
 | `migrationsFolder` | string |  | NNNN_name.up.sql / .down.sql files (relative: the plugin data folder); empty: none |

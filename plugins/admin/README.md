@@ -1,6 +1,6 @@
 # qodalis-cli-server-plugin-admin
 
-Admin dashboard plugin for [Qodalis CLI Server (Python)](https://github.com/qodalis-solutions/cli-server-python). Provides a JWT-authenticated REST API for server monitoring, plugin management, configuration, log streaming, and an optional single-page dashboard UI.
+Qodalis Console plugin for [Qodalis CLI Server (Python)](https://github.com/qodalis-solutions/cli-server-python). Provides a JWT-authenticated REST API for server monitoring, plugin management, configuration, log streaming, and an optional single-page Console UI.
 
 ## Install
 
@@ -32,12 +32,12 @@ result.mount_plugin(admin_plugin)
 
 # Or on an existing FastAPI app:
 result.app.include_router(admin_plugin.router, prefix=admin_plugin.prefix)
-if admin_plugin.dashboard_app:
-    result.app.mount(admin_plugin.dashboard_prefix, admin_plugin.dashboard_app)
+if admin_plugin.console_app:
+    result.app.mount(admin_plugin.console_prefix, admin_plugin.console_app)
 ```
 
 Once mounted, every log line the plugin captures is published on the server's event bus as `log:entry` (`timestamp`,
-`level`, `message`, `source`; audience `logs:read`), which the dashboard's Logs page follows live. `AdminBuildDeps`
+`level`, `message`, `source`; audience `logs:read`), which the Console's Logs page follows live. `AdminBuildDeps`
 takes `event_bus` to name a bus, or `broadcast_fn` (an async function receiving the JSON message) to send the entries
 yourself.
 
@@ -57,7 +57,7 @@ All endpoints are mounted at the plugin's built-in prefix (`/api/v1/qcli`). Exce
 
 | Method | Endpoint | Description |
 |---|---|---|
-| GET | `/auth/mode` | Public. Which sign-in the dashboard shows: `{ "mode": "password" \| "external", "signInUrl": string \| null }` |
+| GET | `/auth/mode` | Public. Which sign-in the Console shows: `{ "mode": "password" \| "external", "signInUrl": string \| null }` |
 | POST | `/auth/login` | Authenticate and receive a JWT token (501 in external mode) |
 | GET | `/auth/me` | Get current authenticated user info |
 | GET | `/status` | Server status, uptime, process memory (`memoryUsageMb`), the machine's memory (`systemMemoryTotalMb`, `systemMemoryUsedMb`, `memoryLimited`), connected clients, enabled features |
@@ -81,7 +81,7 @@ sample at start, and is cancelled on shutdown. `cpuPercent` is the process CPU t
 percentage of one core (`null` for the first sample). Bad `from`/`to`/`buckets`/`level`/`minutes` values answer
 `400 { "error": "..." }`.
 
-With the users plugin (`set_users_plugin(...)`), the dashboard signs in through it (sessions, lockout, audit) and
+With the users plugin (`set_users_plugin(...)`), the Console signs in through it (sessions, lockout, audit) and
 needs the `admin:access` permission; the static `QCLI_ADMIN_USERNAME`/`QCLI_ADMIN_PASSWORD` are only used without it.
 
 ### Sign in with the host app's session
@@ -89,12 +89,12 @@ needs the `admin:access` permission; the static `QCLI_ADMIN_USERNAME`/`QCLI_ADMI
 The full setup (adapter, middleware order, permissions) is in [Use with your app's sign-in](../../README.md#use-with-your-apps-sign-in).
 
 When the users plugin delegates authentication to your application (`CliUsersBuilder().set_auth_adapter(...)`), it
-sets the server option `external_authentication` when mounted and the dashboard runs in **external** mode:
+sets the server option `external_authentication` when mounted and the Console runs in **external** mode:
 
 - `GET /api/v1/qcli/auth/mode` answers `{ "mode": "external", "signInUrl": "<sign_in_url>" }` with
-  `Cache-Control: no-store`. It is public, also on protected servers, so the dashboard can call it before anyone signs
+  `Cache-Control: no-store`. It is public, also on protected servers, so the Console can call it before anyone signs
   in. Otherwise it answers `"password"`.
-- The dashboard hides its username/password form and shows "Sign in at `<signInUrl>`" with a Retry button (or tells
+- The Console hides its username/password form and shows "Sign in at `<signInUrl>`" with a Retry button (or tells
   users to sign in through the host application when no sign-in URL is set). Any 401 leads to that screen.
 - `POST /api/v1/qcli/auth/login` signs no one in: it answers `501` with `code: "EXTERNAL_AUTH"`, a message pointing
   to the host's sign-in and `signInUrl`. The static admin credentials are never accepted in this mode.
@@ -116,18 +116,18 @@ example `javascript:` or `//host`) raises `ValueError` in `build()`. The mode is
 `mount_plugin` hands them to the plugin; when you include the router yourself, pass
 `AdminBuildDeps(server_options=result.options, ...)`.
 
-**Coming back.** The dashboard (1.0.0-beta.23 and later) sends users to the sign-in URL with the dashboard page they
+**Coming back.** The Console (1.0.0-beta.23 and later) sends users to the sign-in URL with the Console page they
 were on (for example a terminal link's approval page): it fills `{returnTo}` in the URL
 (`https://app.example.com/sign-in?next={returnTo}`), or appends a `returnTo=` parameter. After signing the user in,
 the host opens that URL with `#token=<host bearer token>` (see the handoff below).
 
-**Handoff.** Send signed-in users to the dashboard with your bearer token in the URL fragment:
+**Handoff.** Send signed-in users to the Console with your bearer token in the URL fragment:
 
 ```
 /qcli/admin/#token=<host bearer token>
 ```
 
-A fragment is never sent to servers or written to access logs. The dashboard reads it on startup, stores it as its
+A fragment is never sent to servers or written to access logs. The Console reads it on startup, stores it as its
 admin token, removes it from the address bar (`history.replaceState`) and sends it as `Authorization: Bearer …` on
 every API call, where your external auth adapter validates it like any other request from your app.
 
@@ -152,14 +152,14 @@ admin_plugin = CliAdminBuilder().set_users_plugin(users_plugin) \
 window.location.href = `/qcli/admin/#token=${encodeURIComponent(accessToken)}`;
 ```
 
-When the token expires, the next API call answers 401 and the dashboard shows the sign-in screen; after signing in
+When the token expires, the next API call answers 401 and the Console shows the sign-in screen; after signing in
 again, the host repeats the handoff.
 
 ## Config providers
 
 The `/config` routes serve the server's config providers (`builder.config`; see the
 [server README](https://github.com/qodalis-solutions/cli-server-python#config-providers)). The plugin adds two: `auth`
-(read-only: the dashboard's sign-in mode, the admin username, whether the default credentials or an explicit JWT
+(read-only: the Console's sign-in mode, the admin username, whether the default credentials or an explicit JWT
 secret are in use, the sign-in URL; never a password or the secret) and `logs` (the log buffer's `capacity`,
 100-100000, and its lowest level `minLevel`, changeable at runtime; kept in the server's default config store, or in
 its own with `CliAdminBuilder().set_config_store(store)`). They are registered with the server when the
@@ -191,7 +191,7 @@ builder.add_module(ShopModule()).add_processor(StatsCommand()).add_processor(Ord
 
 ## Installed plugins
 
-The dashboard's Plugins page lists the server plugins the host installed: the core server, and each plugin package
+The Console's Plugins page lists the server plugins the host installed: the core server, and each plugin package
 mounted with `result.mount_plugin(...)` (users, admin, jobs) or added through the builder (`add_module`,
 `set_file_storage_provider`, `add_filesystem`, `add_data_explorer_provider`), with the distribution's version and
 summary. A plugin of your own lists itself:
@@ -201,33 +201,41 @@ builder.add_installed_plugin("acme-cli-billing")        # a distribution name
 builder.add_installed_plugin(BillingModule())           # or an object of the package
 ```
 
-The status reports the `audit` feature when the audit plugin is installed (the dashboard's Audit page; the users plugin
+The status reports the `audit` feature when the audit plugin is installed (the Console's Audit page; the users plugin
 mounts it), and `jobs`
 when the jobs plugin is.
 
-## Dashboard
+## The Console
 
-The plugin can serve an optional SPA dashboard. Install the `@qodalis/cli-server-dashboard` npm package and the plugin will auto-detect the built assets, or set a custom path via `set_dashboard_path()`.
+The plugin serves the Qodalis Console (the admin SPA) at `/qcli/admin`. Its build is found in this order: the
+directory given to `set_console_path()`, the package's bundled `console/` directory (`scripts/copy_console.py`), the
+npm package `@qodalis/console` (else its old name `@qodalis/cli-server-dashboard`), then a sibling `qodalis-console/dist`
+build (development; else the repo's old name `cli-server-dashboard/dist`). `set_dashboard_path()` is the deprecated old
+name of `set_console_path()`.
 
-## Dashboard plugins from the marketplace
+The Console was called the admin dashboard before; see [Renamed from "dashboard"](#renamed-from-dashboard) for what
+keeps working under the old names.
 
-A *dashboard plugin* is an npm package whose bundle is a dashboard extension (`extension.js`, optional
-`extension.css`, built with `@qodalis/cli-server-dashboard-kit`'s `defineExtension`), listed in the
-[plugin marketplace](https://plugins.qodalis.com) with `kind: "dashboard"`. The admin plugin lists them, installs,
-updates and removes them at runtime, and serves them from the server's own origin. A plugin runs inside the dashboard
+## Console plugins from the marketplace
+
+A *Console plugin* is an npm package whose bundle is a Console extension (`extension.js`, optional
+`extension.css`, built with `@qodalis/console-kit`'s `defineExtension`), listed in the
+[plugin marketplace](https://plugins.qodalis.com) with `kind: "dashboard"` (the wire value; `kind: "console"` is
+accepted too). The admin plugin lists them, installs,
+updates and removes them at runtime, and serves them from the server's own origin. A plugin runs inside the Console
 with the signed-in user's rights, so by default only verified publishers' plugins can be installed. The marketplace is
 on by default; the same contract and JSON as the Node and .NET servers.
 
 ```python
-from qodalis_cli_admin import CliAdminBuilder, DashboardMarketplaceOptions
+from qodalis_cli_admin import CliAdminBuilder, ConsoleMarketplaceOptions
 
 admin = (
     CliAdminBuilder()
     .set_users_plugin(users_plugin)
-    .set_marketplace(DashboardMarketplaceOptions(
+    .set_marketplace(ConsoleMarketplaceOptions(
         url="https://plugins.qodalis.com",   # default
         install="verified",                  # default; "listed": any listed version; "off": browse only
-        dir="./qcli-data/dashboard-plugins",  # default: <data_dir>/dashboard-plugins
+        dir="./qcli-data/console-plugins",   # default: <data_dir>/console-plugins
     ))
     .build(AdminBuildDeps(registry=..., event_socket_manager=..., builder=...))
 )
@@ -237,23 +245,23 @@ admin = (
 |---|---|---|
 | `url` | `https://plugins.qodalis.com` | The marketplace (its public API at `/api/v1/qcli/marketplace`) |
 | `install` | `verified` | `verified`: listed versions of verified publishers only; `listed`: any listed version; `off`: browse only |
-| `dir` | `<data_dir>/dashboard-plugins` | Where installed plugins are kept: the server's `data_dir` (`CliServerOptions(data_dir=...)`, else `QCLI_DATA_DIR`, else `./qcli-data`), so one option moves every folder; an explicit `dir` wins |
+| `dir` | `<data_dir>/console-plugins` | Where installed plugins are kept: the server's `data_dir` (`CliServerOptions(data_dir=...)`, else `QCLI_DATA_DIR`, else `./qcli-data`), so one option moves every folder; an explicit `dir` wins and is used as given. An old `<data_dir>/dashboard-plugins` is renamed to `console-plugins` on the first start (logged once by the `qcli-admin` logger: `moved the Console plugins folder <old> to <new>`); when both exist, `console-plugins` is used |
 | `fetch` | the standard library (`urllib`, in a thread) | The HTTP client for the marketplace and the CDNs: `async fetch(url, headers, timeout) -> MarketplaceResponse(status, body, headers)` (tests pass a fake) |
 | `cdns` | jsDelivr, unpkg | Where bundles are downloaded from, in order |
 | `timeout` | `15` | Timeout of each request, in seconds |
 
 `set_marketplace` also takes a dict of these fields. `set_marketplace(False)` serves none of the routes below, adds no
-`admin dashboard` command and loads no installed plugin. An invalid `url` or `install` raises `ValueError` in `build`.
+`admin console` command and loads no installed plugin. An invalid `url` or `install` raises `ValueError` in `build`.
 
 The folders must be writable. When one cannot be created or written (a container running as a non-root user with the
 default `./qcli-data` in a read-only app folder), the plugin logs one WARNING at startup naming it, and installing,
-updating or removing a dashboard or server plugin answers 500 with the folder and what to set:
-`{ "error": "cannot write the plugins folder /app/qcli-data/dashboard-plugins: permission denied (EACCES). Set data_dir (or QCLI_DATA_DIR) to a writable folder" }`
-(with an explicit `dir`: `Set the marketplace's dir to a writable folder`). `admin dashboard install` and `admin
+updating or removing a Console or server plugin answers 500 with the folder and what to set:
+`{ "error": "cannot write the plugins folder /app/qcli-data/console-plugins: permission denied (EACCES). Set data_dir (or QCLI_DATA_DIR) to a writable folder" }`
+(with an explicit `dir`: `Set the marketplace's dir to a writable folder`). `admin console install` and `admin
 plugins install` print it as `Error: ...`. Only the folder and the error code are named.
 
 **Installing** reads the plugin (`GET /plugins/{name}` of the marketplace) and takes the newest listed version this
-dashboard runs (`dashboardApi` 1 or less) unless one is given, checks the trust policy, downloads each file of the
+Console runs (`consoleApi`, else `dashboardApi`, 1 or less) unless one is given, checks the trust policy, downloads each file of the
 version record (`files: [{ path, integrity, size }]`, read from `/plugins/{name}/versions/{version}` when the details
 leave them out) from jsDelivr, then unpkg (5 MB at most each), and checks its bytes against the marketplace's `sha384-`
 integrity before anything is written: a mismatch on every CDN is a 502 and stores nothing. The files are stored as
@@ -265,7 +273,7 @@ file renamed over it). Changes run one at a time.
 {
   "plugins": [
     {
-      "name": "@qodalis/cli-dashboard-module-jobs",
+      "name": "@qodalis/console-module-jobs",
       "version": "1.1.0",
       "id": "jobs",
       "title": "Jobs",
@@ -282,15 +290,16 @@ file renamed over it). Changes run one at a time.
 }
 ```
 
-`config` (the installed version's settings, see [Settings of dashboard plugins](#settings-of-dashboard-plugins)) is
+`config` (the installed version's settings, see [Settings of Console plugins](#settings-of-console-plugins)) is
 absent for a plugin without settings.
 
-The plugin is then registered as a dashboard extension at once (no restart): its page id is the package's suffix for
-`@qodalis/cli-dashboard-module-<id>`, else the extension's own id (`extension.id` of the version record, then of the
-plugin), else the package name without its scope and `cli-dashboard-` prefix. An id another extension already has is a
+The plugin is then registered as a Console extension at once (no restart): its page id is the package's suffix for
+an official module (`@qodalis/console-module-<id>`, or its old name `@qodalis/cli-dashboard-module-<id>`), else the
+extension's own id (`extension.id` of the version record, then of the plugin), else the package name without its scope
+and a `console-module-`, `console-plugin-` or `cli-dashboard-` prefix. An id another extension already has is a
 409. Its files are served at `/qcli/modules/<id>/extension.js|css` (no sign-in, `Cache-Control: no-cache` with an ETag,
 the entry carrying `?v=<hash>`; the plugin's `asset_routes`, mounted by `mount_plugin`), and
-`GET /dashboard/extensions` lists it with `source: "marketplace"`. An update keeps the page id and deletes the
+`GET /console/extensions` (and its old path `/dashboard/extensions`) lists it with `source: "marketplace"`. An update keeps the page id and deletes the
 previous version's files (updating to the installed version does nothing); a removal unregisters the page and deletes
 the files. `installedBy` is the signed-in user, `anonymous` for a command on a server without sign-in.
 
@@ -299,15 +308,25 @@ or no longer match their integrity, or whose id another extension took, is skipp
 after the admin plugin cannot take a marketplace page's id, so mount the admin plugin after the plugins with pages of
 their own.
 
-Every change is audited (`dashboard.plugin.install`, `dashboard.plugin.update`, `dashboard.plugin.remove`: target the
+Every change is audited (`console.plugin.install`, `console.plugin.update`, `console.plugin.remove`: target the
 package, `properties: { name, version, id, previousVersion?, config?, configDropped? }`, the keys of the settings
 given and dropped) in the server's audit log (the users plugin mounts it;
-or the store set with `builder.set_config_audit_store`) and published as `dashboard:extensions-changed`
-(`{ action, name, version, id, previousVersion? }`, audience `admin:access`), so open dashboards reload their pages.
+or the store set with `builder.set_config_audit_store`) and published as `console:extensions-changed` and,
+with the same payload, under its old name `dashboard:extensions-changed` (`{ action, name, version, id,
+previousVersion? }`, audience `admin:access`), so open Consoles (new and old) reload their pages. Audit entries written
+before the rename keep their `dashboard.plugin.*` names.
 
-### Settings of dashboard plugins
+**Official modules under their old package name.** A plugin installed as `@qodalis/cli-dashboard-module-<id>` is the
+same plugin as `@qodalis/console-module-<id>`: the marketplace answers the old name with the entry under the new one
+(listing the old name in its `aliases`), `GET /installed` and the update checker offer the new package as its update
+(also at the same version), and updating replaces the old record and its folder with the new package (same page id,
+so open pages and links keep working). Installing the new name while the old one is installed answers 409 `already
+installed: @qodalis/cli-dashboard-module-<id>@<version>`. A page the host adds in code from either package name
+counts as added in code for both.
 
-A dashboard plugin may declare settings with defaults, in the config providers' entry model: `qodalis.config.entries`
+### Settings of Console plugins
+
+A Console plugin may declare settings with defaults, in the config providers' entry model: `qodalis.config.entries`
 of its package.json, published by the marketplace as `config: { entries }` of the version record:
 
 ```json
@@ -320,27 +339,32 @@ of its package.json, published by the marketplace as `config: { entries }` of th
 }
 ```
 
-Types `string`, `number`, `boolean`, `string[]`, `enum`, `json`, `duration` and `url`, **never `secret`** (a dashboard
+Types `string`, `number`, `boolean`, `string[]`, `enum`, `json`, `duration` and `url`, **never `secret`** (a Console
 plugin runs in the browser: it cannot keep one). Keys match `^[a-zA-Z][a-zA-Z0-9_.-]{0,63}$`, at most 50 entries, an
 `enum` has `validation.options`, every default passes its own validation, at most 32 KB of JSON. The marketplace
-rejects versions breaking these rules; the server checks them again (`parse_dashboard_plugin_config`), and a version
+rejects versions breaking these rules; the server checks them again (`parse_console_plugin_config`), and a version
 whose settings fail installs **without settings**, the response carrying
 `"warnings": ["the settings of <name>@<version> are invalid and were ignored: <reason>"]`. Settings missing from the
 details' versions are read from the version record.
 
-The admin plugin registers the config provider **`dashboard-plugins`** ("Dashboard plugins", writable,
-`DashboardPluginsConfigProvider`) with **one section per installed plugin with settings**: the section id is the page
+The admin plugin registers the config provider **`console-plugins`** ("Console plugins", writable,
+`ConsolePluginsConfigProvider`) with **one section per installed plugin with settings**: the section id is the page
 id, its title the plugin's title, its entries the installed version's with their defaults. A plugin without settings
-gets no section. Its store is resolved like every provider's: the host's store for `dashboard-plugins`
-(`CliServerOptions(config=CliServerConfigOptions(stores={"dashboard-plugins": store}))`,
-`builder.set_config_store(store, "dashboard-plugins")`), else the default store, else memory.
-`GET /api/v1/qcli/config/dashboard-plugins`:
+gets no section. Its old id `dashboard-plugins` is an alias: requests, `config get|set|reset dashboard-plugins...` and
+MCP find the provider under it (views and events carry `console-plugins`). Its store is resolved like every
+provider's: the host's store for `console-plugins`
+(`CliServerOptions(config=CliServerConfigOptions(stores={"console-plugins": store}))`,
+`builder.set_config_store(store, "console-plugins")`; a store set for `dashboard-plugins` still counts), else the
+default store, else memory. Values saved under `dashboard-plugins` before the rename are copied to `console-plugins`
+(when the plugin's section was never written under the new id; at start, or when the section is first read), logged
+by the `qcli-admin` logger as `copied the settings of Console plugin <id> from dashboard-plugins to console-plugins`;
+the old values are left in place for a rollback. `GET /api/v1/qcli/config/console-plugins`:
 
 ```json
 {
-  "id": "dashboard-plugins",
-  "title": "Dashboard plugins",
-  "description": "Settings of the dashboard plugins installed from the marketplace",
+  "id": "console-plugins",
+  "title": "Console plugins",
+  "description": "Settings of the Console plugins installed from the marketplace",
   "order": 85,
   "writable": true,
   "storage": { "kind": "store", "description": "Changes are saved to its config store", "sources": [] },
@@ -363,15 +387,15 @@ gets no section. Its store is resolved like every provider's: the host's store f
 }
 ```
 
-Settings are changed like any other: `PATCH /api/v1/qcli/config/dashboard-plugins/<id>` (`config:write`), `config set
-dashboard-plugins.<id>.<key> <value>`, MCP `config_set`; the same validation (400 with per-key errors), versions (409),
+Settings are changed like any other: `PATCH /api/v1/qcli/config/console-plugins/<id>` (`config:write`), `config set
+console-plugins.<id>.<key> <value>`, MCP `config_set`; the same validation (400 with per-key errors), versions (409),
 audit (`config.update`) and `config:changed` event.
 
 - **Install**: `POST /installed` takes `config: { key: value }`, checked against the version's settings **before
   anything is downloaded or stored** (400 `{ "error": "validation failed", "errors": { "refreshSeconds": "must be at
   least 5", "nope": "unknown setting" } }`; `config must be an object` for anything else) and stored with the install
   (`null` keeps the default). Values left in the store for that page id by an earlier install are cleared.
-  Install-time values need `dashboard:install`, not `config:write`.
+  Install-time values need `console:install`, not `config:write`.
 - **Update**: `PUT /installed/{name}` takes `config` too, checked against the new version's settings. Stored values
   whose key the new version still has and whose value it still accepts are kept, the others deleted and listed in the
   response as `configDropped` (`[]` when none); a value given for a key replaces it, `null` resets it. The same version
@@ -379,7 +403,7 @@ audit (`config.update`) and `config:changed` event.
 - **Remove**: deletes the section and every value stored for it.
 - **Restart**: the sections are re-created from `installed.json` (it keeps each installed version's `config`), so
   they come back offline with their stored values.
-- Changing stored values publishes `config:changed` (`{ provider: "dashboard-plugins", section, keys, version,
+- Changing stored values publishes `config:changed` (`{ provider: "console-plugins", section, keys, version,
   requiresRestart: false, store, user }`, audience `config:read`).
 
 The page reads its values from `GET /installed/{name}/config` (`admin:access`): the stored values over the defaults
@@ -391,18 +415,20 @@ and the section's version, `{ "values": {}, "version": null }` for a plugin with
 
 ### Marketplace API
 
-Mounted at `/api/v1/qcli/dashboard/marketplace`. Reading needs `admin:access`; `POST`, `PUT` and `DELETE` need
-`dashboard:install` (core catalog, group Server; the static admin of password sign-in holds every permission). Errors
+Mounted at `/api/v1/qcli/console/marketplace`, and at its old path `/api/v1/qcli/dashboard/marketplace` with the same
+route permissions. Reading needs `admin:access`; `POST`, `PUT` and `DELETE` need `console:install` (core catalog,
+group Server; its old name `dashboard:install` is equivalent; the static admin of password sign-in holds every
+permission). Errors
 are `{ "error": "..." }` (with `errors`, per key, when settings are refused).
 
 | Method | Endpoint | Description |
 |---|---|---|
-| GET | `/` | `{ "marketplaceUrl": "https://plugins.qodalis.com", "install": "verified", "dashboardApi": 1 }` |
-| GET | `/plugins?query=&page=&pageSize=` | The marketplace's list asked with `kind=dashboard&dashboardApi=1` (`{ items, total, page, pageSize }`); items of another kind are dropped (an older marketplace ignores `kind`; `total` is then the number of dashboard items), each item annotated (below); 502 `{ "error": "marketplace unreachable" }` |
+| GET | `/` | `{ "marketplaceUrl": "https://plugins.qodalis.com", "install": "verified", "consoleApi": 1, "dashboardApi": 1 }` (`dashboardApi`: the same value, for older Consoles) |
+| GET | `/plugins?query=&page=&pageSize=` | The marketplace's Console plugins (asked as `kind=dashboard&dashboardApi=1`, which every marketplace answers; items of kind `dashboard` or `console`) (`{ items, total, page, pageSize }`); items of another kind are dropped (an older marketplace ignores `kind`; `total` is then the number of Console items), each item annotated (below); 502 `{ "error": "marketplace unreachable" }` |
 | GET | `/plugins/{name}` | One plugin with its `versions`, annotated; each version also `allowed` and `blockedReason`; 404 when not listed |
 | GET | `/installed` | The installed plugins (below); `updateAvailable` when the marketplace answers |
 | GET | `/installed/{name}/config` | `{ values, version }`: the values of its settings (stored over defaults) and the section's version; `{ values: {}, version: null }` without settings |
-| POST | `/installed` | `{ name, version?, config? }`: 201 with the installed plugin (`warnings` when its settings were ignored); 400 invalid name or version, `needs dashboard API 2`, `validation failed` with `errors`; 403 `publisher not verified`, `install disabled`; 404 unknown plugin or version; 409 already installed, id taken; 502 `marketplace unreachable`, `integrity mismatch: <path>`, `download failed: <path>` |
+| POST | `/installed` | `{ name, version?, config? }`: 201 with the installed plugin (`warnings` when its settings were ignored); 400 invalid name or version, `needs Console API 2`, `validation failed` with `errors`; 403 `publisher not verified`, `install disabled`; 404 unknown plugin or version; 409 already installed, id taken; 502 `marketplace unreachable`, `integrity mismatch: <path>`, `download failed: <path>` |
 | PUT | `/installed/{name}` | `{ version?, config? }`: updates (default: the newest fitting version), same checks; the plugin with `configDropped`; 404 when not installed |
 | DELETE | `/installed/{name}` | Removes the plugin and its settings; 404 when not installed |
 
@@ -412,7 +438,7 @@ A `GET /plugins` item is the marketplace's item plus:
 
 ```json
 {
-  "name": "@qodalis/cli-dashboard-module-jobs",
+  "name": "@qodalis/console-module-jobs",
   "kind": "dashboard",
   "publisher": { "name": "@qodalis", "verified": true },
   "version": "1.1.0",
@@ -424,7 +450,7 @@ A `GET /plugins` item is the marketplace's item plus:
 ```
 
 `installed` is null when not installed; `blockedReason` (only when `allowed` is false) is `install disabled`,
-`unverified publisher` or `needs dashboard API <n>` (a version of the details may also be `version flagged`);
+`unverified publisher` or `needs Console API <n>` (a version of the details may also be `version flagged`);
 `requires` is null when the plugin names no Python server package (`serverPackages.python`, or the `pypi` entry of
 the list form `[{ "ecosystem": "pypi", "name": ... }]`), else whether the server has it (`GET /plugins/installed`).
 
@@ -433,7 +459,7 @@ the list form `[{ "ecosystem": "pypi", "name": ... }]`), else whether the server
 ```json
 [
   {
-    "name": "@qodalis/cli-dashboard-module-jobs",
+    "name": "@qodalis/console-module-jobs",
     "version": "1.1.0",
     "title": "Jobs",
     "icon": "⏱️",
@@ -446,18 +472,18 @@ the list form `[{ "ecosystem": "pypi", "name": ... }]`), else whether the server
 ]
 ```
 
-`hasConfig`: the plugin has settings (the section `dashboard-plugins.<id>`).
+`hasConfig`: the plugin has settings (the section `console-plugins.<id>`).
 
 ## Server plugins from the marketplace
 
 Server plugins (`kind: "server"` in the [plugin marketplace](https://plugins.qodalis.com)) have a package per server
 platform; this server installs the **Python** one (`platforms.python`) at runtime, into
 `<data dir>/server-plugins`, and loads it at the next start (see the server's README,
-[Server plugins installed from code or the dashboard](../../README.md#server-plugins-installed-from-code-or-the-dashboard)).
-The same `set_marketplace` options as dashboard plugins, plus:
+[Server plugins installed from code or the Console](../../README.md#server-plugins-installed-from-code-or-the-console)).
+The same `set_marketplace` options as Console plugins, plus:
 
 ```python
-CliAdminBuilder().set_marketplace(DashboardMarketplaceOptions(
+CliAdminBuilder().set_marketplace(ConsoleMarketplaceOptions(
     install="verified",                     # verified publishers only (default), "listed", or "off"
     pypi_url="https://pypi.org",            # the package index (JSON API /pypi/<name>/<version>/json)
     trusted_dependencies=["httpx", "acme-*"],  # dependencies a plugin may bring when the marketplace pins none
@@ -531,7 +557,7 @@ catalog, group Server). Errors are `{ "error": "..." }`.
 
 With the marketplace on, the admin plugin checks for updates every 6 hours (a job `updates:check` of the jobs plugin
 when one is mounted, else a task; the first check 60 s after the app started, or once the last result is 6 hours old):
-dashboard and server plugins installed from the marketplace with a newer version (updated from the dashboard),
+Console and server plugins installed from the marketplace with a newer version (updated from the Console),
 plugins the host adds in code whose package has a newer version (with the install command per platform), and a newer
 `qodalis-cli-server` on PyPI. Each update is a notification (`update:*`, permission `updates:read`), resolved once it
 no longer applies or right after the plugin is updated or removed. The last result is kept in
@@ -544,7 +570,7 @@ CliAdminBuilder().set_update_checks(False)  # no periodic checks; Check now stil
 
 | Route | Answer |
 |---|---|
-| `GET /api/v1/qcli/updates` | The last result: `{ checkedAt, checking, error?, server, dashboardPlugins, serverPlugins, codePlugins, count }` |
+| `GET /api/v1/qcli/updates` | The last result: `{ checkedAt, checking, error?, server, consolePlugins, dashboardPlugins, serverPlugins, codePlugins, count }` (`dashboardPlugins`: the same list under its old name) |
 | `POST /api/v1/qcli/updates/check` | Checks now (a check already running is joined) and answers the new result; 502 `{ error }` when the check fails |
 
 Both need the admin sign-in and, on a protected server, `updates:read` or `plugins:install` (403
@@ -552,7 +578,7 @@ Both need the admin sign-in and, on a protected server, `updates:read` or `plugi
 
 ## Color scheme
 
-Match the dashboard to your own design with `set_theme()`:
+Match the Console to your own design with `set_theme()`:
 
 ```python
 admin_plugin = (
@@ -586,9 +612,9 @@ Values must be plain CSS colors: hex (`#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`), 
 (an unknown mode or token, `var()`, `url()`, `;` ...) is rejected at startup with an error naming the token, so a theme
 cannot inject CSS.
 
-The plugin serves the validated scheme at `GET /qcli/admin/theme.json` (public, like the dashboard files, since the
+The plugin serves the validated scheme at `GET /qcli/admin/theme.json` (public, like the Console files, since the
 sign-in page uses it), e.g. `{"mode":"system","dark":{"primary":"#4f9be0"},"light":{"primary":"#2a6bba"}}`. The
-dashboard applies it before its first render.
+Console applies it before its first render.
 
 The defaults match the Qodalis CLI panel: its grays, indigo accent with the violet glow, and status colors in dark; the same palette for light backgrounds in light.
 
@@ -618,7 +644,7 @@ The defaults match the Qodalis CLI panel: its grays, indigo accent with the viol
 
 ## Name and icon
 
-By default the dashboard is "Qodalis Cli Admin" with the Qodalis Solutions logo. An application that ships it
+By default the Console is "Qodalis Cli Admin" with the Qodalis Solutions logo. An application that ships it
 under its own name sets `set_branding()`:
 
 ```python
@@ -643,10 +669,11 @@ CLI's. The values are served with the color scheme at `/qcli/admin/theme.json`; 
 
 The plugin brings the `admin` command (registered by `mount_plugin`, which also lets the module registry filter the
 executor). It reads the same services as the admin routes. On a protected server every sub-command needs
-`admin:access`; `admin logs` also needs `logs:read`, `admin dashboard install|update|remove` also
-`dashboard:install`, `admin restart` (but not `admin restart status`) `server:restart`. Server settings are the core
-[`config`](../../README.md#config-providers) command; a dashboard plugin's settings are changed after its install
-with `config set dashboard-plugins.<id>.<key> <value>` (`config:write`). Lists take `--json` (the payload of the matching route).
+`admin:access`; `admin logs` also needs `logs:read`, `admin console install|update|remove` also
+`console:install`, `admin restart` (but not `admin restart status`) `server:restart`. Server settings are the core
+[`config`](../../README.md#config-providers) command; a Console plugin's settings are changed after its install
+with `config set console-plugins.<id>.<key> <value>` (`config:write`). Lists take `--json` (the payload of the matching route).
+`admin dashboard ...`, the command's name before the rename, is an alias of `admin console ...`.
 
 | Command | Permission | Does |
 |---|---|---|
@@ -656,12 +683,12 @@ with `config set dashboard-plugins.<id>.<key> <value>` (`config:write`). Lists t
 | `admin plugins enable <id>`, `admin plugins disable <id>` | `admin:access` | Turns a module's commands on or off, like `POST /plugins/{id}/toggle` but idempotent (`... is already enabled.`); the `admin` module itself cannot be disabled from the terminal |
 | `admin clients [--json]` | `admin:access` | Connected WebSocket clients: id, type, connected since, address (`GET /ws/clients`) |
 | `admin logs [--level warn,error] [--search <text>] [--service <source>] [--since 5m\|1h\|7d\|<ISO date>] [-n 50] [--json]` | `admin:access`, `logs:read` | The newest matching log entries (1-1000), oldest first, from the log buffer (`--service` matches the logger name) |
-| `admin dashboard`, `admin dashboard list [--json]` | `admin:access` | The dashboard plugins installed from the marketplace: page id, package, version (and whether an update is available), when and by whom (`GET /dashboard/marketplace/installed`) |
-| `admin dashboard search [<query>] [--json]` | `admin:access` | The marketplace's dashboard plugins: package, version, publisher, installed / installable / blocked and why, a missing server plugin (`GET /dashboard/marketplace/plugins`) |
-| `admin dashboard info <name> [--json]` | `admin:access` | An installed plugin: page, files, and its settings with their values, defaults and rules (`*` marks a changed value) |
-| `admin dashboard install <name>[@version] [--config '<json>']` | `admin:access`, `dashboard:install` | Installs the newest version this dashboard runs, or the one given, with values for its settings, with the API's checks (`POST /dashboard/marketplace/installed`) |
-| `admin dashboard update <name> [--config '<json>']` | `admin:access`, `dashboard:install` | Updates to the newest version, reporting the settings it drops (`PUT /dashboard/marketplace/installed/{name}`) |
-| `admin dashboard remove <name>` | `admin:access`, `dashboard:install` | Removes the page, its files and its settings (`DELETE /dashboard/marketplace/installed/{name}`) |
+| `admin console`, `admin console list [--json]` | `admin:access` | The Console plugins installed from the marketplace: page id, package, version (and whether an update is available), when and by whom (`GET /console/marketplace/installed`) |
+| `admin console search [<query>] [--json]` | `admin:access` | The marketplace's Console plugins: package, version, publisher, installed / installable / blocked and why, a missing server plugin (`GET /console/marketplace/plugins`) |
+| `admin console info <name> [--json]` | `admin:access` | An installed plugin: page, files, and its settings with their values, defaults and rules (`*` marks a changed value) |
+| `admin console install <name>[@version] [--config '<json>']` | `admin:access`, `console:install` | Installs the newest version this Console runs, or the one given, with values for its settings, with the API's checks (`POST /console/marketplace/installed`) |
+| `admin console update <name> [--config '<json>']` | `admin:access`, `console:install` | Updates to the newest version, reporting the settings it drops (`PUT /console/marketplace/installed/{name}`) |
+| `admin console remove <name>` | `admin:access`, `console:install` | Removes the page, its files and its settings (`DELETE /console/marketplace/installed/{name}`) |
 | `admin restart [--yes] [--reason <text>]` | `admin:access`, `server:restart` | Without `--yes` (server commands cannot ask): the changes waiting for a restart and how to confirm; with it, restarts the server like `POST /server/restart` (audited with `via: command`) |
 | `admin restart status [--json]` | `admin:access` | Start time, restart mode and supervisor (or why it cannot restart), the pending changes (`GET /server/restart`) |
 
@@ -694,56 +721,56 @@ Last 2 of 7 entries
 2026-11-25 10:01:12 WARN  [jobs] cleanup took 12 s
 2026-11-25 10:03:40 ERROR [db] connection timeout
 
-$ admin dashboard search
-Package                             Version  Publisher            Status
-@qodalis/cli-dashboard-module-jobs  1.1.0    @qodalis (verified)  installable
-@acme/cli-dashboard-tickets         2.0.0    @acme                blocked: unverified publisher
+$ admin console search
+Package                       Version  Publisher            Status
+@qodalis/console-module-jobs  1.1.0    @qodalis (verified)  installable
+@acme/console-plugin-tickets  2.0.0    @acme                blocked: unverified publisher
 
-$ admin dashboard install @qodalis/cli-dashboard-module-jobs@1.0.0
-Installed @qodalis/cli-dashboard-module-jobs@1.0.0: the dashboard page "Jobs" (/x/jobs).
+$ admin console install @qodalis/console-module-jobs@1.0.0
+Installed @qodalis/console-module-jobs@1.0.0: the Console page "Jobs" (/x/jobs).
 
-$ admin dashboard
-1 dashboard plugin(s) from https://plugins.qodalis.com (install: verified)
-ID    Package                             Version                   Installed            By
-jobs  @qodalis/cli-dashboard-module-jobs  1.0.0 (update available)  2026-11-25 10:04:05  admin
+$ admin console
+1 Console plugin(s) from https://plugins.qodalis.com (install: verified)
+ID    Package                       Version                   Installed            By
+jobs  @qodalis/console-module-jobs  1.0.0 (update available)  2026-11-25 10:04:05  admin
 
-$ admin dashboard update @qodalis/cli-dashboard-module-jobs
-Updated @qodalis/cli-dashboard-module-jobs from 1.0.0 to 1.1.0.
+$ admin console update @qodalis/console-module-jobs
+Updated @qodalis/console-module-jobs from 1.0.0 to 1.1.0.
 
-$ admin dashboard remove @qodalis/cli-dashboard-module-jobs
-Removed @qodalis/cli-dashboard-module-jobs@1.1.0 (the page jobs).
+$ admin console remove @qodalis/console-module-jobs
+Removed @qodalis/console-module-jobs@1.1.0 (the page jobs).
 
-$ admin dashboard install @acme/cli-dashboard-tickets
+$ admin console install @acme/console-plugin-tickets
 Error: publisher not verified
 
-$ admin dashboard install @acme/cli-dashboard-tickets --config '{"refreshSeconds":1,"mode":"huge"}'
+$ admin console install @acme/console-plugin-tickets --config '{"refreshSeconds":1,"mode":"huge"}'
 Error: validation failed
   refreshSeconds: must be at least 5
   mode: must be one of: compact, full
 
-$ admin dashboard install @acme/cli-dashboard-tickets --config '{"refreshSeconds":60}'
-Installed @acme/cli-dashboard-tickets@1.0.0: the dashboard page "Tickets" (/x/tickets).
-Its settings: admin dashboard info @acme/cli-dashboard-tickets
+$ admin console install @acme/console-plugin-tickets --config '{"refreshSeconds":60}'
+Installed @acme/console-plugin-tickets@1.0.0: the Console page "Tickets" (/x/tickets).
+Its settings: admin console info @acme/console-plugin-tickets
 
-$ admin dashboard info @acme/cli-dashboard-tickets
-@acme/cli-dashboard-tickets@1.0.0
+$ admin console info @acme/console-plugin-tickets
+@acme/console-plugin-tickets@1.0.0
   Page        Tickets (/x/tickets)
   Installed   2026-11-25 10:04:05 by admin
   Files       extension.js (48211 bytes), extension.css (5120 bytes)
-Settings (config set dashboard-plugins.tickets.<key> <value>; version 1):
+Settings (config set console-plugins.tickets.<key> <value>; version 1):
 Key             Value              Type      Default            Rule
 refreshSeconds  60 *               number    30                 min 5; max 3600
 columns         ["name","status"]  string[]  ["name","status"]  -
 mode            compact            enum      compact            one of compact, full
 * changed from the default
 
-$ config set dashboard-plugins.tickets.mode full
-Updated dashboard-plugins.tickets.mode = full (version 2)
+$ config set console-plugins.tickets.mode full
+Updated console-plugins.tickets.mode = full (version 2)
 
-$ admin dashboard update @acme/cli-dashboard-tickets --config '{"theme":"dark"}'
-Updated @acme/cli-dashboard-tickets from 1.0.0 to 2.0.0.
+$ admin console update @acme/console-plugin-tickets --config '{"theme":"dark"}'
+Updated @acme/console-plugin-tickets from 1.0.0 to 2.0.0.
 Settings dropped (the new version no longer accepts them): refreshSeconds, mode
-Its settings: admin dashboard info @acme/cli-dashboard-tickets
+Its settings: admin console info @acme/console-plugin-tickets
 
 $ admin restart
 1 change(s) take effect after a restart:
@@ -767,7 +794,7 @@ Server plugins from the marketplace (`search` and `installed` need `admin:access
 ```text
 > admin plugins install weather
 Installed weather: qodalis-cli-server-plugin-weather==1.0.0b31.
-Restart the server to apply it: admin restart (or the dashboard).
+Restart the server to apply it: admin restart (or the Console).
 
 > admin plugins installed
 1 server plugin(s) from https://plugins.qodalis.com (install: verified)
@@ -794,6 +821,38 @@ Optional:
   search          missing: needs search: not installed
 Required by: none
 ```
+
+## Renamed from "dashboard"
+
+The admin UI was the "admin dashboard" before it became the **Qodalis Console**. Everything named after the dashboard
+keeps working; new code uses the new names. The wire behaviour is the same as the Node and .NET servers'.
+
+| Old | New | Old name afterwards |
+|---|---|---|
+| `GET /api/v1/qcli/dashboard/extensions`, `/api/v1/qcli/dashboard/marketplace/*` | `/api/v1/qcli/console/...` | served too, with the same route permissions (401/403 alike) |
+| permission `dashboard:install` | `console:install` | equivalent wherever a permission is checked or granted (users' groups, API tokens, a host's auth adapter, `dashboard:*` / `console:*`, event audiences); session lists include `console:install` for holders of either; the 403 names `console:install` |
+| event `dashboard:extensions-changed` | `console:extensions-changed` | both published, same payload |
+| config provider `dashboard-plugins` | `console-plugins` ("Console plugins") | an alias; saved values copied once |
+| `<data_dir>/dashboard-plugins/` | `<data_dir>/console-plugins/` | moved on the first start (an explicit `dir` is used as given) |
+| audit events `dashboard.plugin.install|update|remove` | `console.plugin.*` | old entries stay as written |
+| `admin dashboard ...` | `admin console ...` | an alias of the command |
+| `@qodalis/cli-dashboard-module-<id>` | `@qodalis/console-module-<id>` | recognised everywhere (same page id); an install under the old name is updated to the new package |
+| `@qodalis/cli-server-dashboard` | `@qodalis/console` | looked up after the new name (npm and sibling repo `cli-server-dashboard`) |
+| updates result `dashboardPlugins` | `consolePlugins` | both sent, the same list; update items keep `kind: "dashboard"`, notification keys `update:dashboard:<pkg>` unchanged |
+| marketplace info `dashboardApi` | `consoleApi` | both sent; records are read as `consoleApi`, else `dashboardApi` |
+| bundled folder `dashboard/`, script `copy_dashboard.py` | `console/`, `copy_console.py` | none (internal) |
+
+Python: every renamed name keeps its old one as a deprecated alias, without a runtime warning
+(`DashboardMarketplace`, `DashboardMarketplaceOptions`, `DashboardMarketplaceError`, `DashboardPluginsConfigProvider`,
+`create_dashboard_marketplace_router`, `DASHBOARD_API_VERSION`, `compare_dashboard_plugin_versions`,
+`dashboard_plugin_id`, `parse_dashboard_plugin_config`, `resolve_dashboard_dir`, ...), and the old modules
+(`qodalis_cli_admin.services.dashboard_marketplace`, `.services.dashboard_plugin_config`,
+`.controllers.dashboard_marketplace_controller`, `.dashboard_resolver`) re-export the new ones. `set_dashboard_path`
+calls `set_console_path`; the plugin has `console_prefix` / `console_app` and, with the same values,
+`dashboard_prefix` / `dashboard_app`; `UpdateCheckerDeps(dashboard=...)` still works. Three old constants keep their
+old values because they name what is still published or accepted: `DASHBOARD_EXTENSIONS_CHANGED_EVENT`
+(`dashboard:extensions-changed`), `DASHBOARD_PLUGINS_CONFIG_PROVIDER_ID` (`dashboard-plugins`) and
+`DASHBOARD_INSTALL_PERMISSION` (`dashboard:install`); `DEFAULT_DASHBOARD_PLUGINS_DIR` is the old folder.
 
 ## License
 
