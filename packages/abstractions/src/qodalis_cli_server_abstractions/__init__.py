@@ -72,12 +72,15 @@ from .plugin_entry import *  # noqa: F401,F403 (server plugins installed at runt
 from .plugin_entry import __all__ as _plugin_entry_all
 from .notifications import *  # noqa: F401,F403 (system notifications)
 from .notifications import __all__ as _notifications_all
+from .plugin_dependencies import *  # noqa: F401,F403 (plugin dependencies: ranges and the load order)
+from .plugin_dependencies import __all__ as _plugin_dependencies_all
 
 __all__ = [
     *_config_all,
     *_restart_all,
     *_plugin_entry_all,
     *_notifications_all,
+    *_plugin_dependencies_all,
     "DEFAULT_TABLE_PREFIX",
     "CliTableNameOptions",
     "is_sql_identifier",
