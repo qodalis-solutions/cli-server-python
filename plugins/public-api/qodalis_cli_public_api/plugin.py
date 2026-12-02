@@ -17,8 +17,12 @@ from qodalis_cli_server_abstractions.config import CliConfigSettingDefinition, C
 from .cli_public_api_builder import DEFAULT_BASE_PATH, DEFAULT_RETENTION_DAYS, DEFAULT_TITLE, CliPublicApiBuilder
 from .quota import PublicApiQuota
 
-#: The plugin, for ``builder.add_plugin`` (the marketplace's record says it for an installed copy).
-plugin = CliPluginEntryInfo(id="public-api", package="qodalis-cli-server-plugin-public-api", title="Public API", icon="🌐")
+#: The plugin, for ``builder.add_plugin`` (the marketplace's record says it for an installed copy).  The users plugin is
+#: optional (code may pass ``users`` instead; without either it needs configuration): loaded first when present.
+plugin = CliPluginEntryInfo(
+    id="public-api", package="qodalis-cli-server-plugin-public-api", title="Public API", icon="🌐",
+    optional={"users": "*"},
+)
 
 
 def settings() -> list[CliConfigSettingDefinition]:

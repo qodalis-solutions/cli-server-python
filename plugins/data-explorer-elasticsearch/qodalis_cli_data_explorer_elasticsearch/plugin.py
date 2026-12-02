@@ -17,8 +17,12 @@ from qodalis_cli_server_abstractions.data_explorer_source_entry import (
 )
 from qodalis_cli_server_abstractions.data_explorer_types import DataExplorerLanguage, DataExplorerOutputFormat
 
-#: The plugin, for ``builder.add_plugin`` (the marketplace's record says it for an installed copy).
-plugin = CliPluginEntryInfo(id="data-explorer-elasticsearch", package="qodalis-cli-server-plugin-data-explorer-elasticsearch", title="Data explorer: Elasticsearch", icon="🔎")
+#: The plugin, for ``builder.add_plugin`` (the marketplace's record says it for an installed copy).  The data explorer's
+#: own plugin is optional (a source works without it; with it, its rules apply): loaded first when present.
+plugin = CliPluginEntryInfo(
+    id="data-explorer-elasticsearch", package="qodalis-cli-server-plugin-data-explorer-elasticsearch", title="Data explorer: Elasticsearch", icon="🔎",
+    optional={"data-explorer": "*"},
+)
 
 #: Loads after the data explorer's own entry.
 order = CLI_PLUGIN_LOAD_ORDER.SOURCE

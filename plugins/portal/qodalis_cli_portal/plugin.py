@@ -13,8 +13,12 @@ from qodalis_cli_server_abstractions.config import CliConfigSettingDefinition, C
 
 from .cli_portal_builder import DEFAULT_NAME, DEFAULT_PATH, CliPortalBuilder
 
-#: The plugin, for ``builder.add_plugin`` (the marketplace's record says it for an installed copy).
-plugin = CliPluginEntryInfo(id="portal", package="qodalis-cli-server-plugin-portal", title="Portal", icon="🏠")
+#: The plugin, for ``builder.add_plugin`` (the marketplace's record says it for an installed copy).  Its sections come
+#: from the docs and public-api plugins (one of them, or ``sections`` in code): both optional, loaded first.
+plugin = CliPluginEntryInfo(
+    id="portal", package="qodalis-cli-server-plugin-portal", title="Portal", icon="🏠",
+    optional={"docs": "*", "public-api": "*"},
+)
 
 #: After the docs and public-api plugins it shows.
 order = CLI_PLUGIN_LOAD_ORDER.DEFAULT + 10

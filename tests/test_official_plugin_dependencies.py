@@ -1,0 +1,88 @@
+"""The official plugins' dependency declarations: the load order of today's official set is the order before
+dependencies existed (by ``order``, code first, then as added), whatever order they are added in; nothing is blocked
+when all of them are there; the data explorer sources, public-api and portal only declare optional plugins."""
+
+from __future__ import annotations
+
+import importlib
+import os
+import tomllib
+from typing import Any
+
+import pytest
+
+from qodalis_cli_server_abstractions import CLI_PLUGIN_LOAD_ORDER, CliPluginEntryInfo, resolve_plugin_dependencies
+
+PLUGINS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "plugins")
+
+
+def official_set() -> list[dict[str, Any]]:
+    """Every official plugin with an entry: its id, order, version and declarations."""
+    nodes: list[dict[str, Any]] = []
+    for name in sorted(os.listdir(PLUGINS)):
+        pyproject = os.path.join(PLUGINS, name, "pyproject.toml")
+        if not os.path.isfile(pyproject):
+            continue
+        with open(pyproject, "rb") as f:
+            project = tomllib.load(f)["project"]
+        entries = project.get("entry-points", {}).get("qodalis_cli.plugins")
+        if not entries:
+            continue
+        target = next(iter(entries.values()))
+        module = importlib.import_module(target.split(":")[0])
+        info = getattr(module, "plugin", None)
+        if not isinstance(info, CliPluginEntryInfo):
+            continue
+        order = getattr(module, "order", CLI_PLUGIN_LOAD_ORDER.DEFAULT)
+        nodes.append({
+            "id": info.id, "version": project["version"], "order": order, "source": "code",
+            "requires": info.requires, "optional": info.optional, "requiresCapability": info.requires_capability,
+            "provides": info.provides,
+        })
+    return nodes
+
+
+def legacy(nodes: list[dict[str, Any]]) -> list[str]:
+    """The order before dependencies: by ``order``, stable."""
+    return [n["id"] for n in sorted(nodes, key=lambda n: n["order"])]
+
+
+def test_declare_only_what_was_verified_in_their_code():
+    declared = {
+        n["id"]: {k: n[k] for k in ("requires", "optional") if n[k]}
+        for n in official_set()
+        if n["requires"] or n["optional"] or n["requiresCapability"] or n["provides"]
+    }
+    source = {"optional": {"data-explorer": "*"}}
+    assert declared == {
+        "data-explorer-elasticsearch": source,
+        "data-explorer-mongo": source,
+        "data-explorer-mssql": source,
+        "data-explorer-mysql": source,
+        "data-explorer-postgres": source,
+        "data-explorer-redis": source,
+        "data-explorer-sql": source,
+        "portal": {"optional": {"docs": "*", "public-api": "*"}},
+        "public-api": {"optional": {"users": "*"}},
+    }
+
+
+@pytest.mark.parametrize("reverse", [False, True], ids=["as listed", "reversed"])
+def test_load_in_the_same_order_as_before_in_any_order_added_nothing_blocked(reverse):
+    nodes = official_set()
+    if reverse:
+        nodes.reverse()
+    assert len(nodes) > 15
+    resolution = resolve_plugin_dependencies(nodes)
+    assert resolution.blocked == {}
+    assert resolution.order == legacy(nodes)
+    # The thresholds (CONFIG_STORE) see the same orders
+    for n in nodes:
+        assert resolution.effective_order[n["id"]] == n["order"], n["id"]
+
+
+def test_the_official_set_loads_in_the_same_order_without_the_optional_plugins():
+    nodes = [n for n in official_set() if n["id"] not in ("data-explorer", "users", "docs", "public-api")]
+    resolution = resolve_plugin_dependencies(nodes)
+    assert resolution.blocked == {}
+    assert resolution.order == legacy(nodes)
