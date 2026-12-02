@@ -9,6 +9,7 @@ from typing import Any, Callable
 from fastapi import WebSocket
 
 from qodalis_cli_server_abstractions.events import CliEvent, CliEventAudience, ICliEventBus
+from qodalis_cli_server_abstractions.permission_aliases import equivalent_cli_permissions
 
 from .session_bound_sockets import SessionBoundSockets
 
@@ -139,7 +140,7 @@ class CliEventSocketManager(SessionBoundSockets):
         if audience.permission is not None:
             can = getattr(principal, "can", None)
             try:
-                if callable(can) and can(audience.permission):
+                if callable(can) and any(can(p) for p in equivalent_cli_permissions(audience.permission)):
                     return True
             except Exception:
                 logger.debug("Permission check failed", exc_info=True)

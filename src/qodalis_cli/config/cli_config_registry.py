@@ -28,6 +28,12 @@ def _is_store_attachable(provider: Any) -> bool:
     return callable(getattr(provider, "attach_store", None))
 
 
+def _aliases(provider: Any) -> tuple[str, ...]:
+    """A provider's other ids (``aliases``, e.g. its old id after a rename)."""
+    aliases = getattr(provider, "aliases", None) or ()
+    return tuple(a for a in aliases if isinstance(a, str))
+
+
 def _is_config_store(store: Any) -> bool:
     return store is not None and callable(getattr(store, "read", None)) and callable(getattr(store, "write", None))
 
@@ -68,18 +74,23 @@ class CliConfigRegistry:
         title = getattr(provider, "title", None)
         if not isinstance(title, str) or not title.strip():
             raise ValueError(f"invalid config provider: {provider_id} needs a title")
-        if self.has(provider_id):
-            raise ValueError(f"config provider already registered: {provider_id}")
+        for taken in (provider_id, *_aliases(provider)):
+            if self.has(taken):
+                raise ValueError(f"config provider already registered: {taken}")
         self._providers.append(provider)
         if self._started and _is_store_attachable(provider):
             self._resolve_now(provider)
 
     def has(self, provider_id: str) -> bool:
-        """True when a provider with this id is registered."""
-        return any(p.id == provider_id for p in self._providers)
+        """True when a provider with this id (or alias) is registered."""
+        return self.find(provider_id) is not None
 
     def find(self, provider_id: str) -> Any:
-        return next((p for p in self._providers if p.id == provider_id), None)
+        """The provider with this id, else the one with this alias (an old id, ``ICliConfigProvider.aliases``)."""
+        found = next((p for p in self._providers if p.id == provider_id), None)
+        if found is None:
+            found = next((p for p in self._providers if provider_id in _aliases(p)), None)
+        return found
 
     @property
     def providers(self) -> list[Any]:
@@ -112,9 +123,9 @@ class CliConfigRegistry:
         provider = self.find(provider_id)
         if provider is None or not _is_store_attachable(provider):
             return
-        self._stores[provider_id] = store
+        self._stores[provider.id] = store
         if self._started:
-            self._attached[provider_id] = store
+            self._attached[provider.id] = store
             if provider not in self._pending:
                 self._pending.append(provider)
 
@@ -157,10 +168,12 @@ class CliConfigRegistry:
         return attached if attached is not None else self._resolve(p)
 
     def _resolve(self, provider: Any) -> ICliConfigStore:
-        """The resolution order: the host's store for the id, the provider's own, the default store, memory."""
-        host = self._stores.get(provider.id)
-        if host is not None:
-            return host
+        """The resolution order: the host's store for the id (else for an alias), the provider's own, the default
+        store, memory."""
+        for provider_id in (provider.id, *_aliases(provider)):
+            host = self._stores.get(provider_id)
+            if host is not None:
+                return host
         own = getattr(provider, "own_store", None)
         return own if _is_config_store(own) else self.default_store
 

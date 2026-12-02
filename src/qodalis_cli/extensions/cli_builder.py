@@ -9,7 +9,7 @@ from qodalis_cli_server_abstractions import (
 
 from ..abstractions import ICliCommandProcessor, ICliModule
 from ..filesystem import FileSystemOptions
-from ..models.cli_dashboard_extension import CliDashboardExtension
+from ..models.cli_console_extension import CliConsoleExtension
 from ..models.cli_installed_plugin import (
     CORE_DISTRIBUTION,
     CliInstalledPlugin,
@@ -81,7 +81,7 @@ class CliBuilder:
         self._file_storage_provider: IFileStorageProvider | None = None
         self._data_explorer_registrations: list[_DataExplorerRegistration] = []
         self._installed_plugins: list[CliInstalledPlugin] = []
-        self._dashboard_extensions: list[CliDashboardExtension] = []
+        self._console_extensions: list[CliConsoleExtension] = []
         self.add_installed_plugin(CORE_DISTRIBUTION)
         self._permissions = CliPermissionCatalog()
         self._permissions.add(CORE_PERMISSIONS, "cli")
@@ -97,14 +97,14 @@ class CliBuilder:
         #: it: plugins mark theirs with ``restart.mark_required(id, source, description)``; the config service
         #: marks the settings with ``requires_restart``.
         self.restart = CliServerRestart()
-        #: The server's system notifications (``GET /api/v1/qcli/notifications``, the dashboard's bell, the
+        #: The server's system notifications (``GET /api/v1/qcli/notifications``, the Console's bell, the
         #: ``notifications`` command): ``notify({"key", "kind", "severity", "title", "message", "link"?,
         #: "requiredPermission"?, "data"?})`` adds or updates the notification of a key, ``resolve(key)`` removes it once
         #: the condition ended.  Kept in ``<data_dir>/notifications.json``.
         self.notifications = CliNotificationService()
         self._server_plugins: Any = CliServerPlugins(resolve_data_dir(), False)
         #: Whether callers who are not signed in may install, update and remove plugins and change settings (the
-        #: ``config`` command, ``config_set``, ``admin plugins install``, ``admin dashboard install``): false by
+        #: ``config`` command, ``config_set``, ``admin plugins install``, ``admin console install``): false by
         #: default; ``create_cli_server`` sets it to ``allow_anonymous_admin`` or a protected server.
         self.anonymous_admin_allowed: Callable[[], bool] = lambda: False
         self.config = CliConfigService(
@@ -144,7 +144,7 @@ class CliBuilder:
         icon: str | None = None,
     ) -> CliBuilder:
         """List a server plugin package among the installed plugins (once,
-        in the order added), shown on the admin dashboard's plugins page.
+        in the order added), shown on the Qodalis Console's plugins page.
 
         ``plugin`` is a distribution name (``qodalis-cli-server-plugin-users``)
         or an object (module, class or instance) of the package.  The built-in
@@ -184,7 +184,7 @@ class CliBuilder:
 
     def add_plugin(self, entry: Any, options: dict[str, Any] | None = None) -> CliBuilder:
         """Adds a server plugin in code through its entry (the module of its ``create_plugin(context)``, or the
-        function): it loads at the app's startup in its declared order, its settings on the dashboard as when installed
+        function): it loads at the app's startup in its declared order, its settings on the Console as when installed
         from there, ``options`` as their defaults (origin ``code``; saved settings override them).  Options that are
         not settings (a pool, a store, a function) reach the plugin as ``context.options``::
 
@@ -214,42 +214,56 @@ class CliBuilder:
         self._server_plugins = server_plugins
         return self
 
-    def add_dashboard_extension(self, extension: CliDashboardExtension | Mapping[str, Any]) -> CliBuilder:
-        """Add a page to the admin dashboard: the dashboard lists it in its
+    def add_console_extension(self, extension: CliConsoleExtension | Mapping[str, Any]) -> CliBuilder:
+        """Add a page to the Qodalis Console: the Console lists it in its
         navigation and loads ``entry`` (an ES module the plugin serves) when it
         is opened.  Served by the admin plugin at
-        ``GET /api/v1/qcli/dashboard/extensions``, in registration order.
-        Raises ``ValueError`` (``invalid dashboard extension: <reason>`` /
-        ``dashboard extension already registered: <id>``).
+        ``GET /api/v1/qcli/console/extensions`` (and the old
+        ``/api/v1/qcli/dashboard/extensions``), in registration order.
+        Raises ``ValueError`` (``invalid Console extension: <reason>`` /
+        ``Console extension already registered: <id>``).
 
         Example::
 
-            builder.add_dashboard_extension(CliDashboardExtension(
+            builder.add_console_extension(CliConsoleExtension(
                 id="billing", title="Billing", icon="💳", group="data",
                 permission="billing:read", entry="/billing/admin/extension.js",
                 styles=("/billing/admin/extension.css",),
             ))
         """
-        valid = CliDashboardExtension.of(extension).validated()
-        if any(e.id == valid.id for e in self._dashboard_extensions):
-            raise ValueError(f"dashboard extension already registered: {valid.id}")
-        self._dashboard_extensions.append(valid)
+        valid = CliConsoleExtension.of(extension).validated()
+        if any(e.id == valid.id for e in self._console_extensions):
+            raise ValueError(f"Console extension already registered: {valid.id}")
+        self._console_extensions.append(valid)
         return self
 
-    def remove_dashboard_extension(self, extension_id: str) -> bool:
-        """Remove a dashboard extension at runtime (the admin plugin's
-        marketplace plugins); ``GET /api/v1/qcli/dashboard/extensions`` reads
+    def remove_console_extension(self, extension_id: str) -> bool:
+        """Remove a Console extension at runtime (the admin plugin's
+        marketplace plugins); ``GET /api/v1/qcli/console/extensions`` reads
         the list on every request.  ``False`` when no extension has that id."""
-        for i, e in enumerate(self._dashboard_extensions):
+        for i, e in enumerate(self._console_extensions):
             if e.id == extension_id:
-                del self._dashboard_extensions[i]
+                del self._console_extensions[i]
                 return True
         return False
 
     @property
-    def dashboard_extensions(self) -> list[CliDashboardExtension]:
-        """The dashboard extensions registered so far, in registration order."""
-        return list(self._dashboard_extensions)
+    def console_extensions(self) -> list[CliConsoleExtension]:
+        """The Console extensions registered so far, in registration order."""
+        return list(self._console_extensions)
+
+    def add_dashboard_extension(self, extension: CliConsoleExtension | Mapping[str, Any]) -> CliBuilder:
+        """Deprecated: use :meth:`add_console_extension` (the admin UI became the Qodalis Console)."""
+        return self.add_console_extension(extension)
+
+    def remove_dashboard_extension(self, extension_id: str) -> bool:
+        """Deprecated: use :meth:`remove_console_extension`."""
+        return self.remove_console_extension(extension_id)
+
+    @property
+    def dashboard_extensions(self) -> list[CliConsoleExtension]:
+        """Deprecated: use :attr:`console_extensions`."""
+        return self.console_extensions
 
     @property
     def installed_plugins(self) -> list[CliInstalledPlugin]:
@@ -358,7 +372,7 @@ class CliBuilder:
     @property
     def audit_sink(self) -> Any:
         """Where the server's own changes are audited (``config.update``, the
-        admin plugin's ``dashboard.plugin.*``): the store set with
+        admin plugin's ``console.plugin.*``): the store set with
         :meth:`set_config_audit_store`, else the server's audit log; ``None``
         when there is neither.  An async function taking an ``AuditEntry``."""
         return self._config_audit_sink()
@@ -426,7 +440,7 @@ class CliBuilder:
     @property
     def data_explorer_enabled(self) -> bool:
         """True when the data explorer is served: a source was added, or its plugin (``data-explorer``) is loaded,
-        which serves its API (no sources yet) so the dashboard's page does not take it for missing."""
+        which serves its API (no sources yet) so the Console's page does not take it for missing."""
         return bool(self._data_explorer_registrations) or self.plugin_services.has(DATA_EXPLORER_POLICY_SERVICE)
 
     @property

@@ -15,6 +15,8 @@ import re
 from typing import Any, Callable, Iterable, Protocol
 from urllib.parse import urlsplit
 
+from qodalis_cli_server_abstractions.permission_aliases import equivalent_cli_permissions
+
 AUTH_STATE_KEY = "qcli_auth"
 
 #: ``LogRecord`` attribute marking records that must never be streamed to
@@ -46,6 +48,15 @@ def set_auth_context(scope: dict, ctx: Any) -> None:
         setattr(state, AUTH_STATE_KEY, ctx)
 
 
+def auth_can(ctx: AuthContextLike | None, permission: str) -> bool:
+    """True when ``ctx`` holds ``permission`` under any of its names (``console:install`` = ``dashboard:install``,
+    :func:`equivalent_cli_permissions`), so an auth context matching names exactly (a host's own) still passes for
+    a permission granted under its old name.  ``True`` without an auth context (unprotected server)."""
+    if ctx is None:
+        return True
+    return any(ctx.can(name) for name in equivalent_cli_permissions(permission))
+
+
 def missing_processor_permissions(ctx: AuthContextLike | None, *processors: Any) -> list[str]:
     """Permissions declared by ``processors`` that ``ctx`` does not hold.
 
@@ -57,13 +68,13 @@ def missing_processor_permissions(ctx: AuthContextLike | None, *processors: Any)
         if proc is None:
             continue
         for perm in getattr(proc, "required_permissions", None) or []:
-            if not ctx.can(perm) and perm not in missing:
+            if not auth_can(ctx, perm) and perm not in missing:
                 missing.append(perm)
     return missing
 
 
 #: The ``CliServerOptions`` field letting callers who are not signed in install, update and remove plugins, change
-#: settings and restart a server without sign-in (``plugins:install``, ``dashboard:install``, ``config:write``,
+#: settings and restart a server without sign-in (``plugins:install``, ``console:install``, ``config:write``,
 #: ``server:restart``).
 ANONYMOUS_ADMIN_OPTION = "allow_anonymous_admin"
 
@@ -173,7 +184,7 @@ class WebSocketOriginMiddleware:
     """Rejects WebSocket upgrades whose ``Origin`` is not allowed (close 4403).
 
     Same-origin upgrades (``Origin`` equal to the server's own origin, e.g. the
-    bundled admin dashboard) are always accepted.
+    bundled Qodalis Console) are always accepted.
 
     A missing ``Origin`` is accepted: browsers always send one, so its absence
     means a non-browser client (which still needs a ticket on a protected
