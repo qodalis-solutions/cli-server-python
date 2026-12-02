@@ -92,24 +92,29 @@ def test_loads_a_dependency_first_and_lists_the_declarations_the_statuses_and_th
     assert "status" not in listed
 
 
-def test_a_missing_or_incompatible_dependency_needs_dependencies_nothing_registered_listed_notified(tmp_path):
+def test_a_missing_or_incompatible_dependency_needs_dependencies_nothing_registered_listed_notified(tmp_path, caplog):
     log: list[str] = []
 
     class StoreModule:
         name = "store"
         processors: list[Any] = []
 
-    result = start(tmp_path, lambda b: (
-        b.add_plugin(entry(log, "store", requires={"contacts": "*", "media": ">=2"}, run=lambda c: StoreModule())),
-        b.add_plugin(entry(log, "media", version="1.1.0")),
-        b.add_plugin(entry(log, "notes")),
-    ))
+    with caplog.at_level(logging.WARNING, logger="qodalis_cli.server_plugins"):
+        result = start(tmp_path, lambda b: (
+            b.add_plugin(entry(
+                log, "store", requires={"contacts": "*", "media": ">=2"}, optional={"search": "*"}, run=lambda c: StoreModule(),
+            )),
+            b.add_plugin(entry(log, "media", version="1.1.0")),
+            b.add_plugin(entry(log, "notes")),
+        ))
     assert log == ["media", "notes"]
     store = state_of(result, "store")
     assert store["status"] == "needs-dependencies"
     assert [(d["id"], d["status"], d.get("version"), d["message"]) for d in store["dependencies"]] == [
         ("contacts", "missing", None, "needs contacts: not installed"),
         ("media", "incompatible", "1.1.0", "needs media >=2: 1.1.0 is installed"),
+        # kept in the state, never listed as a problem
+        ("search", "missing", None, "needs search: not installed"),
     ]
     listed = installed_of(result, "acme-cli-server-plugin-store")
     assert (listed["status"], listed["pluginId"]) == ("needs-dependencies", "store")
@@ -119,6 +124,9 @@ def test_a_missing_or_incompatible_dependency_needs_dependencies_nothing_registe
         "needs contacts: not installed\nneeds media >=2: 1.1.0 is installed", "/plugins/acme-cli-server-plugin-store",
     )
     assert [d["id"] for d in note["data"]["dependencies"]] == ["contacts", "media"]
+    # the log line lists what blocks it only (search is optional)
+    lines = [r.getMessage() for r in caplog.records if "needs dependencies" in r.getMessage()]
+    assert lines == ["store needs dependencies: contacts (missing), media >=2 (found 1.1.0)"]
 
 
 def test_a_dependency_that_fails_or_needs_configuration_makes_its_dependents_not_loaded_optional_ones_load(tmp_path):
@@ -288,7 +296,7 @@ def loaded(data_dir: str) -> list[str]:
 def test_keeps_needs_dependencies_with_the_unmet_dependencies_cleared_once_they_are_installed(tmp_path):
     data_dir = str(tmp_path / "data")
     write_package(data_dir, "store", "1.2.0")
-    write_installed(plugins_dir(data_dir), [record("store", "1.2.0", requires={"contacts": ">=1.2"})])
+    write_installed(plugins_dir(data_dir), [record("store", "1.2.0", requires={"contacts": ">=1.2"}, optional={"search": "*"})])
     first = start(tmp_path, data_dir=data_dir)
     assert loaded(data_dir) == []
     store = state_of(first, "store")
@@ -298,7 +306,7 @@ def test_keeps_needs_dependencies_with_the_unmet_dependencies_cleared_once_they_
     assert saved["unmetDependencies"] == [
         {"kind": "requires", "id": "contacts", "range": ">=1.2", "status": "missing", "message": "needs contacts >=1.2: not installed"},
     ]
-    assert first.notifications.get("plugin.needs-dependencies:store") is not None
+    assert first.notifications.get("plugin.needs-dependencies:store")["message"] == "needs contacts >=1.2: not installed"
 
     # contacts installed: both load, contacts first; the status and the notification go
     _forget()

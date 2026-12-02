@@ -458,13 +458,17 @@ def plugin_dependency_message(d: dict[str, Any]) -> str:
     return f"{what}: ok"
 
 
+def blocking_plugin_dependencies(dependencies: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The dependencies that block a plugin: its hard ones (requires, capabilities) that are not ``ok``; never an
+    optional one."""
+    return [d for d in dependencies if d.get("kind") != "optional" and d.get("status") != "ok"]
+
+
 def plugin_dependency_problems(dependencies: Iterable[dict[str, Any]]) -> str:
-    """``contacts (missing), messaging >=1.2 (found 1.1.0)``: the problems of a plugin in one line (logs, the
-    command)."""
+    """``contacts (missing), messaging >=1.2 (found 1.1.0)``: the problems that block a plugin in one line (logs, the
+    command); optional dependencies are never listed."""
     parts = []
-    for d in dependencies:
-        if d.get("status") == "ok":
-            continue
+    for d in blocking_plugin_dependencies(dependencies):
         what = f"found {d.get('version') or 'unknown'}" if d.get("status") == "incompatible" else d.get("status")
         parts.append(f"{_named(d.get('id', ''), d.get('range'))} ({what})")
     return ", ".join(parts)
@@ -768,6 +772,7 @@ __all__ = [
     "CliPluginResolved",
     "CliPluginVersion",
     "CliPluginVersionRange",
+    "blocking_plugin_dependencies",
     "compare_plugin_versions",
     "has_plugin_dependencies",
     "is_valid_plugin_id",
