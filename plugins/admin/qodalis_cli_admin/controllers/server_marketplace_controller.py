@@ -29,16 +29,16 @@ from fastapi.responses import JSONResponse
 
 from qodalis_cli_server_abstractions.config import has_cli_permission
 
-from ..services.dashboard_marketplace import DashboardMarketplaceActor, DashboardMarketplaceError
+from ..services.console_marketplace import ConsoleMarketplaceActor, ConsoleMarketplaceError
 from ..services.server_plugin_marketplace import PLUGINS_INSTALL_PERMISSION, ServerPluginMarketplace
-from .dashboard_marketplace_controller import _body, _caller, _error, _int_param, _json
+from .console_marketplace_controller import _body, _caller, _error, _int_param, _json
 
 
 def create_server_marketplace_router(marketplace: ServerPluginMarketplace, auth_dependency: Any) -> APIRouter:
     """The server marketplace routes, to be included at ``/server/marketplace`` below the API prefix."""
     router = APIRouter()
 
-    def can_install(request: Request, user: Any) -> DashboardMarketplaceActor | JSONResponse:
+    def can_install(request: Request, user: Any) -> ConsoleMarketplaceActor | JSONResponse:
         actor, permissions = _caller(request, user)
         if not has_cli_permission(permissions, PLUGINS_INSTALL_PERMISSION):
             return _json({"error": f"forbidden: missing permission {PLUGINS_INSTALL_PERMISSION}"}, 403)
@@ -93,7 +93,7 @@ def create_server_marketplace_router(marketplace: ServerPluginMarketplace, auth_
             body = await _body(request)
             dependencies = body.get("dependencies")
             if dependencies is not None and not isinstance(dependencies, bool):
-                raise DashboardMarketplaceError(400, "invalid dependencies (true or false)")
+                raise ConsoleMarketplaceError(400, "invalid dependencies (true or false)")
             return _json(await marketplace.install_plugin(
                 body.get("name"), body.get("version"), actor, dependencies=dependencies is not False,
             ), 202)
@@ -109,7 +109,7 @@ def create_server_marketplace_router(marketplace: ServerPluginMarketplace, auth_
             body = await _body(request)
             force = body.get("force")
             if force is not None and not isinstance(force, bool):
-                raise DashboardMarketplaceError(400, "invalid force (true or false)")
+                raise ConsoleMarketplaceError(400, "invalid force (true or false)")
             result = await marketplace.update_plugin(name, body.get("version"), actor, force=force is True)
             return _json(result, 200 if result.get("changed") is False else 202)
         except Exception as exc:  # noqa: BLE001
@@ -123,7 +123,7 @@ def create_server_marketplace_router(marketplace: ServerPluginMarketplace, auth_
         try:
             force = request.query_params.get("force")
             if force is not None and force not in ("true", "false"):
-                raise DashboardMarketplaceError(400, "invalid force (true or false)")
+                raise ConsoleMarketplaceError(400, "invalid force (true or false)")
             return _json(await marketplace.remove_plugin(name, actor, force=force == "true"), 202)
         except Exception as exc:  # noqa: BLE001
             return _error(exc)

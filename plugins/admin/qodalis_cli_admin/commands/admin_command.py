@@ -1,4 +1,4 @@
-"""``admin``: server administration from the terminal (status, command modules, WebSocket clients, logs, dashboard
+"""``admin``: server administration from the terminal (status, command modules, WebSocket clients, logs, Console
 plugins)."""
 
 from __future__ import annotations
@@ -24,18 +24,18 @@ from qodalis_cli_server_abstractions import (
 
 from ..controllers.status_controller import DEFAULT_HISTORY_MINUTES, MAX_HISTORY_MINUTES
 from .admin_restart_command import AdminRestartProcessor
-from ..services.dashboard_marketplace import (
-    DASHBOARD_INSTALL_PERMISSION,
-    DashboardMarketplace,
-    DashboardMarketplaceActor,
-    DashboardMarketplaceError,
+from ..services.console_marketplace import (
+    CONSOLE_INSTALL_PERMISSION,
+    ConsoleMarketplace,
+    ConsoleMarketplaceActor,
+    ConsoleMarketplaceError,
 )
 from ..services.log_ring_buffer import LOG_LEVELS, LogRingBuffer
 from ..services.module_registry import ModuleRegistry
 from ..services.status_history import StatusHistory, summarize_status_history
 from ..services.time_range import RangeError, parse_since
 
-#: The permission the ``admin`` command needs (the dashboard's).
+#: The permission the ``admin`` command needs (the Console's).
 ADMIN_ACCESS_PERMISSION = "admin:access"
 #: The permission ``admin logs`` needs besides ``admin:access`` (as the log socket and event audience do).
 LOGS_READ_PERMISSION = "logs:read"
@@ -56,8 +56,8 @@ class AdminCommandDeps:
     log_buffer: LogRingBuffer
     event_socket_manager: Any
     installed_plugins: Callable[[], list[Any]]
-    #: Dashboard plugins from the marketplace (``admin dashboard``); ``None`` when the marketplace is off.
-    marketplace: Optional[DashboardMarketplace] = None
+    #: Console plugins from the marketplace (``admin console``); ``None`` when the marketplace is off.
+    marketplace: Optional[ConsoleMarketplace] = None
     #: The server's restart service (``admin restart``); ``None`` on a server without one.
     restart: Any = None
     #: Server plugins from the marketplace (``admin plugins search|installed|install|update|remove``).
@@ -432,23 +432,23 @@ class AdminLogsProcessor(CliCommandProcessor):
         return "\n".join([*header, *(format_log_line(e) for e in page)])
 
 
-def _terminal_actor() -> DashboardMarketplaceActor:
+def _terminal_actor() -> ConsoleMarketplaceActor:
     """Who runs the command: the signed-in caller, else ``anonymous`` (a server without sign-in)."""
     try:
         from qodalis_cli import get_cli_caller  # the server package, optional here
     except ImportError:  # pragma: no cover
-        return DashboardMarketplaceActor(user_name="anonymous", anonymous=True)
+        return ConsoleMarketplaceActor(user_name="anonymous", anonymous=True)
     caller = get_cli_caller()
     if caller is None:
-        return DashboardMarketplaceActor(user_name="anonymous", anonymous=True)
-    return DashboardMarketplaceActor(user_name=caller.user_name, user_id=caller.user_id)
+        return ConsoleMarketplaceActor(user_name="anonymous", anonymous=True)
+    return ConsoleMarketplaceActor(user_name=caller.user_name, user_id=caller.user_id)
 
 
 async def _marketplace_call(fn: Callable[[], Any]) -> str:
     """Runs a marketplace call, turning its refusals into ``Error: <reason>`` (and a line per setting refused)."""
     try:
         return await fn()
-    except DashboardMarketplaceError as exc:
+    except ConsoleMarketplaceError as exc:
         text = "\n".join([f"Error: {exc.message}", *(f"  {k}: {m}" for k, m in (exc.errors or {}).items())])
         # Sign-in required / missing permission: exit code 1, as on Node
         return CliCommandRefusal(text) if exc.status == 403 else text
@@ -471,7 +471,7 @@ def _config_arg(command: CliProcessCommand) -> Any:
         except ValueError:
             value = None
     if not isinstance(value, dict):
-        raise DashboardMarketplaceError(400, 'invalid --config: use a JSON object, e.g. --config \'{"key":"value"}\'')
+        raise ConsoleMarketplaceError(400, 'invalid --config: use a JSON object, e.g. --config \'{"key":"value"}\'')
     return value
 
 
@@ -484,16 +484,16 @@ def _setting_text(value: Any) -> str:
 
 def _after_change(name: str, has_config: bool, warnings: Optional[list[str]]) -> list[str]:
     """The warnings, and where to see the settings, after an install or update."""
-    return [*(f"Warning: {w}" for w in warnings or []), *([f"Its settings: admin dashboard info {name}"] if has_config else [])]
+    return [*(f"Warning: {w}" for w in warnings or []), *([f"Its settings: admin console info {name}"] if has_config else [])]
 
 
-class AdminDashboardListProcessor(CliCommandProcessor):
+class AdminConsoleListProcessor(CliCommandProcessor):
     command = "list"
     aliases = ["ls"]
-    description = "Lists the dashboard plugins installed from the marketplace: page id, package, version, who installed them"
+    description = "Lists the Console plugins installed from the marketplace: page id, package, version, who installed them"
     parameters = [_JSON]
 
-    def __init__(self, marketplace: DashboardMarketplace) -> None:
+    def __init__(self, marketplace: ConsoleMarketplace) -> None:
         self._marketplace = marketplace
 
     async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
@@ -503,7 +503,7 @@ class AdminDashboardListProcessor(CliCommandProcessor):
         info = self._marketplace.info()
         url, install = info["marketplaceUrl"], info["install"]
         if not plugins:
-            return f"No dashboard plugins installed (marketplace {url}, install: {install}; admin dashboard search <query> finds some)."
+            return f"No Console plugins installed (marketplace {url}, install: {install}; admin console search <query> finds some)."
         rows = [
             [
                 p["id"], p["name"], f"{p['version']}{' (update available)' if p.get('updateAvailable') else ''}",
@@ -512,18 +512,18 @@ class AdminDashboardListProcessor(CliCommandProcessor):
             for p in plugins
         ]
         return "\n".join([
-            f"{len(plugins)} dashboard plugin(s) from {url} (install: {install})",
+            f"{len(plugins)} Console plugin(s) from {url} (install: {install})",
             format_table(["ID", "Package", "Version", "Installed", "By"], rows),
         ])
 
 
-class AdminDashboardSearchProcessor(CliCommandProcessor):
+class AdminConsoleSearchProcessor(CliCommandProcessor):
     command = "search"
-    description = "Searches the marketplace's dashboard plugins: package, version, publisher, whether it can be installed"
+    description = "Searches the marketplace's Console plugins: package, version, publisher, whether it can be installed"
     parameters = [_JSON]
-    examples = [CliCommandExample("admin dashboard search tickets", "Dashboard plugins about tickets")]
+    examples = [CliCommandExample("admin console search tickets", "Console plugins about tickets")]
 
-    def __init__(self, marketplace: DashboardMarketplace) -> None:
+    def __init__(self, marketplace: ConsoleMarketplace) -> None:
         self._marketplace = marketplace
 
     async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
@@ -534,7 +534,7 @@ class AdminDashboardSearchProcessor(CliCommandProcessor):
                 return _json(result)
             items = result["items"]
             if not items:
-                return f'No dashboard plugins match "{query}".' if query else "The marketplace lists no dashboard plugins."
+                return f'No Console plugins match "{query}".' if query else "The marketplace lists no Console plugins."
 
             def status(p: dict[str, Any]) -> str:
                 if p.get("installed") and p["installed"].get("source") == "code":
@@ -563,58 +563,58 @@ class AdminDashboardSearchProcessor(CliCommandProcessor):
         return await _marketplace_call(run)
 
 
-class AdminDashboardInstallProcessor(CliCommandProcessor):
+class AdminConsoleInstallProcessor(CliCommandProcessor):
     command = "install"
-    description = "Installs a dashboard plugin from the marketplace (the newest version this dashboard runs, or name@version)"
+    description = "Installs a Console plugin from the marketplace (the newest version this Console runs, or name@version)"
     value_required = True
-    required_permissions = [DASHBOARD_INSTALL_PERMISSION]
+    required_permissions = [CONSOLE_INSTALL_PERMISSION]
     examples = [
-        CliCommandExample("admin dashboard install @qodalis/cli-dashboard-module-jobs", "The newest version"),
-        CliCommandExample("admin dashboard install @acme/cli-dashboard-tickets@1.2.0", "A given version"),
+        CliCommandExample("admin console install @qodalis/console-module-jobs", "The newest version"),
+        CliCommandExample("admin console install @acme/console-plugin-tickets@1.2.0", "A given version"),
         CliCommandExample(
-            "admin dashboard install @acme/cli-dashboard-tickets --config '{\"refreshSeconds\":60}'", "With values for its settings",
+            "admin console install @acme/console-plugin-tickets --config '{\"refreshSeconds\":60}'", "With values for its settings",
         ),
     ]
     parameters = [_CONFIG]
 
-    def __init__(self, marketplace: DashboardMarketplace) -> None:
+    def __init__(self, marketplace: ConsoleMarketplace) -> None:
         self._marketplace = marketplace
 
     async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
         async def run() -> str:
             words = get_positionals(command)
             if len(words) != 1:
-                return "Error: name one package: admin dashboard install <name>[@version]"
+                return "Error: name one package: admin console install <name>[@version]"
             spec = words[0]
             at = spec.rfind("@")
             name, version = (spec[:at], spec[at + 1:]) if at > 0 else (spec, None)
             plugin = await self._marketplace.install_plugin(name, version, _terminal_actor(), _config_arg(command))
             return "\n".join([
-                f'Installed {plugin["name"]}@{plugin["version"]}: the dashboard page "{plugin["title"]}" (/x/{plugin["id"]}).',
+                f'Installed {plugin["name"]}@{plugin["version"]}: the Console page "{plugin["title"]}" (/x/{plugin["id"]}).',
                 *_after_change(plugin["name"], plugin["hasConfig"], plugin.get("warnings")),
             ])
 
         return await _marketplace_call(run)
 
 
-class AdminDashboardUpdateProcessor(CliCommandProcessor):
+class AdminConsoleUpdateProcessor(CliCommandProcessor):
     command = "update"
     description = (
-        "Updates an installed dashboard plugin to the newest version this dashboard runs (settings the new version "
+        "Updates an installed Console plugin to the newest version this Console runs (settings the new version "
         "still accepts are kept)"
     )
     value_required = True
-    required_permissions = [DASHBOARD_INSTALL_PERMISSION]
+    required_permissions = [CONSOLE_INSTALL_PERMISSION]
     parameters = [_CONFIG]
 
-    def __init__(self, marketplace: DashboardMarketplace) -> None:
+    def __init__(self, marketplace: ConsoleMarketplace) -> None:
         self._marketplace = marketplace
 
     async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
         async def run() -> str:
             words = get_positionals(command)
             if len(words) != 1:
-                return "Error: name one package: admin dashboard update <name>"
+                return "Error: name one package: admin console update <name>"
             config = _config_arg(command)
             result = await self._marketplace.update_plugin(words[0], None, _terminal_actor(), config)
             plugin = result["plugin"]
@@ -631,42 +631,42 @@ class AdminDashboardUpdateProcessor(CliCommandProcessor):
         return await _marketplace_call(run)
 
 
-class AdminDashboardRemoveProcessor(CliCommandProcessor):
+class AdminConsoleRemoveProcessor(CliCommandProcessor):
     command = "remove"
     aliases = ["uninstall"]
-    description = "Removes an installed dashboard plugin: its page and its files"
+    description = "Removes an installed Console plugin: its page and its files"
     value_required = True
-    required_permissions = [DASHBOARD_INSTALL_PERMISSION]
+    required_permissions = [CONSOLE_INSTALL_PERMISSION]
 
-    def __init__(self, marketplace: DashboardMarketplace) -> None:
+    def __init__(self, marketplace: ConsoleMarketplace) -> None:
         self._marketplace = marketplace
 
     async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
         async def run() -> str:
             words = get_positionals(command)
             if len(words) != 1:
-                return "Error: name one package: admin dashboard remove <name>"
+                return "Error: name one package: admin console remove <name>"
             plugin = await self._marketplace.remove_plugin(words[0], _terminal_actor())
             return f"Removed {plugin['name']}@{plugin['version']} (the page {plugin['id']})."
 
         return await _marketplace_call(run)
 
 
-class AdminDashboardInfoProcessor(CliCommandProcessor):
+class AdminConsoleInfoProcessor(CliCommandProcessor):
     command = "info"
-    description = "Shows an installed dashboard plugin: version, page, files, and its settings with their values"
+    description = "Shows an installed Console plugin: version, page, files, and its settings with their values"
     value_required = True
     parameters = [_JSON]
-    examples = [CliCommandExample("admin dashboard info @acme/cli-dashboard-tickets", "The plugin and its settings")]
+    examples = [CliCommandExample("admin console info @acme/console-plugin-tickets", "The plugin and its settings")]
 
-    def __init__(self, marketplace: DashboardMarketplace) -> None:
+    def __init__(self, marketplace: ConsoleMarketplace) -> None:
         self._marketplace = marketplace
 
     async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
         async def run() -> str:
             words = get_positionals(command)
             if len(words) != 1:
-                return "Error: name one package: admin dashboard info <name>"
+                return "Error: name one package: admin console info <name>"
             info = await self._marketplace.plugin_info(words[0])
             if _flag(command, "json"):
                 return _json(info)
@@ -681,7 +681,7 @@ class AdminDashboardInfoProcessor(CliCommandProcessor):
             settings = info["settings"]
             if not settings:
                 return "\n".join([*lines, "  Settings    none"])
-            lines.append(f"Settings (config set dashboard-plugins.{p['id']}.<key> <value>; version {info['configVersion']}):")
+            lines.append(f"Settings (config set console-plugins.{p['id']}.<key> <value>; version {info['configVersion']}):")
 
             def rule(s: dict[str, Any]) -> str:
                 v = s.get("validation") or {}
@@ -711,20 +711,22 @@ class AdminDashboardInfoProcessor(CliCommandProcessor):
         return await _marketplace_call(run)
 
 
-class AdminDashboardProcessor(CliCommandProcessor):
-    command = "dashboard"
-    description = "Dashboard plugins from the marketplace: list the installed ones, search, info, install, update, remove"
+class AdminConsoleProcessor(CliCommandProcessor):
+    command = "console"
+    #: ``admin dashboard ...``, the command's name before the rename, still works.
+    aliases = ["dashboard"]
+    description = "Console plugins from the marketplace: list the installed ones, search, info, install, update, remove"
     parameters = [_JSON]
 
-    def __init__(self, marketplace: DashboardMarketplace) -> None:
-        self._list = AdminDashboardListProcessor(marketplace)
+    def __init__(self, marketplace: ConsoleMarketplace) -> None:
+        self._list = AdminConsoleListProcessor(marketplace)
         self._processors: list[ICliCommandProcessor] = [
             self._list,
-            AdminDashboardSearchProcessor(marketplace),
-            AdminDashboardInfoProcessor(marketplace),
-            AdminDashboardInstallProcessor(marketplace),
-            AdminDashboardUpdateProcessor(marketplace),
-            AdminDashboardRemoveProcessor(marketplace),
+            AdminConsoleSearchProcessor(marketplace),
+            AdminConsoleInfoProcessor(marketplace),
+            AdminConsoleInstallProcessor(marketplace),
+            AdminConsoleUpdateProcessor(marketplace),
+            AdminConsoleRemoveProcessor(marketplace),
         ]
 
     @property
@@ -737,12 +739,12 @@ class AdminDashboardProcessor(CliCommandProcessor):
 
 class CliAdminCommandProcessor(CliCommandProcessor):
     """``admin``: ``status [--history]``, ``plugins [list|enable|disable <id>]``, ``clients``, ``logs [...]``,
-    ``restart [status]``, ``dashboard [list|search|info|install|update|remove]``.  Needs ``admin:access`` on a protected server; ``logs`` also
-    ``logs:read``, ``dashboard install|update|remove`` also ``dashboard:install``.  Server settings are the core
-    ``config`` command."""
+    ``restart [status]``, ``console [list|search|info|install|update|remove]`` (alias ``dashboard``).  Needs
+    ``admin:access`` on a protected server; ``logs`` also ``logs:read``, ``console install|update|remove`` also
+    ``console:install`` (or its old name ``dashboard:install``).  Server settings are the core ``config`` command."""
 
     command = "admin"
-    description = "Server administration: status, command modules, WebSocket clients, logs, dashboard plugins"
+    description = "Server administration: status, command modules, WebSocket clients, logs, Console plugins"
     module = ADMIN_MODULE_NAME
     icon = "🛠️"
     required_permissions = [ADMIN_ACCESS_PERMISSION]
@@ -756,7 +758,7 @@ class CliAdminCommandProcessor(CliCommandProcessor):
             AdminLogsProcessor(deps.log_buffer),
         ]
         if deps.marketplace is not None:
-            self._processors.append(AdminDashboardProcessor(deps.marketplace))
+            self._processors.append(AdminConsoleProcessor(deps.marketplace))
         if deps.restart is not None:
             self._processors.append(AdminRestartProcessor(deps.restart))
 
@@ -773,7 +775,7 @@ class AdminModule(CliModule):
     """The ``admin`` terminal command, registered by ``mount_plugin``."""
 
     name = ADMIN_MODULE_NAME
-    description = "Server administration from the terminal: status, command modules, WebSocket clients, logs, dashboard plugins"
+    description = "Server administration from the terminal: status, command modules, WebSocket clients, logs, Console plugins"
     icon = "🛠️"
 
     def __init__(self, processor: CliAdminCommandProcessor, version: str) -> None:

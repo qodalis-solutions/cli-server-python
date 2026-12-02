@@ -1,13 +1,13 @@
-"""Qodalis CLI admin plugin — admin dashboard for CLI servers."""
+"""Qodalis CLI admin plugin: hosts the Qodalis Console (the servers' admin UI) for CLI servers."""
 
-#: The package's icon on the admin dashboard's plugins page (``CliInstalledPlugin.icon``).
+#: The package's icon on the Qodalis Console's plugins page (``CliInstalledPlugin.icon``).
 __plugin_icon__ = "🎛️"
 
 from .cli_admin_builder import CliAdminBuilder, CliAdminPlugin, AdminBuildDeps, BroadcastFn
 from .auth.jwt_service import JwtService
 from .auth.auth_middleware import create_auth_dependency
 from .auth.auth_controller import create_auth_router
-from .dashboard_resolver import resolve_dashboard_dir
+from .console_resolver import resolve_console_dir, resolve_dashboard_dir
 from .services.admin_config import AdminConfig
 from .services.admin_branding import is_branding_icon, validate_admin_branding
 from .services.admin_theme import (
@@ -35,33 +35,60 @@ from .services.system_memory import SystemMemoryReaders, read_system_memory
 from .services.time_range import parse_since
 from .services.log_ring_buffer import LogRingBuffer
 from .services.module_registry import ModuleRegistry
-from .services.dashboard_marketplace import (
+from .services.console_marketplace import (
+    CONSOLE_API_VERSION,
+    CONSOLE_EXTENSIONS_CHANGED_EVENT,
+    CONSOLE_INSTALL_PERMISSION,
+    CONSOLE_PLUGIN_MAX_FILE_BYTES,
+    CONSOLE_PLUGINS_FOLDER,
+    DEFAULT_CONSOLE_PLUGIN_CDNS,
+    DEFAULT_CONSOLE_PLUGINS_DIR,
+    LEGACY_CONSOLE_EXTENSIONS_CHANGED_EVENT,
+    LEGACY_CONSOLE_PLUGINS_FOLDER,
+    ConsoleMarketplace,
+    ConsoleMarketplaceActor,
+    ConsoleMarketplaceAssetRoute,
+    ConsoleMarketplaceDeps,
+    ConsoleMarketplaceError,
+    ConsoleMarketplaceOptions,
+    compare_console_plugin_versions,
+    console_plugin_dir_name,
+    console_plugin_id,
+    is_console_plugin_kind,
+    is_valid_console_plugin_name,
+    is_valid_console_plugin_version,
+    resolve_console_plugins_dir,
+    same_console_plugin,
+    DEFAULT_MARKETPLACE_URL,
+    MARKETPLACE_API_PATH,
+    MarketplaceFetch,
+    MarketplaceResponse,
+    default_marketplace_fetch,
+    python_server_package,
+    sha384_integrity,
+    # Deprecated names (the admin UI became the Qodalis Console)
     DASHBOARD_API_VERSION,
     DASHBOARD_EXTENSIONS_CHANGED_EVENT,
     DASHBOARD_INSTALL_PERMISSION,
     DASHBOARD_PLUGIN_MAX_FILE_BYTES,
     DEFAULT_DASHBOARD_PLUGIN_CDNS,
     DEFAULT_DASHBOARD_PLUGINS_DIR,
-    DEFAULT_MARKETPLACE_URL,
-    MARKETPLACE_API_PATH,
     DashboardMarketplace,
     DashboardMarketplaceActor,
     DashboardMarketplaceAssetRoute,
     DashboardMarketplaceDeps,
     DashboardMarketplaceError,
     DashboardMarketplaceOptions,
-    MarketplaceFetch,
-    MarketplaceResponse,
     compare_dashboard_plugin_versions,
     dashboard_plugin_dir_name,
     dashboard_plugin_id,
-    default_marketplace_fetch,
     is_valid_dashboard_plugin_name,
     is_valid_dashboard_plugin_version,
-    python_server_package,
-    sha384_integrity,
 )
-from .controllers.dashboard_marketplace_controller import create_dashboard_marketplace_router
+from .controllers.console_marketplace_controller import (
+    create_console_marketplace_router,
+    create_dashboard_marketplace_router,
+)
 from .controllers.server_marketplace_controller import create_server_marketplace_router
 from .services.server_plugin_marketplace import (
     DEFAULT_PYPI_URL,
@@ -93,7 +120,19 @@ from .services.update_checker import (
 )
 from .services.updates_mcp import UpdatesMcpToolProvider
 from .controllers.updates_controller import can_read_updates, create_updates_router
-from .services.dashboard_plugin_config import (
+from .services.console_plugin_config import (
+    CONSOLE_PLUGINS_CONFIG_PROVIDER_ID,
+    LEGACY_CONSOLE_PLUGINS_CONFIG_PROVIDER_ID,
+    CONSOLE_PLUGIN_CONFIG_KEY,
+    CONSOLE_PLUGIN_CONFIG_MAX_BYTES,
+    CONSOLE_PLUGIN_CONFIG_MAX_ENTRIES,
+    CONSOLE_PLUGIN_CONFIG_TYPES,
+    ConsolePluginConfig,
+    ConsolePluginConfigEntry,
+    ConsolePluginsConfigProvider,
+    parse_console_plugin_config,
+    validate_console_plugin_config_values,
+    # Deprecated names (the admin UI became the Qodalis Console)
     DASHBOARD_PLUGINS_CONFIG_PROVIDER_ID,
     DASHBOARD_PLUGIN_CONFIG_KEY,
     DASHBOARD_PLUGIN_CONFIG_MAX_BYTES,
@@ -123,6 +162,17 @@ __all__ = [
     "create_updates_router",
     "install_commands",
     "update_notification_key",
+    "CONSOLE_PLUGINS_CONFIG_PROVIDER_ID",
+    "LEGACY_CONSOLE_PLUGINS_CONFIG_PROVIDER_ID",
+    "CONSOLE_PLUGIN_CONFIG_KEY",
+    "CONSOLE_PLUGIN_CONFIG_MAX_BYTES",
+    "CONSOLE_PLUGIN_CONFIG_MAX_ENTRIES",
+    "CONSOLE_PLUGIN_CONFIG_TYPES",
+    "ConsolePluginConfig",
+    "ConsolePluginConfigEntry",
+    "ConsolePluginsConfigProvider",
+    "parse_console_plugin_config",
+    "validate_console_plugin_config_values",
     "DASHBOARD_PLUGINS_CONFIG_PROVIDER_ID",
     "DASHBOARD_PLUGIN_CONFIG_KEY",
     "DASHBOARD_PLUGIN_CONFIG_MAX_BYTES",
@@ -133,6 +183,29 @@ __all__ = [
     "DashboardPluginsConfigProvider",
     "parse_dashboard_plugin_config",
     "validate_dashboard_plugin_config_values",
+    "CONSOLE_API_VERSION",
+    "CONSOLE_EXTENSIONS_CHANGED_EVENT",
+    "CONSOLE_INSTALL_PERMISSION",
+    "CONSOLE_PLUGIN_MAX_FILE_BYTES",
+    "CONSOLE_PLUGINS_FOLDER",
+    "DEFAULT_CONSOLE_PLUGIN_CDNS",
+    "DEFAULT_CONSOLE_PLUGINS_DIR",
+    "LEGACY_CONSOLE_EXTENSIONS_CHANGED_EVENT",
+    "LEGACY_CONSOLE_PLUGINS_FOLDER",
+    "ConsoleMarketplace",
+    "ConsoleMarketplaceActor",
+    "ConsoleMarketplaceAssetRoute",
+    "ConsoleMarketplaceDeps",
+    "ConsoleMarketplaceError",
+    "ConsoleMarketplaceOptions",
+    "compare_console_plugin_versions",
+    "console_plugin_dir_name",
+    "console_plugin_id",
+    "is_console_plugin_kind",
+    "is_valid_console_plugin_name",
+    "is_valid_console_plugin_version",
+    "resolve_console_plugins_dir",
+    "same_console_plugin",
     "DASHBOARD_API_VERSION",
     "DASHBOARD_EXTENSIONS_CHANGED_EVENT",
     "DASHBOARD_INSTALL_PERMISSION",
@@ -157,6 +230,7 @@ __all__ = [
     "is_valid_dashboard_plugin_version",
     "python_server_package",
     "sha384_integrity",
+    "create_console_marketplace_router",
     "create_dashboard_marketplace_router",
     "create_server_marketplace_router",
     "DEFAULT_PYPI_URL",
@@ -201,6 +275,7 @@ __all__ = [
     "create_auth_router",
     "is_branding_icon",
     "is_theme_color",
+    "resolve_console_dir",
     "resolve_dashboard_dir",
     "validate_admin_branding",
     "validate_admin_theme",

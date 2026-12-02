@@ -29,12 +29,13 @@ class UpdatesMcpToolProvider:
             result = await checker.check() if args.get("check") is True else checker.result()
             server = result.get("server")
             items = [
-                *result["dashboardPlugins"], *result["serverPlugins"], *result["codePlugins"],
+                *result["consolePlugins"], *result["serverPlugins"], *result["codePlugins"],
                 *([server] if isinstance(server, dict) and server.get("updateAvailable") else []),
             ]
             lines = [
-                f"{i['kind']} {i['package']}: {i.get('current') or '?'} -> {i.get('latest') or '?'} "
-                f"({'update from the dashboard' if i.get('canUpdate') else i.get('reason') or 'update in code'})"
+                f"{'console' if i['kind'] == 'dashboard' else i['kind']} {i['package']}: "
+                f"{i.get('current') or '?'} -> {i.get('latest') or '?'} "
+                f"({'update from the Console' if i.get('canUpdate') else i.get('reason') or 'update in code'})"
                 for i in items
             ]
             error = f" ({result['error']})" if result.get("error") else ""
@@ -47,7 +48,7 @@ class UpdatesMcpToolProvider:
             McpTool(
                 name="updates_list",
                 description=(
-                    "List the available updates: dashboard and server plugins installed from the marketplace with a "
+                    "List the available updates: Console and server plugins installed from the marketplace with a "
                     "newer version, plugins added in code with a newer package, and the server package; check: true "
                     "asks the marketplace first"
                 ),

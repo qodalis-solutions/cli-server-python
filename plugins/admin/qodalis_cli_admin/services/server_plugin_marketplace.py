@@ -54,12 +54,12 @@ from qodalis_cli_server_abstractions.plugin_dependencies import (
 )
 
 from .plugins_folder import DATA_DIR_HINT, plugins_folder_error
-from .dashboard_marketplace import (
+from .console_marketplace import (
     DEFAULT_MARKETPLACE_URL,
     INSTALL_POLICIES,
     MARKETPLACE_API_PATH,
-    DashboardMarketplaceActor,
-    DashboardMarketplaceError,
+    ConsoleMarketplaceActor,
+    ConsoleMarketplaceError,
     MarketplaceFetch,
     MarketplaceResponse,
     default_marketplace_fetch,
@@ -138,7 +138,7 @@ async def default_wheel_fetch(url: str, headers: Mapping[str, str], timeout: flo
 
 @dataclass
 class ServerPluginMarketplaceOptions:
-    """The server marketplace's options (from the admin plugin's ``set_marketplace``, shared with dashboard plugins)."""
+    """The server marketplace's options (from the admin plugin's ``set_marketplace``, shared with Console plugins)."""
 
     url: Optional[str] = None
     install: Optional[str] = None
@@ -334,7 +334,7 @@ def _marketplace_wheel(
     urls = [u for u in (release.get("urls") if isinstance(release.get("urls"), list) else []) if isinstance(u, dict)]
     python = f"{sys.version_info.major}.{sys.version_info.minor}"
     if _choose_wheel(urls) is None:
-        raise DashboardMarketplaceError(400, f"no wheel of {package}=={version} for this Python ({python})")
+        raise ConsoleMarketplaceError(400, f"no wheel of {package}=={version} for this Python ({python})")
     raw = target.get("files") if isinstance(target.get("files"), list) else []
     listed = {
         f["path"]: f["integrity"] for f in raw
@@ -344,24 +344,24 @@ def _marketplace_wheel(
     if raw:
         wheel = _choose_wheel([u for u in urls if u.get("filename") in listed])
         if wheel is None:
-            raise DashboardMarketplaceError(
+            raise ConsoleMarketplaceError(
                 502, f"the marketplace lists no wheel of {package}=={version} for this Python ({python})",
             )
         expected = listed[wheel["filename"]]
     else:
         expected = target.get("integrity")
         if not isinstance(expected, str) or not _SHA256.fullmatch(expected):
-            raise DashboardMarketplaceError(502, f"the marketplace has no sha256 of {package}=={version}")
+            raise ConsoleMarketplaceError(502, f"the marketplace has no sha256 of {package}=={version}")
         wheel = _choose_wheel([
             u for u in urls if _hex_to_integrity((u.get("digests") or {}).get("sha256")) == expected
         ])
         if wheel is None:
-            raise DashboardMarketplaceError(502, "integrity mismatch: the marketplace and PyPI disagree")
+            raise ConsoleMarketplaceError(502, "integrity mismatch: the marketplace and PyPI disagree")
     integrity = _hex_to_integrity((wheel.get("digests") or {}).get("sha256"))
     if integrity is None:
-        raise DashboardMarketplaceError(502, "the PyPI record has no sha256")
+        raise ConsoleMarketplaceError(502, "the PyPI record has no sha256")
     if integrity != expected:
-        raise DashboardMarketplaceError(502, "integrity mismatch: the marketplace and PyPI disagree")
+        raise ConsoleMarketplaceError(502, "integrity mismatch: the marketplace and PyPI disagree")
     return wheel, integrity
 
 
@@ -379,14 +379,14 @@ def read_wheel(data: bytes) -> WheelInfo:
     try:
         archive = zipfile.ZipFile(io.BytesIO(data))
     except zipfile.BadZipFile as exc:
-        raise DashboardMarketplaceError(502, "invalid wheel") from exc
+        raise ConsoleMarketplaceError(502, "invalid wheel") from exc
     names = archive.namelist()
     meta = next((n for n in names if re.fullmatch(r"[^/]+\.dist-info/METADATA", n)), None)
     if meta is None:
-        raise DashboardMarketplaceError(502, "invalid wheel: no .dist-info/METADATA")
+        raise ConsoleMarketplaceError(502, "invalid wheel: no .dist-info/METADATA")
     for n in names:
         if n.startswith("/") or ".." in n.split("/"):
-            raise DashboardMarketplaceError(502, "invalid wheel: a path outside the package")
+            raise ConsoleMarketplaceError(502, "invalid wheel: a path outside the package")
     message = Parser().parsestr(archive.read(meta).decode("utf-8", "replace"))
     entries: list[str] = []
     ep_path = meta.rsplit("/", 1)[0] + "/entry_points.txt"
@@ -441,7 +441,7 @@ def missing_requirements(requires: list[str], plugins_dir: str) -> list[str]:
         if host is not None:
             # Never installed beside (or shadowing) the server's own copy
             if req.specifier and not req.specifier.contains(host, prereleases=True):
-                raise DashboardMarketplaceError(400, f"incompatible dependency: needs {req.name}{req.specifier}, the server has {host}")
+                raise ConsoleMarketplaceError(400, f"incompatible dependency: needs {req.name}{req.specifier}, the server has {host}")
             continue
         have = _dir_version(req.name, plugins_dir)
         if have is not None and (not req.specifier or req.specifier.contains(have, prereleases=True)):
@@ -458,7 +458,7 @@ def _refuse_direct_url(req: Requirement, parent: str) -> None:
     """A requirement installed from a URL (``name @ https://...``) is never installed: it bypasses the index and the
     trust checks."""
     if req.url:
-        raise DashboardMarketplaceError(400, f"direct-URL dependency refused: {req.name} (needed by {parent})")
+        raise ConsoleMarketplaceError(400, f"direct-URL dependency refused: {req.name} (needed by {parent})")
 
 
 def _requirements_of(requires: list[str], extras: set[str]) -> list[Requirement]:
@@ -512,7 +512,7 @@ def _refuse_missing_server_plugins(missing: list[str]) -> None:
     for text in missing:
         name = canonicalize_name(Requirement(text).name)
         if name.startswith(_SERVER_PLUGIN_PREFIX):
-            raise DashboardMarketplaceError(
+            raise ConsoleMarketplaceError(
                 400, f"needs the server plugin {name[len(_SERVER_PLUGIN_PREFIX):]} ({text}): install it first, then this one",
             )
 
@@ -529,19 +529,19 @@ def pinned_dependencies(target: Any) -> Optional[list[dict[str, Any]]]:
     pins: dict[str, dict[str, Any]] = {}
     for d in raw:
         if not isinstance(d, Mapping) or not _is_package(d.get("id")) or not _is_version(d.get("version")):
-            raise DashboardMarketplaceError(502, "invalid marketplace record: dependencies")
+            raise ConsoleMarketplaceError(502, "invalid marketplace record: dependencies")
         digest = _integrity_hex(d.get("integrity"))
         if digest is None:
-            raise DashboardMarketplaceError(502, f"invalid marketplace record: no sha256 for the dependency {d.get('id')}")
+            raise ConsoleMarketplaceError(502, f"invalid marketplace record: no sha256 for the dependency {d.get('id')}")
         hashes = [digest]
         listed = d.get("hashes")
         if listed is not None:
             if not isinstance(listed, list) or not listed:
-                raise DashboardMarketplaceError(502, f"invalid marketplace record: a wheel hash of the dependency {d['id']}")
+                raise ConsoleMarketplaceError(502, f"invalid marketplace record: a wheel hash of the dependency {d['id']}")
             for item in listed:
                 h = _integrity_hex(item)
                 if h is None:
-                    raise DashboardMarketplaceError(502, f"invalid marketplace record: a wheel hash of the dependency {d['id']}")
+                    raise ConsoleMarketplaceError(502, f"invalid marketplace record: a wheel hash of the dependency {d['id']}")
                 if h not in hashes:
                     hashes.append(h)
         key = canonicalize_name(str(d["id"]))
@@ -553,7 +553,7 @@ def pinned_dependencies(target: Any) -> Optional[list[dict[str, Any]]]:
         elif known["version"] == version:
             known["hashes"] += [h for h in hashes if h not in known["hashes"]]
         else:
-            raise DashboardMarketplaceError(
+            raise ConsoleMarketplaceError(
                 400, f"conflicting dependency: the marketplace pins {known['id']} at {known['version']} and {version} (one version per package)",
             )
     return list(pins.values())
@@ -737,7 +737,7 @@ class ServerPluginMarketplace:
         """
         wanted = "this" if platform is None or platform == "" else platform
         if wanted not in SERVER_PLUGIN_PLATFORM_FILTERS:
-            raise DashboardMarketplaceError(400, f"invalid platform: {wanted} ({', '.join(SERVER_PLUGIN_PLATFORM_FILTERS)})")
+            raise ConsoleMarketplaceError(400, f"invalid platform: {wanted} ({', '.join(SERVER_PLUGIN_PLATFORM_FILTERS)})")
         asked = SERVER_PLUGIN_PLATFORM if wanted == "this" else None if wanted == "all" else wanted
         # The marketplace's view of an item (latest, compatible, reason, autoInstall) is this server's only when it was asked for this platform
         own_view = asked == SERVER_PLUGIN_PLATFORM
@@ -750,7 +750,7 @@ class ServerPluginMarketplace:
             qs["pageSize"] = str(page_size)
         body = await self._get_json(f"{self.url}{MARKETPLACE_API_PATH}/plugins?{urlencode(qs)}")
         if not isinstance(body, dict) or not isinstance(body.get("items"), list):
-            raise DashboardMarketplaceError(502, "marketplace unreachable")
+            raise ConsoleMarketplaceError(502, "marketplace unreachable")
         everything = body["items"]
         items = [i for i in everything if isinstance(i, dict) and is_valid_server_plugin_name(i.get("name")) and i.get("kind") == "server"]
         filtered = len(items) == len(everything)
@@ -864,26 +864,26 @@ class ServerPluginMarketplace:
         try:
             res = await self._fetch(url, {"Accept": "application/json"}, self._timeout)
         except Exception as exc:  # noqa: BLE001
-            raise DashboardMarketplaceError(502, what) from exc
+            raise ConsoleMarketplaceError(502, what) from exc
         if res.status == 404:
             return None
         if not res.ok:
-            raise DashboardMarketplaceError(502, what)
+            raise ConsoleMarketplaceError(502, what)
         try:
             return res.json()
         except Exception as exc:  # noqa: BLE001
-            raise DashboardMarketplaceError(502, what) from exc
+            raise ConsoleMarketplaceError(502, what) from exc
 
     async def _fetch_plugin(self, name: Any) -> dict[str, Any]:
         if not is_valid_server_plugin_name(name):
-            raise DashboardMarketplaceError(400, "invalid plugin name")
+            raise ConsoleMarketplaceError(400, "invalid plugin name")
         plugin = await self._get_json(
             f"{self.url}{MARKETPLACE_API_PATH}/plugins/{quote(name, safe='')}?{urlencode(self._platform_query())}",
         )
         if not isinstance(plugin, dict):
-            raise DashboardMarketplaceError(404, f"plugin not found: {name}")
+            raise ConsoleMarketplaceError(404, f"plugin not found: {name}")
         if plugin.get("name") != name:
-            raise DashboardMarketplaceError(502, "marketplace unreachable")
+            raise ConsoleMarketplaceError(502, "marketplace unreachable")
         return plugin
 
     # ------------------------------------------------------------------ installed
@@ -1000,10 +1000,10 @@ class ServerPluginMarketplace:
                 message = plugins_folder_error(exc, self._deps.plugins.dir, self._deps.folder_hint or DATA_DIR_HINT)
                 if message is None:
                     raise
-                raise DashboardMarketplaceError(500, message) from None
+                raise ConsoleMarketplaceError(500, message) from None
 
     async def install_plugin(
-        self, name: Any, version: Any, actor: DashboardMarketplaceActor, dependencies: bool = True,
+        self, name: Any, version: Any, actor: ConsoleMarketplaceActor, dependencies: bool = True,
     ) -> dict[str, Any]:
         """``POST /installed``: installs the Python package of ``name`` (the newest compatible version, or ``version``),
         with the plugins it requires first (the plan's ``install`` and ``update``, dependencies before dependents;
@@ -1015,12 +1015,12 @@ class ServerPluginMarketplace:
             plugin, own, target = await self._prepare(name, version)
             existing = self._record_of(plugin["name"])
             if existing is not None:
-                raise DashboardMarketplaceError(409, f"already installed: {plugin['name']}@{existing['version']}")
+                raise ConsoleMarketplaceError(409, f"already installed: {plugin['name']}@{existing['version']}")
             installed: list[dict[str, str]] = []
             if dependencies:
                 plan, steps = await self._plan_change("install", plugin, own, target)
                 if not plan["ok"]:
-                    raise DashboardMarketplaceError(
+                    raise ConsoleMarketplaceError(
                         409, f"dependency conflict: {'; '.join(c['message'] for c in plan['conflicts'])}",
                         details={"code": "dependency-conflict", "plan": plan},
                     )
@@ -1037,7 +1037,7 @@ class ServerPluginMarketplace:
 
     async def _install_one(
         self, plugin: Mapping[str, Any], own: Mapping[str, Any], target: Mapping[str, Any],
-        actor: DashboardMarketplaceActor, current: Optional[Mapping[str, Any]],
+        actor: ConsoleMarketplaceActor, current: Optional[Mapping[str, Any]],
     ) -> dict[str, Any]:
         """The record of a package installed (downloaded and checked), or enabled when the server's environment has it
         (``bundled``)."""
@@ -1047,7 +1047,7 @@ class ServerPluginMarketplace:
         return await self._install_package(plugin, own, target, actor, current)
 
     async def update_plugin(
-        self, name: Any, version: Any, actor: DashboardMarketplaceActor, force: bool = False,
+        self, name: Any, version: Any, actor: ConsoleMarketplaceActor, force: bool = False,
     ) -> dict[str, Any]:
         """``PUT /installed/{name}``: updates to ``version`` (default: the newest compatible), with what the new version
         requires first; ``changed: False`` when it already is.  Refused (409 ``breaks-dependents`` with the plan) when
@@ -1055,17 +1055,17 @@ class ServerPluginMarketplace:
         require_signed_in(actor, self._deps.anonymous_allowed, PLUGINS_INSTALL_PERMISSION)
         async with self._exclusive():
             if not is_valid_server_plugin_name(name):
-                raise DashboardMarketplaceError(400, "invalid plugin name")
+                raise ConsoleMarketplaceError(400, "invalid plugin name")
             current = self._record_of(name)
             if current is None:
-                raise DashboardMarketplaceError(404, f"not installed: {name}")
+                raise ConsoleMarketplaceError(404, f"not installed: {name}")
             if current.get("bundled") is True:
-                raise DashboardMarketplaceError(
+                raise ConsoleMarketplaceError(
                     409, f"{current['package']} comes with the server: it is updated with the server, not from here",
                 )
             plugin, own, target = await self._prepare(name, version)
             if canonicalize_name(own["package"]) != canonicalize_name(current["package"]):
-                raise DashboardMarketplaceError(
+                raise ConsoleMarketplaceError(
                     409, f"the marketplace's package is {own['package']}, {current['package']} is installed: remove it first",
                 )
             if target["version"] == current["version"]:
@@ -1077,12 +1077,12 @@ class ServerPluginMarketplace:
             breaks = [c for c in plan["conflicts"] if c["reason"] == "breaks-dependent"]
             others = [c for c in plan["conflicts"] if c["reason"] != "breaks-dependent"]
             if others:
-                raise DashboardMarketplaceError(
+                raise ConsoleMarketplaceError(
                     409, f"dependency conflict: {'; '.join(c['message'] for c in others)}",
                     details={"code": "dependency-conflict", "plan": plan},
                 )
             if breaks and not force:
-                raise DashboardMarketplaceError(
+                raise ConsoleMarketplaceError(
                     409, f"breaks dependents: {'; '.join(c['message'] for c in breaks)} (force to update anyway)",
                     details={"code": "breaks-dependents", "plan": plan},
                 )
@@ -1102,21 +1102,21 @@ class ServerPluginMarketplace:
                 "previousVersion": current["version"], **self._needs(plugin, own, target), "installed": installed,
             }
 
-    async def remove_plugin(self, name: Any, actor: DashboardMarketplaceActor, force: bool = False) -> dict[str, Any]:
+    async def remove_plugin(self, name: Any, actor: ConsoleMarketplaceActor, force: bool = False) -> dict[str, Any]:
         """``DELETE /installed/{name}``: removes the package (its dependencies stay); it runs until a restart.  Refused
         (409 ``has-dependents`` with them) while installed or loaded plugins require it, unless ``force``."""
         require_signed_in(actor, self._deps.anonymous_allowed, PLUGINS_INSTALL_PERMISSION)
         async with self._exclusive():
             if not is_valid_server_plugin_name(name):
-                raise DashboardMarketplaceError(400, "invalid plugin name")
+                raise ConsoleMarketplaceError(400, "invalid plugin name")
             if not self._plugins.enabled:
-                raise DashboardMarketplaceError(403, "server plugins disabled")
+                raise ConsoleMarketplaceError(403, "server plugins disabled")
             current = self._record_of(name)
             if current is None:
-                raise DashboardMarketplaceError(404, f"not installed: {name}")
+                raise ConsoleMarketplaceError(404, f"not installed: {name}")
             dependents = self.dependents_of(current["name"])
             if dependents and not force:
-                raise DashboardMarketplaceError(
+                raise ConsoleMarketplaceError(
                     409,
                     f"has dependents: {', '.join(d['name'] for d in dependents)} require {current['name']} "
                     "(force to remove it anyway)",
@@ -1139,17 +1139,17 @@ class ServerPluginMarketplace:
         """``GET /plan``: what installing (``install``), updating (``update``) or removing (``remove``) a plugin does to
         the others: the plugins installed or updated with it, those already there, the conflicts, its dependents."""
         if action not in ("install", "update", "remove"):
-            raise DashboardMarketplaceError(400, "invalid action (install, update, remove)")
+            raise ConsoleMarketplaceError(400, "invalid action (install, update, remove)")
         if not is_valid_server_plugin_name(name):
-            raise DashboardMarketplaceError(400, "invalid plugin name")
+            raise ConsoleMarketplaceError(400, "invalid plugin name")
         if action == "remove":
             current = self._record_of(name)
             if current is None:
-                raise DashboardMarketplaceError(404, f"not installed: {name}")
+                raise ConsoleMarketplaceError(404, f"not installed: {name}")
             dependents = self.dependents_of(current["name"])
             return {**_empty_plan("remove", current["name"], current["version"]), "ok": not dependents, "dependents": dependents}
         if action == "update" and self._record_of(name) is None:
-            raise DashboardMarketplaceError(404, f"not installed: {name}")
+            raise ConsoleMarketplaceError(404, f"not installed: {name}")
         plugin, own, target = await self._prepare(name, None if version == "" else version)
         plan, _steps = await self._plan_change(action, plugin, own, target)
         return plan
@@ -1345,7 +1345,7 @@ class ServerPluginMarketplace:
         range, ``autoInstall``, the install policy): ``{package, version}``; else ``{reason, message}``."""
         try:
             plugin = await self._fetch_plugin(name)
-        except DashboardMarketplaceError as exc:
+        except ConsoleMarketplaceError as exc:
             if exc.status == 404:
                 return {"reason": "missing", "message": "the marketplace has no such plugin"}
             raise
@@ -1386,7 +1386,7 @@ class ServerPluginMarketplace:
         except Exception:  # noqa: BLE001
             return []
 
-    async def _run_steps(self, steps: list[_PlanStep], actor: DashboardMarketplaceActor, installed: list[dict[str, str]]) -> None:
+    async def _run_steps(self, steps: list[_PlanStep], actor: ConsoleMarketplaceActor, installed: list[dict[str, str]]) -> None:
         """Carries out the plan's installs and updates in order; a failure stops there, naming what was installed."""
         for step in steps:
             try:
@@ -1408,7 +1408,7 @@ class ServerPluginMarketplace:
                     await self._changed("install", record, actor)
                 installed.append({"name": record["name"], "version": record["version"]})
             except Exception as exc:  # noqa: BLE001
-                if isinstance(exc, DashboardMarketplaceError):
+                if isinstance(exc, ConsoleMarketplaceError):
                     status, message = exc.status, exc.message
                 else:
                     status = 500
@@ -1417,7 +1417,7 @@ class ServerPluginMarketplace:
                 done = ""
                 if installed:
                     done = "; installed before it: " + ", ".join(f"{i['name']}@{i['version']}" for i in installed)
-                raise DashboardMarketplaceError(
+                raise ConsoleMarketplaceError(
                     status, f"{step.item['name']} (required by {', '.join(step.item['requiredBy'])}): {message}{done}",
                     details={"code": "dependency-failed", "failed": step.item["name"], "installed": list(installed)},
                 ) from None
@@ -1430,46 +1430,46 @@ class ServerPluginMarketplace:
     async def _prepare(self, name: Any, version: Any) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
         """The plugin, its Python package and the version to install, after the policy, platform and range checks."""
         if not is_valid_server_plugin_name(name):
-            raise DashboardMarketplaceError(400, "invalid plugin name")
+            raise ConsoleMarketplaceError(400, "invalid plugin name")
         if version is not None and not _is_version(version):
-            raise DashboardMarketplaceError(400, "invalid version")
+            raise ConsoleMarketplaceError(400, "invalid version")
         if not self._plugins.enabled:
-            raise DashboardMarketplaceError(403, "server plugins disabled")
+            raise ConsoleMarketplaceError(403, "server plugins disabled")
         plugin = await self._fetch_plugin(name)
         if plugin.get("kind") != "server":
-            raise DashboardMarketplaceError(400, f"not a server plugin: {name}")
+            raise ConsoleMarketplaceError(400, f"not a server plugin: {name}")
         if self.install == "off":
-            raise DashboardMarketplaceError(403, "install disabled")
+            raise ConsoleMarketplaceError(403, "install disabled")
         if self.install == "verified" and (plugin.get("publisher") or {}).get("verified") is not True:
-            raise DashboardMarketplaceError(403, "publisher not verified")
+            raise ConsoleMarketplaceError(403, "publisher not verified")
         own = _platforms_of(plugin).get(SERVER_PLUGIN_PLATFORM)
         if own is None:
-            raise DashboardMarketplaceError(400, f"not available for {SERVER_PLUGIN_PLATFORM}: {name}")
+            raise ConsoleMarketplaceError(400, f"not available for {SERVER_PLUGIN_PLATFORM}: {name}")
         if not _is_package(own.get("package")):
-            raise DashboardMarketplaceError(502, "invalid marketplace record: package")
+            raise ConsoleMarketplaceError(502, "invalid marketplace record: package")
         listed = _listed_versions(plugin, own)
         server = self.server_version
         if version:
             target = next((v for v in listed if v["version"] == version), None)
             if target is None:
-                raise DashboardMarketplaceError(404, f"version not found: {name}@{version}")
+                raise ConsoleMarketplaceError(404, f"version not found: {name}@{version}")
         else:
             target = next((v for v in listed if not server or satisfies_server_range(server, v.get("serverRange", own.get("serverRange")))), None)
             target = target or (listed[0] if listed else None)
             if target is None:
-                raise DashboardMarketplaceError(404, f"no installable version: {name}")
+                raise ConsoleMarketplaceError(404, f"no installable version: {name}")
         auto, reason = _auto_install_of(plugin, own, target)
         if not auto:
-            raise DashboardMarketplaceError(400, f"needs setup in code{': ' + reason if reason else ''}")
+            raise ConsoleMarketplaceError(400, f"needs setup in code{': ' + reason if reason else ''}")
         rng = target.get("serverRange", own.get("serverRange"))
         if server and not satisfies_server_range(server, rng):
-            raise DashboardMarketplaceError(
+            raise ConsoleMarketplaceError(
                 400, f"incompatible: {own['package']}=={target['version']} needs server {rng} (this server has {server})",
             )
         host = self._added_in_code(own["package"])
         if host is not None:
             version = getattr(host, "version", None)
-            raise DashboardMarketplaceError(409, f"already added in code: {own['package']}{'@' + version if version else ''}")
+            raise ConsoleMarketplaceError(409, f"already added in code: {own['package']}{'@' + version if version else ''}")
         return plugin, own, target
 
     def _added_in_code(self, package: str) -> Any:
@@ -1490,13 +1490,13 @@ class ServerPluginMarketplace:
         return next(iter(metadata.distributions(name=package, path=paths)), None)
 
     def _bundled_record(
-        self, plugin: Mapping[str, Any], own: Mapping[str, Any], dist: Any, actor: DashboardMarketplaceActor,
+        self, plugin: Mapping[str, Any], own: Mapping[str, Any], dist: Any, actor: ConsoleMarketplaceActor,
         target: Optional[Mapping[str, Any]] = None,
     ) -> dict[str, Any]:
         """A package already in the server's environment is enabled, not downloaded: its entry point is checked and
         it is recorded with ``bundled`` (its version the environment's)."""
         if not list(dist.entry_points.select(group=CLI_SERVER_PLUGIN_ENTRY_GROUP)):
-            raise DashboardMarketplaceError(
+            raise ConsoleMarketplaceError(
                 400, f"not a server plugin package: {own['package']} (no {CLI_SERVER_PLUGIN_ENTRY_GROUP} entry point)",
             )
         title = next((t for t in (plugin.get("title"), plugin.get("name")) if isinstance(t, str) and t.strip()), plugin["name"])
@@ -1517,28 +1517,28 @@ class ServerPluginMarketplace:
 
     async def _install_package(
         self, plugin: Mapping[str, Any], own: Mapping[str, Any], target: Mapping[str, Any],
-        actor: DashboardMarketplaceActor, current: Optional[Mapping[str, Any]],
+        actor: ConsoleMarketplaceActor, current: Optional[Mapping[str, Any]],
     ) -> dict[str, Any]:
         """Downloads the wheel, checks it and installs it with pip (staged, then moved in).  Throws without changing
         anything when a check fails."""
         package, version = own["package"], target["version"]
         release = await self._get_json(f"{self.pypi_url}/pypi/{quote(package, safe='')}/{quote(version, safe='')}/json")
         if not isinstance(release, dict):
-            raise DashboardMarketplaceError(404, f"not on PyPI: {package}=={version}")
+            raise ConsoleMarketplaceError(404, f"not on PyPI: {package}=={version}")
         wheel, integrity = _marketplace_wheel(release, target, package, version)
         url = wheel.get("url")
         if not isinstance(url, str) or not re.match(r"^https?://", url, re.IGNORECASE):
-            raise DashboardMarketplaceError(502, "the PyPI record has no wheel url")
+            raise ConsoleMarketplaceError(502, "the PyPI record has no wheel url")
         data = await self._download_wheel(url)
         if sha256_integrity(data) != integrity:
-            raise DashboardMarketplaceError(502, f"integrity mismatch: {package}=={version}")
+            raise ConsoleMarketplaceError(502, f"integrity mismatch: {package}=={version}")
 
         # The wheel itself must be this package, a server plugin, for this server
         info = read_wheel(data)
         if canonicalize_name(info.name) != canonicalize_name(package) or info.version != version:
-            raise DashboardMarketplaceError(502, f"the wheel is {info.name}=={info.version}, not {package}=={version}")
+            raise ConsoleMarketplaceError(502, f"the wheel is {info.name}=={info.version}, not {package}=={version}")
         if not info.entry_points:
-            raise DashboardMarketplaceError(
+            raise ConsoleMarketplaceError(
                 400, f"not a server plugin package: {package} (no {CLI_SERVER_PLUGIN_ENTRY_GROUP} entry point)",
             )
         server = self.server_version
@@ -1549,7 +1549,7 @@ class ServerPluginMarketplace:
                 continue
             _refuse_direct_url(req, package)
             if canonicalize_name(req.name) in SERVER_CORE_PACKAGES and server and req.specifier and not req.specifier.contains(server, prereleases=True):
-                raise DashboardMarketplaceError(
+                raise ConsoleMarketplaceError(
                     400, f"incompatible: {package}=={version} needs {req.name}{req.specifier} (this server has {server})",
                 )
 
@@ -1626,11 +1626,11 @@ class ServerPluginMarketplace:
             pinned = {canonicalize_name(p["id"]) for p in pins}
             for text in missing:
                 if canonicalize_name(Requirement(text).name) not in pinned:
-                    raise DashboardMarketplaceError(400, f"untrusted dependency: {Requirement(text).name} (not pinned by the marketplace)")
+                    raise ConsoleMarketplaceError(400, f"untrusted dependency: {Requirement(text).name} (not pinned by the marketplace)")
             return {"pinned": wanted}
         untrusted = [Requirement(t).name for t in missing if not is_trusted_dependency(Requirement(t).name, self.trusted_dependencies)]
         if untrusted:
-            raise DashboardMarketplaceError(400, f"untrusted dependency: {', '.join(untrusted)} (the marketplace pins none and the server does not trust it)")
+            raise ConsoleMarketplaceError(400, f"untrusted dependency: {', '.join(untrusted)} (the marketplace pins none and the server does not trust it)")
         return {"trusted": missing}
 
     async def _resolve_trusted(self, missing: list[str], package: str, directory: str) -> list[dict[str, Any]]:
@@ -1648,7 +1648,7 @@ class ServerPluginMarketplace:
             have = chosen.get(key)
             if have is not None:
                 if req.specifier and not req.specifier.contains(have["version"], prereleases=True):
-                    raise DashboardMarketplaceError(
+                    raise ConsoleMarketplaceError(
                         400, f"conflicting dependency: {parent} needs {req.name}{req.specifier}, {have['version']} is chosen",
                     )
                 for extra in sorted(set(req.extras) - have["extras"]):
@@ -1658,12 +1658,12 @@ class ServerPluginMarketplace:
             if parent != package and not missing_requirements([str(req)], directory):
                 continue  # met by the server or the plugins directory (an incompatible server package raises)
             if not is_trusted_dependency(req.name, self.trusted_dependencies):
-                raise DashboardMarketplaceError(
+                raise ConsoleMarketplaceError(
                     400, f"untrusted dependency: {req.name} (needed by {parent}; the marketplace pins none and the "
                     "server does not trust it)",
                 )
             if len(chosen) >= _MAX_RESOLVED:
-                raise DashboardMarketplaceError(400, f"too many dependencies (more than {_MAX_RESOLVED})")
+                raise ConsoleMarketplaceError(400, f"too many dependencies (more than {_MAX_RESOLVED})")
             entry = await self._resolve_one(req)
             entry["extras"] = set(req.extras)
             chosen[key] = entry
@@ -1676,7 +1676,7 @@ class ServerPluginMarketplace:
         project = await self._get_index_json(f"{self.pypi_url}/pypi/{name}/json")
         releases = project.get("releases") if isinstance(project, dict) else None
         if not isinstance(releases, dict):
-            raise DashboardMarketplaceError(400, f"dependency not found on PyPI: {req.name}")
+            raise ConsoleMarketplaceError(400, f"dependency not found on PyPI: {req.name}")
         by_version: dict[Version, tuple[str, Any]] = {}
         for text, files in releases.items():
             try:
@@ -1699,7 +1699,7 @@ class ServerPluginMarketplace:
             requires = [t for t in info.get("requires_dist") or [] if isinstance(t, str)]
             project_name = info.get("name") if isinstance(info.get("name"), str) and _is_package(info.get("name")) else req.name
             return {"id": project_name, "version": text, "hashes": hashes, "requires": requires}
-        raise DashboardMarketplaceError(
+        raise ConsoleMarketplaceError(
             400, f"no version of {req.name}{req.specifier} with a wheel for this Python "
             f"({sys.version_info.major}.{sys.version_info.minor})",
         )
@@ -1709,15 +1709,15 @@ class ServerPluginMarketplace:
         try:
             res = await self._download(url, {"Accept": "application/json"}, max(self._timeout, 60.0))
         except Exception as exc:  # noqa: BLE001
-            raise DashboardMarketplaceError(502, "package index unreachable") from exc
+            raise ConsoleMarketplaceError(502, "package index unreachable") from exc
         if res.status == 404:
             return None
         if not res.ok:
-            raise DashboardMarketplaceError(502, "package index unreachable")
+            raise ConsoleMarketplaceError(502, "package index unreachable")
         try:
             return res.json()
         except Exception as exc:  # noqa: BLE001
-            raise DashboardMarketplaceError(502, "package index unreachable") from exc
+            raise ConsoleMarketplaceError(502, "package index unreachable") from exc
 
     async def _install_dependencies(self, plan: dict[str, Any], staging: str) -> None:
         if plan.get("pinned"):
@@ -1745,11 +1745,11 @@ class ServerPluginMarketplace:
         try:
             result = await self._pip(args)
         except Exception as exc:  # noqa: BLE001
-            raise DashboardMarketplaceError(502, f"{what} failed: {exc}") from exc
+            raise ConsoleMarketplaceError(502, f"{what} failed: {exc}") from exc
         if result.code != 0:
             lines = [ln.strip() for ln in (result.stderr or "").splitlines() if ln.strip()]
             line = next((ln for ln in lines if re.search(r"error", ln, re.IGNORECASE)), lines[-1] if lines else "")
-            raise DashboardMarketplaceError(502, f"{what} failed (exit {result.code}){': ' + line[:300] if line else ''}")
+            raise ConsoleMarketplaceError(502, f"{what} failed (exit {result.code}){': ' + line[:300] if line else ''}")
 
     def _remove_wheel(self, record: Mapping[str, Any]) -> None:
         file = record.get("file")
@@ -1763,11 +1763,11 @@ class ServerPluginMarketplace:
         try:
             res = await self._download(url, {}, max(self._timeout, 60.0))
         except Exception as exc:  # noqa: BLE001
-            raise DashboardMarketplaceError(502, "download failed: wheel") from exc
+            raise ConsoleMarketplaceError(502, "download failed: wheel") from exc
         if not res.ok:
-            raise DashboardMarketplaceError(502, f"download failed: wheel ({res.status})")
+            raise ConsoleMarketplaceError(502, f"download failed: wheel ({res.status})")
         if len(res.body) > SERVER_PLUGIN_MAX_WHEEL_BYTES:
-            raise DashboardMarketplaceError(502, "wheel too large")
+            raise ConsoleMarketplaceError(502, "wheel too large")
         return res.body
 
     def _restart_pending(self, name: str) -> bool:
@@ -1788,7 +1788,7 @@ class ServerPluginMarketplace:
         return pending
 
     async def _changed(
-        self, action: str, record: Mapping[str, Any], actor: DashboardMarketplaceActor, previous: Optional[str] = None,
+        self, action: str, record: Mapping[str, Any], actor: ConsoleMarketplaceActor, previous: Optional[str] = None,
     ) -> None:
         properties: dict[str, Any] = {"name": record["name"], "package": record["package"], "version": record["version"]}
         if previous:
@@ -1869,7 +1869,7 @@ def _reconcile_with_directory(pins: list[dict[str, Any]], directory: str, packag
                     continue
                 pin = replace.get(canonicalize_name(req.name))
                 if pin is not None and req.specifier and not req.specifier.contains(pin["version"], prereleases=True):
-                    raise DashboardMarketplaceError(400, (
+                    raise ConsoleMarketplaceError(400, (
                         f"conflicting dependency: {dist.metadata['Name']} {dist.version} (installed) needs "
                         f"{req.name}{req.specifier}, {package} needs {pin['id']} {pin['version']}"
                     ))
@@ -1881,10 +1881,10 @@ def _move_into(staging: str, directory: str, package: str, replaced: Optional[li
     dependencies it replaces at another version, ``replaced``) replace any left over; any other dependency already
     there is kept (another plugin may use it)."""
     if not os.path.isdir(staging):
-        raise DashboardMarketplaceError(502, "pip installed nothing")
+        raise ConsoleMarketplaceError(502, "pip installed nothing")
     own_infos = {os.path.basename(p) for p in _dist_info_dirs(staging, package)}
     if not own_infos:
-        raise DashboardMarketplaceError(502, f"pip did not install {package}")
+        raise ConsoleMarketplaceError(502, f"pip did not install {package}")
     for name in replaced or []:
         own_infos |= {os.path.basename(p) for p in _dist_info_dirs(staging, name)}
     own_top: set[str] = set()

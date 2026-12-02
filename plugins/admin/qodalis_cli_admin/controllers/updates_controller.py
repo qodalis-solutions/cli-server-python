@@ -1,7 +1,7 @@
 """``/api/v1/qcli/updates`` (behind the admin sign-in; ``updates:read`` or ``plugins:install`` on a protected server):
 
-- ``GET /`` → the last check's result (``checkedAt``, ``checking``, ``server``, ``dashboardPlugins``,
-  ``serverPlugins``, ``codePlugins``, ``count``, ``error?``);
+- ``GET /`` → the last check's result (``checkedAt``, ``checking``, ``server``, ``consolePlugins`` and its old name
+  ``dashboardPlugins`` (the same list), ``serverPlugins``, ``codePlugins``, ``count``, ``error?``);
 - ``POST /check`` → checks now and answers the new result (502 ``{ error }`` only when the check itself fails).
 """
 
@@ -16,7 +16,7 @@ from qodalis_cli_server_abstractions import CLI_PLUGINS_INSTALL_PERMISSION
 from qodalis_cli_server_abstractions.config import has_cli_permission
 
 from ..services.update_checker import UPDATES_READ_PERMISSION, UpdateChecker
-from .dashboard_marketplace_controller import _caller
+from .console_marketplace_controller import _caller
 
 _NO_STORE = {"Cache-Control": "no-store"}
 

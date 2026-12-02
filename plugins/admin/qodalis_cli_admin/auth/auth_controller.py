@@ -53,7 +53,7 @@ class _RateLimiter:
 
 
 ADMIN_ACCESS = "admin:access"
-#: ``GET /auth/mode``: the dashboard's own username/password form.
+#: ``GET /auth/mode``: the Console's own username/password form.
 MODE_PASSWORD = "password"
 #: ``GET /auth/mode``: sign-in through the host application.
 MODE_EXTERNAL = "external"
@@ -132,8 +132,8 @@ def create_auth_router(
 
     @router.get("/mode")
     async def mode() -> JSONResponse:
-        """Which sign-in the dashboard shows (public).  ``external`` when the
-        host application signs users in (it hands its token to the dashboard
+        """Which sign-in the Console shows (public).  ``external`` when the
+        host application signs users in (it hands its token to the Console
         through ``/qcli/admin/#token=…``), otherwise ``password``."""
         return JSONResponse(
             {"mode": MODE_EXTERNAL if external() else MODE_PASSWORD, "signInUrl": admin_config.sign_in_url},

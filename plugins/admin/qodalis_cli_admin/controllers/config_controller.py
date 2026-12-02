@@ -31,7 +31,7 @@ def _gate_context(request: Request) -> Any:
 
 def config_context_of(request: Request, user: Any) -> CliConfigContext:
     """Who is asking: the server's caller on a protected server, else the
-    dashboard session (a users session carries its permissions; the static
+    Console session (a users session carries its permissions; the static
     admin of password mode may do everything)."""
     gate = _gate_context(request)
     if gate is not None and getattr(gate, "user", None) is not None:
