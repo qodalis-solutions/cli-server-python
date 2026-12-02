@@ -1,5 +1,5 @@
 """The server's own notification sources: restart required, the anonymous-admin security warning, and plugins that
-failed to load or need configuration."""
+failed to load, need configuration or need other plugins."""
 
 from __future__ import annotations
 
@@ -9,7 +9,9 @@ from urllib.parse import quote, urlencode
 from qodalis_cli_server_abstractions import (
     CLI_SERVER_PLUGIN_FAILED,
     CLI_SERVER_PLUGIN_NEEDS_CONFIGURATION,
+    CLI_SERVER_PLUGIN_NEEDS_DEPENDENCIES,
     CliNotificationKeys,
+    plugin_dependency_message,
 )
 
 #: The permission the server's own notifications need (the dashboard's audience).
@@ -57,10 +59,11 @@ def sync_anonymous_admin_notification(notifications: Any, on: bool) -> None:
 
 
 def sync_plugin_notifications(notifications: Any, states: Iterable[Any]) -> None:
-    """"Plugin failed to load" and "Plugin needs configuration" from what this start loaded; the notifications of
-    plugins that load now (or are gone) are resolved."""
+    """"Plugin failed to load", "Plugin needs configuration" and "Plugin needs other plugins" from what this start
+    loaded; the notifications of plugins that load now (or are gone) are resolved."""
     failed: list[str] = []
     needs: list[str] = []
+    dependencies: list[str] = []
     for s in states:
         plugin_path = f"/plugins/{quote(s.package, safe='')}"
         if s.status == CLI_SERVER_PLUGIN_FAILED:
@@ -95,5 +98,24 @@ def sync_plugin_notifications(notifications: Any, states: Iterable[Any]) -> None
                     "plugin": s.name, "package": s.package, "version": s.version, "source": s.source, "missing": missing,
                 },
             })
+        elif s.status == CLI_SERVER_PLUGIN_NEEDS_DEPENDENCIES:
+            key = f"{CliNotificationKeys.PLUGIN_NEEDS_DEPENDENCIES_PREFIX}{s.name}"
+            dependencies.append(key)
+            problems = [d for d in getattr(s, "dependencies", None) or [] if d.get("status") != "ok"]
+            message = "\n".join(d.get("message") or plugin_dependency_message(d) for d in problems)
+            notifications.notify({
+                "key": key,
+                "kind": "plugin",
+                "severity": "warning",
+                "title": f"Plugin {s.name} needs other plugins",
+                "message": (message or "A plugin it requires did not load.")[:2000],
+                "link": plugin_path,
+                "requiredPermission": SYSTEM_NOTIFICATION_PERMISSION,
+                "data": {
+                    "plugin": s.name, "package": s.package, "version": s.version, "source": s.source,
+                    "dependencies": problems[:20],
+                },
+            })
     notifications.resolve_missing(CliNotificationKeys.PLUGIN_FAILED_PREFIX, failed)
     notifications.resolve_missing(CliNotificationKeys.PLUGIN_NEEDS_CONFIGURATION_PREFIX, needs)
+    notifications.resolve_missing(CliNotificationKeys.PLUGIN_NEEDS_DEPENDENCIES_PREFIX, dependencies)

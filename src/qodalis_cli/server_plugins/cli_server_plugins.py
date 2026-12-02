@@ -3,8 +3,11 @@
 ``<data dir>/server-plugins`` holds the packages, ``pip install --target``, and ``installed.json``).  At startup the
 directory is added to ``sys.path`` after the server's own packages; every plugin loads in its declared ``order``
 (``CLI_PLUGIN_LOAD_ORDER``) with a :class:`CliPluginContext`.  A plugin whose required settings have no value is
-``needs-configuration``; one that fails is logged and its error kept in ``installed.json``: startup goes on.  The
-same ``installed.json`` and states as the Node server."""
+``needs-configuration``; one that fails is logged and its error kept in ``installed.json``: startup goes on.  A plugin
+declares its dependencies on other plugins on its entry's ``plugin`` (``requires``, ``optional``,
+``requires_capability``, ``provides``; an installed record's copy of the marketplace's declarations otherwise): they
+load first, and a plugin whose hard dependency is missing, incompatible or did not load is ``needs-dependencies``.
+The same ``installed.json`` and states as the Node server."""
 
 from __future__ import annotations
 
@@ -16,7 +19,7 @@ import os
 import re
 import secrets
 import sys
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import Any, Callable, Optional
 
 from qodalis_cli_server_abstractions.config import (
@@ -30,14 +33,25 @@ from qodalis_cli_server_abstractions.plugin_entry import (
     CLI_SERVER_PLUGIN_FAILED,
     CLI_SERVER_PLUGIN_LOADED,
     CLI_SERVER_PLUGIN_NEEDS_CONFIGURATION,
+    CLI_SERVER_PLUGIN_NEEDS_DEPENDENCIES,
     CLI_SERVER_PLUGIN_SKIPPED,
     CLI_SERVER_PLUGINS_DIR,
     CLI_SERVER_PLUGINS_FILE,
     CliPluginContext,
     CLI_PLUGIN_LOAD_ORDER,
     CliPluginEntryInfo,
+    CliPluginInfo,
     CliPluginNeedsConfiguration,
     CliServerPluginState,
+)
+from qodalis_cli_server_abstractions.plugin_dependencies import (
+    CliPluginResolved,
+    normalize_plugin_dependencies,
+    plugin_dependencies_at_load,
+    plugin_dependency_fields,
+    plugin_dependency_problems,
+    plugin_id_of_package,
+    resolve_plugin_dependencies,
 )
 
 from ..models.cli_installed_plugin import CliInstalledPlugin, short_plugin_name
@@ -140,6 +154,10 @@ class CliServerPlugins:
         self._settings_file: Any = None
         self._config_store_pending = False
         self._parked: list[str] = []
+        #: The host's packages (installed without an entry) at this start: loaded plugins for the dependencies.
+        self._host_packages: list[dict[str, Any]] = []
+        #: Which plugin shared a service (``context.provide``).
+        self._providers: dict[str, str] = {}
 
     def attach(self, host: CliServerPluginsHost) -> None:
         """Set by the server; :meth:`ready` (the app's startup) loads the plugins."""
@@ -210,15 +228,17 @@ class CliServerPlugins:
         if any(normalize_distribution(c.package) == normalize_distribution(info.package) for c in self._code):
             raise ValueError(f"add_plugin: {info.package} is added twice")
         version = info.version
+        version_unknown = False
         if version is None:
             try:
                 version = metadata.version(info.package)
             except metadata.PackageNotFoundError:
-                version = "0.0.0"
+                version, version_unknown = "0.0.0", True
         self._code.append(_Candidate(
             name=info.id, package=info.package, version=version, source="code", entry=create_plugin,
             order=_order_of(getattr(create_plugin, "order", None), getattr(module, "order", None)),
             options=dict(options or {}), title=info.title, icon=info.icon, description=info.description,
+            dependencies=normalize_plugin_dependencies(info), version_unknown=version_unknown,
         ))
 
     async def ready(self) -> list[CliServerPluginState]:
@@ -293,6 +313,8 @@ class CliServerPlugins:
             entry=create_plugin, order=_order_of(getattr(create_plugin, "order", None), getattr(module, "order", None)),
             options={}, title=record.get("title") or (info.title if info else None) or short_plugin_name(package),
             icon=record.get("icon"), description=record.get("description") or summary or None, record=record,
+            # The record's copy of the marketplace's declarations, the entry's ``plugin`` winning per field
+            dependencies=normalize_plugin_dependencies(record, info),
         )
 
     async def _load_all(self, host: CliServerPluginsHost) -> None:
@@ -300,6 +322,8 @@ class CliServerPlugins:
         records = self.records() if self.enabled else []
         if records:
             self._add_to_path()
+        # Installed packages that cannot be prepared are still installed: a plugin requiring one is ``not-loaded``
+        unprepared: list[dict[str, Any]] = []
         for record in records:
             try:
                 if any(normalize_distribution(c.package) == normalize_distribution(record["package"]) and c.source == "marketplace" for c in candidates):
@@ -309,14 +333,52 @@ class CliServerPlugins:
                 if isinstance(exc, KeyboardInterrupt):
                     raise
                 self._fail(record["name"], record["package"], record["version"], "marketplace", CLI_PLUGIN_LOAD_ORDER.DEFAULT, exc)
-        # Stable: code plugins first on a tie
-        ordered = sorted(candidates, key=lambda c: c.order)
-        self._config_store_pending = any(c.order == CLI_PLUGIN_LOAD_ORDER.CONFIG_STORE for c in ordered)
-        for candidate in ordered:
-            if candidate.order > CLI_PLUGIN_LOAD_ORDER.CONFIG_STORE:
+                if not isinstance(exc, _Skipped):
+                    unprepared.append({"id": record["name"], "version": record["version"], "source": "marketplace"})
+        # The host's own packages (mount_plugin, add_module) count as loaded plugins
+        entry_packages = {normalize_distribution(c.package) for c in candidates} | {normalize_distribution(r["package"]) for r in records}
+        self._host_packages = [
+            {"id": plugin_id_of_package(p.id), **({"version": p.version} if getattr(p, "version", None) else {})}
+            for p in getattr(host.builder, "installed_plugins", None) or []
+            if getattr(p, "source", None) != "marketplace" and normalize_distribution(p.id) not in entry_packages
+        ]
+        # The load order: by ``order`` (code first on a tie), dependencies first; without declarations, by order alone
+        resolution = resolve_plugin_dependencies(
+            [
+                *(
+                    {
+                        "id": c.name, **({} if c.version_unknown else {"version": c.version}), "order": c.order,
+                        "source": c.source, **c.dependencies,
+                    }
+                    for c in candidates
+                ),
+                *unprepared,
+            ],
+            self._host_packages,
+        )
+        for i, c in enumerate(candidates):
+            if resolution.plugins[i].blocked:
+                self._needs_dependencies(host, c, resolution.plugins[i], resolution.plugins[i].dependencies)
+        ordered = [i for i in resolution.indexes if i < len(candidates)]
+        effective = [r.effective_order for r in resolution.plugins]
+        self._config_store_pending = any(effective[i] == CLI_PLUGIN_LOAD_ORDER.CONFIG_STORE for i in ordered)
+        host_ids = {h["id"] for h in self._host_packages}
+        for i in ordered:
+            candidate = candidates[i]
+            resolved = resolution.plugins[i]
+            if effective[i] > CLI_PLUGIN_LOAD_ORDER.CONFIG_STORE:
                 self._settle_config_store(host)
+            # Every hard dependency must be loaded by now
+            at_load = plugin_dependencies_at_load(
+                resolved.dependencies,
+                lambda pid: any(s.name == pid and s.status == CLI_SERVER_PLUGIN_LOADED for s in self._states),
+                lambda pid: pid in host_ids,
+            )
+            if any(d["status"] == "not-loaded" for d in at_load):
+                self._needs_dependencies(host, candidate, resolved, at_load)
+                continue
             try:
-                await self._load_one(host, candidate)
+                await self._load_one(host, candidate, resolved)
             except BaseException as exc:  # noqa: BLE001
                 if isinstance(exc, KeyboardInterrupt):
                     raise
@@ -336,6 +398,40 @@ class CliServerPlugins:
         registry = getattr(host.builder, "config_registry", None)
         return bool(getattr(registry, "_pending", None))
 
+    def _needs_dependencies(
+        self, host: CliServerPluginsHost, candidate: "_Candidate", resolved: CliPluginResolved,
+        dependencies: list[dict[str, Any]],
+    ) -> None:
+        """A plugin whose hard dependencies are not all ``ok`` (statically, or not loaded at its turn): it registers
+        nothing, is listed ``needs-dependencies`` with them, and runs once they are there and the server restarts."""
+        fields = _dependency_fields(candidate, resolved, dependencies)
+        self._states.append(CliServerPluginState(
+            candidate.name, candidate.package, candidate.version, CLI_SERVER_PLUGIN_NEEDS_DEPENDENCIES,
+            source=candidate.source, order=candidate.order, **fields,
+        ))
+        host.builder.add_installed_plugin(CliInstalledPlugin(
+            id=candidate.package,
+            name=candidate.title or short_plugin_name(candidate.package),
+            version=candidate.version,
+            description=candidate.description,
+            icon=candidate.icon,
+            source=candidate.source,
+            status=CLI_SERVER_PLUGIN_NEEDS_DEPENDENCIES,
+            plugin_id=candidate.name,
+            **_installed_fields(fields),
+        ))
+        logger.warning("%s needs dependencies: %s", candidate.name, plugin_dependency_problems(dependencies))
+
+    def _plugin_info(self, plugin_id: str) -> Optional[CliPluginInfo]:
+        """``context.plugin(id)``: a plugin of this start (attempted already) or a host package."""
+        state = next((s for s in reversed(self._states) if s.name == plugin_id), None)
+        if state is not None:
+            return CliPluginInfo(id=plugin_id, version=state.version, status=state.status)
+        pkg = next((h for h in self._host_packages if h["id"] == plugin_id), None)
+        if pkg is None:
+            return None
+        return CliPluginInfo(id=plugin_id, version=pkg.get("version"), status=CLI_SERVER_PLUGIN_LOADED)
+
     def _fail(self, name: str, package: str, version: str, source: str, order: int, exc: BaseException) -> None:
         skipped = isinstance(exc, _Skipped)
         state = CliServerPluginState(
@@ -352,20 +448,28 @@ class CliServerPlugins:
             s = next((x for x in self._states if x.source == "marketplace" and x.name == r["name"] and x.version == r["version"]), None)
             if s is None:
                 return False
-            before = json.dumps([r.get("error"), r.get("status"), r.get("missing"), r.get("settings")])
+            def snapshot() -> str:
+                return json.dumps([r.get("error"), r.get("status"), r.get("missing"), r.get("unmetDependencies"), r.get("settings")])
+
+            before = snapshot()
             if s.error:
                 r["error"] = s.error
             else:
                 r.pop("error", None)
+            r.pop("missing", None)
+            r.pop("unmetDependencies", None)
             if s.status == CLI_SERVER_PLUGIN_NEEDS_CONFIGURATION:
                 r["status"] = CLI_SERVER_PLUGIN_NEEDS_CONFIGURATION
                 r["missing"] = list(s.missing or [])
+            elif s.status == CLI_SERVER_PLUGIN_NEEDS_DEPENDENCIES:
+                # Named so: ``dependencies`` are the PyPI packages installed with it
+                r["status"] = CLI_SERVER_PLUGIN_NEEDS_DEPENDENCIES
+                r["unmetDependencies"] = [dict(d) for d in s.dependencies or [] if d.get("status") != "ok"]
             else:
                 r.pop("status", None)
-                r.pop("missing", None)
             if s.settings:
                 r["settings"] = s.settings
-            return before != json.dumps([r.get("error"), r.get("status"), r.get("missing"), r.get("settings")])
+            return before != snapshot()
 
         if not any([apply(r) for r in records]):
             return
@@ -409,10 +513,13 @@ class CliServerPlugins:
                     registry.move_provider(provider_id, self.settings_file())
         self._parked = []
 
-    async def _load_one(self, host: CliServerPluginsHost, candidate: "_Candidate") -> None:
+    async def _load_one(
+        self, host: CliServerPluginsHost, candidate: "_Candidate", resolved: Optional[CliPluginResolved] = None,
+    ) -> None:
+        fields = _dependency_fields(candidate, resolved, resolved.dependencies if resolved is not None else [])
         state = CliServerPluginState(
             candidate.name, candidate.package, candidate.version, CLI_SERVER_PLUGIN_LOADED,
-            source=candidate.source, order=candidate.order,
+            source=candidate.source, order=candidate.order, **fields,
         )
         # Listed first (the plugin's own listing of the package is then ignored)
         host.builder.add_installed_plugin(CliInstalledPlugin(
@@ -422,6 +529,8 @@ class CliServerPlugins:
             description=candidate.description,
             icon=candidate.icon,
             source=candidate.source,
+            plugin_id=candidate.name,
+            **_installed_fields(fields),
         ))
         data_dir = os.path.join(self.data_dir, "plugin-data", re.sub(r"[^A-Za-z0-9._-]", "-", candidate.name))
         os.makedirs(data_dir, exist_ok=True)
@@ -454,13 +563,23 @@ class CliServerPlugins:
             missing.append(items or ["settings"])
             return None
 
+        plugin_logger = logging.getLogger(f"qcli.plugin.{candidate.name}")
+
+        def provide(name: str, value: Any) -> None:
+            previous = self._providers.get(name)
+            if previous is not None and previous != candidate.name:
+                plugin_logger.warning("replaces the service %s provided by %s", name, previous)
+            self._services.set(name, value)
+            self._providers[name] = candidate.name
+
         context = CliPluginContext(
             plugin_id=candidate.name, package_name=candidate.package, version=candidate.version, builder=host.builder,
-            config=host.config, logger=logging.getLogger(f"qcli.plugin.{candidate.name}"), data_dir=data_dir,
+            config=host.config, logger=plugin_logger, data_dir=data_dir,
             server_data_dir=self.data_dir, event_bus=host.event_bus, restart=host.restart, settings=settings,
             needs_configuration=needs_configuration, options=dict(options), source=candidate.source,
             services=self._services, settings_file=self.settings_file(),
             notifications=getattr(host.builder, "notifications", None),
+            provide=provide, plugin=self._plugin_info,
         )
         try:
             try:
@@ -531,6 +650,48 @@ class _Candidate:
     icon: Optional[str] = None
     description: Optional[str] = None
     record: Optional[dict[str, Any]] = None
+    #: Its dependencies on other plugins (normalized: the entry's ``plugin`` winning over the record's copy).
+    dependencies: dict[str, Any] = field(default_factory=lambda: normalize_plugin_dependencies())
+    #: Added in code without a version and none found in the environment ("0.0.0" shown): satisfies only ``*``.
+    version_unknown: bool = False
+
+
+def _dependency_fields(
+    candidate: _Candidate, resolved: Optional[CliPluginResolved], dependencies: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """The dependency fields of a state (keyword arguments of ``CliServerPluginState``; absent when the plugin declares
+    none and nothing needs it)."""
+    declared = plugin_dependency_fields(candidate.dependencies)
+    out: dict[str, Any] = {}
+    if "requires" in declared:
+        out["requires"] = declared["requires"]
+    if "optional" in declared:
+        out["optional"] = declared["optional"]
+    if "requiresCapability" in declared:
+        out["requires_capability"] = declared["requiresCapability"]
+    if "provides" in declared:
+        out["provides"] = declared["provides"]
+    if dependencies:
+        out["dependencies"] = [
+            {**d, **({"providedBy": list(d["providedBy"])} if d.get("providedBy") else {})} for d in dependencies
+        ]
+    if resolved is not None and resolved.dependents:
+        out["dependents"] = list(resolved.dependents)
+    return out
+
+
+def _installed_fields(fields: dict[str, Any]) -> dict[str, Any]:
+    """The same fields for the installed list (``CliInstalledPlugin``)."""
+    out: dict[str, Any] = {}
+    for key in ("requires", "optional"):
+        if key in fields:
+            out[key] = dict(fields[key])
+    for key in ("requires_capability", "provides", "dependents"):
+        if key in fields:
+            out[key] = tuple(fields[key])
+    if "dependencies" in fields:
+        out["dependencies"] = tuple(dict(d) for d in fields["dependencies"])
+    return out
 
 
 def _order_of(*values: Any) -> int:
@@ -554,7 +715,11 @@ def _info_of(value: Any) -> Optional[CliPluginEntryInfo]:
     if isinstance(value, CliPluginEntryInfo):
         info = value
     elif isinstance(value, dict) and isinstance(value.get("id"), str) and isinstance(value.get("package"), str):
-        info = CliPluginEntryInfo(**{k: value.get(k) for k in ("id", "package", "version", "title", "icon", "description")})
+        info = CliPluginEntryInfo(**{
+            k: value.get(k) for k in (
+                "id", "package", "version", "title", "icon", "description", "requires", "optional", "provides",
+            )
+        }, requires_capability=value.get("requires_capability", value.get("requiresCapability")))
     else:
         return None
     if not is_valid_server_plugin_name(info.id) or not is_valid_server_plugin_package(info.package):
