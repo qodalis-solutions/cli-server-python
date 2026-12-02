@@ -13,7 +13,7 @@ class ICliProcessorFilter(abc.ABC):
     """Provides a mechanism to filter whether a command processor is allowed to execute.
 
     Implementations can use this to disable processors at runtime
-    (e.g., when a plugin module is toggled off via the admin dashboard).
+    (e.g., when a plugin module is toggled off via the Qodalis Console).
     """
 
     @abc.abstractmethod

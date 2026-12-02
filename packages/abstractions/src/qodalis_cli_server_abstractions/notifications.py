@@ -43,8 +43,8 @@ class CliNotificationKeys:
     PLUGIN_NEEDS_CONFIGURATION_PREFIX = "plugin.needs-configuration:"
     #: ``plugin.needs-dependencies:<plugin name>``: a plugin it requires is missing, incompatible or did not load.
     PLUGIN_NEEDS_DEPENDENCIES_PREFIX = "plugin.needs-dependencies:"
-    #: ``update:dashboard:<name>``, ``update:server:<name>``, ``update:code:<kind>:<package>``,
-    #: ``update:core:<package>``.
+    #: ``update:dashboard:<name>`` (a Console plugin; the key keeps its old word), ``update:server:<name>``,
+    #: ``update:code:<kind>:<package>``, ``update:core:<package>``.
     UPDATE_PREFIX = "update:"
 
 
