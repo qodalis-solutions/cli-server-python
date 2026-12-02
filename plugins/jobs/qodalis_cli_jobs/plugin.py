@@ -1,5 +1,5 @@
 """The jobs plugin's entry point (``qodalis_cli.plugins``): the job scheduler (started here), its API
-(``/api/v1/qcli/jobs``), the ``jobs_*`` MCP tools and the dashboard's Jobs page.  Its settings are its own ``jobs``
+(``/api/v1/qcli/jobs``), the ``jobs_*`` MCP tools and the Console's Jobs page.  Its settings are its own ``jobs``
 config provider (run history retention).  Jobs come from other plugins and the host's code; runs are kept in memory
 (a storage provider needs the host's code: ``CliJobsBuilder().set_storage_provider(...)``)."""
 

@@ -165,7 +165,7 @@ class ServerProtectionMiddleware:
         self.base_paths = base_paths if base_paths is not None else []
         #: The CLI's route prefixes as the server knows them
         #: (``CliServerResult.cli_route_prefixes``: the core's, and every
-        #: mounted plugin's API and dashboard prefix), read per request.
+        #: mounted plugin's API and Console prefix), read per request.
         self.cli_prefixes = cli_prefixes
         #: ``False`` without server protection (``set_protect_server(False)``):
         #: nothing is authenticated, only ``host`` API tokens are refused on
@@ -214,7 +214,7 @@ class ServerProtectionMiddleware:
     async def _host_bearer(self, scope: dict) -> bool:
         """Whether the request carries a valid ``host`` API token as its
         bearer (refused on CLI paths the middleware does not authenticate:
-        the admin dashboard's files, sockets without a ticket).  A look-up
+        the Qodalis Console's files, sockets without a ticket).  A look-up
         only: nothing is written (``last_used_at`` stays as it is)."""
         token = bearer_token(Headers(scope=scope))
         if not token or not token.startswith(API_TOKEN_PREFIX) or not self.auth.api_tokens_enabled:
@@ -266,7 +266,7 @@ class ServerProtectionMiddleware:
             await self.app(scope, receive, send)
             return
         if not self._protected(path):
-            # Not authenticated here (e.g. the admin dashboard's files), but a
+            # Not authenticated here (e.g. the Qodalis Console's files), but a
             # host token is still refused on the CLI's routes.
             if self._is_cli(path) and await self._host_bearer(scope):
                 await _send_json(send, 403, {"error": HOST_TOKENS_CANNOT_USE_CLI_ROUTES})

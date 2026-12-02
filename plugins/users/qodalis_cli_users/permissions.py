@@ -13,6 +13,8 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any, Protocol, runtime_checkable
 
+from qodalis_cli_server_abstractions.permission_aliases import canonical_cli_permission
+
 USERS_READ = "users:read"
 USERS_CREATE = "users:create"
 USERS_UPDATE = "users:update"
@@ -116,8 +118,10 @@ def users_permission_catalog() -> LocalPermissionCatalog:
 
 
 def permission_matches(granted: str, required: str) -> bool:
-    g = granted.strip().lower().split(":")
-    r = required.strip().lower().split(":")
+    """``resource:action`` matching (as ``cli_permission_matches``).  A renamed permission matches under either
+    name: ``dashboard:install`` is ``console:install`` (``canonical_cli_permission``)."""
+    g = canonical_cli_permission(granted).split(":")
+    r = canonical_cli_permission(required).split(":")
     for i, seg in enumerate(g):
         # A trailing '*' grants everything below; elsewhere it matches
         # exactly one segment.

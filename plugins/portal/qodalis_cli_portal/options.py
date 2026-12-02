@@ -9,7 +9,7 @@ from collections.abc import Mapping
 from typing import Any
 from urllib.parse import urlparse
 
-#: The dashboard's colour tokens (``theme.json``), the same on every server.
+#: The Console's colour tokens (``theme.json``), the same on every server.
 THEME_TOKENS: tuple[str, ...] = (
     "primary", "primaryHover", "onPrimary", "accent", "background", "backgroundAccent", "sidebar",
     "surface", "popover", "control", "controlHover", "border", "overlay", "heading", "text", "muted",

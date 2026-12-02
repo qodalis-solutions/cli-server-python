@@ -1,5 +1,5 @@
 """The data explorer's entry point (``qodalis_cli.plugins``, ``builder.add_plugin``).  The data explorer itself is part
-of the server (its API, the dashboard's page and the ``data_*`` MCP tools are served once a source is added); this
+of the server (its API, the Console's page and the ``data_*`` MCP tools are served once a source is added); this
 entry sets the rules every source added after it follows (``CLI_PLUGIN_LOAD_ORDER.CORE``, before the sources at
 ``SOURCE``): read-only for all, a row cap, a rate limit for sources without their own.  Shared as the
 ``data-explorer.policy`` service, which the server's ``add_data_explorer_provider`` applies.

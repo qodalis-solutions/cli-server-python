@@ -42,4 +42,4 @@ packages = ["qodalis_cli_data_explorer"]
 include = ["qodalis_cli_data_explorer/**"]
 
 [tool.hatch.build]
-artifacts = ["qodalis_cli_data_explorer/dashboard/**"]
+artifacts = ["qodalis_cli_data_explorer/console/**"]

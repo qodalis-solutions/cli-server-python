@@ -1,7 +1,7 @@
 """The audit log API — ``/api/v1/qcli/audit``.
 
 ``GET`` lists entries (``audit:read`` on a protected server), ``DELETE``
-clears the log (``audit:clear``).  The admin dashboard's Audit page and the
+clears the log (``audit:clear``).  The Qodalis Console's Audit page and the
 CLI's ``audit`` command read it.  Refusals answer ``{"error": "..."}``, like
 the users API.
 """

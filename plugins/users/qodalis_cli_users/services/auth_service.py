@@ -17,6 +17,7 @@ from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable, Optional, Union
 
 from qodalis_cli_server_abstractions.events import CliEventAudience, ICliEventBus
+from qodalis_cli_server_abstractions.permission_aliases import with_cli_permission_aliases
 
 from .._http import bearer_token, forwarded_client_ip
 from ..external_request import ExternalRequestSnapshot
@@ -442,7 +443,9 @@ class AuthService:
             group = await self.group_store.get_group(name)
             if group:
                 lists.append(group.permissions)
-        return merge_permissions(*lists)
+        # A permission granted under its old name is listed under the new one too (``dashboard:install`` ->
+        # ``console:install``)
+        return with_cli_permission_aliases(merge_permissions(*lists))
 
     async def user_permissions(self, user: User) -> list[str]:
         return await self.effective_permissions(list(user.groups or []))
@@ -756,7 +759,9 @@ class AuthService:
         permissions = await self.effective_permissions(groups)
         if record.permissions is not None:
             # Scoped: keep only scope entries the user still holds.
-            permissions = [p for p in record.permissions if has_permission(permissions, p)]
+            permissions = with_cli_permission_aliases(
+                [p for p in record.permissions if has_permission(permissions, p)],
+            )
         return AuthContext(user=user, groups=groups, permissions=permissions, api_token=record)
 
     async def authenticate_api_token(self, token: str, *, touch: bool = True) -> AuthContext:

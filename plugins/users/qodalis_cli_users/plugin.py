@@ -40,7 +40,7 @@ def settings() -> list[CliConfigSettingDefinition]:
         CliConfigSettingDefinition(key="allowNonExpiringTokens", label="Tokens without expiry",
                                    description="API tokens may be created without an expiry date", type="boolean", default=False, **restart),
         CliConfigSettingDefinition(key="linkApprovalUrl", label="Link approval page",
-                                   description="Where users approve a terminal's link request; empty: the dashboard's", type="string",
+                                   description="Where users approve a terminal's link request; empty: the Console's", type="string",
                                    default="", validation=CliConfigValidation(pattern=r"^(|https?://\S+|/(?![/\\])\S*)$"), **restart),
     ]
 

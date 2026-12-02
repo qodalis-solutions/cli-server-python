@@ -1,5 +1,5 @@
 """Run statistics of the jobs (``GET /api/v1/qcli/jobs/stats``) for the
-admin dashboard's charts: runs per time column by outcome, totals and per-job
+Qodalis Console's charts: runs per time column by outcome, totals and per-job
 figures, computed from every run started in the range."""
 
 from __future__ import annotations

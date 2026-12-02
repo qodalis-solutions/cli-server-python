@@ -1,5 +1,5 @@
 """The SQLite data explorer source's entry point (``qodalis_cli.plugins``): one source of the data explorer
-(``/api/qcli/data-explorer``, the dashboard's Data explorer page, the ``data_*`` MCP tools) over a SQLite file (default
+(``/api/qcli/data-explorer``, the Console's Data explorer page, the ``data_*`` MCP tools) over a SQLite file (default
 ``<data dir>/plugin-data/data-explorer-sql/data.db``).  Read-only by default."""
 
 from __future__ import annotations

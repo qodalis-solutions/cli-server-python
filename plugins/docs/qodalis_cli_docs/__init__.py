@@ -3,7 +3,7 @@ matter and variables, served as JSON for the portal site."""
 
 from __future__ import annotations
 
-#: The package's icon on the admin dashboard's plugins page (``CliInstalledPlugin.icon``).
+#: The package's icon on the Qodalis Console's plugins page (``CliInstalledPlugin.icon``).
 __plugin_icon__ = "📚"
 
 from .cli_docs_builder import DEFAULT_BASE_PATH, CliDocsBuilder, CliDocsPlugin
