@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "qodalis-cli-server-plugin-weather"
 version = "1.0.0b37"
-description = "Weather information commands plugin for Qodalis CLI servers"
+description = "Weather commands, API and Console page plugin for Qodalis CLI servers"
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.10"
@@ -25,6 +25,7 @@ classifiers = [
 ]
 dependencies = [
     "qodalis-cli-server-abstractions>=1.0.0b7",
+    "fastapi>=0.100.0",
 ]
 
 [project.entry-points."qodalis_cli.plugins"]
@@ -40,3 +41,6 @@ packages = ["qodalis_cli_weather"]
 
 [tool.hatch.build.targets.sdist]
 include = ["qodalis_cli_weather/**"]
+
+[tool.hatch.build]
+artifacts = ["qodalis_cli_weather/console/**"]

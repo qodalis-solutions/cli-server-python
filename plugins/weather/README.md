@@ -1,6 +1,7 @@
 # qodalis-cli-server-plugin-weather
 
-Weather information commands plugin for [Qodalis CLI Server (Python)](https://github.com/qodalis-solutions/cli-server-python). Provides current conditions and 3-day forecast lookups using the wttr.in API.
+Weather plugin for [Qodalis CLI Server (Python)](https://github.com/qodalis-solutions/cli-server-python): current
+conditions and a 3-day forecast from wttr.in, as terminal commands, a REST API and a page of the Qodalis Console.
 
 ## Install
 
@@ -12,13 +13,18 @@ pip install qodalis-cli-server-plugin-weather
 
 ```python
 from qodalis_cli import create_cli_server
-from qodalis_cli_weather import WeatherModule
+from qodalis_cli_weather import CliWeatherBuilder
 
-def configure(builder):
-    builder.add_module(WeatherModule())
-
-app = create_cli_server(configure=configure)
+result = create_cli_server()
+# The commands, the API (/api/v1/qcli/weather) and the Console's Weather page (/qcli/modules/weather)
+result.mount_plugin(CliWeatherBuilder().set_default_location("Paris").build())
 ```
+
+Only the commands: `builder.add_module(WeatherModule())` in `configure`.
+
+`CliWeatherBuilder`: `set_default_location(place or function)` (read on every command and request),
+`set_fetch(fetch)` (how wttr.in's JSON is fetched for a place, e.g. a fake in tests), `set_cache(WeatherCache(...))`,
+`set_console_dir(path | False)`.
 
 ## Commands
 
@@ -57,6 +63,54 @@ Pressure (hPa): 1015
 `weather forecast Paris` prints a table Date, Condition, Min (°C), Max (°C), Rain (%). A failed fetch is an error
 (`Error: failed to fetch weather data: <message>`), exit code 1.
 
+## REST API
+
+Mounted at `/api/v1/qcli/weather`. On a protected server (users plugin) the routes need a signed-in caller and no
+specific permission, like the commands.
+
+`GET /api/v1/qcli/weather/current?location=<place>`: `location` is optional (missing or blank: the
+`defaultLocation` setting).
+
+```json
+{ "query": "paris", "location": "Paris, France", "condition": "Partly cloudy", "temperatureC": 12,
+  "feelsLikeC": 10, "humidity": 71, "windKmh": 14, "windDirection": "WSW", "visibilityKm": 10,
+  "pressureHpa": 1016, "observedAt": "2026-12-03T10:15:00Z" }
+```
+
+`query` is the place asked for (the default applied, trimmed), `location` the place wttr.in found (`<area>, <country>`).
+Numbers and texts are `null` when wttr.in sent no usable value. `observedAt` is when the server received wttr.in's
+answer, in UTC (wttr.in's observation time carries no zone).
+
+`GET /api/v1/qcli/weather/forecast?location=<place>&days=<1-3>`: `days` is optional (missing or blank: 3).
+
+```json
+{ "query": "paris", "location": "Paris, France",
+  "days": [ { "date": "2026-12-03", "condition": "Light rain", "minC": 6, "maxC": 11, "rain": 80 } ] }
+```
+
+The values of `weather forecast` per day (`rain`: the chance of rain in percent).
+
+| Status | Body |
+|---|---|
+| 400 | `{ "error": "location is too long (100 characters at most)" }` |
+| 400 | `{ "error": "days must be a number from 1 to 3" }` |
+| 502 | `{ "error": "failed to fetch weather data: <message>" }` (wttr.in failed or answered something unusable) |
+
+Answers are cached in memory per place (lower-cased, trimmed) for 10 minutes, at most 100 places (the oldest dropped);
+one wttr.in call serves both routes, and requests for a place being fetched wait for that fetch. The commands always fetch live. The commands and the routes share one mapping of
+wttr.in's JSON (`map_weather`).
+
+## Console page
+
+The Qodalis Console's Weather page (`@qodalis/console-module-weather`), served at `/qcli/modules/weather` with a
+card on the Overview: a place field (empty: the default place), the current conditions, the 3-day forecast, recent
+places and a link to the `defaultLocation` setting. Registered as id `weather`, group `data`, order 30, no
+permission, widgets `overview`.
+
+The wheel embeds the module's build in `qodalis_cli_weather/console/` (`scripts/copy_console.py`: a sibling
+`qodalis-console/modules/weather/dist`, else the npm package `@qodalis/console-module-weather` in a `node_modules`
+above). Without a build the page is left out (a warning is logged); `set_console_dir(path)` serves another build.
+
 ## Terminal commands
 
 The commands are listed under [Commands](#commands); they need no permission beyond `commands:execute` on a protected
@@ -79,7 +133,7 @@ Entry point `weather = "qodalis_cli_weather.plugin:create_plugin"` (group `qodal
 
 | Setting | Type | Default | |
 |---|---|---|---|
-| `defaultLocation` | string | `"London"` | The place when a command names none |
+| `defaultLocation` | string | `"London"` | The place when a command or the Weather page names none (read live) |
 
 ## License
 
