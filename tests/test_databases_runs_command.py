@@ -75,11 +75,11 @@ def test_lists_runs_newest_first_with_the_error_of_a_failed_one(clock):
         run(client, plugin, "main", "up", trigger="api")
         out = run_command(client, result, "databases runs main")
         assert out.exit_code == 0
-        lines = out.text.split("\n")
+        lines = out.plain.split("\n")
         assert lines[0] == "main (sqlite): 2 of 2 run(s)"
-        assert re.match(r"^Started\s+Dir\s+Status\s+Count\s+Trigger$", lines[1])
-        assert re.match(r"^2026-11-25 10:05:00 up\s+failed\s+0\s+api\s+.*already exists", lines[2])
-        assert re.search(r"up\s+succeeded\s+2\s+terminal \(alice\)\s+to 2$", lines[3])
+        assert lines[1] == "Started | Direction | Status | Count | Trigger | Target | Error"
+        assert re.match(r"^2026-11-25T10:05:00\S* \| up \| failed \| 0 \| api \|  \| .*already exists", lines[2])
+        assert re.search(r"\| up \| succeeded \| 2 \| terminal \(alice\) \| 2 \| $", lines[3])
 
 
 def test_limit_caps_the_list_and_json_prints_the_payload(clock):
@@ -92,7 +92,7 @@ def test_limit_caps_the_list_and_json_prints_the_payload(clock):
         clock("2026-11-25T10:02:00")
         run(client, plugin, "main", "down", to="base")
         assert run_command(client, result, "databases runs -n 1").text.split("\n")[0] == "main (sqlite): 1 of 3 run(s)"
-        assert len(run_command(client, result, "databases runs --limit 2").text.split("\n")) == 4
+        assert len(run_command(client, result, "databases runs --limit 2").plain.split("\n")) == 4
         payload = json.loads(run_command(client, result, "databases runs main -n 2 --json").text)
         assert payload["total"] == 3
         assert len(payload["items"]) == 2
