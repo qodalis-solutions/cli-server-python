@@ -5,12 +5,13 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from collections import OrderedDict
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Any, Callable, Optional
 
 #: Fetches wttr.in's JSON (``format=j1``) for a place; raises on a failure (``HTTP <status>: <reason>``).
@@ -64,11 +65,28 @@ def _iso_utc(moment: datetime) -> str:
     return moment.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+_OBSERVATION = re.compile(r"(\d{4})-(\d{2})-(\d{2}) (\d{1,2}):(\d{2}) (AM|PM)", re.IGNORECASE)
+
+
+def _is_observation_time(value: Any) -> bool:
+    """wttr.in's ``localObsDateTime`` (``2026-12-03 11:15 AM``) naming a real date and time."""
+    match = _OBSERVATION.fullmatch(value.strip()) if isinstance(value, str) else None
+    if not match:
+        return False
+    year, month, day, hour, minute = (int(g) for g in match.groups()[:5])
+    try:
+        date(year, month, day)
+    except ValueError:
+        return False
+    return 1 <= hour <= 12 and minute <= 59
+
+
 def map_weather(data: Any, query: str, fetched_at: Optional[datetime] = None) -> dict[str, dict[str, Any]]:
     """wttr.in's JSON as ``{"current": ..., "forecast": ...}``: the objects of ``GET /weather/current`` and
     ``GET /weather/forecast`` (every day wttr.in sent), the values the commands print. ``observedAt`` is
-    ``fetched_at`` (default now) in UTC: wttr.in's observation time carries no zone. ``ValueError`` when the answer is
-    unusable (no area name, current conditions or days)."""
+    ``fetched_at`` (default now) in UTC when wttr.in gives an observation time that parses (``localObsDateTime``
+    carries no zone, so only its presence counts), else ``None``. ``ValueError`` when the answer is unusable (no area
+    name, current conditions or days)."""
     area = _first(data.get("nearest_area")) if isinstance(data, dict) else None
     name = _value(area.get("areaName")) if isinstance(area, dict) else None
     current = _first(data.get("current_condition")) if isinstance(data, dict) else None
@@ -83,9 +101,9 @@ def map_weather(data: Any, query: str, fetched_at: Optional[datetime] = None) ->
         day = day if isinstance(day, dict) else {}
         hourly = day.get("hourly")
         noon = hourly[4] if isinstance(hourly, list) and len(hourly) > 4 and isinstance(hourly[4], dict) else {}
-        date = day.get("date")
+        when = day.get("date")
         return {
-            "date": "" if date is None else str(date),
+            "date": "" if when is None else str(when),
             "condition": _value(noon.get("weatherDesc")),
             "minC": _number(day.get("mintempC")),
             "maxC": _number(day.get("maxtempC")),
@@ -104,7 +122,7 @@ def map_weather(data: Any, query: str, fetched_at: Optional[datetime] = None) ->
             "windDirection": _text(current.get("winddir16Point")),
             "visibilityKm": _number(current.get("visibility")),
             "pressureHpa": _number(current.get("pressure")),
-            "observedAt": _iso_utc(fetched_at),
+            "observedAt": _iso_utc(fetched_at) if _is_observation_time(current.get("localObsDateTime")) else None,
         },
         "forecast": {"query": query, "location": location, "days": [day_of(d) for d in days]},
     }

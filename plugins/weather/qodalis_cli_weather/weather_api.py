@@ -39,7 +39,8 @@ def create_weather_router(
     router = APIRouter()
 
     def place_of(request: Request) -> str | JSONResponse:
-        location = (request.query_params.get("location") or "").strip()
+        given = request.query_params.getlist("location")
+        location = given[0].strip() if len(given) == 1 else ""  # a repeated location counts as none
         if len(location) > MAX_LOCATION_LENGTH:
             return _error(400, LOCATION_TOO_LONG)
         return location or default_location()
@@ -82,11 +83,12 @@ def create_weather_router(
         place = place_of(request)
         if isinstance(place, JSONResponse):
             return place
-        raw = (request.query_params.get("days") or "").strip()
-        if not raw:
+        # Missing: 3; anything else must be 1 to 3 in digits (blank, 1.5 or a repeated days is 400)
+        given = request.query_params.getlist("days")
+        if not given:
             days = 3
-        elif _DAYS.fullmatch(raw) and 1 <= int(raw) <= 3:
-            days = int(raw)
+        elif len(given) == 1 and _DAYS.fullmatch(given[0].strip()) and 1 <= int(given[0].strip()) <= 3:
+            days = int(given[0].strip())
         else:
             return _error(400, INVALID_DAYS)
         result = await report(place)
