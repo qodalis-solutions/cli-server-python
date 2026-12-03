@@ -25,6 +25,7 @@ class CliPromptStream:
     id: str
     owner: str | None
     pending_id: str | None = None
+    pending_kind: str | None = None
     pending: asyncio.Future[Mapping[str, Any]] | None = field(default=None, repr=False)
 
 
@@ -37,7 +38,8 @@ class CliPromptStreams:
 
     def open(self, owner: str | None) -> CliPromptStream:
         """Registers a stream for the caller ``owner`` (a user id, ``None``
-        on an unprotected server). The id is random: 128 bits, base64url."""
+        on an unprotected server): only the same caller may answer. The id is
+        random: 128 bits, base64url."""
         stream = CliPromptStream(id=secrets.token_urlsafe(16), owner=owner)
         self._streams[stream.id] = stream
         return stream
@@ -64,6 +66,7 @@ class CliPromptStreams:
             return {"cancelled": True}
         future: asyncio.Future[Mapping[str, Any]] = asyncio.get_running_loop().create_future()
         stream.pending_id = prompt["id"]
+        stream.pending_kind = prompt.get("kind")
         stream.pending = future
         send({"streamId": stream.id, **prompt})
         try:
@@ -72,6 +75,7 @@ class CliPromptStreams:
             return {"cancelled": True}
         finally:
             stream.pending_id = None
+            stream.pending_kind = None
             stream.pending = None
 
     def answer(self, stream_id: str, prompt_id: str, caller: str | None, answer: Mapping[str, Any]) -> str | None:
@@ -80,9 +84,20 @@ class CliPromptStreams:
         stream = self._streams.get(stream_id)
         if stream is None:
             return "unknown or finished stream"
-        if stream.owner is not None and stream.owner != caller:
+        if stream.owner != caller:
             return "unknown or finished stream"
         if stream.pending is None or stream.pending_id != prompt_id or stream.pending.done():
             return "unknown or finished prompt"
+        if not answer.get("cancelled") and not _fits(stream.pending_kind, answer.get("value")):
+            answer = {"cancelled": True}
         stream.pending.set_result(answer)
         return None
+
+
+def _fits(kind: str | None, value: Any) -> bool:
+    """Whether an answer's value has the type of its prompt's kind (a value of another type cancels the prompt)."""
+    if kind == "confirm":
+        return isinstance(value, bool)
+    if kind == "multiselect":
+        return isinstance(value, list) and all(isinstance(v, str) for v in value)
+    return isinstance(value, str)
