@@ -565,11 +565,12 @@ def test_config_set_validated_by_the_existing_command_versions_audit_and_config_
     assert run("config set console-plugins.tickets.refreshSeconds 60") == "Updated console-plugins.tickets.refreshSeconds = 60 (version 1)"
     assert run("config set console-plugins.tickets.columns id,title") == 'Updated console-plugins.tickets.columns = ["id","title"] (version 2)'
     assert run("config set console-plugins.tickets.mode full --expected-version 1") == "Error: version conflict (current version 2)"
-    assert run("config get console-plugins.tickets") == "\n".join([
+    assert h.run("config get console-plugins.tickets").plain == "\n".join([
         "console-plugins.tickets  Tickets  (version 2)",
-        "  refreshSeconds  60  [number, runtime]",
-        '  columns         ["id","title"]  [string[], runtime]',
-        "  mode            compact  [enum, default]",
+        "Key | Value | Type | Source | Mutable | Restart",
+        "refreshSeconds | 60 | number | runtime | yes | no",
+        'columns | ["id","title"] | string[] | runtime | yes | no',
+        "mode | compact | enum | default | yes | no",
     ])
     assert [(e.type, e.data) for e in events] == [
         ("config:changed", {

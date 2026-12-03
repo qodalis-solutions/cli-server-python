@@ -312,8 +312,8 @@ class TestCliRedisConfigStoreForOneProviderOfAServer:
             res = client.post("/api/v1/qcli/execute", json={
                 "command": "config", "chainCommands": ["list"], "rawCommand": "config list",
             })
-            text = "\n".join(str(o.get("value")) for o in res.json().get("outputs") or [])
-            assert "history  History  · Redis (cache:6379/0, prefix qcli:config)" in text
+            rows = res.json()["outputs"][1]["rows"]
+            assert any(r[0] == "history" and r[6] == "Redis (cache:6379/0, prefix qcli:config)" for r in rows)
 
 
 # ---------------------------------------------------------------------------

@@ -140,7 +140,7 @@ def test_refusals_exit_with_1_on_execute_stream_too():
     with TestClient(result.app) as client:
         body = {"command": "config", "chainCommands": ["set"], "positionals": ["app.main.limit", "7"], "value": "app.main.limit 7"}
         stream = client.post(f"{V1}/execute/stream", json=body).text
-        assert "sign-in required" in stream and '"exitCode": 1' in stream
+        assert "sign-in required" in stream and '"exitCode":1' in stream
 
 
 class TestConfigCommandOpenServer:
