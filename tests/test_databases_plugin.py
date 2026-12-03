@@ -139,7 +139,7 @@ def test_brings_its_commands_permissions_and_installed_plugin_entry():
         assert stats.startswith("main (sqlite)  SQLite") and "Largest tables" in stats and "Notes" in stats
         assert "--to is required" in _execute(c, "databases down main")
         refused = _execute(c, "databases down main --to base")
-        assert refused == "This command needs an answer: Roll back main to base?. Run it in an interactive terminal, or pass --yes"
+        assert refused == "This command needs an answer (Roll back main to base?). Run it in an interactive terminal, or pass --yes"
         assert "Rolled back 1 migration(s)" in _execute(c, "databases down main --to base --yes")
 
 

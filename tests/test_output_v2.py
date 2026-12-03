@@ -164,10 +164,10 @@ async def test_prompts_without_a_terminal() -> None:
     assert await out.select("Env?", ["a", "b"], default="b") == "b"
     with pytest.raises(CliPromptUnavailableError) as info:
         await out.confirm("Sure?")
-    assert str(info.value) == "This command needs an answer: Sure?. Run it in an interactive terminal, or pass --yes"
+    assert str(info.value) == "This command needs an answer (Sure?). Run it in an interactive terminal, or pass --yes"
     with pytest.raises(CliPromptUnavailableError) as info:
         await out.password("Password?")
-    assert str(info.value) == "This command needs an answer: Password?. Run it in an interactive terminal"
+    assert str(info.value) == "This command needs an answer (Password?). Run it in an interactive terminal"
 
 
 async def test_prompt_handler_answers_and_cancels() -> None:
@@ -242,7 +242,7 @@ def test_prompt_unavailable_ends_with_exit_code_1() -> None:
     assert body["exitCode"] == 1
     assert body["outputs"] == [{
         "type": "text", "style": "error",
-        "value": "This command needs an answer: Delete 14 runs?. Run it in an interactive terminal, or pass --yes",
+        "value": "This command needs an answer (Delete 14 runs?). Run it in an interactive terminal, or pass --yes",
     }]
     body = _client().post("/api/v1/qcli/execute", json={"command": "ask", "args": {"yes": True}}).json()
     assert body == {"exitCode": 0, "outputs": [{"type": "text", "value": "Deleted (x)", "style": "success"}]}
@@ -391,7 +391,7 @@ async def test_mcp_text_comes_from_the_downgraded_blocks() -> None:
     result = await tools["typed"].call({}, McpCallContext())
     assert result.text == "Jobs\nName | Size | On\nbackup | 1.5 KB | yes\n1 running"
     asked = await tools["ask"].call({}, McpCallContext())
-    assert asked.is_error and "This command needs an answer: Delete 14 runs?" in asked.text
+    assert asked.is_error and "This command needs an answer (Delete 14 runs?)" in asked.text
 
 
 def test_demo_output_stream_bytes_match_the_node_reference() -> None:
