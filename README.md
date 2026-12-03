@@ -1386,9 +1386,9 @@ Every official plugin but the admin plugin has an **entry point** (`qodalis_cli.
 `create_plugin(context)` in its `plugin` module) that reads all its options from its **settings**. The same entry
 serves both ways of installing it, so the Console's Config page shows the same settings either way:
 
-- **From the Console** (Plugins → Marketplace, or `admin plugins install weather`): the admin plugin's server
-  marketplace downloads the wheel, checks it and installs it into `<data dir>/server-plugins` (see the
-  [admin README](plugins/admin/README.md#server-plugins-from-the-marketplace)); it loads at the next start.
+- **From the Console** (Plugins → Store, or `admin plugins install weather`): the admin plugin's server
+  plugin store downloads the wheel, checks it and installs it into `<data dir>/server-plugins` (see the
+  [admin README](plugins/admin/README.md#server-plugins-from-the-plugin-store)); it loads at the next start.
 - **In code**: `builder.add_plugin(entry, options)`. The options are the defaults of the settings of the same keys
   (origin `code`); a saved setting overrides them (origin `setting`). Options that are not settings (a pool, a store,
   a function) reach the plugin as `context.options`.
@@ -1408,7 +1408,7 @@ The data directory (`CliServerOptions(data_dir=...)`; default: the `QCLI_DATA_DI
 `./qcli-data`, from the working directory) holds everything the server writes at runtime: `server-plugins/`, the admin
 plugin's `console-plugins/` (a `dashboard-plugins/` folder of an older version is moved to it on the first start),
 `plugin-data/<id>/` and `plugin-settings.json`, so it must be writable. In a container
-that runs as a non-root user, point it at a volume. When the admin marketplace is on and a plugins folder cannot be
+that runs as a non-root user, point it at a volume. When the admin plugin store is on and a plugins folder cannot be
 created or written, the server logs one startup WARNING naming it, and installing, updating or removing a plugin answers
 500 with `{ "error": "cannot write the plugins folder <folder>: permission denied (EACCES). Set data_dir (or
 QCLI_DATA_DIR) to a writable folder" }` (the `admin console|plugins install` commands print the same).
@@ -1469,16 +1469,16 @@ async def create_plugin(context):
 The context also has `builder`, `config`, `logger`, `data_dir` (`<data dir>/plugin-data/<id>`), `server_data_dir`,
 `event_bus`, `restart`, `source` (`marketplace` or `code`) and `services` (what plugins share: the `users` plugin,
 `databases`, `public-api`, `data-explorer.policy`, the portal's sections). Python packages carry no `qodalis.config`
-block: the marketplace derives a Python version's settings from the plugin's Node package.
+block: the plugin store derives a Python version's settings from the plugin's Node package.
 
 ### Plugin dependencies
 
 A plugin declares the plugins (or capabilities) it needs; the server loads them first, and a plugin whose dependencies
-are missing is not loaded instead of failing at runtime. The marketplace installer installs them with it and protects
+are missing is not loaded instead of failing at runtime. The plugin store installer installs them with it and protects
 the plugins that need them. The same contract on the Node and .NET servers (shared test vectors).
 
 **Declaring.** Four fields on the entry module's `plugin` (`CliPluginEntryInfo`; in JSON and on the wire the same
-names in camelCase: `requiresCapability`). The marketplace lists them per version (read from the plugin's Node
+names in camelCase: `requiresCapability`). The plugin store lists them per version (read from the plugin's Node
 package) and the installer copies them into `installed.json`; a field on the entry wins over the record's:
 
 ```python
@@ -1491,7 +1491,7 @@ plugin = CliPluginEntryInfo(
 )
 ```
 
-- Keys are marketplace ids (`users`, `data-explorer-postgres`); capabilities match `^[a-z0-9][a-z0-9._-]{0,63}$`
+- Keys are plugin store ids (`users`, `data-explorer-postgres`); capabilities match `^[a-z0-9][a-z0-9._-]{0,63}$`
   (`messaging.email`) and are, by convention, the name of the service the provider shares.
 - `before:<range>` (or `{"range": "*", "order": "before"}`): the plugin extends the other one and loads **before** it
   (users-postgres gives users its stores). Presence and version are checked the same way.
@@ -1523,15 +1523,15 @@ of this start, `CliPluginInfo(id, status, version)` (`None` when none, or one th
 optional dependency, `info = context.plugin("search"); if info and info.status == "loaded": ...`. Interfaces of shared
 services belong in small `*-abstractions` packages versioned with their provider (a convention).
 
-**Installing.** The admin plugin's server marketplace (`/api/v1/qcli/server/marketplace`) reads the four fields from
-the marketplace's version records (an older marketplace without them: no dependencies, as before):
+**Installing.** The admin plugin's server plugin store (`/api/v1/qcli/server/marketplace`) reads the four fields from
+the plugin store's version records (an older plugin store without them: no dependencies, as before):
 
 - `GET /plan?action=install|update|remove&name=<id>&version=<v>`: what the change does: `install` and `update` (the
   plugins installed or updated with it: the newest version in range that this server can install), `satisfied`,
   `optional` (listed, never installed), `capabilities`, `conflicts` (`missing`, `incompatible`, `invalid`,
   `needs-setup`, `blocked`, `capability`, `breaks-dependent`) and `dependents`; `ok` is false with conflicts (install,
   update) or dependents (remove). A capability nobody present provides is never installed automatically: the
-  conflict names the marketplace's providers.
+  conflict names the plugin store's providers.
 - `POST /installed { name, version?, dependencies? }` installs what it requires first (dependencies before
   dependents, each wheel's integrity checked, marked `auto: true`), then the plugin; `installed` lists them in order.
   `dependencies: false` installs it alone (it shows `needs-dependencies`). A conflict: `409 { error, code:

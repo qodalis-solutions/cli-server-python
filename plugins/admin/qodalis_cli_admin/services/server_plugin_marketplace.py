@@ -345,23 +345,23 @@ def _marketplace_wheel(
         wheel = _choose_wheel([u for u in urls if u.get("filename") in listed])
         if wheel is None:
             raise ConsoleMarketplaceError(
-                502, f"the marketplace lists no wheel of {package}=={version} for this Python ({python})",
+                502, f"the plugin store lists no wheel of {package}=={version} for this Python ({python})",
             )
         expected = listed[wheel["filename"]]
     else:
         expected = target.get("integrity")
         if not isinstance(expected, str) or not _SHA256.fullmatch(expected):
-            raise ConsoleMarketplaceError(502, f"the marketplace has no sha256 of {package}=={version}")
+            raise ConsoleMarketplaceError(502, f"the plugin store has no sha256 of {package}=={version}")
         wheel = _choose_wheel([
             u for u in urls if _hex_to_integrity((u.get("digests") or {}).get("sha256")) == expected
         ])
         if wheel is None:
-            raise ConsoleMarketplaceError(502, "integrity mismatch: the marketplace and PyPI disagree")
+            raise ConsoleMarketplaceError(502, "integrity mismatch: the plugin store and PyPI disagree")
     integrity = _hex_to_integrity((wheel.get("digests") or {}).get("sha256"))
     if integrity is None:
         raise ConsoleMarketplaceError(502, "the PyPI record has no sha256")
     if integrity != expected:
-        raise ConsoleMarketplaceError(502, "integrity mismatch: the marketplace and PyPI disagree")
+        raise ConsoleMarketplaceError(502, "integrity mismatch: the plugin store and PyPI disagree")
     return wheel, integrity
 
 
@@ -529,19 +529,19 @@ def pinned_dependencies(target: Any) -> Optional[list[dict[str, Any]]]:
     pins: dict[str, dict[str, Any]] = {}
     for d in raw:
         if not isinstance(d, Mapping) or not _is_package(d.get("id")) or not _is_version(d.get("version")):
-            raise ConsoleMarketplaceError(502, "invalid marketplace record: dependencies")
+            raise ConsoleMarketplaceError(502, "invalid plugin store record: dependencies")
         digest = _integrity_hex(d.get("integrity"))
         if digest is None:
-            raise ConsoleMarketplaceError(502, f"invalid marketplace record: no sha256 for the dependency {d.get('id')}")
+            raise ConsoleMarketplaceError(502, f"invalid plugin store record: no sha256 for the dependency {d.get('id')}")
         hashes = [digest]
         listed = d.get("hashes")
         if listed is not None:
             if not isinstance(listed, list) or not listed:
-                raise ConsoleMarketplaceError(502, f"invalid marketplace record: a wheel hash of the dependency {d['id']}")
+                raise ConsoleMarketplaceError(502, f"invalid plugin store record: a wheel hash of the dependency {d['id']}")
             for item in listed:
                 h = _integrity_hex(item)
                 if h is None:
-                    raise ConsoleMarketplaceError(502, f"invalid marketplace record: a wheel hash of the dependency {d['id']}")
+                    raise ConsoleMarketplaceError(502, f"invalid plugin store record: a wheel hash of the dependency {d['id']}")
                 if h not in hashes:
                     hashes.append(h)
         key = canonicalize_name(str(d["id"]))
@@ -554,7 +554,7 @@ def pinned_dependencies(target: Any) -> Optional[list[dict[str, Any]]]:
             known["hashes"] += [h for h in hashes if h not in known["hashes"]]
         else:
             raise ConsoleMarketplaceError(
-                400, f"conflicting dependency: the marketplace pins {known['id']} at {known['version']} and {version} (one version per package)",
+                400, f"conflicting dependency: the plugin store pins {known['id']} at {known['version']} and {version} (one version per package)",
             )
     return list(pins.values())
 
@@ -677,10 +677,10 @@ class ServerPluginMarketplace:
     def __init__(self, options: ServerPluginMarketplaceOptions, deps: ServerPluginMarketplaceDeps) -> None:
         url = (options.url or DEFAULT_MARKETPLACE_URL).strip().rstrip("/")
         if not re.match(r"^https?://[^/\s]+", url, re.IGNORECASE):
-            raise ValueError(f"invalid marketplace url: {options.url}")
+            raise ValueError(f"invalid plugin store url: {options.url}")
         install = options.install or "verified"
         if install not in INSTALL_POLICIES:
-            raise ValueError(f"invalid marketplace install policy: {install}")
+            raise ValueError(f"invalid plugin store install policy: {install}")
         pypi = (options.pypi_url or DEFAULT_PYPI_URL).strip().rstrip("/")
         if not re.match(r"^https?://[^/\s]+", pypi, re.IGNORECASE):
             raise ValueError(f"invalid package index: {options.pypi_url}")
@@ -750,7 +750,7 @@ class ServerPluginMarketplace:
             qs["pageSize"] = str(page_size)
         body = await self._get_json(f"{self.url}{MARKETPLACE_API_PATH}/plugins?{urlencode(qs)}")
         if not isinstance(body, dict) or not isinstance(body.get("items"), list):
-            raise ConsoleMarketplaceError(502, "marketplace unreachable")
+            raise ConsoleMarketplaceError(502, "plugin store unreachable")
         everything = body["items"]
         items = [i for i in everything if isinstance(i, dict) and is_valid_server_plugin_name(i.get("name")) and i.get("kind") == "server"]
         filtered = len(items) == len(everything)
@@ -860,7 +860,7 @@ class ServerPluginMarketplace:
         return None
 
     async def _get_json(self, url: str) -> Any:
-        what = "marketplace unreachable" if url.startswith(self.url) else "package index unreachable"
+        what = "plugin store unreachable" if url.startswith(self.url) else "package index unreachable"
         try:
             res = await self._fetch(url, {"Accept": "application/json"}, self._timeout)
         except Exception as exc:  # noqa: BLE001
@@ -883,7 +883,7 @@ class ServerPluginMarketplace:
         if not isinstance(plugin, dict):
             raise ConsoleMarketplaceError(404, f"plugin not found: {name}")
         if plugin.get("name") != name:
-            raise ConsoleMarketplaceError(502, "marketplace unreachable")
+            raise ConsoleMarketplaceError(502, "plugin store unreachable")
         return plugin
 
     # ------------------------------------------------------------------ installed
@@ -1066,7 +1066,7 @@ class ServerPluginMarketplace:
             plugin, own, target = await self._prepare(name, version)
             if canonicalize_name(own["package"]) != canonicalize_name(current["package"]):
                 raise ConsoleMarketplaceError(
-                    409, f"the marketplace's package is {own['package']}, {current['package']} is installed: remove it first",
+                    409, f"the plugin store's package is {own['package']}, {current['package']} is installed: remove it first",
                 )
             if target["version"] == current["version"]:
                 return {
@@ -1265,7 +1265,7 @@ class ServerPluginMarketplace:
                     conflict({
                         "id": entry.id, "kind": "capability", "reason": "capability",
                         "message": f"{frm} needs a plugin that provides {entry.id}: none is installed"
-                        + (f" (the marketplace has: {', '.join(offered)})" if offered else ""),
+                        + (f" (the plugin store has: {', '.join(offered)})" if offered else ""),
                         "requiredBy": [frm],
                     })
                     continue
@@ -1347,7 +1347,7 @@ class ServerPluginMarketplace:
             plugin = await self._fetch_plugin(name)
         except ConsoleMarketplaceError as exc:
             if exc.status == 404:
-                return {"reason": "missing", "message": "the marketplace has no such plugin"}
+                return {"reason": "missing", "message": "the plugin store has no such plugin"}
             raise
         own = _platforms_of(plugin).get(SERVER_PLUGIN_PLATFORM)
         if plugin.get("kind") != "server" or own is None or not _is_package(own.get("package")):
@@ -1446,7 +1446,7 @@ class ServerPluginMarketplace:
         if own is None:
             raise ConsoleMarketplaceError(400, f"not available for {SERVER_PLUGIN_PLATFORM}: {name}")
         if not _is_package(own.get("package")):
-            raise ConsoleMarketplaceError(502, "invalid marketplace record: package")
+            raise ConsoleMarketplaceError(502, "invalid plugin store record: package")
         listed = _listed_versions(plugin, own)
         server = self.server_version
         if version:
@@ -1626,11 +1626,11 @@ class ServerPluginMarketplace:
             pinned = {canonicalize_name(p["id"]) for p in pins}
             for text in missing:
                 if canonicalize_name(Requirement(text).name) not in pinned:
-                    raise ConsoleMarketplaceError(400, f"untrusted dependency: {Requirement(text).name} (not pinned by the marketplace)")
+                    raise ConsoleMarketplaceError(400, f"untrusted dependency: {Requirement(text).name} (not pinned by the plugin store)")
             return {"pinned": wanted}
         untrusted = [Requirement(t).name for t in missing if not is_trusted_dependency(Requirement(t).name, self.trusted_dependencies)]
         if untrusted:
-            raise ConsoleMarketplaceError(400, f"untrusted dependency: {', '.join(untrusted)} (the marketplace pins none and the server does not trust it)")
+            raise ConsoleMarketplaceError(400, f"untrusted dependency: {', '.join(untrusted)} (the plugin store pins none and the server does not trust it)")
         return {"trusted": missing}
 
     async def _resolve_trusted(self, missing: list[str], package: str, directory: str) -> list[dict[str, Any]]:
@@ -1659,7 +1659,7 @@ class ServerPluginMarketplace:
                 continue  # met by the server or the plugins directory (an incompatible server package raises)
             if not is_trusted_dependency(req.name, self.trusted_dependencies):
                 raise ConsoleMarketplaceError(
-                    400, f"untrusted dependency: {req.name} (needed by {parent}; the marketplace pins none and the "
+                    400, f"untrusted dependency: {req.name} (needed by {parent}; the plugin store pins none and the "
                     "server does not trust it)",
                 )
             if len(chosen) >= _MAX_RESOLVED:

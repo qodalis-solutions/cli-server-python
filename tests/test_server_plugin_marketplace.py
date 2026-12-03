@@ -288,7 +288,7 @@ def test_an_unreachable_marketplace_is_502(start):
     host = start()
     host.net.marketplace_down = True
     res = host.get("/plugins")
-    assert (res.status_code, res.json()) == (502, {"error": "marketplace unreachable"})
+    assert (res.status_code, res.json()) == (502, {"error": "plugin store unreachable"})
 
 
 # --------------------------------------------------------------------------- install
@@ -335,7 +335,7 @@ def test_without_pins_a_dependency_the_host_does_not_trust_is_refused(start):
     res = host.install({"name": "hello"})
     assert res.status_code == 400
     assert res.json()["error"] == (
-        "untrusted dependency: qcli-test-missing-dep (the marketplace pins none and the server does not trust it)"
+        "untrusted dependency: qcli-test-missing-dep (the plugin store pins none and the server does not trust it)"
     )
     assert host.pip.calls == [] and not os.path.exists(os.path.join(host.dir, "installed.json"))
 
@@ -381,7 +381,7 @@ def test_without_pins_an_untrusted_transitive_dependency_is_refused(start):
     host.net.add_pypi("evil-package", "1.0")
     res = host.install({"name": "hello"})
     assert (res.status_code, res.json()) == (400, {"error": (
-        "untrusted dependency: evil-package (needed by qcli-test-a; the marketplace pins none and the server does not "
+        "untrusted dependency: evil-package (needed by qcli-test-a; the plugin store pins none and the server does not "
         "trust it)"
     )})
     assert host.pip.calls == [] and not os.path.exists(os.path.join(host.dir, "installed.json"))
@@ -446,7 +446,7 @@ def sri(data: bytes) -> str:
 
 
 def test_a_pin_of_a_binary_package_passes_every_wheel_hash_to_pip(start):
-    """A release without a universal wheel (asyncpg, pymssql): the marketplace pins the sha256 of each of its wheels
+    """A release without a universal wheel (asyncpg, pymssql): the plugin store pins the sha256 of each of its wheels
     (``hashes``) and pip picks the one of this platform."""
     host = start()
     host.net.publish(wheel=lambda v: make_wheel(v, requires=DEPS), dependencies=[
@@ -464,7 +464,7 @@ def test_a_malformed_wheel_hash_is_refused(start):
         {"id": "qcli-test-missing-dep", "version": "1.4.0", "integrity": sri(b"a"), "range": "*", "hashes": [sri(b"a"), "md5-x"]},
     ])
     res = host.install({"name": "hello"})
-    assert res.status_code == 502 and res.json()["error"] == "invalid marketplace record: a wheel hash of the dependency qcli-test-missing-dep"
+    assert res.status_code == 502 and res.json()["error"] == "invalid plugin store record: a wheel hash of the dependency qcli-test-missing-dep"
     assert host.pip.calls == []
 
 
@@ -486,7 +486,7 @@ def test_one_package_pinned_at_two_versions_is_refused(start):
     ])
     res = other.install({"name": "hello"})
     assert (res.status_code, res.json()) == (400, {"error": (
-        "conflicting dependency: the marketplace pins qcli-test-missing-dep at 1.4.0 and 1.1.0 (one version per package)"
+        "conflicting dependency: the plugin store pins qcli-test-missing-dep at 1.4.0 and 1.1.0 (one version per package)"
     )})
     assert other.pip.calls == []
 
@@ -560,7 +560,7 @@ def test_a_dependency_the_marketplace_did_not_pin_is_refused(start):
         {"id": "qcli-test-other", "version": "1.0.0", "integrity": digest, "range": "*"},
     ])
     res = host.install({"name": "hello"})
-    assert res.json() == {"error": "untrusted dependency: qcli-test-missing-dep (not pinned by the marketplace)"}
+    assert res.json() == {"error": "untrusted dependency: qcli-test-missing-dep (not pinned by the plugin store)"}
     assert host.pip.calls == []
 
 
@@ -573,7 +573,7 @@ def test_a_package_of_the_server_at_another_version_is_never_installed_beside_it
 
 
 @pytest.mark.parametrize("change,status,message", [
-    ({"marketplace_integrity": "sha256-" + "A" * 43 + "="}, 502, "integrity mismatch: the marketplace and PyPI disagree"),
+    ({"marketplace_integrity": "sha256-" + "A" * 43 + "="}, 502, "integrity mismatch: the plugin store and PyPI disagree"),
     ({"wheel": lambda v: make_wheel(v, entry_points="")}, 400, f"not a server plugin package: {HELLO_PACKAGE} (no qodalis_cli.plugins entry point)"),
     ({"wheel": lambda v: make_wheel(v, requires=["qodalis-cli-server>=2.0"])}, 400,
      f"incompatible: {HELLO_PACKAGE}==1.2.0 needs qodalis-cli-server>=2.0 (this server has {SERVER_VERSION})"),
@@ -621,7 +621,7 @@ def test_a_wheel_the_marketplace_does_not_list_is_refused_never_pypis_hash_alone
     ])
     res = host.install({"name": "hello"})
     assert (res.status_code, res.json()) == (
-        502, {"error": f"the marketplace lists no wheel of {HELLO_PACKAGE}==1.2.0 for this Python "
+        502, {"error": f"the plugin store lists no wheel of {HELLO_PACKAGE}==1.2.0 for this Python "
                        f"({sys.version_info.major}.{sys.version_info.minor})"},
     )
     _no_wheel_installed(host)
@@ -633,7 +633,7 @@ def test_the_marketplace_and_pypi_disagreeing_on_the_listed_file_is_refused(star
         {"path": f"{HELLO_MODULE}-1.2.0-py3-none-any.whl", "integrity": "sha256-" + "C" * 43 + "="},
     ])
     res = host.install({"name": "hello"})
-    assert (res.status_code, res.json()) == (502, {"error": "integrity mismatch: the marketplace and PyPI disagree"})
+    assert (res.status_code, res.json()) == (502, {"error": "integrity mismatch: the plugin store and PyPI disagree"})
     _no_wheel_installed(host)
 
 
@@ -645,7 +645,7 @@ def test_without_files_the_marketplace_integrity_must_name_a_pypi_wheel(start):
     bare = start("bare")
     bare.net.publish(versions=["1.2.0"], marketplace_files=None, marketplace_integrity=None)
     res = bare.install({"name": "hello"})
-    assert (res.status_code, res.json()) == (502, {"error": f"the marketplace has no sha256 of {HELLO_PACKAGE}==1.2.0"})
+    assert (res.status_code, res.json()) == (502, {"error": f"the plugin store has no sha256 of {HELLO_PACKAGE}==1.2.0"})
     _no_wheel_installed(bare)
 
 

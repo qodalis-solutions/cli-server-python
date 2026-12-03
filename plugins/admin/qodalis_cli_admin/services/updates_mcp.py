@@ -48,9 +48,9 @@ class UpdatesMcpToolProvider:
             McpTool(
                 name="updates_list",
                 description=(
-                    "List the available updates: Console and server plugins installed from the marketplace with a "
+                    "List the available updates: Console and server plugins installed from the plugin store with a "
                     "newer version, plugins added in code with a newer package, and the server package; check: true "
-                    "asks the marketplace first"
+                    "asks the plugin store first"
                 ),
                 input_schema=object_schema({
                     "check": {"type": "boolean", "description": "Check now instead of answering the last result"},

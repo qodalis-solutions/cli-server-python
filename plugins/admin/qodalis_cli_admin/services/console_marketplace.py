@@ -393,7 +393,7 @@ def _latest_listed(plugin: Mapping[str, Any]) -> Optional[dict[str, Any]]:
 
 def _planned_files(files: Any) -> list[dict[str, Any]]:
     """The files to store: exactly one ``.js`` (as ``extension.js``) and at most one ``.css`` (``extension.css``)."""
-    invalid = ConsoleMarketplaceError(502, "invalid marketplace record: files")
+    invalid = ConsoleMarketplaceError(502, "invalid plugin store record: files")
     if not isinstance(files, list) or not files or len(files) > 2:
         raise invalid
     out: list[dict[str, Any]] = []
@@ -476,10 +476,10 @@ class ConsoleMarketplace:
     def __init__(self, options: ConsoleMarketplaceOptions, deps: ConsoleMarketplaceDeps) -> None:
         url = (options.url or DEFAULT_MARKETPLACE_URL).strip().rstrip("/")
         if not re.match(r"^https?://[^/\s]+", url, re.IGNORECASE):
-            raise ValueError(f"invalid marketplace url: {options.url}")
+            raise ValueError(f"invalid plugin store url: {options.url}")
         install = options.install or "verified"
         if install not in INSTALL_POLICIES:
-            raise ValueError(f"invalid marketplace install policy: {install}")
+            raise ValueError(f"invalid plugin store install policy: {install}")
         self.url = url
         self.install = install
         self.dir = os.path.abspath(options.dir or resolve_console_plugins_dir(os.path.abspath("qcli-data")))
@@ -521,7 +521,7 @@ class ConsoleMarketplace:
             params["pageSize"] = str(page_size)
         body = await self._get_json(f"/plugins?{urlencode(params)}")
         if not isinstance(body, dict) or not isinstance(body.get("items"), list):
-            raise ConsoleMarketplaceError(502, "marketplace unreachable")
+            raise ConsoleMarketplaceError(502, "plugin store unreachable")
         everything = body["items"]
         # Only Console plugins (kind ``dashboard``, or ``console``), whatever an older marketplace sends
         items = [
@@ -636,15 +636,15 @@ class ConsoleMarketplace:
         try:
             res = await self._fetch(f"{self.url}{MARKETPLACE_API_PATH}{path}", {"Accept": "application/json"}, self._timeout)
         except Exception:
-            raise ConsoleMarketplaceError(502, "marketplace unreachable") from None
+            raise ConsoleMarketplaceError(502, "plugin store unreachable") from None
         if res.status == 404:
             return None
         if not res.ok:
-            raise ConsoleMarketplaceError(502, "marketplace unreachable")
+            raise ConsoleMarketplaceError(502, "plugin store unreachable")
         try:
             return res.json()
         except Exception:
-            raise ConsoleMarketplaceError(502, "marketplace unreachable") from None
+            raise ConsoleMarketplaceError(502, "plugin store unreachable") from None
 
     async def _fetch_plugin(self, name: Any) -> dict[str, Any]:
         """A plugin's details with its versions.  400 for an invalid name, 404 when the marketplace does not list it.
@@ -661,7 +661,7 @@ class ConsoleMarketplace:
             and same_console_plugin(plugin["name"], name)
         )
         if plugin.get("name") != name and not aliased:
-            raise ConsoleMarketplaceError(502, "marketplace unreachable")
+            raise ConsoleMarketplaceError(502, "plugin store unreachable")
         return {**plugin, "versions": plugin["versions"] if isinstance(plugin.get("versions"), list) else []}
 
     # ------------------------------------------------------------------ installed

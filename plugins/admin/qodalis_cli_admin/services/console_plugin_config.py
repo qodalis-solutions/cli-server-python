@@ -244,7 +244,7 @@ class ConsolePluginsConfigProvider(ICliConfigProvider, ICliConfigWriter):
     id = CONSOLE_PLUGINS_CONFIG_PROVIDER_ID
     aliases = (LEGACY_CONSOLE_PLUGINS_CONFIG_PROVIDER_ID,)
     title = "Console plugins"
-    description = "Settings of the Console plugins installed from the marketplace"
+    description = "Settings of the Console plugins installed from the plugin store"
     order = 85
     required_permission = None
     #: The provider has no store of its own (the registry's resolution picks one).

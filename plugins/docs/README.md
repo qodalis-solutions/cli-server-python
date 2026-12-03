@@ -119,7 +119,7 @@ Send `Authorization: Bearer <token>` with every request.
 
 ## Install from the Console
 
-Installable at runtime from the server marketplace (the Console's Plugins → Marketplace, or
+Installable at runtime from the server plugin store (the Console's Plugins → Store, or
 `admin plugins install docs`; it loads at the next start), or in code through the same entry, its options the
 defaults of the settings below (a saved setting overrides them):
 

@@ -216,14 +216,14 @@ name of `set_console_path()`.
 The Console was called the admin dashboard before; see [Renamed from "dashboard"](#renamed-from-dashboard) for what
 keeps working under the old names.
 
-## Console plugins from the marketplace
+## Console plugins from the plugin store
 
 A *Console plugin* is an npm package whose bundle is a Console extension (`extension.js`, optional
 `extension.css`, built with `@qodalis/console-kit`'s `defineExtension`), listed in the
-[plugin marketplace](https://plugins.qodalis.com) with `kind: "dashboard"` (the wire value; `kind: "console"` is
+[plugin store](https://plugins.qodalis.com) with `kind: "dashboard"` (the wire value; `kind: "console"` is
 accepted too). The admin plugin lists them, installs,
 updates and removes them at runtime, and serves them from the server's own origin. A plugin runs inside the Console
-with the signed-in user's rights, so by default only verified publishers' plugins can be installed. The marketplace is
+with the signed-in user's rights, so by default only verified publishers' plugins can be installed. The plugin store is
 on by default; the same contract and JSON as the Node and .NET servers.
 
 ```python
@@ -243,10 +243,10 @@ admin = (
 
 | Option | Default | Description |
 |---|---|---|
-| `url` | `https://plugins.qodalis.com` | The marketplace (its public API at `/api/v1/qcli/marketplace`) |
+| `url` | `https://plugins.qodalis.com` | The plugin store (its public API at `/api/v1/qcli/marketplace`) |
 | `install` | `verified` | `verified`: listed versions of verified publishers only; `listed`: any listed version; `off`: browse only |
 | `dir` | `<data_dir>/console-plugins` | Where installed plugins are kept: the server's `data_dir` (`CliServerOptions(data_dir=...)`, else `QCLI_DATA_DIR`, else `./qcli-data`), so one option moves every folder; an explicit `dir` wins and is used as given. An old `<data_dir>/dashboard-plugins` is renamed to `console-plugins` on the first start (logged once by the `qcli-admin` logger: `moved the Console plugins folder <old> to <new>`); when both exist, `console-plugins` is used |
-| `fetch` | the standard library (`urllib`, in a thread) | The HTTP client for the marketplace and the CDNs: `async fetch(url, headers, timeout) -> MarketplaceResponse(status, body, headers)` (tests pass a fake) |
+| `fetch` | the standard library (`urllib`, in a thread) | The HTTP client for the plugin store and the CDNs: `async fetch(url, headers, timeout) -> MarketplaceResponse(status, body, headers)` (tests pass a fake) |
 | `cdns` | jsDelivr, unpkg | Where bundles are downloaded from, in order |
 | `timeout` | `15` | Timeout of each request, in seconds |
 
@@ -257,13 +257,13 @@ The folders must be writable. When one cannot be created or written (a container
 default `./qcli-data` in a read-only app folder), the plugin logs one WARNING at startup naming it, and installing,
 updating or removing a Console or server plugin answers 500 with the folder and what to set:
 `{ "error": "cannot write the plugins folder /app/qcli-data/console-plugins: permission denied (EACCES). Set data_dir (or QCLI_DATA_DIR) to a writable folder" }`
-(with an explicit `dir`: `Set the marketplace's dir to a writable folder`). `admin console install` and `admin
+(with an explicit `dir`: `Set the plugin store's dir to a writable folder`). `admin console install` and `admin
 plugins install` print it as `Error: ...`. Only the folder and the error code are named.
 
-**Installing** reads the plugin (`GET /plugins/{name}` of the marketplace) and takes the newest listed version this
+**Installing** reads the plugin (`GET /plugins/{name}` of the plugin store) and takes the newest listed version this
 Console runs (`consoleApi`, else `dashboardApi`, 1 or less) unless one is given, checks the trust policy, downloads each file of the
 version record (`files: [{ path, integrity, size }]`, read from `/plugins/{name}/versions/{version}` when the details
-leave them out) from jsDelivr, then unpkg (5 MB at most each), and checks its bytes against the marketplace's `sha384-`
+leave them out) from jsDelivr, then unpkg (5 MB at most each), and checks its bytes against the plugin store's `sha384-`
 integrity before anything is written: a mismatch on every CDN is a 502 and stores nothing. The files are stored as
 `<dir>/<name>/<version>/extension.js|css` (a scoped name `@scope/name` as the directory `@scope+name`; names and
 versions are validated, so nothing leaves `dir`) and listed in `<dir>/installed.json`, written atomically (a temporary
@@ -303,9 +303,9 @@ the entry carrying `?v=<hash>`; the plugin's `asset_routes`, mounted by `mount_p
 previous version's files (updating to the installed version does nothing); a removal unregisters the page and deletes
 the files. `installedBy` is the signed-in user, `anonymous` for a command on a server without sign-in.
 
-At startup the plugin registers what `installed.json` lists, without the marketplace; a plugin whose files are missing
+At startup the plugin registers what `installed.json` lists, without the plugin store; a plugin whose files are missing
 or no longer match their integrity, or whose id another extension took, is skipped with a warning. Plugins mounted
-after the admin plugin cannot take a marketplace page's id, so mount the admin plugin after the plugins with pages of
+after the admin plugin cannot take a plugin store page's id, so mount the admin plugin after the plugins with pages of
 their own.
 
 Every change is audited (`console.plugin.install`, `console.plugin.update`, `console.plugin.remove`: target the
@@ -317,7 +317,7 @@ previousVersion? }`, audience `admin:access`), so open Consoles (new and old) re
 before the rename keep their `dashboard.plugin.*` names.
 
 **Official modules under their old package name.** A plugin installed as `@qodalis/cli-dashboard-module-<id>` is the
-same plugin as `@qodalis/console-module-<id>`: the marketplace answers the old name with the entry under the new one
+same plugin as `@qodalis/console-module-<id>`: the plugin store answers the old name with the entry under the new one
 (listing the old name in its `aliases`), `GET /installed` and the update checker offer the new package as its update
 (also at the same version), and updating replaces the old record and its folder with the new package (same page id,
 so open pages and links keep working). Installing the new name while the old one is installed answers 409 `already
@@ -327,7 +327,7 @@ counts as added in code for both.
 ### Settings of Console plugins
 
 A Console plugin may declare settings with defaults, in the config providers' entry model: `qodalis.config.entries`
-of its package.json, published by the marketplace as `config: { entries }` of the version record:
+of its package.json, published by the plugin store as `config: { entries }` of the version record:
 
 ```json
 {
@@ -341,7 +341,7 @@ of its package.json, published by the marketplace as `config: { entries }` of th
 
 Types `string`, `number`, `boolean`, `string[]`, `enum`, `json`, `duration` and `url`, **never `secret`** (a Console
 plugin runs in the browser: it cannot keep one). Keys match `^[a-zA-Z][a-zA-Z0-9_.-]{0,63}$`, at most 50 entries, an
-`enum` has `validation.options`, every default passes its own validation, at most 32 KB of JSON. The marketplace
+`enum` has `validation.options`, every default passes its own validation, at most 32 KB of JSON. The plugin store
 rejects versions breaking these rules; the server checks them again (`parse_console_plugin_config`), and a version
 whose settings fail installs **without settings**, the response carrying
 `"warnings": ["the settings of <name>@<version> are invalid and were ignored: <reason>"]`. Settings missing from the
@@ -413,7 +413,7 @@ and the section's version, `{ "values": {}, "version": null }` for a plugin with
 { "values": { "refreshSeconds": 60, "columns": ["name", "status"], "mode": "compact" }, "version": "1" }
 ```
 
-### Marketplace API
+### Plugin store API
 
 Mounted at `/api/v1/qcli/console/marketplace`, and at its old path `/api/v1/qcli/dashboard/marketplace` with the same
 route permissions. Reading needs `admin:access`; `POST`, `PUT` and `DELETE` need `console:install` (core catalog,
@@ -424,17 +424,17 @@ are `{ "error": "..." }` (with `errors`, per key, when settings are refused).
 | Method | Endpoint | Description |
 |---|---|---|
 | GET | `/` | `{ "marketplaceUrl": "https://plugins.qodalis.com", "install": "verified", "consoleApi": 1, "dashboardApi": 1 }` (`dashboardApi`: the same value, for older Consoles) |
-| GET | `/plugins?query=&page=&pageSize=` | The marketplace's Console plugins (asked as `kind=dashboard&dashboardApi=1`, which every marketplace answers; items of kind `dashboard` or `console`) (`{ items, total, page, pageSize }`); items of another kind are dropped (an older marketplace ignores `kind`; `total` is then the number of Console items), each item annotated (below); 502 `{ "error": "marketplace unreachable" }` |
+| GET | `/plugins?query=&page=&pageSize=` | The plugin store's Console plugins (asked as `kind=dashboard&dashboardApi=1`, which every plugin store answers; items of kind `dashboard` or `console`) (`{ items, total, page, pageSize }`); items of another kind are dropped (an older plugin store ignores `kind`; `total` is then the number of Console items), each item annotated (below); 502 `{ "error": "plugin store unreachable" }` |
 | GET | `/plugins/{name}` | One plugin with its `versions`, annotated; each version also `allowed` and `blockedReason`; 404 when not listed |
-| GET | `/installed` | The installed plugins (below); `updateAvailable` when the marketplace answers |
+| GET | `/installed` | The installed plugins (below); `updateAvailable` when the plugin store answers |
 | GET | `/installed/{name}/config` | `{ values, version }`: the values of its settings (stored over defaults) and the section's version; `{ values: {}, version: null }` without settings |
-| POST | `/installed` | `{ name, version?, config? }`: 201 with the installed plugin (`warnings` when its settings were ignored); 400 invalid name or version, `needs Console API 2`, `validation failed` with `errors`; 403 `publisher not verified`, `install disabled`; 404 unknown plugin or version; 409 already installed, id taken; 502 `marketplace unreachable`, `integrity mismatch: <path>`, `download failed: <path>` |
+| POST | `/installed` | `{ name, version?, config? }`: 201 with the installed plugin (`warnings` when its settings were ignored); 400 invalid name or version, `needs Console API 2`, `validation failed` with `errors`; 403 `publisher not verified`, `install disabled`; 404 unknown plugin or version; 409 already installed, id taken; 502 `plugin store unreachable`, `integrity mismatch: <path>`, `download failed: <path>` |
 | PUT | `/installed/{name}` | `{ version?, config? }`: updates (default: the newest fitting version), same checks; the plugin with `configDropped`; 404 when not installed |
 | DELETE | `/installed/{name}` | Removes the plugin and its settings; 404 when not installed |
 
 Scoped names go in the path raw (`/installed/@acme/tickets`) or encoded (`/installed/%40acme%2Ftickets`).
 
-A `GET /plugins` item is the marketplace's item plus:
+A `GET /plugins` item is the plugin store's item plus:
 
 ```json
 {
@@ -474,9 +474,9 @@ the list form `[{ "ecosystem": "pypi", "name": ... }]`), else whether the server
 
 `hasConfig`: the plugin has settings (the section `console-plugins.<id>`).
 
-## Server plugins from the marketplace
+## Server plugins from the plugin store
 
-Server plugins (`kind: "server"` in the [plugin marketplace](https://plugins.qodalis.com)) have a package per server
+Server plugins (`kind: "server"` in the [plugin store](https://plugins.qodalis.com)) have a package per server
 platform; this server installs the **Python** one (`platforms.python`) at runtime, into
 `<data dir>/server-plugins`, and loads it at the next start (see the server's README,
 [Server plugins installed from code or the Console](../../README.md#server-plugins-installed-from-code-or-the-console)).
@@ -495,11 +495,11 @@ An install (`POST /installed` or `admin plugins install <name>[@version]`), refu
 check fails:
 
 1. The plugin must be a server plugin with a Python package, allowed by the trust policy, installable at runtime
-   (`autoInstall`), its version's server range satisfied (`serverVersion` is sent to the marketplace), and not set up
+   (`autoInstall`), its version's server range satisfied (`serverVersion` is sent to the plugin store), and not set up
    by the host (409 `already installed by the host`).
-2. The wheel is one the marketplace lists for the version (`files`: the exact filename, a pure-Python wheel first, else
-   the most specific one for this Python; an older marketplace without `files`: the PyPI wheel of its `integrity`). Its
-   sha256 must match the marketplace's and PyPI's (502 `integrity mismatch`), and a version the marketplace lists no
+2. The wheel is one the plugin store lists for the version (`files`: the exact filename, a pure-Python wheel first, else
+   the most specific one for this Python; an older plugin store without `files`: the PyPI wheel of its `integrity`). Its
+   sha256 must match the plugin store's and PyPI's (502 `integrity mismatch`), and a version the plugin store lists no
    wheel of for this Python is refused (502): PyPI's hash alone is never enough.
 3. The wheel must be that package and version, declare a `qodalis_cli.plugins` entry point and accept this server's
    version in its `Requires-Dist` on `qodalis-cli-server` / `qodalis-cli-server-abstractions` (400 otherwise).
@@ -537,7 +537,7 @@ A removal deletes the files listed in the package's `RECORD` (its dependencies s
 }] }
 ```
 
-### Server marketplace API
+### Server plugin store API
 
 Mounted at `/api/v1/qcli/server/marketplace`. Reading needs `admin:access`; changes need **`plugins:install`** (core
 catalog, group Server). Errors are `{ "error": "..." }`.
@@ -545,7 +545,7 @@ catalog, group Server). Errors are `{ "error": "..." }`.
 | Method | Endpoint | Description |
 |---|---|---|
 | GET | `/` | `{ marketplaceUrl, install, platform: "python", serverVersion, enabled }` |
-| GET | `/plugins?query=&page=&pageSize=&platform=` | The marketplace's server plugins: `platform` `this` (default: asked with `kind=server&platform=python&serverVersion=`), `all` (`kind=server`, every server plugin), `node`, `python` or `dotnet` (passed on as `platform=`), 400 for anything else; a plugin without a Python package is listed with `platform: null`, `allowed: false`, `blockedReason: "not available for python"`. Each with `platform` (`{ package, latest, installed, compatible, reason? }`), `otherPlatforms`, `autoInstall`, `needsConfiguration`, `updateAvailable`, `allowed`, `blockedReason` |
+| GET | `/plugins?query=&page=&pageSize=&platform=` | The plugin store's server plugins: `platform` `this` (default: asked with `kind=server&platform=python&serverVersion=`), `all` (`kind=server`, every server plugin), `node`, `python` or `dotnet` (passed on as `platform=`), 400 for anything else; a plugin without a Python package is listed with `platform: null`, `allowed: false`, `blockedReason: "not available for python"`. Each with `platform` (`{ package, latest, installed, compatible, reason? }`), `otherPlatforms`, `autoInstall`, `needsConfiguration`, `updateAvailable`, `allowed`, `blockedReason` |
 | GET | `/plugins/{name}` | One plugin with its platforms and versions (Python versions with `allowed` and `blockedReason`) |
 | GET | `/installed` | The installed plugins: `status` `loaded`, `pending` (runs after a restart), `needs-configuration` (`missing`), `needs-dependencies` (`dependencies`), `failed` (`error`), `skipped` or `removed` (still running), `loadedVersion` (the version this process runs, also while it waits for its settings), `settings` (its settings provider, `config get <id>`, once it registered one), `updateAvailable`; its plugin dependencies (`requires`, `optional`, `requiresCapability`, `provides`, `dependencies`, `dependents`, `auto` for one installed as a dependency) |
 | GET | `/plan?action=install\|update\|remove&name=&version=` | What the change does to the other plugins: `install`, `update`, `satisfied`, `optional`, `capabilities`, `conflicts`, `dependents`, `ok` ([plugin dependencies](../../README.md#plugin-dependencies)) |
@@ -555,9 +555,9 @@ catalog, group Server). Errors are `{ "error": "..." }`.
 
 ## Updates
 
-With the marketplace on, the admin plugin checks for updates every 6 hours (a job `updates:check` of the jobs plugin
+With the plugin store on, the admin plugin checks for updates every 6 hours (a job `updates:check` of the jobs plugin
 when one is mounted, else a task; the first check 60 s after the app started, or once the last result is 6 hours old):
-Console and server plugins installed from the marketplace with a newer version (updated from the Console),
+Console and server plugins installed from the plugin store with a newer version (updated from the Console),
 plugins the host adds in code whose package has a newer version (with the install command per platform), and a newer
 `qodalis-cli-server` on PyPI. Each update is a notification (`update:*`, permission `updates:read`), resolved once it
 no longer applies or right after the plugin is updated or removed. The last result is kept in
@@ -683,8 +683,8 @@ with `config set console-plugins.<id>.<key> <value>` (`config:write`). Lists tak
 | `admin plugins enable <id>`, `admin plugins disable <id>` | `admin:access` | Turns a module's commands on or off, like `POST /plugins/{id}/toggle` but idempotent (`... is already enabled.`); the `admin` module itself cannot be disabled from the terminal |
 | `admin clients [--json]` | `admin:access` | Connected WebSocket clients: id, type, connected since, address (`GET /ws/clients`) |
 | `admin logs [--level warn,error] [--search <text>] [--service <source>] [--since 5m\|1h\|7d\|<ISO date>] [-n 50] [--json]` | `admin:access`, `logs:read` | The newest matching log entries (1-1000), oldest first, from the log buffer (`--service` matches the logger name) |
-| `admin console`, `admin console list [--json]` | `admin:access` | The Console plugins installed from the marketplace: page id, package, version (and whether an update is available), when and by whom (`GET /console/marketplace/installed`) |
-| `admin console search [<query>] [--json]` | `admin:access` | The marketplace's Console plugins: package, version, publisher, installed / installable / blocked and why, a missing server plugin (`GET /console/marketplace/plugins`) |
+| `admin console`, `admin console list [--json]` | `admin:access` | The Console plugins installed from the plugin store: page id, package, version (and whether an update is available), when and by whom (`GET /console/marketplace/installed`) |
+| `admin console search [<query>] [--json]` | `admin:access` | The plugin store's Console plugins: package, version, publisher, installed / installable / blocked and why, a missing server plugin (`GET /console/marketplace/plugins`) |
 | `admin console info <name> [--json]` | `admin:access` | An installed plugin: page, files, and its settings with their values, defaults and rules (`*` marks a changed value) |
 | `admin console install <name>[@version] [--config '<json>']` | `admin:access`, `console:install` | Installs the newest version this Console runs, or the one given, with values for its settings, with the API's checks (`POST /console/marketplace/installed`) |
 | `admin console update <name> [--config '<json>']` | `admin:access`, `console:install` | Updates to the newest version, reporting the settings it drops (`PUT /console/marketplace/installed/{name}`) |
@@ -789,7 +789,7 @@ No changes are waiting for a restart.
 
 ### `admin plugins search|installed|install|update|remove|deps`
 
-Server plugins from the marketplace (`search` and `installed` need `admin:access`; changes `plugins:install`):
+Server plugins from the plugin store (`search` and `installed` need `admin:access`; changes `plugins:install`):
 
 ```text
 > admin plugins install weather
@@ -839,7 +839,7 @@ keeps working; new code uses the new names. The wire behaviour is the same as th
 | `@qodalis/cli-dashboard-module-<id>` | `@qodalis/console-module-<id>` | recognised everywhere (same page id); an install under the old name is updated to the new package |
 | `@qodalis/cli-server-dashboard` | `@qodalis/console` | looked up after the new name (npm and sibling repo `cli-server-dashboard`) |
 | updates result `dashboardPlugins` | `consolePlugins` | both sent, the same list; update items keep `kind: "dashboard"`, notification keys `update:dashboard:<pkg>` unchanged |
-| marketplace info `dashboardApi` | `consoleApi` | both sent; records are read as `consoleApi`, else `dashboardApi` |
+| plugin store info `dashboardApi` | `consoleApi` | both sent; records are read as `consoleApi`, else `dashboardApi` |
 | bundled folder `dashboard/`, script `copy_dashboard.py` | `console/`, `copy_console.py` | none (internal) |
 
 Python: every renamed name keeps its old one as a deprecated alias, without a runtime warning

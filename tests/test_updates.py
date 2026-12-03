@@ -225,9 +225,9 @@ async def test_a_marketplace_that_does_not_answer_keeps_the_last_items_and_their
     server = FakeServerMarketplace([weather_item({"version": "1.0.0", "source": "marketplace"})])
     c, notifications = checker(server=server)
     await c.check()
-    server.fail = RuntimeError("marketplace unreachable")
+    server.fail = RuntimeError("plugin store unreachable")
     result = await c.check()
-    assert result["error"] == "server plugins: marketplace unreachable"
+    assert result["error"] == "server plugins: plugin store unreachable"
     assert [i["name"] for i in result["serverPlugins"]] == ["weather"]
     assert notifications.get("update:server:weather") is not None
 
@@ -247,10 +247,10 @@ async def test_several_failures_are_listed_together():
     pypi = FakePypi({})
     pypi.down = True
     server = FakeServerMarketplace([])
-    server.fail = RuntimeError("marketplace unreachable")
+    server.fail = RuntimeError("plugin store unreachable")
     c, _ = checker(fetch=pypi.fetch, server=server)
     result = await c.check()
-    assert result["error"] == "server plugins: marketplace unreachable; server package: package index unreachable"
+    assert result["error"] == "server plugins: plugin store unreachable; server package: package index unreachable"
     assert result["server"] is None
 
 
@@ -462,7 +462,7 @@ def test_the_marketplace_down_keeps_the_last_items_and_says_why(start):  # noqa:
     assert h.client.post(f"{UPDATES}/check", headers=h.auth()).json()["count"] == 1
     net.marketplace_down = True
     res = h.client.post(f"{UPDATES}/check", headers=h.auth()).json()
-    assert res["error"] == "Console plugins: marketplace unreachable; server plugins: marketplace unreachable"
+    assert res["error"] == "Console plugins: plugin store unreachable; server plugins: plugin store unreachable"
     assert [i["name"] for i in res["consolePlugins"]] == [TICKETS]
 
 
