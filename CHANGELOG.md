@@ -4,9 +4,10 @@ Notable changes to the Python CLI server packages (`qodalis-cli-server`, `qodali
 `qodalis-cli-server-plugin-*`). Every package shares one version with the .NET and Node servers (`1.0.0b19` is
 PEP 440 for `1.0.0-beta.19`).
 
-## Unreleased
+## 1.0.0b37
 
 - The marketplace is now called the plugin store in every text a person reads (command descriptions and output, messages of the admin plugin's API, permission descriptions, logs, READMEs). Paths, permissions, settings and option names keep their names.
+- The admin plugin embeds Qodalis Console 1.0.0-beta.34 (the same wording in the 11 languages).
 
 ## 1.0.0b36
 
