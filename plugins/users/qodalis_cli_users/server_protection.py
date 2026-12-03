@@ -66,7 +66,7 @@ HTTP_RULES: list[Rule] = [
     # Audit plugin (the users plugin mounts it).
     (re.compile(r"^/api/v1/qcli/audit/?$"), frozenset({"GET", "HEAD"}), "audit:read"),
     (re.compile(r"^/api/v1/qcli/audit/?$"), None, "audit:clear"),
-    (re.compile(r"^/api/(v1/)?qcli/execute(/stream)?/?$"), None, "commands:execute"),
+    (re.compile(r"^/api/(v1/)?qcli/execute(/stream(/answer)?)?/?$"), None, "commands:execute"),
     # MCP endpoint (tools run commands; each tool also needs the processor's
     # required permissions).
     (re.compile(r"^/api/qcli/mcp/?$"), None, "commands:execute"),
@@ -107,7 +107,7 @@ def http_permission(path: str, method: str, base_paths: list[str] | None = None)
         if pattern.match(path) and (methods is None or method in methods):
             return permission
     for base in base_paths or []:
-        if re.match(rf"^{re.escape(base)}/execute(/stream)?/?$", path):
+        if re.match(rf"^{re.escape(base)}/execute(/stream(/answer)?)?/?$", path):
             return "commands:execute"
     return None
 

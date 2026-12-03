@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any, TypeVar
 
+from qodalis_cli_server_abstractions import limit_table_rows
+
 from ..models.cli_server_output import CliServerTableOutput, CliServerTablePage
 from ..models.cli_server_response import CliServerResponse
 
@@ -30,12 +32,8 @@ def apply_output_limits(output: _Output, max_rows: int) -> _Output:
             rows=output.rows[:max_rows],
             page=_truncated_page(max_rows, len(output.rows)),
         )
-    if isinstance(output, dict) and output.get("type") == "table" and output.get("page") is None:
-        rows: list[Any] = output.get("rows") or []
-        if len(rows) <= max_rows:
-            return output
-        page = _truncated_page(max_rows, len(rows)).model_dump(by_alias=True, exclude_none=True)
-        return {**output, "rows": rows[:max_rows], "page": page}  # type: ignore[return-value]
+    if isinstance(output, dict):
+        return limit_table_rows(output, max_rows)  # type: ignore[return-value]
     return output
 
 
