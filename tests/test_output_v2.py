@@ -376,3 +376,19 @@ def test_demo_output_prompt() -> None:
         "command": "demo", "chainCommands": ["output"], "args": {"prompt": True, "yes": True},
     }).json()
     assert body["outputs"][-2] == {"type": "text", "value": "Answer: yes"}
+
+
+async def test_mcp_text_comes_from_the_downgraded_blocks() -> None:
+    from qodalis_cli.mcp import CommandsMcpToolProvider
+    from qodalis_cli.mcp.core import McpCallContext
+    from qodalis_cli.services import CliCommandExecutorService, CliCommandRegistry
+
+    registry = CliCommandRegistry()
+    registry.register(TypedProcessor())
+    registry.register(AskProcessor())
+    provider = CommandsMcpToolProvider(registry, CliCommandExecutorService(registry))
+    tools = {t.name: t for t in provider.get_tools(McpCallContext())}
+    result = await tools["typed"].call({}, McpCallContext())
+    assert result.text == "Jobs\nName | Size | On\nbackup | 1.5 KB | yes\n1 running"
+    asked = await tools["ask"].call({}, McpCallContext())
+    assert asked.is_error and "This command needs an answer: Delete 14 runs?" in asked.text
