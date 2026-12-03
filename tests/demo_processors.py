@@ -12,6 +12,7 @@ if _DEMO not in sys.path:
 
 from processors import (  # noqa: E402
     CliBase64CommandProcessor,
+    CliDemoCommandProcessor,
     CliEchoCommandProcessor,
     CliHashCommandProcessor,
     CliStatusCommandProcessor,
@@ -20,6 +21,7 @@ from processors import (  # noqa: E402
 
 __all__ = [
     "CliBase64CommandProcessor",
+    "CliDemoCommandProcessor",
     "CliEchoCommandProcessor",
     "CliHashCommandProcessor",
     "CliStatusCommandProcessor",

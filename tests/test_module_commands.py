@@ -104,7 +104,7 @@ def test_demo_commands_are_the_demo_module():
     result = _load_demo().create_demo_server()
 
     demo = next(m for m in result.builder.modules if m.name == "demo")
-    demo_commands = ["echo", "status", "time", "hello", "math", "system", "hash", "base64"]
+    demo_commands = ["echo", "status", "time", "hello", "math", "system", "hash", "base64", "demo"]
     assert [p.command for p in demo.processors] == demo_commands
     for command in demo_commands:
         processor = result.registry.find_processor(command)

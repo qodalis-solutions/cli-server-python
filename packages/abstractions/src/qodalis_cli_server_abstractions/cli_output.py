@@ -461,9 +461,7 @@ def _flag_set(args: Mapping[str, Any] | None, flag: str | None) -> bool:
     if not flag or not args:
         return False
     value = args.get(flag)
-    if isinstance(value, str):
-        return value.strip().lower() not in ("", "false", "0", "no")
-    return value is not None and value is not False
+    return value is True or value == "true"
 
 
 def _options(options: Sequence[Any]) -> list[dict[str, str]]:
@@ -485,12 +483,13 @@ def _options(options: Sequence[Any]) -> list[dict[str, str]]:
 class CliProgress:
     """A live progress block (``out.progress(...)``)."""
 
-    def __init__(self, output: CliOutput, block_id: str, label: str | None, total: int | float | None) -> None:
+    def __init__(self, output: CliOutput, block_id: str, label: str | None, total: int | float | None,
+                 value: int | float | None = None) -> None:
         self._output = output
         self.id = block_id
         self._label = label
         self._total = total
-        self._value: int | float | None = None
+        self._value = value
         self._ended = False
 
     def _send(self, done: bool = False, tone: str | None = None) -> None:
@@ -520,7 +519,7 @@ class CliProgress:
         self._ended = True
         if label is not None:
             self._label = label
-        if tone is None and self._total is not None and self._value is not None:
+        if tone is None and self._total is not None:
             self._value = self._total
         self._send(done=True, tone=tone)
 
@@ -567,7 +566,8 @@ class CliOutput(abc.ABC):
 
     def update(self, block_id: str, block: Mapping[str, Any]) -> None:
         """Re-sends a block under ``block_id``: it replaces the earlier one."""
-        self.emit({**block, "id": block_id})
+        rest = {k: v for k, v in block.items() if k not in ("type", "id")}
+        self.emit({"type": block.get("type"), "id": block_id, **rest})
 
     # -- text ---------------------------------------------------------------
 
@@ -615,35 +615,38 @@ class CliOutput(abc.ABC):
         """A typed table. ``rows`` are mappings (cells read by column ``key``)
         or sequences; ``page`` is a ``CliPageRequest`` (or ``{skip, take}``) for
         a paged list, with ``total`` / ``has_more`` as ``write_paged_table``."""
-        cols = [dict(c) for c in columns]
-        keys = [c.get("key") or camel_case_key(str(c.get("title", ""))) for c in cols]
-        raw_rows: list[list[Any]] = []
-        for row in rows:
-            if isinstance(row, Mapping):
-                raw_rows.append([row.get(k) for k in keys])
-            else:
-                raw_rows.append(list(row))
-        block: CliOutputBlock = {
-            "type": "table",
-            "headers": [js_string(c.get("title")) for c in cols],
-            "rows": raw_rows,
-            "columns": cols,
-        }
-        if row_command is not None:
-            if callable(row_command):
-                block["rowCommands"] = [row_command(r) for r in rows]
-            else:
-                block["rowCommands"] = list(row_command)
-        if interactive:
-            block["interactive"] = True
+        cols = [
+            _compact(key=c.get("key") or camel_case_key(js_string(c.get("title"))), title=c.get("title"),
+                     type=c.get("type"), align=c.get("align"),
+                     tones=dict(c["tones"]) if c.get("tones") is not None else None)
+            for c in columns
+        ]
+        raw_rows: list[list[Any]] = [
+            [row.get(c["key"]) for c in cols] if isinstance(row, Mapping) else [*row] for row in rows
+        ]
+        block: CliOutputBlock = {"type": "table"}
+        if id:
+            block["id"] = id
+        block["headers"] = [js_string(c.get("title")) for c in cols]
+        block["rows"] = raw_rows
         if page is not None:
             skip = page["skip"] if isinstance(page, Mapping) else page.skip
             take = page["take"] if isinstance(page, Mapping) else page.take
             if has_more is None:
                 has_more = total is not None and skip + len(raw_rows) < total
             block["page"] = _compact(skip=skip, take=take, total=total, hasMore=bool(has_more))
-        if id:
-            block["id"] = id
+        block["columns"] = cols
+        if row_command is not None:
+            commands: list[str | None] = []
+            for i, row in enumerate(rows):
+                if callable(row_command):
+                    command = row_command(row)
+                else:
+                    command = row_command[i] if i < len(row_command) else None
+                commands.append(command)
+            block["rowCommands"] = commands
+        if interactive:
+            block["interactive"] = True
         self.emit(block)
 
     def list(self, items: Sequence[str], ordered: bool = False) -> None:
@@ -691,7 +694,8 @@ class CliOutput(abc.ABC):
         result = build(inner)
         if inspect.isawaitable(result):
             raise TypeError("panel(): build must be synchronous")
-        self.emit(_compact(type="panel", title=title, tone=tone, blocks=inner.blocks))
+        blocks = [b for b in inner.blocks if b.get("type") != "panel"]
+        self.emit(_compact(type="panel", title=title, tone=tone, blocks=blocks))
 
     def badges(self, items: Sequence[Mapping[str, Any] | str]) -> None:
         self.emit({"type": "badges", "items": [
@@ -728,11 +732,11 @@ class CliOutput(abc.ABC):
     # -- live ---------------------------------------------------------------
 
     def progress(self, label: str | None = None, *, total: int | float | None = None,
-                 id: str | None = None) -> CliProgress:
+                 value: int | float | None = None, id: str | None = None) -> CliProgress:
         """Starts a progress (a spinner, or a bar with ``total``); ids default
-        to ``g1``, ``g2``, ..."""
+        to ``progress-1``, ``progress-2``, ..."""
         self._progress_count += 1
-        handle = CliProgress(self, id or f"g{self._progress_count}", label, total)
+        handle = CliProgress(self, id or f"progress-{self._progress_count}", label, total, value)
         handle._send()
         return handle
 
@@ -767,7 +771,7 @@ class CliOutput(abc.ABC):
     async def select(self, message: str, options: Sequence[Any], *, default: str | None = None) -> str | None:
         answered, value = await self._ask("select", message, default if default is not None else _UNSET, None,
                                           options=_options(options))
-        return js_string(value) if answered and value is not None else None
+        return value if answered and isinstance(value, str) else None
 
     async def multi_select(self, message: str, options: Sequence[Any], *,
                            default: Sequence[str] | None = None) -> list[str] | None:
@@ -776,16 +780,16 @@ class CliOutput(abc.ABC):
                                           options=_options(options))
         if not answered or not isinstance(value, (list, tuple)):
             return None
-        return [js_string(v) for v in value]
+        return [v for v in value if isinstance(v, str)]
 
     async def input(self, message: str, *, default: str | None = None, placeholder: str | None = None) -> str | None:
         answered, value = await self._ask("input", message, default if default is not None else _UNSET, None,
                                           placeholder=placeholder)
-        return js_string(value) if answered and value is not None else None
+        return value if answered and isinstance(value, str) else None
 
     async def password(self, message: str) -> str | None:
         answered, value = await self._ask("password", message, _UNSET, None)
-        return js_string(value) if answered and value is not None else None
+        return value if answered and isinstance(value, str) else None
 
 
 class CliCollectingOutput(CliOutput):

@@ -145,9 +145,9 @@ def test_progress_handle() -> None:
     progress.update(3)
     progress.done("Copied")
     assert sent == [
-        {"type": "progress", "id": "g1", "label": "Copying", "total": 10},
-        {"type": "progress", "id": "g1", "label": "Copying", "value": 3, "total": 10},
-        {"type": "progress", "id": "g1", "label": "Copied", "value": 10, "total": 10, "done": True},
+        {"type": "progress", "id": "progress-1", "label": "Copying", "total": 10},
+        {"type": "progress", "id": "progress-1", "label": "Copying", "value": 3, "total": 10},
+        {"type": "progress", "id": "progress-1", "label": "Copied", "value": 10, "total": 10, "done": True},
     ]
     v1: list[dict] = []
     out1 = CliStreamingOutput(v1.append, version=1)
@@ -329,3 +329,50 @@ def test_interactive_prompt_times_out() -> None:
     assert [k for k, _ in events] == ["prompt", "output", "done"]
     assert events[1][1] == {"type": "text", "value": "Cancelled", "style": "warning"}
     assert events[2][1] == {"exitCode": 1}
+
+
+# -- demo output -------------------------------------------------------------
+
+
+def _expected(name: str) -> list[dict]:
+    import os
+
+    path = os.path.join(os.path.dirname(__file__), "fixtures", name)
+    with open(path, encoding="utf-8") as f:
+        return [json.loads(line) for line in f if line.strip()]
+
+
+def _demo_client() -> TestClient:
+    from .demo_processors import CliDemoCommandProcessor
+
+    result = create_cli_server(CliServerOptions(configure=lambda b: b.add_processor(CliDemoCommandProcessor())))
+    return TestClient(result.app)
+
+
+@pytest.mark.parametrize("version,fixture", [(2, "output-v2.expected.jsonl"), (1, "output-v1.expected.jsonl")])
+def test_demo_output_stream_matches_the_node_reference(version: int, fixture: str) -> None:
+    events = _events(_demo_client().post("/api/v1/qcli/execute/stream", json={
+        "command": "demo", "chainCommands": ["output"], "outputVersion": version,
+    }).text)
+    assert [d for k, d in events if k == "output"] == _expected(fixture)
+    assert events[-1] == ("done", {"exitCode": 0})
+
+
+def test_demo_output_execute_collects_the_progress_once() -> None:
+    body = _demo_client().post("/api/v1/qcli/execute", json={
+        "command": "demo", "chainCommands": ["output"], "outputVersion": 2,
+    }).json()
+    expected = _expected("output-v2.expected.jsonl")
+    assert body["outputs"] == expected[:12] + [expected[13], expected[14]]
+
+
+def test_demo_output_prompt() -> None:
+    client = _demo_client()
+    body = client.post("/api/v1/qcli/execute", json={
+        "command": "demo", "chainCommands": ["output"], "outputVersion": 2, "args": {"prompt": True},
+    }).json()
+    assert body["outputs"][-2] == {"type": "text", "value": "Answer: yes"}
+    body = client.post("/api/v1/qcli/execute", json={
+        "command": "demo", "chainCommands": ["output"], "args": {"prompt": True, "yes": True},
+    }).json()
+    assert body["outputs"][-2] == {"type": "text", "value": "Answer: yes"}
