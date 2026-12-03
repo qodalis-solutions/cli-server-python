@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+
 import re
 import sqlite3
 from typing import Any
@@ -13,6 +14,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from qodalis_cli import CliServerOptions, create_cli_server
+from qodalis_cli_server_abstractions import render_plain_text
 from qodalis_cli_audit import InMemoryAuditStore
 from qodalis_cli_databases import (
     CliMigration,
@@ -71,7 +73,8 @@ def _execute(client: TestClient, line: str, headers: dict[str, str] | None = Non
         "command": line.split()[0], "chainCommands": chain, "value": " ".join(positionals) or None,
         "positionals": positionals, "args": args, "rawCommand": line,
     })
-    return json.dumps(res.json())
+    body = res.json()
+    return render_plain_text(body.get("outputs") or []) if "outputs" in body else json.dumps(body)
 
 
 def test_lists_shows_runs_and_rolls_back_through_the_api_publishing_and_auditing():
@@ -122,15 +125,22 @@ def test_brings_its_commands_permissions_and_installed_plugin_entry():
     assert "databases:read" in names and "databases:migrate" in names
     assert "qodalis-cli-server-plugin-databases" in [p.id for p in result.builder.installed_plugins]
     with TestClient(result.app) as c:
-        assert re.search(r"main \(sqlite, \d+ B\): 0 applied, 2 pending", _execute(c, "databases"))
-        assert "main (sqlite" in _execute(c, "db list")
-        assert "CREATE TABLE" in _execute(c, "databases up --dry-run")
+        assert _execute(c, "databases") == "\n".join([
+            "Name | Dialect | Size | Applied | Pending | Problems | Error",
+            "main | sqlite | 0 B | 0 | 2 | 0 | ",
+            "Apply main: databases up main",
+        ])
+        assert "main | sqlite" in _execute(c, "db list")
+        dry_run = _execute(c, "databases up --dry-run")
+        assert dry_run.startswith("SQL\n") and "CREATE TABLE" in dry_run
         assert "Applied 1 migration(s) (succeeded)" in _execute(c, "databases up main --to 1")
-        assert "applied  app:1  create notes" in _execute(c, "db migrations main")
+        assert "applied | app:1 | create notes | " in _execute(c, "db migrations main")
         stats = _execute(c, "databases stats main")
-        assert "Server:      SQLite" in stats and "Largest tables" in stats and "Notes" in stats
+        assert stats.startswith("main (sqlite)  SQLite") and "Largest tables" in stats and "Notes" in stats
         assert "--to is required" in _execute(c, "databases down main")
-        assert "Rolled back 1 migration(s)" in _execute(c, "databases down main --to base")
+        refused = _execute(c, "databases down main --to base")
+        assert refused == "This command needs an answer: Roll back main to base?. Run it in an interactive terminal, or pass --yes"
+        assert "Rolled back 1 migration(s)" in _execute(c, "databases down main --to base --yes")
 
 
 def test_on_a_protected_server_reading_needs_read_and_migrating_needs_migrate():
@@ -158,9 +168,9 @@ def test_on_a_protected_server_reading_needs_read_and_migrating_needs_migrate():
         assert refused.status_code == 403 and refused.json() == {"error": "missing permission: databases:migrate"}
         up = c.post(f"{API}/main/migrations/up", headers=root, json={}).json()
         assert (up["status"], up["actor"]) == ("succeeded", "root")
-        assert "Error" not in _execute(c, "databases migrations main", headers=viewer)
-        assert "Error" not in _execute(c, "databases stats main", headers=viewer)
-        assert "Error" not in _execute(c, "databases", headers=viewer)
+        assert "Error:" not in _execute(c, "databases migrations main", headers=viewer)
+        assert "Error:" not in _execute(c, "databases stats main", headers=viewer)
+        assert "Error:" not in _execute(c, "databases", headers=viewer)
 
 
 def test_serves_the_databases_and_migrations_mcp_tools():
