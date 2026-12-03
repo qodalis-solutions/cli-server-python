@@ -553,7 +553,7 @@ def test_config_set_validated_by_the_existing_command_versions_audit_and_config_
     events = config_events(h)
 
     def run(line: str) -> str:
-        return h.run(line).text
+        return h.run(line).plain
 
     assert run("config set console-plugins.tickets.refreshSeconds 2") == "Error: validation failed\n  refreshSeconds: must be at least 5"
     assert run("config set console-plugins.tickets.refreshSeconds soon") == "Error: validation failed\n  refreshSeconds: must be a number"
@@ -660,7 +660,7 @@ def test_the_command_install_and_update_config_need_dashboard_install_info_admin
     assert not next(p for p in console.processors if p.command == "info").required_permissions
     assert h.run(f"admin console install {TICKETS} --config '{{\"mode\":\"full\"}}'", "viewer").status == 403
     assert f"Installed {TICKETS}@1.0.0" in h.run(f"admin console install {TICKETS} --config '{{\"mode\":\"full\"}}'", "installer").text
-    assert "mode            full *" in h.run(f"admin console info {TICKETS}", "viewer").text
+    assert "mode | full | enum | compact | one of compact, full | yes" in h.run(f"admin console info {TICKETS}", "viewer").plain
     assert h.run(f"admin console update {TICKETS} --config '{{\"mode\":\"compact\"}}'", "viewer").status == 403
 
 
@@ -674,7 +674,7 @@ def test_install_config_applied_per_key_errors_listed_a_bad_config_refused(start
     h = start(net=net, anonymous_admin=True)
 
     def run(line: str) -> str:
-        return h.run(line).text
+        return h.run(line).plain
 
     assert run(f"admin console install {TICKETS} --config '{{\"refreshSeconds\":1,\"mode\":\"huge\",\"nope\":1}}'") == "\n".join([
         "Error: validation failed",
@@ -689,7 +689,8 @@ def test_install_config_applied_per_key_errors_listed_a_bad_config_refused(start
 
     assert run(f"admin console install {TICKETS} --config '{{\"refreshSeconds\":60,\"columns\":[\"id\"]}}'") == "\n".join([
         f'Installed {TICKETS}@1.0.0: the Console page "Tickets" (/x/tickets).',
-        f"Its settings: admin console info {TICKETS}",
+        f"Settings: admin console config {TICKETS}",
+        f"Info: admin console info {TICKETS}",
     ])
     assert values_of(h)["values"] == {"refreshSeconds": 60, "columns": ["id"], "mode": "compact"}
 
@@ -697,6 +698,7 @@ def test_install_config_applied_per_key_errors_listed_a_bad_config_refused(start
         'Installed @acme/cli-dashboard-secret@1.0.0: the Console page "cli-dashboard-secret" (/x/secret).',
         "Warning: the settings of @acme/cli-dashboard-secret@1.0.0 are invalid and were ignored: "
         "token: secret settings are not allowed (a Console plugin runs in the browser)",
+        "Info: admin console info @acme/cli-dashboard-secret",
     ])
 
 
@@ -707,27 +709,31 @@ def test_info_the_page_files_and_settings_with_their_values_defaults_and_rules(s
     h = start(net=net, anonymous_admin=True)
 
     def run(line: str) -> str:
-        return h.run(line).text
+        return h.run(line).plain
 
     run(f"admin console install {TICKETS} --config '{{\"refreshSeconds\":60}}'")
     run("admin console install @acme/cli-dashboard-plain")
 
     info = run(f"admin console info {TICKETS}").split("\n")
     assert info[0] == f"{TICKETS}@1.0.0"
-    assert info[1] == "  Page        Tickets (/x/tickets)"
-    assert re.fullmatch(r"  Installed   \d{4}-\d\d-\d\d \d\d:\d\d:\d\d by anonymous", info[2])
-    assert re.fullmatch(r"  Files       extension\.js \(\d+ bytes\), extension\.css \(\d+ bytes\)", info[3])
-    assert info[4:] == [
-        "Settings (config set console-plugins.tickets.<key> <value>; version 1):",
-        "Key             Value              Type      Default            Rule",
-        "refreshSeconds  60 *               number    30                 min 5; max 3600",
-        'columns         ["name","status"]  string[]  ["name","status"]  -',
-        "mode            compact            enum      compact            one of compact, full",
-        "* changed from the default",
+    assert info[1] == "Page: Tickets (/x/tickets)"
+    assert re.fullmatch(r"Installed: \d{4}-\d\d-\d\dT\d\d:\d\d:\d\d.*", info[2])
+    assert info[3] == "By: anonymous"
+    assert re.fullmatch(r"Files: extension\.js \(\d+ bytes\), extension\.css \(\d+ bytes\)", info[4])
+    assert info[5:] == [
+        "Settings (version 1)",
+        "Key | Value | Type | Default | Rule | Changed",
+        "refreshSeconds | 60 | number | 30 | min 5; max 3600 | yes",
+        'columns | ["name","status"] | string[] | ["name","status"] |  | no',
+        "mode | compact | enum | compact | one of compact, full | no",
+        "Change one: config set console-plugins.tickets.<key> <value>",
+        f"Settings: admin console config {TICKETS}",
+        f"Update: admin console update {TICKETS}",
+        f"Remove: admin console remove {TICKETS}",
     ]
     plain = run("admin console info @acme/cli-dashboard-plain").split("\n")
-    assert re.fullmatch(r"  Files       extension\.js \(\d+ bytes\)", plain[3])
-    assert plain[4] == "  Settings    none"
+    assert re.fullmatch(r"Files: extension\.js \(\d+ bytes\)", plain[4])
+    assert plain[5] == "Settings: none"
 
     data = json.loads(run(f"admin console info {TICKETS} --json"))
     assert (data["plugin"]["name"], data["plugin"]["id"], data["plugin"]["hasConfig"], data["configVersion"]) == (TICKETS, "tickets", True, "1")
@@ -747,7 +753,7 @@ def test_update_config_and_the_settings_it_drops_reported(start):
     h = start(net=net, anonymous_admin=True)
 
     def run(line: str) -> str:
-        return h.run(line).text
+        return h.run(line).plain
 
     run(f"admin console install {TICKETS} --config '{{\"refreshSeconds\":120,\"mode\":\"full\"}}'")
     assert run(f"admin console update {TICKETS} --config '{{\"mode\":\"compact\"}}'") == (
@@ -759,6 +765,6 @@ def test_update_config_and_the_settings_it_drops_reported(start):
     assert run(f"admin console update {TICKETS} --config '{{\"theme\":\"dark\"}}'") == "\n".join([
         f"Updated {TICKETS} from 1.0.0 to 2.0.0.",
         "Settings dropped (the new version no longer accepts them): refreshSeconds, mode",
-        f"Its settings: admin console info {TICKETS}",
+        f"Settings: admin console config {TICKETS}",
     ])
     assert values_of(h)["values"] == {"refreshSeconds": 15, "columns": ["name"], "theme": "dark"}

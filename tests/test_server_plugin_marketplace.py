@@ -274,14 +274,15 @@ def test_any_other_platform_is_400_asked_of_no_marketplace(start):
 def test_admin_plugins_search_platform(start):
     host = start(anonymous_admin=True)
     _seed_platforms(host)
-    out = host.run("admin plugins search --platform all").text
-    assert any(line.startswith("nodeonly") and "(not for python)" in line and line.rstrip().endswith("blocked: not available for python") for line in out.splitlines())
+    out = host.run("admin plugins search --platform all").plain
+    assert any(line.startswith("nodeonly | (not for python)") and line.endswith("| blocked | not available for python") for line in out.splitlines())
     assert "platform" not in parse_qs(urlsplit(host.net.calls[-1]).query)
-    out = host.run("admin plugins search --platform dotnet").text
+    out = host.run("admin plugins search --platform dotnet").plain
     assert "dotnetonly" in out and "nodeonly" not in out
     assert parse_qs(urlsplit(host.net.calls[-1]).query)["platform"] == ["dotnet"]
-    assert "nodeonly" not in host.run("admin plugins search --platform this").text
-    assert host.run("admin plugins search --platform java").text == "Error: invalid platform: java (this, all, node, python, dotnet)"
+    assert "nodeonly" not in host.run("admin plugins search --platform this").plain
+    refused = host.run("admin plugins search --platform java")
+    assert (refused.plain, refused.exit_code) == ("Error: invalid platform: java (this, all, node, python, dotnet)", 1)
 
 
 def test_an_unreachable_marketplace_is_502(start):
@@ -856,14 +857,20 @@ def test_admin_plugins_install_update_remove_refused_to_anonymous_callers_reads_
 def test_admin_plugins_search_installed_install_update_remove(start):
     host = start(anonymous_admin=True)
     host.net.publish(versions=["1.1.0", "1.2.0"])
-    search = host.run("admin plugins search hello").text
-    assert "hello" in search and HELLO_PACKAGE in search and "installable" in search
-    out = host.run("admin plugins install hello@1.1.0").text
-    assert out == f"Installed hello: {HELLO_PACKAGE}==1.1.0.\nRestart the server to apply it: admin restart (or the Console)."
+    search = host.run("admin plugins search hello").plain
+    assert search.split("\n")[0] == "Plugin | Package | Version | Platforms | Publisher | Verified | Status | Detail"
+    assert f"hello | {HELLO_PACKAGE} | 1.2.0 | python" in search and "| installable |" in search
+    out = host.run("admin plugins install hello@1.1.0").plain
+    assert out == "\n".join([
+        f"Installed hello: {HELLO_PACKAGE}==1.1.0.",
+        "Restart required: Restart the server to apply it: admin restart (or the Console).",
+        "Restart: admin restart",
+    ])
     listed = host.run("admin plugins installed").plain
     assert " | pending | " in listed and "1.1.0" in listed
-    assert host.run("admin plugins update hello").text.startswith("Updated hello from 1.1.0 to 1.2.0.")
-    assert host.run("admin plugins update hello").text == "hello is already at 1.2.0."
-    assert host.run("admin plugins remove hello").text.startswith(f"Removed hello ({HELLO_PACKAGE}==1.2.0).")
+    assert "Restart required: hello: Restart the server to apply it: admin restart (or the Console)." in listed
+    assert host.run("admin plugins update hello").plain.startswith("Updated hello from 1.1.0 to 1.2.0.")
+    assert host.run("admin plugins update hello").plain == "hello is already at 1.2.0."
+    assert host.run("admin plugins remove hello --yes").plain.startswith(f"Removed hello ({HELLO_PACKAGE}==1.2.0).")
     not_found = host.run("admin plugins install nope")
-    assert (not_found.text, not_found.exit_code) == ("Error: plugin not found: nope", 0)  # only refusals exit with 1
+    assert (not_found.plain, not_found.exit_code) == ("Error: plugin not found: nope", 1)

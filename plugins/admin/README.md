@@ -667,29 +667,48 @@ CLI's. The values are served with the color scheme at `/qcli/admin/theme.json`; 
 
 ## Terminal commands
 
-The plugin brings the `admin` command (registered by `mount_plugin`, which also lets the module registry filter the
-executor). It reads the same services as the admin routes. On a protected server every sub-command needs
-`admin:access`; `admin logs` also needs `logs:read`, `admin console install|update|remove` also
-`console:install`, `admin restart` (but not `admin restart status`) `server:restart`. Server settings are the core
-[`config`](../../README.md#config-providers) command; a Console plugin's settings are changed after its install
-with `config set console-plugins.<id>.<key> <value>` (`config:write`). Lists take `--json` (the payload of the matching route).
-`admin dashboard ...`, the command's name before the rename, is an alias of `admin console ...`.
+The plugin brings the `admin` command (registered by `mount_plugin`, which also lets the module registry filter the executor). It reads the same services as the admin routes.
+On a protected server every sub-command needs `admin:access`; `admin logs` also needs `logs:read`, `admin console
+install|update|remove` also `console:install`, `admin plugins install|update|remove` `plugins:install`, `admin restart` (but not `admin restart status`) `server:restart`. Server settings are
+the core [`config`](../../README.md#config-providers) command; a Console plugin's settings are changed after its install with
+`config set console-plugins.<id>.<key> <value>` (`config:write`). Lists take `--json` (the payload of the matching route). Every sub-command
+writes output v2: typed tables and key-values (statuses, dates, durations, numbers), callouts, progress for installs
+and checks, and follow-up actions (a row opens its detail command); an older web CLI or MCP gets the same information
+as text and tables. Commands that remove or stop something ask first (`--yes` / `-y` answers; where the command
+cannot ask, MCP or a script, it ends with exit code 1 and asks for `--yes`). `admin updates` needs `updates:read` or
+`plugins:install`, like `GET /updates`. `admin dashboard ...`, the command's name before the rename, is an alias of `admin console ...`.
+
+Everything the Console's plugin pages do has a command: the module list and toggle (`admin plugins`, `show`,
+`enable`, `disable`), a plugin's page (`admin plugins show`), the dependency graph (`deps`), the plugin store's server
+plugins (`search`, `info`, the plan before `install`/`update`/`remove`, `installed`), its Console plugins (`admin
+console ...`, `config` for their settings), and the Updates tab (`admin updates [check]`).
 
 | Command | Permission | Does |
 |---|---|---|
 | `admin`, `admin status [--json]` | `admin:access` | Server package and version, platform, uptime, memory, CPU, connections, commands, jobs, features (`GET /status`) |
 | `admin status --history [--minutes 60] [--json]` | `admin:access` | Summary of the status samples of the last minutes (1-1440): count, min/avg/max memory and CPU, peak connections (`GET /status/history`) |
-| `admin plugins`, `admin plugins list [--json]` | `admin:access` | Command modules: id, name, version, enabled or disabled, commands (`GET /plugins`) |
-| `admin plugins enable <id>`, `admin plugins disable <id>` | `admin:access` | Turns a module's commands on or off, like `POST /plugins/{id}/toggle` but idempotent (`... is already enabled.`); the `admin` module itself cannot be disabled from the terminal |
+| `admin plugins`, `admin plugins list [--json]` | `admin:access` | Command modules: id, name, version, enabled or disabled, commands; each row opens `admin plugins show <id>` (`GET /plugins`) |
+| `admin plugins show <id> [--json]` | `admin:access` | One plugin as its Console page shows it: version, status (with a callout when it needs configuration, other plugins or a restart, or failed), source, package, module state and commands, settings provider, requires, required by, install record; actions Configure (`config get <provider>`), Enable/Disable, Dependencies, Restart, Remove (`GET /plugins/{id}`, `/plugins/installed`, `/server/marketplace/installed`) |
+| `admin plugins enable <id> [--json]`, `admin plugins disable <id> [--yes] [--json]` | `admin:access` | Turns a module's commands on or off, like `POST /plugins/{id}/toggle` but idempotent (`... is already enabled.`); disabling asks first; the `admin` module itself cannot be disabled from the terminal |
+| `admin plugins search [<query>] [--platform this\|all\|node\|python\|dotnet] [--json]` | `admin:access` | The plugin store's server plugins: plugin, this server's package, version, platforms, publisher, verified, status (installed, update available, installable, blocked, in code) and why; each row opens `admin plugins info <name>` (`GET /server/marketplace/plugins`) |
+| `admin plugins info <name> [--json]` | `admin:access` | One server plugin of the plugin store: package, latest, installed, status, publisher, platforms, and this server's versions with the server range each needs, what it requires, whether it may be installed (`GET /server/marketplace/plugins/{name}`) |
+| `admin plugins installed [--json]` | `admin:access` | The server plugins installed from the plugin store: package, version, update available, status (loaded, pending restart, needs configuration, failed with its error, removed), when and by whom; callouts for the ones needing settings or a restart |
+| `admin plugins deps [<id>] [--json]` | `admin:access` | Plugin dependencies: what a plugin requires (a status per line) and what requires it; without an id, every plugin with dependencies and the problems (`GET /plugins/dependencies`) |
+| `admin plugins install <name>[@version] [--no-deps] [--dry-run] [--yes] [--json]` | `admin:access`, `plugins:install` | Shows the plan when other plugins come with it (`GET /server/marketplace/plan`), asks (default yes), then installs this server's package with the API's checks, and the plugins it requires first (`--no-deps`: alone); it runs after a restart (`POST /server/marketplace/installed`). `--dry-run`: the plan only (exit 1 when it cannot be done) |
+| `admin plugins update <name>[@version] [--force] [--dry-run] [--yes] [--json]` | `admin:access`, `plugins:install` | The plan, a confirm (default yes), then the newest compatible version or the one given, with what it requires; refused when installed plugins need the current version, unless `--force` (`PUT /server/marketplace/installed/{name}`) |
+| `admin plugins remove <name> [--force] [--dry-run] [--yes] [--json]` | `admin:access`, `plugins:install` | The plugins that require it, then asks; refused while installed plugins require it, unless `--force` (which also answers the confirm); it runs until a restart (`DELETE /server/marketplace/installed/{name}`) |
+| `admin updates [--json]` | `admin:access`, `updates:read` or `plugins:install` | The last update check: server and Console plugins from the plugin store, plugins added in code, the server package, each with the command (or the install line) that updates it (`GET /updates`) |
+| `admin updates check [--json]` | `admin:access`, `updates:read` or `plugins:install` | Checks the plugin store and PyPI now, then lists the updates (`POST /updates/check`) |
 | `admin clients [--json]` | `admin:access` | Connected WebSocket clients: id, type, connected since, address (`GET /ws/clients`) |
-| `admin logs [--level warn,error] [--search <text>] [--service <source>] [--since 5m\|1h\|7d\|<ISO date>] [-n 50] [--json]` | `admin:access`, `logs:read` | The newest matching log entries (1-1000), oldest first, from the log buffer (`--service` matches the logger name) |
-| `admin console`, `admin console list [--json]` | `admin:access` | The Console plugins installed from the plugin store: page id, package, version (and whether an update is available), when and by whom (`GET /console/marketplace/installed`) |
-| `admin console search [<query>] [--json]` | `admin:access` | The plugin store's Console plugins: package, version, publisher, installed / installable / blocked and why, a missing server plugin (`GET /console/marketplace/plugins`) |
-| `admin console info <name> [--json]` | `admin:access` | An installed plugin: page, files, and its settings with their values, defaults and rules (`*` marks a changed value) |
-| `admin console install <name>[@version] [--config '<json>']` | `admin:access`, `console:install` | Installs the newest version this Console runs, or the one given, with values for its settings, with the API's checks (`POST /console/marketplace/installed`) |
-| `admin console update <name> [--config '<json>']` | `admin:access`, `console:install` | Updates to the newest version, reporting the settings it drops (`PUT /console/marketplace/installed/{name}`) |
-| `admin console remove <name>` | `admin:access`, `console:install` | Removes the page, its files and its settings (`DELETE /console/marketplace/installed/{name}`) |
-| `admin restart [--yes] [--reason <text>]` | `admin:access`, `server:restart` | Without `--yes` (server commands cannot ask): the changes waiting for a restart and how to confirm; with it, restarts the server like `POST /server/restart` (audited with `via: command`) |
+| `admin logs [--level warn,error] [--search <text>] [--service <source>] [--since 5m\|1h\|7d\|<ISO date>] [-n 50] [--json]` | `admin:access`, `logs:read` | The newest matching log entries (1-1000), oldest first, as a table time, level, source, message (`GET /logs`) |
+| `admin console`, `admin console list [--json]` | `admin:access` | The Console plugins installed from the plugin store: page id, package, version, update available, when and by whom (`GET /console/marketplace/installed`) |
+| `admin console search [<query>] [--json]` | `admin:access` | The plugin store's Console plugins: package, version, publisher, verified, status and why, a missing server plugin (`GET /console/marketplace/plugins`) |
+| `admin console info <name> [--store] [--json]` | `admin:access` | An installed plugin: page, files, and its settings with their values, defaults and rules; `--store`: the plugin store's entry and versions, installed or not (`GET /console/marketplace/plugins/{name}`) |
+| `admin console config <name> [--json]` | `admin:access` | Its settings and values, where they live (provider `console-plugins`, section `<id>`) and the `config set` that changes one (`GET /console/marketplace/installed/{name}/config`) |
+| `admin console install <name>[@version] [--config '<json>'] [--json]` | `admin:access`, `console:install` | Installs the newest version this Console runs, or the one given, with values for its settings, with the API's checks (`POST /console/marketplace/installed`) |
+| `admin console update <name> [--config '<json>'] [--json]` | `admin:access`, `console:install` | Updates to the newest version, reporting the settings it drops (`PUT /console/marketplace/installed/{name}`) |
+| `admin console remove <name> [--yes] [--json]` | `admin:access`, `console:install` | Asks, then removes the page, its files and its settings (`DELETE /console/marketplace/installed/{name}`) |
+| `admin restart [--yes] [--reason <text>]` | `admin:access`, `server:restart` | The changes waiting for a restart and the mode, then asks `Restart the server now?` (`--yes` / `-y` answers it; where the command cannot ask, MCP or a script, it ends with exit code 1 and asks for `--yes`); restarts the server like `POST /server/restart` (audited with `via: command`) |
 | `admin restart status [--json]` | `admin:access` | Start time, restart mode and supervisor (or why it cannot restart), the pending changes (`GET /server/restart`) |
 
 On a server without the users plugin, `/execute` is open, and so are these commands. To follow the log live, use
@@ -697,130 +716,184 @@ On a server without the users plugin, `/execute` is open, and so are these comma
 
 ```text
 $ admin status
-Server      qodalis-cli-server 1.0.0b31
-Platform    python 3.13.1 (Linux 6.8.0)
-Uptime      2 h 5 min (since 2026-11-25 08:00:00)
-Memory      84.2 MB (process) · machine 9.8 GB of 16 GB used (61%)
-CPU         1.3%
-Connections 2 WebSocket, 0 shell
-Commands    41
-Jobs        0
-Features    filesystem, jobs, audit
+Server       qodalis-cli-server 1.0.0b31
+Platform     python 3.13.1 (Linux 6.8.0)
+Uptime       2h 5m
+Started      2 hours ago
+Memory       84.2 MB (process) · machine 9.8 GB of 16 GB used (61%)
+CPU          1.3%
+Connections  2 WebSocket, 0 shell
+Commands     41
+Jobs         1
+Features     [filesystem] [jobs] [audit]
+1 History · 2 Logs
 
 $ admin status --history --minutes 15
-Last 15 min: 60 sample(s) every 15 s, 2026-11-25 09:50:00 to 2026-11-25 10:04:45
-Memory      min 80.1 MB  avg 82.4 MB  max 85.3 MB
-CPU         min 0.2%  avg 1.1%  max 5.4%
-Peak        3 WebSocket, 1 shell
+Last 15 min
+Samples   60
+Interval  15 s
+From      15 min ago
+To        just now
+Memory    min 80.1 MB  avg 82.4 MB  max 85.3 MB
+CPU       min 0.2%  avg 1.1%  max 5.4%
+Peak      3 WebSocket, 1 shell
+
+$ admin plugins
+ID         Name       Version  Status      Commands
+weather    weather    1.0.0    ● enabled          1
+databases  databases  1.0.0    ● enabled          1
+admin      admin      1.0.0    ● enabled          1
+
+$ admin plugins show weather
+🔌 weather 1.0.0
+Source    code
+Module    ● enabled
+Commands  [weather]
+Settings  none
+Required by  none
+1 Disable
 
 $ admin plugins disable weather
+? Disable weather? Its 1 command is refused until it is enabled again. (y/N) y
 Disabled weather (1 command).
 
 $ admin logs --level warn,error -n 2
 Last 2 of 7 entries
-2026-11-25 10:01:12 WARN  [jobs] cleanup took 12 s
-2026-11-25 10:03:40 ERROR [db] connection timeout
+Time                 Level    Source  Message
+2026-11-25 10:01:12  ● WARN   jobs    cleanup took 12 s
+2026-11-25 10:03:40  ● ERROR  db      connection timeout
 
 $ admin console search
-Package                       Version  Publisher            Status
-@qodalis/console-module-jobs  1.1.0    @qodalis (verified)  installable
-@acme/console-plugin-tickets  2.0.0    @acme                blocked: unverified publisher
+Package                       Version  Publisher  Verified  Status         Detail
+@qodalis/console-module-jobs  1.1.0    @qodalis   ✓         ● installable
+@acme/cli-dashboard-tickets   2.0.0    @acme      ✗         ● blocked      unverified publisher
 
 $ admin console install @qodalis/console-module-jobs@1.0.0
-Installed @qodalis/console-module-jobs@1.0.0: the Console page "Jobs" (/x/jobs).
+✓ Installed @qodalis/console-module-jobs@1.0.0: the Console page "Jobs" (/x/jobs).
+1 Info
 
 $ admin console
 1 Console plugin(s) from https://plugins.qodalis.com (install: verified)
-ID    Package                       Version                   Installed            By
-jobs  @qodalis/console-module-jobs  1.0.0 (update available)  2026-11-25 10:04:05  admin
+ID    Package                       Version  Update  Installed      By
+jobs  @qodalis/console-module-jobs  1.0.0    ✓       2 minutes ago  admin
+1 Update @qodalis/console-module-jobs
 
 $ admin console update @qodalis/console-module-jobs
-Updated @qodalis/console-module-jobs from 1.0.0 to 1.1.0.
+✓ Updated @qodalis/console-module-jobs from 1.0.0 to 1.1.0.
 
-$ admin console remove @qodalis/console-module-jobs
-Removed @qodalis/console-module-jobs@1.1.0 (the page jobs).
-
-$ admin console install @acme/console-plugin-tickets
-Error: publisher not verified
-
-$ admin console install @acme/console-plugin-tickets --config '{"refreshSeconds":1,"mode":"huge"}'
+$ admin console install @acme/cli-dashboard-tickets --config '{"refreshSeconds":1,"mode":"huge"}'
 Error: validation failed
   refreshSeconds: must be at least 5
   mode: must be one of: compact, full
 
-$ admin console install @acme/console-plugin-tickets --config '{"refreshSeconds":60}'
-Installed @acme/console-plugin-tickets@1.0.0: the Console page "Tickets" (/x/tickets).
-Its settings: admin console info @acme/console-plugin-tickets
+$ admin console install @acme/cli-dashboard-tickets --config '{"refreshSeconds":60}'
+✓ Installed @acme/cli-dashboard-tickets@1.0.0: the Console page "Tickets" (/x/tickets).
+1 Settings · 2 Info
 
-$ admin console info @acme/console-plugin-tickets
-@acme/console-plugin-tickets@1.0.0
-  Page        Tickets (/x/tickets)
-  Installed   2026-11-25 10:04:05 by admin
-  Files       extension.js (48211 bytes), extension.css (5120 bytes)
-Settings (config set console-plugins.tickets.<key> <value>; version 1):
-Key             Value              Type      Default            Rule
-refreshSeconds  60 *               number    30                 min 5; max 3600
-columns         ["name","status"]  string[]  ["name","status"]  -
-mode            compact            enum      compact            one of compact, full
-* changed from the default
+$ admin console config @acme/cli-dashboard-tickets
+🔑 @acme/cli-dashboard-tickets settings
+Key             Value              Type      Default            Rule                  Changed
+refreshSeconds  60                 number    30                 min 5; max 3600       ✓
+columns         ["name","status"]  string[]  ["name","status"]                        ✗
+mode            compact            enum      compact            one of compact, full  ✗
+ℹ Changing them
+  They live in the config provider console-plugins, section tickets (version 1): config set
+  console-plugins.tickets.<key> <value> changes one, config reset console-plugins.tickets.<key> restores its default.
+1 Show in config · 2 Change
 
 $ config set console-plugins.tickets.mode full
 Updated console-plugins.tickets.mode = full (version 2)
 
-$ admin console update @acme/console-plugin-tickets --config '{"theme":"dark"}'
-Updated @acme/console-plugin-tickets from 1.0.0 to 2.0.0.
-Settings dropped (the new version no longer accepts them): refreshSeconds, mode
-Its settings: admin console info @acme/console-plugin-tickets
+$ admin console update @acme/cli-dashboard-tickets --config '{"theme":"dark"}'
+Updated @acme/cli-dashboard-tickets from 1.0.0 to 2.0.0.
+⚠ Settings dropped (the new version no longer accepts them): refreshSeconds, mode
+1 Settings
+
+$ admin console remove @qodalis/console-module-jobs
+? Remove the Console plugin @qodalis/console-module-jobs@1.1.0 (the page jobs) and its settings? (y/N) y
+Removed @qodalis/console-module-jobs@1.1.0 (the page jobs).
+
+$ admin console install @acme/cli-dashboard-tickets
+Error: publisher not verified
 
 $ admin restart
-1 change(s) take effect after a restart:
-  - CORS: Mode changed (config, since 2026-11-25 10:04:05)
-Restart mode: self (starts itself again)
-Run admin restart --yes [--reason "<why>"] to restart the server now.
+1 change(s) take effect after a restart
+Change              Source  Since
+CORS: Mode changed  config  2 min ago
+Mode  self (starts itself again)
+? Restart the server now? (y/N)
 
 $ admin restart --yes --reason "apply CORS"
-Restarting the server to apply 1 pending change(s) (self mode). The connection drops and comes back once it runs again.
+⚠ Restarting the server to apply 1 pending change(s) (self mode)
+  The connection drops and comes back once it runs again.
 
 $ admin restart status
-Running since 2026-11-25 10:06:12
-Restart mode: exit (exits for docker to start it again)
+Running since  5 min ago
+Mode           exit (exits for docker to start it again)
+Supported      ✓
 No changes are waiting for a restart.
 ```
 
-### `admin plugins search|installed|install|update|remove|deps`
-
-Server plugins from the plugin store (`search` and `installed` need `admin:access`; changes `plugins:install`):
+Server plugins (the restart between the two `admin plugins installed`):
 
 ```text
-> admin plugins install weather
-Installed weather: qodalis-cli-server-plugin-weather==1.0.0b31.
-Restart the server to apply it: admin restart (or the Console).
+$ admin plugins search
+Plugin   Package                            Version   Platforms             Publisher  Verified  Status         Detail
+weather  qodalis-cli-server-plugin-weather  1.0.0b31  python, node, dotnet  qodalis    ✓         ● installable
+users    qodalis-cli-server-plugin-users    1.0.0b31  python, node, dotnet  qodalis    ✓         ● installable
+kanban   (not for python)                             node                  acme       ✗         ● blocked      not available for python
 
-> admin plugins installed
+$ admin plugins install store --dry-run
+Plugin    Action      Version  From  Detail
+store     ● install   2.0.0
+contacts  ● install   1.3.0          required by store (>=1.2)
+ℹ The plan can be carried out
+  Nothing was changed (--dry-run).
+
+$ admin plugins install weather@1.0.0b30
+? Install weather 1.0.0b30? (Y/n)
+✓ Installed weather: qodalis-cli-server-plugin-weather==1.0.0b30.
+⚠ Restart required
+  Restart the server to apply it: admin restart (or the Console).
+1 Restart
+
+$ admin plugins install admin
+✗ Error: needs setup in code: hosts the Console and the plugin store itself: mount it in code (CliAdminBuilder)
+
+$ admin plugins installed
 1 server plugin(s) from https://plugins.qodalis.com (install: verified)
-Plugin   Package                            Version   Status           Installed            By
-weather  qodalis-cli-server-plugin-weather  1.0.0b31  pending restart  2026-11-26 10:04:05  root
+Plugin   Package                            Version   Update  Status     Error  Installed     By
+weather  qodalis-cli-server-plugin-weather  1.0.0b30  ✓       ● pending         1 minute ago  anonymous
+⚠ Restart required
+  weather: Restart the server to apply it: admin restart (or the Console).
+1 Update weather · 2 Restart
+
+$ admin plugins update weather
+? Update weather from 1.0.0b30 to 1.0.0b31? (Y/n)
+✓ Updated weather from 1.0.0b30 to 1.0.0b31.
+⚠ Restart required
+  Restart the server to apply it: admin restart (or the Console).
+1 Restart
+
+$ admin plugins remove weather
+? Remove the server plugin weather 1.0.0b31? (y/N) y
+Removed weather (qodalis-cli-server-plugin-weather==1.0.0b31).
+⚠ Restart required
+  Restart the server to apply it: admin restart (or the Console).
+1 Restart
+
+$ admin updates
+Last checked  10 minutes ago
+Updates       1
+Kind           Name     Package                            Current   Latest    Update with
+server plugin  weather  qodalis-cli-server-plugin-weather  1.0.0b30  1.0.0b31  admin plugins update weather
+1 Check now
 ```
 
-`admin plugins search <query>` lists the plugin, this server's package, its version, platforms, publisher and whether
-it can be installed (`blocked: <reason>`, or the settings to set after the install); `--platform this|all|node|python|dotnet`
-lists another platform's plugins (default `this`); `update <name>[@version]`,
-`remove <name>`. Lists take `--json`.
-
-`install` installs the plugins a plugin requires with it (`With the plugins it requires: contacts 1.3.0, media 1.0.0.`;
-`--no-deps` installs it alone); `update` and `remove` refuse while installed plugins need it, unless `--force`.
-`admin plugins deps [<id>] [--json]` (`admin:access`) shows what a plugin requires (a status per line) and what requires
-it; without an id, every plugin with dependencies and the problems (`GET /plugins/dependencies`):
-
-```text
-> admin plugins deps store
-store 1.0.0 (loaded, code)
-Requires:
-  contacts >=1.2  ok (1.3.0)
-Optional:
-  search          missing: needs search: not installed
-Required by: none
-```
+Python differs from Node in two texts: a server plugin's package and version read `<package>==<version>` (pip's
+notation, as `admin plugins install name==version` accepts), and the plugin store's `needsConfiguration` (the settings
+a plugin needs once installed) shows in the Detail of an installable plugin (`then set <keys>`) and, after an install
+or update, as the info line `Settings to fill in after the restart: <keys> (config, or the Console).`
 
 ## Renamed from "dashboard"
 

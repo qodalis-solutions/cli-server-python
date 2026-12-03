@@ -17,6 +17,8 @@ from qodalis_cli_server_abstractions import (
     get_positionals,
 )
 
+from .admin_output import source_text
+
 _JSON = CliCommandParameterDescriptor("json", "Print the result as JSON", False, "boolean")
 
 
@@ -121,7 +123,7 @@ class AdminPluginsDepsProcessor(CliCommandProcessor):
         out.heading(f"{node['id']}{version}", icon="plug")
         out.key_value([
             {"key": "Status", "value": node["status"], "type": "status", "tones": PLUGIN_STATUS_TONES},
-            {"key": "Source", "value": node.get("source") or "-"},
+            {"key": "Source", "value": source_text(node.get("source"))},
             {"key": "Required by", "value": ", ".join(dependents) if dependents else "none"},
         ])
         # Requires, then capabilities, then optional ones

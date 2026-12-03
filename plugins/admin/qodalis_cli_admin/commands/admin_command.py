@@ -15,7 +15,6 @@ from qodalis_cli_server_abstractions import (
     CliCommandExample,
     CliCommandParameterDescriptor,
     CliCommandProcessor,
-    CliCommandRefusal,
     CliModule,
     CliOutput,
     CliProcessCommand,
@@ -25,13 +24,12 @@ from qodalis_cli_server_abstractions import (
 )
 
 from ..controllers.status_controller import DEFAULT_HISTORY_MINUTES, MAX_HISTORY_MINUTES
+from .admin_console_command import AdminConsoleProcessor
+from .admin_output import JSON_PARAM, confirmed, yes_param
+from .admin_plugin_show_command import MODULE_TONES, AdminPluginShowDeps, AdminPluginsShowProcessor
 from .admin_restart_command import AdminRestartProcessor
-from ..services.console_marketplace import (
-    CONSOLE_INSTALL_PERMISSION,
-    ConsoleMarketplace,
-    ConsoleMarketplaceActor,
-    ConsoleMarketplaceError,
-)
+from .admin_updates_command import AdminUpdatesProcessor
+from ..services.console_marketplace import ConsoleMarketplace
 from ..services.log_ring_buffer import LOG_LEVELS, LogRingBuffer
 from ..services.module_registry import ModuleRegistry
 from ..services.status_history import StatusHistory, summarize_status_history
@@ -66,6 +64,10 @@ class AdminCommandDeps:
     server_marketplace: Any = None
     #: The plugins' dependency graph (``admin plugins deps``); ``None``: the command is not offered.
     dependency_graph: Optional[Callable[[], dict[str, Any]]] = None
+    #: What this start loaded through the plugin entries (``admin plugins show``).
+    plugin_states: Optional[Callable[[], list[Any]]] = None
+    #: The update checker (``admin updates``); ``None``: the command is not offered.
+    updates: Any = None
 
 
 def _json(value: Any) -> str:
@@ -260,10 +262,6 @@ class AdminStatusProcessor(CliCommandProcessor):
         return 0
 
 
-#: Tones of a command module's status.
-MODULE_TONES = {"enabled": "success", "disabled": "muted"}
-
-
 class AdminPluginsListProcessor(CliCommandProcessor):
     command = "list"
     aliases = ["ls"]
@@ -274,7 +272,8 @@ class AdminPluginsListProcessor(CliCommandProcessor):
         self._registry = registry
 
     async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> None:
-        """Output v2: a table ID, Name, Version, Status (enabled/disabled), Commands (number)."""
+        """Output v2: a table ID, Name, Version, Status (enabled/disabled), Commands (number); each row opens
+        ``admin plugins show <id>``."""
         modules = self._registry.list()
         if _flag(command, "json"):
             return out.text(_json(modules))
@@ -285,6 +284,7 @@ class AdminPluginsListProcessor(CliCommandProcessor):
              for m in modules],
             [col.text("ID"), col.text("Name"), col.text("Version"), col.status("Status", MODULE_TONES),
              col.number("Commands")],
+            row_command=[f"admin plugins show {m['id']}" for m in modules],
         )
 
 
@@ -292,6 +292,7 @@ class AdminPluginsSwitchProcessor(CliCommandProcessor):
     command = ""
     description = ""
     examples: list[CliCommandExample] = []
+    accepts_value = True
     value_required = True
 
     def __init__(self, registry: ModuleRegistry, enable: bool) -> None:
@@ -300,52 +301,84 @@ class AdminPluginsSwitchProcessor(CliCommandProcessor):
         self.command = "enable" if enable else "disable"
         self.description = (
             "Enables a command module (its commands run again)" if enable
-            else "Disables a command module: its commands are refused until it is enabled"
+            else "Disables a command module after a confirm (--yes skips it): its commands are refused until it is enabled"
         )
+        self._parameters = [JSON_PARAM] if enable else [yes_param("Disable"), JSON_PARAM]
         self.examples = [CliCommandExample(
             f"admin plugins {self.command} weather", f"{'Enable' if enable else 'Disable'} the weather module",
         )]
 
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
+    @property
+    def parameters(self) -> list[CliCommandParameterDescriptor]:  # type: ignore[override]
+        return self._parameters
+
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        """Output v2: success ``Enabled|Disabled <id> (<n> command(s)).``, or info ``<id> is already
+        enabled|disabled.``; disable asks ``Disable <id>? Its <n> command(s) is|are refused until it is enabled
+        again.`` (flag ``yes``, also ``-y``). ``--json``: the module after the change with ``changed``."""
         words = get_positionals(command)
         if len(words) != 1:
-            return f"Error: name one module: admin plugins {self.command} <id> (admin plugins lists them)"
+            out.error(f"Error: name one module: admin plugins {self.command} <id> (admin plugins lists them)")
+            return 1
         module_id = words[0]
         try:
             target = self._registry.get(module_id)
         except KeyError:
-            return f"Error: unknown module: {module_id} (admin plugins lists them)"
+            out.error(f"Error: unknown module: {module_id} (admin plugins lists them)")
+            return 1
         if not self._enable and target["id"] == ADMIN_MODULE_NAME:
-            return "Error: the admin module cannot be disabled from the terminal: it would disable this command"
+            out.error("Error: the admin module cannot be disabled from the terminal: it would disable this command")
+            return 1
+        n = target["processorCount"]
+        commands = f"{n} command{'' if n == 1 else 's'}"
+        if not self._enable and target["enabled"] and not await confirmed(
+            out, command,
+            f"Disable {target['id']}? Its {commands} {'is' if n == 1 else 'are'} refused until it is enabled again.",
+        ):
+            out.info("Not disabled.")
+            return 0
         result = self._registry.set_enabled(module_id, self._enable)
         assert result is not None
         module, changed = result
-        state = "enabled" if self._enable else "disabled"
+        if (command.args or {}).get("json"):
+            out.text(_json({**module, "changed": changed}))
+            return 0
         if not changed:
-            return f"{module['id']} is already {state}."
-        n = module["processorCount"]
-        return f"{'Enabled' if self._enable else 'Disabled'} {module['id']} ({n} command{'' if n == 1 else 's'})."
+            out.info(f"{module['id']} is already {'enabled' if self._enable else 'disabled'}.")
+        else:
+            out.success(f"{'Enabled' if self._enable else 'Disabled'} {module['id']} ({commands}).")
+        return 0
 
 
 class AdminPluginsProcessor(CliCommandProcessor):
     command = "plugins"
     aliases = ["modules"]
-    description = "Command modules: list them, enable or disable one; plugin dependencies (deps); server plugins from the plugin store: search, installed, install, update, remove"
+    description = "Plugins and command modules: list them, show one, enable or disable one; plugin dependencies (deps); server plugins from the plugin store: search, info, installed, install, update, remove"
     parameters = [_JSON]
 
-    def __init__(self, registry: ModuleRegistry, server_marketplace: Any = None, dependency_graph: Any = None) -> None:
+    def __init__(self, deps: "AdminCommandDeps") -> None:
+        registry = deps.module_registry
         self._list = AdminPluginsListProcessor(registry)
         self._processors: list[ICliCommandProcessor] = [
-            self._list, AdminPluginsSwitchProcessor(registry, True), AdminPluginsSwitchProcessor(registry, False),
+            self._list,
+            AdminPluginsShowProcessor(AdminPluginShowDeps(
+                registry=registry,
+                states=deps.plugin_states or (lambda: []),
+                dependency_graph=deps.dependency_graph,
+                server_marketplace=deps.server_marketplace,
+                can_restart=deps.restart is not None,
+            )),
+            AdminPluginsSwitchProcessor(registry, True),
+            AdminPluginsSwitchProcessor(registry, False),
         ]
-        if dependency_graph is not None:
+        if deps.dependency_graph is not None:
             from .admin_plugin_deps_command import AdminPluginsDepsProcessor
 
-            self._processors.append(AdminPluginsDepsProcessor(dependency_graph))
-        if server_marketplace is not None:
+            self._processors.append(AdminPluginsDepsProcessor(deps.dependency_graph))
+        if deps.server_marketplace is not None:
             from .admin_server_plugins_command import server_plugin_processors
 
-            self._processors.extend(server_plugin_processors(server_marketplace))
+            self._processors.extend(server_plugin_processors(deps.server_marketplace, deps.restart is not None))
 
     @property
     def processors(self) -> list[ICliCommandProcessor]:
@@ -363,23 +396,29 @@ class AdminClientsProcessor(CliCommandProcessor):
     def __init__(self, event_socket_manager: Any) -> None:
         self._manager = event_socket_manager
 
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> None:
+        """Output v2: an info line ``<n> client(s)``, a table ID, Type, Connected (datetime), Address."""
         clients = list(self._manager.get_clients())
         if _flag(command, "json"):
-            return _json(clients)
+            return out.text(_json(clients))
         if not clients:
-            return "No WebSocket clients connected."
-        rows = [
-            [str(c.get("id", "")), str(c.get("type", "")), short_time(str(c.get("connectedAt", ""))), c.get("remoteAddress") or "-"]
-            for c in clients
-        ]
-        return "\n".join([f"{len(clients)} client(s)", format_table(["ID", "Type", "Connected", "Address"], rows)])
+            return out.info("No WebSocket clients connected.")
+        out.info(f"{len(clients)} client(s)")
+        out.table(
+            [[str(c.get("id", "")), str(c.get("type", "")), c.get("connectedAt") or None, c.get("remoteAddress") or "-"]
+             for c in clients],
+            [col.text("ID"), col.text("Type"), col.datetime("Connected"), col.text("Address")],
+        )
 
 
 def format_log_line(entry: dict[str, Any]) -> str:
     """One entry as a line of ``admin logs``: time, level, [source], message."""
     source = entry.get("source") or ""
     return f"{short_time(entry['timestamp'])} {entry['level'].ljust(5)} {f'[{source}] ' if source else ''}{entry['message']}"
+
+
+#: Tones of the log levels.
+LOG_LEVEL_TONES = {"DEBUG": "muted", "INFO": "info", "WARN": "warning", "ERROR": "error"}
 
 
 class AdminLogsProcessor(CliCommandProcessor):
@@ -409,10 +448,13 @@ class AdminLogsProcessor(CliCommandProcessor):
     def __init__(self, log_buffer: LogRingBuffer) -> None:
         self._buffer = log_buffer
 
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        """Output v2: ``Last <n> of <total> entries`` (info) when there are more, then a table Time (datetime), Level
+        (status), Source, Message, oldest first. Exit 1 for a bad argument."""
         limit = _int_arg(command, ["limit", "n"], 50, MAX_LOG_LINES, "--limit")
         if isinstance(limit, str):
-            return limit
+            out.error(limit)
+            return 1
         args = command.args or {}
         values: dict[str, Optional[str]] = {}
         for name in ("level", "search", "service", "since"):
@@ -421,7 +463,8 @@ class AdminLogsProcessor(CliCommandProcessor):
                 values[name] = None
                 continue
             if v is True or str(v).strip() == "":
-                return f"Error: --{name} needs a value"
+                out.error(f"Error: --{name} needs a value")
+                return 1
             values[name] = str(v).strip()
         level = values["level"]
         if level is not None:
@@ -430,14 +473,16 @@ class AdminLogsProcessor(CliCommandProcessor):
                 if part and ("WARN" if part == "WARNING" else part) not in LOG_LEVELS
             ]
             if bad:
-                return f"Error: unknown level {', '.join(b.lower() for b in bad)} (debug, info, warn, error)"
+                out.error(f"Error: unknown level {', '.join(b.lower() for b in bad)} (debug, info, warn, error)")
+                return 1
             level = re.sub(r"\bwarning\b", "warn", level, flags=re.IGNORECASE)
         since: Optional[datetime] = None
         if values["since"] is not None:
             try:
                 since = parse_since(values["since"], "--since")
             except RangeError as exc:
-                return f"Error: {exc}"
+                out.error(f"Error: {exc}")
+                return 1
         entries, _ = self._buffer.query(level=level, search=values["search"], since=since, limit=10**9)
         service = values["service"]
         if service is not None:
@@ -447,326 +492,29 @@ class AdminLogsProcessor(CliCommandProcessor):
         # The newest ``limit`` entries, oldest first (like tail)
         page = entries[max(0, total - limit):]
         if _flag(command, "json"):
-            return _json({"entries": page, "total": total})
+            out.text(_json({"entries": page, "total": total}))
+            return 0
         if not page:
-            return "No log entries match."
-        header = [f"Last {len(page)} of {total} entries"] if total > len(page) else []
-        return "\n".join([*header, *(format_log_line(e) for e in page)])
-
-
-def _terminal_actor() -> ConsoleMarketplaceActor:
-    """Who runs the command: the signed-in caller, else ``anonymous`` (a server without sign-in)."""
-    try:
-        from qodalis_cli import get_cli_caller  # the server package, optional here
-    except ImportError:  # pragma: no cover
-        return ConsoleMarketplaceActor(user_name="anonymous", anonymous=True)
-    caller = get_cli_caller()
-    if caller is None:
-        return ConsoleMarketplaceActor(user_name="anonymous", anonymous=True)
-    return ConsoleMarketplaceActor(user_name=caller.user_name, user_id=caller.user_id)
-
-
-async def _marketplace_call(fn: Callable[[], Any]) -> str:
-    """Runs a marketplace call, turning its refusals into ``Error: <reason>`` (and a line per setting refused)."""
-    try:
-        return await fn()
-    except ConsoleMarketplaceError as exc:
-        text = "\n".join([f"Error: {exc.message}", *(f"  {k}: {m}" for k, m in (exc.errors or {}).items())])
-        # Sign-in required / missing permission: exit code 1, as on Node
-        return CliCommandRefusal(text) if exc.status == 403 else text
-
-
-_CONFIG = CliCommandParameterDescriptor(
-    "config", "The values of the plugin's settings, a JSON object: --config '{\"refreshSeconds\":60}'", False, "string",
-)
-
-
-def _config_arg(command: CliProcessCommand) -> Any:
-    """``--config``: a JSON object (text, or already parsed by the client); ``None`` when absent.  400 when it is not one."""
-    raw = (command.args or {}).get("config")
-    if raw is None:
-        return None
-    value: Any = raw
-    if isinstance(raw, str):
-        try:
-            value = json.loads(raw)
-        except ValueError:
-            value = None
-    if not isinstance(value, dict):
-        raise ConsoleMarketplaceError(400, 'invalid --config: use a JSON object, e.g. --config \'{"key":"value"}\'')
-    return value
-
-
-def _setting_text(value: Any) -> str:
-    """A setting's value as printed: strings as they are, anything else as JSON."""
-    if value is None:
-        return "(none)"
-    return value if isinstance(value, str) else json.dumps(value, separators=(",", ":"), ensure_ascii=False)
-
-
-def _after_change(name: str, has_config: bool, warnings: Optional[list[str]]) -> list[str]:
-    """The warnings, and where to see the settings, after an install or update."""
-    return [*(f"Warning: {w}" for w in warnings or []), *([f"Its settings: admin console info {name}"] if has_config else [])]
-
-
-class AdminConsoleListProcessor(CliCommandProcessor):
-    command = "list"
-    aliases = ["ls"]
-    description = "Lists the Console plugins installed from the plugin store: page id, package, version, who installed them"
-    parameters = [_JSON]
-
-    def __init__(self, marketplace: ConsoleMarketplace) -> None:
-        self._marketplace = marketplace
-
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
-        plugins = await self._marketplace.installed(check_updates=True)
-        if _flag(command, "json"):
-            return _json(plugins)
-        info = self._marketplace.info()
-        url, install = info["marketplaceUrl"], info["install"]
-        if not plugins:
-            return f"No Console plugins installed (plugin store {url}, install: {install}; admin console search <query> finds some)."
-        rows = [
-            [
-                p["id"], p["name"], f"{p['version']}{' (update available)' if p.get('updateAvailable') else ''}",
-                short_time(p["installedAt"]), p["installedBy"] or "-",
-            ]
-            for p in plugins
-        ]
-        return "\n".join([
-            f"{len(plugins)} Console plugin(s) from {url} (install: {install})",
-            format_table(["ID", "Package", "Version", "Installed", "By"], rows),
-        ])
-
-
-class AdminConsoleSearchProcessor(CliCommandProcessor):
-    command = "search"
-    description = "Searches the plugin store's Console plugins: package, version, publisher, whether it can be installed"
-    parameters = [_JSON]
-    examples = [CliCommandExample("admin console search tickets", "Console plugins about tickets")]
-
-    def __init__(self, marketplace: ConsoleMarketplace) -> None:
-        self._marketplace = marketplace
-
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
-        async def run() -> str:
-            query = " ".join(get_positionals(command))
-            result = await self._marketplace.search(query, page_size=50)
-            if _flag(command, "json"):
-                return _json(result)
-            items = result["items"]
-            if not items:
-                return f'No Console plugins match "{query}".' if query else "The plugin store lists no Console plugins."
-
-            def status(p: dict[str, Any]) -> str:
-                if p.get("installed") and p["installed"].get("source") == "code":
-                    v = p["installed"].get("version")
-                    more = ", newer version in the plugin store" if p.get("updateAvailable") else ""
-                    return f"added in code{' ' + v if v else ''}{more}"
-                if p.get("installed"):
-                    v = p["installed"]["version"]
-                    return f"installed {v}, update available" if p.get("updateAvailable") else f"installed {v}"
-                return "installable" if p.get("allowed") else f"blocked: {p.get('blockedReason')}"
-
-            rows = []
-            for p in items:
-                publisher = p.get("publisher") if isinstance(p.get("publisher"), dict) else {}
-                requires = p.get("requires")
-                missing = f"; needs server plugin {requires['serverPackage']}" if requires and not requires.get("installed") else ""
-                version = p.get("version") if p.get("version") is not None else p.get("latest")
-                rows.append([
-                    p["name"], str(version if version is not None else "-"),
-                    f"{publisher.get('name') or '-'}{' (verified)' if publisher.get('verified') else ''}",
-                    f"{status(p)}{missing}",
-                ])
-            more = [f"{len(items)} of {result['total']} shown"] if result["total"] > len(items) else []
-            return "\n".join([format_table(["Package", "Version", "Publisher", "Status"], rows), *more])
-
-        return await _marketplace_call(run)
-
-
-class AdminConsoleInstallProcessor(CliCommandProcessor):
-    command = "install"
-    description = "Installs a Console plugin from the plugin store (the newest version this Console runs, or name@version)"
-    value_required = True
-    required_permissions = [CONSOLE_INSTALL_PERMISSION]
-    examples = [
-        CliCommandExample("admin console install @qodalis/console-module-jobs", "The newest version"),
-        CliCommandExample("admin console install @acme/console-plugin-tickets@1.2.0", "A given version"),
-        CliCommandExample(
-            "admin console install @acme/console-plugin-tickets --config '{\"refreshSeconds\":60}'", "With values for its settings",
-        ),
-    ]
-    parameters = [_CONFIG]
-
-    def __init__(self, marketplace: ConsoleMarketplace) -> None:
-        self._marketplace = marketplace
-
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
-        async def run() -> str:
-            words = get_positionals(command)
-            if len(words) != 1:
-                return "Error: name one package: admin console install <name>[@version]"
-            spec = words[0]
-            at = spec.rfind("@")
-            name, version = (spec[:at], spec[at + 1:]) if at > 0 else (spec, None)
-            plugin = await self._marketplace.install_plugin(name, version, _terminal_actor(), _config_arg(command))
-            return "\n".join([
-                f'Installed {plugin["name"]}@{plugin["version"]}: the Console page "{plugin["title"]}" (/x/{plugin["id"]}).',
-                *_after_change(plugin["name"], plugin["hasConfig"], plugin.get("warnings")),
-            ])
-
-        return await _marketplace_call(run)
-
-
-class AdminConsoleUpdateProcessor(CliCommandProcessor):
-    command = "update"
-    description = (
-        "Updates an installed Console plugin to the newest version this Console runs (settings the new version "
-        "still accepts are kept)"
-    )
-    value_required = True
-    required_permissions = [CONSOLE_INSTALL_PERMISSION]
-    parameters = [_CONFIG]
-
-    def __init__(self, marketplace: ConsoleMarketplace) -> None:
-        self._marketplace = marketplace
-
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
-        async def run() -> str:
-            words = get_positionals(command)
-            if len(words) != 1:
-                return "Error: name one package: admin console update <name>"
-            config = _config_arg(command)
-            result = await self._marketplace.update_plugin(words[0], None, _terminal_actor(), config)
-            plugin = result["plugin"]
-            if not result["changed"]:
-                applied = " Its settings were changed." if config else ""
-                return f"{plugin['name']} is already at {plugin['version']}, the newest version.{applied}"
-            dropped = result["configDropped"]
-            return "\n".join([
-                f"Updated {plugin['name']} from {result['previousVersion']} to {plugin['version']}.",
-                *([f"Settings dropped (the new version no longer accepts them): {', '.join(dropped)}"] if dropped else []),
-                *_after_change(plugin["name"], plugin["hasConfig"], result.get("warnings")),
-            ])
-
-        return await _marketplace_call(run)
-
-
-class AdminConsoleRemoveProcessor(CliCommandProcessor):
-    command = "remove"
-    aliases = ["uninstall"]
-    description = "Removes an installed Console plugin: its page and its files"
-    value_required = True
-    required_permissions = [CONSOLE_INSTALL_PERMISSION]
-
-    def __init__(self, marketplace: ConsoleMarketplace) -> None:
-        self._marketplace = marketplace
-
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
-        async def run() -> str:
-            words = get_positionals(command)
-            if len(words) != 1:
-                return "Error: name one package: admin console remove <name>"
-            plugin = await self._marketplace.remove_plugin(words[0], _terminal_actor())
-            return f"Removed {plugin['name']}@{plugin['version']} (the page {plugin['id']})."
-
-        return await _marketplace_call(run)
-
-
-class AdminConsoleInfoProcessor(CliCommandProcessor):
-    command = "info"
-    description = "Shows an installed Console plugin: version, page, files, and its settings with their values"
-    value_required = True
-    parameters = [_JSON]
-    examples = [CliCommandExample("admin console info @acme/console-plugin-tickets", "The plugin and its settings")]
-
-    def __init__(self, marketplace: ConsoleMarketplace) -> None:
-        self._marketplace = marketplace
-
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
-        async def run() -> str:
-            words = get_positionals(command)
-            if len(words) != 1:
-                return "Error: name one package: admin console info <name>"
-            info = await self._marketplace.plugin_info(words[0])
-            if _flag(command, "json"):
-                return _json(info)
-            p = info["plugin"]
-            files = ", ".join(f"{f.get('file')} ({f.get('size')} bytes)" for f in info["files"])
-            lines = [
-                f"{p['name']}@{p['version']}",
-                f"  Page        {p['title']} (/x/{p['id']})",
-                f"  Installed   {short_time(p['installedAt'])}{' by ' + p['installedBy'] if p['installedBy'] else ''}",
-                f"  Files       {files}",
-            ]
-            settings = info["settings"]
-            if not settings:
-                return "\n".join([*lines, "  Settings    none"])
-            lines.append(f"Settings (config set console-plugins.{p['id']}.<key> <value>; version {info['configVersion']}):")
-
-            def rule(s: dict[str, Any]) -> str:
-                v = s.get("validation") or {}
-                parts = [
-                    "required" if v.get("required") else "",
-                    f"min {_num(v['min'])}" if v.get("min") is not None else "",
-                    f"max {_num(v['max'])}" if v.get("max") is not None else "",
-                    f"pattern {v['pattern']}" if v.get("pattern") is not None else "",
-                    f"one of {', '.join(v['options'])}" if v.get("options") else "",
-                ]
-                return "; ".join(x for x in parts if x)
-
-            lines.append(format_table(
-                ["Key", "Value", "Type", "Default", "Rule"],
-                [
-                    [
-                        s["key"], f"{_setting_text(s['value'])}{'' if s['isDefault'] else ' *'}", s["type"],
-                        _setting_text(s["default"]), rule(s) or "-",
-                    ]
-                    for s in settings
-                ],
-            ))
-            if any(not s["isDefault"] for s in settings):
-                lines.append("* changed from the default")
-            return "\n".join(lines)
-
-        return await _marketplace_call(run)
-
-
-class AdminConsoleProcessor(CliCommandProcessor):
-    command = "console"
-    #: ``admin dashboard ...``, the command's name before the rename, still works.
-    aliases = ["dashboard"]
-    description = "Console plugins from the plugin store: list the installed ones, search, info, install, update, remove"
-    parameters = [_JSON]
-
-    def __init__(self, marketplace: ConsoleMarketplace) -> None:
-        self._list = AdminConsoleListProcessor(marketplace)
-        self._processors: list[ICliCommandProcessor] = [
-            self._list,
-            AdminConsoleSearchProcessor(marketplace),
-            AdminConsoleInfoProcessor(marketplace),
-            AdminConsoleInstallProcessor(marketplace),
-            AdminConsoleUpdateProcessor(marketplace),
-            AdminConsoleRemoveProcessor(marketplace),
-        ]
-
-    @property
-    def processors(self) -> list[ICliCommandProcessor]:
-        return self._processors
-
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
-        return await self._list.handle_async(command, cancellation_event)
+            out.info("No log entries match.")
+            return 0
+        if total > len(page):
+            out.info(f"Last {len(page)} of {total} entries")
+        out.table(
+            [[e["timestamp"], e["level"], e.get("source") or "-", e["message"]] for e in page],
+            [col.datetime("Time"), col.status("Level", LOG_LEVEL_TONES), col.text("Source"), col.text("Message")],
+        )
+        return 0
 
 
 class CliAdminCommandProcessor(CliCommandProcessor):
-    """``admin``: ``status [--history]``, ``plugins [list|enable|disable <id>]``, ``clients``, ``logs [...]``,
-    ``restart [status]``, ``console [list|search|info|install|update|remove]`` (alias ``dashboard``).  Needs
+    """``admin``: ``status [--history]``, ``plugins [list|show|enable|disable <id>|deps|search|info|installed|install|
+    update|remove]``, ``clients``, ``logs [...]``, ``restart [status]``, ``updates [check]``, ``console [list|search|
+    info|config|install|update|remove]`` (alias ``dashboard``).  Needs
     ``admin:access`` on a protected server; ``logs`` also ``logs:read``, ``console install|update|remove`` also
     ``console:install`` (or its old name ``dashboard:install``).  Server settings are the core ``config`` command."""
 
     command = "admin"
-    description = "Server administration: status, command modules, WebSocket clients, logs, Console plugins"
+    description = "Server administration: status, plugins and command modules, WebSocket clients, logs, restart, updates, Console plugins"
     module = ADMIN_MODULE_NAME
     icon = "🛠️"
     required_permissions = [ADMIN_ACCESS_PERMISSION]
@@ -775,7 +523,7 @@ class CliAdminCommandProcessor(CliCommandProcessor):
         self._status = AdminStatusProcessor(deps)
         self._processors: list[ICliCommandProcessor] = [
             self._status,
-            AdminPluginsProcessor(deps.module_registry, deps.server_marketplace, deps.dependency_graph),
+            AdminPluginsProcessor(deps),
             AdminClientsProcessor(deps.event_socket_manager),
             AdminLogsProcessor(deps.log_buffer),
         ]
@@ -783,6 +531,8 @@ class CliAdminCommandProcessor(CliCommandProcessor):
             self._processors.append(AdminConsoleProcessor(deps.marketplace))
         if deps.restart is not None:
             self._processors.append(AdminRestartProcessor(deps.restart))
+        if deps.updates is not None:
+            self._processors.append(AdminUpdatesProcessor(deps.updates))
 
     @property
     def processors(self) -> list[ICliCommandProcessor]:
