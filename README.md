@@ -198,9 +198,48 @@ class OrdersProcessor(CliCommandProcessor):
 
 Without a `total`, pass `has_more` (query `take + 1` rows to find out). Tables from commands that do not page are cut at `CliServerOptions.max_table_rows` (default 200, `0` = no limit) and marked `truncated`, for `/execute`, `/execute/stream` and MCP tool calls; paged tables are never cut.
 
+### Rich output (output v2)
+
+Write `handle_output(self, command, out)` instead of `handle_async` to send typed blocks: headings, typed tables, key-value entries, panels, trees, code, charts, callouts, links, follow-up actions, live progress and prompts. The web CLI colors, aligns and shortens them; an older client (and MCP, and jobs) gets the same command downgraded to the v1 blocks, so a command is written once. `CliCommandProcessor` derives `handle_async` from it (the plain text of the downgraded blocks). The output method comes first on every path: output, then stream, then structured, then text. Returning `None` means exit code 0.
+
+```python
+from qodalis_cli import CliCommandProcessor, CliOutput, CliProcessCommand, col, span
+
+
+class JobsProcessor(CliCommandProcessor):
+    command = "jobs"
+    description = "Lists the jobs"
+
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int | None:
+        jobs = await load_jobs()
+        out.heading("Jobs", level=2, icon="clock")
+        out.rich([span(str(len(jobs)), bold=True), span(" jobs")])
+        out.table(
+            jobs,  # dicts (cells read by column key) or lists
+            [col.text("Name"), col.status("State", {"running": "success", "failed": "error"}),
+             col.bytes("Size"), col.duration("Took"), col.datetime("Last run")],  # keys: name, state, size, took, lastRun
+            row_command=lambda job: f"jobs show {job['name']}",
+        )
+        if any(j["state"] == "failed" for j in jobs):
+            out.callout("warning", "Some jobs failed", title="Heads up")
+        if not await out.confirm("Prune old runs?", default=False):  # --yes answers it
+            return 0
+        progress = out.progress("Pruning", total=len(jobs))
+        for i, job in enumerate(jobs, 1):
+            await prune(job)
+            progress.update(i)
+        progress.done("Pruned")
+        out.actions([{"label": "Logs", "command": "server logs"}])
+```
+
+- Cells are raw values formatted by the column type (`bytes`: number of bytes, `duration`: milliseconds, `datetime`: ISO 8601, `bool`, `number`, `tags`: list, `link`: URL or `{text, url}`, `status`: a string with `tones`). `format_cell(type, value)` gives the plain text a v1 client sees.
+- Other blocks: `text`, `success`/`error`/`info`/`warning`, `list`, `json`, `key_value` (a value may be `{"value": 7500000, "type": "duration"}`), `panel(title, build)`, `badges`, `tree`, `code`, `diff`, `sparkline`, `bar`, `link`, `emit(block)` (a raw block), `update(id, block)` (replaces the block sent under that id).
+- Prompts (`confirm`, `select`, `multi_select`, `input`, `password`) are asked only on an interactive `/execute/stream` request (`event: prompt`, answered on `POST /execute/stream/answer`). `confirm` returns `True` without asking when the command line has its flag (`--yes` by default). Without a terminal a prompt answers its default, or raises `CliPromptUnavailableError` (exit code 1, `This command needs an answer: ...`). Cancelled or timed-out prompts answer `False` / `None`. `CliServerOptions.prompt_timeout_seconds` (default 300) bounds the wait; prompts are in-process state, so several instances behind a load balancer need sticky sessions.
+- `demo output` in [`demo/processors`](demo/processors/cli_demo_command_processor.py) writes one of every block (`--prompt` asks one confirm).
+
 ### Sub-commands
 
-Return child processors from `processors` to build hierarchies such as `math add --a 5 --b 3`; `chain_commands` tells the handler which one ran. See [`demo/processors`](demo/processors) for complete examples (`math`, `time`, `hello`, `status`, `echo`, `system`, `hash`, `base64`).
+Return child processors from `processors` to build hierarchies such as `math add --a 5 --b 3`; `chain_commands` tells the handler which one ran. See [`demo/processors`](demo/processors) for complete examples (`math`, `time`, `hello`, `status`, `echo`, `system`, `hash`, `base64`, `demo output`).
 
 ### Modules
 
@@ -264,6 +303,7 @@ The demo's example commands (`echo`, `status`, `time`, `hello`, `math`, `system`
 | `shell` | `CliShellOptions()` | Shell access, limits and environment |
 | `mcp` | `None` | `True`, a `CliMcpOptions` or a `dict` enables the [MCP endpoint](#mcp-endpoint) |
 | `max_table_rows` | `200` | Rows an unpaged table may return; longer ones are cut and marked `truncated` (`0` = no limit), see [Paging](#paging) |
+| `prompt_timeout_seconds` | `300` | Seconds a command's prompt waits for its answer before it is cancelled, see [Rich output](#rich-output-output-v2) |
 | `cli_routes` | `True` | `False` serves none of the CLI's routes and sockets (`/api/qcli/*`, `/api/v1/qcli/*`, `/ws/*`, MCP, files, data explorer): a service that only validates tokens (users plugin `set_guard_only()`) and serves the host's public API. `mount_plugin` then mounts only host-route plugins (`cli_routes = False`) and logs `[qcli] CLI routes are turned off; <prefix> is not mounted` for the others; the permission catalog, events and services stay |
 | `app_docs` | `True` | `False` turns off FastAPI's own `/docs`, `/redoc` and `/openapi.json` for the whole app |
 
@@ -290,11 +330,12 @@ CORS never combines `*` with credentials. With `allowed_origins` set, a WebSocke
 |---|---|---|
 | GET | `/api/qcli/versions` | Version discovery (supported and preferred version) |
 | GET | `/api/v1/qcli/version` | Server version |
-| GET | `/api/v1/qcli/capabilities` | OS, shell, streaming, `shellAuth` |
+| GET | `/api/v1/qcli/capabilities` | OS, shell, streaming, `shellAuth`, `outputVersion` (2), `prompts` |
 | GET | `/api/v1/qcli/commands` | Registered processors with their parameters |
 | GET | `/api/v1/qcli/commands/stats` | Command usage since start: executions, failures, average duration (ms), last execution and failure per root command (REST, stream and MCP) |
-| POST | `/api/v1/qcli/execute` | Execute a command |
-| POST | `/api/v1/qcli/execute/stream` | Execute a command, output as Server-Sent Events |
+| POST | `/api/v1/qcli/execute` | Execute a command (`outputVersion: 2` for v2 blocks; without it they are downgraded to v1) |
+| POST | `/api/v1/qcli/execute/stream` | Execute a command, output as Server-Sent Events (`output`, `done`, `error`, and `prompt` with `interactive: true`) |
+| POST | `/api/v1/qcli/execute/stream/answer` | Answer a prompt: `{streamId, id, value}` or `{streamId, id, cancelled: true}`; 204, or 404 for an unknown or finished stream or prompt, or another user's |
 | GET/POST/DELETE | `/api/qcli/fs/*` | File system: `ls`, `cat`, `stat`, `download`, `upload`, `mkdir`, `rm` (when enabled) |
 | GET/POST | `/api/qcli/data-explorer/*` | `sources`, `schema`, `execute` (when a provider is registered) |
 | POST | `/api/qcli/mcp` | MCP endpoint (opt-in) |
