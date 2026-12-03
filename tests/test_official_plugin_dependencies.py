@@ -5,7 +5,9 @@ when all of them are there; the data explorer sources, public-api and portal onl
 from __future__ import annotations
 
 import importlib
+import importlib.util
 import os
+import sys
 import tomllib
 from typing import Any
 
@@ -29,7 +31,7 @@ def official_set() -> list[dict[str, Any]]:
         if not entries:
             continue
         target = next(iter(entries.values()))
-        module = importlib.import_module(target.split(":")[0])
+        module = import_entry(name, target.split(":")[0])
         info = getattr(module, "plugin", None)
         if not isinstance(info, CliPluginEntryInfo):
             continue
@@ -40,6 +42,36 @@ def official_set() -> list[dict[str, Any]]:
             "provides": info.provides,
         })
     return nodes
+
+
+def import_entry(plugin_dir: str, module_name: str) -> Any:
+    """A plugin's entry module: installed, or (a plugin this environment did not install, as in CI, or whose driver
+    is missing) its entry file loaded on its own: an entry imports only the abstractions at module level."""
+    try:
+        return importlib.import_module(module_name)
+    except ModuleNotFoundError:
+        pass
+    # Not installed: from the plugin's folder, when the package imports without its driver
+    for root in (os.path.join(PLUGINS, plugin_dir), os.path.join(PLUGINS, plugin_dir, "src")):
+        if os.path.isdir(os.path.join(root, module_name.split(".")[0])):
+            sys.path.insert(0, root)
+            try:
+                return importlib.import_module(module_name)
+            except ModuleNotFoundError:
+                for loaded in [m for m in sys.modules if m.split(".")[0] == module_name.split(".")[0]]:
+                    del sys.modules[loaded]
+            finally:
+                sys.path.remove(root)
+    relative = os.path.join(*module_name.split(".")) + ".py"
+    for root in (os.path.join(PLUGINS, plugin_dir), os.path.join(PLUGINS, plugin_dir, "src")):
+        path = os.path.join(root, relative)
+        if os.path.isfile(path):
+            spec = importlib.util.spec_from_file_location(f"_official_entry_{plugin_dir.replace('-', '_')}", path)
+            assert spec and spec.loader
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            return module
+    raise ModuleNotFoundError(module_name)
 
 
 def legacy(nodes: list[dict[str, Any]]) -> list[str]:
