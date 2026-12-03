@@ -97,11 +97,11 @@ def host():
 def test_is_the_admin_module_with_its_sub_commands_and_permissions(host: Host):
     root = host.result.registry.find_processor("admin")
     assert root.required_permissions == ["admin:access"]
-    assert sub_permissions(host.result, "admin") == {"status": None, "plugins": None, "clients": None, "logs": ["logs:read"], "console": None, "restart": None}
+    assert sub_permissions(host.result, "admin") == {"status": None, "plugins": None, "clients": None, "logs": ["logs:read"], "console": None, "restart": None, "updates": None}
     assert any(m.name == "admin" for m in host.result.builder.modules)
     plugins = next(p for p in root.processors if p.command == "plugins")
     assert [p.command for p in plugins.processors] == [
-        "list", "enable", "disable", "deps", "search", "installed", "install", "update", "remove",
+        "list", "show", "enable", "disable", "deps", "search", "info", "installed", "install", "update", "remove",
     ]
 
 
@@ -219,7 +219,7 @@ def test_plugins_lists_the_modules_in_columns_and_as_json(host: Host):
 
 def test_disable_blocks_enable_brings_back_idempotent_case_insensitive(host: Host):
     assert host.text("forecast") == "sunny"
-    assert host.text("admin plugins disable Weather") == "Disabled weather (1 command)."
+    assert host.text("admin plugins disable Weather --yes") == "Disabled weather (1 command)."
     assert host.text("admin plugins disable weather") == "weather is already disabled."
     assert "weather | weather | 2.0.0 | disabled | 0" in host.plain("admin plugins") or re.search(
         r"weather \| weather \| 2\.0\.0 \| disabled", host.plain("admin plugins"))
@@ -232,7 +232,7 @@ def test_disable_blocks_enable_brings_back_idempotent_case_insensitive(host: Hos
 
 
 def test_the_same_state_as_the_dashboard_toggle(host: Host):
-    host.text("admin plugins disable weather")
+    host.text("admin plugins disable weather -y")
     token = host.client.post("/api/v1/qcli/auth/login", json={"username": "admin", "password": "pass"}).json()["token"]
     res = host.client.get("/api/v1/qcli/plugins/weather", headers={"Authorization": f"Bearer {token}"})
     assert res.json()["enabled"] is False
@@ -263,11 +263,11 @@ def test_clients_lists_the_connected_clients(host: Host, monkeypatch: pytest.Mon
         {"id": "c1", "connectedAt": "2026-11-25T10:00:00.000Z", "remoteAddress": "127.0.0.1", "type": "events"},
         {"id": "client-2", "connectedAt": "2026-11-25T11:30:15.500Z", "remoteAddress": "", "type": "events"},
     ])
-    assert host.text("admin clients") == "\n".join([
+    assert host.plain("admin clients") == "\n".join([
         "2 client(s)",
-        "ID        Type    Connected            Address",
-        "c1        events  2026-11-25 10:00:00  127.0.0.1",
-        "client-2  events  2026-11-25 11:30:15  -",
+        "ID | Type | Connected | Address",
+        "c1 | events | 2026-11-25T10:00:00.000Z | 127.0.0.1",
+        "client-2 | events | 2026-11-25T11:30:15.500Z | -",
     ])
     assert len(json.loads(host.text("admin clients --json"))) == 2
 
@@ -291,29 +291,30 @@ def logs(host: Host) -> Host:
 
 
 def test_logs_prints_the_latest_entries_oldest_first(logs: Host):
-    lines = logs.text("admin logs").split("\n")
-    assert len(lines) == 5
-    assert re.match(r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d INFO  \[server\] started$", lines[0])
-    assert re.search(r"ERROR \[db\] connection timeout$", lines[3])
+    lines = logs.plain("admin logs").split("\n")
+    assert lines[0] == "Time | Level | Source | Message"
+    assert len(lines) == 6
+    assert re.match(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z \| INFO \| server \| started$", lines[1])
+    assert re.search(r"\| ERROR \| db \| connection timeout$", lines[4])
 
 
 def test_logs_limit_keeps_the_newest_and_says_how_many(logs: Host):
-    lines = logs.text("admin logs -n 2").split("\n")
+    lines = logs.plain("admin logs -n 2").split("\n")
     assert lines[0] == "Last 2 of 5 entries"
-    assert "connection timeout" in lines[1]
-    assert "request served" in lines[2]
-    assert len(logs.text("admin logs --limit 5").split("\n")) == 5
+    assert "connection timeout" in lines[2]
+    assert "request served" in lines[3]
+    assert len(logs.plain("admin logs --limit 5").split("\n")) == 6
 
 
 def test_logs_filters_by_level_search_service_and_since(logs: Host):
-    assert len(logs.text("admin logs --level warn,error").split("\n")) == 2
-    assert "slow job cleanup" in logs.text("admin logs --level WARNING")
-    assert "connection timeout" in logs.text("admin logs --search TIMEOUT")
-    assert len(logs.text("admin logs --service jobs").split("\n")) == 2
-    assert len(logs.text("admin logs --since 30m").split("\n")) == 2
+    assert len(logs.plain("admin logs --level warn,error").split("\n")) == 3
+    assert "slow job cleanup" in logs.plain("admin logs --level WARNING")
+    assert "connection timeout" in logs.plain("admin logs --search TIMEOUT")
+    assert len(logs.plain("admin logs --service jobs").split("\n")) == 3
+    assert len(logs.plain("admin logs --since 30m").split("\n")) == 3
     iso = (datetime.now(timezone.utc) - timedelta(minutes=65)).isoformat().replace("+00:00", "Z")
-    assert len(logs.text(f"admin logs --since {iso}").split("\n")) == 3
-    assert logs.text("admin logs --search nothing-like-this") == "No log entries match."
+    assert len(logs.plain(f"admin logs --since {iso}").split("\n")) == 4
+    assert logs.plain("admin logs --search nothing-like-this") == "No log entries match."
 
 
 def test_logs_json_prints_the_entries_and_the_total(logs: Host):

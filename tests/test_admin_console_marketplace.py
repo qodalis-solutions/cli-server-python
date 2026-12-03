@@ -32,7 +32,7 @@ from qodalis_cli_admin import (
     sha384_integrity,
 )
 
-from .command_helpers import V1
+from .command_helpers import V1, run_command
 from .console_marketplace_helpers import (  # noqa: F401 - start is a fixture
     API,
     BASE,
@@ -675,12 +675,12 @@ def test_the_command_install_update_remove_need_dashboard_install_list_and_searc
     h.net.publish(TICKETS, [{"version": "1.0.0"}])
     console = next(p for p in h.result.registry.find_processor("admin").processors if p.command == "console")
     assert {p.command: p.required_permissions for p in console.processors} == {
-        "list": None, "search": None, "info": None, "install": ["console:install"], "update": ["console:install"], "remove": ["console:install"],
+        "list": None, "search": None, "info": None, "config": None, "install": ["console:install"], "update": ["console:install"], "remove": ["console:install"],
     }
     assert h.run("admin console search", "viewer").status == 200
     assert h.run(f"admin console install {TICKETS}", "viewer").status == 403
     installed = h.run(f"admin console install {TICKETS}", "installer")
-    assert installed.text == f'Installed {TICKETS}@1.0.0: the Console page "cli-dashboard-tickets" (/x/tickets).'
+    assert installed.plain.split("\n")[0] == f'Installed {TICKETS}@1.0.0: the Console page "cli-dashboard-tickets" (/x/tickets).'
     assert h.get(f"{BASE}/installed", "root").json()[0]["installedBy"] == "installer"
 
 
@@ -695,40 +695,51 @@ def test_command_list_search_install_name_at_version_update_remove(start):
     h = start(net=net, anonymous_admin=True)
 
     def run(line: str) -> str:
-        return h.run(line).text
+        return h.run(line).plain
 
     assert run("admin console") == (
         f"No Console plugins installed (plugin store {MARKET}, install: verified; admin console search <query> finds some)."
     )
     assert run("admin console search") == "\n".join([
-        "Package                      Version  Publisher         Status",
-        f"{TICKETS}  1.1.0    @acme (verified)  installable; needs server plugin acme-cli-server-plugin-tickets",
-        "@other/cli-dashboard-crm     0.1.0    @other            blocked: unverified publisher",
+        "Package | Version | Publisher | Verified | Status | Detail",
+        f"{TICKETS} | 1.1.0 | @acme | yes | installable | needs server plugin acme-cli-server-plugin-tickets",
+        "@other/cli-dashboard-crm | 0.1.0 | @other | no | blocked | unverified publisher",
     ])
+    search = run_command(h.client, h.result, "admin console search", output_version=2).body["outputs"][0]
+    assert search["rowCommands"] == [f"admin console info {TICKETS} --store", "admin console info @other/cli-dashboard-crm --store"]
     assert run("admin console search nothing-like-this") == 'No Console plugins match "nothing-like-this".'
 
-    assert run(f"admin console install {TICKETS}@1.0.0") == f'Installed {TICKETS}@1.0.0: the Console page "Tickets" (/x/tickets).'
-    assert run(f"admin console install {TICKETS}") == f"Error: already installed: {TICKETS}@1.0.0"
+    assert run(f"admin console install {TICKETS}@1.0.0") == "\n".join([
+        f'Installed {TICKETS}@1.0.0: the Console page "Tickets" (/x/tickets).',
+        f"Info: admin console info {TICKETS}",
+    ])
+    refused = h.run(f"admin console install {TICKETS}")
+    assert (refused.plain, refused.exit_code) == (f"Error: already installed: {TICKETS}@1.0.0", 1)
     assert run("admin console install @other/cli-dashboard-crm") == "Error: publisher not verified"
     assert run("admin console install ../../etc") == "Error: invalid package name"
     assert run("admin console install") == "Error: name one package: admin console install <name>[@version]"
 
     lines = run("admin console list").split("\n")
     assert lines[0] == f"1 Console plugin(s) from {MARKET} (install: verified)"
-    assert lines[1] == "ID       Package                      Version                   Installed            By"
+    assert lines[1] == "ID | Package | Version | Update | Installed | By"
     assert re.fullmatch(
-        rf"tickets  {re.escape(TICKETS)}  1\.0\.0 \(update available\)  \d{{4}}-\d\d-\d\d \d\d:\d\d:\d\d  anonymous", lines[2],
+        rf"tickets \| {re.escape(TICKETS)} \| 1\.0\.0 \| yes \| \d{{4}}-\d\d-\d\dT\d\d:\d\d:\d\d.* \| anonymous", lines[2],
     )
+    assert lines[3] == f"Update {TICKETS}: admin console update {TICKETS}"
     listed = json.loads(run("admin console --json"))
     assert len(listed) == 1
     assert (listed[0]["name"], listed[0]["version"], listed[0]["updateAvailable"]) == (TICKETS, "1.0.0", True)
-    assert "installed 1.0.0, update available" in run("admin console search tickets")
+    assert f"{TICKETS} | 1.1.0 | @acme | yes | update available | installed 1.0.0" in run("admin console search tickets")
 
     assert run(f"admin console update {TICKETS}") == f"Updated {TICKETS} from 1.0.0 to 1.1.0."
     assert run(f"admin console update {TICKETS}") == f"{TICKETS} is already at 1.1.0, the newest version."
     assert run("admin console update @acme/none") == "Error: not installed: @acme/none"
-    assert run(f"admin console remove {TICKETS}") == f"Removed {TICKETS}@1.1.0 (the page tickets)."
-    assert run(f"admin console remove {TICKETS}") == f"Error: not installed: {TICKETS}"
+    assert run(f"admin console remove {TICKETS}") == (
+        f"This command needs an answer (Remove the Console plugin {TICKETS}@1.1.0 (the page tickets) and its settings?). "
+        "Run it in an interactive terminal, or pass --yes"
+    )
+    assert run(f"admin console remove {TICKETS} --yes") == f"Removed {TICKETS}@1.1.0 (the page tickets)."
+    assert run(f"admin console remove {TICKETS} -y") == f"Error: not installed: {TICKETS}"
     assert [(a.event, a.username) for a in h.audit] == [
         ("console.plugin.install", "anonymous"),
         ("console.plugin.update", "anonymous"),

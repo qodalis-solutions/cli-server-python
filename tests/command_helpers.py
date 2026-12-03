@@ -28,8 +28,10 @@ class CommandResult:
     plain: str = ""
 
 
-def run_command(client: TestClient, result: Any, line: str, token: str | None = None) -> CommandResult:
-    """Runs a command line as the browser sends it: the sub-commands the registry knows become ``chainCommands``, the
+def run_command(
+    client: TestClient, result: Any, line: str, token: str | None = None, output_version: int | None = None,
+) -> CommandResult:
+    """Runs a command line as the browser sends it (``output_version`` 2: the v2 blocks in ``body["outputs"]``): the sub-commands the registry knows become ``chainCommands``, the
     other words positionals (and ``value``), ``--name value`` / ``-n value`` args, a lone ``--flag`` true."""
     command, *words = split_shell_words(line)
     chain: list[str] = []
@@ -63,6 +65,8 @@ def run_command(client: TestClient, result: Any, line: str, token: str | None = 
     }
     if positionals:
         body["value"] = " ".join(positionals)
+    if output_version is not None:
+        body["outputVersion"] = output_version
     headers = {"Authorization": f"Bearer {token}"} if token else {}
     res = client.post(f"{V1}/execute", headers=headers, json=body)
     try:

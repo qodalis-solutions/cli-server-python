@@ -755,14 +755,14 @@ def test_every_sub_command_under_admin_console_and_its_alias_admin_dashboard(sta
     h = start(net=net, anonymous_admin=True)
     command = next(p for p in h.result.registry.find_processor("admin").processors if p.command == "console")
     assert command.aliases == ["dashboard"]
-    run = lambda line: h.run(line).text  # noqa: E731
-    assert run(f"admin dashboard install {TICKETS}@1.0.0") == f'Installed {TICKETS}@1.0.0: the Console page "Tickets" (/x/tickets).'
+    run = lambda line: h.run(line).plain  # noqa: E731
+    assert run(f"admin dashboard install {TICKETS}@1.0.0").split("\n")[0] == f'Installed {TICKETS}@1.0.0: the Console page "Tickets" (/x/tickets).'
     assert f"1 Console plugin(s) from {MARKET}" in run("admin console")
     assert run("admin dashboard list") == run("admin console list")
     assert run("admin dashboard search tickets") == run("admin console search tickets")
     assert run(f"admin dashboard info {TICKETS}") == run(f"admin console info {TICKETS}")
     assert "1.1.0" in run(f"admin dashboard update {TICKETS}")
-    assert TICKETS in run(f"admin dashboard remove {TICKETS}")
+    assert TICKETS in run(f"admin dashboard remove {TICKETS} --yes")
     assert run("admin console").startswith("No Console plugins installed")
 
 
@@ -772,7 +772,7 @@ def test_a_protected_server_checks_console_install_for_admin_dashboard_install_t
     refused = h.run(f"admin dashboard install {TICKETS}", "viewer")
     assert refused.status == 403
     assert refused.body["error"] == "missing permission: console:install"
-    assert f"Installed {TICKETS}@1.0.0" in h.run(f"admin dashboard install {TICKETS}", "old").text
+    assert f"Installed {TICKETS}@1.0.0" in h.run(f"admin dashboard install {TICKETS}", "old").plain
 
 
 # =========================================================================== plugin members

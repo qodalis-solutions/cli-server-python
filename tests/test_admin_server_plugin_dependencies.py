@@ -388,18 +388,42 @@ def test_admin_plugins_install_with_the_plugins_it_requires_no_deps_remove_and_u
     h = start(net=shop(), anonymous_admin=True)
 
     def run(line: str) -> str:
-        return h.run(line).text
+        return h.run(line).plain
 
+    assert run("admin plugins install store@1.0.0 --dry-run") == "\n".join([
+        "Plugin | Action | Version | From | Detail",
+        "store | install | 1.0.0 |  | ",
+        "contacts | install | 1.3.0 |  | required by store (>=1.2)",
+        "media | install | 1.0.0 |  | required by store (*)",
+        "search | optional |  |  | not installed (*)",
+        "The plan can be carried out: Nothing was changed (--dry-run).",
+    ])
+    assert h.pip.calls == []
     assert run("admin plugins install store@1.0.0") == "\n".join([
+        "Plugin | Action | Version | From | Detail",
+        "store | install | 1.0.0 |  | ",
+        "contacts | install | 1.3.0 |  | required by store (>=1.2)",
+        "media | install | 1.0.0 |  | required by store (*)",
+        "search | optional |  |  | not installed (*)",
         f"Installed store: {deps_package('store')}==1.0.0.",
         "With the plugins it requires: contacts 1.3.0, media 1.0.0.",
-        "Restart the server to apply it: admin restart (or the Console).",
+        "Restart required: Restart the server to apply it: admin restart (or the Console).",
+        "Restart: admin restart",
     ])
+    assert run("admin plugins install site --no-deps --dry-run") == (
+        "Installed alone (--no-deps): nothing else is installed with it. Nothing was changed (--dry-run)."
+    )
     assert run("admin plugins install site --no-deps") == "\n".join([
         f"Installed site: {deps_package('site')}==1.0.0.",
         "Not installed with it (--no-deps): store.",
-        "Restart the server to apply it: admin restart (or the Console).",
+        "Restart required: Restart the server to apply it: admin restart (or the Console).",
+        "Restart: admin restart",
     ])
+    dry = h.run("admin plugins remove contacts --dry-run")
+    assert dry.exit_code == 1
+    assert dry.plain.split("\n")[-1] == (
+        "The plan cannot be carried out as is: Installed plugins require it: store (>=1.2); --force removes it anyway."
+    )
     assert run("admin plugins install orphan") == (
         "Error: dependency conflict: orphan needs nowhere *: the plugin store has no such plugin\n"
         "Install it alone with --no-deps (it then waits for its dependencies)."
@@ -408,3 +432,6 @@ def test_admin_plugins_install_with_the_plugins_it_requires_no_deps_remove_and_u
     assert run("admin plugins update store") == "Error: breaks dependents: site needs store ^1.0, not 2.0.0 (force to update anyway)"
     assert "Updated store from 1.0.0 to 2.0.0." in run("admin plugins update store --force")
     assert "Removed contacts" in run("admin plugins remove contacts --force")
+    assert run("admin plugins remove media") == (
+        "This command needs an answer (Remove the server plugin media 1.0.0?). Run it in an interactive terminal, or pass --yes"
+    )

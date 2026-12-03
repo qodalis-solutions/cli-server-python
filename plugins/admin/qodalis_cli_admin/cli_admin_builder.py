@@ -609,6 +609,8 @@ class CliAdminBuilder:
             dependency_graph=lambda: plugin_dependency_graph(
                 plugin_states(deps.builder), list(getattr(deps.builder, "installed_plugins", None) or []),
             ),
+            plugin_states=lambda: plugin_states(deps.builder),
+            updates=updates,
         ))
 
         return CliAdminPlugin(
