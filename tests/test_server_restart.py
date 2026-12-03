@@ -517,21 +517,27 @@ def test_admin_restart_without_yes_prints_what_is_pending_and_how_to_confirm_wit
     h = admin_host(fake, mode="self")
     h.cli.restart.mark_required("config:cors.cors.mode", "config", "CORS: Mode changed")
 
-    preview = h.run("admin restart").text
-    assert "1 change(s) take effect after a restart:" in preview
-    assert "  - CORS: Mode changed (config, since " in preview
-    assert "Restart mode: self (starts itself again)" in preview
-    assert 'Run admin restart --yes [--reason "<why>"] to restart the server now.' in preview
+    preview = h.run("admin restart")
+    assert preview.exit_code == 1
+    assert preview.plain.split("\n")[:3] == [
+        "1 change(s) take effect after a restart", "Change | Source | Since", preview.plain.split("\n")[2],
+    ]
+    assert preview.plain.split("\n")[2].startswith("CORS: Mode changed | config | ")
+    assert "Mode: self (starts itself again)" in preview.plain
+    assert preview.plain.endswith(
+        "This command needs an answer: Restart the server now?. Run it in an interactive terminal, or pass --yes"
+    )
     assert fake.calls == []
 
-    status = h.run("admin restart status").text
-    assert re.match(r"^Running since \d{4}-\d\d-\d\d \d\d:\d\d:\d\d\nRestart mode: self", status)
+    status = h.run("admin restart status").plain
+    assert re.match(r"^Running since: \d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\S*\nMode: self \(starts itself again\)\nSupported: yes", status)
+    assert status.endswith("Restart: admin restart")
     data = json.loads(h.run("admin restart status --json").text)
     assert (data["supported"], data["mode"], data["pending"][0]["id"]) == (True, "self", "config:cors.cors.mode")
 
-    done = h.run('admin restart --yes --reason "apply CORS"').text
-    assert done == (
-        "Restarting the server to apply 1 pending change(s) (self mode). "
+    done = h.run('admin restart --yes --reason "apply CORS"').plain
+    assert done.endswith(
+        "Restarting the server to apply 1 pending change(s) (self mode): "
         "The connection drops and comes back once it runs again."
     )
     h.wait()
@@ -552,4 +558,4 @@ def test_admin_restart_status_needs_only_admin_access_restarting_needs_server_re
 def test_admin_restart_says_when_restarting_is_not_supported(admin_host):
     h = admin_host(FakeRuntime())
     assert "Error: restart not supported: no supervisor detected; set restart.mode" in h.run("admin restart --yes").text
-    assert "Restart from here: not supported" in h.run("admin restart status").text
+    assert "Mode: not supported (no supervisor detected; set restart.mode)" in h.run("admin restart status").plain

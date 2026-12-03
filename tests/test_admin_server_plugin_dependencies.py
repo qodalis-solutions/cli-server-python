@@ -353,17 +353,27 @@ def test_the_dependency_graph_nodes_and_edges_with_their_status_the_installed_li
 
     # admin plugins deps
     def run(line: str) -> str:
-        return h.run(line).text
+        return h.run(line).plain
 
     assert run("admin plugins deps store") == "\n".join([
-        "store 1.0.0 (loaded, code)", "Requires:", "  contacts >=1.2  ok (1.3.0)", "Optional:",
-        "  search          missing: needs search: not installed", "Required by: none",
+        "store 1.0.0", "Status: loaded", "Source: code", "Required by: none",
+        "Dependency | Kind | Status | Detail",
+        "contacts >=1.2 | requires | ok | 1.3.0",
+        "search | optional | missing | needs search: not installed",
     ])
-    assert run("admin plugins deps users") == "\n".join(["users 1.0.0 (loaded, code)", "Requires nothing.", "Required by: users-postgres"])
+    assert run("admin plugins deps users") == "\n".join([
+        "users 1.0.0", "Status: loaded", "Source: code", "Required by: users-postgres", "Requires nothing.",
+    ])
     every = run("admin plugins deps")
     assert "store" in every
     assert "users-postgres" in every
-    assert "1 plugin(s) need other plugins:\n  mailer: messaging.email (missing)" in every
+    assert "1 plugin(s) need other plugins: mailer: messaging.email (missing)" in every
+    v2 = h.client.post(f"{V1}/execute", headers=h.auth(), json={
+        "command": "admin", "chainCommands": ["plugins", "deps"], "outputVersion": 2,
+    }).json()["outputs"]
+    assert [o["type"] for o in v2] == ["table", "callout"]
+    assert "admin plugins deps store" in v2[0]["rowCommands"]
+    assert v2[1]["tone"] == "warning" and v2[1]["title"] == "1 plugin(s) need other plugins"
     unknown = h.run("admin plugins deps nope")
     assert unknown.text == "Error: unknown plugin: nope (admin plugins deps lists them)"
     assert unknown.exit_code == 1

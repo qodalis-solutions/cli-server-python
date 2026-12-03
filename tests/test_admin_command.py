@@ -74,6 +74,9 @@ class Host:
     def text(self, line: str, user: str | None = None) -> str:
         return self.run(line, user).text
 
+    def plain(self, line: str, user: str | None = None) -> str:
+        return self.run(line, user).plain
+
     def sample(self, minutes_ago: float, memory: float, cpu: float | None, ws: int, shell: int) -> None:
         self.admin.status_history.samples.append({
             "timestamp": datetime.now(timezone.utc) - timedelta(minutes=minutes_ago),
@@ -108,18 +111,26 @@ def test_is_the_admin_module_with_its_sub_commands_and_permissions(host: Host):
 def test_status_prints_version_platform_uptime_memory_cpu_connections(host: Host):
     out = host.run("admin status")
     assert out.exit_code == 0
-    lines = out.text.split("\n")
-    assert re.match(r"^Server {6}qodalis-cli-server \S+", lines[0])
-    assert lines[1] == f"Platform    python {platform.python_version()} ({platform.system()} {platform.release()})"
-    assert re.match(r"^Uptime {6}\d+ (s|min|h \d+ min|d \d+ h) \(since \d{4}-\d\d-\d\d \d\d:\d\d:\d\d\)$", lines[2])
-    assert re.match(r"^Memory {6}[\d.]+ MB( \(process\) · (machine|container) .+)?$", lines[3])
-    assert lines[4] == "CPU         n/a"
-    assert lines[5] == "Connections 0 WebSocket, 0 shell"
-    assert re.match(r"^Commands {4}\d+$", lines[6])
-    assert lines[7] == "Jobs        0"
-    assert lines[8] == "Features    none"
+    lines = out.plain.split("\n")
+    assert re.match(r"^Server: qodalis-cli-server \S+", lines[0])
+    assert lines[1] == f"Platform: python {platform.python_version()} ({platform.system()} {platform.release()})"
+    assert re.match(r"^Uptime: \d+(\.\d)? (ms|s)$|^Uptime: \d+m \d+s$", lines[2])
+    assert re.match(r"^Started: \d{4}-\d\d-\d\dT\d\d:\d\d:\d\d", lines[3])
+    assert re.match(r"^Memory: [\d.]+ MB( \(process\) · (machine|container) .+)?$", lines[4])
+    assert lines[5] == "CPU: n/a"
+    assert lines[6] == "Connections: 0 WebSocket, 0 shell"
+    assert re.match(r"^Commands: \d+$", lines[7])
+    assert lines[8] == "Jobs: 0"
+    assert lines[9] == "Features: "
+    assert lines[10:] == ["History: admin status --history", "Logs: admin logs"]
     # admin alone is the status
-    assert host.text("admin").split("\n")[0] == lines[0]
+    assert host.plain("admin").split("\n")[0] == lines[0]
+    # Output v2: typed entries and the actions
+    v2 = host.client.post("/api/v1/qcli/execute", json={"command": "admin", "chainCommands": ["status"],
+                                                       "outputVersion": 2}).json()["outputs"]
+    assert [o["type"] for o in v2] == ["key-value", "actions"]
+    types = {e["key"]: e.get("type") for e in v2[0]["entries"]}
+    assert types["Uptime"] == "duration" and types["Started"] == "datetime" and types["Features"] == "tags"
 
 
 def test_status_json_prints_the_get_status_payload_with_the_server_package(host: Host):
@@ -137,13 +148,13 @@ def test_status_memory_the_machine_use_or_the_container_limit_and_its_usage(host
     monkeypatch.setattr(readers, "total_bytes", lambda: 16 * gb)
     monkeypatch.setattr(readers, "available_bytes", lambda: 6 * gb)
     monkeypatch.setattr(readers, "limit_bytes", lambda: None)
-    assert re.search(r"^Memory {6}[\d.]+ MB \(process\) · machine 10 GB of 16 GB used \(63%\)$", host.text("admin status"), re.M)
+    assert re.search(r"^Memory: [\d.]+ MB \(process\) · machine 10 GB of 16 GB used \(63%\)$", host.plain("admin status"), re.M)
     body = json.loads(host.text("admin status --json"))
     assert (body["systemMemoryTotalMb"], body["systemMemoryUsedMb"], body["memoryLimited"]) == (16384, 10240, False)
 
     monkeypatch.setattr(readers, "limit_bytes", lambda: 512 * 1024 ** 2)
     monkeypatch.setattr(readers, "cgroup_usage_bytes", lambda: 300 * 1024 ** 2)
-    assert re.search(r"^Memory {6}[\d.]+ MB \(process\) · container 300 MB of 512 MB used \(59%\)$", host.text("admin status"), re.M)
+    assert re.search(r"^Memory: [\d.]+ MB \(process\) · container 300 MB of 512 MB used \(59%\)$", host.plain("admin status"), re.M)
     body = json.loads(host.text("admin status --json"))
     assert (body["systemMemoryTotalMb"], body["systemMemoryUsedMb"], body["memoryLimited"]) == (512, 300, True)
 
@@ -151,14 +162,14 @@ def test_status_memory_the_machine_use_or_the_container_limit_and_its_usage(host
         raise OSError("unreadable")
 
     monkeypatch.setattr(readers, "total_bytes", unreadable)
-    assert re.search(r"^Memory {6}[\d.]+ MB$", host.text("admin status"), re.M)
+    assert re.search(r"^Memory: [\d.]+ MB$", host.plain("admin status"), re.M)
     body = json.loads(host.text("admin status --json"))
     assert (body["systemMemoryTotalMb"], body["systemMemoryUsedMb"], body["memoryLimited"]) == (None, None, None)
 
 
 def test_status_shows_the_latest_cpu_sample(host: Host):
     host.sample(0, 10, 3.5, 0, 0)
-    assert "CPU         3.5%" in host.text("admin status")
+    assert "CPU: 3.5%" in host.plain("admin status")
 
 
 def test_status_history_summary(host: Host):
@@ -166,12 +177,14 @@ def test_status_history_summary(host: Host):
     host.sample(30, 100, None, 1, 0)
     host.sample(20, 110, 2, 3, 1)
     host.sample(10, 120, 4, 2, 0)
-    lines = host.text("admin status --history").split("\n")
-    assert re.match(r"^Last 60 min: 3 sample\(s\) every 15 s, \S+ \S+ to \S+ \S+$", lines[0])
-    assert lines[1] == "Memory      min 100 MB  avg 110 MB  max 120 MB"
-    assert lines[2] == "CPU         min 2%  avg 3%  max 4%"
-    assert lines[3] == "Peak        3 WebSocket, 1 shell"
-    assert "4 sample(s)" in host.text("admin status --history --minutes 180")
+    lines = host.plain("admin status --history").split("\n")
+    assert lines[0] == "Last 60 min"
+    assert lines[1:3] == ["Samples: 3", "Interval: 15 s"]
+    assert re.match(r"^From: \d{4}-\S+$", lines[3]) and re.match(r"^To: \d{4}-\S+$", lines[4])
+    assert lines[5] == "Memory: min 100 MB  avg 110 MB  max 120 MB"
+    assert lines[6] == "CPU: min 2%  avg 3%  max 4%"
+    assert lines[7] == "Peak: 3 WebSocket, 1 shell"
+    assert "Samples: 4" in host.plain("admin status --history --minutes 180")
     body = json.loads(host.text("admin status --history --minutes 15 --json"))
     assert body["minutes"] == 15 and body["intervalSeconds"] == 15 and body["count"] == 1
     assert body["memoryMb"] == {"min": 120, "avg": 120, "max": 120}
@@ -180,7 +193,7 @@ def test_status_history_summary(host: Host):
 def test_status_history_without_samples_and_cpu_na(host: Host):
     assert host.text("admin status --history") == "No status samples in the last 60 min."
     host.sample(0, 50, None, 0, 0)
-    assert "CPU         n/a" in host.text("admin status --history")
+    assert "CPU: n/a" in host.plain("admin status --history")
 
 
 def test_status_refuses_bad_minutes_and_minutes_without_history(host: Host):
@@ -193,12 +206,12 @@ def test_status_refuses_bad_minutes_and_minutes_without_history(host: Host):
 
 
 def test_plugins_lists_the_modules_in_columns_and_as_json(host: Host):
-    text = host.text("admin plugins")
+    text = host.plain("admin plugins")
     lines = text.split("\n")
-    assert re.match(r"^ID\s+Name\s+Version\s+Status\s+Commands$", lines[0])
-    assert re.match(r"^weather\s+weather\s+2\.0\.0\s+enabled\s+1$", next(l for l in lines if l.startswith("weather")))
-    assert re.match(r"^admin\s+admin\s+\S+\s+enabled\s+1$", next(l for l in lines if l.startswith("admin")))
-    assert host.text("admin plugins list") == text
+    assert lines[0] == "ID | Name | Version | Status | Commands"
+    assert "weather | weather | 2.0.0 | enabled | 1" in lines
+    assert re.match(r"^admin \| admin \| \S+ \| enabled \| 1$", next(l for l in lines if l.startswith("admin")))
+    assert host.plain("admin plugins list") == text
     modules = json.loads(host.text("admin plugins --json"))
     weather = next(m for m in modules if m["id"] == "weather")
     assert weather["enabled"] is True and weather["processors"] == ["forecast"]
@@ -208,7 +221,8 @@ def test_disable_blocks_enable_brings_back_idempotent_case_insensitive(host: Hos
     assert host.text("forecast") == "sunny"
     assert host.text("admin plugins disable Weather") == "Disabled weather (1 command)."
     assert host.text("admin plugins disable weather") == "weather is already disabled."
-    assert re.search(r"weather\s+weather\s+2\.0\.0\s+disabled", host.text("admin plugins"))
+    assert "weather | weather | 2.0.0 | disabled | 0" in host.plain("admin plugins") or re.search(
+        r"weather \| weather \| 2\.0\.0 \| disabled", host.plain("admin plugins"))
     blocked = host.run("forecast")
     assert blocked.exit_code == 1
     assert "disabled" in blocked.text

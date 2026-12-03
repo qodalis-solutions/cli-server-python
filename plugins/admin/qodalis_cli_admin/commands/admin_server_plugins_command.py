@@ -13,8 +13,10 @@ from qodalis_cli_server_abstractions import (
     CliCommandParameterDescriptor,
     CliCommandProcessor,
     CliCommandRefusal,
+    CliOutput,
     CliProcessCommand,
     ICliCommandProcessor,
+    col,
     get_positionals,
 )
 
@@ -174,38 +176,51 @@ class AdminServerPluginsInstalledProcessor(CliCommandProcessor):
     def __init__(self, marketplace: ServerPluginMarketplace) -> None:
         self._marketplace = marketplace
 
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
-        async def run() -> str:
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        """Output v2: an info line (count, plugin store, install mode), a table Plugin, Package, Version, Update
+        (bool: update available), Status (status), Error, Installed (datetime), By; actions Update <name> for each
+        update."""
+        from .admin_plugin_deps_command import PLUGIN_STATUS_TONES
+
+        try:
             plugins = await self._marketplace.installed(check_updates=True)
             if _flag(command, "json"):
-                return _json(plugins)
+                out.text(_json(plugins))
+                return 0
             info = self._marketplace.info()
             url, install = info["marketplaceUrl"], info["install"]
             if not plugins:
-                return f"No server plugins installed from the plugin store ({url}, install: {install}; admin plugins search <query> finds some)."
+                out.info(f"No server plugins installed from the plugin store ({url}, install: {install}; admin plugins search <query> finds some).")
+                return 0
 
-            def status(p: dict[str, Any]) -> str:
-                if p["status"] == "pending":
-                    return "pending restart"
-                if p["status"] == "removed":
-                    return "removed, running until a restart"
-                if p["status"] == "needs-configuration":
-                    return f"needs configuration: {', '.join(p.get('missing') or [])}"
-                return f"{p['status']}: {p['error']}" if p.get("error") else p["status"]
+            def error(p: dict[str, Any]) -> str:
+                if p.get("error"):
+                    return str(p["error"])
+                if p["status"] == "needs-configuration" and p.get("missing"):
+                    return f"missing: {', '.join(p['missing'])}"
+                return ""
 
-            rows = [
+            out.info(f"{len(plugins)} server plugin(s) from {url} (install: {install})")
+            out.table(
                 [
-                    p["name"], p["package"], f"{p['version']}{' (update available)' if p.get('updateAvailable') else ''}",
-                    status(p), _short_time(p["installedAt"]), p["installedBy"] or "-",
-                ]
-                for p in plugins
-            ]
-            return "\n".join([
-                f"{len(plugins)} server plugin(s) from {url} (install: {install})",
-                _table(["Plugin", "Package", "Version", "Status", "Installed", "By"], rows),
-            ])
-
-        return await _call(run)
+                    [p["name"], p["package"], p["version"], bool(p.get("updateAvailable")), p["status"], error(p),
+                     p.get("installedAt") or None, p.get("installedBy") or "-"]
+                    for p in plugins
+                ],
+                [
+                    col.text("Plugin"), col.text("Package"), col.text("Version"), col.bool("Update"),
+                    col.status("Status", PLUGIN_STATUS_TONES), col.text("Error"), col.datetime("Installed"),
+                    col.text("By"),
+                ],
+            )
+            updates = [p for p in plugins if p.get("updateAvailable")]
+            if updates:
+                out.actions([{"label": f"Update {p['name']}", "command": f"admin plugins update {p['name']}"}
+                             for p in updates])
+            return 0
+        except ConsoleMarketplaceError as exc:
+            out.error(f"Error: {exc.message}")
+            return 1
 
 
 class AdminServerPluginsInstallProcessor(CliCommandProcessor):

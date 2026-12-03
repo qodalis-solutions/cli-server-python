@@ -860,8 +860,8 @@ def test_admin_plugins_search_installed_install_update_remove(start):
     assert "hello" in search and HELLO_PACKAGE in search and "installable" in search
     out = host.run("admin plugins install hello@1.1.0").text
     assert out == f"Installed hello: {HELLO_PACKAGE}==1.1.0.\nRestart the server to apply it: admin restart (or the Console)."
-    listed = host.run("admin plugins installed").text
-    assert "pending restart" in listed and "1.1.0" in listed
+    listed = host.run("admin plugins installed").plain
+    assert " | pending | " in listed and "1.1.0" in listed
     assert host.run("admin plugins update hello").text.startswith("Updated hello from 1.1.0 to 1.2.0.")
     assert host.run("admin plugins update hello").text == "hello is already at 1.2.0."
     assert host.run("admin plugins remove hello").text.startswith(f"Removed hello ({HELLO_PACKAGE}==1.2.0).")

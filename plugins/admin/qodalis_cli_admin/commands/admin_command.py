@@ -17,8 +17,10 @@ from qodalis_cli_server_abstractions import (
     CliCommandProcessor,
     CliCommandRefusal,
     CliModule,
+    CliOutput,
     CliProcessCommand,
     ICliCommandProcessor,
+    col,
     get_positionals,
 )
 
@@ -190,62 +192,76 @@ class AdminStatusProcessor(CliCommandProcessor):
     def __init__(self, deps: AdminCommandDeps) -> None:
         self._deps = deps
 
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        """Output v2: one typed key-value (uptime as a duration, start as a datetime, commands and jobs as
+        numbers, features as tags) and the actions History and Logs; ``--history`` a typed key-value of the
+        samples."""
         if _flag(command, "history"):
-            return self._history(command)
+            return self._history(command, out)
         if (command.args or {}).get("minutes") is not None:
-            return "Error: --minutes goes with --history"
+            out.error("Error: --minutes goes with --history")
+            return 1
         status = self._deps.status()
         plugins = self._deps.installed_plugins()
         server = plugins[0] if plugins else None
         if _flag(command, "json"):
             info = {"id": server.id, "version": server.version or None} if server is not None else None
-            return _json({"server": info, **status})
+            out.text(_json({"server": info, **status}))
+            return 0
         cpu = status.get("cpuUsagePercent")
-        features = status.get("enabledFeatures") or []
-        rows = [
-            ("Server", f"{server.id}{' ' + server.version if server.version else ''}" if server is not None else "unknown"),
-            ("Platform", f"{status['platform']} {status['platformVersion']} ({status['os']})"),
-            ("Uptime", f"{format_duration(status['uptimeSeconds'])} (since {short_time(status['startedAt'])})"),
-            ("Memory", format_memory_line(status)),
-            ("CPU", "n/a" if cpu is None else _pct(cpu)),
-            ("Connections", f"{status['activeWsConnections']} WebSocket, {status['activeShellSessions']} shell"),
-            ("Commands", str(status["registeredCommands"])),
-            ("Jobs", str(status["registeredJobs"])),
-            ("Features", ", ".join(features) if features else "none"),
-        ]
-        return "\n".join(f"{k.ljust(12)}{v}" for k, v in rows)
+        out.key_value([
+            {"key": "Server",
+             "value": f"{server.id}{' ' + server.version if server.version else ''}" if server is not None else "unknown"},
+            {"key": "Platform", "value": f"{status['platform']} {status['platformVersion']} ({status['os']})"},
+            {"key": "Uptime", "value": max(0, int(math.floor(status["uptimeSeconds"]))) * 1000, "type": "duration"},
+            {"key": "Started", "value": status["startedAt"], "type": "datetime"},
+            {"key": "Memory", "value": format_memory_line(status)},
+            {"key": "CPU", "value": "n/a" if cpu is None else _pct(cpu)},
+            {"key": "Connections",
+             "value": f"{status['activeWsConnections']} WebSocket, {status['activeShellSessions']} shell"},
+            {"key": "Commands", "value": status["registeredCommands"], "type": "number"},
+            {"key": "Jobs", "value": status["registeredJobs"], "type": "number"},
+            {"key": "Features", "value": list(status.get("enabledFeatures") or []), "type": "tags"},
+        ])
+        out.actions([
+            {"label": "History", "command": "admin status --history"},
+            {"label": "Logs", "command": "admin logs"},
+        ])
+        return 0
 
-    def _history(self, command: CliProcessCommand) -> str:
+    def _history(self, command: CliProcessCommand, out: CliOutput) -> int:
         minutes = _int_arg(command, ["minutes"], DEFAULT_HISTORY_MINUTES, MAX_HISTORY_MINUTES, "--minutes")
         if isinstance(minutes, str):
-            return minutes
+            out.error(minutes)
+            return 1
         history = self._deps.status_history
         summary = summarize_status_history(history.history(minutes))
-        interval = _num(history.interval)
         if _flag(command, "json"):
-            return _json({"minutes": minutes, "intervalSeconds": history.interval, **summary})
+            out.text(_json({"minutes": minutes, "intervalSeconds": history.interval, **summary}))
+            return 0
         if summary["count"] == 0:
-            return f"No status samples in the last {minutes} min."
+            out.info(f"No status samples in the last {minutes} min.")
+            return 0
 
         def r(x: dict[str, Any], unit: Callable[[Any], str]) -> str:
             return f"min {unit(x['min'])}  avg {unit(x['avg'])}  max {unit(x['max'])}"
 
         cpu = summary.get("cpuPercent")
-        return "\n".join([
-            f"Last {minutes} min: {summary['count']} sample(s) every {interval} s, "
-            f"{short_time(summary['from'])} to {short_time(summary['to'])}",
-            f"{'Memory'.ljust(12)}{r(summary['memoryMb'], _mb)}",
-            f"{'CPU'.ljust(12)}{r(cpu, _pct) if cpu else 'n/a'}",
-            f"{'Peak'.ljust(12)}{summary['maxWsConnections']} WebSocket, {summary['maxShellSessions']} shell",
+        out.heading(f"Last {minutes} min", level=2, icon="clock")
+        out.key_value([
+            {"key": "Samples", "value": summary["count"], "type": "number"},
+            {"key": "Interval", "value": history.interval * 1000, "type": "duration"},
+            {"key": "From", "value": summary["from"], "type": "datetime"},
+            {"key": "To", "value": summary["to"], "type": "datetime"},
+            {"key": "Memory", "value": r(summary["memoryMb"], _mb)},
+            {"key": "CPU", "value": r(cpu, _pct) if cpu else "n/a"},
+            {"key": "Peak", "value": f"{summary['maxWsConnections']} WebSocket, {summary['maxShellSessions']} shell"},
         ])
+        return 0
 
 
-def _plugin_rows(modules: list[dict[str, Any]]) -> list[list[str]]:
-    return [
-        [m["id"], m["name"], m.get("version") or "-", "enabled" if m["enabled"] else "disabled", str(m["processorCount"])]
-        for m in modules
-    ]
+#: Tones of a command module's status.
+MODULE_TONES = {"enabled": "success", "disabled": "muted"}
 
 
 class AdminPluginsListProcessor(CliCommandProcessor):
@@ -257,13 +273,19 @@ class AdminPluginsListProcessor(CliCommandProcessor):
     def __init__(self, registry: ModuleRegistry) -> None:
         self._registry = registry
 
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> None:
+        """Output v2: a table ID, Name, Version, Status (enabled/disabled), Commands (number)."""
         modules = self._registry.list()
         if _flag(command, "json"):
-            return _json(modules)
+            return out.text(_json(modules))
         if not modules:
-            return "No command modules registered."
-        return format_table(["ID", "Name", "Version", "Status", "Commands"], _plugin_rows(modules))
+            return out.info("No command modules registered.")
+        out.table(
+            [[m["id"], m["name"], m.get("version") or "-", "enabled" if m["enabled"] else "disabled", m["processorCount"]]
+             for m in modules],
+            [col.text("ID"), col.text("Name"), col.text("Version"), col.status("Status", MODULE_TONES),
+             col.number("Commands")],
+        )
 
 
 class AdminPluginsSwitchProcessor(CliCommandProcessor):
@@ -329,8 +351,8 @@ class AdminPluginsProcessor(CliCommandProcessor):
     def processors(self) -> list[ICliCommandProcessor]:
         return self._processors
 
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
-        return await self._list.handle_async(command, cancellation_event)
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> None:
+        return await self._list.handle_output(command, out)
 
 
 class AdminClientsProcessor(CliCommandProcessor):
@@ -766,9 +788,9 @@ class CliAdminCommandProcessor(CliCommandProcessor):
     def processors(self) -> list[ICliCommandProcessor]:
         return self._processors
 
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
         """``admin`` alone: the status."""
-        return await self._status.handle_async(command, cancellation_event)
+        return await self._status.handle_output(command, out)
 
 
 class AdminModule(CliModule):

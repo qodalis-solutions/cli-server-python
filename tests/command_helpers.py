@@ -10,7 +10,7 @@ from typing import Any
 
 from fastapi.testclient import TestClient
 
-from qodalis_cli_server_abstractions import command_matches, split_shell_words
+from qodalis_cli_server_abstractions import command_matches, render_plain_text, split_shell_words
 
 V1 = "/api/v1/qcli"
 ROOT_PASS = "rootpass1"
@@ -24,6 +24,8 @@ class CommandResult:
     text: str
     exit_code: Any
     body: Any
+    #: Every output as plain text (``render_plain_text``: tables ``a | b``, key-value ``key: value``).
+    plain: str = ""
 
 
 def run_command(client: TestClient, result: Any, line: str, token: str | None = None) -> CommandResult:
@@ -72,7 +74,10 @@ def run_command(client: TestClient, result: Any, line: str, token: str | None = 
         o["value"] if isinstance(o.get("value"), str) else json.dumps(o["value"] if "value" in o else o)
         for o in outputs or []
     )
-    return CommandResult(res.status_code, text, data.get("exitCode") if isinstance(data, dict) else None, data)
+    return CommandResult(
+        res.status_code, text, data.get("exitCode") if isinstance(data, dict) else None, data,
+        render_plain_text(outputs or []),
+    )
 
 
 def sub_permissions(result: Any, command: str) -> dict[str, Any]:
