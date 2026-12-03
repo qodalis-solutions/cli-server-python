@@ -557,20 +557,23 @@ class TestAServerWithProvidersInSeveralStores:
         res = server.c.post(f"{V1}/execute", headers=server.h, json={
             "command": "config", "chainCommands": ["list"], "rawCommand": "config list",
         })
-        text = "\n".join(str(o.get("value")) for o in res.json().get("outputs") or [])
-        heads = [line for line in text.split("\n") if not line.startswith("  ")]
-        assert heads == [
-            "Default store: JSON file (app.json, section qcli), kept across restarts",
-            "server  Server  (read-only)",
-            "auth  Authentication  (read-only)",
-            "host  Host  (read-only; from Server options, Environment variables)",
-            "cors  CORS  · JSON file (app.json, section qcli)",
-            "mcp  MCP  · JSON file (app.json, section qcli)",
-            "jobs  Jobs  · Database (SQLite database qcli-demo.sqlite, table QcliConfig)",
-            "logs  Logs  · logs-store (logs-store-detail)",
-            "console-plugins  Console plugins  · JSON file (app.json, section qcli)",
-            "billing  Billing  · Redis (Redis-detail)",
-            "custom  Custom  · Redis (Redis-detail)",
+        outputs = res.json().get("outputs") or []
+        assert outputs[0]["entries"] == [
+            {"key": "Default store", "value": "JSON file (app.json, section qcli), kept across restarts"},
+        ]
+        rows = outputs[1]["rows"]
+        stores = list(dict.fromkeys((r[0], r[1], r[5], r[6], r[7]) for r in rows))
+        assert stores == [
+            ("server", "Server", "no", "", ""),
+            ("auth", "Authentication", "no", "", ""),
+            ("host", "Host", "no", "", "Server options, Environment variables"),
+            ("cors", "CORS", "yes", "JSON file (app.json, section qcli)", ""),
+            ("mcp", "MCP", "yes", "JSON file (app.json, section qcli)", ""),
+            ("jobs", "Jobs", "yes", "Database (SQLite database qcli-demo.sqlite, table QcliConfig)", ""),
+            ("logs", "Logs", "yes", "logs-store (logs-store-detail)", ""),
+            ("console-plugins", "Console plugins", "yes", "JSON file (app.json, section qcli)", ""),
+            ("billing", "Billing", "yes", "Redis (Redis-detail)", ""),
+            ("custom", "Custom", "yes", "Redis (Redis-detail)", ""),
         ]
 
 
