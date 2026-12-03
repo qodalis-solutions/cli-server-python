@@ -268,12 +268,13 @@ def test_the_command_lists_reads_and_clears(tmp_path):
     cli = server(tmp_path)
     with TestClient(cli.app) as client:
         n = cli.notifications.notify(note("cmd", severity="error", title="Something broke"))
-        out = run_command(client, cli, "notifications list").text
+        out = run_command(client, cli, "notifications list").plain
         assert "1 notification(s), 1 unread" in out
-        assert "Something broke" in out and n["id"] in out
-        assert out.splitlines()[1].startswith("* x ")
-        assert "      Details" in out
-        assert "Something broke" in run_command(client, cli, "notifications").text
+        assert out.splitlines()[1] == "State | Severity | Updated | Title | Message | ID"
+        assert out.splitlines()[2].startswith("unread | error | ")
+        assert out.splitlines()[2].endswith(f" | Something broke | Details | {n['id']}")
+        assert out.splitlines()[3] == "Mark all read: notifications read --all"
+        assert "Something broke" in run_command(client, cli, "notifications").plain
 
         assert run_command(client, cli, f"notifications read {n['id'][:6]}").text == "Read: Something broke"
         assert run_command(client, cli, "notifications list --unread").text == "No unread notifications."
