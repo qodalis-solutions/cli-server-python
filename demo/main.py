@@ -61,7 +61,7 @@ from qodalis_cli_portal import CliPortalBuilder
 
 from demo_module import DemoModule
 
-from plugins.weather import WeatherModule
+from qodalis_cli_weather import CliWeatherBuilder
 from plugins.aws.qodalis_cli_aws import AwsModule
 from qodalis_cli_data_explorer_sql import SqlDataExplorerProvider
 from qodalis_cli_data_explorer_postgres import PostgresDataExplorerProvider
@@ -198,7 +198,6 @@ def create_demo_server():  # noqa: ANN201
         builder \
             .add_module(DemoModule()) \
             .add_processor(CliHttpCommandProcessor()) \
-            .add_module(WeatherModule()) \
             .add_module(AwsModule()) \
             .add_data_explorer_provider(
                 SqlDataExplorerProvider(":memory:"),
@@ -363,6 +362,10 @@ def create_demo_server():  # noqa: ANN201
     )
 
     result.mount_plugin(jobs_plugin)
+
+    # The weather plugin: the weather commands, its API (/api/v1/qcli/weather) and the Console's Weather page
+    # (/qcli/modules/weather, when plugins/weather/scripts/copy_console.py copied the module's build)
+    result.mount_plugin(CliWeatherBuilder().build())
 
     # Build the admin plugin — the Console logs in through the users plugin
     # (requires the admin:access permission; root has '*').

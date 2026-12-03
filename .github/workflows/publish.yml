@@ -70,7 +70,7 @@ jobs:
       # (@qodalis/console-module-*; copy_console.py also takes the old names).
       - name: Embed the Console pages
         run: |
-          for pair in jobs:jobs:qodalis_cli_jobs audit:audit:qodalis_cli_audit \
+          for pair in jobs:jobs:qodalis_cli_jobs audit:audit:qodalis_cli_audit weather:weather:qodalis_cli_weather \
                       filesystem:filesystem:qodalis_cli_filesystem data-explorer:data-explorer:qodalis_cli_data_explorer; do
             IFS=: read -r plugin module package <<< "$pair"
             npm install --no-save --no-package-lock --ignore-scripts --prefix plugins/$plugin @qodalis/console-module-$module
@@ -152,7 +152,9 @@ jobs:
           attestations: false
 
       - name: Build weather plugin
-        run: python -m build plugins/weather/ --outdir dist-plugin-weather/
+        run: |
+          python -m build plugins/weather/ --outdir dist-plugin-weather/
+          python -m zipfile -l dist-plugin-weather/*.whl | grep -q "qodalis_cli_weather/console/extension.js"
 
       - name: Publish weather plugin to PyPI
         uses: pypa/gh-action-pypi-publish@release/v1

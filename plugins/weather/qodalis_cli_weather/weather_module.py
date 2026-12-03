@@ -4,12 +4,7 @@ from __future__ import annotations
 
 import asyncio
 
-import math
-import urllib.error
-import urllib.parse
-import urllib.request
-import json
-from typing import Any, Callable, Sequence, Union
+from typing import Any, Callable, Optional, Union
 
 from qodalis_cli import (
     CliCommandParameterDescriptor,
@@ -21,6 +16,8 @@ from qodalis_cli import (
     get_positional_text,
 )
 from qodalis_cli_server_abstractions import CliCommandExample, CliOutput, col
+
+from .weather_data import WeatherFetch, fetch_weather_data, map_weather
 
 
 #: The place when a command names none (``WeatherModule(default_location=...)``, the plugin's setting).
@@ -45,51 +42,31 @@ def _get_location(command: CliProcessCommand, default: WeatherLocation = DEFAULT
     return _resolve(default)
 
 
-def _fetch_weather_data(location: str) -> dict:
-    """Fetch weather data from wttr.in for the given location (a non-2xx answer raises ``HTTP <status>: <reason>``)."""
-    url = f"https://wttr.in/{urllib.parse.quote(location)}?format=j1"
-    req = urllib.request.Request(url, headers={"User-Agent": "qodalis-cli/1.0"})
-    try:
-        with urllib.request.urlopen(req, timeout=15) as resp:
-            return json.loads(resp.read().decode())
-    except urllib.error.HTTPError as exc:
-        raise RuntimeError(f"HTTP {exc.code}: {exc.reason}") from None
+#: The commands' fetch unless the module was given one (tests replace it).
+_fetch_weather_data = fetch_weather_data
 
 
-def _number(value: Any) -> Any:
-    """A wttr.in number (sent as a string) as a number; ``None`` when it is not a finite number."""
-    try:
-        n = float(value)
-    except (TypeError, ValueError):
-        return None
-    if not math.isfinite(n):
-        return None
-    return int(n) if n.is_integer() else n
+def _fetch(fetch: Optional[WeatherFetch], location: str) -> Any:
+    return (fetch or _fetch_weather_data)(location)
 
 
-def _area(data: dict) -> str:
-    area = data["nearest_area"][0]
-    return f"{area['areaName'][0]['value']}, {area['country'][0]['value']}"
-
-
-async def _write_current(out: CliOutput, location: str) -> int:
+async def _write_current(out: CliOutput, location: str, fetch: Optional[WeatherFetch] = None) -> int:
     """Output v2: a progress, a heading ``Weather for <area>, <country>`` and a typed key-value of the conditions."""
     progress = out.progress(f"Fetching the weather for {location}")
     try:
-        data = await asyncio.to_thread(_fetch_weather_data, location)
-        current = data["current_condition"][0]
-        heading = f"Weather for {_area(data)}"
+        current = map_weather(await asyncio.to_thread(_fetch, fetch, location), location)["current"]
+        heading = f"Weather for {current['location']}"
         entries = [
-            {"key": "Condition", "value": current["weatherDesc"][0]["value"]},
-            {"key": "Temperature (\u00b0C)", "value": _number(current["temp_C"]), "type": "number"},
-            {"key": "Feels like (\u00b0C)", "value": _number(current["FeelsLikeC"]), "type": "number"},
-            {"key": "Humidity (%)", "value": _number(current["humidity"]), "type": "number"},
-            {"key": "Wind (km/h)", "value": _number(current["windspeedKmph"]), "type": "number"},
-            {"key": "Wind direction", "value": current["winddir16Point"]},
-            {"key": "Visibility (km)", "value": _number(current["visibility"]), "type": "number"},
-            {"key": "Pressure (hPa)", "value": _number(current["pressure"]), "type": "number"},
+            {"key": "Condition", "value": current["condition"]},
+            {"key": "Temperature (\u00b0C)", "value": current["temperatureC"], "type": "number"},
+            {"key": "Feels like (\u00b0C)", "value": current["feelsLikeC"], "type": "number"},
+            {"key": "Humidity (%)", "value": current["humidity"], "type": "number"},
+            {"key": "Wind (km/h)", "value": current["windKmh"], "type": "number"},
+            {"key": "Wind direction", "value": current["windDirection"]},
+            {"key": "Visibility (km)", "value": current["visibilityKm"], "type": "number"},
+            {"key": "Pressure (hPa)", "value": current["pressureHpa"], "type": "number"},
         ]
-    except Exception as exc:  # noqa: BLE001 - fetch failed, non-2xx, or a field missing
+    except Exception as exc:  # noqa: BLE001 - fetch failed, non-2xx, or an unusable answer
         progress.fail()
         out.error(f"Error: failed to fetch weather data: {exc}")
         return 1
@@ -99,20 +76,14 @@ async def _write_current(out: CliOutput, location: str) -> int:
     return 0
 
 
-async def _write_forecast(out: CliOutput, location: str) -> int:
+async def _write_forecast(out: CliOutput, location: str, fetch: Optional[WeatherFetch] = None) -> int:
     """Output v2: a progress, a heading ``3-day forecast for <area>, <country>`` and a table Date, Condition, Min
     (\u00b0C), Max (\u00b0C), Rain (%)."""
     progress = out.progress(f"Fetching the forecast for {location}")
     try:
-        data = await asyncio.to_thread(_fetch_weather_data, location)
-        heading = f"3-day forecast for {_area(data)}"
-        rows = [
-            [
-                day["date"], day["hourly"][4]["weatherDesc"][0]["value"], _number(day["mintempC"]),
-                _number(day["maxtempC"]), _number(day["hourly"][4]["chanceofrain"]),
-            ]
-            for day in data["weather"]
-        ]
+        forecast = map_weather(await asyncio.to_thread(_fetch, fetch, location), location)["forecast"]
+        heading = f"3-day forecast for {forecast['location']}"
+        rows = [[d["date"], d["condition"], d["minC"], d["maxC"], d["rain"]] for d in forecast["days"]]
     except Exception as exc:  # noqa: BLE001
         progress.fail()
         out.error(f"Error: failed to fetch forecast data: {exc}")
@@ -140,8 +111,9 @@ _location_param = CliCommandParameterDescriptor(
 class _WeatherCurrentProcessor(CliCommandProcessor):
     """Processor for the ``weather current`` sub-command."""
 
-    def __init__(self, default: WeatherLocation = DEFAULT_WEATHER_LOCATION) -> None:
+    def __init__(self, default: WeatherLocation = DEFAULT_WEATHER_LOCATION, fetch: Optional[WeatherFetch] = None) -> None:
         self._default = default
+        self._fetch = fetch
 
     @property
     def command(self) -> str:
@@ -162,14 +134,15 @@ class _WeatherCurrentProcessor(CliCommandProcessor):
         return [_location_param]
 
     async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
-        return await _write_current(out, _get_location(command, self._default))
+        return await _write_current(out, _get_location(command, self._default), self._fetch)
 
 
 class _WeatherForecastProcessor(CliCommandProcessor):
     """Processor for the ``weather forecast`` sub-command."""
 
-    def __init__(self, default: WeatherLocation = DEFAULT_WEATHER_LOCATION) -> None:
+    def __init__(self, default: WeatherLocation = DEFAULT_WEATHER_LOCATION, fetch: Optional[WeatherFetch] = None) -> None:
         self._default = default
+        self._fetch = fetch
 
     @property
     def command(self) -> str:
@@ -194,15 +167,18 @@ class _WeatherForecastProcessor(CliCommandProcessor):
         return [_location_param]
 
     async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
-        return await _write_forecast(out, _get_location(command, self._default))
+        return await _write_forecast(out, _get_location(command, self._default), self._fetch)
 
 
 class _CliWeatherCommandProcessor(CliCommandProcessor):
     """Root processor for the ``weather`` command with sub-commands."""
 
-    def __init__(self, default: WeatherLocation = DEFAULT_WEATHER_LOCATION) -> None:
+    def __init__(self, default: WeatherLocation = DEFAULT_WEATHER_LOCATION, fetch: Optional[WeatherFetch] = None) -> None:
         self._default = default
-        self._subs: list[ICliCommandProcessor] = [_WeatherCurrentProcessor(default), _WeatherForecastProcessor(default)]
+        self._fetch = fetch
+        self._subs: list[ICliCommandProcessor] = [
+            _WeatherCurrentProcessor(default, fetch), _WeatherForecastProcessor(default, fetch),
+        ]
 
     @property
     def command(self) -> str:
@@ -243,15 +219,18 @@ class _CliWeatherCommandProcessor(CliCommandProcessor):
         return self._subs
 
     async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
-        return await _write_current(out, _get_location(command, self._default))
+        return await _write_current(out, _get_location(command, self._default), self._fetch)
 
 
 class WeatherModule(CliModule):
     """CLI module that registers the weather command and its sub-commands.  ``default_location``: the place when a
-    command names none (a text, or a function read on every command; default London)."""
+    command names none (a text, or a function read on every command; default London). ``fetch``: how wttr.in's JSON
+    is fetched (default: over HTTP)."""
 
-    def __init__(self, default_location: WeatherLocation = DEFAULT_WEATHER_LOCATION) -> None:
-        self._processor = _CliWeatherCommandProcessor(default_location)
+    def __init__(
+        self, default_location: WeatherLocation = DEFAULT_WEATHER_LOCATION, fetch: Optional[WeatherFetch] = None,
+    ) -> None:
+        self._processor = _CliWeatherCommandProcessor(default_location, fetch)
 
     @property
     def name(self) -> str:
