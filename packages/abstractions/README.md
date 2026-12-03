@@ -67,6 +67,7 @@ Register it on the server with `builder.add_module(GreetingsModule())`; see the 
 |---|---|
 | Processors | `ICliCommandProcessor`, `CliCommandProcessor`, `ICliStreamCommandProcessor`, `is_stream_capable`, `ICliProcessorFilter` |
 | Input | `CliProcessCommand`, `ICliCommandParameterDescriptor`, `CliCommandParameterDescriptor`, `split_shell_words`, `join_shell_words`, `get_positionals`, `get_positional_text` |
+| Output v2 | `CliOutput` (what `handle_output(command, out)` writes to), `CliCollectingOutput`, `CliStreamingOutput`, `CliProgress`, `ICliOutputCommandProcessor`, `has_output_method`, `col` (typed columns), `span`, `icon`, `CliPromptUnavailableError`, `format_cell`, `downgrade_output`, `downgrade_sequence`, `collect_blocks`, `render_plain_text`, `OUTPUT_VERSION`: the same blocks and plain formatting as the Node and .NET servers (shared test vectors) |
 | Paging | `CliPaging` (`parameters()`, `from_command()`), `CliPageRequest` (`skip`, `take`), `DEFAULT_TAKE`, `MAX_TAKE` |
 | Modules and metadata | `ICliModule`, `CliModule`, `ICliCommandAuthor`, `CliCommandAuthor`, `DEFAULT_LIBRARY_AUTHOR` |
 | Jobs | `ICliJob`, `ICliJobExecutionContext`, `ICliJobLogger`, `CliJobOptions`, `ICliJobStorageProvider`, `JobExecution`, `JobState`, `JobLogEntry` |
@@ -87,6 +88,7 @@ Register it on the server with `builder.add_module(GreetingsModule())`; see the 
 | `command` | `str` | abstract | Name users type |
 | `description` | `str` | abstract | Help text |
 | `handle_async(command, cancellation_event=None)` | method | abstract | Runs the command, returns text |
+| `handle_output(command, out)` | optional method | none | Writes output v2 blocks to `out` (`CliOutput`); first on every path; `CliCommandProcessor` derives `handle_async` from it |
 | `handle_structured_async(command, cancellation_event=None)` | method | falls back to `handle_async` | Return a structured server response |
 | `parameters` | `list \| None` | `None` | Declared parameters (help, autocompletion, MCP schemas) |
 | `processors` | `list \| None` | `None` | Sub-commands |
