@@ -4,7 +4,7 @@ import asyncio
 import inspect
 from typing import Any
 
-from qodalis_cli_server_abstractions import CliProcessCommand
+from qodalis_cli_server_abstractions import CliCollectingOutput, CliProcessCommand
 
 from qodalis_cli_aws import AwsModule
 from qodalis_cli_aws.processors.sqs_processor import _SqsListProcessor
@@ -77,9 +77,9 @@ class TestSqsList:
         manager = _FakeCredentialManager(_FakeSqsClient([url]))
         processor = _SqsListProcessor(manager)  # type: ignore[arg-type]
 
-        result = asyncio.run(
-            processor.handle_structured_async(CliProcessCommand(command="aws sqs list", args={"region": "eu-north-1"}))
-        )
+        out = CliCollectingOutput()
+        asyncio.run(processor.handle_output(CliProcessCommand(command="aws sqs list", args={"region": "eu-north-1"}), out))
+        result = out.blocks
 
         assert manager.requested == [("sqs", "eu-north-1")]
         assert url in str(result)
@@ -87,6 +87,8 @@ class TestSqsList:
     def test_reports_when_there_are_no_queues(self) -> None:
         processor = _SqsListProcessor(_FakeCredentialManager(_FakeSqsClient([])))  # type: ignore[arg-type]
 
-        result = asyncio.run(processor.handle_structured_async(CliProcessCommand(command="aws sqs list")))
+        out = CliCollectingOutput()
+        asyncio.run(processor.handle_output(CliProcessCommand(command="aws sqs list"), out))
+        result = out.blocks
 
         assert "No SQS queues found." in str(result)

@@ -2,31 +2,22 @@ from __future__ import annotations
 
 from ..permissions import AWS_READ, AWS_WRITE
 
-import asyncio
-
-import os
 import re
 from pathlib import Path
-from typing import Any
 
 from qodalis_cli_server_abstractions import (
     CliCommandParameterDescriptor,
     CliCommandProcessor,
+    CliOutput,
     CliProcessCommand,
     ICliCommandParameterDescriptor,
     ICliCommandProcessor,
+    col,
 )
 
 from ..services.aws_config_service import AwsConfigService
 from ..services.aws_credential_manager import AwsCredentialManager
-from ..utils.output_helpers import (
-    build_response,
-    build_error_response,
-    build_success_response,
-    format_as_key_value,
-    format_as_list,
-    CliServerTextOutput,
-)
+from ..utils.output_helpers import with_progress, write_error, write_sub_commands
 from .s3_processor import AwsS3Processor
 from .ec2_processor import AwsEc2Processor
 from .lambda_processor import AwsLambdaProcessor
@@ -65,11 +56,8 @@ class _AwsConfigureSetProcessor(CliCommandProcessor):
             CliCommandParameterDescriptor(name="profile", description="AWS profile name", required=False, type="string", aliases=["-p"], default_value="default"),
         ]
 
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
-        return ""
-
-    async def handle_structured_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> Any:
-        """Applies credential, region, and profile updates from arguments."""
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        """Applies credential, region, and profile updates from arguments; action Test the connection."""
         key = command.args.get("key")
         secret = command.args.get("secret")
         region = command.args.get("region")
@@ -79,7 +67,7 @@ class _AwsConfigureSetProcessor(CliCommandProcessor):
             self._config_service.set_credentials(str(key), str(secret))
             self._credential_manager.clear_cache()
         elif key or secret:
-            return build_error_response("Both --key and --secret must be provided together.")
+            return write_error(out, "Both --key and --secret must be provided together.")
 
         if region:
             self._config_service.set_region(str(region))
@@ -90,9 +78,11 @@ class _AwsConfigureSetProcessor(CliCommandProcessor):
             self._credential_manager.clear_cache()
 
         if not key and not secret and not region and not profile:
-            return build_error_response("Provide at least one of --key/--secret, --region, or --profile.")
+            return write_error(out, "Provide at least one of --key/--secret, --region, or --profile.")
 
-        return build_success_response("AWS configuration updated.")
+        out.success("AWS configuration updated.")
+        out.actions([{"label": "Test the connection", "command": "aws status"}])
+        return 0
 
 
 class _AwsConfigureGetProcessor(CliCommandProcessor):
@@ -110,11 +100,8 @@ class _AwsConfigureGetProcessor(CliCommandProcessor):
     def description(self) -> str:
         return "Show current AWS configuration (secrets masked)"
 
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
-        return ""
-
-    async def handle_structured_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> Any:
-        """Returns the current AWS config summary with secrets masked."""
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        """A key-value of the current AWS config, secrets masked."""
         summary = self._config_service.get_config_summary()
         entries = {
             "Access Key ID": summary.get("access_key_id") or "(not set)",
@@ -122,7 +109,8 @@ class _AwsConfigureGetProcessor(CliCommandProcessor):
             "Region": summary.get("region") or "(not set)",
             "Profile": summary.get("profile") or "default",
         }
-        return build_response([format_as_key_value(entries)])
+        out.key_value(entries)
+        return 0
 
 
 class _AwsConfigureProfilesProcessor(CliCommandProcessor):
@@ -136,11 +124,8 @@ class _AwsConfigureProfilesProcessor(CliCommandProcessor):
     def description(self) -> str:
         return "List available AWS profiles from ~/.aws/credentials and ~/.aws/config"
 
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
-        return ""
-
-    async def handle_structured_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> Any:
-        """Parses AWS config files and returns discovered profile names."""
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        """A table Profile of the profiles in the AWS config files."""
         profiles: set[str] = set()
 
         home = Path.home()
@@ -153,11 +138,11 @@ class _AwsConfigureProfilesProcessor(CliCommandProcessor):
         items = sorted(profiles)
 
         if not items:
-            return build_response([
-                CliServerTextOutput(value="No AWS profiles found in ~/.aws/credentials or ~/.aws/config.", style="warning"),
-            ])
+            out.info("No AWS profiles found in ~/.aws/credentials or ~/.aws/config.")
+            return 0
 
-        return build_response([format_as_list(items)])
+        out.table([[p] for p in items], [col.text("Profile")])
+        return 0
 
     @staticmethod
     def _parse_profiles(file_path: Path, pattern: re.Pattern[str], profiles: set[str]) -> None:
@@ -202,8 +187,8 @@ class _AwsConfigureProcessor(CliCommandProcessor):
         """Returns sub-processors for set, get, and profiles commands."""
         return self._sub_processors
 
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
-        return ""
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        return write_sub_commands(out, "aws configure", self.description, self._sub_processors)
 
 
 class _AwsStatusProcessor(CliCommandProcessor):
@@ -221,14 +206,11 @@ class _AwsStatusProcessor(CliCommandProcessor):
     def description(self) -> str:
         return "Test AWS connectivity using STS GetCallerIdentity"
 
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
-        return ""
-
-    async def handle_structured_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> Any:
-        """Calls STS GetCallerIdentity and returns account details."""
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        """Calls STS GetCallerIdentity under a progress and writes the account details."""
         try:
             client = self._credential_manager.get_client("sts")
-            response = client.get_caller_identity()
+            response = with_progress(out, command, "Checking the AWS connection ...", client.get_caller_identity)
 
             entries = {
                 "Account": response.get("Account", "(unknown)"),
@@ -236,19 +218,19 @@ class _AwsStatusProcessor(CliCommandProcessor):
                 "UserId": response.get("UserId", "(unknown)"),
             }
 
-            return build_response([
-                CliServerTextOutput(value="AWS connection successful.", style="success"),
-                format_as_key_value(entries),
-            ])
+            out.success("AWS connection successful.")
+            out.key_value(entries)
+            return 0
         except Exception as exc:
             err_name = type(exc).__name__
             err_msg = str(exc)
             if "credentials" in err_msg.lower() or err_name in ("NoCredentialsError", "PartialCredentialsError"):
-                return build_error_response(
+                return write_error(
+                    out,
                     'No AWS credentials configured. Run "aws configure set --key <key> --secret <secret>" '
                     "or set AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY environment variables."
                 )
-            return build_error_response(f"AWS status check failed: {exc}")
+            return write_error(out, f"AWS status check failed: {exc}")
 
 
 class AwsCommandProcessor(CliCommandProcessor):
@@ -300,5 +282,6 @@ class AwsCommandProcessor(CliCommandProcessor):
         """Returns the shared config service instance."""
         return self._config_service
 
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
-        return ""
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        """``aws`` alone: its sub-commands."""
+        return write_sub_commands(out, "aws", self.description, self._sub_processors)

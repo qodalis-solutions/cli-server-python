@@ -1,30 +1,28 @@
 from __future__ import annotations
 
-from ..permissions import AWS_WRITE
-
-import asyncio
-
-from typing import Any
 
 from qodalis_cli_server_abstractions import (
     get_positional_text,
     CliCommandParameterDescriptor,
     CliCommandProcessor,
+    CliOutput,
     CliProcessCommand,
     ICliCommandParameterDescriptor,
     ICliCommandProcessor,
+    col,
 )
 
+from ..permissions import AWS_WRITE
 from ..services.aws_credential_manager import AwsCredentialManager
 from ..utils.output_helpers import (
-    build_response,
-    build_error_response,
-    build_success_response,
-    format_as_json,
-    format_as_list,
-    apply_output_format,
+    confirm_destructive,
     is_dry_run,
-    CliServerTextOutput,
+    region_of,
+    with_progress,
+    write_error,
+    write_list,
+    write_sub_commands,
+    yes_parameter,
 )
 
 
@@ -47,28 +45,27 @@ class _SqsListProcessor(CliCommandProcessor):
     def parameters(self) -> list[ICliCommandParameterDescriptor]:
         return [
             CliCommandParameterDescriptor(name="region", description="AWS region override", required=False, type="string", aliases=["-r"]),
-            CliCommandParameterDescriptor(name="output", description="Output format (list|json|text)", required=False, type="string", aliases=["-o"], default_value="list"),
+            CliCommandParameterDescriptor(name="output", description="Output format (table|json|text)", required=False, type="string", aliases=["-o"], default_value="table"),
         ]
 
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
-        return ""
-
-    async def handle_structured_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> Any:
-        """Fetches and returns all SQS queue URLs."""
-        region = command.args.get("region")
-        client = self._credential_manager.get_client("sqs", region=str(region) if region else None)
-
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        """The queues: a table Name, URL."""
+        client = self._credential_manager.get_client("sqs", region=region_of(command))
         try:
-            response = client.list_queues()
-            queue_urls = response.get("QueueUrls", [])
-
-            if not queue_urls:
-                return build_response([CliServerTextOutput(value="No SQS queues found.", style="warning")])
-
-            list_output = format_as_list(queue_urls)
-            return build_response([apply_output_format(command, list_output, queue_urls)])
+            response = with_progress(out, command, "Listing SQS queues ...", client.list_queues)
         except Exception as exc:
-            return build_error_response(f"Failed to list SQS queues: {exc}")
+            return write_error(out, f"Failed to list SQS queues: {exc}")
+        queue_urls = response.get("QueueUrls", [])
+        if not queue_urls:
+            out.info("No SQS queues found.")
+            return 0
+        return write_list(
+            out, command,
+            raw=queue_urls,
+            text_items=queue_urls,
+            rows=[[url.rstrip("/").rsplit("/", 1)[-1], url] for url in queue_urls],
+            columns=[col.text("Name"), col.code("URL")],
+        )
 
 
 class _SqsSendProcessor(CliCommandProcessor):
@@ -99,27 +96,22 @@ class _SqsSendProcessor(CliCommandProcessor):
             CliCommandParameterDescriptor(name="region", description="AWS region override", required=False, type="string", aliases=["-r"]),
         ]
 
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
-        return ""
-
-    async def handle_structured_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> Any:
-        """Sends the provided message body to the specified SQS queue."""
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        """Sends a message to the queue (not destructive: no confirm)."""
         queue_url = get_positional_text(command)
         if not queue_url:
-            return build_error_response("Queue URL is required. Usage: sqs send <queue-url> --message <body>")
-
+            return write_error(out, "Queue URL is required. Usage: sqs send <queue-url> --message <body>")
         message_body = command.args.get("message")
         if not message_body:
-            return build_error_response("--message is required. Usage: sqs send <queue-url> --message <body>")
-
-        region = command.args.get("region")
-        client = self._credential_manager.get_client("sqs", region=str(region) if region else None)
-
+            return write_error(out, "--message is required. Usage: sqs send <queue-url> --message <body>")
+        client = self._credential_manager.get_client("sqs", region=region_of(command))
         try:
-            response = client.send_message(QueueUrl=queue_url, MessageBody=str(message_body))
-            return build_success_response(f"Message sent successfully. MessageId: {response.get('MessageId', '(unknown)')}")
+            response = with_progress(out, command, "Sending the message ...",
+                                     lambda: client.send_message(QueueUrl=queue_url, MessageBody=str(message_body)))
         except Exception as exc:
-            return build_error_response(f"Failed to send message: {exc}")
+            return write_error(out, f"Failed to send message: {exc}")
+        out.success(f"Message sent successfully. MessageId: {response.get('MessageId', '(unknown)')}")
+        return 0
 
 
 class _SqsReceiveProcessor(CliCommandProcessor):
@@ -145,36 +137,36 @@ class _SqsReceiveProcessor(CliCommandProcessor):
     def parameters(self) -> list[ICliCommandParameterDescriptor]:
         return [
             CliCommandParameterDescriptor(name="max", description="Maximum number of messages to receive (default: 1)", required=False, type="number", aliases=["-n"], default_value="1"),
+            CliCommandParameterDescriptor(name="output", description="Output format (table|json)", required=False, type="string", aliases=["-o"], default_value="table"),
             CliCommandParameterDescriptor(name="region", description="AWS region override", required=False, type="string", aliases=["-r"]),
         ]
 
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
-        return ""
-
-    async def handle_structured_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> Any:
-        """Polls the specified queue for up to ``--max`` messages."""
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        """The received messages: a table Message ID, Body (``--output json`` the messages as before)."""
         queue_url = get_positional_text(command)
         if not queue_url:
-            return build_error_response("Queue URL is required. Usage: sqs receive <queue-url>")
-
+            return write_error(out, "Queue URL is required. Usage: sqs receive <queue-url>")
         try:
             max_messages = int(command.args.get("max", 1))
         except (ValueError, TypeError):
             max_messages = 1
-
-        region = command.args.get("region")
-        client = self._credential_manager.get_client("sqs", region=str(region) if region else None)
-
+        client = self._credential_manager.get_client("sqs", region=region_of(command))
         try:
-            response = client.receive_message(QueueUrl=queue_url, MaxNumberOfMessages=max_messages)
-            messages = response.get("Messages", [])
-
-            if not messages:
-                return build_response([CliServerTextOutput(value="No messages available in the queue.", style="warning")])
-
-            return build_response([format_as_json(messages)])
+            response = with_progress(out, command, "Receiving messages ...",
+                                     lambda: client.receive_message(QueueUrl=queue_url, MaxNumberOfMessages=max_messages))
         except Exception as exc:
-            return build_error_response(f"Failed to receive messages: {exc}")
+            return write_error(out, f"Failed to receive messages: {exc}")
+        messages = response.get("Messages", [])
+        if not messages:
+            out.info("No messages available in the queue.")
+            return 0
+        return write_list(
+            out, command,
+            raw=messages,
+            text_rows=[[str(m.get("MessageId", "")), str(m.get("Body", ""))] for m in messages],
+            rows=[[m.get("MessageId"), m.get("Body")] for m in messages],
+            columns=[col.code("Message ID"), col.text("Body")],
+        )
 
 
 class _SqsPurgeProcessor(CliCommandProcessor):
@@ -203,28 +195,27 @@ class _SqsPurgeProcessor(CliCommandProcessor):
         return [
             CliCommandParameterDescriptor(name="dry-run", description="Show what would be purged without actually purging", required=False, type="boolean", aliases=["--dry-run"]),
             CliCommandParameterDescriptor(name="region", description="AWS region override", required=False, type="string", aliases=["-r"]),
+            yes_parameter("Purge the queue without asking"),
         ]
 
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
-        return ""
-
-    async def handle_structured_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> Any:
-        """Purges the queue, or previews the action in dry-run mode."""
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        """Purges the queue after a confirm (``--yes`` skips it); ``--dry-run`` previews it."""
         queue_url = get_positional_text(command)
         if not queue_url:
-            return build_error_response("Queue URL is required. Usage: sqs purge <queue-url>")
-
+            return write_error(out, "Queue URL is required. Usage: sqs purge <queue-url>")
         if is_dry_run(command):
-            return build_response([CliServerTextOutput(value=f"[dry-run] Would purge all messages from queue: {queue_url}", style="warning")])
-
-        region = command.args.get("region")
-        client = self._credential_manager.get_client("sqs", region=str(region) if region else None)
-
+            out.warning(f"[dry-run] Would purge all messages from queue: {queue_url}")
+            return 0
+        if not await confirm_destructive(command, out, f"Purge all messages from {queue_url}?"):
+            out.info("Not purged.")
+            return 0
+        client = self._credential_manager.get_client("sqs", region=region_of(command))
         try:
-            client.purge_queue(QueueUrl=queue_url)
-            return build_success_response(f"Queue purged successfully: {queue_url}")
+            with_progress(out, command, f"Purging {queue_url} ...", lambda: client.purge_queue(QueueUrl=queue_url))
         except Exception as exc:
-            return build_error_response(f"Failed to purge queue: {exc}")
+            return write_error(out, f"Failed to purge queue: {exc}")
+        out.success(f"Queue purged successfully: {queue_url}")
+        return 0
 
 
 class AwsSqsProcessor(CliCommandProcessor):
@@ -245,12 +236,12 @@ class AwsSqsProcessor(CliCommandProcessor):
 
     @property
     def description(self) -> str:
-        return "AWS SQS operations -- list, send, receive, purge"
+        return "AWS SQS operations — list, send, receive, purge"
 
     @property
     def processors(self) -> list[ICliCommandProcessor]:
         """Returns sub-processors for SQS operations."""
         return self._sub_processors
 
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
-        return ""
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        return write_sub_commands(out, "aws sqs", self.description, self._sub_processors)

@@ -1,29 +1,26 @@
 from __future__ import annotations
 
-from ..permissions import AWS_WRITE
-
-import asyncio
-
 from typing import Any
 
 from qodalis_cli_server_abstractions import (
     get_positional_text,
     CliCommandParameterDescriptor,
     CliCommandProcessor,
+    CliOutput,
     CliProcessCommand,
     ICliCommandParameterDescriptor,
     ICliCommandProcessor,
+    col,
 )
 
+from ..permissions import AWS_WRITE
 from ..services.aws_credential_manager import AwsCredentialManager
 from ..utils.output_helpers import (
-    build_response,
-    build_error_response,
-    build_success_response,
-    format_as_table,
-    format_as_list,
-    apply_output_format,
-    CliServerTextOutput,
+    region_of,
+    with_progress,
+    write_error,
+    write_list,
+    write_sub_commands,
 )
 
 
@@ -49,26 +46,26 @@ class _SnsTopicsProcessor(CliCommandProcessor):
             CliCommandParameterDescriptor(name="output", description="Output format (table|json|text)", required=False, type="string", aliases=["-o"], default_value="table"),
         ]
 
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
-        return ""
-
-    async def handle_structured_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> Any:
-        """Fetches and returns all SNS topic ARNs."""
-        region = command.args.get("region")
-        client = self._credential_manager.get_client("sns", region=str(region) if region else None)
-
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        """The topics: a table Name, Topic ARN; rows open ``aws sns subscriptions <arn>``."""
+        client = self._credential_manager.get_client("sns", region=region_of(command))
         try:
-            response = client.list_topics()
-            topics = response.get("Topics", [])
-
-            if not topics:
-                return build_response([CliServerTextOutput(value="No SNS topics found.", style="warning")])
-
-            arns = [t.get("TopicArn", "(unknown)") for t in topics]
-            list_output = format_as_list(arns)
-            return build_response([apply_output_format(command, list_output, topics)])
+            response = with_progress(out, command, "Listing SNS topics ...", client.list_topics)
         except Exception as exc:
-            return build_error_response(f"Failed to list SNS topics: {exc}")
+            return write_error(out, f"Failed to list SNS topics: {exc}")
+        topics = response.get("Topics", [])
+        if not topics:
+            out.info("No SNS topics found.")
+            return 0
+        arns = [t.get("TopicArn") for t in topics]
+        return write_list(
+            out, command,
+            raw=topics,
+            text_items=[a if a is not None else "(unknown)" for a in arns],
+            rows=[[a.rsplit(":", 1)[-1] if a else None, a] for a in arns],
+            columns=[col.text("Name"), col.code("Topic ARN")],
+            row_command=[f"aws sns subscriptions {a}" if a else None for a in arns],
+        )
 
 
 class _SnsPublishProcessor(CliCommandProcessor):
@@ -99,27 +96,22 @@ class _SnsPublishProcessor(CliCommandProcessor):
             CliCommandParameterDescriptor(name="region", description="AWS region override", required=False, type="string", aliases=["-r"]),
         ]
 
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
-        return ""
-
-    async def handle_structured_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> Any:
-        """Publishes the provided message to the specified SNS topic ARN."""
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        """Publishes a message to the topic (not destructive: no confirm)."""
         topic_arn = get_positional_text(command)
         if not topic_arn:
-            return build_error_response("Topic ARN is required. Usage: sns publish <topic-arn> --message <message>")
-
+            return write_error(out, "Topic ARN is required. Usage: sns publish <topic-arn> --message <message>")
         message = command.args.get("message")
         if not message:
-            return build_error_response("--message is required. Usage: sns publish <topic-arn> --message <message>")
-
-        region = command.args.get("region")
-        client = self._credential_manager.get_client("sns", region=str(region) if region else None)
-
+            return write_error(out, "--message is required. Usage: sns publish <topic-arn> --message <message>")
+        client = self._credential_manager.get_client("sns", region=region_of(command))
         try:
-            response = client.publish(TopicArn=topic_arn, Message=str(message))
-            return build_success_response(f"Message published successfully. MessageId: {response.get('MessageId', '(unknown)')}")
+            response = with_progress(out, command, f"Publishing to {topic_arn} ...",
+                                     lambda: client.publish(TopicArn=topic_arn, Message=str(message)))
         except Exception as exc:
-            return build_error_response(f"Failed to publish message: {exc}")
+            return write_error(out, f"Failed to publish message: {exc}")
+        out.success(f"Message published successfully. MessageId: {response.get('MessageId', '(unknown)')}")
+        return 0
 
 
 class _SnsSubscriptionsProcessor(CliCommandProcessor):
@@ -144,41 +136,36 @@ class _SnsSubscriptionsProcessor(CliCommandProcessor):
             CliCommandParameterDescriptor(name="output", description="Output format (table|json|text)", required=False, type="string", aliases=["-o"], default_value="table"),
         ]
 
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
-        return ""
-
-    async def handle_structured_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> Any:
-        """Fetches subscriptions for a specific topic or all subscriptions."""
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        """The subscriptions (of a topic, or all): a typed table."""
         topic_arn = get_positional_text(command) or None
+        client = self._credential_manager.get_client("sns", region=region_of(command))
 
-        region = command.args.get("region")
-        client = self._credential_manager.get_client("sns", region=str(region) if region else None)
+        def call() -> Any:
+            if topic_arn:
+                return client.list_subscriptions_by_topic(TopicArn=topic_arn)
+            return client.list_subscriptions()
 
         try:
-            if topic_arn:
-                response = client.list_subscriptions_by_topic(TopicArn=topic_arn)
-            else:
-                response = client.list_subscriptions()
-
-            subscriptions = response.get("Subscriptions", [])
-
-            if not subscriptions:
-                return build_response([CliServerTextOutput(value="No SNS subscriptions found.", style="warning")])
-
-            rows = [
-                [
-                    sub.get("SubscriptionArn", "(unknown)"),
-                    sub.get("Protocol", "(unknown)"),
-                    sub.get("Endpoint", "(unknown)"),
-                    sub.get("TopicArn", "(unknown)"),
-                ]
-                for sub in subscriptions
-            ]
-
-            table_output = format_as_table(["SubscriptionArn", "Protocol", "Endpoint", "TopicArn"], rows)
-            return build_response([apply_output_format(command, table_output, subscriptions)])
+            response = with_progress(out, command, "Listing SNS subscriptions ...", call)
         except Exception as exc:
-            return build_error_response(f"Failed to list SNS subscriptions: {exc}")
+            return write_error(out, f"Failed to list SNS subscriptions: {exc}")
+        subscriptions = response.get("Subscriptions", [])
+        if not subscriptions:
+            out.info("No SNS subscriptions found.")
+            return 0
+        return write_list(
+            out, command,
+            raw=subscriptions,
+            text_rows=[
+                [sub.get("SubscriptionArn", "(unknown)"), sub.get("Protocol", "(unknown)"), sub.get("Endpoint", "(unknown)"),
+                 sub.get("TopicArn", "(unknown)")]
+                for sub in subscriptions
+            ],
+            rows=[[sub.get("SubscriptionArn"), sub.get("Protocol"), sub.get("Endpoint"), sub.get("TopicArn")]
+                  for sub in subscriptions],
+            columns=[col.code("Subscription ARN"), col.text("Protocol"), col.text("Endpoint"), col.code("Topic ARN")],
+        )
 
 
 class AwsSnsProcessor(CliCommandProcessor):
@@ -198,12 +185,12 @@ class AwsSnsProcessor(CliCommandProcessor):
 
     @property
     def description(self) -> str:
-        return "AWS SNS operations -- topics, publish, subscriptions"
+        return "AWS SNS operations — topics, publish, subscriptions"
 
     @property
     def processors(self) -> list[ICliCommandProcessor]:
         """Returns sub-processors for SNS operations."""
         return self._sub_processors
 
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
-        return ""
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        return write_sub_commands(out, "aws sns", self.description, self._sub_processors)
