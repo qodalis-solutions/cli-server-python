@@ -4,6 +4,16 @@ Notable changes to the Python CLI server packages (`qodalis-cli-server`, `qodali
 `qodalis-cli-server-plugin-*`). Every package shares one version with the .NET and Node servers (`1.0.0b19` is
 PEP 440 for `1.0.0-beta.19`).
 
+## 1.0.0b38
+
+- **Output v2 for commands** (web CLI 2.11.0): a command can write typed tables (status, number, bytes, duration, datetime, bool, link, code, tags columns), rich text, headings, panels, badges, trees, progress, code, diffs, sparkline and bar charts, callouts, links and follow-up actions through the new output method (`handle_output(self, command, out)`), and ask questions while it runs (confirm, select, multi-select, input, password; `event: prompt` on `/execute/stream`, answered on `POST /execute/stream/answer`). Older clients, MCP and scripts get the same information as plain text and tables. `/capabilities` reports `outputVersion: 2` and `prompts: true`.
+- Every built-in command uses it: `admin` (status, plugins, console, clients, logs, restart), `config`, `notifications`, `databases`, `aws`, `docs`, `portal`, `api usage`, `weather`. `--json` output is unchanged.
+- **Plugins are fully managed from the terminal**: `admin plugins show <id>` (the plugin's page, with what it needs and the next actions), `admin plugins info <name>` (its plugin store entry), `--dry-run` and the plan before install, update and remove, `admin updates` and `admin updates check`, `admin console config <name>`, `admin console info <name> --store`, and `--json` on the commands that change something.
+- **Destructive commands ask first**: `admin restart`, `admin plugins disable` and `remove`, `admin console remove`, `databases down`, `aws s3 rm`, `s3 rb`, `ec2 stop`, `sqs purge`. A script, MCP or an older client passes `--yes`; without it the command ends with exit code 1. Install and update ask with yes as the default, so they still run without it.
+- `admin logs` prints a table (time, level, source, message). Usage and validation errors of `docs`, `api` and `weather` now end with exit code 1.
+- **Weather plugin**: a REST API (`GET /api/v1/qcli/weather/current` and `/forecast`, answers cached for 10 minutes) and a page in Qodalis Console (`@qodalis/console-module-weather`: current conditions, 3-day forecast, a card on the Overview).
+- The admin plugin embeds Qodalis Console 1.0.0-beta.35.
+
 ## 1.0.0b37
 
 - The marketplace is now called the plugin store in every text a person reads (command descriptions and output, messages of the admin plugin's API, permission descriptions, logs, READMEs). Paths, permissions, settings and option names keep their names.
