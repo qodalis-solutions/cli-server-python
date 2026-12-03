@@ -59,15 +59,6 @@ class ExecuteRequest(BaseModel):
     model_config = {"populate_by_name": True}
 
 
-class AnswerRequest(BaseModel):
-    """Body of ``POST /execute/stream/answer``."""
-
-    stream_id: str = Field(alias="streamId", default="")
-    id: str = ""
-    value: Any = None
-    cancelled: bool | None = None
-
-    model_config = {"populate_by_name": True}
 
 
 def _map_to_descriptor(processor: ICliCommandProcessor) -> dict[str, Any]:
@@ -247,12 +238,19 @@ def create_cli_router(
         return JSONResponse(result.model_dump(by_alias=True, exclude_none=True))
 
     @router.post("/execute/stream/answer")
-    async def answer_prompt(request: AnswerRequest, http_request: Request):
+    async def answer_prompt(http_request: Request):
+        # Any body that is not an answer to a waiting prompt is a 404, as on Node
+        try:
+            body = await http_request.json()
+        except ValueError:
+            body = None
+        if not isinstance(body, dict) or not isinstance(body.get("streamId"), str) or not isinstance(body.get("id"), str):
+            return JSONResponse(status_code=404, content={"error": "unknown or finished stream"})
         caller = caller_user_id(get_auth_context(http_request))
         answer: dict[str, Any] = (
-            {"cancelled": True} if request.cancelled else {"value": request.value}
+            {"cancelled": True} if body.get("cancelled") is True or "value" not in body else {"value": body["value"]}
         )
-        problem = prompts.answer(request.stream_id, request.id, caller, answer)
+        problem = prompts.answer(body["streamId"], body["id"], caller, answer)
         if problem is not None:
             return JSONResponse(status_code=404, content={"error": problem})
         return Response(status_code=204)
@@ -282,7 +280,8 @@ def create_cli_router(
             command_user_id.set(user_id)
             command_auth.set(caller_auth)
             def sse_event(event_type: str, data: dict) -> str:
-                return f"event: {event_type}\ndata: {json.dumps(data)}\n\n"
+                data_text = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+                return f"event: {event_type}\ndata: {data_text}\n\n"
 
             started = time.perf_counter()
             # Counted here unless the executor runs (and counts) the command:

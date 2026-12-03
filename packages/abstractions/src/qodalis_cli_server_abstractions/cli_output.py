@@ -577,10 +577,11 @@ class CliOutput(abc.ABC):
     def rich(self, spans: Sequence[Mapping[str, Any]], *, style: str | None = None, id: str | None = None) -> None:
         """Text made of spans; ``value`` is their texts joined."""
         span_list = [dict(s) for s in spans]
-        block = _text("".join(js_string(s.get("text")) for s in span_list), style)
-        block["spans"] = span_list
+        block: CliOutputBlock = {"type": "text"}
         if id:
             block["id"] = id
+        block.update(_text("".join(js_string(s.get("text")) for s in span_list), style))
+        block["spans"] = span_list
         self.emit(block)
 
     def success(self, value: str) -> None:

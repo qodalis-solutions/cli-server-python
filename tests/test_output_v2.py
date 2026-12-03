@@ -392,3 +392,113 @@ async def test_mcp_text_comes_from_the_downgraded_blocks() -> None:
     assert result.text == "Jobs\nName | Size | On\nbackup | 1.5 KB | yes\n1 running"
     asked = await tools["ask"].call({}, McpCallContext())
     assert asked.is_error and "This command needs an answer: Delete 14 runs?" in asked.text
+
+
+def test_demo_output_stream_bytes_match_the_node_reference() -> None:
+    import os
+
+    for version, name in ((2, "output-v2.expected.jsonl"), (1, "output-v1.expected.jsonl")):
+        text = _demo_client().post("/api/v1/qcli/execute/stream", json={
+            "command": "demo", "chainCommands": ["output"], "outputVersion": version,
+        }).text
+        assert text.endswith("\n\n")
+        lines = [chunk.split("\ndata: ", 1)[1] for chunk in text.split("\n\n")
+                 if chunk.startswith("event: output")]
+        with open(os.path.join(os.path.dirname(__file__), "fixtures", name), encoding="utf-8") as f:
+            assert lines == [line.rstrip("\n") for line in f if line.strip()]
+
+
+def _router_app(*processors: Any) -> tuple[Any, CliPromptStreams]:
+    from fastapi import FastAPI
+
+    from qodalis_cli.controllers.cli_controller import create_cli_router
+    from qodalis_cli.services import CliCommandExecutorService, CliCommandRegistry
+
+    registry = CliCommandRegistry()
+    for p in processors:
+        registry.register(p)
+    streams = CliPromptStreams()
+    app = FastAPI()
+    app.include_router(create_cli_router(registry, CliCommandExecutorService(registry), prompt_streams=streams),
+                       prefix="/api/v1/qcli")
+    return app, streams
+
+
+async def _pending(streams: CliPromptStreams) -> Any:
+    for _ in range(500):
+        for stream in list(streams._streams.values()):
+            if stream.pending is not None and not stream.pending.done():
+                return stream
+        await asyncio.sleep(0.01)
+    raise AssertionError("no prompt")
+
+
+async def test_answer_of_the_wrong_type_cancels_and_bad_bodies_are_404() -> None:
+    import httpx
+
+    app, streams = _router_app(AskProcessor())
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as client:
+        for body in ({}, {"streamId": "x"}, {"id": "p1"}, {"streamId": "x", "id": "p1", "value": True}):
+            res = await client.post("/api/v1/qcli/execute/stream/answer", json=body)
+            assert res.status_code == 404 and "error" in res.json()
+        res = await client.post("/api/v1/qcli/execute/stream/answer", content=b"not json")
+        assert res.status_code == 404
+        task = asyncio.ensure_future(client.post(
+            "/api/v1/qcli/execute/stream", json={"command": "ask", "outputVersion": 2, "interactive": True},
+        ))
+        stream = await _pending(streams)
+        ok = await client.post("/api/v1/qcli/execute/stream/answer",
+                               json={"streamId": stream.id, "id": "p1", "value": "yes"})
+        assert ok.status_code == 204
+        events = _events((await task).text)
+    assert events[1:] == [("output", {"type": "text", "value": "Cancelled", "style": "warning"}),
+                          ("done", {"exitCode": 1})]
+
+
+async def test_a_client_that_goes_away_cancels_the_waiting_prompt() -> None:
+    finished: list[str] = []
+
+    class Waiting(CliCommandProcessor):
+        command = "wait"
+        description = "Waits on a confirm"
+
+        async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int | None:
+            try:
+                finished.append(f"answer: {await out.confirm('Go?')}")
+            except asyncio.CancelledError:
+                finished.append("cancelled")
+                raise
+            return None
+
+    app, streams = _router_app(Waiting())
+    body = json.dumps({"command": "wait", "outputVersion": 2, "interactive": True}).encode()
+    gone = asyncio.Event()
+    sent: list[dict] = []
+    calls = 0
+
+    async def receive() -> dict:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return {"type": "http.request", "body": body, "more_body": False}
+        await gone.wait()
+        return {"type": "http.disconnect"}
+
+    async def send(message: dict) -> None:
+        sent.append(message)
+
+    scope = {
+        "type": "http", "asgi": {"version": "3.0", "spec_version": "2.3"}, "http_version": "1.1", "method": "POST",
+        "scheme": "http", "path": "/api/v1/qcli/execute/stream", "raw_path": b"/api/v1/qcli/execute/stream",
+        "query_string": b"", "root_path": "", "headers": [(b"content-type", b"application/json")],
+        "client": ("127.0.0.1", 1), "server": ("t", 80),
+    }
+    task = asyncio.ensure_future(app(scope, receive, send))
+    stream = await _pending(streams)
+    # Reading the request body did not end the stream: the prompt still waits
+    await asyncio.sleep(0.05)
+    assert stream.pending is not None and not stream.pending.done() and finished == []
+    gone.set()
+    await asyncio.wait_for(task, 5)
+    assert len(streams) == 0
+    assert finished in (["cancelled"], ["answer: False"])
