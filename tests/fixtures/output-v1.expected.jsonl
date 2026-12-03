@@ -1,0 +1,16 @@
+{"type":"text","value":"Output v2"}
+{"type":"text","value":"2 jobs failed"}
+{"type":"table","headers":["Name","State","Size","Took","Last run","On","Tags"],"rows":[["backup","running","1.0 MB","1.5 s","2026-12-03T10:15:00Z","yes","db, nightly"],["prune","failed","","5m 3s","","no",""]],"page":{"skip":0,"take":2,"total":5,"hasMore":true}}
+{"type":"key-value","entries":[{"key":"Uptime","value":"2h 5m"},{"key":"Memory","value":"1.5 GB"},{"key":"State","value":"running"},{"key":"Version","value":"1.0.0"}]}
+{"type":"text","value":"Server"}
+{"type":"key-value","entries":[{"key":"Uptime","value":"250 ms"}]}
+{"type":"text","value":"node · beta"}
+{"type":"text","value":"src\n  index.ts\n  lib\n    a.ts\nREADME.md"}
+{"type":"text","value":"Query\nSELECT 1;"}
+{"type":"text","value":"-a\n+b"}
+{"type":"text","value":"CPU: 1%, 2.5%, 3%"}
+{"type":"key-value","entries":[{"key":"data","value":"12 GB"},{"key":"logs","value":"1.5 GB"}]}
+{"type":"text","value":"Heads up: 2 jobs failed","style":"warning"}
+{"type":"text","value":"Docs: https://cli.qodalis.com/docs"}
+{"type":"text","value":"Finished","style":"success"}
+{"type":"list","items":["Restart: admin restart","Logs: server logs"]}

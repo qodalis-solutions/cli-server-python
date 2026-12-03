@@ -8,6 +8,7 @@ from qodalis_cli_server_abstractions import CliModule, ICliCommandProcessor
 
 from processors import (
     CliBase64CommandProcessor,
+    CliDemoCommandProcessor,
     CliEchoCommandProcessor,
     CliHashCommandProcessor,
     CliHelloCommandProcessor,
@@ -19,7 +20,7 @@ from processors import (
 
 
 class DemoModule(CliModule):
-    """The demo's own example commands (echo, status, time, hello, math, system, hash, base64): ``GET /commands``
+    """The demo's own example commands (echo, status, time, hello, math, system, hash, base64, demo): ``GET /commands``
     lists them with ``module: "demo"`` and the Console's plugins page shows them as the demo
     plugin (enable/disable)."""
 
@@ -33,6 +34,7 @@ class DemoModule(CliModule):
             CliSystemCommandProcessor(),
             CliHashCommandProcessor(),
             CliBase64CommandProcessor(),
+            CliDemoCommandProcessor(),
         ]
 
     @property

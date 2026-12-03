@@ -1,0 +1,15 @@
+{"type":"heading","text":"Output v2","level":1,"icon":"star"}
+{"type":"text","value":"2 jobs failed","spans":[{"text":"2","bold":true},{"text":" jobs failed","tone":"error"}]}
+{"type":"table","headers":["Name","State","Size","Took","Last run","On","Tags"],"rows":[["backup","running",1048576,1500,"2026-12-03T10:15:00Z",true,["db","nightly"]],["prune","failed",null,303000,null,false,[]]],"page":{"skip":0,"take":2,"total":5,"hasMore":true},"columns":[{"key":"name","title":"Name","type":"text"},{"key":"state","title":"State","type":"status","tones":{"running":"success","failed":"error"}},{"key":"size","title":"Size","type":"bytes"},{"key":"took","title":"Took","type":"duration"},{"key":"lastRun","title":"Last run","type":"datetime"},{"key":"on","title":"On","type":"bool"},{"key":"tags","title":"Tags","type":"tags"}],"rowCommands":["server jobs show backup","server jobs show prune"]}
+{"type":"key-value","entries":[{"key":"Uptime","value":7500000,"type":"duration"},{"key":"Memory","value":1610612736,"type":"bytes"},{"key":"State","value":"running","type":"status","tones":{"running":"success"}},{"key":"Version","value":"1.0.0"}]}
+{"type":"panel","title":"Server","tone":"info","blocks":[{"type":"key-value","entries":[{"key":"Uptime","value":250,"type":"duration"}]},{"type":"badges","items":[{"label":"node","tone":"accent"},{"label":"beta"}]}]}
+{"type":"tree","nodes":[{"label":"src","icon":"folder","children":[{"label":"index.ts","icon":"file"},{"label":"lib","children":[{"label":"a.ts"}]}]},{"label":"README.md"}]}
+{"type":"code","value":"SELECT 1;","language":"sql","title":"Query"}
+{"type":"diff","value":"-a\n+b"}
+{"type":"chart","kind":"sparkline","title":"CPU","unit":"%","values":[1,2.5,3]}
+{"type":"chart","kind":"bar","title":"Disk","unit":" GB","items":[{"label":"data","value":12,"tone":"warning"},{"label":"logs","value":1.5}]}
+{"type":"callout","tone":"warning","title":"Heads up","value":"2 jobs failed"}
+{"type":"link","text":"Docs","url":"https://cli.qodalis.com/docs"}
+{"type":"progress","id":"g1","label":"Working","value":1,"total":2}
+{"type":"progress","id":"g1","label":"Finished","value":2,"total":2,"done":true}
+{"type":"actions","items":[{"label":"Restart","command":"admin restart"},{"label":"Logs","command":"server logs","tone":"muted"}]}

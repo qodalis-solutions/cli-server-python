@@ -6,6 +6,7 @@ from .cli_math_command_processor import CliMathCommandProcessor
 from .cli_system_command_processor import CliSystemCommandProcessor
 from .cli_hash_command_processor import CliHashCommandProcessor
 from .cli_base64_command_processor import CliBase64CommandProcessor
+from .cli_demo_command_processor import CliDemoCommandProcessor, CliDemoOutputCommandProcessor
 
 __all__ = [
     "CliEchoCommandProcessor",
@@ -16,4 +17,6 @@ __all__ = [
     "CliSystemCommandProcessor",
     "CliHashCommandProcessor",
     "CliBase64CommandProcessor",
+    "CliDemoCommandProcessor",
+    "CliDemoOutputCommandProcessor",
 ]
