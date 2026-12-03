@@ -1,31 +1,36 @@
 from __future__ import annotations
 
-from ..permissions import AWS_WRITE
-
-import asyncio
-
 from typing import Any
 
 from qodalis_cli_server_abstractions import (
     get_positional_text,
     CliCommandParameterDescriptor,
     CliCommandProcessor,
+    CliOutput,
     CliProcessCommand,
     ICliCommandParameterDescriptor,
     ICliCommandProcessor,
+    col,
 )
 
+from ..permissions import AWS_WRITE
 from ..services.aws_credential_manager import AwsCredentialManager
 from ..utils.output_helpers import (
-    build_response,
-    build_error_response,
-    build_success_response,
-    format_as_table,
-    format_as_key_value,
-    apply_output_format,
+    EC2_STATE_TONES,
+    confirm_destructive,
     is_dry_run,
-    CliServerTextOutput,
+    iso_date,
+    region_of,
+    with_progress,
+    write_error,
+    write_list,
+    write_sub_commands,
+    yes_parameter,
 )
+
+
+def _name_tag(inst: dict[str, Any]) -> str | None:
+    return next((t.get("Value") for t in inst.get("Tags", []) or [] if t.get("Key") == "Name"), None)
 
 
 class _Ec2ListProcessor(CliCommandProcessor):
@@ -50,38 +55,41 @@ class _Ec2ListProcessor(CliCommandProcessor):
             CliCommandParameterDescriptor(name="output", description="Output format (table|json|text)", required=False, type="string", aliases=["-o"], default_value="table"),
         ]
 
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
-        return ""
-
-    async def handle_structured_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> Any:
-        """Describes all EC2 instances and returns a summary table."""
-        region = command.args.get("region")
-        client = self._credential_manager.get_client("ec2", region=str(region) if region else None)
-
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        """The instances: a typed table (State a status), rows open ``aws ec2 describe <id>``."""
+        client = self._credential_manager.get_client("ec2", region=region_of(command))
         try:
-            response = client.describe_instances()
-            instances = []
-            for reservation in response.get("Reservations", []):
-                instances.extend(reservation.get("Instances", []))
-
-            if not instances:
-                return build_response([CliServerTextOutput(value="No instances found.", style="warning")])
-
-            rows: list[list[str]] = []
-            for inst in instances:
-                name_tag = next((t["Value"] for t in inst.get("Tags", []) if t.get("Key") == "Name"), "(none)")
-                rows.append([
+            response = with_progress(out, command, "Listing instances ...", client.describe_instances)
+        except Exception as exc:
+            return write_error(out, f"Failed to list instances: {exc}")
+        instances: list[dict[str, Any]] = []
+        for reservation in response.get("Reservations", []):
+            instances.extend(reservation.get("Instances", []))
+        if not instances:
+            out.info("No instances found.")
+            return 0
+        return write_list(
+            out, command,
+            raw=instances,
+            text_rows=[
+                [
                     inst.get("InstanceId", "(unknown)"),
-                    name_tag,
+                    _name_tag(inst) or "(none)",
                     inst.get("State", {}).get("Name", "(unknown)"),
                     inst.get("InstanceType", "(unknown)"),
                     inst.get("PublicIpAddress", "(none)"),
-                ])
-
-            table_output = format_as_table(["Instance ID", "Name", "State", "Type", "Public IP"], rows)
-            return build_response([apply_output_format(command, table_output, instances)])
-        except Exception as exc:
-            return build_error_response(f"Failed to list instances: {exc}")
+                ]
+                for inst in instances
+            ],
+            rows=[
+                [inst.get("InstanceId"), _name_tag(inst), (inst.get("State") or {}).get("Name"), inst.get("InstanceType"),
+                 inst.get("PublicIpAddress")]
+                for inst in instances
+            ],
+            columns=[col.code("Instance ID"), col.text("Name"), col.status("State", EC2_STATE_TONES), col.text("Type"),
+                     col.text("Public IP")],
+            row_command=[f"aws ec2 describe {inst['InstanceId']}" if inst.get("InstanceId") else None for inst in instances],
+        )
 
 
 class _Ec2DescribeProcessor(CliCommandProcessor):
@@ -109,52 +117,47 @@ class _Ec2DescribeProcessor(CliCommandProcessor):
             CliCommandParameterDescriptor(name="region", description="AWS region override", required=False, type="string", aliases=["-r"]),
         ]
 
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
-        return ""
-
-    async def handle_structured_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> Any:
-        """Returns detailed metadata for the specified EC2 instance."""
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        """A heading, a typed key-value of the instance and the actions its state allows."""
         instance_id = get_positional_text(command)
         if not instance_id:
-            return build_error_response("Instance ID is required. Usage: ec2 describe <instance-id>")
-
-        region = command.args.get("region")
-        client = self._credential_manager.get_client("ec2", region=str(region) if region else None)
-
+            return write_error(out, "Instance ID is required. Usage: ec2 describe <instance-id>")
+        client = self._credential_manager.get_client("ec2", region=region_of(command))
         try:
-            response = client.describe_instances(InstanceIds=[instance_id])
-            instances = []
-            for reservation in response.get("Reservations", []):
-                instances.extend(reservation.get("Instances", []))
-
-            if not instances:
-                return build_error_response(f'Instance "{instance_id}" not found.')
-
-            inst = instances[0]
-            name_tag = next((t["Value"] for t in inst.get("Tags", []) if t.get("Key") == "Name"), "(none)")
-            sg_list = ", ".join(
-                f"{sg.get('GroupId', '')} ({sg.get('GroupName', '')})"
-                for sg in inst.get("SecurityGroups", [])
-            ) or "(none)"
-
-            launch_time = inst.get("LaunchTime")
-            launch_str = launch_time.isoformat() if launch_time else "(unknown)"
-
-            entries = {
-                "Instance ID": inst.get("InstanceId", "(unknown)"),
-                "Name": name_tag,
-                "State": inst.get("State", {}).get("Name", "(unknown)"),
-                "Type": inst.get("InstanceType", "(unknown)"),
-                "Availability Zone": inst.get("Placement", {}).get("AvailabilityZone", "(unknown)"),
-                "Public IP": inst.get("PublicIpAddress", "(none)"),
-                "Private IP": inst.get("PrivateIpAddress", "(none)"),
-                "Launch Time": launch_str,
-                "Security Groups": sg_list,
-            }
-
-            return build_response([format_as_key_value(entries)])
+            response = with_progress(out, command, f"Describing instance {instance_id} ...",
+                                     lambda: client.describe_instances(InstanceIds=[instance_id]))
         except Exception as exc:
-            return build_error_response(f"Failed to describe instance: {exc}")
+            return write_error(out, f"Failed to describe instance: {exc}")
+        instances: list[dict[str, Any]] = []
+        for reservation in response.get("Reservations", []):
+            instances.extend(reservation.get("Instances", []))
+        if not instances:
+            return write_error(out, f'Instance "{instance_id}" not found.')
+
+        inst = instances[0]
+        name = _name_tag(inst)
+        state = (inst.get("State") or {}).get("Name")
+        groups = ", ".join(f"{sg.get('GroupId', '')} ({sg.get('GroupName', '')})" for sg in inst.get("SecurityGroups", []) or [])
+        out.heading(name or inst.get("InstanceId") or instance_id, icon="server")
+        out.key_value([
+            {"key": "Instance ID", "value": inst.get("InstanceId", "(unknown)")},
+            {"key": "Name", "value": name or "(none)"},
+            {"key": "State", "value": state, "type": "status", "tones": EC2_STATE_TONES},
+            {"key": "Type", "value": inst.get("InstanceType", "(unknown)")},
+            {"key": "Availability Zone", "value": (inst.get("Placement") or {}).get("AvailabilityZone", "(unknown)")},
+            {"key": "Public IP", "value": inst.get("PublicIpAddress", "(none)")},
+            {"key": "Private IP", "value": inst.get("PrivateIpAddress", "(none)")},
+            {"key": "Launch Time", "value": iso_date(inst.get("LaunchTime")), "type": "datetime"},
+            {"key": "Security Groups", "value": groups or "(none)"},
+        ])
+        if state == "stopped":
+            out.actions([{"label": "Start", "command": f"aws ec2 start {instance_id}"}])
+        elif state == "running":
+            out.actions([
+                {"label": "Stop", "command": f"aws ec2 stop {instance_id}", "tone": "error"},
+                {"label": "Reboot", "command": f"aws ec2 reboot {instance_id}"},
+            ])
+        return 0
 
 
 class _Ec2StartProcessor(CliCommandProcessor):
@@ -184,23 +187,19 @@ class _Ec2StartProcessor(CliCommandProcessor):
             CliCommandParameterDescriptor(name="region", description="AWS region override", required=False, type="string", aliases=["-r"]),
         ]
 
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
-        return ""
-
-    async def handle_structured_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> Any:
-        """Issues a start request for the specified EC2 instance."""
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        """Starts the instance (not destructive: no confirm)."""
         instance_id = get_positional_text(command)
         if not instance_id:
-            return build_error_response("Instance ID is required. Usage: ec2 start <instance-id>")
-
-        region = command.args.get("region")
-        client = self._credential_manager.get_client("ec2", region=str(region) if region else None)
-
+            return write_error(out, "Instance ID is required. Usage: ec2 start <instance-id>")
+        client = self._credential_manager.get_client("ec2", region=region_of(command))
         try:
-            client.start_instances(InstanceIds=[instance_id])
-            return build_success_response(f"Starting instance {instance_id}... done")
+            with_progress(out, command, f"Starting instance {instance_id} ...",
+                          lambda: client.start_instances(InstanceIds=[instance_id]))
         except Exception as exc:
-            return build_error_response(f"Failed to start instance: {exc}")
+            return write_error(out, f"Failed to start instance: {exc}")
+        out.success(f"Starting instance {instance_id}... done")
+        return 0
 
 
 class _Ec2StopProcessor(CliCommandProcessor):
@@ -229,28 +228,28 @@ class _Ec2StopProcessor(CliCommandProcessor):
         return [
             CliCommandParameterDescriptor(name="dry-run", description="Preview without stopping", required=False, type="boolean"),
             CliCommandParameterDescriptor(name="region", description="AWS region override", required=False, type="string", aliases=["-r"]),
+            yes_parameter("Stop the instance without asking"),
         ]
 
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
-        return ""
-
-    async def handle_structured_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> Any:
-        """Stops the specified instance, or previews the action in dry-run mode."""
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        """Stops the instance after a confirm (``--yes`` skips it); ``--dry-run`` previews it."""
         instance_id = get_positional_text(command)
         if not instance_id:
-            return build_error_response("Instance ID is required. Usage: ec2 stop <instance-id>")
-
+            return write_error(out, "Instance ID is required. Usage: ec2 stop <instance-id>")
         if is_dry_run(command):
-            return build_response([CliServerTextOutput(value=f"[DRY RUN] Would stop instance {instance_id}", style="warning")])
-
-        region = command.args.get("region")
-        client = self._credential_manager.get_client("ec2", region=str(region) if region else None)
-
+            out.warning(f"[DRY RUN] Would stop instance {instance_id}")
+            return 0
+        if not await confirm_destructive(command, out, f"Stop instance {instance_id}?"):
+            out.info("Not stopped.")
+            return 0
+        client = self._credential_manager.get_client("ec2", region=region_of(command))
         try:
-            client.stop_instances(InstanceIds=[instance_id])
-            return build_success_response(f"Stopping instance {instance_id}... done")
+            with_progress(out, command, f"Stopping instance {instance_id} ...",
+                          lambda: client.stop_instances(InstanceIds=[instance_id]))
         except Exception as exc:
-            return build_error_response(f"Failed to stop instance: {exc}")
+            return write_error(out, f"Failed to stop instance: {exc}")
+        out.success(f"Stopping instance {instance_id}... done")
+        return 0
 
 
 class _Ec2RebootProcessor(CliCommandProcessor):
@@ -281,26 +280,22 @@ class _Ec2RebootProcessor(CliCommandProcessor):
             CliCommandParameterDescriptor(name="region", description="AWS region override", required=False, type="string", aliases=["-r"]),
         ]
 
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
-        return ""
-
-    async def handle_structured_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> Any:
-        """Reboots the specified instance, or previews the action in dry-run mode."""
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        """Reboots the instance (not destructive: no confirm); ``--dry-run`` previews it."""
         instance_id = get_positional_text(command)
         if not instance_id:
-            return build_error_response("Instance ID is required. Usage: ec2 reboot <instance-id>")
-
+            return write_error(out, "Instance ID is required. Usage: ec2 reboot <instance-id>")
         if is_dry_run(command):
-            return build_response([CliServerTextOutput(value=f"[DRY RUN] Would reboot instance {instance_id}", style="warning")])
-
-        region = command.args.get("region")
-        client = self._credential_manager.get_client("ec2", region=str(region) if region else None)
-
+            out.warning(f"[DRY RUN] Would reboot instance {instance_id}")
+            return 0
+        client = self._credential_manager.get_client("ec2", region=region_of(command))
         try:
-            client.reboot_instances(InstanceIds=[instance_id])
-            return build_success_response(f"Rebooting instance {instance_id}... done")
+            with_progress(out, command, f"Rebooting instance {instance_id} ...",
+                          lambda: client.reboot_instances(InstanceIds=[instance_id]))
         except Exception as exc:
-            return build_error_response(f"Failed to reboot instance: {exc}")
+            return write_error(out, f"Failed to reboot instance: {exc}")
+        out.success(f"Rebooting instance {instance_id}... done")
+        return 0
 
 
 class _Ec2SgListProcessor(CliCommandProcessor):
@@ -325,35 +320,28 @@ class _Ec2SgListProcessor(CliCommandProcessor):
             CliCommandParameterDescriptor(name="output", description="Output format (table|json|text)", required=False, type="string", aliases=["-o"], default_value="table"),
         ]
 
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
-        return ""
-
-    async def handle_structured_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> Any:
-        """Fetches and returns all EC2 security groups as a table."""
-        region = command.args.get("region")
-        client = self._credential_manager.get_client("ec2", region=str(region) if region else None)
-
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        """The security groups: a typed table."""
+        client = self._credential_manager.get_client("ec2", region=region_of(command))
         try:
-            response = client.describe_security_groups()
-            groups = response.get("SecurityGroups", [])
-
-            if not groups:
-                return build_response([CliServerTextOutput(value="No security groups found.", style="warning")])
-
-            rows = [
-                [
-                    sg.get("GroupId", "(unknown)"),
-                    sg.get("GroupName", "(unknown)"),
-                    sg.get("VpcId", "(none)"),
-                    sg.get("Description", "(none)"),
-                ]
-                for sg in groups
-            ]
-
-            table_output = format_as_table(["Group ID", "Group Name", "VPC ID", "Description"], rows)
-            return build_response([apply_output_format(command, table_output, groups)])
+            response = with_progress(out, command, "Listing security groups ...", client.describe_security_groups)
         except Exception as exc:
-            return build_error_response(f"Failed to list security groups: {exc}")
+            return write_error(out, f"Failed to list security groups: {exc}")
+        groups = response.get("SecurityGroups", [])
+        if not groups:
+            out.info("No security groups found.")
+            return 0
+        return write_list(
+            out, command,
+            raw=groups,
+            text_rows=[
+                [sg.get("GroupId", "(unknown)"), sg.get("GroupName", "(unknown)"), sg.get("VpcId", "(none)"),
+                 sg.get("Description", "(none)")]
+                for sg in groups
+            ],
+            rows=[[sg.get("GroupId"), sg.get("GroupName"), sg.get("VpcId"), sg.get("Description")] for sg in groups],
+            columns=[col.code("Group ID"), col.text("Group Name"), col.code("VPC ID"), col.text("Description")],
+        )
 
 
 class _Ec2SgProcessor(CliCommandProcessor):
@@ -378,8 +366,8 @@ class _Ec2SgProcessor(CliCommandProcessor):
         """Returns sub-processors for security group operations."""
         return self._sub_processors
 
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
-        return ""
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        return write_sub_commands(out, "aws ec2 sg", self.description, self._sub_processors)
 
 
 class AwsEc2Processor(CliCommandProcessor):
@@ -402,12 +390,12 @@ class AwsEc2Processor(CliCommandProcessor):
 
     @property
     def description(self) -> str:
-        return "Amazon EC2 operations -- manage instances and security groups"
+        return "Amazon EC2 operations — manage instances and security groups"
 
     @property
     def processors(self) -> list[ICliCommandProcessor]:
         """Returns sub-processors for EC2 operations."""
         return self._sub_processors
 
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
-        return ""
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        return write_sub_commands(out, "aws ec2", self.description, self._sub_processors)

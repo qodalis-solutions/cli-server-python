@@ -1,9 +1,5 @@
 from __future__ import annotations
 
-from ..permissions import AWS_WRITE
-
-import asyncio
-
 import json
 from typing import Any
 
@@ -11,19 +7,23 @@ from qodalis_cli_server_abstractions import (
     get_positional_text,
     CliCommandParameterDescriptor,
     CliCommandProcessor,
+    CliOutput,
     CliProcessCommand,
     ICliCommandParameterDescriptor,
     ICliCommandProcessor,
+    col,
 )
 
+from ..permissions import AWS_WRITE
 from ..services.aws_credential_manager import AwsCredentialManager
 from ..utils.output_helpers import (
-    build_response,
-    build_error_response,
-    format_as_table,
-    format_as_json,
-    apply_output_format,
-    CliServerTextOutput,
+    iso_date,
+    json_safe,
+    region_of,
+    with_progress,
+    write_error,
+    write_list,
+    write_sub_commands,
 )
 
 
@@ -49,35 +49,34 @@ class _LambdaListProcessor(CliCommandProcessor):
             CliCommandParameterDescriptor(name="output", description="Output format (table|json|text)", required=False, type="string", aliases=["-o"], default_value="table"),
         ]
 
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
-        return ""
-
-    async def handle_structured_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> Any:
-        """Fetches and returns all Lambda functions as a table."""
-        region = command.args.get("region")
-        client = self._credential_manager.get_client("lambda", region=str(region) if region else None)
-
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        """The functions: a typed table (Memory in bytes), rows open ``aws lambda logs <name>``."""
+        client = self._credential_manager.get_client("lambda", region=region_of(command))
         try:
-            response = client.list_functions()
-            functions = response.get("Functions", [])
-
-            if not functions:
-                return build_response([CliServerTextOutput(value="No Lambda functions found.", style="warning")])
-
-            rows = [
-                [
-                    fn.get("FunctionName", "(unknown)"),
-                    fn.get("Runtime", "(unknown)"),
-                    str(fn.get("MemorySize", "(unknown)")),
-                    fn.get("LastModified", "(unknown)"),
-                ]
-                for fn in functions
-            ]
-
-            table_output = format_as_table(["Name", "Runtime", "Memory (MB)", "Last Modified"], rows)
-            return build_response([apply_output_format(command, table_output, functions)])
+            response = with_progress(out, command, "Listing Lambda functions ...", client.list_functions)
         except Exception as exc:
-            return build_error_response(f"Failed to list Lambda functions: {exc}")
+            return write_error(out, f"Failed to list Lambda functions: {exc}")
+        functions = response.get("Functions", [])
+        if not functions:
+            out.info("No Lambda functions found.")
+            return 0
+
+        def memory(fn: dict[str, Any]) -> int | None:
+            size = fn.get("MemorySize")
+            return size * 1048576 if isinstance(size, (int, float)) and not isinstance(size, bool) else None
+
+        return write_list(
+            out, command,
+            raw=functions,
+            text_rows=[
+                [fn.get("FunctionName", "(unknown)"), fn.get("Runtime", "(unknown)"), str(fn.get("MemorySize", "(unknown)")),
+                 fn.get("LastModified", "(unknown)")]
+                for fn in functions
+            ],
+            rows=[[fn.get("FunctionName"), fn.get("Runtime"), memory(fn), iso_date(fn.get("LastModified"))] for fn in functions],
+            columns=[col.text("Name"), col.text("Runtime"), col.bytes("Memory"), col.datetime("Last Modified")],
+            row_command=[f"aws lambda logs {fn['FunctionName']}" if fn.get("FunctionName") else None for fn in functions],
+        )
 
 
 class _LambdaInvokeProcessor(CliCommandProcessor):
@@ -108,47 +107,34 @@ class _LambdaInvokeProcessor(CliCommandProcessor):
             CliCommandParameterDescriptor(name="region", description="AWS region override", required=False, type="string", aliases=["-r"]),
         ]
 
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
-        return ""
-
-    async def handle_structured_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> Any:
-        """Invokes the specified Lambda function with an optional JSON payload."""
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        """Invokes the function with an optional payload: a json block StatusCode, ExecutedVersion, Result."""
         function_name = get_positional_text(command)
         if not function_name:
-            return build_error_response("Function name is required. Usage: lambda invoke <function-name>")
-
-        region = command.args.get("region")
-        client = self._credential_manager.get_client("lambda", region=str(region) if region else None)
-
+            return write_error(out, "Function name is required. Usage: lambda invoke <function-name>")
+        client = self._credential_manager.get_client("lambda", region=region_of(command))
         payload_str = command.args.get("payload")
-
+        params: dict[str, Any] = {"FunctionName": function_name}
+        if payload_str:
+            params["Payload"] = str(payload_str).encode("utf-8")
         try:
-            params: dict[str, Any] = {"FunctionName": function_name}
-            if payload_str:
-                params["Payload"] = str(payload_str).encode("utf-8")
-
-            response = client.invoke(**params)
-
+            response = with_progress(out, command, f"Invoking {function_name} ...", lambda: client.invoke(**params))
             if response.get("FunctionError"):
                 error_body = response["Payload"].read().decode("utf-8") if response.get("Payload") else "(no details)"
-                return build_error_response(f"Function error ({response['FunctionError']}): {error_body}")
-
+                return write_error(out, f"Function error ({response['FunctionError']}): {error_body}")
             result_body = response["Payload"].read().decode("utf-8") if response.get("Payload") else "null"
-
-            try:
-                parsed = json.loads(result_body)
-            except (json.JSONDecodeError, ValueError):
-                parsed = result_body
-
-            return build_response([
-                format_as_json({
-                    "StatusCode": response.get("StatusCode"),
-                    "ExecutedVersion": response.get("ExecutedVersion", "(unknown)"),
-                    "Result": parsed,
-                }),
-            ])
         except Exception as exc:
-            return build_error_response(f"Failed to invoke function: {exc}")
+            return write_error(out, f"Failed to invoke function: {exc}")
+        try:
+            parsed = json.loads(result_body)
+        except (json.JSONDecodeError, ValueError):
+            parsed = result_body
+        out.json(json_safe({
+            "StatusCode": response.get("StatusCode"),
+            "ExecutedVersion": response.get("ExecutedVersion", "(unknown)"),
+            "Result": parsed,
+        }))
+        return 0
 
 
 class _LambdaLogsProcessor(CliCommandProcessor):
@@ -177,50 +163,33 @@ class _LambdaLogsProcessor(CliCommandProcessor):
             CliCommandParameterDescriptor(name="region", description="AWS region override", required=False, type="string", aliases=["-r"]),
         ]
 
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
-        return ""
-
-    async def handle_structured_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> Any:
-        """Queries the ``/aws/lambda/<name>`` log group for recent events."""
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        """The events of ``/aws/lambda/<name>``: a table Time (datetime), Message."""
         function_name = get_positional_text(command)
         if not function_name:
-            return build_error_response("Function name is required. Usage: lambda logs <function-name>")
-
+            return write_error(out, "Function name is required. Usage: lambda logs <function-name>")
         try:
             limit = int(command.args.get("limit", 50))
         except (ValueError, TypeError):
-            return build_error_response("--limit must be a positive number.")
-
+            return write_error(out, "--limit must be a positive number.")
         if limit <= 0:
-            return build_error_response("--limit must be a positive number.")
-
-        region = command.args.get("region")
-        client = self._credential_manager.get_client("logs", region=str(region) if region else None)
-
+            return write_error(out, "--limit must be a positive number.")
+        client = self._credential_manager.get_client("logs", region=region_of(command))
         log_group_name = f"/aws/lambda/{function_name}"
-
         try:
-            response = client.filter_log_events(logGroupName=log_group_name, limit=limit)
-            events = response.get("events", [])
-
-            if not events:
-                return build_response([CliServerTextOutput(value=f"No log events found for {log_group_name}.", style="warning")])
-
-            from datetime import datetime, timezone
-
-            lines = []
-            for event in events:
-                ts = event.get("timestamp")
-                if ts:
-                    timestamp = datetime.fromtimestamp(ts / 1000, tz=timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
-                else:
-                    timestamp = "(unknown)"
-                message = (event.get("message") or "").rstrip()
-                lines.append(f"{timestamp}  {message}")
-
-            return build_response([CliServerTextOutput(value="\n".join(lines))])
+            response = with_progress(out, command, f"Fetching logs from {log_group_name} ...",
+                                     lambda: client.filter_log_events(logGroupName=log_group_name, limit=limit))
         except Exception as exc:
-            return build_error_response(f"Failed to fetch logs: {exc}")
+            return write_error(out, f"Failed to fetch logs: {exc}")
+        events = response.get("events", [])
+        if not events:
+            out.info(f"No log events found for {log_group_name}.")
+            return 0
+        out.table(
+            [[iso_date(e.get("timestamp")), (e.get("message") or "").rstrip()] for e in events],
+            [col.datetime("Time"), col.text("Message")],
+        )
+        return 0
 
 
 class AwsLambdaProcessor(CliCommandProcessor):
@@ -240,12 +209,12 @@ class AwsLambdaProcessor(CliCommandProcessor):
 
     @property
     def description(self) -> str:
-        return "AWS Lambda operations -- list, invoke, and view logs"
+        return "AWS Lambda operations — list, invoke, and view logs"
 
     @property
     def processors(self) -> list[ICliCommandProcessor]:
         """Returns sub-processors for Lambda operations."""
         return self._sub_processors
 
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
-        return ""
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        return write_sub_commands(out, "aws lambda", self.description, self._sub_processors)

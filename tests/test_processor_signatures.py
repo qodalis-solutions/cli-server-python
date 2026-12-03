@@ -126,5 +126,5 @@ class TestAwsStructuredExecution:
 
         assert response.exit_code == 0, response.outputs
         client.list_queues.assert_called_once()
-        rendered = str([o.model_dump() for o in response.outputs])
+        rendered = str([o if isinstance(o, dict) else o.model_dump() for o in response.outputs])
         assert "orders" in rendered

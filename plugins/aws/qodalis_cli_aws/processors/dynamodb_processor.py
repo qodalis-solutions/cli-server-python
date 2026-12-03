@@ -1,27 +1,28 @@
 from __future__ import annotations
 
-import asyncio
-
 from typing import Any
 
 from qodalis_cli_server_abstractions import (
     get_positional_text,
     CliCommandParameterDescriptor,
     CliCommandProcessor,
+    CliOutput,
     CliProcessCommand,
     ICliCommandParameterDescriptor,
     ICliCommandProcessor,
+    col,
 )
 
 from ..services.aws_credential_manager import AwsCredentialManager
 from ..utils.output_helpers import (
-    build_response,
-    build_error_response,
-    format_as_json,
-    format_as_list,
-    format_as_key_value,
-    apply_output_format,
-    CliServerTextOutput,
+    DYNAMODB_TABLE_TONES,
+    iso_date,
+    json_safe,
+    region_of,
+    with_progress,
+    write_error,
+    write_list,
+    write_sub_commands,
 )
 
 
@@ -44,28 +45,28 @@ class _DynamoDbTablesProcessor(CliCommandProcessor):
     def parameters(self) -> list[ICliCommandParameterDescriptor]:
         return [
             CliCommandParameterDescriptor(name="region", description="AWS region override", required=False, type="string", aliases=["-r"]),
-            CliCommandParameterDescriptor(name="output", description="Output format (list|json|text)", required=False, type="string", aliases=["-o"], default_value="list"),
+            CliCommandParameterDescriptor(name="output", description="Output format (table|json|text)", required=False, type="string", aliases=["-o"], default_value="table"),
         ]
 
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
-        return ""
-
-    async def handle_structured_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> Any:
-        """Fetches and returns all DynamoDB table names."""
-        region = command.args.get("region")
-        client = self._credential_manager.get_client("dynamodb", region=str(region) if region else None)
-
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        """The tables: a table Table; rows open ``aws dynamodb describe <table>``."""
+        client = self._credential_manager.get_client("dynamodb", region=region_of(command))
         try:
-            response = client.list_tables()
-            table_names = response.get("TableNames", [])
-
-            if not table_names:
-                return build_response([CliServerTextOutput(value="No DynamoDB tables found.", style="warning")])
-
-            list_output = format_as_list(table_names)
-            return build_response([apply_output_format(command, list_output, table_names)])
+            response = with_progress(out, command, "Listing DynamoDB tables ...", client.list_tables)
         except Exception as exc:
-            return build_error_response(f"Failed to list DynamoDB tables: {exc}")
+            return write_error(out, f"Failed to list DynamoDB tables: {exc}")
+        table_names = response.get("TableNames", [])
+        if not table_names:
+            out.info("No DynamoDB tables found.")
+            return 0
+        return write_list(
+            out, command,
+            raw=table_names,
+            text_items=table_names,
+            rows=[[name] for name in table_names],
+            columns=[col.text("Table")],
+            row_command=[f"aws dynamodb describe {name}" for name in table_names],
+        )
 
 
 class _DynamoDbDescribeProcessor(CliCommandProcessor):
@@ -93,45 +94,34 @@ class _DynamoDbDescribeProcessor(CliCommandProcessor):
             CliCommandParameterDescriptor(name="region", description="AWS region override", required=False, type="string", aliases=["-r"]),
         ]
 
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
-        return ""
-
-    async def handle_structured_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> Any:
-        """Returns key schema, status, and size details for the specified table."""
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        """A heading and a typed key-value of the table; action Scan."""
         table_name = get_positional_text(command)
         if not table_name:
-            return build_error_response("Table name is required. Usage: dynamodb describe <table-name>")
-
-        region = command.args.get("region")
-        client = self._credential_manager.get_client("dynamodb", region=str(region) if region else None)
-
+            return write_error(out, "Table name is required. Usage: dynamodb describe <table-name>")
+        client = self._credential_manager.get_client("dynamodb", region=region_of(command))
         try:
-            response = client.describe_table(TableName=table_name)
-            table = response.get("Table")
-
-            if not table:
-                return build_error_response(f'Table "{table_name}" not found.')
-
-            key_schema = ", ".join(
-                f"{k.get('AttributeName', '')} ({k.get('KeyType', '')})"
-                for k in table.get("KeySchema", [])
-            )
-
-            creation_dt = table.get("CreationDateTime")
-            creation_str = creation_dt.isoformat() if creation_dt else "(unknown)"
-
-            entries = {
-                "TableName": table.get("TableName", "(unknown)"),
-                "TableStatus": table.get("TableStatus", "(unknown)"),
-                "ItemCount": str(table.get("ItemCount", 0)),
-                "TableSizeBytes": str(table.get("TableSizeBytes", 0)),
-                "KeySchema": key_schema,
-                "CreationDateTime": creation_str,
-            }
-
-            return build_response([format_as_key_value(entries)])
+            response = with_progress(out, command, f"Describing table {table_name} ...",
+                                     lambda: client.describe_table(TableName=table_name))
         except Exception as exc:
-            return build_error_response(f"Failed to describe DynamoDB table: {exc}")
+            return write_error(out, f"Failed to describe DynamoDB table: {exc}")
+        table = response.get("Table")
+        if not table:
+            return write_error(out, f'Table "{table_name}" not found.')
+        key_schema = ", ".join(
+            f"{k.get('AttributeName', '')} ({k.get('KeyType', '')})" for k in table.get("KeySchema", []) or []
+        )
+        out.heading(str(table.get("TableName") or table_name), icon="db")
+        out.key_value([
+            {"key": "TableName", "value": table.get("TableName", "(unknown)")},
+            {"key": "TableStatus", "value": table.get("TableStatus"), "type": "status", "tones": DYNAMODB_TABLE_TONES},
+            {"key": "ItemCount", "value": table.get("ItemCount", 0), "type": "number"},
+            {"key": "TableSizeBytes", "value": table.get("TableSizeBytes", 0), "type": "bytes"},
+            {"key": "KeySchema", "value": key_schema},
+            {"key": "CreationDateTime", "value": iso_date(table.get("CreationDateTime")), "type": "datetime"},
+        ])
+        out.actions([{"label": "Scan", "command": f"aws dynamodb scan {table_name}"}])
+        return 0
 
 
 class _DynamoDbScanProcessor(CliCommandProcessor):
@@ -160,29 +150,23 @@ class _DynamoDbScanProcessor(CliCommandProcessor):
             CliCommandParameterDescriptor(name="region", description="AWS region override", required=False, type="string", aliases=["-r"]),
         ]
 
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
-        return ""
-
-    async def handle_structured_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> Any:
-        """Performs a scan on the specified table and returns items as JSON."""
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        """The scanned items as a json block (DynamoDB JSON)."""
         table_name = get_positional_text(command)
         if not table_name:
-            return build_error_response("Table name is required. Usage: dynamodb scan <table-name>")
-
+            return write_error(out, "Table name is required. Usage: dynamodb scan <table-name>")
         try:
             limit = int(command.args.get("limit", 25))
         except (ValueError, TypeError):
             limit = 25
-
-        region = command.args.get("region")
-        client = self._credential_manager.get_client("dynamodb", region=str(region) if region else None)
-
+        client = self._credential_manager.get_client("dynamodb", region=region_of(command))
         try:
-            response = client.scan(TableName=table_name, Limit=limit)
-            items = response.get("Items", [])
-            return build_response([format_as_json(items)])
+            response = with_progress(out, command, f"Scanning {table_name} ...",
+                                     lambda: client.scan(TableName=table_name, Limit=limit))
         except Exception as exc:
-            return build_error_response(f"Failed to scan DynamoDB table: {exc}")
+            return write_error(out, f"Failed to scan DynamoDB table: {exc}")
+        out.json(json_safe(response.get("Items", [])))
+        return 0
 
 
 class _DynamoDbQueryProcessor(CliCommandProcessor):
@@ -212,37 +196,25 @@ class _DynamoDbQueryProcessor(CliCommandProcessor):
             CliCommandParameterDescriptor(name="region", description="AWS region override", required=False, type="string", aliases=["-r"]),
         ]
 
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
-        return ""
-
-    async def handle_structured_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> Any:
-        """Executes a DynamoDB query with the provided key condition."""
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        """The matching items as a json block (DynamoDB JSON)."""
         table_name = get_positional_text(command)
         if not table_name:
-            return build_error_response("Table name is required. Usage: dynamodb query <table-name> --key <expression>")
-
+            return write_error(out, "Table name is required. Usage: dynamodb query <table-name> --key <expression>")
         key_condition = command.args.get("key")
         if not key_condition:
-            return build_error_response("--key (KeyConditionExpression) is required. Usage: dynamodb query <table-name> --key <expression>")
-
+            return write_error(out, "--key (KeyConditionExpression) is required. Usage: dynamodb query <table-name> --key <expression>")
+        kwargs: dict[str, Any] = {"TableName": table_name, "KeyConditionExpression": str(key_condition)}
         filter_expression = command.args.get("filter")
-
-        region = command.args.get("region")
-        client = self._credential_manager.get_client("dynamodb", region=str(region) if region else None)
-
+        if filter_expression:
+            kwargs["FilterExpression"] = str(filter_expression)
+        client = self._credential_manager.get_client("dynamodb", region=region_of(command))
         try:
-            kwargs: dict[str, Any] = {
-                "TableName": table_name,
-                "KeyConditionExpression": str(key_condition),
-            }
-            if filter_expression:
-                kwargs["FilterExpression"] = str(filter_expression)
-
-            response = client.query(**kwargs)
-            items = response.get("Items", [])
-            return build_response([format_as_json(items)])
+            response = with_progress(out, command, f"Querying {table_name} ...", lambda: client.query(**kwargs))
         except Exception as exc:
-            return build_error_response(f"Failed to query DynamoDB table: {exc}")
+            return write_error(out, f"Failed to query DynamoDB table: {exc}")
+        out.json(json_safe(response.get("Items", [])))
+        return 0
 
 
 class AwsDynamoDbProcessor(CliCommandProcessor):
@@ -263,12 +235,12 @@ class AwsDynamoDbProcessor(CliCommandProcessor):
 
     @property
     def description(self) -> str:
-        return "AWS DynamoDB operations -- tables, describe, scan, query"
+        return "AWS DynamoDB operations — tables, describe, scan, query"
 
     @property
     def processors(self) -> list[ICliCommandProcessor]:
         """Returns sub-processors for DynamoDB operations."""
         return self._sub_processors
 
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
-        return ""
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        return write_sub_commands(out, "aws dynamodb", self.description, self._sub_processors)

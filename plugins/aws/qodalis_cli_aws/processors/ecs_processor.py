@@ -1,25 +1,30 @@
 from __future__ import annotations
 
-import asyncio
-
 from typing import Any
 
 from qodalis_cli_server_abstractions import (
     get_positional_text,
     CliCommandParameterDescriptor,
     CliCommandProcessor,
+    CliOutput,
     CliProcessCommand,
     ICliCommandParameterDescriptor,
     ICliCommandProcessor,
+    col,
 )
 
 from ..services.aws_credential_manager import AwsCredentialManager
 from ..utils.output_helpers import (
-    build_response,
-    build_error_response,
-    format_as_table,
-    apply_output_format,
-    CliServerTextOutput,
+    ECS_CLUSTER_TONES,
+    ECS_SERVICE_TONES,
+    ECS_TASK_TONES,
+    iso_date,
+    get_output_format,
+    region_of,
+    with_progress,
+    write_error,
+    write_list,
+    write_sub_commands,
 )
 
 
@@ -45,38 +50,35 @@ class _EcsClustersProcessor(CliCommandProcessor):
             CliCommandParameterDescriptor(name="output", description="Output format (table|json|text)", required=False, type="string", aliases=["-o"], default_value="table"),
         ]
 
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
-        return ""
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        """The clusters: a typed table (Status a status, task counts numbers), rows open ``aws ecs services <name>``."""
+        client = self._credential_manager.get_client("ecs", region=region_of(command))
 
-    async def handle_structured_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> Any:
-        """Fetches cluster ARNs and describes each cluster's status."""
-        region = command.args.get("region")
-        client = self._credential_manager.get_client("ecs", region=str(region) if region else None)
+        def call() -> list[dict[str, Any]]:
+            arns = client.list_clusters().get("clusterArns", [])
+            return client.describe_clusters(clusters=arns).get("clusters", []) if arns else []
 
         try:
-            list_response = client.list_clusters()
-            cluster_arns = list_response.get("clusterArns", [])
-
-            if not cluster_arns:
-                return build_response([CliServerTextOutput(value="No ECS clusters found.", style="warning")])
-
-            describe_response = client.describe_clusters(clusters=cluster_arns)
-            clusters = describe_response.get("clusters", [])
-
-            rows = [
-                [
-                    c.get("clusterName", "(unknown)"),
-                    c.get("status", "(unknown)"),
-                    str(c.get("runningTasksCount", 0)),
-                    str(c.get("pendingTasksCount", 0)),
-                ]
-                for c in clusters
-            ]
-
-            table_output = format_as_table(["Cluster Name", "Status", "Running Tasks", "Pending Tasks"], rows)
-            return build_response([apply_output_format(command, table_output, clusters)])
+            clusters = with_progress(out, command, "Listing ECS clusters ...", call)
         except Exception as exc:
-            return build_error_response(f"Failed to list ECS clusters: {exc}")
+            return write_error(out, f"Failed to list ECS clusters: {exc}")
+        if not clusters:
+            out.info("No ECS clusters found.")
+            return 0
+        return write_list(
+            out, command,
+            raw=clusters,
+            text_rows=[
+                [c.get("clusterName", "(unknown)"), c.get("status", "(unknown)"), str(c.get("runningTasksCount", 0)),
+                 str(c.get("pendingTasksCount", 0))]
+                for c in clusters
+            ],
+            rows=[[c.get("clusterName"), c.get("status"), c.get("runningTasksCount", 0), c.get("pendingTasksCount", 0)]
+                  for c in clusters],
+            columns=[col.text("Cluster Name"), col.status("Status", ECS_CLUSTER_TONES), col.number("Running Tasks"),
+                     col.number("Pending Tasks")],
+            row_command=[f"aws ecs services {c['clusterName']}" if c.get("clusterName") else None for c in clusters],
+        )
 
 
 class _EcsServicesProcessor(CliCommandProcessor):
@@ -105,43 +107,40 @@ class _EcsServicesProcessor(CliCommandProcessor):
             CliCommandParameterDescriptor(name="output", description="Output format (table|json|text)", required=False, type="string", aliases=["-o"], default_value="table"),
         ]
 
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
-        return ""
-
-    async def handle_structured_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> Any:
-        """Fetches and describes all services in the specified ECS cluster."""
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        """The services of a cluster: a typed table; action Tasks."""
         cluster = get_positional_text(command)
         if not cluster:
-            return build_error_response("Cluster name or ARN is required. Usage: ecs services <cluster>")
+            return write_error(out, "Cluster name or ARN is required. Usage: ecs services <cluster>")
+        client = self._credential_manager.get_client("ecs", region=region_of(command))
 
-        region = command.args.get("region")
-        client = self._credential_manager.get_client("ecs", region=str(region) if region else None)
+        def call() -> list[dict[str, Any]]:
+            arns = client.list_services(cluster=cluster).get("serviceArns", [])
+            return client.describe_services(cluster=cluster, services=arns).get("services", []) if arns else []
 
         try:
-            list_response = client.list_services(cluster=cluster)
-            service_arns = list_response.get("serviceArns", [])
-
-            if not service_arns:
-                return build_response([CliServerTextOutput(value=f'No ECS services found in cluster "{cluster}".', style="warning")])
-
-            describe_response = client.describe_services(cluster=cluster, services=service_arns)
-            services = describe_response.get("services", [])
-
-            rows = [
-                [
-                    s.get("serviceName", "(unknown)"),
-                    s.get("status", "(unknown)"),
-                    str(s.get("desiredCount", 0)),
-                    str(s.get("runningCount", 0)),
-                    str(s.get("pendingCount", 0)),
-                ]
-                for s in services
-            ]
-
-            table_output = format_as_table(["Service Name", "Status", "Desired", "Running", "Pending"], rows)
-            return build_response([apply_output_format(command, table_output, services)])
+            services = with_progress(out, command, f"Listing ECS services in {cluster} ...", call)
         except Exception as exc:
-            return build_error_response(f"Failed to list ECS services: {exc}")
+            return write_error(out, f"Failed to list ECS services: {exc}")
+        if not services:
+            out.info(f'No ECS services found in cluster "{cluster}".')
+            return 0
+        write_list(
+            out, command,
+            raw=services,
+            text_rows=[
+                [s.get("serviceName", "(unknown)"), s.get("status", "(unknown)"), str(s.get("desiredCount", 0)),
+                 str(s.get("runningCount", 0)), str(s.get("pendingCount", 0))]
+                for s in services
+            ],
+            rows=[[s.get("serviceName"), s.get("status"), s.get("desiredCount", 0), s.get("runningCount", 0),
+                   s.get("pendingCount", 0)] for s in services],
+            columns=[col.text("Service Name"), col.status("Status", ECS_SERVICE_TONES), col.number("Desired"),
+                     col.number("Running"), col.number("Pending")],
+        )
+        if get_output_format(command) == "table":
+            out.actions([{"label": "Tasks", "command": f"aws ecs tasks {cluster}"}])
+        return 0
 
 
 class _EcsTasksProcessor(CliCommandProcessor):
@@ -170,42 +169,45 @@ class _EcsTasksProcessor(CliCommandProcessor):
             CliCommandParameterDescriptor(name="output", description="Output format (table|json|text)", required=False, type="string", aliases=["-o"], default_value="table"),
         ]
 
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
-        return ""
-
-    async def handle_structured_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> Any:
-        """Fetches and describes all tasks running in the specified ECS cluster."""
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        """The tasks of a cluster: a typed table (Started a datetime)."""
         cluster = get_positional_text(command)
         if not cluster:
-            return build_error_response("Cluster name or ARN is required. Usage: ecs tasks <cluster>")
+            return write_error(out, "Cluster name or ARN is required. Usage: ecs tasks <cluster>")
+        client = self._credential_manager.get_client("ecs", region=region_of(command))
 
-        region = command.args.get("region")
-        client = self._credential_manager.get_client("ecs", region=str(region) if region else None)
+        def call() -> list[dict[str, Any]]:
+            arns = client.list_tasks(cluster=cluster).get("taskArns", [])
+            return client.describe_tasks(cluster=cluster, tasks=arns).get("tasks", []) if arns else []
 
         try:
-            list_response = client.list_tasks(cluster=cluster)
-            task_arns = list_response.get("taskArns", [])
-
-            if not task_arns:
-                return build_response([CliServerTextOutput(value=f'No ECS tasks found in cluster "{cluster}".', style="warning")])
-
-            describe_response = client.describe_tasks(cluster=cluster, tasks=task_arns)
-            tasks = describe_response.get("tasks", [])
-
-            rows = []
-            for task in tasks:
-                task_arn = task.get("taskArn", "")
-                task_id = task_arn.split("/")[-1] if task_arn else "(unknown)"
-                task_def_arn = task.get("taskDefinitionArn", "")
-                task_def = task_def_arn.split("/")[-1] if task_def_arn else "(unknown)"
-                started_at = task.get("startedAt")
-                started_str = started_at.strftime("%Y-%m-%d %H:%M:%S") if started_at else "(not started)"
-                rows.append([task_id, task.get("lastStatus", "(unknown)"), task_def, started_str])
-
-            table_output = format_as_table(["Task ID", "Status", "Definition", "Started"], rows)
-            return build_response([apply_output_format(command, table_output, tasks)])
+            tasks = with_progress(out, command, f"Listing ECS tasks in {cluster} ...", call)
         except Exception as exc:
-            return build_error_response(f"Failed to list ECS tasks: {exc}")
+            return write_error(out, f"Failed to list ECS tasks: {exc}")
+        if not tasks:
+            out.info(f'No ECS tasks found in cluster "{cluster}".')
+            return 0
+
+        def last(arn: Any) -> str | None:
+            return arn.split("/")[-1] if arn else None
+
+        return write_list(
+            out, command,
+            raw=tasks,
+            text_rows=[
+                [
+                    last(t.get("taskArn")) or "(unknown)",
+                    t.get("lastStatus", "(unknown)"),
+                    last(t.get("taskDefinitionArn")) or "(unknown)",
+                    t["startedAt"].strftime("%Y-%m-%d %H:%M:%S") if t.get("startedAt") else "(not started)",
+                ]
+                for t in tasks
+            ],
+            rows=[[last(t.get("taskArn")), t.get("lastStatus"), last(t.get("taskDefinitionArn")), iso_date(t.get("startedAt"))]
+                  for t in tasks],
+            columns=[col.code("Task ID"), col.status("Status", ECS_TASK_TONES), col.text("Definition"),
+                     col.datetime("Started")],
+        )
 
 
 class AwsEcsProcessor(CliCommandProcessor):
@@ -225,12 +227,12 @@ class AwsEcsProcessor(CliCommandProcessor):
 
     @property
     def description(self) -> str:
-        return "AWS ECS operations -- clusters, services, tasks"
+        return "AWS ECS operations — clusters, services, tasks"
 
     @property
     def processors(self) -> list[ICliCommandProcessor]:
         """Returns sub-processors for ECS operations."""
         return self._sub_processors
 
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
-        return ""
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        return write_sub_commands(out, "aws ecs", self.description, self._sub_processors)

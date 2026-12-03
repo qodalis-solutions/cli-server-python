@@ -1,24 +1,24 @@
 from __future__ import annotations
 
-import asyncio
-
-from typing import Any
 
 from qodalis_cli_server_abstractions import (
     CliCommandParameterDescriptor,
     CliCommandProcessor,
+    CliOutput,
     CliProcessCommand,
     ICliCommandParameterDescriptor,
     ICliCommandProcessor,
+    col,
 )
 
 from ..services.aws_credential_manager import AwsCredentialManager
 from ..utils.output_helpers import (
-    build_response,
-    build_error_response,
-    format_as_table,
-    apply_output_format,
-    CliServerTextOutput,
+    iso_date,
+    region_of,
+    with_progress,
+    write_error,
+    write_list,
+    write_sub_commands,
 )
 
 
@@ -44,35 +44,32 @@ class _IamUsersProcessor(CliCommandProcessor):
             CliCommandParameterDescriptor(name="output", description="Output format (table|json|text)", required=False, type="string", aliases=["-o"], default_value="table"),
         ]
 
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
-        return ""
-
-    async def handle_structured_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> Any:
-        """Fetches and returns all IAM users as a table."""
-        region = command.args.get("region")
-        client = self._credential_manager.get_client("iam", region=str(region) if region else None)
-
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        """The users: a typed table (Created a datetime)."""
+        client = self._credential_manager.get_client("iam", region=region_of(command))
         try:
-            response = client.list_users()
-            users = response.get("Users", [])
-
-            if not users:
-                return build_response([CliServerTextOutput(value="No IAM users found.", style="warning")])
-
-            rows = [
-                [
-                    user.get("UserName", "(unknown)"),
-                    user.get("UserId", "(unknown)"),
-                    user.get("Arn", "(unknown)"),
-                    user["CreateDate"].strftime("%Y-%m-%d") if user.get("CreateDate") else "(unknown)",
-                ]
-                for user in users
-            ]
-
-            table_output = format_as_table(["UserName", "UserId", "Arn", "CreateDate"], rows)
-            return build_response([apply_output_format(command, table_output, users)])
+            response = with_progress(out, command, "Listing IAM users ...", client.list_users)
         except Exception as exc:
-            return build_error_response(f"Failed to list IAM users: {exc}")
+            return write_error(out, f"Failed to list IAM users: {exc}")
+        items = response.get("Users", [])
+        if not items:
+            out.info("No IAM users found.")
+            return 0
+        return write_list(
+            out, command,
+            raw=items,
+            text_rows=[
+                [
+                    i.get("UserName", "(unknown)"),
+                    i.get("UserId", "(unknown)"),
+                    i.get("Arn", "(unknown)"),
+                    i["CreateDate"].strftime("%Y-%m-%d") if i.get("CreateDate") else "(unknown)",
+                ]
+                for i in items
+            ],
+            rows=[[i.get("UserName"), i.get("UserId"), i.get("Arn"), iso_date(i.get("CreateDate"))] for i in items],
+            columns=[col.text("User Name"), col.code("User ID"), col.code("ARN"), col.datetime("Created")],
+        )
 
 
 class _IamRolesProcessor(CliCommandProcessor):
@@ -97,35 +94,32 @@ class _IamRolesProcessor(CliCommandProcessor):
             CliCommandParameterDescriptor(name="output", description="Output format (table|json|text)", required=False, type="string", aliases=["-o"], default_value="table"),
         ]
 
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
-        return ""
-
-    async def handle_structured_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> Any:
-        """Fetches and returns all IAM roles as a table."""
-        region = command.args.get("region")
-        client = self._credential_manager.get_client("iam", region=str(region) if region else None)
-
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        """The roles: a typed table (Created a datetime)."""
+        client = self._credential_manager.get_client("iam", region=region_of(command))
         try:
-            response = client.list_roles()
-            roles = response.get("Roles", [])
-
-            if not roles:
-                return build_response([CliServerTextOutput(value="No IAM roles found.", style="warning")])
-
-            rows = [
-                [
-                    role.get("RoleName", "(unknown)"),
-                    role.get("RoleId", "(unknown)"),
-                    role.get("Arn", "(unknown)"),
-                    role["CreateDate"].strftime("%Y-%m-%d") if role.get("CreateDate") else "(unknown)",
-                ]
-                for role in roles
-            ]
-
-            table_output = format_as_table(["RoleName", "RoleId", "Arn", "CreateDate"], rows)
-            return build_response([apply_output_format(command, table_output, roles)])
+            response = with_progress(out, command, "Listing IAM roles ...", client.list_roles)
         except Exception as exc:
-            return build_error_response(f"Failed to list IAM roles: {exc}")
+            return write_error(out, f"Failed to list IAM roles: {exc}")
+        items = response.get("Roles", [])
+        if not items:
+            out.info("No IAM roles found.")
+            return 0
+        return write_list(
+            out, command,
+            raw=items,
+            text_rows=[
+                [
+                    i.get("RoleName", "(unknown)"),
+                    i.get("RoleId", "(unknown)"),
+                    i.get("Arn", "(unknown)"),
+                    i["CreateDate"].strftime("%Y-%m-%d") if i.get("CreateDate") else "(unknown)",
+                ]
+                for i in items
+            ],
+            rows=[[i.get("RoleName"), i.get("RoleId"), i.get("Arn"), iso_date(i.get("CreateDate"))] for i in items],
+            columns=[col.text("Role Name"), col.code("Role ID"), col.code("ARN"), col.datetime("Created")],
+        )
 
 
 class _IamPoliciesProcessor(CliCommandProcessor):
@@ -150,34 +144,27 @@ class _IamPoliciesProcessor(CliCommandProcessor):
             CliCommandParameterDescriptor(name="output", description="Output format (table|json|text)", required=False, type="string", aliases=["-o"], default_value="table"),
         ]
 
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
-        return ""
-
-    async def handle_structured_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> Any:
-        """Fetches and returns customer-managed IAM policies as a table."""
-        region = command.args.get("region")
-        client = self._credential_manager.get_client("iam", region=str(region) if region else None)
-
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        """The customer-managed policies: a typed table."""
+        client = self._credential_manager.get_client("iam", region=region_of(command))
         try:
-            response = client.list_policies(Scope="Local")
-            policies = response.get("Policies", [])
-
-            if not policies:
-                return build_response([CliServerTextOutput(value="No IAM policies found.", style="warning")])
-
-            rows = [
-                [
-                    policy.get("PolicyName", "(unknown)"),
-                    policy.get("Arn", "(unknown)"),
-                    str(policy.get("AttachmentCount", 0)),
-                ]
-                for policy in policies
-            ]
-
-            table_output = format_as_table(["PolicyName", "Arn", "AttachmentCount"], rows)
-            return build_response([apply_output_format(command, table_output, policies)])
+            response = with_progress(out, command, "Listing IAM policies ...", lambda: client.list_policies(Scope="Local"))
         except Exception as exc:
-            return build_error_response(f"Failed to list IAM policies: {exc}")
+            return write_error(out, f"Failed to list IAM policies: {exc}")
+        policies = response.get("Policies", [])
+        if not policies:
+            out.info("No IAM policies found.")
+            return 0
+        return write_list(
+            out, command,
+            raw=policies,
+            text_rows=[
+                [p.get("PolicyName", "(unknown)"), p.get("Arn", "(unknown)"), str(p.get("AttachmentCount", 0))]
+                for p in policies
+            ],
+            rows=[[p.get("PolicyName"), p.get("Arn"), p.get("AttachmentCount", 0)] for p in policies],
+            columns=[col.text("Policy Name"), col.code("ARN"), col.number("Attachments")],
+        )
 
 
 class AwsIamProcessor(CliCommandProcessor):
@@ -197,12 +184,12 @@ class AwsIamProcessor(CliCommandProcessor):
 
     @property
     def description(self) -> str:
-        return "AWS IAM operations -- users, roles, policies"
+        return "AWS IAM operations — users, roles, policies"
 
     @property
     def processors(self) -> list[ICliCommandProcessor]:
         """Returns sub-processors for IAM operations."""
         return self._sub_processors
 
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
-        return ""
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        return write_sub_commands(out, "aws iam", self.description, self._sub_processors)

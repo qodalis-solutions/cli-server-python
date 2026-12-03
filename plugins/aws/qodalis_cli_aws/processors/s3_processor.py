@@ -1,9 +1,5 @@
 from __future__ import annotations
 
-from ..permissions import AWS_WRITE
-
-import asyncio
-
 import re
 from typing import Any
 
@@ -11,57 +7,35 @@ from qodalis_cli_server_abstractions import (
     get_positional_text,
     CliCommandParameterDescriptor,
     CliCommandProcessor,
+    CliOutput,
     CliProcessCommand,
     ICliCommandParameterDescriptor,
     ICliCommandProcessor,
+    col,
 )
 
+from ..permissions import AWS_WRITE
 from ..services.aws_credential_manager import AwsCredentialManager
 from ..utils.output_helpers import (
-    build_response,
-    build_error_response,
-    build_success_response,
-    format_as_list,
-    format_as_table,
-    apply_output_format,
+    confirm_destructive,
+    format_bytes,
     is_dry_run,
-    CliServerTextOutput,
+    iso_date,
+    region_of,
+    with_progress,
+    write_error,
+    write_list,
+    write_sub_commands,
+    yes_parameter,
 )
 
 
 def _parse_s3_uri(uri: str) -> tuple[str, str] | None:
-    """Parses an S3 URI into a (bucket, key) tuple.
-
-    Args:
-        uri: An S3 URI in the form ``s3://bucket/key``.
-
-    Returns:
-        A tuple of ``(bucket, key)``, or ``None`` if the URI is invalid.
-    """
+    """Parses an S3 URI into a (bucket, key) tuple, or ``None`` when it is not one."""
     match = re.match(r"^s3://([^/]+)/?(.*)$", uri)
     if not match:
         return None
     return match.group(1), match.group(2)
-
-
-def _format_bytes(num_bytes: int) -> str:
-    """Formats a byte count into a human-readable string.
-
-    Args:
-        num_bytes: Number of bytes.
-
-    Returns:
-        Formatted string (e.g. ``"1.5 MB"``).
-    """
-    if num_bytes == 0:
-        return "0 B"
-    units = ["B", "KB", "MB", "GB", "TB"]
-    i = 0
-    value = float(num_bytes)
-    while value >= 1024 and i < len(units) - 1:
-        value /= 1024
-        i += 1
-    return f"{value:.1f} {units[i]}"
 
 
 class _S3LsProcessor(CliCommandProcessor):
@@ -90,61 +64,66 @@ class _S3LsProcessor(CliCommandProcessor):
             CliCommandParameterDescriptor(name="output", description="Output format (table|json|text)", required=False, type="string", aliases=["-o"], default_value="table"),
         ]
 
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
-        return ""
-
-    async def handle_structured_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> Any:
-        """Lists buckets when no value is given, or objects at the specified S3 URI."""
-        region = command.args.get("region")
-        client = self._credential_manager.get_client("s3", region=str(region) if region else None)
-
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        """Buckets (no value) or the objects at an S3 URI: a typed table (``--output json|text`` as before)."""
+        client = self._credential_manager.get_client("s3", region=region_of(command))
         value = get_positional_text(command)
 
         if not value:
             try:
-                response = client.list_buckets()
+                response = with_progress(out, command, "Listing buckets ...", client.list_buckets)
                 buckets = response.get("Buckets", [])
-
                 if not buckets:
-                    return build_response([CliServerTextOutput(value="No buckets found.", style="warning")])
-
-                items = []
-                for b in buckets:
-                    date = b["CreationDate"].strftime("%Y-%m-%d") if b.get("CreationDate") else "(unknown)"
-                    items.append(f"{date}  {b.get('Name', '(unknown)')}")
-
-                default_output = format_as_list(items)
-                return build_response([apply_output_format(command, default_output, buckets)])
+                    out.info("No buckets found.")
+                    return 0
+                return write_list(
+                    out, command,
+                    raw=buckets,
+                    text_items=[
+                        f"{b['CreationDate'].strftime('%Y-%m-%d') if b.get('CreationDate') else '(unknown)'}  {b.get('Name', '(unknown)')}"
+                        for b in buckets
+                    ],
+                    rows=[[b.get("Name"), iso_date(b.get("CreationDate"))] for b in buckets],
+                    columns=[col.text("Name"), col.datetime("Created")],
+                    row_command=[f"aws s3 ls s3://{b['Name']}" if b.get("Name") else None for b in buckets],
+                )
             except Exception as exc:
-                return build_error_response(f"Failed to list buckets: {exc}")
+                return write_error(out, f"Failed to list buckets: {exc}")
 
         parsed = _parse_s3_uri(value)
         if not parsed:
-            return build_error_response(f'Invalid S3 URI: "{value}". Expected format: s3://bucket[/prefix]')
-
+            return write_error(out, f'Invalid S3 URI: "{value}". Expected format: s3://bucket[/prefix]')
         bucket, prefix = parsed
 
-        try:
+        def list_objects() -> list[dict[str, Any]]:
             paginator = client.get_paginator("list_objects_v2")
-            pages = paginator.paginate(Bucket=bucket, Prefix=prefix or "")
+            found: list[dict[str, Any]] = []
+            for page in paginator.paginate(Bucket=bucket, Prefix=prefix or ""):
+                found.extend(page.get("Contents", []))
+            return found
 
-            objects: list[dict[str, Any]] = []
-            for page in pages:
-                objects.extend(page.get("Contents", []))
-
+        try:
+            objects = with_progress(out, command, f"Listing objects in s3://{bucket}/{prefix} ...", list_objects)
             if not objects:
-                return build_response([CliServerTextOutput(value=f"No objects found in s3://{bucket}/{prefix}", style="warning")])
-
-            rows: list[list[str]] = []
-            for obj in objects:
-                date = obj["LastModified"].strftime("%Y-%m-%d %H:%M:%S") if obj.get("LastModified") else "(unknown)"
-                size = _format_bytes(obj.get("Size", 0))
-                rows.append([date, size, obj.get("Key", "")])
-
-            table_output = format_as_table(["Last Modified", "Size", "Key"], rows)
-            return build_response([apply_output_format(command, table_output, objects)])
+                out.info(f"No objects found in s3://{bucket}/{prefix}")
+                return 0
+            return write_list(
+                out, command,
+                raw=objects,
+                text_rows=[
+                    [
+                        obj["LastModified"].strftime("%Y-%m-%d %H:%M:%S") if obj.get("LastModified") else "(unknown)",
+                        format_bytes(obj.get("Size", 0)),
+                        obj.get("Key", ""),
+                    ]
+                    for obj in objects
+                ],
+                rows=[[iso_date(obj.get("LastModified")), obj.get("Size"), obj.get("Key")] for obj in objects],
+                columns=[col.datetime("Last Modified"), col.bytes("Size"), col.text("Key")],
+                row_command=[f"aws s3 presign s3://{bucket}/{obj['Key']}" if obj.get("Key") else None for obj in objects],
+            )
         except Exception as exc:
-            return build_error_response(f"Failed to list objects: {exc}")
+            return write_error(out, f"Failed to list objects: {exc}")
 
 
 class _S3CpProcessor(CliCommandProcessor):
@@ -175,40 +154,31 @@ class _S3CpProcessor(CliCommandProcessor):
             CliCommandParameterDescriptor(name="region", description="AWS region override", required=False, type="string", aliases=["-r"]),
         ]
 
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
-        return ""
-
-    async def handle_structured_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> Any:
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
         """Copies an S3 object from the source URI to the destination URI."""
         source = get_positional_text(command)
         dest = command.args.get("dest")
 
         if not source:
-            return build_error_response("Source S3 URI is required. Usage: s3 cp <s3://bucket/key> --dest <s3://bucket/key>")
-
+            return write_error(out, "Source S3 URI is required. Usage: s3 cp <s3://bucket/key> --dest <s3://bucket/key>")
         if not dest:
-            return build_error_response("Destination is required. Use --dest <s3://bucket/key>.")
-
+            return write_error(out, "Destination is required. Use --dest <s3://bucket/key>.")
         src_parsed = _parse_s3_uri(source)
         if not src_parsed or not src_parsed[1]:
-            return build_error_response(f'Invalid source S3 URI: "{source}". Expected format: s3://bucket/key')
-
+            return write_error(out, f'Invalid source S3 URI: "{source}". Expected format: s3://bucket/key')
         dst_parsed = _parse_s3_uri(str(dest))
         if not dst_parsed or not dst_parsed[1]:
-            return build_error_response(f'Invalid destination S3 URI: "{dest}". Expected format: s3://bucket/key')
+            return write_error(out, f'Invalid destination S3 URI: "{dest}". Expected format: s3://bucket/key')
 
-        region = command.args.get("region")
-        client = self._credential_manager.get_client("s3", region=str(region) if region else None)
-
+        client = self._credential_manager.get_client("s3", region=region_of(command))
         try:
-            client.copy_object(
-                Bucket=dst_parsed[0],
-                Key=dst_parsed[1],
-                CopySource=f"{src_parsed[0]}/{src_parsed[1]}",
-            )
-            return build_success_response(f"Copied {source} to {dest}")
+            with_progress(out, command, f"Copying {source} to {dest} ...", lambda: client.copy_object(
+                Bucket=dst_parsed[0], Key=dst_parsed[1], CopySource=f"{src_parsed[0]}/{src_parsed[1]}",
+            ))
         except Exception as exc:
-            return build_error_response(f"Failed to copy object: {exc}")
+            return write_error(out, f"Failed to copy object: {exc}")
+        out.success(f"Copied {source} to {dest}")
+        return 0
 
 
 class _S3RmProcessor(CliCommandProcessor):
@@ -237,32 +207,31 @@ class _S3RmProcessor(CliCommandProcessor):
         return [
             CliCommandParameterDescriptor(name="dry-run", description="Preview without deleting", required=False, type="boolean"),
             CliCommandParameterDescriptor(name="region", description="AWS region override", required=False, type="string", aliases=["-r"]),
+            yes_parameter("Delete the object without asking"),
         ]
 
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
-        return ""
-
-    async def handle_structured_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> Any:
-        """Deletes the specified S3 object, or previews the action in dry-run mode."""
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        """Deletes the S3 object after a confirm (``--yes`` skips it); ``--dry-run`` previews it."""
         value = get_positional_text(command)
         if not value:
-            return build_error_response("S3 URI is required. Usage: s3 rm <s3://bucket/key>")
-
+            return write_error(out, "S3 URI is required. Usage: s3 rm <s3://bucket/key>")
         parsed = _parse_s3_uri(value)
         if not parsed or not parsed[1]:
-            return build_error_response(f'Invalid S3 URI: "{value}". Expected format: s3://bucket/key')
-
+            return write_error(out, f'Invalid S3 URI: "{value}". Expected format: s3://bucket/key')
         if is_dry_run(command):
-            return build_response([CliServerTextOutput(value=f"[DRY RUN] Would delete {value}", style="warning")])
+            out.warning(f"[DRY RUN] Would delete {value}")
+            return 0
+        if not await confirm_destructive(command, out, f"Delete {value}?"):
+            out.info("Not deleted.")
+            return 0
 
-        region = command.args.get("region")
-        client = self._credential_manager.get_client("s3", region=str(region) if region else None)
-
+        client = self._credential_manager.get_client("s3", region=region_of(command))
         try:
-            client.delete_object(Bucket=parsed[0], Key=parsed[1])
-            return build_success_response(f"Deleted {value}")
+            with_progress(out, command, f"Deleting {value} ...", lambda: client.delete_object(Bucket=parsed[0], Key=parsed[1]))
         except Exception as exc:
-            return build_error_response(f"Failed to delete object: {exc}")
+            return write_error(out, f"Failed to delete object: {exc}")
+        out.success(f"Deleted {value}")
+        return 0
 
 
 class _S3MbProcessor(CliCommandProcessor):
@@ -292,23 +261,20 @@ class _S3MbProcessor(CliCommandProcessor):
             CliCommandParameterDescriptor(name="region", description="AWS region override", required=False, type="string", aliases=["-r"]),
         ]
 
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
-        return ""
-
-    async def handle_structured_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> Any:
-        """Creates a new S3 bucket with the specified name."""
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        """Creates the bucket; action List."""
         bucket_name = get_positional_text(command)
         if not bucket_name:
-            return build_error_response("Bucket name is required. Usage: s3 mb <bucket-name>")
+            return write_error(out, "Bucket name is required. Usage: s3 mb <bucket-name>")
 
-        region = command.args.get("region")
-        client = self._credential_manager.get_client("s3", region=str(region) if region else None)
-
+        client = self._credential_manager.get_client("s3", region=region_of(command))
         try:
-            client.create_bucket(Bucket=bucket_name)
-            return build_success_response(f'Bucket "{bucket_name}" created successfully.')
+            with_progress(out, command, f"Creating bucket {bucket_name} ...", lambda: client.create_bucket(Bucket=bucket_name))
         except Exception as exc:
-            return build_error_response(f"Failed to create bucket: {exc}")
+            return write_error(out, f"Failed to create bucket: {exc}")
+        out.success(f'Bucket "{bucket_name}" created successfully.')
+        out.actions([{"label": "List", "command": f"aws s3 ls s3://{bucket_name}"}])
+        return 0
 
 
 class _S3RbProcessor(CliCommandProcessor):
@@ -337,28 +303,28 @@ class _S3RbProcessor(CliCommandProcessor):
         return [
             CliCommandParameterDescriptor(name="dry-run", description="Preview without deleting", required=False, type="boolean"),
             CliCommandParameterDescriptor(name="region", description="AWS region override", required=False, type="string", aliases=["-r"]),
+            yes_parameter("Delete the bucket without asking"),
         ]
 
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
-        return ""
-
-    async def handle_structured_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> Any:
-        """Deletes the specified bucket, or previews the action in dry-run mode."""
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        """Deletes the bucket after a confirm (``--yes`` skips it); ``--dry-run`` previews it."""
         bucket_name = get_positional_text(command)
         if not bucket_name:
-            return build_error_response("Bucket name is required. Usage: s3 rb <bucket-name>")
-
+            return write_error(out, "Bucket name is required. Usage: s3 rb <bucket-name>")
         if is_dry_run(command):
-            return build_response([CliServerTextOutput(value=f'[DRY RUN] Would delete bucket "{bucket_name}"', style="warning")])
+            out.warning(f'[DRY RUN] Would delete bucket "{bucket_name}"')
+            return 0
+        if not await confirm_destructive(command, out, f"Delete bucket {bucket_name}?"):
+            out.info("Not deleted.")
+            return 0
 
-        region = command.args.get("region")
-        client = self._credential_manager.get_client("s3", region=str(region) if region else None)
-
+        client = self._credential_manager.get_client("s3", region=region_of(command))
         try:
-            client.delete_bucket(Bucket=bucket_name)
-            return build_success_response(f'Bucket "{bucket_name}" deleted successfully.')
+            with_progress(out, command, f"Deleting bucket {bucket_name} ...", lambda: client.delete_bucket(Bucket=bucket_name))
         except Exception as exc:
-            return build_error_response(f"Failed to delete bucket: {exc}")
+            return write_error(out, f"Failed to delete bucket: {exc}")
+        out.success(f'Bucket "{bucket_name}" deleted successfully.')
+        return 0
 
 
 class _S3PresignProcessor(CliCommandProcessor):
@@ -387,42 +353,31 @@ class _S3PresignProcessor(CliCommandProcessor):
             CliCommandParameterDescriptor(name="region", description="AWS region override", required=False, type="string", aliases=["-r"]),
         ]
 
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
-        return ""
-
-    async def handle_structured_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> Any:
-        """Generates and returns a time-limited pre-signed URL for the S3 object."""
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        """The pre-signed GET URL (signed locally, no progress) and its lifetime."""
         value = get_positional_text(command)
         if not value:
-            return build_error_response("S3 URI is required. Usage: s3 presign <s3://bucket/key>")
-
+            return write_error(out, "S3 URI is required. Usage: s3 presign <s3://bucket/key>")
         parsed = _parse_s3_uri(value)
         if not parsed or not parsed[1]:
-            return build_error_response(f'Invalid S3 URI: "{value}". Expected format: s3://bucket/key')
-
+            return write_error(out, f'Invalid S3 URI: "{value}". Expected format: s3://bucket/key')
         try:
             expires_in = int(command.args.get("expires", 3600))
         except (ValueError, TypeError):
-            return build_error_response("--expires must be a positive number of seconds.")
-
+            return write_error(out, "--expires must be a positive number of seconds.")
         if expires_in <= 0:
-            return build_error_response("--expires must be a positive number of seconds.")
+            return write_error(out, "--expires must be a positive number of seconds.")
 
-        region = command.args.get("region")
-        client = self._credential_manager.get_client("s3", region=str(region) if region else None)
-
+        client = self._credential_manager.get_client("s3", region=region_of(command))
         try:
             url = client.generate_presigned_url(
-                "get_object",
-                Params={"Bucket": parsed[0], "Key": parsed[1]},
-                ExpiresIn=expires_in,
+                "get_object", Params={"Bucket": parsed[0], "Key": parsed[1]}, ExpiresIn=expires_in,
             )
-            return build_response([
-                CliServerTextOutput(value=url),
-                CliServerTextOutput(value=f"Expires in {expires_in} seconds.", style="info"),
-            ])
         except Exception as exc:
-            return build_error_response(f"Failed to generate pre-signed URL: {exc}")
+            return write_error(out, f"Failed to generate pre-signed URL: {exc}")
+        out.text(url)
+        out.info(f"Expires in {expires_in} seconds.")
+        return 0
 
 
 class AwsS3Processor(CliCommandProcessor):
@@ -445,12 +400,12 @@ class AwsS3Processor(CliCommandProcessor):
 
     @property
     def description(self) -> str:
-        return "Amazon S3 operations -- list, copy, remove objects and buckets"
+        return "Amazon S3 operations — list, copy, remove objects and buckets"
 
     @property
     def processors(self) -> list[ICliCommandProcessor]:
         """Returns sub-processors for S3 operations."""
         return self._sub_processors
 
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
-        return ""
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        return write_sub_commands(out, "aws s3", self.description, self._sub_processors)
