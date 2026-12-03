@@ -199,7 +199,7 @@ class CommandsMcpToolProvider:
             )
             with executing_as(context.auth):
                 response = await self.executor.execute_async(command, cancellation_event=None)
-            outputs = [o.model_dump(by_alias=True, exclude_none=True) for o in response.outputs]
+            outputs = [o if isinstance(o, dict) else o.model_dump(by_alias=True, exclude_none=True) for o in response.outputs]
             structured = None
             if len(outputs) == 1 and outputs[0].get("type") == "json" and isinstance(outputs[0].get("value"), dict):
                 structured = outputs[0]["value"]
