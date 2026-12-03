@@ -11,9 +11,10 @@ from qodalis_cli_server_abstractions import (
     CLI_NOTIFICATIONS_MANAGE_PERMISSION,
     CliCommandParameterDescriptor,
     CliCommandProcessor,
-    CliCommandRefusal,
+    CliOutput,
     CliProcessCommand,
     ICliCommandProcessor,
+    col,
     get_positionals,
 )
 
@@ -63,19 +64,31 @@ class NotificationsListProcessor(_NotificationsSubcommand):
         CliCommandParameterDescriptor("severity", "Only info, warning or error", False, "string"),
     ]
 
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> None:
+        """Output v2: an info line (count, unread), a table State (status unread/read), Severity (status), Updated
+        (datetime), Title, Message, ID (code); each row opens ``notifications read <id>``; action Mark all read."""
         unread = _flag(command, "unread")
         severity = (command.args or {}).get("severity")
         result = self.service.list(self.viewer(), unread=unread, severity=severity if isinstance(severity, str) else None)
         items = result["items"]
         if not items:
-            return "No unread notifications." if unread else "No notifications."
-        lines = [f"{len(items)} notification(s), {result['unreadCount']} unread"]
-        for n in items:
-            lines.append(format_notification_line(n))
-            if n.get("message"):
-                lines.append("      " + n["message"].replace("\n", "\n      "))
-        return "\n".join(lines)
+            return out.info("No unread notifications." if unread else "No notifications.")
+        out.info(f"{len(items)} notification(s), {result['unreadCount']} unread")
+        out.table(
+            [["read" if n.get("read") else "unread", n.get("severity"), n.get("updatedAt"), n["title"],
+              n.get("message") or "", n["id"]] for n in items],
+            [
+                col.status("State", {"unread": "accent", "read": "muted"}),
+                col.status("Severity", {"info": "info", "warning": "warning", "error": "error"}),
+                col.datetime("Updated"),
+                col.text("Title"),
+                col.text("Message"),
+                col.code("ID"),
+            ],
+            row_command=[f"notifications read {n['id']}" for n in items],
+        )
+        if result["unreadCount"] > 0:
+            out.actions([{"label": "Mark all read", "command": "notifications read --all"}])
 
 
 class NotificationsReadProcessor(_NotificationsSubcommand):
@@ -83,18 +96,23 @@ class NotificationsReadProcessor(_NotificationsSubcommand):
     description = "Marks a notification read (notifications read <id>), or all of them (--all)"
     parameters = [CliCommandParameterDescriptor("all", "Mark every notification read", False, "boolean")]
 
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        """Output v2: a success text."""
         viewer = self.viewer()
         if _flag(command, "all"):
-            return f"Marked {self.service.mark_all_read(viewer)} notification(s) read."
+            out.success(f"Marked {self.service.mark_all_read(viewer)} notification(s) read.")
+            return 0
         positionals = get_positionals(command)
         if not positionals:
-            return "Error: usage: notifications read <id> | notifications read --all"
+            out.error("Error: usage: notifications read <id> | notifications read --all")
+            return 1
         found = _find(self.service, viewer, positionals[0])
         if isinstance(found, str):
-            return found
+            out.error(found)
+            return 1
         self.service.mark_read(viewer, found["id"])
-        return f"Read: {found['title']}"
+        out.success(f"Read: {found['title']}")
+        return 0
 
 
 class NotificationsClearProcessor(_NotificationsSubcommand):
@@ -108,22 +126,30 @@ class NotificationsClearProcessor(_NotificationsSubcommand):
         CliCommandParameterDescriptor("all", f"Clear it for every user ({CLI_NOTIFICATIONS_MANAGE_PERMISSION})", False, "boolean"),
     ]
 
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        """Output v2: a success text."""
+
+        def fail(text: str) -> int:
+            out.error(text)
+            return 1
+
         viewer = self.viewer()
         positionals = get_positionals(command)
         if not positionals:
-            return "Error: usage: notifications clear <id> [--all]"
+            return fail("Error: usage: notifications clear <id> [--all]")
         everyone = _flag(command, "all")
         if everyone and not viewer.can(CLI_NOTIFICATIONS_MANAGE_PERMISSION):
-            return CliCommandRefusal(f"Error: forbidden: missing permission {CLI_NOTIFICATIONS_MANAGE_PERMISSION}")
+            return fail(f"Error: forbidden: missing permission {CLI_NOTIFICATIONS_MANAGE_PERMISSION}")
         found = _find(self.service, viewer, positionals[0])
         if isinstance(found, str):
-            return found
+            return fail(found)
         if everyone:
             self.service.clear(viewer, found["id"])
-            return f"Cleared for everyone: {found['title']}"
+            out.success(f"Cleared for everyone: {found['title']}")
+            return 0
         self.service.dismiss(viewer, found["id"])
-        return f"Dismissed: {found['title']}"
+        out.success(f"Dismissed: {found['title']}")
+        return 0
 
 
 class CliNotificationsCommandProcessor(CliCommandProcessor):
@@ -149,5 +175,5 @@ class CliNotificationsCommandProcessor(CliCommandProcessor):
     def parameters(self) -> list[Any]:
         return self._list.parameters
 
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
-        return await self._list.handle_async(command, cancellation_event)
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> None:
+        return await self._list.handle_output(command, out)

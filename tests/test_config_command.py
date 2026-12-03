@@ -28,6 +28,7 @@ from qodalis_cli_server_abstractions.config import (
     cli_config_context,
 )
 from qodalis_cli_server_abstractions.shell_words import split_shell_words
+from qodalis_cli_server_abstractions import render_plain_text
 from qodalis_cli_admin import AdminBuildDeps, CliAdminBuilder
 from qodalis_cli_users import CliUsersBuilder
 
@@ -97,7 +98,7 @@ class Runner:
         except ValueError:
             data = None
         outputs = data.get("outputs") if isinstance(data, dict) else None
-        text = "\n".join(str(o.get("value")) for o in outputs or [])
+        text = render_plain_text(outputs or [])
         return res.status_code, text, data
 
     def text(self, line: str, token: str | None = None) -> str:
@@ -131,7 +132,7 @@ def test_an_open_server_without_allow_anonymous_admin_refuses_set_and_reset_and_
         assert "5" in text and body["exitCode"] == 0
         # Other errors keep exit code 0
         _, text, body = cli.run("config get app.main.nope")
-        assert text.startswith("Error: unknown setting") and body["exitCode"] == 0
+        assert text.startswith("Error: unknown setting") and body["exitCode"] == 1
 
 
 def test_refusals_exit_with_1_on_execute_stream_too():
@@ -154,23 +155,24 @@ class TestConfigCommandOpenServer:
 
     def test_config_and_config_list_providers_and_sections(self, cli: Runner):
         text = cli.text("config list")
-        assert text.split("\n")[0] == "Default store: In memory, changes are lost on restart"
-        assert "server  Server  (read-only)" in text
-        assert "host  Host  (read-only; from Server options, Environment variables)" in text
-        assert re.search(
-            r"app {2}App {2}· In memory\n {2}main +7 setting\(s\) {2}version 0\n {2}main\.extra +1 setting\(s\) {2}version 0", text,
-        ), text
-        assert "custom  Custom  · In memory" in text
+        lines = text.split("\n")
+        assert lines[0] == "Default store: In memory, changes are lost on restart"
+        assert lines[1] == "Provider | Title | Section | Settings | Version | Writable | Store | From"
+        assert re.search(r"^server \| Server \| \S+ \| \d+ \|  \| no \|  \| $", text, re.M), text
+        assert re.search(r"^host \| Host \| \S+ \| \d+ \|  \| no \|  \| Server options, Environment variables$", text, re.M), text
+        assert "app | App | main | 7 | 0 | yes | In memory | " in lines
+        assert "app | App | main.extra | 1 | 0 | yes | In memory | " in lines
+        assert "custom | Custom | custom | 0 | 0 | yes | In memory | " in lines
         assert cli.text("config") == text
 
     def test_get_provider_section_and_key(self, cli: Runner):
         provider = cli.text("config get app")
-        assert "app  App  The app" in provider
-        assert "app.main  Main  (version 0)" in provider
-        assert re.search(r"limit +5 {2}\[number, default\]", provider), provider
-        assert re.search(r"apiKey +\(not set\) {2}\[secret, default\]", provider), provider
-        assert re.search(r"fixed +x {2}\[string, default, read-only\]", provider), provider
-        assert re.search(r"timeout +30s {2}\[duration, default, restart\]", provider), provider
+        assert provider.startswith("app  App\nThe app\n")
+        assert "app.main  Main  (version 0)\nKey | Value | Type | Source | Mutable | Restart" in provider
+        assert "limit | 5 | number | default | yes | no" in provider
+        assert "apiKey | (not set) | secret | default | yes | no" in provider
+        assert "fixed | x | string | default | no | no" in provider
+        assert "timeout | 30s | duration | default | yes | yes" in provider
 
         section = cli.text("config get app.main.extra")
         assert "app.main.extra" in section
@@ -178,17 +180,20 @@ class TestConfigCommandOpenServer:
 
         assert cli.text("config get app.main.limit") == "\n".join([
             "app.main.limit",
-            "  Label         limit",
-            "  Description   How many",
-            "  Type          number",
-            "  Value         5",
-            "  Default       5",
-            "  Source        default",
-            "  Mutable       yes",
-            "  Validation    min 1; max 10",
-            "  Version       0",
+            "Label: limit",
+            "Description: How many",
+            "Type: number",
+            "Value: 5",
+            "Default: 5",
+            "Source: default",
+            "Origin: default",
+            "Mutable: yes",
+            "Restart required: no",
+            "Validation: min 1; max 10",
+            "Version: 0",
+            "Reset: config reset app.main.limit",
         ])
-        assert "Value         d" in cli.text("config get app.main.extra.deep.key")
+        assert "Value: d" in cli.text("config get app.main.extra.deep.key")
 
     def test_get_errors_for_unknown_providers_sections_and_keys(self, cli: Runner):
         assert cli.text("config get nope") == "Error: unknown config provider: nope"
@@ -200,7 +205,7 @@ class TestConfigCommandOpenServer:
         assert cli.text("config set app.main.tags a,b, c") == 'Updated app.main.tags = ["a","b","c"] (version 2)'
         assert cli.text("config set app.main.beta yes") == "Updated app.main.beta = true (version 3)"
         assert cli.text("config set app.main.mode b") == "Updated app.main.mode = b (version 4)"
-        assert 'Value         ["a","b","c"]' in cli.text("config get app.main.tags")
+        assert 'Value: ["a","b","c"]' in cli.text("config get app.main.tags")
 
     def test_set_a_change_that_needs_a_restart_says_so(self, cli: Runner):
         text = cli.text("config set app.main.timeout 1m")
@@ -237,7 +242,7 @@ class TestConfigCommandOpenServer:
         everything = "\n".join([cli.text("config get app"), cli.text("config get app.main.apiKey"), cli.text("config list")])
         assert "sk_cmd_secret" not in everything
         entry = cli.text("config get app.main.apiKey")
-        assert "Value         (set)" in entry
+        assert "Value: (set)" in entry
         assert "Default" not in entry
         assert re.match(r"Reset app\.main\.apiKey = \(not set\)", cli.text("config reset app.main.apiKey"))
 
@@ -246,7 +251,7 @@ class TestConfigCommandOpenServer:
         assert re.fullmatch(r"Reset app\.main\.limit = 5 \(version \d+\)", cli.text("config reset app.main.limit"))
         assert cli.text("config set custom.custom.motd Hello there") == "Updated custom.custom.motd = Hello there (version 1)"
         assert cli.text("config set custom.custom.retries 3") == "Updated custom.custom.retries = 3 (version 2)"
-        assert "Type          number" in cli.text("config get custom.custom.retries")
+        assert "Type: number" in cli.text("config get custom.custom.retries")
         assert cli.text("config reset custom.custom.motd") == "Reset custom.custom.motd (version 3)"
         assert cli.text("config reset app.main.limit --expected-version 0").startswith("Error: version conflict")
         assert "usage: config reset" in cli.text("config reset")
@@ -331,7 +336,7 @@ class TestConfigCommandProtectedServer:
         assert protected.run("config list", protected.tokens["runner"])[0] == 403
         status, text, _ = protected.run("config get app.main.limit", protected.tokens["reader"])
         assert status == 200
-        assert "Value         5" in text
+        assert "Value: 5" in text
 
     def test_config_write_for_set_and_reset(self, protected: _Protected):
         status, _, body = protected.run("config set app.main.limit 2", protected.tokens["reader"])

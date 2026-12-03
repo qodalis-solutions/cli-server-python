@@ -11,8 +11,10 @@ from qodalis_cli_server_abstractions import (
     CliCommandParameterDescriptor,
     CliCommandProcessor,
     CliCommandRefusal,
+    CliOutput,
     CliProcessCommand,
     ICliCommandProcessor,
+    col,
     get_positionals,
 )
 from qodalis_cli_server_abstractions.config import (
@@ -105,48 +107,73 @@ async def _resolve_path(service: ICliConfigService, path: str) -> tuple[dict, Op
     return provider, section, key or None
 
 
-def _describe_section(provider: str, section: dict) -> list[str]:
+def _section_title(provider: str, section: dict) -> str:
+    """A section's title: ``cors.cors  CORS  (version 3)``, ``(read-only)`` without a version."""
     title = f"  {section['title']}" if section["title"] != section["id"] else ""
     version = f"  (version {section['version']})" if section["version"] is not None else "  (read-only)"
-    lines = [f"{provider}.{section['id']}{title}{version}"]
-    width = min(32, max([0, *(len(e["key"]) for e in section["entries"])]))
-    for e in section["entries"]:
-        flags = [e["type"], e["source"], *([] if e["mutable"] else ["read-only"]), *(["restart"] if e["requiresRestart"] else [])]
-        lines.append(f"  {e['key'].ljust(width)}  {format_config_value(e)}  [{', '.join(flags)}]")
-    if not section["entries"]:
-        lines.append("  (no settings)")
-    return lines
+    return f"{provider}.{section['id']}{title}{version}"
+
+
+def _write_section(out: CliOutput, provider: str, section: dict) -> None:
+    """A section as a panel: a table Key, Value, Type, Source, Mutable (bool), Restart (bool); ``(no settings)``
+    when empty."""
+
+    def build(inner: CliOutput) -> None:
+        if not section["entries"]:
+            inner.text("(no settings)")
+            return
+        inner.table(
+            [[e["key"], format_config_value(e), e["type"], e["source"], bool(e["mutable"]), bool(e["requiresRestart"])]
+             for e in section["entries"]],
+            [col.code("Key"), col.text("Value"), col.text("Type"), col.text("Source"), col.bool("Mutable"),
+             col.bool("Restart")],
+            row_command=[f"config get {provider}.{section['id']}.{e['key']}" for e in section["entries"]],
+        )
+
+    out.panel(_section_title(provider, section), build)
 
 
 def _fmt_number(n: Any) -> str:
     return str(int(n)) if isinstance(n, float) and n.is_integer() else str(n)
 
 
-def _describe_entry(provider: str, section: dict, e: dict) -> str:
-    lines = [f"{provider}.{section['id']}.{e['key']}", f"  Label         {e['label']}"]
+def _write_entry(out: CliOutput, provider: str, section: dict, e: dict) -> None:
+    """One setting: a heading (its path), a typed key-value, the action Reset when it can change."""
+    path = f"{provider}.{section['id']}.{e['key']}"
+    out.heading(path, icon="key" if e.get("sensitive") else None)
+    v = e.get("validation") or {}
+    rules = [
+        "required" if v.get("required") else "",
+        f"min {_fmt_number(v['min'])}" if v.get("min") is not None else "",
+        f"max {_fmt_number(v['max'])}" if v.get("max") is not None else "",
+        f"pattern {v['pattern']}" if v.get("pattern") is not None else "",
+        f"one of {', '.join(v['options'])}" if v.get("options") else "",
+    ]
+    rules = [r for r in rules if r]
+    entries: list[dict[str, Any]] = [{"key": "Label", "value": e["label"]}]
     if e["description"]:
-        lines.append(f"  Description   {e['description']}")
-    lines.append(f"  Type          {e['type']}")
-    lines.append(f"  Value         {format_config_value(e)}")
+        entries.append({"key": "Description", "value": e["description"]})
+    entries.append({"key": "Type", "value": e["type"]})
+    entries.append({"key": "Value", "value": format_config_value(e)})
     if not e["sensitive"]:
-        lines.append(f"  Default       {format_config_value({'value': e['default'], 'sensitive': False})}")
-    lines.append(f"  Source        {e['source']}")
-    lines.append(f"  Mutable       {'yes' if e['mutable'] else 'no'}{' (restart required)' if e['requiresRestart'] else ''}")
-    v = e.get("validation")
-    if v:
-        rules = [
-            "required" if v.get("required") else "",
-            f"min {_fmt_number(v['min'])}" if v.get("min") is not None else "",
-            f"max {_fmt_number(v['max'])}" if v.get("max") is not None else "",
-            f"pattern {v['pattern']}" if v.get("pattern") is not None else "",
-            f"one of {', '.join(v['options'])}" if v.get("options") else "",
-        ]
-        rules = [r for r in rules if r]
-        if rules:
-            lines.append(f"  Validation    {'; '.join(rules)}")
+        entries.append({"key": "Default", "value": format_config_value({"value": e["default"], "sensitive": False})})
+    entries.append({"key": "Source", "value": e["source"]})
+    entries.append({"key": "Origin", "value": e.get("origin") or "default"})
+    entries.append({"key": "Mutable", "value": bool(e["mutable"]), "type": "bool"})
+    entries.append({"key": "Restart required", "value": bool(e["requiresRestart"]), "type": "bool"})
+    if rules:
+        entries.append({"key": "Validation", "value": "; ".join(rules)})
     if section["version"] is not None:
-        lines.append(f"  Version       {section['version']}")
-    return "\n".join(lines)
+        entries.append({"key": "Version", "value": section["version"]})
+    out.key_value(entries)
+    if e["mutable"] and section["version"] is not None:
+        out.actions([{"label": "Reset", "command": f"config reset {path}"}])
+
+
+def _write_error(out: CliOutput, exc: BaseException | str) -> int:
+    """A config error as one error text (exit code 1)."""
+    out.error(exc if isinstance(exc, str) else str(_error_text(exc)))
+    return 1
 
 
 class _ConfigSubcommand(CliCommandProcessor):
@@ -162,24 +189,39 @@ class ConfigListProcessor(_ConfigSubcommand):
     value_required = None
     required_permissions = [CliConfigPermissions.READ]
 
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        """Output v2: a key-value Default store, then a table Provider, Title, Section, Settings (number), Version,
+        Writable (bool), Store, From; one row per section (a provider without sections has one row), each opening
+        ``config get``."""
         try:
             providers = await self.service.list(_context())
-            lines: list[str] = [f"Default store: {describe_cli_config_store_line(self.service.describe_default_store())}"]
+            out.key_value([{"key": "Default store",
+                            "value": describe_cli_config_store_line(self.service.describe_default_store())}])
             if not providers:
-                return "\n".join([*lines, "No config providers."])
+                out.info("No config providers.")
+                return 0
+            rows: list[list[Any]] = []
+            commands: list[str] = []
             for p in providers:
-                sources = (p.get("storage") or {}).get("sources") or []
-                notes = "; ".join(n for n in ("" if p["writable"] else "read-only", f"from {', '.join(sources)}" if sources else "") if n)
                 store = p.get("store")
-                store_name = f"  · {describe_cli_config_store_name(CliConfigStoreDescription(**store))}" if store else ""
-                lines.append(f"{p['id']}  {p['title']}{f'  ({notes})' if notes else ''}{store_name}")
-                for s in p["sections"]:
-                    version = f"  version {s['version']}" if s["version"] is not None else ""
-                    lines.append(f"  {s['id'].ljust(16)} {str(len(s['entries'])).rjust(3)} setting(s){version}")
-            return "\n".join(lines)
+                store_name = describe_cli_config_store_name(CliConfigStoreDescription(**store)) if store else ""
+                sources = (p.get("storage") or {}).get("sources") or []
+                for s in p["sections"] or [None]:
+                    rows.append([
+                        p["id"], p["title"], s["id"] if s else "", len(s["entries"]) if s else None,
+                        str(s["version"]) if s and s["version"] is not None else "", bool(p["writable"]),
+                        store_name, ", ".join(sources),
+                    ])
+                    commands.append(f"config get {p['id']}.{s['id']}" if s else f"config get {p['id']}")
+            out.table(
+                rows,
+                [col.text("Provider"), col.text("Title"), col.text("Section"), col.number("Settings"),
+                 col.text("Version"), col.bool("Writable"), col.text("Store"), col.text("From")],
+                row_command=commands,
+            )
+            return 0
         except Exception as exc:  # noqa: BLE001 - printed to the terminal
-            return _error_text(exc)
+            return _write_error(out, exc)
 
 
 class ConfigGetProcessor(_ConfigSubcommand):
@@ -191,33 +233,39 @@ class ConfigGetProcessor(_ConfigSubcommand):
         CliCommandExample("config get cors.cors.allowedOrigins", "One setting with its default, source and rules"),
     ]
 
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        """Output v2: a provider: a heading (id and title), its description, a panel per section; a section: its
+        panel; a setting: a heading, a typed key-value and the action Reset."""
         try:
             positionals = get_positionals(command)
             if not positionals:
-                return "Error: usage: config get <provider>[.<section>[.<key>]]"
+                return _write_error(out, "Error: usage: config get <provider>[.<section>[.<key>]]")
             provider, section, key = await _resolve_path(self.service, positionals[0])
             if section is None:
-                description = f"  {provider['description']}" if provider["description"] else ""
-                lines = [f"{provider['id']}  {provider['title']}{description}"]
+                out.heading(f"{provider['id']}  {provider['title']}")
+                if provider["description"]:
+                    out.text(provider["description"])
                 for s in provider["sections"]:
-                    lines.extend(_describe_section(provider["id"], s))
-                return "\n".join(lines)
+                    _write_section(out, provider["id"], s)
+                return 0
             if key is None:
-                return "\n".join(_describe_section(provider["id"], section))
+                _write_section(out, provider["id"], section)
+                return 0
             entry = next((e for e in section["entries"] if e["key"] == key), None)
             if entry is None:
-                return f"Error: unknown setting: {provider['id']}.{section['id']}.{key}"
-            return _describe_entry(provider["id"], section, entry)
+                return _write_error(out, f"Error: unknown setting: {provider['id']}.{section['id']}.{key}")
+            _write_entry(out, provider["id"], section, entry)
+            return 0
         except Exception as exc:  # noqa: BLE001
-            return _error_text(exc)
+            return _write_error(out, exc)
 
 
-def _changed_text(verb: str, provider: str, section: str, key: str, result: dict, shown: str) -> str:
-    lines = [f"{verb} {provider}.{section}.{key}{f' = {shown}' if shown else ''} (version {result['version']})"]
+def _write_changed(out: CliOutput, verb: str, provider: str, section: str, key: str, result: dict, shown: str) -> int:
+    """A success text, and a callout warning when the change needs a restart."""
+    out.success(f"{verb} {provider}.{section}.{key}{f' = {shown}' if shown else ''} (version {result['version']})")
     if result["requiresRestart"]:
-        lines.append("Restart the server for the change to take effect.")
-    return "\n".join(lines)
+        out.callout("warning", "Restart the server for the change to take effect.")
+    return 0
 
 
 class ConfigSetProcessor(_ConfigSubcommand):
@@ -236,14 +284,15 @@ class ConfigSetProcessor(_ConfigSubcommand):
         CliCommandExample('config set custom.custom.motd "Hello there"', "A free key of the custom provider"),
     ]
 
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        """Output v2: a success text, and a callout warning when the change needs a restart."""
         try:
             positionals = get_positionals(command)
             if len(positionals) < 2:
-                return "Error: usage: config set <provider>.<section>.<key> <value> [--expected-version v]"
+                return _write_error(out, "Error: usage: config set <provider>.<section>.<key> <value> [--expected-version v]")
             provider, section, key = await _resolve_path(self.service, positionals[0])
             if section is None or key is None:
-                return "Error: name a setting: <provider>.<section>.<key>"
+                return _write_error(out, "Error: name a setting: <provider>.<section>.<key>")
             text = " ".join(positionals[1:])
             entry = next((e for e in section["entries"] if e["key"] == key), None)
             try:
@@ -256,7 +305,7 @@ class ConfigSetProcessor(_ConfigSubcommand):
                     except ValueError:
                         value = text
             except ValueError as exc:
-                return f"Error: validation failed\n  {key}: {exc}"
+                return _write_error(out, f"Error: validation failed\n  {key}: {exc}")
             request: dict[str, Any] = {"changes": {key: value}}
             version = _expected_version_of(command)
             if version:
@@ -264,9 +313,9 @@ class ConfigSetProcessor(_ConfigSubcommand):
             result = await self.service.update(provider["id"], section["id"], request, _context())
             updated = next((e for e in result["section"]["entries"] if e["key"] == key), None)
             shown = format_config_value(updated) if updated is not None else ""
-            return _changed_text("Updated", provider["id"], section["id"], key, result, shown)
+            return _write_changed(out, "Updated", provider["id"], section["id"], key, result, shown)
         except Exception as exc:  # noqa: BLE001
-            return _error_text(exc)
+            return _write_error(out, exc)
 
 
 class ConfigResetProcessor(_ConfigSubcommand):
@@ -280,14 +329,15 @@ class ConfigResetProcessor(_ConfigSubcommand):
         CliCommandExample("config reset cors.cors.allowedOrigins", "Back to the origins the server was started with"),
     ]
 
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        """Output v2: a success text, and a callout warning when the change needs a restart."""
         try:
             positionals = get_positionals(command)
             if not positionals:
-                return "Error: usage: config reset <provider>.<section>.<key>"
+                return _write_error(out, "Error: usage: config reset <provider>.<section>.<key>")
             provider, section, key = await _resolve_path(self.service, positionals[0])
             if section is None or key is None:
-                return "Error: name a setting: <provider>.<section>.<key>"
+                return _write_error(out, "Error: name a setting: <provider>.<section>.<key>")
             request: dict[str, Any] = {"changes": {key: None}}
             version = _expected_version_of(command)
             if version:
@@ -295,9 +345,9 @@ class ConfigResetProcessor(_ConfigSubcommand):
             result = await self.service.update(provider["id"], section["id"], request, _context())
             updated = next((e for e in result["section"]["entries"] if e["key"] == key), None)
             shown = format_config_value(updated) if updated is not None else ""
-            return _changed_text("Reset", provider["id"], section["id"], key, result, shown)
+            return _write_changed(out, "Reset", provider["id"], section["id"], key, result, shown)
         except Exception as exc:  # noqa: BLE001
-            return _error_text(exc)
+            return _write_error(out, exc)
 
 
 class CliConfigCommandProcessor(CliCommandProcessor):
@@ -324,5 +374,5 @@ class CliConfigCommandProcessor(CliCommandProcessor):
     def processors(self) -> list[ICliCommandProcessor]:
         return self._processors
 
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
-        return await self._list.handle_async(command, cancellation_event)
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        return await self._list.handle_output(command, out)
