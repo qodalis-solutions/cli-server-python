@@ -66,20 +66,19 @@ jobs:
 
       # -- Plugin packages --
 
-      # The wheels embed the Console's pages of their APIs (console/), from the npm packages of the Console modules. They
-      # are installed under their old names (@qodalis/cli-dashboard-module-*) until @qodalis/console-module-* is
-      # published; copy_console.py takes either.
+      # The wheels embed the Console's pages of their APIs (console/), from the npm packages of the Console modules
+      # (@qodalis/console-module-*; copy_console.py also takes the old names).
       - name: Embed the Console pages
         run: |
           for pair in jobs:jobs:qodalis_cli_jobs audit:audit:qodalis_cli_audit \
                       filesystem:filesystem:qodalis_cli_filesystem data-explorer:data-explorer:qodalis_cli_data_explorer; do
             IFS=: read -r plugin module package <<< "$pair"
-            npm install --no-save --no-package-lock --ignore-scripts --prefix plugins/$plugin @qodalis/cli-dashboard-module-$module
+            npm install --no-save --no-package-lock --ignore-scripts --prefix plugins/$plugin @qodalis/console-module-$module
             python plugins/$plugin/scripts/copy_console.py
             test -f plugins/$plugin/$package/console/extension.js
           done
-          # The users plugin: API tokens, and Users + Account (one build, @qodalis/cli-dashboard-module-users)
-          npm install --no-save --no-package-lock --ignore-scripts --prefix plugins/users @qodalis/cli-dashboard-module-tokens @qodalis/cli-dashboard-module-users
+          # The users plugin: API tokens, and Users + Account (one build, @qodalis/console-module-users)
+          npm install --no-save --no-package-lock --ignore-scripts --prefix plugins/users @qodalis/console-module-tokens @qodalis/console-module-users
           python plugins/users/scripts/copy_console.py
           test -f plugins/users/qodalis_cli_users/console/extension.js
           test -f plugins/users/qodalis_cli_users/console_users/extension.js
@@ -110,11 +109,10 @@ jobs:
           verbose: true
           attestations: false
 
-      # The wheel embeds the Console's Databases page from the npm package @qodalis/cli-dashboard-module-databases (the
-      # old name of @qodalis/console-module-databases, until that one is published)
+      # The wheel embeds the Console's Databases page from the npm package @qodalis/console-module-databases
       - name: Build databases plugin
         run: |
-          npm install --no-save --no-package-lock --ignore-scripts --prefix plugins/databases @qodalis/cli-dashboard-module-databases
+          npm install --no-save --no-package-lock --ignore-scripts --prefix plugins/databases @qodalis/console-module-databases
           python plugins/databases/scripts/copy_console.py
           test -f plugins/databases/qodalis_cli_databases/console/extension.js
           python -m build plugins/databases/ --outdir dist-plugin-databases/
@@ -231,7 +229,7 @@ jobs:
           node-version: 22
 
       # The wheel embeds the Qodalis Console from the npm package pinned in plugins/admin/package.json
-      # (@qodalis/cli-server-dashboard until @qodalis/console is published; copy_console.py takes either)
+      # (@qodalis/console; copy_console.py also takes the old name)
       - name: Bundle the Console into the admin plugin
         run: |
           npm ci --ignore-scripts --prefix plugins/admin

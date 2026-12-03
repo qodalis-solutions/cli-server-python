@@ -9,9 +9,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends nodejs npm \
 
 COPY plugins/ plugins/
 
-# Copy the Qodalis Console into the admin plugin before installing (the npm package keeps its old name,
-# @qodalis/cli-server-dashboard, until @qodalis/console is published; copy_console.py takes either)
-RUN cd plugins/admin && npm init -y && npm install @qodalis/cli-server-dashboard \
+# Copy the Qodalis Console into the admin plugin before installing
+RUN cd plugins/admin && npm init -y && npm install @qodalis/console \
     && python3 scripts/copy_console.py \
     && rm -rf node_modules package.json package-lock.json
 
