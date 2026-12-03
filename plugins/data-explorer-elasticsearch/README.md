@@ -65,7 +65,7 @@ None of its own: the provider is queried through the [data explorer plugin](../d
 
 ## Install from the Console
 
-Installable at runtime from the server marketplace (the Console's Plugins → Marketplace, or
+Installable at runtime from the server plugin store (the Console's Plugins → Store, or
 `admin plugins install data-explorer-elasticsearch`; it loads at the next start), or in code through the same entry, its options the
 defaults of the settings below (a saved setting overrides them):
 

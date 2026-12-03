@@ -250,7 +250,7 @@ class UpdateChecker:
                     scheduler.register(_UpdateCheckJob(self), CliJobOptions(
                         id=UPDATE_CHECK_JOB_ID,
                         name=UPDATE_CHECK_JOB_ID,
-                        description="Checks the marketplace and PyPI for newer versions of the plugins and the server",
+                        description="Checks the plugin store and PyPI for newer versions of the plugins and the server",
                         group="system",
                         tags=["system", "updates"],
                         interval=f"{int(interval)}s",

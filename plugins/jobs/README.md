@@ -305,7 +305,7 @@ History retention is also a setting: `config get jobs` / `config set jobs.histor
 
 ## Install from the Console
 
-Installable at runtime from the server marketplace (the Console's Plugins → Marketplace, or
+Installable at runtime from the server plugin store (the Console's Plugins → Store, or
 `admin plugins install jobs`; it loads at the next start), or in code through the same entry, its options the
 defaults of the settings below (a saved setting overrides them):
 

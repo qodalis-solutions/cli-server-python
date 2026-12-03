@@ -138,9 +138,9 @@ CORE_PERMISSIONS: tuple[CliPermission, ...] = (
     _core(
         "console:install",
         "Server",
-        "Install, update and remove Console plugins from the marketplace (dashboard:install, its old name, is the same)",
+        "Install, update and remove Console plugins from the plugin store (dashboard:install, its old name, is the same)",
     ),
-    _core("plugins:install", "Server", "Install, update and remove server plugins from the marketplace"),
+    _core("plugins:install", "Server", "Install, update and remove server plugins from the plugin store"),
     _core("server:restart", "Server", "Restart the server"),
     _core("updates:read", "Server", "See the available updates and check for them"),
     _core("notifications:manage", "Server", "Clear system notifications for every user"),

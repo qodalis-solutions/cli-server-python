@@ -111,7 +111,7 @@ def test_finds_a_folder_that_cannot_be_created_or_written_without_creating_it(tm
     lock(str(tmp_path))
     assert unwritable_folder_code(folder) == "EACCES"
     assert unwritable_folders_warning([(str(tmp_path / "x"), DATA_HINT)]) == (
-        f"the marketplace cannot write the plugins folder {tmp_path / 'x'}: permission denied (EACCES). "
+        f"the plugin store cannot write the plugins folder {tmp_path / 'x'}: permission denied (EACCES). "
         f"Installing, updating and removing plugins will fail. {DATA_HINT}."
     )
     assert unwritable_folders_warning([]) is None
@@ -179,7 +179,7 @@ def test_an_explicit_dir_names_the_marketplace_dir(tmp_path, lock):
     lock(str(tmp_path))
     res = host.install({"name": TICKETS})
     assert (res.status_code, res.json()) == (500, {
-        "error": f"cannot write the plugins folder {folder}: permission denied (EACCES). Set the marketplace's dir to a writable folder",
+        "error": f"cannot write the plugins folder {folder}: permission denied (EACCES). Set the plugin store's dir to a writable folder",
     })
 
 
@@ -209,7 +209,7 @@ def test_logs_one_warning_at_startup_when_a_folder_cannot_be_written(tmp_path, l
         DataDirHost(FakeNet(), data_dir)
     lines = [r.getMessage() for r in caplog.records if "plugins folder" in r.getMessage()]
     assert lines == [
-        f"the marketplace cannot write the plugins folders {os.path.join(data_dir, 'console-plugins')}: permission denied (EACCES); "
+        f"the plugin store cannot write the plugins folders {os.path.join(data_dir, 'console-plugins')}: permission denied (EACCES); "
         f"{os.path.join(data_dir, 'server-plugins')}: permission denied (EACCES). "
         f"Installing, updating and removing plugins will fail. {DATA_HINT}.",
     ]

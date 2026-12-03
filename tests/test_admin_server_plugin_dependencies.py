@@ -95,13 +95,13 @@ def test_plan_install_what_is_installed_with_it_optional_and_capability_needs_co
     assert mailer["ok"] is False
     assert mailer["conflicts"] == [{
         "id": "messaging.email", "kind": "capability", "reason": "capability",
-        "message": "mailer needs a plugin that provides messaging.email: none is installed (the marketplace has: smtp)",
+        "message": "mailer needs a plugin that provides messaging.email: none is installed (the plugin store has: smtp)",
         "requiredBy": ["mailer"],
     }]
     orphan = plan(h, action="install", name="orphan").json()
     assert orphan["conflicts"] == [{
         "id": "nowhere", "kind": "requires", "reason": "missing", "range": "*",
-        "message": "orphan needs nowhere *: the marketplace has no such plugin", "requiredBy": ["orphan"],
+        "message": "orphan needs nowhere *: the plugin store has no such plugin", "requiredBy": ["orphan"],
     }]
     secure = plan(h, action="install", name="secure").json()
     assert [(c["id"], c["reason"]) for c in secure["conflicts"]] == [("vault", "needs-setup")]
@@ -191,7 +191,7 @@ def test_a_conflict_refuses_the_install_409_dependency_conflict_with_the_plan_no
     res = h.install({"name": "orphan"})
     assert res.status_code == 409
     body = res.json()
-    assert body["error"] == "dependency conflict: orphan needs nowhere *: the marketplace has no such plugin"
+    assert body["error"] == "dependency conflict: orphan needs nowhere *: the plugin store has no such plugin"
     assert body["code"] == "dependency-conflict"
     assert body["plan"]["ok"] is False
     assert [(c["id"], c["reason"]) for c in body["plan"]["conflicts"]] == [("nowhere", "missing")]
@@ -391,7 +391,7 @@ def test_admin_plugins_install_with_the_plugins_it_requires_no_deps_remove_and_u
         "Restart the server to apply it: admin restart (or the Console).",
     ])
     assert run("admin plugins install orphan") == (
-        "Error: dependency conflict: orphan needs nowhere *: the marketplace has no such plugin\n"
+        "Error: dependency conflict: orphan needs nowhere *: the plugin store has no such plugin\n"
         "Install it alone with --no-deps (it then waits for its dependencies)."
     )
     assert run("admin plugins remove contacts") == "Error: has dependents: store require contacts (force to remove it anyway)"

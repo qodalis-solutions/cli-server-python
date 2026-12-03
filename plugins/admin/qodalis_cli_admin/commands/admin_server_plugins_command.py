@@ -107,7 +107,7 @@ def _table(headers: list[str], rows: list[list[str]]) -> str:
 
 class AdminServerPluginsSearchProcessor(CliCommandProcessor):
     command = "search"
-    description = "Searches the marketplace's server plugins: this server's package, version, platforms, whether it can be installed"
+    description = "Searches the plugin store's server plugins: this server's package, version, platforms, whether it can be installed"
     accepts_value = True
     parameters = [
         CliCommandParameterDescriptor(
@@ -132,7 +132,7 @@ class AdminServerPluginsSearchProcessor(CliCommandProcessor):
                 return _json(result)
             items = result["items"]
             if not items:
-                return f'No server plugins match "{query}".' if query else "The marketplace lists no server plugins."
+                return f'No server plugins match "{query}".' if query else "The plugin store lists no server plugins."
             rows = []
             for p in items:
                 platform = p.get("platform") or None
@@ -140,7 +140,7 @@ class AdminServerPluginsSearchProcessor(CliCommandProcessor):
                 if code:
                     status = "added in code" + (f" {code['version']}" if code.get("version") else "")
                     if p.get("updateAvailable"):
-                        status += ", newer version in the marketplace"
+                        status += ", newer version in the plugin store"
                 elif platform and platform.get("installed"):
                     v = platform["installed"]
                     status = f"installed {v}, update available" if p.get("updateAvailable") else f"installed {v}"
@@ -168,7 +168,7 @@ class AdminServerPluginsSearchProcessor(CliCommandProcessor):
 
 class AdminServerPluginsInstalledProcessor(CliCommandProcessor):
     command = "installed"
-    description = "Lists the server plugins installed from the marketplace: package, version, status (loaded, pending restart, failed, needs configuration)"
+    description = "Lists the server plugins installed from the plugin store: package, version, status (loaded, pending restart, failed, needs configuration)"
     parameters = [_JSON]
 
     def __init__(self, marketplace: ServerPluginMarketplace) -> None:
@@ -182,7 +182,7 @@ class AdminServerPluginsInstalledProcessor(CliCommandProcessor):
             info = self._marketplace.info()
             url, install = info["marketplaceUrl"], info["install"]
             if not plugins:
-                return f"No server plugins installed from the marketplace ({url}, install: {install}; admin plugins search <query> finds some)."
+                return f"No server plugins installed from the plugin store ({url}, install: {install}; admin plugins search <query> finds some)."
 
             def status(p: dict[str, Any]) -> str:
                 if p["status"] == "pending":
@@ -210,7 +210,7 @@ class AdminServerPluginsInstalledProcessor(CliCommandProcessor):
 
 class AdminServerPluginsInstallProcessor(CliCommandProcessor):
     command = "install"
-    description = "Installs a server plugin from the marketplace (this server's package, the newest compatible version or name@version) with the plugins it requires; runs after a restart"
+    description = "Installs a server plugin from the plugin store (this server's package, the newest compatible version or name@version) with the plugins it requires; runs after a restart"
     accepts_value = True
     value_required = True
     required_permissions = [PLUGINS_INSTALL_PERMISSION]
@@ -275,7 +275,7 @@ class AdminServerPluginsUpdateProcessor(CliCommandProcessor):
 class AdminServerPluginsRemoveProcessor(CliCommandProcessor):
     command = "remove"
     aliases = ["uninstall"]
-    description = "Removes a server plugin installed from the marketplace (refused while installed plugins require it, unless --force); it runs until a restart"
+    description = "Removes a server plugin installed from the plugin store (refused while installed plugins require it, unless --force); it runs until a restart"
     accepts_value = True
     value_required = True
     required_permissions = [PLUGINS_INSTALL_PERMISSION]

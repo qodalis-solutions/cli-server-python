@@ -410,7 +410,7 @@ class CliAdminBuilder:
             os.environ.get(QCLI_DATA_DIR_ENV) or "qcli-data"
         )
         explicit_console_dir = self._marketplace.dir if self._marketplace is not None else None
-        console_folder_hint = "Set the marketplace's dir to a writable folder" if explicit_console_dir else DATA_DIR_HINT
+        console_folder_hint = "Set the plugin store's dir to a writable folder" if explicit_console_dir else DATA_DIR_HINT
         # A core before the rename has only the old methods
         add_extension = getattr(deps.builder, "add_console_extension", None) or getattr(
             deps.builder, "add_dashboard_extension", None,

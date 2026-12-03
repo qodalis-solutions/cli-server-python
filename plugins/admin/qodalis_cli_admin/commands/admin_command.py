@@ -308,7 +308,7 @@ class AdminPluginsSwitchProcessor(CliCommandProcessor):
 class AdminPluginsProcessor(CliCommandProcessor):
     command = "plugins"
     aliases = ["modules"]
-    description = "Command modules: list them, enable or disable one; plugin dependencies (deps); server plugins from the marketplace: search, installed, install, update, remove"
+    description = "Command modules: list them, enable or disable one; plugin dependencies (deps); server plugins from the plugin store: search, installed, install, update, remove"
     parameters = [_JSON]
 
     def __init__(self, registry: ModuleRegistry, server_marketplace: Any = None, dependency_graph: Any = None) -> None:
@@ -490,7 +490,7 @@ def _after_change(name: str, has_config: bool, warnings: Optional[list[str]]) ->
 class AdminConsoleListProcessor(CliCommandProcessor):
     command = "list"
     aliases = ["ls"]
-    description = "Lists the Console plugins installed from the marketplace: page id, package, version, who installed them"
+    description = "Lists the Console plugins installed from the plugin store: page id, package, version, who installed them"
     parameters = [_JSON]
 
     def __init__(self, marketplace: ConsoleMarketplace) -> None:
@@ -503,7 +503,7 @@ class AdminConsoleListProcessor(CliCommandProcessor):
         info = self._marketplace.info()
         url, install = info["marketplaceUrl"], info["install"]
         if not plugins:
-            return f"No Console plugins installed (marketplace {url}, install: {install}; admin console search <query> finds some)."
+            return f"No Console plugins installed (plugin store {url}, install: {install}; admin console search <query> finds some)."
         rows = [
             [
                 p["id"], p["name"], f"{p['version']}{' (update available)' if p.get('updateAvailable') else ''}",
@@ -519,7 +519,7 @@ class AdminConsoleListProcessor(CliCommandProcessor):
 
 class AdminConsoleSearchProcessor(CliCommandProcessor):
     command = "search"
-    description = "Searches the marketplace's Console plugins: package, version, publisher, whether it can be installed"
+    description = "Searches the plugin store's Console plugins: package, version, publisher, whether it can be installed"
     parameters = [_JSON]
     examples = [CliCommandExample("admin console search tickets", "Console plugins about tickets")]
 
@@ -534,12 +534,12 @@ class AdminConsoleSearchProcessor(CliCommandProcessor):
                 return _json(result)
             items = result["items"]
             if not items:
-                return f'No Console plugins match "{query}".' if query else "The marketplace lists no Console plugins."
+                return f'No Console plugins match "{query}".' if query else "The plugin store lists no Console plugins."
 
             def status(p: dict[str, Any]) -> str:
                 if p.get("installed") and p["installed"].get("source") == "code":
                     v = p["installed"].get("version")
-                    more = ", newer version in the marketplace" if p.get("updateAvailable") else ""
+                    more = ", newer version in the plugin store" if p.get("updateAvailable") else ""
                     return f"added in code{' ' + v if v else ''}{more}"
                 if p.get("installed"):
                     v = p["installed"]["version"]
@@ -565,7 +565,7 @@ class AdminConsoleSearchProcessor(CliCommandProcessor):
 
 class AdminConsoleInstallProcessor(CliCommandProcessor):
     command = "install"
-    description = "Installs a Console plugin from the marketplace (the newest version this Console runs, or name@version)"
+    description = "Installs a Console plugin from the plugin store (the newest version this Console runs, or name@version)"
     value_required = True
     required_permissions = [CONSOLE_INSTALL_PERMISSION]
     examples = [
@@ -715,7 +715,7 @@ class AdminConsoleProcessor(CliCommandProcessor):
     command = "console"
     #: ``admin dashboard ...``, the command's name before the rename, still works.
     aliases = ["dashboard"]
-    description = "Console plugins from the marketplace: list the installed ones, search, info, install, update, remove"
+    description = "Console plugins from the plugin store: list the installed ones, search, info, install, update, remove"
     parameters = [_JSON]
 
     def __init__(self, marketplace: ConsoleMarketplace) -> None:

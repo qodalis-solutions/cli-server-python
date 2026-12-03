@@ -88,6 +88,6 @@ def unwritable_folders_warning(folders: Sequence[tuple[str, str]]) -> Optional[s
     listing = "; ".join(f"{d}: {file_system_reason(c)}" for d, _, c in bad)
     plural = "s" if len(bad) > 1 else ""
     return (
-        f"the marketplace cannot write the plugins folder{plural} {listing}. "
+        f"the plugin store cannot write the plugins folder{plural} {listing}. "
         f"Installing, updating and removing plugins will fail. {hints}."
     )

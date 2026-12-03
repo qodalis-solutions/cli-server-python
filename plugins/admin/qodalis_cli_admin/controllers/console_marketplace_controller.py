@@ -70,7 +70,7 @@ def _error(exc: Exception) -> JSONResponse:
         if exc.details:
             body.update(exc.details)
         return _json(body, exc.status)
-    logger.error("Console marketplace request failed: %s", exc)
+    logger.error("Console plugin store request failed: %s", exc)
     return _json({"error": "internal server error"}, 500)
 
 

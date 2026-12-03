@@ -179,7 +179,7 @@ long settings page, and a wrong colour is easier to catch in review.
 
 ## Install from the Console
 
-Installable at runtime from the server marketplace (the Console's Plugins → Marketplace, or
+Installable at runtime from the server plugin store (the Console's Plugins → Store, or
 `admin plugins install portal`; it loads at the next start), or in code through the same entry, its options the
 defaults of the settings below (a saved setting overrides them):
 

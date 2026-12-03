@@ -193,7 +193,7 @@ def test_an_unreachable_marketplace_is_a_502(start):
     h = start(net=net)
     for res in [h.get(f"{BASE}/plugins"), h.get(f"{BASE}/plugins/{TICKETS}"), h.post({"name": TICKETS})]:
         assert res.status_code == 502
-        assert res.json() == {"error": "marketplace unreachable"}
+        assert res.json() == {"error": "plugin store unreachable"}
     assert os.listdir(h.dir) == []
     # a marketplace answering 500 counts as unreachable too
     broken = FakeNet()
@@ -309,7 +309,7 @@ def test_refuses_a_newer_dashboard_api_a_web_plugin_and_bad_file_records(start):
     assert h.post({"name": "@acme/web-thing"}).json() == {"error": "plugin not found: @acme/web-thing"}
     bad = h.post({"name": "@acme/cli-dashboard-bad"})
     assert bad.status_code == 502
-    assert bad.json() == {"error": "invalid marketplace record: files"}
+    assert bad.json() == {"error": "invalid plugin store record: files"}
     assert os.listdir(h.dir) == []
 
 
@@ -410,7 +410,7 @@ def test_a_page_added_in_code_is_installed_with_source_code_and_install_is_refus
     # not a marketplace install: nothing to update or remove here
     assert h.put(JOBS, {}).status_code == 404
     assert h.delete(JOBS).status_code == 404
-    assert "added in code 1.0.0, newer version in the marketplace" in h.run("admin console search").text
+    assert "added in code 1.0.0, newer version in the plugin store" in h.run("admin console search").text
 
 
 def test_an_id_taken_by_another_extension_is_a_409(start):
@@ -601,9 +601,9 @@ def test_refuses_an_invalid_marketplace_url_or_policy_when_built():
         )
         admin.log_buffer.uninstall_handler()
 
-    with pytest.raises(ValueError, match="invalid marketplace url"):
+    with pytest.raises(ValueError, match="invalid plugin store url"):
         build({"url": "ftp://x"})
-    with pytest.raises(ValueError, match="invalid marketplace install policy"):
+    with pytest.raises(ValueError, match="invalid plugin store install policy"):
         build({"install": "everyone"})
 
 
@@ -655,7 +655,7 @@ def test_reading_needs_admin_access_changes_need_dashboard_install(start):
     catalog = h.get(f"{V1}/permissions", "root").json()
     assert {
         "name": "console:install",
-        "description": "Install, update and remove Console plugins from the marketplace (dashboard:install, its old name, is the same)",
+        "description": "Install, update and remove Console plugins from the plugin store (dashboard:install, its old name, is the same)",
         "group": "Server", "surface": "cli",
     } in catalog
 
@@ -698,7 +698,7 @@ def test_command_list_search_install_name_at_version_update_remove(start):
         return h.run(line).text
 
     assert run("admin console") == (
-        f"No Console plugins installed (marketplace {MARKET}, install: verified; admin console search <query> finds some)."
+        f"No Console plugins installed (plugin store {MARKET}, install: verified; admin console search <query> finds some)."
     )
     assert run("admin console search") == "\n".join([
         "Package                      Version  Publisher         Status",
@@ -766,5 +766,5 @@ def test_command_reports_an_unreachable_marketplace(start):
     net = FakeNet()
     net.marketplace_down = True
     h = start(net=net, anonymous_admin=True)
-    assert h.run("admin console search").text == "Error: marketplace unreachable"
-    assert h.run(f"admin console install {TICKETS}").text == "Error: marketplace unreachable"
+    assert h.run("admin console search").text == "Error: plugin store unreachable"
+    assert h.run(f"admin console install {TICKETS}").text == "Error: plugin store unreachable"
