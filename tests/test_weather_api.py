@@ -92,14 +92,19 @@ def test_the_mapping_gives_the_contracts_objects_in_its_field_order():
 
 def test_missing_values_are_null_and_an_unusable_answer_raises():
     answer = copy.deepcopy(WTTR)
-    answer["current_condition"][0] = {"temp_C": "", "humidity": "NaN", "weatherDesc": [{"value": " "}]}
+    answer["current_condition"][0] = {"temp_C": "", "humidity": "NaN", "weatherDesc": [{"value": " "}],
+                                      "localObsDateTime": "2026-02-30 11:15 AM"}
     answer["nearest_area"][0]["country"] = []
     answer["weather"] = [{"mintempC": "1"}]
     mapped = map_weather(answer, "x")
     current = mapped["current"]
-    assert {k: current[k] for k in ("location", "condition", "temperatureC", "humidity", "windDirection")} == {
+    assert {k: current[k] for k in ("location", "condition", "temperatureC", "humidity", "windDirection", "observedAt")} == {
         "location": "Paris", "condition": None, "temperatureC": None, "humidity": None, "windDirection": None,
+        "observedAt": None,
     }
+    for text, parses in (("2026-12-03 1:05 pm", True), ("2026-12-03 13:05 PM", False), ("2026-12-03", False), (None, False)):
+        answer["current_condition"][0]["localObsDateTime"] = text
+        assert (map_weather(answer, "x")["current"]["observedAt"] is not None) is parses, text
     assert mapped["forecast"]["days"] == [{"date": "", "condition": None, "minC": 1, "maxC": None, "rain": None}]
     no_name = copy.deepcopy(WTTR)
     no_name["nearest_area"][0]["areaName"] = [{"value": ""}]
@@ -158,11 +163,11 @@ def test_bad_requests_are_400_without_asking_wttr():
             res = c.get(f"{API}/{route}", params={"location": "x" * 101})
             assert (res.status_code, res.json()) == (400, {"error": "location is too long (100 characters at most)"})
         assert c.get(f"{API}/current", params={"location": "x" * 100}).status_code == 200
-        assert len(c.get(f"{API}/forecast", params={"days": " "}).json()["days"]) == 3
         assert len(c.get(f"{API}/forecast", params={"days": " 2 "}).json()["days"]) == 2
-        for days in ("0", "4", "1.5", "two", "-1", "+2"):
+        for days in ("0", "4", "1.5", "two", "-1", "+2", "", " ", ["1", "2"]):
             res = c.get(f"{API}/forecast", params={"days": days})
             assert (res.status_code, res.json()) == (400, {"error": "days must be a number from 1 to 3"}), days
+        assert c.get(f"{API}/current", params={"location": ["Rome", "Oslo"]}).json()["query"] == "London"
     assert fetch.calls == ["x" * 100, "London"]
 
 
