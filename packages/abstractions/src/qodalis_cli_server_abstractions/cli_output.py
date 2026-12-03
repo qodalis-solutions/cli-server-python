@@ -444,7 +444,7 @@ class CliPromptUnavailableError(Exception):
     def __init__(self, message: str, flag: str | None = None) -> None:
         self.prompt_message = message
         self.flag = flag
-        text = f"This command needs an answer: {message}. Run it in an interactive terminal"
+        text = f"This command needs an answer ({message}). Run it in an interactive terminal"
         if flag:
             text += f", or pass --{flag}"
         super().__init__(text)

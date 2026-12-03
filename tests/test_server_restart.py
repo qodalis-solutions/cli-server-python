@@ -525,7 +525,7 @@ def test_admin_restart_without_yes_prints_what_is_pending_and_how_to_confirm_wit
     assert preview.plain.split("\n")[2].startswith("CORS: Mode changed | config | ")
     assert "Mode: self (starts itself again)" in preview.plain
     assert preview.plain.endswith(
-        "This command needs an answer: Restart the server now?. Run it in an interactive terminal, or pass --yes"
+        "This command needs an answer (Restart the server now?). Run it in an interactive terminal, or pass --yes"
     )
     assert fake.calls == []
 
