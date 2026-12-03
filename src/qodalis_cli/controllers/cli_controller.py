@@ -8,12 +8,19 @@ import time
 from typing import Any, Callable
 
 from fastapi import APIRouter, Request
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
 from ..abstractions import ICliCommandProcessor, command_matches
 from ..abstractions.cli_process_command import CliProcessCommand
-from qodalis_cli_server_abstractions import is_stream_capable
+from qodalis_cli_server_abstractions import (
+    OUTPUT_VERSION,
+    CliPromptUnavailableError,
+    CliStreamingOutput,
+    has_output_method,
+    is_stream_capable,
+    run_output_method,
+)
 from ..models import CliServerCommandDescriptor, CliServerCommandParameterDescriptorDto, CliServerResponse
 from ..services.cli_command_executor_service import (
     ICliCommandExecutorService,
@@ -24,6 +31,7 @@ from ..services.cli_command_executor_service import (
 )
 from ..services.cli_command_registry import ICliCommandRegistry
 from ..services.cli_output_limits import DEFAULT_MAX_TABLE_ROWS, apply_output_limits
+from ..services.cli_prompt_streams import CliPromptStreams
 from ..security import get_auth_context, missing_processor_permissions
 
 logger = logging.getLogger(__name__)
@@ -43,6 +51,21 @@ class ExecuteRequest(BaseModel):
     # Positional arguments split like a shell (quotes removed, flags excluded);
     # absent from older browsers, see ``get_positionals``.
     positionals: list[str] | None = None
+    # Output v2: the highest output version the client renders (missing = 1)
+    # and whether it answers prompts (``/execute/stream`` only).
+    output_version: int | None = Field(alias="outputVersion", default=None)
+    interactive: bool | None = None
+
+    model_config = {"populate_by_name": True}
+
+
+class AnswerRequest(BaseModel):
+    """Body of ``POST /execute/stream/answer``."""
+
+    stream_id: str = Field(alias="streamId", default="")
+    id: str = ""
+    value: Any = None
+    cancelled: bool | None = None
 
     model_config = {"populate_by_name": True}
 
@@ -128,6 +151,7 @@ def create_cli_router(
     enable_shell: bool = False,
     shell_auth: Callable[[], str | None] | None = None,
     max_table_rows: int | None = None,
+    prompt_streams: CliPromptStreams | None = None,
 ) -> APIRouter:
     """Create a FastAPI router for the v1 CLI API.
 
@@ -136,6 +160,8 @@ def create_cli_router(
         executor: The executor service used to run commands.
         max_table_rows: Row cap for unpaged tables emitted by stream
             processors (0 = no limit); defaults to the executor's.
+        prompt_streams: The interactive streams (prompt timeout); a new
+            registry with the default timeout when not given.
 
     Returns:
         A configured ``APIRouter``.
@@ -143,6 +169,7 @@ def create_cli_router(
     router = APIRouter()
     if max_table_rows is None:
         max_table_rows = getattr(executor, "max_table_rows", DEFAULT_MAX_TABLE_ROWS)
+    prompts = prompt_streams if prompt_streams is not None else CliPromptStreams()
 
     @router.get("/version")
     async def get_version() -> dict[str, str]:
@@ -169,6 +196,8 @@ def create_cli_router(
             "shellPath": shell_path,
             "version": SERVER_VERSION,
             "streaming": True,
+            "outputVersion": OUTPUT_VERSION,
+            "prompts": True,
         }
         if enable_shell:
             # users | token | custom | anonymous | locked (Appendix C1)
@@ -212,8 +241,21 @@ def create_cli_router(
             positionals=request.positionals,
         )
         with executing_as(get_auth_context(http_request)):
-            result = await executor.execute_async(cmd, cancellation_event=None)
+            result = await executor.execute_async(
+                cmd, cancellation_event=None, output_version=request.output_version or 1,
+            )
         return JSONResponse(result.model_dump(by_alias=True, exclude_none=True))
+
+    @router.post("/execute/stream/answer")
+    async def answer_prompt(request: AnswerRequest, http_request: Request):
+        caller = caller_user_id(get_auth_context(http_request))
+        answer: dict[str, Any] = (
+            {"cancelled": True} if request.cancelled else {"value": request.value}
+        )
+        problem = prompts.answer(request.stream_id, request.id, caller, answer)
+        if problem is not None:
+            return JSONResponse(status_code=404, content={"error": problem})
+        return Response(status_code=204)
 
     @router.post("/execute/stream")
     async def execute_stream(request: ExecuteRequest, http_request: Request):
@@ -261,7 +303,57 @@ def create_cli_router(
                     yield sse_event("error", {"message": blocked_msg})
                     return
 
-                if is_stream_capable(processor):
+                if has_output_method(processor):
+                    # A client that goes away counts as an execution, not a failure.
+                    usage_failed = False
+                    out_queue: asyncio.Queue[tuple[str, dict] | None] = asyncio.Queue()
+                    stream = prompts.open(user_id) if request.interactive is True else None
+
+                    def send_block(block: dict) -> None:
+                        out_queue.put_nowait(("output", block))
+
+                    async def ask(prompt: dict[str, Any]) -> Any:
+                        assert stream is not None
+                        return await prompts.ask(stream, prompt, lambda data: out_queue.put_nowait(("prompt", data)))
+
+                    out = CliStreamingOutput(
+                        send_block,
+                        version=request.output_version or 1,
+                        interactive=stream is not None,
+                        args=command.args,
+                        prompt_handler=ask if stream is not None else None,
+                        max_table_rows=max_table_rows,
+                    )
+
+                    async def run_output() -> int:
+                        try:
+                            return await run_output_method(processor, command, out)
+                        finally:
+                            out_queue.put_nowait(None)
+
+                    output_task = asyncio.ensure_future(run_output())
+                    try:
+                        while True:
+                            item = await out_queue.get()
+                            if item is None:
+                                break
+                            yield sse_event(*item)
+                        try:
+                            exit_code = output_task.result()
+                        except CliPromptUnavailableError as exc:
+                            yield sse_event("output", {"type": "text", "value": str(exc), "style": "error"})
+                            exit_code = 1
+                        except Exception as exc:
+                            usage_failed = True
+                            yield sse_event("error", {"message": f"Error executing command: {exc}"})
+                            return
+                        usage_failed = exit_code != 0
+                    finally:
+                        if not output_task.done():
+                            output_task.cancel()
+                        if stream is not None:
+                            prompts.close(stream.id)
+                elif is_stream_capable(processor):
                     # A client that goes away counts as an execution, not a failure.
                     usage_failed = False
                     queue: asyncio.Queue[str | None] = asyncio.Queue()
@@ -295,9 +387,12 @@ def create_cli_router(
                         return
                 else:
                     usage_failed = None
-                    response = await executor.execute_async(command, cancellation_event)
+                    response = await executor.execute_async(
+                        command, cancellation_event, output_version=request.output_version or 1,
+                    )
                     for output in response.outputs:
-                        yield sse_event("output", output.model_dump(by_alias=True, exclude_none=True))
+                        yield sse_event("output", output if isinstance(output, dict)
+                                        else output.model_dump(by_alias=True, exclude_none=True))
                     exit_code = response.exit_code
 
                 yield sse_event("done", {"exitCode": exit_code})

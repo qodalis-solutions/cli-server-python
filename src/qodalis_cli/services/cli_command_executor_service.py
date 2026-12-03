@@ -9,7 +9,13 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any, Iterator, Sequence
 
-from qodalis_cli_server_abstractions import CliCommandRefusal
+from qodalis_cli_server_abstractions import (
+    CliCollectingOutput,
+    CliCommandRefusal,
+    CliPromptUnavailableError,
+    has_output_method,
+    run_output_method,
+)
 from qodalis_cli_server_abstractions.events import CliEventAudience, ICliEventBus
 
 from ..abstractions import CliProcessCommand, ICliCommandProcessor, ICliProcessorFilter
@@ -93,6 +99,8 @@ class ICliCommandExecutorService(abc.ABC):
         self,
         command: CliProcessCommand,
         cancellation_event: asyncio.Event | None = None,
+        *,
+        output_version: int = 1,
     ) -> CliServerResponse:
         """Execute a command and return a structured response.
 
@@ -100,6 +108,9 @@ class ICliCommandExecutorService(abc.ABC):
             command: The parsed command to execute.
             cancellation_event: Optional event that is set when the caller
                 requests cancellation.
+            output_version: The highest output version the caller renders
+                (1 = v1 blocks only: v2 blocks are downgraded). Never
+                interactive: a prompt answers its default or fails.
 
         Returns:
             A ``CliServerResponse`` containing outputs and an exit code.
@@ -192,11 +203,13 @@ class CliCommandExecutorService(ICliCommandExecutorService):
         self,
         command: CliProcessCommand,
         cancellation_event: asyncio.Event | None = None,
+        *,
+        output_version: int = 1,
     ) -> CliServerResponse:
         started = time.perf_counter()
         failed = True
         try:
-            response = await self._execute(command, cancellation_event)
+            response = await self._execute(command, cancellation_event, output_version)
             failed = response.exit_code != 0
             return response
         finally:
@@ -208,6 +221,7 @@ class CliCommandExecutorService(ICliCommandExecutorService):
         self,
         command: CliProcessCommand,
         cancellation_event: asyncio.Event | None = None,
+        output_version: int = 1,
     ) -> CliServerResponse:
         chain = command.chain_commands if command.chain_commands else None
         full_command = (
@@ -244,6 +258,9 @@ class CliCommandExecutorService(ICliCommandExecutorService):
                 ],
             )
 
+        if has_output_method(processor):
+            return await self._execute_output(processor, command, full_command, output_version)
+
         try:
             structured = await processor.handle_structured_async(command, cancellation_event)
             if structured is not processor._STRUCTURED_NOT_IMPLEMENTED:
@@ -271,4 +288,31 @@ class CliCommandExecutorService(ICliCommandExecutorService):
                         style="error",
                     )
                 ],
+            )
+
+    async def _execute_output(
+        self,
+        processor: ICliCommandProcessor,
+        command: CliProcessCommand,
+        full_command: str,
+        output_version: int,
+    ) -> CliServerResponse:
+        """Runs ``handle_output`` and collects its blocks (the last version of
+        each id; v1 blocks for a v1 caller)."""
+        out = CliCollectingOutput(
+            version=output_version, args=command.args, max_table_rows=self.max_table_rows,
+        )
+        try:
+            exit_code = await run_output_method(processor, command, out)
+            logger.info("Command completed (output): %s", full_command)
+            return CliServerResponse.model_construct(exit_code=exit_code, outputs=out.blocks)
+        except CliPromptUnavailableError as exc:
+            logger.warning("Command needs an answer: %s", full_command)
+            out.error(str(exc))
+            return CliServerResponse.model_construct(exit_code=1, outputs=out.blocks)
+        except Exception as exc:
+            logger.error("Command failed: %s — %s", full_command, exc, exc_info=True)
+            return CliServerResponse(
+                exitCode=1,
+                outputs=[CliServerTextOutput(value=f"Error executing command: {exc}", style="error")],
             )

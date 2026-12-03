@@ -105,6 +105,7 @@ from .notifications import (
 )
 from .security import LiveCorsMiddleware, WebSocketOriginMiddleware, auth_can, get_auth_context
 from .shell_security import CliShellOptions, ShellAccessProvider, remote_address
+from .services.cli_prompt_streams import DEFAULT_PROMPT_TIMEOUT_SECONDS, CliPromptStreams
 from .services.cli_command_executor_service import command_auth
 from .services import (
     CliCommandExecutorService,
@@ -166,6 +167,11 @@ class CliServerOptions:
     #: is cut to this many rows and marked ``truncated``, so a terminal never
     #: receives thousands of rows at once.
     max_table_rows: int = DEFAULT_MAX_TABLE_ROWS
+    #: Seconds a command's prompt (output v2, ``event: prompt`` on an
+    #: interactive ``/execute/stream``) waits for its answer before it is
+    #: cancelled.  Prompts are in-process state: behind a load balancer, use
+    #: sticky sessions so the answer reaches the instance running the command.
+    prompt_timeout_seconds: float = DEFAULT_PROMPT_TIMEOUT_SECONDS
     #: ``True`` when requests are authenticated by the host application rather
     #: than by the CLI's own sign-in.  Set by an authentication plugin (the
     #: users plugin with an external auth adapter) when mounted; the admin
@@ -675,7 +681,10 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
     executor = CliCommandExecutorService(registry, max_table_rows=opts.max_table_rows)
     executor.event_bus = event_bus
     shell_auth = lambda: shell_session_manager.access_mode  # noqa: E731
-    router = create_cli_router(registry, executor, enable_shell=opts.enable_shell, shell_auth=shell_auth)
+    router = create_cli_router(
+        registry, executor, enable_shell=opts.enable_shell, shell_auth=shell_auth,
+        prompt_streams=CliPromptStreams(opts.prompt_timeout_seconds),
+    )
     version_router = create_cli_version_router(enable_shell=opts.enable_shell, shell_auth=shell_auth)
 
     if opts.cli_routes:

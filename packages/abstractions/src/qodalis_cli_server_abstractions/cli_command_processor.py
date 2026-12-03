@@ -163,6 +163,22 @@ class ICliCommandProcessor(abc.ABC):
 
 
 class CliCommandProcessor(ICliCommandProcessor):
-    """Convenience base class for command processors with sensible defaults."""
+    """Convenience base class for command processors with sensible defaults.
 
-    pass
+    A processor that only writes ``handle_output(command, out)`` gets
+    ``handle_async`` from it: the plain text of the downgraded blocks."""
+
+    async def handle_async(
+        self,
+        command: CliProcessCommand,
+        cancellation_event: asyncio.Event | None = None,
+    ) -> str:
+        from .cli_output import CliCollectingOutput, has_output_method, render_plain_text
+
+        if not has_output_method(self):
+            raise NotImplementedError(
+                f"{type(self).__name__} implements neither handle_async nor handle_output"
+            )
+        out = CliCollectingOutput(version=1, args=command.args)
+        await self.handle_output(command, out)  # type: ignore[attr-defined]
+        return render_plain_text(out.blocks)
