@@ -37,13 +37,22 @@ class Cli:
         self.result = start(configure)
         self.client = TestClient(self.result.app)
 
+    def run(self, line: str, token: str | None = None, version: int | None = None):
+        return run_command(self.client, self.result, line, token, version)
+
     def text(self, line: str, token: str | None = None) -> str:
-        return run_command(self.client, self.result, line, token).text
+        return self.run(line, token).text
+
+    def plain(self, line: str) -> str:
+        return self.run(line).plain
+
+    def blocks(self, line: str) -> list:
+        return self.run(line, version=2).body["outputs"]
 
 
 EXPECTED = "\n".join([
-    "Guides", "  intro   Welcome to RateBell API", "  auth    Authentication", "",
-    "Reference", "  errors  Errors", "  limits  Rate limits",
+    "Group | Slug | Title", "Guides | intro | Welcome to RateBell API", "Guides | auth | Authentication",
+    "Reference | errors | Errors", "Reference | limits | Rate limits",
 ])
 
 
@@ -55,16 +64,30 @@ def test_registered_with_list_and_read_needing_no_permission_beyond_commands_exe
 
 def test_docs_and_docs_list_the_pages_by_group():
     cli = Cli()
-    assert cli.text("docs") == EXPECTED
-    assert cli.text("docs list") == EXPECTED
-    assert cli.text("docs ls") == EXPECTED
+    assert cli.plain("docs") == EXPECTED
+    assert cli.plain("docs list") == EXPECTED
+    assert cli.plain("docs ls") == EXPECTED
+
+
+def test_docs_list_v2_is_a_typed_table_whose_rows_open_the_page():
+    cli = Cli()
+    [table] = cli.blocks("docs list")
+    assert table["type"] == "table"
+    assert table["headers"] == ["Group", "Slug", "Title"]
+    assert [(c["key"], c["type"]) for c in table["columns"]] == [("group", "text"), ("slug", "code"), ("title", "text")]
+    assert table["rows"][0] == ["Guides", "intro", "Welcome to RateBell API"]
+    assert table["rowCommands"] == ["docs read intro", "docs read auth", "docs read errors", "docs read limits"]
 
 
 def test_docs_list_group_filters_and_json_prints_the_list():
     cli = Cli()
-    assert cli.text("docs list --group reference") == "Reference\n  errors  Errors\n  limits  Rate limits"
-    assert cli.text("docs list --group Nope") == "No documentation pages in the group Nope."
-    assert cli.text("docs list --group") == "Error: --group needs a group name"
+    assert cli.plain("docs list --group reference") == "Group | Slug | Title\nReference | errors | Errors\nReference | limits | Rate limits"
+    nope = cli.run("docs list --group Nope")
+    assert nope.text == "No documentation pages in the group Nope." and nope.exit_code == 0
+    assert nope.body["outputs"][0]["style"] == "info"
+    bad = cli.run("docs list --group")
+    assert bad.text == "Error: --group needs a group name" and bad.exit_code == 1
+    assert bad.body["outputs"][0]["style"] == "error"
     items = json.loads(cli.text("docs list --json"))
     assert items[0] == {"slug": "intro", "title": "Welcome to RateBell API", "group": "Guides", "order": 1}
     assert len(items) == 4
@@ -74,13 +97,14 @@ def test_lists_a_group_once_even_when_its_pages_are_not_adjacent():
     cli = Cli(lambda b: b.add_page("a", "---\ntitle: A\norder: 1\n---\n")
               .add_page("b", "---\ntitle: B\ngroup: Other\norder: 2\n---\n")
               .add_page("c", "---\ntitle: C\norder: 3\n---\n"))
-    assert cli.text("docs") == "Guides\n  a  A\n  c  C\n\nOther\n  b  B"
+    assert cli.plain("docs") == "Group | Slug | Title\nGuides | a | A\nGuides | c | C\nOther | b | B"
 
 
 def test_says_so_when_there_are_no_pages():
     cli = Cli(lambda b: None)
     assert cli.text("docs") == "No documentation pages."
     assert cli.text("docs list --json") == "[]"
+    assert cli.blocks("docs list --json") == [{"type": "text", "value": "[]"}]
 
 
 def test_docs_read_markdown_with_variables_and_title_heading():
@@ -89,6 +113,7 @@ def test_docs_read_markdown_with_variables_and_title_heading():
     assert cli.text("docs read auth") == "# Sign in\n\nUse a token."
     assert cli.text("docs read limits") == "# Rate limits"
     assert cli.text("docs show errors") == "# Errors\n\n{{unknown}} stays."
+    assert cli.blocks("docs read auth") == [{"type": "code", "value": "# Sign in\n\nUse a token.", "language": "markdown"}]
 
 
 def test_docs_read_uses_the_configured_base_url():
@@ -106,9 +131,13 @@ def test_docs_read_json_the_page_as_get_pages_serves_it():
 
 def test_docs_read_missing_unknown_or_several_slugs():
     cli = Cli()
-    assert cli.text("docs read") == "Error: name the page: docs read <slug> (docs list shows them)"
-    assert cli.text("docs read nope") == "Error: page not found: nope (docs list shows the pages)"
-    assert cli.text("docs read intro auth") == "Error: one page at a time: docs read <slug>"
+    for line, error in [
+        ("docs read", "Error: name the page: docs read <slug> (docs list shows them)"),
+        ("docs read nope", "Error: page not found: nope (docs list shows the pages)"),
+        ("docs read intro auth", "Error: one page at a time: docs read <slug>"),
+    ]:
+        r = cli.run(line)
+        assert (r.text, r.exit_code, r.body["outputs"][0]["style"]) == (error, 1, "error")
 
 
 def test_protected_server_commands_execute_is_enough_anonymous_refused():

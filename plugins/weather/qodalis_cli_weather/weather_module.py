@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import asyncio
 
+import math
+import urllib.error
 import urllib.parse
 import urllib.request
 import json
-from typing import Callable, Sequence, Union
+from typing import Any, Callable, Sequence, Union
 
 from qodalis_cli import (
     CliCommandParameterDescriptor,
@@ -18,7 +20,7 @@ from qodalis_cli import (
     ICliCommandProcessor,
     get_positional_text,
 )
-from qodalis_cli_server_abstractions import CliCommandExample
+from qodalis_cli_server_abstractions import CliCommandExample, CliOutput, col
 
 
 #: The place when a command names none (``WeatherModule(default_location=...)``, the plugin's setting).
@@ -44,53 +46,84 @@ def _get_location(command: CliProcessCommand, default: WeatherLocation = DEFAULT
 
 
 def _fetch_weather_data(location: str) -> dict:
-    """Fetch weather data from wttr.in for the given location."""
+    """Fetch weather data from wttr.in for the given location (a non-2xx answer raises ``HTTP <status>: <reason>``)."""
     url = f"https://wttr.in/{urllib.parse.quote(location)}?format=j1"
     req = urllib.request.Request(url, headers={"User-Agent": "qodalis-cli/1.0"})
-    with urllib.request.urlopen(req, timeout=15) as resp:
-        return json.loads(resp.read().decode())
-
-
-def _format_current(location: str) -> str:
-    """Format current weather conditions as a human-readable string."""
     try:
-        data = _fetch_weather_data(location)
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            return json.loads(resp.read().decode())
+    except urllib.error.HTTPError as exc:
+        raise RuntimeError(f"HTTP {exc.code}: {exc.reason}") from None
+
+
+def _number(value: Any) -> Any:
+    """A wttr.in number (sent as a string) as a number; ``None`` when it is not a finite number."""
+    try:
+        n = float(value)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(n):
+        return None
+    return int(n) if n.is_integer() else n
+
+
+def _area(data: dict) -> str:
+    area = data["nearest_area"][0]
+    return f"{area['areaName'][0]['value']}, {area['country'][0]['value']}"
+
+
+async def _write_current(out: CliOutput, location: str) -> int:
+    """Output v2: a progress, a heading ``Weather for <area>, <country>`` and a typed key-value of the conditions."""
+    progress = out.progress(f"Fetching the weather for {location}")
+    try:
+        data = await asyncio.to_thread(_fetch_weather_data, location)
         current = data["current_condition"][0]
-        area = data["nearest_area"][0]
-        city = area["areaName"][0]["value"]
-        country = area["country"][0]["value"]
+        heading = f"Weather for {_area(data)}"
+        entries = [
+            {"key": "Condition", "value": current["weatherDesc"][0]["value"]},
+            {"key": "Temperature (\u00b0C)", "value": _number(current["temp_C"]), "type": "number"},
+            {"key": "Feels like (\u00b0C)", "value": _number(current["FeelsLikeC"]), "type": "number"},
+            {"key": "Humidity (%)", "value": _number(current["humidity"]), "type": "number"},
+            {"key": "Wind (km/h)", "value": _number(current["windspeedKmph"]), "type": "number"},
+            {"key": "Wind direction", "value": current["winddir16Point"]},
+            {"key": "Visibility (km)", "value": _number(current["visibility"]), "type": "number"},
+            {"key": "Pressure (hPa)", "value": _number(current["pressure"]), "type": "number"},
+        ]
+    except Exception as exc:  # noqa: BLE001 - fetch failed, non-2xx, or a field missing
+        progress.fail()
+        out.error(f"Error: failed to fetch weather data: {exc}")
+        return 1
+    progress.done()
+    out.heading(heading, level=2)
+    out.key_value(entries)
+    return 0
 
-        return "\n".join([
-            f"Weather for {city}, {country}",
-            f"  Condition:   {current['weatherDesc'][0]['value']}",
-            f"  Temperature: {current['temp_C']}\u00b0C (feels like {current['FeelsLikeC']}\u00b0C)",
-            f"  Humidity:    {current['humidity']}%",
-            f"  Wind:        {current['windspeedKmph']} km/h {current['winddir16Point']}",
-            f"  Visibility:  {current['visibility']} km",
-            f"  Pressure:    {current['pressure']} hPa",
-        ])
-    except Exception as exc:
-        return f"Failed to fetch weather data: {exc}"
 
-
-def _format_forecast(location: str) -> str:
-    """Format a 3-day weather forecast as a human-readable string."""
+async def _write_forecast(out: CliOutput, location: str) -> int:
+    """Output v2: a progress, a heading ``3-day forecast for <area>, <country>`` and a table Date, Condition, Min
+    (\u00b0C), Max (\u00b0C), Rain (%)."""
+    progress = out.progress(f"Fetching the forecast for {location}")
     try:
-        data = _fetch_weather_data(location)
-        area = data["nearest_area"][0]
-        city = area["areaName"][0]["value"]
-        country = area["country"][0]["value"]
-
-        lines = [f"3-day forecast for {city}, {country}\n"]
-        for day in data["weather"]:
-            desc = day["hourly"][4]["weatherDesc"][0]["value"]
-            rain = day["hourly"][4]["chanceofrain"]
-            lines.append(
-                f"  {day['date']}: {desc}, {day['mintempC']}\u00b0C - {day['maxtempC']}\u00b0C, rain {rain}%"
-            )
-        return "\n".join(lines)
-    except Exception as exc:
-        return f"Failed to fetch forecast data: {exc}"
+        data = await asyncio.to_thread(_fetch_weather_data, location)
+        heading = f"3-day forecast for {_area(data)}"
+        rows = [
+            [
+                day["date"], day["hourly"][4]["weatherDesc"][0]["value"], _number(day["mintempC"]),
+                _number(day["maxtempC"]), _number(day["hourly"][4]["chanceofrain"]),
+            ]
+            for day in data["weather"]
+        ]
+    except Exception as exc:  # noqa: BLE001
+        progress.fail()
+        out.error(f"Error: failed to fetch forecast data: {exc}")
+        return 1
+    progress.done()
+    out.heading(heading, level=2)
+    out.table(rows, [
+        col.text("Date"), col.text("Condition"), col.number("Min (\u00b0C)", "min"), col.number("Max (\u00b0C)", "max"),
+        col.number("Rain (%)", "rain"),
+    ])
+    return 0
 
 
 _location_param = CliCommandParameterDescriptor(
@@ -128,8 +161,8 @@ class _WeatherCurrentProcessor(CliCommandProcessor):
     def parameters(self) -> list[ICliCommandParameterDescriptor]:
         return [_location_param]
 
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
-        return _format_current(_get_location(command, self._default))
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        return await _write_current(out, _get_location(command, self._default))
 
 
 class _WeatherForecastProcessor(CliCommandProcessor):
@@ -160,8 +193,8 @@ class _WeatherForecastProcessor(CliCommandProcessor):
     def parameters(self) -> list[ICliCommandParameterDescriptor]:
         return [_location_param]
 
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
-        return _format_forecast(_get_location(command, self._default))
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        return await _write_forecast(out, _get_location(command, self._default))
 
 
 class _CliWeatherCommandProcessor(CliCommandProcessor):
@@ -209,8 +242,8 @@ class _CliWeatherCommandProcessor(CliCommandProcessor):
     def processors(self) -> list[ICliCommandProcessor]:
         return self._subs
 
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
-        return _format_current(_get_location(command, self._default))
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        return await _write_current(out, _get_location(command, self._default))
 
 
 class WeatherModule(CliModule):

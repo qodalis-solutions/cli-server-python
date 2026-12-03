@@ -33,8 +33,8 @@ async def test_echo_value(value: str, expected: str) -> None:
 
 
 @pytest.mark.asyncio
-async def test_echo_without_value_prints_usage() -> None:
-    assert await _echo(None) == "Usage: echo <text>"
+async def test_echo_without_value_prints_an_empty_line() -> None:
+    assert await _echo(None) == ""
 
 
 def test_join_shell_words_lone_quote() -> None:

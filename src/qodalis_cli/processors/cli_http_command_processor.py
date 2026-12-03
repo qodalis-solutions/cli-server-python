@@ -6,7 +6,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from qodalis_cli_server_abstractions import ICliStreamCommandProcessor
+from qodalis_cli_server_abstractions import CliOutput, ICliStreamCommandProcessor
 
 from ..abstractions import (
     CliCommandParameterDescriptor,
@@ -305,9 +305,8 @@ class CliHttpCommandProcessor(CliCommandProcessor):
     def processors(self) -> list[ICliCommandProcessor]:
         return [_HttpGetProcessor(), _HttpPostProcessor()]
 
-    async def handle_async(
-        self,
-        command: CliProcessCommand,
-        cancellation_event: asyncio.Event | None = None,
-    ) -> str:
-        return "Usage: http get|post <url> [--body <json>] [--headers]"
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        """``http`` alone: the usage as an error (exit 1).  ``get`` and ``post`` keep ``handle_async`` and
+        ``handle_stream_async`` (an output method would stop them streaming)."""
+        out.error("Error: usage: http get|post <url> [--body <json>] [--headers]")
+        return 1

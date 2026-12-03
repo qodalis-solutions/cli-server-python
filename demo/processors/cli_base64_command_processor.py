@@ -1,10 +1,10 @@
 from __future__ import annotations
 
-import asyncio
 import base64
 
 from qodalis_cli import CliCommandProcessor, CliProcessCommand, ICliCommandProcessor, get_positional_text
 from qodalis_cli import CliCommandExample
+from qodalis_cli_server_abstractions import CliOutput
 
 
 class _Base64EncodeProcessor(CliCommandProcessor):
@@ -33,11 +33,13 @@ class _Base64EncodeProcessor(CliCommandProcessor):
             CliCommandExample("base64 encode hello", "Prints aGVsbG8="),
         ]
 
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
         text = get_positional_text(command)
         if not text:
-            return "Usage: base64 encode <text>"
-        return base64.b64encode(text.encode("utf-8")).decode("ascii")
+            out.error("Error: usage: base64 encode <text>")
+            return 1
+        out.text(base64.b64encode(text.encode("utf-8")).decode("ascii"))
+        return 0
 
 
 class _Base64DecodeProcessor(CliCommandProcessor):
@@ -66,14 +68,18 @@ class _Base64DecodeProcessor(CliCommandProcessor):
             CliCommandExample("base64 decode aGVsbG8=", "Prints hello"),
         ]
 
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
         text = get_positional_text(command)
         if not text:
-            return "Usage: base64 decode <base64string>"
+            out.error("Error: usage: base64 decode <base64string>")
+            return 1
         try:
-            return base64.b64decode(text).decode("utf-8")
+            decoded = base64.b64decode(text).decode("utf-8")
         except Exception:
-            return "Error: Invalid Base64 input"
+            out.error("Error: Invalid Base64 input")
+            return 1
+        out.text(decoded)
+        return 0
 
 
 class CliBase64CommandProcessor(CliCommandProcessor):
@@ -112,5 +118,6 @@ class CliBase64CommandProcessor(CliCommandProcessor):
     def processors(self) -> list[ICliCommandProcessor]:
         return [_Base64EncodeProcessor(), _Base64DecodeProcessor()]
 
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
-        return "Usage: base64 encode|decode <text>"
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        out.error("Error: usage: base64 encode|decode <text>")
+        return 1

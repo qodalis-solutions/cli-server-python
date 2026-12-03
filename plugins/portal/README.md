@@ -114,26 +114,34 @@ as `config get portal` does (the portal itself stays public). The site's content
 |---|---|---|
 | `portal`, `portal status [--json]` | `config:read` | The mount, whether the site was found and where from, the sections (docs with its page count, the API's title and OpenAPI URL) and the current branding |
 
+The web terminal shows the portal and site as key-value (Site as a found / not found status), a Sections table
+(Section, Title, Pages, URL), the Branding key-value, the hint as a callout and the action Branding (`config get
+portal.branding`). As plain text (MCP, older clients):
+
 ```text
 $ portal
 Portal: /qcli/portal
-Site: found, @qodalis/cli-server-portal (/app/node_modules/@qodalis/cli-server-portal/dist)
-Sections:
-  docs  Guides, 12 pages (/qcli/docs/pages)
-  api   API reference (/qcli/api/openapi.json)
-Branding:
-  name         RateBell API
-  logoUrl      /logo.svg
-  themeMode    system
-  footerLinks  Terms (https://example.com/terms)
-
+Site: found
+Source: @qodalis/cli-server-portal
+Directory: /app/.venv/lib/python3.12/site-packages/qodalis_cli_server_portal/dist
+Sections
+Section | Title | Pages | URL
+docs | Guides | 12 | /qcli/docs/pages
+api | API reference |  | /qcli/api/openapi.json
+Branding
+name: RateBell API
+logoUrl: /logo.svg
+themeMode: system
+footerLinks: Terms (https://example.com/terms)
 Change the branding with config set portal.branding.<key> <value> (name, logoUrl, themeMode, footerLinks).
+Branding: config get portal.branding
 ```
 
-Where the site came from: `set_site_dir`, `@qodalis/cli-server-portal`,
+Where the site came from (Source): `set_site_dir`, `@qodalis/cli-server-portal`,
 `qodalis-console/portal/dist (or cli-server-dashboard/portal/dist)` or
-`bundled with the plugin`; without one, `Site: not found, the portal is not served (...)`. Without sections:
-`Sections: none (the site shows "Nothing published yet")`.
+`bundled with the plugin`; without one, `Site: not found` and the warning
+`The portal is not served: install @qodalis/cli-server-portal or call set_site_dir.` Without sections:
+`No sections: the site shows "Nothing published yet".`
 
 `--json` prints `portal.json` (with the current branding; `docs` adds `pageCount`) and the site:
 

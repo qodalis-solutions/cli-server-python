@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 
 from qodalis_cli import (
     CliCommandParameterDescriptor,
@@ -9,6 +8,7 @@ from qodalis_cli import (
     ICliCommandParameterDescriptor,
     get_positional_text,
 )
+from qodalis_cli_server_abstractions import CliOutput
 
 
 class CliHelloCommandProcessor(CliCommandProcessor):
@@ -33,6 +33,7 @@ class CliHelloCommandProcessor(CliCommandProcessor):
             ),
         ]
 
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
         name = command.args.get("name", get_positional_text(command) or "World")
-        return f"Hello, {name}!"
+        out.text(f"Hello, {name}!")
+        return 0
