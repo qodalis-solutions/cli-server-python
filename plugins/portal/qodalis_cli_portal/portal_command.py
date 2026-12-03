@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import json
 from typing import Any, Callable
 
@@ -11,8 +10,10 @@ from qodalis_cli_server_abstractions import (
     CliCommandParameterDescriptor,
     CliCommandProcessor,
     CliModule,
+    CliOutput,
     CliProcessCommand,
     ICliCommandProcessor,
+    col,
 )
 from qodalis_cli_server_abstractions.config import CliConfigPermissions
 
@@ -35,7 +36,8 @@ def _flag(command: CliProcessCommand, name: str) -> bool:
 
 
 def format_portal_status(status: PortalStatus) -> str:
-    """The status as text: the mount, the site, the sections and the branding."""
+    """The status as text (the v1 text before output v2): the mount, the site, the sections and the branding.
+    Kept for callers of the package; the command writes :func:`write_portal_status`."""
     site = status["site"]
     lines = [f"Portal: {site['path']}"]
     if site["found"] and site["source"]:
@@ -75,6 +77,57 @@ def format_portal_status(status: PortalStatus) -> str:
     return "\n".join(lines)
 
 
+def _describe_logo(logo: str | None) -> str:
+    """A logo as shown: ``(none)``, a data URL shortened to its header and length, else the URL."""
+    if logo is None:
+        return "(none)"
+    return f"{logo[: logo.find(',') + 1]}… ({len(logo)} characters)" if logo.startswith("data:") else logo
+
+
+def _describe_links(links: list[dict[str, Any]]) -> str:
+    """Footer links as shown: ``Terms (/terms), Blog (/blog)``, ``(none)``."""
+    return ", ".join(f"{l['label']} ({l['url']})" for l in links) or "(none)"
+
+
+def write_portal_status(out: CliOutput, status: PortalStatus) -> None:
+    """The status as output v2: a key-value Portal, Site (status found / not found), Source and Directory (when
+    found); a callout warning when the site is missing; a heading Sections and a table Section, Title, Pages, URL
+    (or an info when there are none); a heading Branding and a key-value name, logoUrl, themeMode, footerLinks; the
+    branding hint as an info callout; the action Branding -> ``config get portal.branding``."""
+    site = status["site"]
+    found = bool(site["found"] and site["source"])
+    entries: list[dict[str, Any]] = [
+        {"key": "Portal", "value": site["path"]},
+        {"key": "Site", "value": "found" if found else "not found", "type": "status",
+         "tones": {"found": "success", "not found": "error"}},
+    ]
+    if found:
+        entries += [{"key": "Source", "value": PORTAL_SITE_SOURCES[site["source"]]}, {"key": "Directory", "value": site["dir"]}]
+    out.key_value(entries)
+    if not found:
+        out.callout("warning", "The portal is not served: install @qodalis/cli-server-portal or call set_site_dir.")
+    out.heading("Sections", level=2)
+    docs, api = status.get("docs"), status.get("api")
+    if not docs and not api:
+        out.info('No sections: the site shows "Nothing published yet".')
+    else:
+        rows: list[list[Any]] = []
+        if docs:
+            rows.append(["docs", docs["title"], docs.get("pageCount"), docs["pages"]])
+        if api:
+            rows.append(["api", api["title"], None, api["openapi"]])
+        out.table(rows, [col.code("Section"), col.text("Title"), col.number("Pages"), col.code("URL", "url")])
+    out.heading("Branding", level=2)
+    out.key_value([
+        {"key": "name", "value": status["name"]},
+        {"key": "logoUrl", "value": _describe_logo(status["logo"])},
+        {"key": "themeMode", "value": status["theme"]["mode"]},
+        {"key": "footerLinks", "value": _describe_links(status["footerLinks"])},
+    ])
+    out.callout("info", PORTAL_BRANDING_HINT)
+    out.actions([{"label": "Branding", "command": "config get portal.branding"}])
+
+
 class PortalStatusProcessor(CliCommandProcessor):
     command = "status"
     description = "The portal: its path, the site, the sections and the branding"
@@ -87,9 +140,14 @@ class PortalStatusProcessor(CliCommandProcessor):
     def __init__(self, status: Callable[[], PortalStatus]) -> None:
         self._status = status
 
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        """Output v2: see :func:`write_portal_status`; ``--json`` the status as before."""
         status = self._status()
-        return json.dumps(status, indent=2, ensure_ascii=False) if _flag(command, "json") else format_portal_status(status)
+        if _flag(command, "json"):
+            out.text(json.dumps(status, indent=2, ensure_ascii=False))
+        else:
+            write_portal_status(out, status)
+        return 0
 
 
 class CliPortalCommandProcessor(CliCommandProcessor):
@@ -118,8 +176,8 @@ class CliPortalCommandProcessor(CliCommandProcessor):
     def processors(self) -> list[ICliCommandProcessor]:
         return self._processors
 
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
-        return await self._status_processor.handle_async(command, cancellation_event)
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        return await self._status_processor.handle_output(command, out)
 
 
 class PortalModule(CliModule):

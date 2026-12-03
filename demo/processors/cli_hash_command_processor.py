@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 import hashlib
 
 from qodalis_cli import (
@@ -11,6 +10,7 @@ from qodalis_cli import (
     get_positional_text,
 )
 from qodalis_cli import CliCommandExample
+from qodalis_cli_server_abstractions import CliOutput
 
 SUPPORTED_ALGORITHMS = ["md5", "sha1", "sha256", "sha512"]
 
@@ -57,17 +57,20 @@ class CliHashCommandProcessor(CliCommandProcessor):
             ),
         ]
 
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
         text = get_positional_text(command)
         if not text:
-            return "Usage: hash <text> [--algorithm sha256]"
+            out.error("Error: usage: hash <text> [--algorithm sha256]")
+            return 1
 
-        algo = command.args.get("algorithm", "sha256").lower()
+        algo = str(command.args.get("algorithm", "sha256")).lower()
         if algo not in SUPPORTED_ALGORITHMS:
-            return f"Unsupported algorithm: {algo}. Supported: {', '.join(SUPPORTED_ALGORITHMS)}"
+            out.error(f"Error: unsupported algorithm: {algo}. Supported: {', '.join(SUPPORTED_ALGORITHMS)}")
+            return 1
 
         h = hashlib.new(algo)
         h.update(text.encode("utf-8"))
         digest = h.hexdigest()
 
-        return f"{algo}: {digest}"
+        out.text(f"{algo}: {digest}")
+        return 0

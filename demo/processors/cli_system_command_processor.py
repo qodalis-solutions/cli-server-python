@@ -1,14 +1,31 @@
 from __future__ import annotations
 
-import asyncio
 import os
 import platform
 import time
 
 from qodalis_cli import CliCommandProcessor, CliProcessCommand
 from qodalis_cli import CliCommandExample
+from qodalis_cli_server_abstractions import CliOutput
 
 _start_time = time.time()
+
+
+def _sysconf(name: str) -> int | None:
+    try:
+        value = os.sysconf(name)
+    except (AttributeError, ValueError, OSError):
+        return None
+    return value if isinstance(value, int) and value >= 0 else None
+
+
+def _memory() -> tuple[int | None, int | None]:
+    """(free, total) bytes of the machine; ``None`` where the platform does not tell."""
+    page = _sysconf("SC_PAGE_SIZE")
+    if page is None:
+        return None, None
+    total, free = _sysconf("SC_PHYS_PAGES"), _sysconf("SC_AVPHYS_PAGES")
+    return (free * page if free is not None else None), (total * page if total is not None else None)
 
 
 class CliSystemCommandProcessor(CliCommandProcessor):
@@ -34,17 +51,18 @@ class CliSystemCommandProcessor(CliCommandProcessor):
             "Shows the operating system, CPU, memory and runtime of the machine the server runs on."
         )
 
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
-        uptime_secs = int(time.time() - _start_time)
-        hours, remainder = divmod(uptime_secs, 3600)
-        minutes, seconds = divmod(remainder, 60)
-
-        lines = [
-            f"Hostname:      {platform.node()}",
-            f"OS:            {platform.system()} {platform.release()}",
-            f"Architecture:  {platform.machine()}",
-            f"CPU Cores:     {os.cpu_count()}",
-            f"Python:        {platform.python_version()}",
-            f"Server Uptime: {hours}h {minutes}m {seconds}s",
-        ]
-        return "\n".join(lines)
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        """A key-value Hostname, OS, Architecture, CPU cores (number), Memory free and Memory total (bytes),
+        Python, Server uptime (duration)."""
+        free, total = _memory()
+        out.key_value([
+            {"key": "Hostname", "value": platform.node()},
+            {"key": "OS", "value": f"{platform.system()} {platform.release()}"},
+            {"key": "Architecture", "value": platform.machine()},
+            {"key": "CPU cores", "value": os.cpu_count(), "type": "number"},
+            {"key": "Memory free", "value": free, "type": "bytes"},
+            {"key": "Memory total", "value": total, "type": "bytes"},
+            {"key": "Python", "value": platform.python_version()},
+            {"key": "Server uptime", "value": int((time.time() - _start_time) * 1000), "type": "duration"},
+        ])
+        return 0

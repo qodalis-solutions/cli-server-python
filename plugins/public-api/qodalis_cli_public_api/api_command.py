@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import json
 from typing import Any
 
@@ -11,8 +10,10 @@ from qodalis_cli_server_abstractions import (
     CliCommandParameterDescriptor,
     CliCommandProcessor,
     CliModule,
+    CliOutput,
     CliProcessCommand,
     ICliCommandProcessor,
+    col,
 )
 
 from .quota import PublicApiQuota
@@ -32,7 +33,8 @@ def format_quota(quota: PublicApiQuota) -> str:
 
 
 def format_account_usage(name: str, usage: PublicApiAccountUsage, days: int) -> str:
-    """The account's usage as text: today, the quota, then requests per day (rows) and token (columns) for ``days`` days."""
+    """The account's usage as text: today, the quota, then requests per day (rows) and token (columns) for ``days``
+    days.  The text before output v2, kept for callers; the command writes :func:`write_account_usage`."""
     lines = [f"{name}: {usage.today} request(s) today (every token, revoked ones too)", f"Quota: {format_quota(usage.quota)}"]
     if not usage.tokens:
         lines.append(f"{name} has no API tokens.")
@@ -54,6 +56,32 @@ def format_account_usage(name: str, usage: PublicApiAccountUsage, days: int) -> 
     lines.append(line(headers))
     lines.extend(line(r) for r in rows)
     return "\n".join(lines)
+
+
+def write_account_usage(out: CliOutput, name: str, usage: PublicApiAccountUsage, days: int) -> None:
+    """The usage as output v2: a key-value User, Requests today (number), Quota; then a table Day, one number column
+    per token (keys ``token1``, ``token2``, ... by position), Total, one row per day (oldest first) and a last row
+    Total; an info line when the account has no tokens."""
+    out.key_value([
+        {"key": "User", "value": name},
+        {"key": "Requests today", "value": usage.today, "type": "number"},
+        {"key": "Quota", "value": format_quota(usage.quota)},
+    ])
+    if not usage.tokens:
+        out.info(f"{name} has no API tokens.")
+        return
+    dates = [d["date"] for d in usage.tokens[0].usage["days"][-days:]]
+    rows: list[list[Any]] = []
+    for date in dates:
+        counts = [next((d["requests"] for d in t.usage["days"] if d["date"] == date), 0) for t in usage.tokens]
+        rows.append([date, *counts, sum(counts)])
+    totals = [sum(d["requests"] for d in t.usage["days"][-days:]) for t in usage.tokens]
+    rows.append(["Total", *totals, sum(totals)])
+    out.table(rows, [
+        col.text("Day"),
+        *(col.number(t.name, f"token{i + 1}") for i, t in enumerate(usage.tokens)),
+        col.number("Total"),
+    ])
 
 
 def _flag(command: CliProcessCommand, name: str) -> bool:
@@ -88,7 +116,16 @@ class ApiUsageProcessor(CliCommandProcessor):
         self._usage = usage
         self._users = users
 
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        """Output v2: see :func:`write_account_usage`; ``--json`` the usage as before."""
+        result = await self._run(command, out)
+        if isinstance(result, str):
+            out.error(result)
+            return 1
+        return 0
+
+    async def _run(self, command: CliProcessCommand, out: CliOutput) -> str | None:
+        """Writes the usage; an error text when refused."""
         args = command.args or {}
         raw_days = args.get("days")
         days: Any
@@ -134,11 +171,13 @@ class ApiUsageProcessor(CliCommandProcessor):
                 view = t.to_dict()
                 view["usage"] = {**view["usage"], "days": view["usage"]["days"][-days:]}
                 tokens.append(view)
-            return json.dumps({
+            out.text(json.dumps({
                 "user": {"id": user_id, "name": user_name}, "days": days, "today": account.today,
                 "quota": account.quota.to_dict(), "tokens": tokens,
-            }, indent=2)
-        return format_account_usage(user_name, account, days)
+            }, indent=2))
+            return None
+        write_account_usage(out, user_name, account, days)
+        return None
 
 
 class CliApiCommandProcessor(CliCommandProcessor):
@@ -158,8 +197,8 @@ class CliApiCommandProcessor(CliCommandProcessor):
     def processors(self) -> list[ICliCommandProcessor]:
         return self._processors
 
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
-        return await self._usage_processor.handle_async(command, cancellation_event)
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        return await self._usage_processor.handle_output(command, out)
 
 
 class PublicApiModule(CliModule):

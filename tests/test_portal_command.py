@@ -41,6 +41,12 @@ class Srv:
     def text(self, line: str, token: Optional[str] = None) -> str:
         return self.run(line, token).text
 
+    def plain(self, line: str, token: Optional[str] = None) -> str:
+        return self.run(line, token).plain
+
+    def blocks(self, line: str) -> list[dict[str, Any]]:
+        return run_command(self.c, self.result, line, None, 2).body["outputs"]
+
     def portal_json(self) -> dict[str, Any]:
         res = self.c.get("/qcli/portal/portal.json")
         assert res.status_code == 200
@@ -252,17 +258,20 @@ class TestPortalConfigProvider:
 def _expected(logo: str = "/logo.svg") -> str:
     return "\n".join([
         "Portal: /qcli/portal",
-        f"Site: found, set_site_dir ({SITE_DIR})",
-        "Sections:",
-        "  docs  Guides, 3 pages (/qcli/docs/pages)",
-        "  api   API reference (/qcli/api/openapi.json)",
-        "Branding:",
-        "  name         RateBell API",
-        f"  logoUrl      {logo}",
-        "  themeMode    system",
-        "  footerLinks  Terms (/terms)",
-        "",
+        "Site: found",
+        "Source: set_site_dir",
+        f"Directory: {SITE_DIR}",
+        "Sections",
+        "Section | Title | Pages | URL",
+        "docs | Guides | 3 | /qcli/docs/pages",
+        "api | API reference |  | /qcli/api/openapi.json",
+        "Branding",
+        "name: RateBell API",
+        f"logoUrl: {logo}",
+        "themeMode: system",
+        "footerLinks: Terms (/terms)",
         HINT,
+        "Branding: config get portal.branding",
     ])
 
 
@@ -279,43 +288,70 @@ class TestPortalCommand:
 
     def test_portal_and_portal_status_path_site_sections_with_the_page_count_and_the_api_branding(self):
         with start(configure=lambda b: b.set_logo_url("/logo.svg")) as srv:
-            assert srv.text("portal") == _expected()
-            assert srv.text("portal status") == _expected()
+            assert srv.plain("portal") == _expected()
+            assert srv.plain("portal status") == _expected()
+
+    def test_v2_blocks_typed_key_value_sections_table_branding_hint_and_action(self):
+        with start(configure=lambda b: b.set_logo_url("/logo.svg")) as srv:
+            blocks = srv.blocks("portal")
+            assert [b["type"] for b in blocks] == [
+                "key-value", "heading", "table", "heading", "key-value", "callout", "actions",
+            ]
+            assert blocks[0]["entries"][1] == {
+                "key": "Site", "value": "found", "type": "status", "tones": {"found": "success", "not found": "error"},
+            }
+            assert blocks[1] == {"type": "heading", "text": "Sections", "level": 2}
+            table = blocks[2]
+            assert [(c["key"], c["type"]) for c in table["columns"]] == [
+                ("section", "code"), ("title", "text"), ("pages", "number"), ("url", "code"),
+            ]
+            assert table["rows"] == [
+                ["docs", "Guides", 3, "/qcli/docs/pages"], ["api", "API reference", None, "/qcli/api/openapi.json"],
+            ]
+            assert "rowCommands" not in table
+            assert blocks[5] == {"type": "callout", "tone": "info", "value": HINT}
+            assert blocks[6] == {"type": "actions", "items": [{"label": "Branding", "command": "config get portal.branding"}]}
 
     def test_shows_the_current_branding_after_config_set(self):
         with start() as srv:
             srv.text("config set portal.branding.name Acme")
             srv.text("config set portal.branding.logoUrl data:image/png;base64,iVBORw0KGgo=")
-            text = srv.text("portal")
-            assert "  name         Acme\n" in text
-            assert "  logoUrl      data:image/png;base64,… (34 characters)\n" in text
+            text = srv.plain("portal")
+            assert "name: Acme\n" in text
+            assert "logoUrl: data:image/png;base64,… (34 characters)\n" in text
 
     def test_without_sections_or_footer_links(self):
         with start(builder=CliPortalBuilder().set_site_dir(str(SITE)).set_path("/help")) as srv:
-            assert srv.text("portal") == "\n".join([
+            assert srv.plain("portal") == "\n".join([
                 "Portal: /help",
-                f"Site: found, set_site_dir ({SITE_DIR})",
-                'Sections: none (the site shows "Nothing published yet")',
-                "Branding:",
-                "  name         Documentation",
-                "  logoUrl      (none)",
-                "  themeMode    system",
-                "  footerLinks  (none)",
-                "",
+                "Site: found",
+                "Source: set_site_dir",
+                f"Directory: {SITE_DIR}",
+                "Sections",
+                'No sections: the site shows "Nothing published yet".',
+                "Branding",
+                "name: Documentation",
+                "logoUrl: (none)",
+                "themeMode: system",
+                "footerLinks: (none)",
                 HINT,
+                "Branding: config get portal.branding",
             ])
 
     def test_site_missing_says_the_portal_is_not_served_the_provider_shows_site_found_false(self, caplog):
         with caplog.at_level(logging.WARNING):
             with start(site_dir=str(Path(__file__).parent / "fixtures" / "no-such-site")) as srv:
                 assert SITE_NOT_FOUND in caplog.text
-                text = srv.text("portal")
-                assert text.split("\n")[:2] == [
+                text = srv.plain("portal")
+                assert text.split("\n")[:4] == [
                     "Portal: /qcli/portal",
-                    "Site: not found, the portal is not served "
-                    "(install @qodalis/cli-server-portal or call set_site_dir)",
+                    "Site: not found",
+                    "The portal is not served: install @qodalis/cli-server-portal or call set_site_dir.",
+                    "Sections",
                 ]
-                assert "  docs  Guides, 3 pages (/qcli/docs/pages)" in text
+                assert "docs | Guides | 3 | /qcli/docs/pages" in text
+                callout = srv.blocks("portal")[1]
+                assert callout["type"] == "callout" and callout["tone"] == "warning" and "title" not in callout
                 assert entry(srv.section("site"), "siteFound")["value"] is False
                 status = json.loads(srv.text("portal --json"))
                 assert status["site"] == {"path": "/qcli/portal", "found": False, "source": None, "dir": None}
@@ -348,8 +384,8 @@ class TestPortalCommand:
             assert srv.run("portal", tokens["runner"]).status == 403
             ok = srv.run("portal status", tokens["reader"])
             assert ok.status == 200
-            assert ok.text.split("\n")[0] == "Portal: /qcli/portal"
-            assert "  name         RateBell API" in srv.text("portal", tokens["root"])
+            assert ok.plain.split("\n")[0] == "Portal: /qcli/portal"
+            assert "name: RateBell API" in srv.plain("portal", tokens["root"])
             # Changing the branding needs config:write
             assert srv.run("config set portal.branding.name Nope", tokens["reader"]).status == 403
             assert srv.text("config set portal.branding.name Acme", tokens["root"]) == (

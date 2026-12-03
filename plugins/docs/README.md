@@ -102,20 +102,23 @@ the server root): a command has no request to take the host from.
 | `docs`, `docs list [--group <group>] [--json]` | none | Slug and title of every page, by group, in page order (`GET /pages`) |
 | `docs read <slug> [--json]` | none | The page's markdown with the variables replaced, its title as a heading unless the page starts with one (`GET /pages/{slug}`) |
 
+`docs list` writes one table Group, Slug, Title (the groups in page order); in the web terminal each row opens
+`docs read <slug>`. `docs read` writes the page as a markdown code block. As plain text (MCP, older clients):
+
 ```text
 $ docs
-Guides
-  getting-started  Getting started with RateBell API
-  auth             Authentication
-
-Reference
-  errors           Errors
+Group | Slug | Title
+Guides | getting-started | Getting started with RateBell API
+Guides | auth | Authentication
+Reference | errors | Errors
 
 $ docs read auth
 # Authentication
 
 Send `Authorization: Bearer <token>` with every request.
 ```
+
+A missing, unknown or extra slug and `--group` without a name are errors (exit code 1). `--json` is unchanged.
 
 ## Install from the Console
 

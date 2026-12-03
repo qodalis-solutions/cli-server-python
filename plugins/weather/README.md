@@ -36,6 +36,27 @@ app = create_cli_server(configure=configure)
 
 The location can also be passed as the command value (e.g., `weather Paris`).
 
+## Example Output
+
+The web terminal shows a spinner while the server fetches, then a heading and a key-value (current) or a table
+(forecast) with number columns. As plain text (MCP, older clients):
+
+```
+Fetching the weather for Paris
+Weather for Paris, France
+Condition: Partly cloudy
+Temperature (°C): 18
+Feels like (°C): 17
+Humidity (%): 65
+Wind (km/h): 15
+Wind direction: SW
+Visibility (km): 10
+Pressure (hPa): 1015
+```
+
+`weather forecast Paris` prints a table Date, Condition, Min (°C), Max (°C), Rain (%). A failed fetch is an error
+(`Error: failed to fetch weather data: <message>`), exit code 1.
+
 ## Terminal commands
 
 The commands are listed under [Commands](#commands); they need no permission beyond `commands:execute` on a protected

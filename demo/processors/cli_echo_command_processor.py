@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-import asyncio
 
 from qodalis_cli import CliCommandExample, CliCommandProcessor, CliProcessCommand, get_positional_text
+from qodalis_cli_server_abstractions import CliOutput
 
 
 class CliEchoCommandProcessor(CliCommandProcessor):
@@ -33,7 +33,7 @@ class CliEchoCommandProcessor(CliCommandProcessor):
             "Prints its input back as the server received it. Quoted words keep their spaces: echo \"a  b\" prints a  b."
         )
 
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
         # `echo "a" "b"` prints a b, as the browser's echo does
-        text = get_positional_text(command)
-        return text if text else "Usage: echo <text>"
+        out.text(get_positional_text(command) or "")
+        return 0

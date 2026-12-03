@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import asyncio
-
 from datetime import datetime, timezone
 
 from qodalis_cli import (
@@ -10,6 +8,7 @@ from qodalis_cli import (
     CliProcessCommand,
     ICliCommandParameterDescriptor,
 )
+from qodalis_cli_server_abstractions import CliOutput
 
 
 class CliTimeCommandProcessor(CliCommandProcessor):
@@ -40,9 +39,12 @@ class CliTimeCommandProcessor(CliCommandProcessor):
             ),
         ]
 
-    async def handle_async(self, command: CliProcessCommand, cancellation_event: asyncio.Event | None = None) -> str:
-        use_utc = "utc" in command.args
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        """``UTC: <ISO 8601 with milliseconds>`` with ``--utc``, else ``Local: <the local time>`` (``--format``)."""
+        if "utc" in command.args:
+            now = datetime.now(timezone.utc)
+            out.text(f"UTC: {now.strftime('%Y-%m-%dT%H:%M:%S.')}{now.microsecond // 1000:03d}Z")
+            return 0
         fmt = command.args.get("format", "%Y-%m-%d %H:%M:%S")
-        now = datetime.now(timezone.utc) if use_utc else datetime.now()
-        label = "UTC" if use_utc else "Local"
-        return f"{label}: {now.strftime(fmt)}"
+        out.text(f"Local: {datetime.now().strftime(str(fmt))}")
+        return 0
