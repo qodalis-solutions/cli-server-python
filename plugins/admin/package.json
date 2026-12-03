@@ -3,6 +3,6 @@
   "version": "1.0.0",
   "private": true,
   "dependencies": {
-    "@qodalis/console": "^1.0.0-beta.34"
+    "@qodalis/console": "^1.0.0-beta.35"
   }
 }

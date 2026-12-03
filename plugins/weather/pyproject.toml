@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "qodalis-cli-server-plugin-weather"
-version = "1.0.0b37"
+version = "1.0.0b38"
 description = "Weather commands, API and Console page plugin for Qodalis CLI servers"
 readme = "README.md"
 license = "MIT"
