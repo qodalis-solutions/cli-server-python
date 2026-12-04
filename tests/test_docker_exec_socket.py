@@ -212,3 +212,71 @@ def test_the_socket_works_for_a_plugin_mounted_late(start: Any) -> None:
         ws.receive_json()
     assert DOCKER  # the REST routes came with it
     assert h.client.get(f"{DOCKER}/containers").status_code == 200
+
+
+# -- an open session ends when the user loses docker:exec or the session ends (4401) -------------------------------------
+
+
+def _open_exec(h: Any, tokens: dict[str, str], who: str) -> Any:
+    ws = h.client.websocket_connect(f"{PATH}?container=web&ticket={_ticket(h, tokens[who])}")
+    ws.__enter__()
+    assert ws.receive_json()["type"] == "ready"
+    ws.receive_json()
+    return ws
+
+
+def test_an_open_session_ends_with_4401_permission_removed_when_the_user_loses_docker_exec(start: Any) -> None:
+    h = start(protect=protect, testing={"exec_check_interval_seconds": 0.1})
+    tokens = add_users(h.client, {"exec": ["commands:execute", "docker:exec"]})
+    root = {"Authorization": f"Bearer {tokens['root']}"}
+    ws = _open_exec(h, tokens, "exec")
+    try:
+        res = h.client.put("/api/v1/qcli/groups/execs", headers=root, json={"permissions": ["commands:execute"]})
+        assert res.status_code == 200, res.text
+        messages, code, reason = _drain(ws)
+    finally:
+        ws.__exit__(None, None, None)
+    assert (code, reason) == (4401, "permission removed")
+    assert not any(m.get("type") == "exit" for m in messages)
+    until(lambda: h.engine.exec_sockets_closed == 1)  # the exec stream is gone
+
+
+def test_an_open_session_ends_with_4401_session_ended_after_the_logout(start: Any) -> None:
+    h = start(protect=protect, testing={"exec_check_interval_seconds": 0.1})
+    tokens = add_users(h.client, {"exec": ["commands:execute", "docker:exec"]})
+    ws = _open_exec(h, tokens, "exec")
+    try:
+        res = h.client.delete("/api/v1/qcli/sessions/current", headers={"Authorization": f"Bearer {tokens['exec']}"})
+        assert res.status_code in (200, 204), res.text
+        _, code, reason = _drain(ws)
+    finally:
+        ws.__exit__(None, None, None)
+    assert (code, reason) == (4401, "session ended")
+    until(lambda: h.engine.exec_sockets_closed == 1)
+
+
+def test_the_periodic_check_alone_ends_the_session_too(start: Any) -> None:
+    h = start(protect=protect, testing={"exec_check_interval_seconds": 0.1})
+    tokens = add_users(h.client, {"exec": ["commands:execute", "docker:exec"]})
+    ws = _open_exec(h, tokens, "exec")
+    try:
+        # no change event reaches the socket: the user's stored permissions are changed behind the plugin's back
+        h.cli.builder.plugin_services.get("users").auth_service._change_listeners.clear()
+        root = {"Authorization": f"Bearer {tokens['root']}"}
+        assert h.client.put("/api/v1/qcli/groups/execs", headers=root, json={"permissions": ["commands:execute"]}).status_code == 200
+        _, code, reason = _drain(ws)
+    finally:
+        ws.__exit__(None, None, None)
+    assert (code, reason) == (4401, "permission removed")
+
+
+def test_a_user_who_keeps_docker_exec_keeps_the_session(start: Any) -> None:
+    h = start(protect=protect, testing={"exec_check_interval_seconds": 0.05})
+    tokens = add_users(h.client, {"exec": ["commands:execute", "docker:exec"]})
+    ws = _open_exec(h, tokens, "exec")
+    try:
+        time.sleep(0.4)  # several checks pass
+        ws.send_json({"type": "stdin", "data": "ls\r"})
+        assert ws.receive_json()["data"] == "echo: ls\r"
+    finally:
+        ws.__exit__(None, None, None)

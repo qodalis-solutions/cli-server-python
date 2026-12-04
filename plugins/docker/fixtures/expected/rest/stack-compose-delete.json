@@ -1,0 +1,7 @@
+{
+  "request": "DELETE /admin/stacks/analytics/compose",
+  "status": 200,
+  "body": {
+    "ok": true
+  }
+}

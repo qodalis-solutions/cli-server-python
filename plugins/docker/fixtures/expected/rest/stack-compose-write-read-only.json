@@ -1,0 +1,7 @@
+{
+  "request": "PUT /admin/stacks/newapp/compose {\"content\":\"services:\\n  web:\\n    image: nginx:1.27\\n\"}",
+  "status": 403,
+  "body": {
+    "error": "the Docker plugin is read-only"
+  }
+}

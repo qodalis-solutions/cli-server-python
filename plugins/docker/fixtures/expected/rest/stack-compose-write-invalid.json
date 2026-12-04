@@ -1,0 +1,7 @@
+{
+  "request": "PUT /admin/stacks/newapp/compose {\"content\":\"services:\\n  web:\\n    image: INVALID\\n\"}",
+  "status": 400,
+  "body": {
+    "error": "services.web.image must be a string: INVALID"
+  }
+}

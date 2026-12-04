@@ -1,0 +1,16 @@
+{
+  "request": "POST /admin/stacks/shop/down {\"volumes\":true}",
+  "status": 200,
+  "body": {
+    "ok": true,
+    "removedContainers": [
+      "cache",
+      "db",
+      "web"
+    ],
+    "removedNetworks": [
+      "shop_default"
+    ],
+    "errors": []
+  }
+}

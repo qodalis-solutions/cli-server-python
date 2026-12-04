@@ -16,7 +16,8 @@
       "workingDir": "/srv/shop",
       "configFiles": [
         "/srv/shop/docker-compose.yml"
-      ]
+      ],
+      "composeFile": "/srv/shop/docker-compose.yml"
     },
     "containers": [
       {

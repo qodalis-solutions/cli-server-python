@@ -1,0 +1,7 @@
+{
+  "request": "POST /admin/stacks/nofile/up {}",
+  "status": 400,
+  "body": {
+    "error": "stack nofile has no compose file under composeRoots"
+  }
+}

@@ -5,6 +5,18 @@
     "host": "local",
     "stacks": [
       {
+        "name": "analytics",
+        "state": "down",
+        "containers": 0,
+        "running": 0,
+        "services": [],
+        "workingDir": "/srv/analytics",
+        "configFiles": [
+          "/srv/analytics/compose.yaml"
+        ],
+        "composeFile": "/srv/analytics/compose.yaml"
+      },
+      {
         "name": "jobs",
         "state": "partial",
         "containers": 2,
@@ -17,7 +29,8 @@
         "configFiles": [
           "/srv/jobs/compose.yaml",
           "/srv/jobs/compose.override.yaml"
-        ]
+        ],
+        "composeFile": null
       },
       {
         "name": "shop",
@@ -32,7 +45,8 @@
         "workingDir": "/srv/shop",
         "configFiles": [
           "/srv/shop/docker-compose.yml"
-        ]
+        ],
+        "composeFile": "/srv/shop/docker-compose.yml"
       }
     ]
   }

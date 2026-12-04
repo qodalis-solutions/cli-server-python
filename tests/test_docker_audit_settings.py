@@ -146,12 +146,14 @@ def test_no_audit_log_no_entries_and_a_failing_sink_never_fails_the_action(docke
 # -- settings ----------------------------------------------------------------------------------------------------------
 
 
-def test_declares_the_twelve_settings_of_the_contract_with_their_types_and_defaults() -> None:
+def test_declares_the_sixteen_settings_of_the_contract_with_their_types_and_defaults() -> None:
     settings = docker_settings()
     assert [(s.key, s.type, s.default, s.required is True) for s in settings] == [
         ("endpoint", "string", None, True), ("tlsCa", "string", None, False), ("tlsCert", "string", None, False), ("tlsKey", "string", None, False), ("tlsVerify", "boolean", True, False),
         ("hosts", "json", {}, False), ("readOnly", "boolean", False, False), ("hide", "string[]", [], False), ("protect", "string[]", [], False),
-        ("composeRoots", "string[]", [], False), ("allowUnprotected", "boolean", False, False), ("timeoutSeconds", "number", 15, False),
+        ("composeRoots", "string[]", [], False), ("allowUnprotected", "boolean", False, False),
+        ("composeCommand", "string", "docker compose", False), ("composeHosts", "string[]", ["local"], False), ("composeEnv", "string[]", [], False),
+        ("composeTimeoutSeconds", "number", 900, False), ("timeoutSeconds", "number", 15, False),
     ]
     timeout = next(s for s in settings if s.key == "timeoutSeconds")
     assert (timeout.validation.min, timeout.validation.max) == (1, 120)

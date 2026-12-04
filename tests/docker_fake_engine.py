@@ -57,8 +57,11 @@ class FakeEngine:
         compose_root: Optional[str] = None, config_files_label: Optional[str] = None,
         container_overrides: Optional[dict[str, dict[str, Any]]] = None, exec_running_polls: int = 0, exec_start_delay: float = 0,
         pull_drops: bool = False, pull_silent: bool = False, long_log_line: int = 0, clone_running: int = 0, stats_delay: float = 0,
+        compose_down_marker: Optional[str] = None,
     ) -> None:
         self.socket_path = socket_path
+        #: A file the fake compose CLI writes a project name to on ``down``: that project's containers and networks are no longer listed.
+        self.compose_down_marker = compose_down_marker
         self.hang = hang
         self.old_volume_prune = old_volume_prune
         #: Serve the ``/srv/`` paths of the compose files named by the labels as ``<compose_root>/``.
@@ -208,7 +211,19 @@ class FakeEngine:
         base = _json("containers.json")
         toolbox = next(c for c in base if c["Names"][0] == "/toolbox")
         clones = [{**toolbox, "Id": _sha(f"clone:{i + 1}"), "Names": [f"/clone-{i + 1}"]} for i in range(self.clone_running)]
-        return [{**c, **self.container_overrides.get(c["Names"][0][1:], {})} for c in [*base, *clones]]
+        gone = self._gone_project()
+        return [
+            {**c, **self.container_overrides.get(c["Names"][0][1:], {})} for c in [*base, *clones]
+            if not gone or (c.get("Labels") or {}).get("com.docker.compose.project") != gone
+        ]
+
+    def _gone_project(self) -> str:
+        """The project the fake compose CLI took down (see ``compose_down_marker``)."""
+        marker = self.compose_down_marker
+        if marker and os.path.exists(marker):
+            with open(marker, encoding="utf-8") as handle:
+                return handle.read().strip()
+        return ""
 
     def _find_container(self, ref: str) -> Optional[dict[str, Any]]:
         listing = self._containers()
@@ -220,7 +235,11 @@ class FakeEngine:
         return None
 
     def _networks(self) -> list[dict[str, Any]]:
-        return [n for n in [*_json("networks.json"), *self._created_networks] if n["Name"] not in self._removed_networks]
+        gone = self._gone_project()
+        return [
+            n for n in [*_json("networks.json"), *self._created_networks]
+            if n["Name"] not in self._removed_networks and (not gone or (n.get("Labels") or {}).get("com.docker.compose.project") != gone)
+        ]
 
     def _volumes(self) -> list[dict[str, Any]]:
         return [v for v in [*_json("volumes.json")["Volumes"], *self._created_volumes] if v["Name"] not in self._removed_volumes]

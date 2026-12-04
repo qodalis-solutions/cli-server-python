@@ -1,0 +1,32 @@
+{
+  "request": "POST /admin/stacks/analytics/up {\"pull\":true}",
+  "status": 202,
+  "body": {
+    "operation": {
+      "id": "op-1",
+      "kind": "stack-up",
+      "title": "Deploy stack analytics",
+      "state": "running",
+      "startedAt": "2026-12-04T10:15:00Z",
+      "progress": null,
+      "log": [],
+      "host": "local"
+    }
+  },
+  "operation": {
+    "id": "op-1",
+    "kind": "stack-up",
+    "title": "Deploy stack analytics",
+    "state": "done",
+    "startedAt": "2026-12-04T10:15:00Z",
+    "progress": null,
+    "log": [
+      " Container analytics-web  Creating",
+      " Container analytics-web  Created",
+      " Container analytics-web  Started"
+    ],
+    "host": "local",
+    "message": " Container analytics-web  Started",
+    "finishedAt": "2026-12-04T10:15:00Z"
+  }
+}

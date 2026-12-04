@@ -1,11 +1,10 @@
 {
-  "request": "POST /admin/stacks/shop/down",
+  "request": "POST /admin/stacks/jobs/down",
   "status": 200,
   "body": {
     "ok": true,
     "removedContainers": [
-      "db",
-      "web"
+      "scheduler"
     ],
     "removedNetworks": [],
     "errors": []

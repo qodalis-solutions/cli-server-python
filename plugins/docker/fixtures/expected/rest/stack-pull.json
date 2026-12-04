@@ -12,6 +12,7 @@
         "current": 0,
         "total": 1
       },
+      "log": [],
       "host": "local",
       "message": "pulling shop/jobs:2.3 (1/1)"
     }
@@ -26,6 +27,7 @@
       "current": 1,
       "total": 1
     },
+    "log": [],
     "host": "local",
     "message": "pulled 1 image(s)",
     "finishedAt": "2026-12-04T10:15:00Z"

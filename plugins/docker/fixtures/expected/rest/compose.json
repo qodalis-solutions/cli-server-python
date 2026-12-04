@@ -1,0 +1,11 @@
+{
+  "request": "GET /compose",
+  "status": 200,
+  "body": {
+    "available": true,
+    "version": "v5.7.1",
+    "roots": [
+      "/srv"
+    ]
+  }
+}

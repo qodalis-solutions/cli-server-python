@@ -9,6 +9,7 @@
       "state": "running",
       "startedAt": "2026-12-04T10:15:00Z",
       "progress": null,
+      "log": [],
       "host": "local"
     }
   },
@@ -22,6 +23,7 @@
       "current": 1500000,
       "total": 1500000
     },
+    "log": [],
     "host": "local",
     "message": "Status: Downloaded newer image for busybox:musl",
     "finishedAt": "2026-12-04T10:15:00Z"

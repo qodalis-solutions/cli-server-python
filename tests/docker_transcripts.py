@@ -6,8 +6,9 @@ commands, as parsed JSON for the REST answers."""
 from __future__ import annotations
 
 import json
+import os
 import re
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from qodalis_cli_server_abstractions import command_matches, split_shell_words
 
@@ -24,8 +25,20 @@ def _both(*parts: dict[str, Any]) -> dict[str, Any]:
     return merged
 
 
-def cmd(line: str, settings: Optional[dict[str, Any]] = None, dead_host: bool = False, sessions: bool = False) -> dict[str, Any]:
-    return {"line": line, "settings": settings, "dead_host": dead_host, "sessions": sessions}
+def cmd(line: str, settings: Optional[dict[str, Any]] = None, dead_host: bool = False, sessions: bool = False, setup: Optional[Callable[[Any], None]] = None) -> dict[str, Any]:
+    return {"line": line, "settings": settings, "dead_host": dead_host, "sessions": sessions, "setup": setup}
+
+
+def with_stack(name: str, content: str = "services:\n  web:\n    image: busybox:musl\n") -> Callable[[Any], None]:
+    """A stack folder with a compose file under the harness's ``/srv`` (the fake compose CLI fails ``up`` of a ``fail-*`` project)."""
+    def setup(h: Any) -> None:
+        os.makedirs(os.path.join(h.compose_root, name), exist_ok=True)
+        with open(os.path.join(h.compose_root, name, "compose.yaml"), "w", encoding="utf-8") as f:
+            f.write(content)
+    return setup
+
+
+NEW_STACK = "services:\n  web:\n    image: nginx:1.27\n"
 
 
 #: The commands, in the order of the files.
@@ -122,7 +135,26 @@ COMMAND_SCENARIOS: list[dict[str, Any]] = [
     cmd("docker stacks down jobs"),
     cmd("docker stacks down shop --yes", {"protect": ["db"]}),
     cmd("docker stacks down jobs --yes", {"protect": ["worker"]}),
+    cmd("docker stacks down jobs --yes", {"hide": ["worker"]}),
+    cmd("docker stacks --json"),
+    cmd("docker stacks show analytics"),
+    cmd("docker stacks up analytics"),
+    cmd("docker stacks up analytics --pull"),
+    cmd("docker compose up analytics"),
+    cmd("docker stacks up nofile"),
+    cmd("docker stacks up fail-demo", setup=with_stack("fail-demo")),
+    cmd("docker stacks up shop", {"protect": ["db"]}),
+    cmd("docker stacks up analytics", {"readOnly": True}),
+    cmd("docker stacks up analytics", {"composeCommand": "/nonexistent/docker compose"}),
+    cmd("docker stacks down analytics --yes"),
+    cmd("docker stacks down shop --yes"),
+    cmd("docker stacks down shop --volumes --yes"),
+    cmd("docker stacks down shop --volumes"),
     cmd("docker stacks down shop --yes", {"hide": ["cache"]}),
+    cmd("docker stacks rm analytics --yes"),
+    cmd("docker stacks rm analytics"),
+    cmd("docker stacks rm shop --yes"),
+    cmd("docker stacks rm nofile --yes"),
     cmd("docker volumes"),
     cmd("docker volumes inspect shop_pgdata"),
     cmd("docker volumes inspect nope"),
@@ -149,8 +181,8 @@ COMMAND_SCENARIOS: list[dict[str, Any]] = [
 ]
 
 
-def rest(name: str, method: str, path: str, body: Any = None, settings: Optional[dict[str, Any]] = None, wait_operation: bool = False) -> dict[str, Any]:
-    return {"name": name, "method": method, "path": path, "body": body, "settings": settings, "wait_operation": wait_operation}
+def rest(name: str, method: str, path: str, body: Any = None, settings: Optional[dict[str, Any]] = None, wait_operation: bool = False, setup: Optional[Callable[[Any], None]] = None) -> dict[str, Any]:
+    return {"name": name, "method": method, "path": path, "body": body, "settings": settings, "wait_operation": wait_operation, "setup": setup}
 
 
 #: The REST answers, one file each (``rest/<name>.json``).
@@ -205,8 +237,29 @@ REST_SCENARIOS: list[dict[str, Any]] = [
     rest("network-rm-builtin", "DELETE", "/admin/networks/bridge"),
     rest("networks-prune", "POST", "/admin/networks/prune"),
     rest("stack-down", "POST", "/admin/stacks/jobs/down"),
+    rest("compose", "GET", "/compose"),
+    rest("compose-unavailable", "GET", "/compose", settings={"composeCommand": "/nonexistent/docker compose"}),
+    rest("compose-no-roots", "GET", "/compose", settings={"composeRoots": []}),
+    rest("stack-analytics", "GET", "/stacks/analytics"),
+    rest("stack-compose-write-new", "PUT", "/admin/stacks/newapp/compose", {"content": NEW_STACK}),
+    rest("stack-compose-write-existing", "PUT", "/admin/stacks/analytics/compose", {"content": NEW_STACK}),
+    rest("stack-compose-write-invalid", "PUT", "/admin/stacks/newapp/compose", {"content": "services:\n  web:\n    image: INVALID\n"}),
+    rest("stack-compose-write-name", "PUT", "/admin/stacks/Bad/compose", {"content": NEW_STACK}),
+    rest("stack-compose-write-empty", "PUT", "/admin/stacks/newapp/compose", {}),
+    rest("stack-compose-write-read-only", "PUT", "/admin/stacks/newapp/compose", {"content": NEW_STACK}, {"readOnly": True}),
+    rest("stack-up", "POST", "/admin/stacks/analytics/up", {}, wait_operation=True),
+    rest("stack-up-pull", "POST", "/admin/stacks/analytics/up", {"pull": True}, wait_operation=True),
+    rest("stack-up-failed", "POST", "/admin/stacks/fail-demo/up", {}, wait_operation=True, setup=with_stack("fail-demo")),
+    rest("stack-up-no-file", "POST", "/admin/stacks/nofile/up", {}),
+    rest("stack-up-protected", "POST", "/admin/stacks/shop/up", {}, {"protect": ["db"]}),
+    rest("stack-up-hidden", "POST", "/admin/stacks/shop/up", {}, {"hide": ["cache"]}),
+    rest("stack-down-compose", "POST", "/admin/stacks/shop/down", {"volumes": True}),
+    rest("stack-down-compose-hidden", "POST", "/admin/stacks/shop/down", {}, {"hide": ["cache"]}),
+    rest("stack-compose-delete", "DELETE", "/admin/stacks/analytics/compose"),
+    rest("stack-compose-delete-containers", "DELETE", "/admin/stacks/shop/compose"),
+    rest("stack-compose-delete-none", "DELETE", "/admin/stacks/nofile/compose"),
     rest("stack-down-protected-stopped", "POST", "/admin/stacks/jobs/down", settings={"protect": ["worker"]}),
-    rest("stack-down-hidden", "POST", "/admin/stacks/shop/down", settings={"hide": ["cache"]}),
+    rest("stack-down-hidden", "POST", "/admin/stacks/jobs/down", settings={"hide": ["worker"]}),
     rest("unprotected-refused", "GET", "/containers", settings={"allowUnprotected": False}),
     rest("unprotected-refused-write", "POST", "/containers/web/restart", settings={"allowUnprotected": False}),
     rest("stats-too-many", "GET", "/stats?ids=" + ",".join(f"c{i}" for i in range(101))),
@@ -215,8 +268,11 @@ REST_SCENARIOS: list[dict[str, Any]] = [
     rest("unknown-host", "GET", "/containers?host=nope"),
 ]
 
-_SETTING_KEYS = {"readOnly": "read_only", "timeoutSeconds": "timeout_seconds", "allowUnprotected": "allow_unprotected", "composeRoots": "compose_roots"}
-_NO_VALUE_FLAGS = {"--json", "--all", "--yes", "--force", "--volumes", "--internal", "--timestamps", "--follow"}
+_SETTING_KEYS = {
+    "readOnly": "read_only", "timeoutSeconds": "timeout_seconds", "allowUnprotected": "allow_unprotected", "composeRoots": "compose_roots",
+    "composeCommand": "compose_command", "composeHosts": "compose_hosts", "composeEnv": "compose_env", "composeTimeoutSeconds": "compose_timeout_seconds",
+}
+_NO_VALUE_FLAGS = {"--json", "--all", "--yes", "--force", "--volumes", "--internal", "--timestamps", "--follow", "--pull"}
 _FLAG = re.compile(r"^--?([A-Za-z][\w-]*)$")
 
 
@@ -276,6 +332,8 @@ def command_line(s: dict[str, Any], version: int) -> str:
     """One line of ``commands.v<version>.jsonl`` for a scenario."""
     h = start_docker(unix=True, settings=settings_kwargs(s["settings"]))
     try:
+        if s.get("setup"):
+            s["setup"](h)
         if s["dead_host"]:
             h.settings.hosts = {"remote": {"endpoint": "tcp://127.0.0.1:1"}}
         result = execute(h, s["line"], version, s["sessions"])
@@ -289,6 +347,8 @@ def rest_answer(s: dict[str, Any]) -> str:
     """The text of ``rest/<name>.json`` for a scenario."""
     h = start_docker(unix=True, settings=settings_kwargs(s["settings"]))
     try:
+        if s.get("setup"):
+            s["setup"](h)
         res = h.client.request(s["method"], f"{DOCKER}{s['path']}", **({"json": s["body"]} if s["body"] is not None else {}))
         label = f"{s['method']} {s['path']}" + (f" {json.dumps(s['body'], separators=(',', ':'))}" if s["body"] is not None else "")
         entry: dict[str, Any] = {"request": label, "status": res.status_code, "body": res.json()}

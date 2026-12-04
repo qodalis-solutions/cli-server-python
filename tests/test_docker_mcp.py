@@ -86,7 +86,7 @@ def test_the_read_tools_return_the_rest_shapes(start: Any) -> None:
     stat = m.call("docker_stats", {"containers": ["web"]})["result"]["structuredContent"]["stats"][0]
     assert (stat["name"], stat["cpuPercent"]) == ("web", 50)
     assert len(m.call("docker_list_images")["result"]["structuredContent"]["images"]) == 8
-    assert [s["name"] for s in m.call("docker_list_stacks")["result"]["structuredContent"]["stacks"]] == ["jobs", "shop"]
+    assert [s["name"] for s in m.call("docker_list_stacks")["result"]["structuredContent"]["stacks"]] == ["analytics", "jobs", "shop"]
     assert m.call("docker_system_info")["result"]["structuredContent"]["version"] == "27.4.1"
     nope = m.call("docker_list_containers", {"host": "nope"})["result"]
     assert nope["isError"] is True and nope["content"][0]["text"] == "unknown Docker host: nope"
