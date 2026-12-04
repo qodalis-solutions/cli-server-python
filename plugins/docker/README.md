@@ -60,6 +60,8 @@ read on every call, so a change applies without a restart, except hosts and TLS 
 | `composeHosts` | string[] | `["local"]` | The hosts compose may change; write, `up`, compose `down` and delete on another host are 409 `compose is not enabled for host <name>` (the Engine API way of `down` for a stack without a file works on any host) |
 | `composeEnv` | string[] | `[]` | Names of the server's environment variables the compose CLI may see (for `${VAR}` in compose files); names starting with `DOCKER_` or `COMPOSE_` are ignored |
 | `composeTimeoutSeconds` | number 10-3600 | 900 | Time limit of one compose `up` (`down` has 120 s) |
+| `bindMounts` | string[] | `[]` | Host folders a created or edited container may bind-mount (absolute paths); a bind source must be one of them or lie under one, compared as text after normalizing (`.`, `..`, repeated and trailing `/` removed; a source that climbs above `/` is refused). The folders are on the engine's machine, so the server cannot resolve links there: list only folders whose content the admins control. Empty: 400 `bind mounts are not allowed (see the bindMounts setting)`; outside: 400 `bind mount <source> is outside the allowed folders` |
+| `allowPrivileged` | boolean | false | Allow the settings that give a container power over the host: `privileged`, `capAdd`, `devices`, `securityOpt`, `networkMode`/`pidMode`/`ipcMode`/`usernsMode`/`cgroupnsMode` `host`. Off: 400 `<field> needs the allowPrivileged setting`. An edit keeps a value the container already has; only what it adds is checked |
 | `allowUnprotected` | boolean | false | Serve callers that are not signed in (a server without the users plugin's protection); off: see the first rule below |
 | `timeoutSeconds` | number 1-120 | 15 | Timeout of one Engine API call (not of streams, pulls or exec) |
 
@@ -96,7 +98,7 @@ prefix of at least 3 characters or a name.
 | `GET /containers?all=&stack=`, `/containers/{id}` | read | containers sorted by name; one with its detail (command, masked environment, mounts, networks) |
 | `GET /containers/{id}/logs?tail=&since=&timestamps=` | read | `{ host, lines }`, oldest first |
 | `GET /stats?ids=` | read | CPU, memory, network, block I/O and pids (two samples per container) |
-| `GET /compose` | read | `{ available, version?, roots, error? }`: whether the compose CLI answers (`version --short`, 5 s, cached 60 s) |
+| `GET /compose` | read | `{ available, version?, roots, error?, bindMounts, allowPrivileged }`: whether the compose CLI answers (`version --short`, 5 s, cached 60 s), and what the container form may offer (the normalized `bindMounts` and `allowPrivileged`) |
 | `GET /images`, `/stacks`, `/stacks/{name}`, `/volumes[/{name}]`, `/networks[/{id}]` | read | lists and details; a stack has `composeFile` (the path found by the rule) and the state `down` when only its folder exists |
 | `GET /operations`, `/operations/{id}` | read | the last 50 operations (pulls, stack updates), newest first |
 | `POST /containers/{id}/start\|stop\|restart\|kill\|pause\|unpause` | manage | `{ ok, container }` |
@@ -104,6 +106,9 @@ prefix of at least 3 characters or a name.
 | `POST /stacks/{name}/start\|stop\|restart` | manage | `{ ok, results }` per container (a protected one is reported, the rest run) |
 | `POST /stacks/{name}/pull` | manage | 202 `{ operation }` |
 | `POST /exec/{id}` `{ command, user?, workdir?, timeoutSeconds? }` | exec | `{ exitCode, stdout, stderr, truncated }` (1 MB per stream; 504 on timeout) |
+| `GET /admin/containers/{id}/spec` | admin | `{ host, spec, stack, editable, reason? }`: the container's configuration as a ContainerSpec (see Creating and editing containers) |
+| `POST /admin/containers` `{ spec, start?, pull? }` | admin | 202 `{ operation }` (kind `container-create`) |
+| `PUT /admin/containers/{id}` `{ spec, pull? }` | admin | 202 `{ operation }` (kind `container-update`): an in-place update or a recreate |
 | `DELETE /admin/containers/{id}?force=&volumes=`, `POST /admin/containers/prune` | admin | `{ ok }`; `{ removed, reclaimedBytes }` (hidden and protected containers are never pruned) |
 | `DELETE /admin/images/{id}?force=`, `POST /admin/images/prune` `{ all? }` | admin | `{ ok, untagged, deleted }`; `{ removed, reclaimedBytes }` |
 | `POST /admin/volumes`, `DELETE /admin/volumes/{name}?force=`, `POST /admin/volumes/prune` | admin | 201 `{ volume }`; `{ ok }`; `{ removed, reclaimedBytes }` |
@@ -150,6 +155,8 @@ printed (the route's answer indented by 2); destructive commands ask first (`--y
 | `docker stats [container] [--watch]` | read | `--watch` refreshes the table every 2 s |
 | `docker start\|stop\|restart\|kill\|pause\|unpause <container...>` | manage | one line per container; exit 1 when any failed |
 | `docker rm <container...> [--force] [--volumes] [--yes]` | admin | asks first |
+| `docker run [options] <image> [command...]`, `docker create [options] <image> [command...]` | admin | creates (and starts, for `run`) a container; the options are the Docker CLI's, before the image, everything after it is the command (see below). A progress block, then `Created <name> (<shortId>), <state>` |
+| `docker update [--restart <policy>[:<n>]] [--memory <size>] [--memory-reservation <size>] [--memory-swap <size>] [--cpus <n>] [--cpu-shares <n>] [--cpuset-cpus <list>] [--pids-limit <n>] <container>` | admin | an in-place change only; removing a limit is refused (edit the container to recreate it) |
 | `docker exec [options] <container> [<command...>]` | exec | options `-i`, `-t`, `-it`, `--interactive`, `--tty`, `--user`/`-u`, `--workdir`/`-w`, `--timeout <s>`, `--host` go BEFORE the container (as in the docker CLI); everything after the container is the command, flags included, taken from the raw line and split like a shell line: `docker exec web ls -la /`, `docker exec -u root web sh -c "echo a; exit 3"`. Output: stdout, then stderr (warning); the command's exit code |
 | `docker images`, `docker images prune [--all] [--yes]` | read; admin | |
 | `docker pull <image>` | manage | progress until done |
@@ -165,6 +172,60 @@ printed (the route's answer indented by 2); destructive commands ask first (`--y
 | `docker networks`, `networks inspect <name>` | read | |
 | `docker networks create <name> [--driver <d>] [--internal] [--subnet <cidr>]`, `rm <name...> [--yes]`, `prune [--yes]` | admin | |
 | `docker system info`, `system df`, `system events [--since <1h>] [--follow]` | read | |
+
+## Creating and editing containers
+
+`docker:admin` only, refused in read-only mode, audited (`docker.container.create`, `docker.container.update`; properties
+`{ host, image, recreated }`, never the spec: its env can hold secrets). Docker cannot change most of a container's
+configuration in place, so an **edit recreates the container under the same name** (its volumes are kept), except for the
+few settings the engine updates in place.
+
+**ContainerSpec** (the body's `spec`): `name`, `image` (required; no tag means `:latest`), `command`, `entrypoint` (`[""]`
+clears the image's), `workdir`, `user`, `hostname`, `domainname`, `env` (`NAME=value`, 200 at most), `labels` (100 at most;
+`com.docker.compose.*` is reserved), `tty`, `openStdin`, `ports` (`{ private, public?, ip?, type? }`), `publishAll`, `mounts`
+(`{ type: volume|bind|tmpfs, source?, destination, readOnly?, tmpfsSizeBytes? }`), `networkMode`, `networks`
+(`{ name, aliases?, ipv4Address?, ipv6Address? }`: the first one, or the one `networkMode` names, is used at create, the
+others are connected before the start), `dns`, `dnsSearch`, `dnsOptions`, `extraHosts`, `restartPolicy`, `maxRetries`,
+`memoryBytes` (0 or at least 6 MB), `memoryReservationBytes`, `memorySwapBytes`, `cpus`, `cpuShares`, `cpusetCpus`,
+`pidsLimit`, `shmSizeBytes`, `ulimits`, `healthcheck` (`{ test, intervalSeconds?, timeoutSeconds?, startPeriodSeconds?, retries? }`),
+`stopSignal`, `stopTimeoutSeconds`, `init`, `readOnlyRootfs`, `autoRemove`, `logDriver`, `logOptions`, `sysctls`, `capAdd`,
+`capDrop`, `privileged`, `devices`, `securityOpt`, `pidMode`, `ipcMode`, `usernsMode`, `cgroupnsMode` and `platform` (create
+only). An unknown field is 400 `unknown field <name>`; `null` counts as missing. Nothing but what the spec sets is sent to
+the engine's create call.
+
+- `GET /admin/containers/{id}/spec` returns what a person would have written: only the fields that differ from the image's
+  or the engine's defaults. Secret-like env values are `••••••`; sending `NAME=••••••` back keeps the container's value
+  (a name it does not have: 400 `env <NAME> has no value to keep`). Anonymous volumes come back with their volume name as
+  `source`, so an edit keeps their data. `editable` is false with a `reason` for a protected container and for one that
+  belongs to a compose stack (`container <name> belongs to stack <stack>; change the stack's compose file`).
+- Create: pull as asked (`pull`: `missing` (default), `always`, `never`: with the image missing it fails `image <image> is not on host <host>`),
+  create, connect the other networks, start when `start` (default true). A failed start leaves the created container (as
+  `docker run` does): the operation fails with the engine's message and carries `result.container`.
+- The spec of an edit is the whole desired state of the fields a ContainerSpec has: a field left out means the image's or the engine's default (a limit is removed, `command` is the image's), and an explicit `0`, `""`, `false` or `[]` means the same; only settings a spec cannot express are kept from the container. An existing bind mount (same source and destination) is kept without the `bindMounts` check. Health check durations may be fractional seconds (nanoseconds, rounded down).
+- Edit: when only `restartPolicy`, `maxRetries`, `memoryBytes`, `memoryReservationBytes`, `memorySwapBytes`, `cpus`,
+  `cpuShares`, `cpusetCpus` and `pidsLimit` differ, the engine's update call runs (no restart; message `updated in place`).
+  Otherwise the container is recreated: the new one is made as `<name>-next-<6 hex>` from the old one's whole configuration with
+  the spec's fields applied (what the spec does not express, set by another tool, is kept), its other networks connected,
+  the old one stopped when it was running and renamed `<name>-old-<6 hex>`, the new one renamed and started, the old one
+  removed (without its volumes). A failure after the old one was stopped or renamed puts it back (the new one is removed,
+  the old one renamed back and started when it was running) and the operation fails with `<engine message>; the old container was restored`.
+  The id changes; `result.container` is the new container (the restored one after a restore).
+- Checked before the operation starts (the answer is the error, no operation): the spec (400), `bindMounts` and
+  `allowPrivileged` (400), a name or labels that a `hide` or `protect` pattern would match (409 `container <name> would be hidden or protected`), an existing container
+  with the new name (409 `a container named <name> already exists`), an unknown network (404 `no such network: <name>`), a hidden (404), protected (409) or stack (409) container being edited.
+- One container name has at most one running create or update (409 `container <name> is already being updated`); they count towards the 5 running operations.
+- `docker run` / `docker create` options, as the Docker CLI spells them: `--name`, `-p`/`--publish [ip:][public:]private[/proto]`,
+  `-P`, `-e`/`--env`, `-l`/`--label`, `-v`/`--volume source:destination[:ro]` (a source starting with `/` is a bind, else a volume;
+  a lone destination is an anonymous volume), `--mount type=…,source=…,target=…[,readonly]`, `--tmpfs destination[:size=<n>]`,
+  `--network` (repeatable: the first is the mode or the first network), `--network-alias`, `--ip`, `--ip6`, `--dns`, `--dns-search`,
+  `--dns-option`, `--add-host`, `--restart policy[:n]`, `-m`/`--memory`, `--memory-reservation`, `--memory-swap`, `--cpus`,
+  `--cpu-shares`, `--cpuset-cpus`, `--pids-limit`, `--shm-size`, `--ulimit name=soft[:hard]`, `--health-cmd`, `--health-interval`,
+  `--health-timeout`, `--health-start-period`, `--health-retries`, `--no-healthcheck`, `--stop-signal`, `--stop-timeout`, `--init`,
+  `--read-only`, `--rm`, `--log-driver`, `--log-opt`, `--sysctl`, `--cap-add`, `--cap-drop`, `--privileged`, `--device`, `--security-opt`,
+  `--pid`, `--ipc`, `--userns`, `--cgroupns`, `--platform`, `-w`, `-u`, `-h`, `--domainname`, `--entrypoint` (one word), `-t`, `-i`
+  (sets `openStdin`; the terminal does not attach, `docker exec -it` does), `-d` (accepted, always detached) and `--pull missing|always|never`.
+  Sizes take `b`, `k`, `m`, `g` (1024-based), durations `ms`, `s`, `m`, `h`. `--env-file` is 400 `--env-file is not supported`; any other
+  option is 400 `unknown option <option>`. There are no structured MCP tools for creating or editing (the commands are tools like every command).
 
 ## Compose
 
@@ -224,11 +285,11 @@ The structured provider has no remove or prune tool.
   server that is not protected) is refused everywhere: routes 403 `the Docker plugin needs a protected server (sign-in);
   see its allowUnprotected setting`, commands the same text after `Error: `, MCP tools the same error, the exec socket
   closes 4401 `login required`. The check is one method of the service, `assert_caller`, called once per call.
-- `readOnly` refuses every change, including exec. Hidden containers do not exist. Protected containers can be read but
+- `readOnly` refuses every change, including exec and creating or editing containers. Hidden containers do not exist. Protected containers can be read but
   not changed (actions, rm, exec, prune, stack actions on them).
 - Every change is recorded in the server's audit log when it has one: event `docker.<object>.<action>`
   (`docker.container.restart`, `docker.image.pull`, `docker.exec.run`, `docker.exec.session`, `docker.stack.down`,
-  `docker.volumes.prune`, ...), `target` `docker:<host>/<kind>/<name>`, `properties` `{ host, ... }`; the command of an exec
+  `docker.volumes.prune`, `docker.container.create`, `docker.container.update`, ...), `target` `docker:<host>/<kind>/<name>`, `properties` `{ host, ... }`; the command of an exec
   is recorded, its output is not; failures carry `properties.error`, and so do changes refused by read-only mode or
   protection (hidden containers do not exist, so they leave no entry).
 - A protected container, running or not, refuses `stacks down` of its stack whole; with hidden containers in the stack,
