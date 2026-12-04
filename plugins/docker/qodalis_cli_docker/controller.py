@@ -49,7 +49,7 @@ def scope_auth(scope: Any) -> Any:
 
 def caller_from_auth(auth: Any) -> DockerCaller:
     """The caller of an auth context: ``signed_in`` says whether a protecting plugin signed the caller in."""
-    admin = True
+    admin = False  # no principal: the service decides (allowUnprotected)
     if auth is not None:
         can = getattr(auth, "can", None)
         admin = bool(can(DOCKER_ADMIN)) if callable(can) else False
@@ -95,7 +95,10 @@ def _route_class(service: DockerService) -> type[APIRoute]:
 
             async def handler(request: Request) -> Response:
                 try:
-                    service.assert_caller(caller_of(request))
+                    caller = caller_of(request)
+                    service.assert_caller(caller)
+                    if request.method not in ("GET", "HEAD", "OPTIONS"):
+                        service.assert_same_site(caller, request.headers.get("origin"), request.headers.get("host"))
                     await _read_body(request)
                     return await original(request)
                 except DockerError as err:

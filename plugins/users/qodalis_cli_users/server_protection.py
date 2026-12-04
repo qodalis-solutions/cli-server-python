@@ -309,6 +309,16 @@ class ServerProtectionMiddleware:
             if self._is_cli(path) and await self._host_bearer(scope):
                 await _close(receive, send, 4403, close_reason(HOST_TOKENS_CANNOT_USE_CLI_ROUTES))
                 return
+            # Not enforcing: a socket that brings a valid ticket still carries its principal, so a plugin's socket can
+            # check the permission of a signed-in caller (the ticket is single-use; a bad one changes nothing)
+            ticket = _query_param(scope, "ticket")
+            if ticket:
+                try:
+                    ctx = await self.auth.consume_ticket(ticket)
+                except Exception:  # noqa: BLE001 - an unusable ticket leaves the socket without a principal
+                    ctx = None
+                if ctx is not None and not ctx.is_host_token:
+                    set_scope_auth(scope, ctx)
             await self.app(scope, receive, send)
             return
         if self.ensure_ready is not None:
