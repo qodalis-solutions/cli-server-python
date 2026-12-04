@@ -110,7 +110,7 @@ def create_exec_handler(service: DockerService) -> Any:
             if state["closed"]:
                 return
 
-            await send({"type": "ready", "shell": " ".join(session["command"]), "os": "linux"})
+            await send({"type": "ready", "shell": session["command"][0] if params.get("cmd") else "sh", "os": "linux"})
             decoder = codecs.getincrementaldecoder("utf-8")("replace")
 
             async def pump_engine() -> None:
