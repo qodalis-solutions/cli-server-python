@@ -19,7 +19,7 @@ from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable, Optional, Union
 
 from . import compose as cmp
-from .engine import DockerError, DockerHostConfig, EngineClient, EngineUpgrade, encode_component
+from .engine import DockerError, DockerHostConfig, EngineClient, EngineUpgrade, assert_path_name, encode_component
 from .settings import DockerSettings
 from qodalis_cli_server_abstractions import split_shell_words
 from .shapes import (
@@ -944,6 +944,7 @@ class DockerService:
         h = self.host(host_name)
         if not image_id or not image_id.strip():
             raise DockerError(400, "an image is required")
+        assert_path_name("image", image_id)
 
         async def run() -> dict[str, Any]:
             items = await h.client.json("DELETE", f"/images/{encode_component(image_id)}", query={"force": 1 if force else 0}) or []
@@ -1810,6 +1811,7 @@ class DockerService:
 
     async def volume(self, host_name: Optional[str], name: str) -> dict[str, Any]:
         h = self.host(host_name)
+        assert_path_name("volume", name)
         raw, used = await asyncio.gather(h.client.json("GET", f"/volumes/{encode_component(name)}"), self._volumes_in_use(h))
         return {"host": h.name, "volume": self._map_volume(raw, used)}
 
@@ -1849,6 +1851,7 @@ class DockerService:
             caller, host_name, "docker.volume.remove", "volume", name, f"remove volume {name}", {"volume": name}, self.assert_writable,
         )
         h = self.host(host_name)
+        assert_path_name("volume", name)
         await self._audited(
             caller, h.name, "docker.volume.remove", "volume", name, f"remove volume {name}", {"volume": name, "force": force is True},
             lambda: h.client.request("DELETE", f"/volumes/{encode_component(name)}", query={"force": 1 if force else 0}),
@@ -1908,6 +1911,7 @@ class DockerService:
 
     async def network(self, host_name: Optional[str], network_id: str) -> dict[str, Any]:
         h = self.host(host_name)
+        assert_path_name("network", network_id)
         raw, containers = await asyncio.gather(h.client.json("GET", f"/networks/{encode_component(network_id)}"), self._raw_containers(h))
         by_id = {c["Id"]: c for c in containers}
         attached = [
@@ -1950,6 +1954,7 @@ class DockerService:
             caller, host_name, "docker.network.remove", "network", network_id, f"remove network {network_id}", {"network": network_id}, self.assert_writable,
         )
         h = self.host(host_name)
+        assert_path_name("network", network_id)
         raw = await h.client.json("GET", f"/networks/{encode_component(network_id)}")
         name = js_str(raw["Name"])
         if name in BUILTIN_NETWORKS:
