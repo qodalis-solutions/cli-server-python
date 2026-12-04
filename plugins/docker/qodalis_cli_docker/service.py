@@ -18,8 +18,10 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable, Optional, Union
 
+from . import compose as cmp
 from .engine import DockerError, DockerHostConfig, EngineClient, EngineUpgrade, encode_component
 from .settings import DockerSettings
+from qodalis_cli_server_abstractions import split_shell_words
 from .shapes import (
     BUILTIN_NETWORKS,
     COMPOSE_CONFIG_FILES,
@@ -48,11 +50,22 @@ OPERATION_EVENT = "docker:operation"
 DEFAULT_SHELL = ["/bin/sh", "-c", "command -v bash >/dev/null 2>&1 && exec bash || exec sh"]
 MAX_OPERATIONS = 50
 EXEC_OUTPUT_CAP = 1024 * 1024
-COMPOSE_FILE_CAP = 256 * 1024
+COMPOSE_FILE_CAP = cmp.COMPOSE_FILE_CAP
+read_compose_file = cmp.read_compose_file
+COMPOSE_NOT_FOUND = "the docker compose CLI was not found on this server"
+COMPOSE_NO_ROOTS = "no composeRoots are set"
+COMPOSE_DOWN_SECONDS = 120
+COMPOSE_CONFIG_SECONDS = 60
+COMPOSE_CHECK_CACHE_SECONDS = 60
+MAX_COMPOSE_PROCESSES = 5
 CONTAINER_ACTIONS = ("start", "stop", "restart", "kill", "pause", "unpause")
 _RESOURCE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,254}$")
 
 logger = logging.getLogger("qcli.plugin.docker")
+
+
+def _is_admin(caller: Any) -> bool:
+    return caller.admin if isinstance(caller, DockerCaller) else True
 
 
 
@@ -62,6 +75,8 @@ class DockerCaller:
 
     name: Optional[str] = None
     signed_in: bool = False
+    #: Holds ``docker:admin`` (a server without sign-in has no identity: everything is allowed).
+    admin: bool = True
 
 
 # a plain string is the name of a signed-in user
@@ -93,49 +108,7 @@ def _sorted(items: list[Any], key: Callable[[Any], str]) -> list[Any]:
     return sorted(items, key=key)
 
 
-def read_compose_file(path: str, roots: list[str], max_bytes: int) -> Optional[str]:
-    """A compose file that may be shown: an absolute path ending in .yml/.yaml whose real path lies under the real path
-    of one of ``roots``, a regular file of at most ``max_bytes`` bytes (checked on the open file, which is read for at
-    most that many bytes).  Anything else is ``None``, without an error: the label that names the file is written by
-    whoever created the container."""
-    if not isinstance(path, str) or not os.path.isabs(path) or not re.search(r"\.ya?ml$", path, re.IGNORECASE):
-        return None
-    try:
-        real = os.path.realpath(path)
-        if not re.search(r"\.ya?ml$", real, re.IGNORECASE):
-            return None
-        inside = False
-        for root in roots:
-            if not isinstance(root, str) or not os.path.isabs(root):
-                continue
-            try:
-                r = os.path.realpath(root)
-            except OSError:
-                continue
-            if not os.path.exists(r):
-                continue
-            if real == r or real.startswith(r if r.endswith(os.sep) else r + os.sep):
-                inside = True
-                break
-        if not inside:
-            return None
-        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
-        fd = os.open(real, flags)
-        try:
-            st = os.fstat(fd)
-            if not stat.S_ISREG(st.st_mode) or st.st_size > max_bytes:
-                return None
-            data = b""
-            while len(data) < max_bytes:
-                chunk = os.read(fd, max_bytes - len(data))
-                if not chunk:
-                    break
-                data += chunk
-            return data.decode("utf-8", errors="replace")
-        finally:
-            os.close(fd)
-    except OSError:
-        return None
+read_compose_file = cmp.read_compose_file
 
 
 class HostContext:
@@ -150,6 +123,8 @@ class OperationRecord:
         self.done: "asyncio.Future[None]" = asyncio.get_running_loop().create_future()
         self.last_progress_event = 0.0
         self.task: Optional["asyncio.Task[None]"] = None
+        #: ``<host>/<stack>`` of a running ``stack-up``: one per stack.
+        self.key: Optional[str] = None
 
 
 class DockerService:
@@ -159,7 +134,8 @@ class DockerService:
         self, settings: Callable[[], DockerSettings], *, audit: Optional[AuditFn] = None, publish: Optional[PublishFn] = None,
         log: Optional[logging.Logger] = None, now: Optional[Callable[[], datetime]] = None,
         new_id: Optional[Callable[[], str]] = None, stats_gap_seconds: Optional[float] = None,
-        pull_silence_seconds: Optional[float] = None,
+        pull_silence_seconds: Optional[float] = None, compose_timeout_seconds: Optional[float] = None,
+        compose_down_timeout_seconds: Optional[float] = None,
     ) -> None:
         self._settings = settings
         self._audit = audit
@@ -173,6 +149,15 @@ class DockerService:
         self._operations: list[OperationRecord] = []
         self._warned: set[str] = set()
         self._tasks: set["asyncio.Task[Any]"] = set()
+        self._compose_timeout = compose_timeout_seconds
+        self._compose_down_timeout = compose_down_timeout_seconds
+        #: The compose processes that run now (killed when the service stops).
+        self._compose_processes: set[Any] = set()
+        self._compose_gate: Optional["asyncio.Semaphore"] = None
+        self._compose_checks: dict[str, dict[str, Any]] = {}
+        self._compose_checking: dict[str, "asyncio.Future[None]"] = {}
+        #: ``<host>/<stack>`` of the compose changes that run now (an ``up`` blocks the others on the same stack).
+        self._busy_stacks: set[str] = set()
 
     # -- basics -----------------------------------------------------------------------------------------------------
 
@@ -330,7 +315,8 @@ class DockerService:
         except asyncio.CancelledError:
             raise
         except Exception as err:
-            await record({**properties, "error": _message(err)}, f"{details} (failed: {_message(err)})")
+            shown = getattr(err, "audit_message", None) or _message(err)
+            await record({**properties, "error": shown}, f"{details} (failed: {shown})")
             raise
         await record({**properties, **(extra(result) if extra else {})}, details)
         return result
@@ -961,14 +947,29 @@ class DockerService:
 
     # -- operations (pulls) -----------------------------------------------------------------------------------------
 
-    def operations(self) -> dict[str, Any]:
-        return {"operations": [dict(r.op) for r in reversed(self._operations[-MAX_OPERATIONS:])]}
+    @staticmethod
+    def public_operation(op: dict[str, Any], admin: bool = True) -> dict[str, Any]:
+        """A copy of the operation; for a caller without ``docker:admin`` a ``stack-up`` has no log and no message."""
+        copy = dict(op)
+        if op.get("kind") == "stack-up" and not admin:
+            copy["log"] = []
+            copy.pop("message", None)
+        return copy
 
-    def operation(self, op_id: str) -> dict[str, Any]:
+    def operation_for_readers(self, op: dict[str, Any]) -> dict[str, Any]:
+        """The operation as callers without ``docker:admin`` may see it (the event personalizer of the plugin uses it)."""
+        return self.public_operation(op, False)
+
+    def operations(self, caller: Caller = None) -> dict[str, Any]:
+        admin = _is_admin(caller)
+        return {"operations": [self.public_operation(r.op, admin) for r in reversed(self._operations[-MAX_OPERATIONS:])]}
+
+    def operation(self, op_id: str, caller: Caller = None) -> dict[str, Any]:
+        admin = _is_admin(caller)
         record = next((r for r in self._operations if r.op["id"] == op_id), None)
         if record is None:
             raise DockerError(404, f"no such operation: {op_id}")
-        return {"operation": dict(record.op)}
+        return {"operation": self.public_operation(record.op, admin)}
 
     async def wait_operation(self, op_id: str) -> dict[str, Any]:
         """Resolves when the operation ended (done or failed)."""
@@ -986,18 +987,23 @@ class DockerService:
 
     async def _start_operation(
         self, kind: str, title: str, host: str, caller: Caller, run: Callable[[Callable[[dict[str, Any]], None]], Awaitable[Optional[str]]],
+        key: Optional[str] = None,
     ) -> dict[str, Any]:
         if len([r for r in self._operations if r.op["state"] == "running"]) >= MAX_RUNNING_OPERATIONS:
             raise DockerError(409, f"too many operations are running ({MAX_RUNNING_OPERATIONS} at most)")
-        op: dict[str, Any] = {"id": self._new_id(), "kind": kind, "title": title, "state": "running", "startedAt": self._iso(), "progress": None}
+        op: dict[str, Any] = {
+            "id": self._new_id(), "kind": kind, "title": title, "state": "running", "startedAt": self._iso(), "progress": None, "log": [],
+        }
         if as_caller(caller).name:
             op["user"] = as_caller(caller).name
         op["host"] = host
         record = OperationRecord(op)
+        record.key = key
 
         async def publish() -> None:
             try:
                 if self._publish is not None:
+                    # once, to docker:read; the plugin's personalizer reduces a stack-up for sockets without docker:admin
                     await self._publish(OPERATION_EVENT, dict(op), "docker:read")
             except Exception:  # noqa: BLE001 - an event nobody gets is not an error
                 pass
@@ -1126,8 +1132,28 @@ class DockerService:
 
     # -- stacks -----------------------------------------------------------------------------------------------------
 
+    def _compose_roots(self) -> list[str]:
+        roots = self.settings.compose_roots
+        return [r for r in roots if isinstance(r, str) and r.strip() and os.path.isabs(r)] if isinstance(roots, list) else []
+
+    def _compose_file_of(self, h: HostContext, name: str, config_files: list[str]) -> Optional[str]:
+        """The compose file of a stack: the first of the stack's ``config_files`` label (only on a unix socket host, and it
+        must pass the checks of the roots) and ``<root>/<name>/compose.yaml|compose.yml|docker-compose.yml|docker-compose.yaml``."""
+        roots = self._compose_roots()
+        if not roots:
+            return None
+        label = config_files[0] if config_files else None
+        if label and h.client.is_unix_socket and cmp.check_compose_file(label, roots):
+            return label
+        return cmp.find_root_compose_file(name, roots)
+
     @staticmethod
-    def _stack_of(name: str, containers: list[dict[str, Any]]) -> dict[str, Any]:
+    def _label_files(containers: list[dict[str, Any]]) -> list[str]:
+        first = next((c for c in containers if c["labels"].get(COMPOSE_CONFIG_FILES)), None)
+        return [x.strip() for x in ((first["labels"][COMPOSE_CONFIG_FILES] if first else "") or "").split(",") if x.strip()]
+
+    @staticmethod
+    def _stack_of(name: str, containers: list[dict[str, Any]], compose_file: Optional[str] = None) -> dict[str, Any]:
         running = len([c for c in containers if c["state"] == "running"])
         first = next((c for c in containers if c["labels"].get(COMPOSE_WORKING_DIR) or c["labels"].get(COMPOSE_CONFIG_FILES)), None)
         files = (first["labels"].get(COMPOSE_CONFIG_FILES) if first else None) or ""
@@ -1139,16 +1165,39 @@ class DockerService:
             "services": sorted({c["service"] for c in containers if c["service"]}),
             "workingDir": (first["labels"].get(COMPOSE_WORKING_DIR) if first else None) or "",
             "configFiles": [s.strip() for s in files.split(",") if s.strip()],
+            "composeFile": compose_file,
         }
+
+    @staticmethod
+    def _down_stack(name: str, file: str) -> dict[str, Any]:
+        return {"name": name, "state": "down", "containers": 0, "running": 0, "services": [], "workingDir": os.path.dirname(file), "configFiles": [file], "composeFile": file}
+
+    async def _hidden_projects(self, h: HostContext) -> set[str]:
+        """The compose projects all of whose containers are hidden (they do not exist for the caller, folder or not)."""
+        projects: dict[str, bool] = {}
+        for c in await self._all_raw_containers(h):
+            project = (c.get("Labels") or {}).get(COMPOSE_PROJECT)
+            if project:
+                projects[project] = projects.get(project, True) and self.is_hidden(container_name(c), c.get("Labels") or {})
+        return {p for p, all_hidden in projects.items() if all_hidden}
 
     async def stacks(self, host_name: Optional[str] = None) -> dict[str, Any]:
         h = self.host(host_name)
-        containers = [self._map(c) for c in await self._raw_containers(h)]
+        everything = await self._all_raw_containers(h)
+        containers = [self._map(c) for c in self._visible(everything)]
         groups: dict[str, list[dict[str, Any]]] = {}
         for c in containers:
             if c["stack"]:
                 groups.setdefault(c["stack"], []).append(c)
-        stacks = [self._stack_of(name, items) for name, items in groups.items()]
+        stacks = [self._stack_of(name, items, self._compose_file_of(h, name, self._label_files(items))) for name, items in groups.items()]
+        # a folder of a root with a compose file is a stack even without containers (unless all its containers are hidden)
+        hidden = {
+            (c.get("Labels") or {}).get(COMPOSE_PROJECT) for c in everything
+            if (c.get("Labels") or {}).get(COMPOSE_PROJECT) and self.is_hidden(container_name(c), c.get("Labels") or {})
+        } - set(groups)
+        for name, file in cmp.discover_compose_stacks(self._compose_roots()):
+            if name not in groups and name not in hidden:
+                stacks.append(self._down_stack(name, file))
         return {"host": h.name, "stacks": _sorted(stacks, lambda s: s["name"])}
 
     async def _stack_containers(self, h: HostContext, name: str) -> list[dict[str, Any]]:
@@ -1159,16 +1208,360 @@ class DockerService:
 
     async def stack(self, host_name: Optional[str], name: str) -> dict[str, Any]:
         h = self.host(host_name)
-        containers = await self._stack_containers(h, name)
-        stack = self._stack_of(name, containers)
-        compose_file = None
-        path = stack["configFiles"][0] if stack["configFiles"] else None
-        roots = self.settings.compose_roots if isinstance(self.settings.compose_roots, list) else []
-        if path and h.client.is_unix_socket and roots:
-            content = read_compose_file(path, roots, COMPOSE_FILE_CAP)
-            if content is not None:
-                compose_file = {"path": path, "content": content}
+        containers = _sorted([c for c in (self._map(r) for r in await self._raw_containers(h)) if c["stack"] == name], lambda c: c["name"])
+        roots = self._compose_roots()
+        if containers:
+            stack = self._stack_of(name, containers, self._compose_file_of(h, name, self._label_files(containers)))
+        else:
+            file = cmp.find_root_compose_file(name, roots)
+            if not file or name in await self._hidden_projects(h):
+                raise DockerError(404, f"no such stack: {name}")
+            stack = self._down_stack(name, file)
+        content = cmp.read_compose_file(stack["composeFile"], roots) if stack["composeFile"] else None
+        compose_file = {"path": stack["composeFile"], "content": content} if stack["composeFile"] and content is not None else None
         return {"host": h.name, "stack": stack, "containers": containers, "composeFile": compose_file}
+
+    # -- compose (the docker compose CLI of the server's machine) ---------------------------------------------------
+
+    def _compose_words(self) -> list[str]:
+        words = split_shell_words((self.settings.compose_command or "").strip() or "docker compose")
+        return words or ["docker", "compose"]
+
+    def _compose_env(self) -> dict[str, str]:
+        return cmp.compose_environment(self.settings.compose_env if isinstance(self.settings.compose_env, list) else [])
+
+    def _gate(self) -> "asyncio.Semaphore":
+        if self._compose_gate is None:
+            self._compose_gate = asyncio.Semaphore(MAX_COMPOSE_PROCESSES)
+        return self._compose_gate
+
+    async def _run_compose(self, argv: list[str], cwd: str, env: dict[str, str], timeout: float, on_lines: Optional[Callable[[list[str]], None]] = None, gated: bool = True) -> cmp.ComposeRunResult:
+        """Runs the CLI (at most 5 compose processes at once besides the operations: more wait)."""
+        if not gated:
+            return await cmp.run_compose(argv, cwd, env, timeout, on_lines, self._compose_processes)
+        async with self._gate():
+            return await cmp.run_compose(argv, cwd, env, timeout, on_lines, self._compose_processes)
+
+    def _assert_compose_host(self, name: str) -> None:
+        """409 for a host compose may not change (``composeHosts``, default only ``local``)."""
+        hosts = self.settings.compose_hosts if isinstance(self.settings.compose_hosts, list) else [LOCAL_HOST]
+        if name not in hosts:
+            raise DockerError(409, f"compose is not enabled for host {name}")
+
+    async def compose(self, host_name: Optional[str] = None) -> dict[str, Any]:
+        """Whether the compose CLI answers (``version --short``, 5 s, cached for 60 s, one check at a time) and the roots it
+        works under."""
+        roots = self._compose_roots()
+        if not roots:
+            return {"available": False, "roots": roots, "error": COMPOSE_NO_ROOTS}
+        h = self.host(host_name)
+        hosts = self.settings.compose_hosts if isinstance(self.settings.compose_hosts, list) else [LOCAL_HOST]
+        if h.name not in hosts:
+            return {"available": False, "roots": roots, "error": f"compose is not enabled for host {h.name}"}
+        key = json.dumps([self._compose_words(), h.name])
+        cached = self._compose_checks.get(key)
+        if cached is None or time.monotonic() - cached["at"] > COMPOSE_CHECK_CACHE_SECONDS:
+            pending = self._compose_checking.get(key)
+            if pending is None:
+                async def check() -> None:
+                    try:
+                        argv, env = self._compose_invocation(h, ["version", "--short"])
+                        res = await self._run_compose(argv, os.getcwd(), env, 5)
+                        entry: dict[str, Any] = {"at": time.monotonic()}
+                        if res.spawn_error is not None or res.timed_out or res.exit_code != 0:
+                            entry["error"] = COMPOSE_NOT_FOUND if res.spawn_error is not None or res.timed_out else (res.lines[-1] if res.lines else COMPOSE_NOT_FOUND)
+                        else:
+                            entry["version"] = res.lines[-1] if res.lines else ""
+                        self._compose_checks[key] = entry
+                    finally:
+                        self._compose_checking.pop(key, None)
+
+                pending = asyncio.ensure_future(check())
+                self._compose_checking[key] = pending
+            await asyncio.shield(pending)
+        entry = self._compose_checks[key]
+        if entry.get("error"):
+            return {"available": False, "roots": roots, "error": entry["error"]}
+        return {"available": True, "version": entry.get("version", ""), "roots": roots}
+
+    async def _assert_compose(self, host_name: Optional[str]) -> None:
+        info = await self.compose(host_name)
+        if not info["available"]:
+            raise DockerError(409, info.get("error") or COMPOSE_NOT_FOUND)
+
+    def _compose_invocation(self, h: HostContext, args: list[str]) -> tuple[list[str], dict[str, str]]:
+        """The CLI's words and the host's connection as docker's global flags (always, the default socket included, so the
+        server's own docker context or ``DOCKER_HOST`` can never pick another engine), in a minimal environment."""
+        words = self._compose_words()
+        c = h.client.connection
+        env = self._compose_env()
+        if cmp.is_legacy_compose(words):
+            # docker-compose has no global connection flags: DOCKER_HOST cannot carry separate TLS files
+            if c["tls"]:
+                raise DockerError(400, 'compose on a TLS host needs "docker compose"')
+            env["DOCKER_HOST"] = c["tcp"] if c["tcp"] else f"unix://{c['unixPath']}"
+            return [*words, *args], env
+        flags = ["--host", c["tcp"] if c["tcp"] else f"unix://{c['unixPath']}"]
+        if c["tls"]:
+            flags.append("--tlsverify" if c["tlsVerify"] else "--tls")
+            if c["tlsCa"]:
+                flags += ["--tlscacert", c["tlsCa"]]
+            if c["tlsCert"]:
+                flags += ["--tlscert", c["tlsCert"]]
+            if c["tlsKey"]:
+                flags += ["--tlskey", c["tlsKey"]]
+        # the global flags come right after the program (``docker --host x compose ...``)
+        return [words[0], *flags, *words[1:], *args], env
+
+    @staticmethod
+    def _assert_stack_name(name: Any) -> None:
+        if not isinstance(name, str) or not cmp.STACK_NAME.match(name):
+            raise DockerError(400, "invalid stack name")
+
+    async def _stack_containers_unfiltered(self, h: HostContext, name: str) -> list[dict[str, Any]]:
+        """The containers of a stack as the engine lists them, hidden ones included (they decide what may be changed)."""
+        return [c for c in await self._all_raw_containers(h) if (c.get("Labels") or {}).get(COMPOSE_PROJECT) == name]
+
+    def _assert_stack_changeable(self, name: str, raw: list[dict[str, Any]]) -> None:
+        """409 when a container of the stack is protected or hidden: compose would change it."""
+        protected = next((m for m in (self._map(c) for c in raw) if m["protected"]), None)
+        if protected:
+            raise DockerError(409, f"container {protected['name']} is protected")
+        if any(self.is_hidden(container_name(c), c.get("Labels") or {}) for c in raw):
+            raise DockerError(409, f"stack {name} has containers this plugin may not change")
+
+    def _updating(self, h: HostContext, name: str) -> bool:
+        key = f"{h.name}/{name}"
+        return any(r.key == key and r.op["state"] == "running" for r in self._operations)
+
+    def _assert_not_updating(self, h: HostContext, name: str) -> None:
+        if self._updating(h, name):
+            raise DockerError(409, f"stack {name} is already being updated")
+
+    @staticmethod
+    def _seconds(value: float) -> str:
+        return str(int(value)) if float(value).is_integer() else str(value)
+
+    async def up_stack(self, host_name: Optional[str], name: str, body: Optional[dict[str, Any]] = None, caller: Caller = None) -> dict[str, Any]:
+        """Runs compose ``up`` of a stack in the background (kind ``stack-up``); 202 with the operation."""
+        body = body or {}
+        event = "docker.stack.up"
+        await self._refusing(caller, host_name, event, "stack", name, f"deploy stack {name}", {"stack": name}, self.assert_writable)
+        self._assert_stack_name(name)
+        if body.get("pull") is not None and not isinstance(body.get("pull"), bool):
+            raise DockerError(400, "pull must be true or false")
+        if body.get("file") is not None and not isinstance(body.get("file"), str):
+            raise DockerError(400, "file must be a path")
+        h = self.host(host_name)
+        self._assert_compose_host(h.name)
+        await self._assert_compose(h.name)
+        self._compose_invocation(h, [])  # a host the CLI cannot reach (docker-compose on a TLS host) is 400 before anything runs
+        raw = await self._stack_containers_unfiltered(h, name)
+        await self._refusing(caller, h.name, event, "stack", name, f"deploy stack {name}", {"stack": name}, lambda: self._assert_stack_changeable(name, raw))
+        mapped = [self._map(c) for c in raw if not self.is_hidden(container_name(c), c.get("Labels") or {})]
+        file = self._compose_file_of(h, name, self._label_files(mapped))
+        if not file and body.get("file") is not None:
+            # ``file`` is only for a stack that has no file by the rule, and it must pass the same checks
+            if not cmp.check_compose_file(body["file"], self._compose_roots()):
+                raise DockerError(400, "file must be a compose file under composeRoots")
+            file = body["file"]
+        if not file:
+            raise DockerError(400, f"stack {name} has no compose file under composeRoots")
+        real = cmp.check_compose_file(file, self._compose_roots())
+        if real is None:
+            raise DockerError(400, f"stack {name} has no compose file under composeRoots")
+        self._assert_not_updating(h, name)
+        limit = self._compose_timeout if self._compose_timeout is not None else float(min(3600, max(10, float(self.settings.compose_timeout_seconds or 900))))
+        pull = body.get("pull") is True
+        argv, env = self._compose_invocation(h, [f"--project-name={name}", f"--file={real}", "up", "-d", "--remove-orphans", *(["--pull", "always"] if pull else [])])
+
+        def run(update: Callable[[dict[str, Any]], None]) -> Awaitable[Optional[str]]:
+            async def go() -> Optional[str]:
+                def on_lines(lines: list[str]) -> None:
+                    update({"log": lines, **({"message": lines[-1]} if lines else {})})
+
+                res = await self._run_compose(argv, os.path.dirname(real), env, limit, on_lines, gated=False)
+                update({"log": res.lines})
+                self._compose_outcome(res, f"compose did not finish in {self._seconds(limit)} s")
+                return res.lines[-1] if res.lines else None
+
+            return self._audited(caller, h.name, event, "stack", name, f"deploy stack {name}", {"stack": name, "file": file, "pull": pull}, go)
+
+        return await self._start_operation("stack-up", f"Deploy stack {name}", h.name, caller, run, f"{h.name}/{name}")
+
+    @staticmethod
+    def _compose_outcome(res: cmp.ComposeRunResult, timeout_text: str) -> None:
+        """Raises when a compose run failed: not started, over its time, or an exit code other than 0 (compose's own text is
+        never part of the error: it can quote values)."""
+        if res.spawn_error is not None:
+            raise RuntimeError(COMPOSE_NOT_FOUND)
+        if res.timed_out:
+            raise RuntimeError(timeout_text)
+        if res.exit_code != 0:
+            raise RuntimeError(f"compose exited with code {res.exit_code}")
+
+    async def write_stack_compose(self, host_name: Optional[str], name: str, body: Optional[dict[str, Any]] = None, caller: Caller = None) -> dict[str, Any]:
+        """Writes the compose file of a stack (the existing one, or ``<first usable root>/<name>/compose.yaml``) after
+        ``config --quiet`` accepted it."""
+        event = "docker.stack.compose.write"
+        details = f"write the compose file of stack {name}"
+        await self._refusing(caller, host_name, event, "stack", name, details, {"stack": name}, self.assert_writable)
+        self._assert_stack_name(name)
+        content = (body or {}).get("content")
+        if not isinstance(content, str) or not content.strip():
+            raise DockerError(400, "content must be the compose file as text")
+        if len(content.encode("utf-8")) > COMPOSE_FILE_CAP:
+            raise DockerError(400, "the compose file is too large (256 KB at most)")
+        h = self.host(host_name)
+        self._assert_compose_host(h.name)
+        await self._assert_compose(h.name)
+        self._assert_not_updating(h, name)
+        roots = self._compose_roots()
+        visible = [c for c in (self._map(r) for r in await self._raw_containers(h)) if c["stack"] == name]
+        existing = self._compose_file_of(h, name, self._label_files(visible))
+        # a new stack goes under the first root that exists
+        root = None if existing else next((r for r in roots if os.path.isdir(r)), None)
+        if not existing and root is None:
+            raise DockerError(409, COMPOSE_NO_ROOTS)
+        target = existing if existing else os.path.join(root, name, "compose.yaml")  # type: ignore[arg-type]
+        folder = os.path.dirname(target)
+
+        async def write() -> None:
+            created = False
+            temp: Optional[str] = None
+            try:
+                if not existing:
+                    try:
+                        os.mkdir(folder)
+                        created = True
+                    except FileExistsError:
+                        pass
+                    except OSError as err:
+                        raise DockerError(500, f"cannot create the folder of stack {name}") from err
+                # the folder and the target are never links, and the folder's real path is under a root
+                if not cmp.is_plain_folder_under_root(folder, roots):
+                    raise DockerError(400, "the folder of the compose file is not a plain folder under composeRoots")
+                mode = 0o644
+                try:
+                    st = os.lstat(target)
+                    if stat.S_ISLNK(st.st_mode):
+                        raise DockerError(400, "the compose file is a symbolic link")
+                    mode = stat.S_IMODE(st.st_mode)  # a replaced file keeps its permissions
+                except FileNotFoundError:
+                    pass
+                # the CLI is given the real path of the folder it works in
+                real_folder = os.path.realpath(folder)
+                temp = os.path.join(real_folder, f".qcli-{name}-{re.sub('[^a-z0-9]', '', self._new_id(), flags=re.IGNORECASE)[:12]}.yaml")
+                fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), mode)
+                try:
+                    os.write(fd, content.encode("utf-8"))
+                    os.fchmod(fd, mode)
+                finally:
+                    os.close(fd)
+                argv, env = self._compose_invocation(h, [f"--project-name={name}", f"--file={temp}", "config", "--quiet"])
+                res = await self._run_compose(argv, real_folder, env, COMPOSE_CONFIG_SECONDS)
+                if res.spawn_error is not None:
+                    raise DockerError(409, COMPOSE_NOT_FOUND)
+                if res.timed_out:
+                    raise DockerError(504, f"compose config did not finish in {COMPOSE_CONFIG_SECONDS} s")
+                if res.exit_code != 0:
+                    # the caller sees compose's message; the audit log only the exit code (the message can quote values)
+                    shown_text = res.text.strip()
+                    for x in {temp, os.path.join(folder, os.path.basename(temp)), os.path.join(real_folder, os.path.basename(temp))}:
+                        shown_text = shown_text.replace(x, "compose.yaml")
+                    err = DockerError(400, (shown_text or f"compose exited with code {res.exit_code}")[:2000])
+                    err.audit_message = f"compose exited with code {res.exit_code}"  # type: ignore[attr-defined]
+                    raise err
+                os.replace(temp, os.path.join(real_folder, os.path.basename(target)))
+                temp = None
+            except BaseException:
+                if temp:
+                    try:
+                        os.unlink(temp)
+                    except OSError:
+                        pass
+                # a folder this call made goes again when anything after it failed
+                if created:
+                    try:
+                        os.rmdir(folder)
+                    except OSError:
+                        pass
+                raise
+
+        await self._audited(caller, h.name, event, "stack", name, details, {"stack": name, "file": target}, write)
+        result = await self.stack(host_name, name)
+        return {"stack": result["stack"], "composeFile": result["composeFile"] or {"path": target, "content": content}}
+
+    async def delete_stack_compose(self, host_name: Optional[str], name: str, caller: Caller = None) -> dict[str, Any]:
+        """Removes the compose file (not the folder) of a stack that has no containers."""
+        event = "docker.stack.compose.remove"
+        details = f"remove the compose file of stack {name}"
+        await self._refusing(caller, host_name, event, "stack", name, details, {"stack": name}, self.assert_writable)
+        self._assert_stack_name(name)
+        h = self.host(host_name)
+        self._assert_compose_host(h.name)
+        await self._assert_compose(h.name)
+        self._assert_not_updating(h, name)
+        if await self._stack_containers_unfiltered(h, name):
+            raise DockerError(409, f"stack {name} still has containers")
+        file = cmp.find_root_compose_file(name, self._compose_roots())
+        if not file:
+            raise DockerError(404, f"stack {name} has no compose file under composeRoots")
+
+        async def remove() -> None:
+            os.unlink(file)
+
+        await self._audited(caller, h.name, event, "stack", name, details, {"stack": name, "file": file}, remove)
+        return {"ok": True}
+
+    async def _compose_down(self, h: HostContext, name: str, file: str, volumes: bool, caller: Caller) -> dict[str, Any]:
+        """``compose down`` of a stack with a file; the answer lists what the engine no longer has (containers and networks of the project, before and after)."""
+        event = "docker.stack.down"
+        self._assert_stack_name(name)
+        self._assert_compose_host(h.name)
+        await self._assert_compose(h.name)
+        self._assert_not_updating(h, name)
+        raw = await self._stack_containers_unfiltered(h, name)
+        await self._refusing(caller, h.name, event, "stack", name, f"take down stack {name}", {"stack": name}, lambda: self._assert_stack_changeable(name, raw))
+        real = cmp.check_compose_file(file, self._compose_roots())
+        if real is None:
+            raise DockerError(400, f"stack {name} has no compose file under composeRoots")
+        argv, env = self._compose_invocation(h, [f"--project-name={name}", f"--file={real}", "down", *(["--volumes"] if volumes else [])])
+
+        async def lists() -> dict[str, list[str]]:
+            networks = await h.client.json("GET", "/networks", query={"filters": json.dumps({"label": [f"{COMPOSE_PROJECT}={name}"]}, separators=(",", ":"))}) or []
+            return {
+                "containers": [container_name(c) for c in await self._stack_containers_unfiltered(h, name)],
+                "networks": [js_str(n.get("Name")) for n in networks if js_str(n.get("Name")) not in BUILTIN_NETWORKS],
+            }
+
+        async def run() -> dict[str, Any]:
+            before = await lists()
+            limit = self._compose_down_timeout if self._compose_down_timeout is not None else COMPOSE_DOWN_SECONDS
+            res = await self._run_compose(argv, os.path.dirname(real), env, limit)
+            if res.spawn_error is not None:
+                raise DockerError(409, COMPOSE_NOT_FOUND)
+            if res.timed_out:
+                raise DockerError(504, f"compose down did not finish in {self._seconds(limit)} s")
+            after = await lists()
+            errors = [] if res.exit_code == 0 else [f"compose exited with code {res.exit_code}"]
+            return {
+                "ok": len(errors) == 0,
+                "removedContainers": sorted(c for c in before["containers"] if c not in after["containers"]),
+                "removedNetworks": sorted(n for n in before["networks"] if n not in after["networks"]),
+                "errors": errors,
+            }
+
+        return await self._audited(
+            caller, h.name, event, "stack", name, f"take down stack {name}", {"stack": name, "containers": len(raw), "compose": True, "volumes": volumes}, run,
+            lambda r: {"removedContainers": len(r["removedContainers"]), "removedNetworks": len(r["removedNetworks"]), "errors": len(r["errors"])},
+        )
+
+    def dispose(self) -> None:
+        """Kills the compose processes that run now (the server stops)."""
+        for proc in list(self._compose_processes):
+            cmp._kill_group(proc)
+        self._compose_processes.clear()
 
     async def stack_action(self, host_name: Optional[str], name: str, action: str, caller: Caller = None) -> dict[str, Any]:
         await self._refusing(
@@ -1218,11 +1611,21 @@ class DockerService:
 
         return await self._start_operation("stack-pull", f"Pull stack {name}", h.name, caller, run)
 
-    async def stack_down(self, host_name: Optional[str], name: str, caller: Caller = None) -> dict[str, Any]:
+    async def stack_down(self, host_name: Optional[str], name: str, caller: Caller = None, volumes: Any = None) -> dict[str, Any]:
         await self._refusing(
             caller, host_name, "docker.stack.down", "stack", name, f"take down stack {name}", {"stack": name}, self.assert_writable,
         )
+        if volumes is not None and not isinstance(volumes, bool):
+            raise DockerError(400, "volumes must be true or false")
         h = self.host(host_name)
+        # a stack with a compose file goes down through the compose CLI (and ``volumes`` removes its volumes)
+        if self._compose_roots():
+            visible = [c for c in (self._map(r) for r in await self._raw_containers(h)) if c["stack"] == name]
+            file = self._compose_file_of(h, name, self._label_files(visible))
+            if file:
+                return await self._compose_down(h, name, file, volumes is True, caller)
+        if volumes is True:
+            raise DockerError(400, "volumes needs a compose file")
         containers = await self._stack_containers(h, name)
         blocked = next((c for c in containers if c["protected"]), None)
 

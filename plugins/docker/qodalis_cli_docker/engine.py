@@ -265,6 +265,21 @@ class EngineClient:
         return self._endpoint.display
 
     @property
+    def connection(self) -> dict[str, Any]:
+        """How a docker CLI reaches this host (the compose CLI is started with it)."""
+        e = self._endpoint
+        host = e.host or ""
+        return {
+            "unixPath": e.socket_path,
+            "tcp": None if e.socket_path else f"tcp://{'[' + host + ']' if ':' in host else host}:{e.port}",
+            "tls": e.protocol == "https",
+            "tlsVerify": self._config.tls_verify is not False,
+            "tlsCa": self._config.tls_ca,
+            "tlsCert": self._config.tls_cert,
+            "tlsKey": self._config.tls_key,
+        }
+
+    @property
     def is_unix_socket(self) -> bool:
         """Whether the host is a unix socket (the compose file can then be read from the server's disk)."""
         return self._endpoint.socket_path is not None

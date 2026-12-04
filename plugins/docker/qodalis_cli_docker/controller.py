@@ -26,7 +26,7 @@ DOCKER_ADMIN = "docker:admin"
 #: Key under ``scope["state"]`` where an auth plugin stores the caller (shared with ``qodalis_cli.security``).
 AUTH_STATE_KEY = "qcli_auth"
 
-BODY_LIMIT = 256 * 1024
+BODY_LIMIT = 512 * 1024
 
 
 def caller_name(ctx: Any) -> Optional[str]:
@@ -49,7 +49,11 @@ def scope_auth(scope: Any) -> Any:
 
 def caller_from_auth(auth: Any) -> DockerCaller:
     """The caller of an auth context: ``signed_in`` says whether a protecting plugin signed the caller in."""
-    return DockerCaller(name=caller_name(auth), signed_in=auth is not None)
+    admin = True
+    if auth is not None:
+        can = getattr(auth, "can", None)
+        admin = bool(can(DOCKER_ADMIN)) if callable(can) else False
+    return DockerCaller(name=caller_name(auth), signed_in=auth is not None, admin=admin)
 
 
 def caller_of(request: Request) -> DockerCaller:
@@ -84,7 +88,7 @@ def _route_class(service: DockerService) -> type[APIRoute]:
     class _DockerRoute(APIRoute):
         """Applies the sign-in rule to every route, answers a refused request (:class:`DockerError`) with its status and
         ``{"error"}``, and reads JSON bodies the way the other servers do (400 for invalid JSON, 413 for a body over
-        256 KB)."""
+        512 KB)."""
 
         def get_route_handler(self) -> Callable[[Request], Awaitable[Response]]:
             original = super().get_route_handler()
@@ -176,6 +180,10 @@ def create_docker_router(service: DockerService) -> APIRouter:
     async def images(request: Request) -> Any:
         return await service.images(host(request))
 
+    @router.get("/compose")
+    async def compose(request: Request) -> Any:
+        return await service.compose(host(request))
+
     @router.get("/stacks")
     async def stacks(request: Request) -> Any:
         return await service.stacks(host(request))
@@ -201,12 +209,12 @@ def create_docker_router(service: DockerService) -> APIRouter:
         return await service.network(host(request), network_id)
 
     @router.get("/operations")
-    async def operations() -> Any:
-        return service.operations()
+    async def operations(request: Request) -> Any:
+        return service.operations(caller_of(request))
 
     @router.get("/operations/{op_id}")
-    async def operation(op_id: str) -> Any:
-        return service.operation(op_id)
+    async def operation(request: Request, op_id: str) -> Any:
+        return service.operation(op_id, caller_of(request))
 
     # ---- manage ----
     @router.post("/containers/{ref}/{action}")
@@ -281,6 +289,18 @@ def create_docker_router(service: DockerService) -> APIRouter:
 
     @router.post("/admin/stacks/{name}/down")
     async def stack_down(request: Request, name: str) -> Any:
-        return await service.stack_down(host(request), name, caller_of(request))
+        return await service.stack_down(host(request), name, caller_of(request), _body(request).get("volumes"))
+
+    @router.post("/admin/stacks/{name}/up")
+    async def stack_up(request: Request, name: str) -> Any:
+        return JSONResponse({"operation": await service.up_stack(host(request), name, _body(request), caller_of(request))}, status_code=202)
+
+    @router.put("/admin/stacks/{name}/compose")
+    async def write_compose(request: Request, name: str) -> Any:
+        return await service.write_stack_compose(host(request), name, _body(request), caller_of(request))
+
+    @router.delete("/admin/stacks/{name}/compose")
+    async def delete_compose(request: Request, name: str) -> Any:
+        return await service.delete_stack_compose(host(request), name, caller_of(request))
 
     return router

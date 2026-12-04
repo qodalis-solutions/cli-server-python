@@ -47,6 +47,21 @@ class CliDockerPlugin:
     #: The Console's Docker page and Overview card (``/qcli/modules/docker``), when a build is found.
     console_pages: list[Any] = field(default_factory=list)
     event_bus: Any = None
+    #: Seconds between the session / ``docker:exec`` re-checks of an open exec socket (tests; default: the auth plugin's, 30).
+    exec_check_interval: Optional[float] = None
+
+    @property
+    def event_personalizers(self) -> list[Any]:
+        """Per-socket reduction of ``docker:operation``: a socket without ``docker:admin`` gets no log and no message of a
+        ``stack-up`` (compose output can quote values)."""
+        service = self.service
+
+        def personalize(message: dict[str, Any], can: Callable[[str], bool]) -> Optional[dict[str, Any]]:
+            if can(DOCKER_ADMIN):
+                return message
+            return service.operation_for_readers(message)
+
+        return [("docker:operation", personalize)]
 
     @property
     def mcp_providers(self) -> list[Any]:
@@ -56,6 +71,10 @@ class CliDockerPlugin:
         except ImportError:  # without the server package
             return []
         return [DockerMcpToolProvider(self.service)]
+
+    def dispose(self) -> None:
+        """Called when the server stops: kills the compose processes that still run."""
+        self.service.dispose()
 
     def set_event_bus(self, bus: Any) -> None:
         self.event_bus = bus
@@ -69,7 +88,11 @@ class CliDockerPlugin:
         options = getattr(server, "options", None)
         if app is None or getattr(options, "cli_routes", True) is False:
             return
-        handler = create_exec_handler(self.service)
+        def users() -> Any:
+            services = getattr(getattr(server, "builder", None), "plugin_services", None)
+            return services.get("users") if services is not None else None
+
+        handler = create_exec_handler(self.service, users, self.exec_check_interval)
         routes = app.router.routes
         before = len(routes)
         for path in (EXEC_SOCKET_PATH, EXEC_SOCKET_PATH_UNVERSIONED):
@@ -95,6 +118,9 @@ class CliDockerBuilder:
         self._now: Optional[Callable[[], datetime]] = None
         self._new_id: Optional[Callable[[], str]] = None
         self._pull_silence: Optional[float] = None
+        self._compose_timeout: Optional[float] = None
+        self._compose_down_timeout: Optional[float] = None
+        self._exec_check_interval: Optional[float] = None
         self._logger: Optional[logging.Logger] = None
         self._event_bus: Any = None
 
@@ -125,9 +151,13 @@ class CliDockerBuilder:
     def set_testing(
         self, *, stats_gap_seconds: Optional[float] = None, now: Optional[Callable[[], datetime]] = None,
         new_id: Optional[Callable[[], str]] = None, pull_silence_seconds: Optional[float] = None,
+        compose_timeout_seconds: Optional[float] = None, compose_down_timeout_seconds: Optional[float] = None,
+        exec_check_interval_seconds: Optional[float] = None,
     ) -> "CliDockerBuilder":
         """Tests: the pause between the two stats samples, the clock, the operation ids and how a compose file is read."""
         self._stats_gap, self._now, self._new_id, self._pull_silence = stats_gap_seconds, now, new_id, pull_silence_seconds
+        self._compose_timeout, self._compose_down_timeout = compose_timeout_seconds, compose_down_timeout_seconds
+        self._exec_check_interval = exec_check_interval_seconds
         return self
 
     def build(self) -> CliDockerPlugin:
@@ -141,6 +171,7 @@ class CliDockerBuilder:
         service = DockerService(
             self._settings, audit=self._audit, publish=publish, log=self._logger, now=self._now, new_id=self._new_id,
             stats_gap_seconds=self._stats_gap, pull_silence_seconds=self._pull_silence,
+            compose_timeout_seconds=self._compose_timeout, compose_down_timeout_seconds=self._compose_down_timeout,
         )
         page = docker_page(self._console_dir)
         plugin = CliDockerPlugin(
@@ -156,6 +187,7 @@ class CliDockerBuilder:
             service=service,
             console_pages=[page] if page else [],
             event_bus=self._event_bus,
+            exec_check_interval=self._exec_check_interval,
         )
         holder["plugin"] = plugin
         return plugin
