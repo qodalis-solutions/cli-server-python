@@ -8,6 +8,7 @@ import asyncio
 import json
 import math
 import re
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Optional, Sequence
 
@@ -556,41 +557,88 @@ _EXEC_VALUE_FLAGS = {"user", "u", "workdir", "w", "timeout", "host"}
 _FLAG_WORD = re.compile(r"^--?([A-Za-z][\w-]*)(=.*)?$")
 
 
-def _exec_arguments(command: CliProcessCommand) -> tuple[bool, list[str]]:
-    """``-it``, ``-i``, ``-t``, ``--interactive``, ``--tty``: whether one is given, and the words after the container.  A
-    parser that takes the next word as the flag's value (``-it web``) leaves the words out of order: then the command line
-    is read again."""
-    interactive = False
-    swallowed = False
-    for key in _INTERACTIVE_FLAGS:
-        v = (command.args or {}).get(key)
-        if v is None or v is False or v == "false":
-            continue
-        interactive = True
-        if isinstance(v, str) and v != "true":
-            swallowed = True
-    if not swallowed:
-        return interactive, get_positionals(command)
+@dataclass
+class _ExecInvocation:
+    """What ``docker exec`` was typed with: its options (only those before the container), the container and the command words."""
+
+    interactive: bool = False
+    host: Optional[str] = None
+    user: Optional[str] = None
+    workdir: Optional[str] = None
+    timeout: Optional[str] = None
+    ref: Optional[str] = None
+    words: list[str] = field(default_factory=list)
+
+
+def _parse_exec(command: CliProcessCommand) -> _ExecInvocation:
+    """``docker exec [options] <container> [command...]``, as in the docker CLI: the options (``-i``, ``-t``, ``-it``,
+    ``--interactive``, ``--tty``, ``--user``/``-u``, ``--workdir``/``-w``, ``--timeout``, ``--host``, also as ``--name=value``)
+    are recognised only BEFORE the container; everything after the container word is the command, taken verbatim from the raw
+    command line and split like a shell line (quotes respected), including words that start with ``-``.  The request's own
+    ``args`` are not used when the raw line is there: its parser takes ``-a`` or ``-c`` of the command for options of this
+    command.  Without a raw line (MCP, other clients) the parsed positionals and args are used."""
     tokens = split_shell_words(command.raw_command or "")
-    start = next((i for i, t in enumerate(tokens) if t == "exec"), -1)
-    words: list[str] = []
-    i = start + 1
+    if "exec" not in tokens:
+        return _exec_from_parsed_args(command)
+    result = _ExecInvocation()
+    i = tokens.index("exec") + 1
     while i < len(tokens):
-        t = tokens[i]
-        m = _FLAG_WORD.match(t)
+        m = _FLAG_WORD.match(tokens[i])
         if not m:
-            words.append(t)
-        elif m.group(1) in _INTERACTIVE_FLAGS:
-            pass
-        elif m.group(1) in _EXEC_VALUE_FLAGS and not m.group(2):
-            i += 1
+            break  # the container
+        name = m.group(1)
+        inline = m.group(2)[1:] if m.group(2) is not None else None
+        if name in _INTERACTIVE_FLAGS and inline is None:
+            result.interactive = True
+        elif name in _EXEC_VALUE_FLAGS:
+            if inline is None:
+                i += 1
+                if i >= len(tokens):
+                    break
+                value = tokens[i]
+            else:
+                value = inline
+            if name in ("user", "u"):
+                result.user = value
+            elif name in ("workdir", "w"):
+                result.workdir = value
+            elif name == "timeout":
+                result.timeout = value
+            else:
+                result.host = value
+        else:
+            break  # an unknown option is taken as the container, which then does not exist: the error says so
         i += 1
-    return interactive, words
+    result.ref = tokens[i] if i < len(tokens) else None
+    result.words = tokens[i + 1:]
+    return result
+
+
+def _exec_from_parsed_args(command: CliProcessCommand) -> _ExecInvocation:
+    args = command.args or {}
+
+    def text(*keys: str) -> Optional[str]:
+        return next((args[k] for k in keys if isinstance(args.get(k), str) and args[k] != ""), None)
+
+    interactive = any(args.get(k) not in (None, False, "false") for k in _INTERACTIVE_FLAGS)
+    positionals = get_positionals(command)
+    timeout = args.get("timeout")
+    return _ExecInvocation(
+        interactive=interactive, host=_host_of(command), user=text("user", "u"), workdir=text("workdir", "w"),
+        timeout=None if timeout is None or timeout is True else str(timeout),
+        ref=positionals[0] if positionals else None, words=positionals[1:],
+    )
 
 
 class _ExecProcessor(_DockerProcessor):
     command = "exec"
     description = "Runs a command in a running container and prints its output"
+    documentation = (
+        "docker exec [options] <container> [command...]. Options (-i, -t, -it, --interactive, --tty, --user/-u, --workdir/-w, "
+        "--timeout, --host) go BEFORE the container; everything after the container is the command, flags included "
+        '(docker exec web ls -la /, docker exec web sh -c "echo a; exit 3"). Without a command, or with -it, it opens an '
+        "interactive session in a web terminal."
+    )
     value_required = True
     required_permissions = [DOCKER_EXEC]  # type: ignore[assignment]
     parameters = [
@@ -605,16 +653,14 @@ class _ExecProcessor(_DockerProcessor):
 
     async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
         async def body() -> Optional[int]:
-            interactive, everything = _exec_arguments(command)
-            ref = everything[0] if everything else None
-            rest = everything[1:]
+            inv = _parse_exec(command)
+            interactive, ref, user = inv.interactive, inv.ref, inv.user
             # one quoted word is a command line, as in the non-interactive form
-            words = split_shell_words(rest[0]) if len(rest) == 1 and re.search(r"\s", rest[0]) else rest
+            words = split_shell_words(inv.words[0]) if len(inv.words) == 1 and re.search(r"\s", inv.words[0]) else inv.words
             if not ref:
-                return _fail(out, "usage: docker exec <container> [command...]")
-            user = _str_arg(command, "user", "u")
+                return _fail(out, "usage: docker exec [options] <container> [command...]")
             if interactive or not words:
-                checked = await self.service.check_exec(_host_of(command), ref, _caller())
+                checked = await self.service.check_exec(inv.host, ref, _caller())
                 params: dict[str, str] = {"host": checked["host"], "container": checked["container"]["name"]}
                 if words:
                     params["cmd"] = " ".join(quote_shell_word(w) for w in words)
@@ -622,13 +668,17 @@ class _ExecProcessor(_DockerProcessor):
                     params["user"] = user
                 out.session(EXEC_SOCKET_PATH, params, title=checked["container"]["name"])
                 return 0
-            argv = split_shell_words(words[0]) if len(words) == 1 and re.search(r"\s", words[0]) else words
-            timeout = _whole_arg(command, "timeout", 1, 300)
-            if isinstance(timeout, str):
-                return _fail(out, timeout)
-            workdir = command.args.get("workdir") if isinstance(command.args.get("workdir"), str) else None
+            timeout: Optional[int] = None
+            if inv.timeout is not None:
+                try:
+                    number = float(inv.timeout)
+                except ValueError:
+                    number = float("nan")
+                if number != number or not number.is_integer() or number < 1 or number > 300:
+                    return _fail(out, "Error: --timeout must be a whole number from 1 to 300")
+                timeout = int(number)
             result = await self.service.exec(
-                _host_of(command), ref, {"command": argv, "user": user, "workdir": workdir, "timeoutSeconds": timeout}, _caller(),
+                inv.host, ref, {"command": words, "user": user, "workdir": inv.workdir, "timeoutSeconds": timeout}, _caller(),
             )
             if result["stdout"]:
                 out.text(re.sub(r"\n\Z", "", result["stdout"]))

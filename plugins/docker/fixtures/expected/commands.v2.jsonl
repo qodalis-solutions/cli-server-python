@@ -49,11 +49,18 @@
 {"command":"docker exec worker ls","exitCode":1,"outputs":[{"type":"text","value":"Error: container cf6d6effe9fdb6c88276b28c43cd3640e0ce699337079772e347490f414568fc is not running","style":"error"}]}
 {"command":"docker exec postgres-prod ls {\"protect\":[\"postgres*\"]}","exitCode":1,"outputs":[{"type":"text","value":"Error: container postgres-prod is protected","style":"error"}]}
 {"command":"docker exec web ls {\"readOnly\":true}","exitCode":1,"outputs":[{"type":"text","value":"Error: the Docker plugin is read-only","style":"error"}]}
-{"command":"docker exec web \"sleep 60\" --timeout 1","exitCode":1,"outputs":[{"type":"text","value":"Error: the command did not finish in 1 s","style":"error"}]}
+{"command":"docker exec --timeout 1 web \"sleep 60\"","exitCode":1,"outputs":[{"type":"text","value":"Error: the command did not finish in 1 s","style":"error"}]}
 {"command":"docker exec web","exitCode":1,"outputs":[{"type":"text","value":"This command opens an interactive session (web). Run it in a web CLI terminal, version 2.12 or newer","style":"error"}]}
 {"command":"docker exec web [sessions]","exitCode":0,"outputs":[{"type":"session","path":"/ws/v1/qcli/docker/exec","params":{"host":"local","container":"web"},"title":"web"}]}
+{"command":"docker exec web uname -a","exitCode":0,"outputs":[{"type":"text","value":"Linux web 6.1.0 #1 SMP x86_64 GNU/Linux"}]}
+{"command":"docker exec web sh -c \"echo a; exit 3\"","exitCode":3,"outputs":[{"type":"text","value":"a"}]}
+{"command":"docker exec web ls -la /","exitCode":0,"outputs":[{"type":"text","value":"total 0"}]}
+{"command":"docker exec web echo --host remote","exitCode":0,"outputs":[{"type":"text","value":"--host remote"}]}
+{"command":"docker exec -u root web id -un","exitCode":0,"outputs":[{"type":"text","value":"root"}]}
+{"command":"docker exec -it web sh -c \"echo hi\" [sessions]","exitCode":0,"outputs":[{"type":"session","path":"/ws/v1/qcli/docker/exec","params":{"host":"local","container":"web","cmd":"sh \"-c\" \"echo hi\""},"title":"web"}]}
+{"command":"docker exec -it -u root web uname -a [sessions]","exitCode":0,"outputs":[{"type":"session","path":"/ws/v1/qcli/docker/exec","params":{"host":"local","container":"web","cmd":"uname \"-a\"","user":"root"},"title":"web"}]}
 {"command":"docker exec -it web sh [sessions]","exitCode":0,"outputs":[{"type":"session","path":"/ws/v1/qcli/docker/exec","params":{"host":"local","container":"web","cmd":"sh"},"title":"web"}]}
-{"command":"docker exec -it web \"bash -l\" --user root [sessions]","exitCode":0,"outputs":[{"type":"session","path":"/ws/v1/qcli/docker/exec","params":{"host":"local","container":"web","cmd":"bash \"-l\"","user":"root"},"title":"web"}]}
+{"command":"docker exec -it --user root web \"bash -l\" [sessions]","exitCode":0,"outputs":[{"type":"session","path":"/ws/v1/qcli/docker/exec","params":{"host":"local","container":"web","cmd":"bash \"-l\"","user":"root"},"title":"web"}]}
 {"command":"docker exec -it web sh","exitCode":1,"outputs":[{"type":"text","value":"This command opens an interactive session (web). Run it in a web CLI terminal, version 2.12 or newer","style":"error"}]}
 {"command":"docker exec worker [sessions]","exitCode":1,"outputs":[{"type":"text","value":"Error: container worker is not running","style":"error"}]}
 {"command":"docker exec web {\"readOnly\":true} [sessions]","exitCode":1,"outputs":[{"type":"text","value":"Error: the Docker plugin is read-only","style":"error"}]}
