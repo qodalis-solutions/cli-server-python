@@ -98,8 +98,26 @@ def wait_op(s: Stack, op_id: str) -> Any:
     return s.get(f"/operations/{op_id}").json()["operation"]
 
 
-def up_args(project: str, file: str) -> list[str]:
-    return [f"--project-name={project}", f"--file={file}", "up", "-d", "--remove-orphans"]
+class _Like:
+    """Equal to a string that matches the pattern (the private file of an ``up`` has a random folder)."""
+
+    def __init__(self, pattern: str) -> None:
+        self.pattern = pattern
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, str) and re.search(self.pattern, other) is not None
+
+    def __repr__(self) -> str:
+        return f"<like {self.pattern}>"
+
+
+def up_args(project: str, file: str) -> list[Any]:
+    """``up`` runs the checked configuration from a private temp file, with the stack's folder (the compose file's own folder) as
+    project directory and no .env."""
+    return [
+        f"--project-name={project}", _Like(r"qcli-compose-[^/]+/compose\.json$"), f"--project-directory={os.path.dirname(file)}", "--env-file=/dev/null",
+        "up", "-d", "--remove-orphans",
+    ]
 
 
 def own(call: Any) -> list[str]:
@@ -450,7 +468,7 @@ def test_a_stack_without_a_file_is_400_file_serves_a_stack_without_one_by_the_ru
     assert s.post("/admin/stacks/Bad/up", {}).json() == {"error": "invalid stack name"}
     assert s.post("/admin/stacks/analytics/up", {"file": custom}).status_code == 202
     wait_op(s, "op-2")
-    assert own(calls_with(h, "up")[-1])[1] == f"--file={os.path.join(h.compose_root, 'analytics', 'compose.yaml')}"
+    assert own(calls_with(h, "up")[-1])[2] == f"--project-directory={os.path.join(h.compose_root, 'analytics')}"
 
 
 def test_a_stack_with_a_protected_container_running_or_not_or_a_hidden_one_is_409_nothing_runs_audited(env: Env) -> None:

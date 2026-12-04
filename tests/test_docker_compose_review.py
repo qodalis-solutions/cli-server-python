@@ -476,7 +476,7 @@ def test_l6_a_root_that_is_a_link_file_and_the_working_folder_are_real_paths(env
     assert a.post("/admin/stacks/app/up", {}).status_code == 202
     wait_op(a, "op-1")
     call = up_calls(a.h)[0]
-    assert own(call)[1] == f"--file={os.path.join(real, 'app', 'compose.yaml')}"
+    assert own(call)[2] == f"--project-directory={os.path.join(real, 'app')}"
     assert call.cwd == os.path.join(real, "app")
 
 
@@ -536,5 +536,6 @@ def test_the_temp_file_of_config_quiet_is_not_shown_composes_message_names_compo
     a = env.start(settings={"compose_roots": [link], "compose_command": script})
     res = a.put("/admin/stacks/bad/compose", {"content": "x: 1\n"})
     assert res.status_code == 400
-    assert res.json()["error"] == "failed to parse compose.yaml: yaml: line 4: bad\nagain compose.yaml"
+    # the 400 carries only compose's first line
+    assert res.json()["error"] == "failed to parse compose.yaml: yaml: line 4: bad"
     assert ".qcli-" not in res.json()["error"]

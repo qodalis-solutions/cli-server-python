@@ -1,0 +1,7 @@
+{
+  "request": "POST /admin/containers {\"spec\":{\"image\":\"nginx:1.27\",\"mounts\":[{\"type\":\"bind\",\"source\":\"/data/shared/a\",\"destination\":\"/a\"},{\"type\":\"bind\",\"source\":\"/data/shared/a/b\",\"destination\":\"/b\"}]}}",
+  "status": 400,
+  "body": {
+    "error": "bind mount /data/shared/a/b lies inside the read-write bind /data/shared/a"
+  }
+}

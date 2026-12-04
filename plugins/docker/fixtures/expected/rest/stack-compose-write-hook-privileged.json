@@ -1,0 +1,7 @@
+{
+  "request": "PUT /admin/stacks/newapp/compose {\"content\":\"services: {}\\n# fake-config: {\\\"name\\\":\\\"newapp\\\",\\\"services\\\":{\\\"web\\\":{\\\"post_start\\\":[{\\\"command\\\":\\\"chown 1:1 /d\\\",\\\"privileged\\\":true}]}}}\\n\"}",
+  "status": 400,
+  "body": {
+    "error": "service web: post_start needs the allowPrivileged setting"
+  }
+}
