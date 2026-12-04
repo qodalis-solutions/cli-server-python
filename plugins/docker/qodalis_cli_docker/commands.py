@@ -76,7 +76,7 @@ def _caller() -> DockerCaller:
     try:
         from qodalis_cli import get_cli_caller  # the server package, optional here
     except ImportError:
-        return DockerCaller()
+        return DockerCaller(admin=True)
     caller = get_cli_caller()
     name = getattr(caller, "user_name", None) if caller is not None else None
     admin = True

@@ -28,6 +28,11 @@ dependencies = [
     "fastapi>=0.100.0",
 ]
 
+[project.optional-dependencies]
+# a protected server: the exec socket ends a session when its user signs out or loses docker:exec, which needs the
+# users plugin's socket_access_state (a session that cannot be supervised is refused)
+users = ["qodalis-cli-server-plugin-users>=1.0.0b39"]
+
 [project.entry-points."qodalis_cli.plugins"]
 docker = "qodalis_cli_docker.plugin:create_plugin"
 

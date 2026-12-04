@@ -26,7 +26,12 @@ EXEC_SOCKET_PATH = "/ws/v1/qcli/docker/exec"
 EXEC_SOCKET_PATH_UNVERSIONED = "/ws/qcli/docker/exec"
 
 
-async def _watch_access(websocket: WebSocket, users: Any, auth: Any, interval: Optional[float]) -> None:
+UNSUPERVISED_TEXT = "the exec session cannot be supervised on this server (update the users plugin)"
+#: Frames of the client waiting to be written to the exec: more make the reader stop taking frames.
+INBOX_FRAMES = 256
+
+
+async def _watch_access(websocket: WebSocket, users: Any, auth: Any, interval: Optional[float], on_end: Callable[[], None]) -> None:
     """Closes the socket (4401) when the session ended or its user lost ``docker:exec``; checks on every change of
     sessions, users and groups and every ``interval`` seconds."""
     seconds = interval if interval is not None else getattr(users, "external_socket_check_interval", 30.0)
@@ -56,6 +61,7 @@ async def _watch_access(websocket: WebSocket, users: Any, auth: Any, interval: O
                 state = False
             if state is True:
                 continue
+            on_end()  # the whole session ends: the exec stream, the pumps and the socket
             try:
                 await websocket.close(code=4401, reason=state if isinstance(state, str) else SESSION_ENDED)
             except Exception:  # noqa: BLE001 - already gone
@@ -99,8 +105,24 @@ def create_exec_handler(
 
         monitor: Optional["asyncio.Future[None]"] = None
         users = access() if (access is not None and auth is not None) else None
-        if users is not None and callable(getattr(users, "socket_access_state", None)):
-            monitor = asyncio.ensure_future(_watch_access(websocket, users, auth, check_interval))
+        # a signed-in session that cannot be supervised would outlive its sign-out: refused (fail closed)
+        unsupervised = auth is not None and not (users is not None and callable(getattr(users, "socket_access_state", None)))
+        state: dict[str, Any] = {"closed": False, "upgrade": None}
+        # the reader's queue is bounded: while the container does not read, no more frames are taken
+        inbox: "asyncio.Queue[Optional[dict[str, Any]]]" = asyncio.Queue(maxsize=INBOX_FRAMES)
+
+        def end_session() -> None:
+            """Ends everything of the session: no more frames, the pumps wake, the exec stream closes."""
+            state["closed"] = True
+            try:
+                inbox.put_nowait(None)
+            except asyncio.QueueFull:
+                pass
+            if state["upgrade"] is not None:
+                state["upgrade"].close()
+
+        if not unsupervised and users is not None:
+            monitor = asyncio.ensure_future(_watch_access(websocket, users, auth, check_interval, end_session))
 
         async def send(message: dict[str, Any]) -> None:
             try:
@@ -116,16 +138,13 @@ def create_exec_handler(
                 pass
 
         # The reader comes first: a client that leaves while the session starts must not leave the exec attached
-        inbox: "asyncio.Queue[Optional[dict[str, Any]]]" = asyncio.Queue()
-        state: dict[str, Any] = {"closed": False}
 
         async def read_client() -> None:
             while True:
                 try:
                     raw = await websocket.receive_text()
                 except (WebSocketDisconnect, RuntimeError):
-                    state["closed"] = True
-                    await inbox.put(None)
+                    end_session()
                     return
                 try:
                     message = json.loads(raw)
@@ -143,6 +162,8 @@ def create_exec_handler(
             except Exception:  # noqa: BLE001 - the sign-in rule
                 await websocket.close(code=4401, reason="login required")
                 return
+            if unsupervised:
+                return await refuse(UNSUPERVISED_TEXT)
             params = websocket.query_params
             container = params.get("container")
             if not container:
@@ -163,6 +184,7 @@ def create_exec_handler(
             except Exception as err:  # noqa: BLE001
                 return await refuse(getattr(err, "message", None) or str(err))
             upgrade = started
+            state["upgrade"] = started
             if state["closed"]:
                 return
 
@@ -180,8 +202,10 @@ def create_exec_handler(
 
             async def pump_client() -> None:
                 while True:
+                    if state["closed"] and inbox.empty():
+                        return
                     message = await inbox.get()
-                    if message is None:
+                    if message is None or state["closed"]:
                         return
                     if message.get("type") == "stdin" and isinstance(message.get("data"), str):
                         started.write(message["data"].encode("utf-8"))
