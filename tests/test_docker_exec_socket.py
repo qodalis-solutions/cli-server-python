@@ -200,8 +200,12 @@ def test_a_ticket_without_docker_exec_is_refused_on_the_unversioned_path_too(sta
     path = "/ws/qcli/docker/exec"
     assert _refused(h, f"container=web&ticket={_ticket(h, tokens['reader'])}", path) == ([], 4403, "forbidden")
     assert _refused(h, "container=web", path) == ([], 4401, "unauthorized")
-    with h.client.websocket_connect(f"{path}?container=web&ticket={_ticket(h, tokens['exec'])}") as ws:
+    ws = h.client.websocket_connect(f"{path}?container=web&ticket={_ticket(h, tokens['exec'])}")
+    ws.__enter__()
+    try:
         assert ws.receive_json()["type"] == "ready"
+    finally:
+        h.leave(ws)
 
 
 def test_the_socket_works_for_a_plugin_mounted_late(start: Any) -> None:
@@ -235,7 +239,7 @@ def test_an_open_session_ends_with_4401_permission_removed_when_the_user_loses_d
         assert res.status_code == 200, res.text
         messages, code, reason = _drain(ws)
     finally:
-        ws.__exit__(None, None, None)
+        h.leave(ws)
     assert (code, reason) == (4401, "permission removed")
     assert not any(m.get("type") == "exit" for m in messages)
     until(lambda: h.engine.exec_sockets_closed == 1)  # the exec stream is gone
@@ -250,7 +254,7 @@ def test_an_open_session_ends_with_4401_session_ended_after_the_logout(start: An
         assert res.status_code in (200, 204), res.text
         _, code, reason = _drain(ws)
     finally:
-        ws.__exit__(None, None, None)
+        h.leave(ws)
     assert (code, reason) == (4401, "session ended")
     until(lambda: h.engine.exec_sockets_closed == 1)
 
@@ -266,7 +270,7 @@ def test_the_periodic_check_alone_ends_the_session_too(start: Any) -> None:
         assert h.client.put("/api/v1/qcli/groups/execs", headers=root, json={"permissions": ["commands:execute"]}).status_code == 200
         _, code, reason = _drain(ws)
     finally:
-        ws.__exit__(None, None, None)
+        h.leave(ws)
     assert (code, reason) == (4401, "permission removed")
 
 
@@ -279,4 +283,39 @@ def test_a_user_who_keeps_docker_exec_keeps_the_session(start: Any) -> None:
         ws.send_json({"type": "stdin", "data": "ls\r"})
         assert ws.receive_json()["data"] == "echo: ls\r"
     finally:
-        ws.__exit__(None, None, None)
+        h.leave(ws)
+
+
+# -- the fake Engine API and the plugin's client keep the exec start request's body out of the hijacked stream -------------
+
+
+def test_the_fake_engine_reads_a_delayed_and_split_start_body_before_the_stream_begins(start: Any) -> None:
+    """The body of ``POST /exec/<id>/start`` may arrive after the headers (it does on Linux): it is the request, never the
+    stdin of the hijacked stream."""
+    import json
+    import socket
+
+    h = start()
+    port = int(h.engine.endpoint.rsplit(":", 1)[1])
+    with socket.create_connection(("127.0.0.1", port), timeout=5) as raw:
+        payload = json.dumps({"Cmd": ["sh"], "Tty": True, "AttachStdin": True, "AttachStdout": True}).encode()
+        raw.sendall(b"POST /containers/web/exec HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: %d\r\nConnection: close\r\n\r\n" % len(payload) + payload)
+        answer = b""
+        while chunk := raw.recv(65536):
+            answer += chunk
+    exec_id = json.loads(answer.split(b"\r\n\r\n", 1)[1])["Id"]
+    body = json.dumps({"Detach": False, "Tty": True}).encode()
+    with socket.create_connection(("127.0.0.1", port), timeout=5) as raw:
+        raw.sendall(b"POST /exec/%s/start HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nConnection: Upgrade\r\nUpgrade: tcp\r\nContent-Length: %d\r\n\r\n" % (exec_id.encode(), len(body)))
+        time.sleep(0.15)  # the body is in a later segment than the headers
+        raw.sendall(body[:5])
+        time.sleep(0.15)
+        raw.sendall(body[5:])
+        head = b""
+        while b"\r\n\r\n" not in head:
+            head += raw.recv(1)
+        assert head.startswith(b"HTTP/1.1 101")
+        greeting = raw.recv(65536)
+        assert greeting
+        raw.sendall(b"ls\r")
+        until(lambda: h.engine.stdin == ["ls\r"])  # exactly the input, no JSON

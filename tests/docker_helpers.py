@@ -43,6 +43,8 @@ class DockerHarness:
     _dir: Optional[str] = None
     _compose_log: str = ""
     _previous_env: dict[str, Optional[str]] = field(default_factory=dict)
+    #: How many WebSocket connections the app is still serving (a handler that has not returned).
+    sockets: dict[str, int] = field(default_factory=lambda: {"open": 0})
 
     def compose_calls(self) -> list[ComposeCall]:
         """The calls the fake compose CLI received (``fixtures/compose/fake-compose.sh``), oldest first."""
@@ -62,6 +64,14 @@ class DockerHarness:
                     call.env[line[4:line.index("=")]] = line[line.index("=") + 1:]
             calls.append(call)
         return calls
+
+    def leave(self, ws: Any) -> None:
+        """Closes a test WebSocket and waits until the app's handler has returned.  The test client cancels the app as
+        soon as the ``with`` block ends: a handler still winding down (closing the exec stream, stopping its tasks) would
+        be cancelled mid-way and the cancellation surfaces in the test as ``CancelledError`` (slow runners)."""
+        ws.close(1000)
+        until(lambda: self.sockets["open"] == 0)
+        ws.__exit__(None, None, None)
 
     def close(self) -> None:
         self.client.__exit__(None, None, None)
@@ -129,9 +139,22 @@ def start_docker(
         cli.mount_plugin(plugin)
     if protect:
         protect(cli)
-    client = TestClient(cli.app)
+    sockets = {"open": 0}
+
+    async def counted(scope: Any, receive: Any, send: Any) -> None:
+        if scope["type"] != "websocket":
+            return await cli.app(scope, receive, send)
+        sockets["open"] += 1
+        try:
+            await cli.app(scope, receive, send)
+        finally:
+            sockets["open"] -= 1
+
+    client = TestClient(counted)
     client.__enter__()
-    return DockerHarness(cli, client, fake, plugin, values, audit, events, compose_root, directory, compose_log, previous_env)
+    harness = DockerHarness(cli, client, fake, plugin, values, audit, events, compose_root, directory, compose_log, previous_env)
+    harness.sockets = sockets
+    return harness
 
 
 def until(cond: Callable[[], Any], seconds: float = 5.0) -> None:
