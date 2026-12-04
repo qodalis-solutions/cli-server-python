@@ -422,6 +422,17 @@ class CliUsersPlugin:
             raise UsersApiError(403, f"missing permission: {permission}")
         return ctx
 
+    async def socket_access_state(self, ctx: Any, permission: str) -> Any:
+        """See :meth:`AuthService.socket_access_state` (for plugins with their own long-lived sockets)."""
+        return await self.auth_service.socket_access_state(ctx, permission)
+
+    def add_change_listener(self, listener: Any) -> None:
+        """Call ``listener()`` after sessions, users, groups or permissions change (must not block)."""
+        self.auth_service.add_change_listener(listener)
+
+    def remove_change_listener(self, listener: Any) -> None:
+        self.auth_service.remove_change_listener(listener)
+
     @property
     def external_socket_check_interval(self) -> float:
         """Seconds between re-checks of events/logs sockets opened through the

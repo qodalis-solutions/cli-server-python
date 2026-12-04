@@ -911,6 +911,41 @@ class AuthService:
         current = await self.revalidate_external(ctx)
         return current is not None and (permission is None or current.can(permission))
 
+    async def socket_access_state(self, ctx: Any, permission: str) -> Union[bool, str]:
+        """For a plugin's long-lived socket (the Docker exec socket): ``True`` while the session behind ``ctx`` is alive
+        and the user's permissions, resolved again now, still include ``permission``; ``False`` once the session ended
+        (logout, revoke, expiry, user disabled or deleted); ``"permission removed"`` when only the permission is gone.
+        Never extends the session."""
+        if not isinstance(ctx, AuthContext):
+            return True
+        if ctx.is_host_token:
+            return False
+        if ctx.external:
+            fresh = await self.revalidate_external(ctx)
+            if fresh is None or fresh.must_change_password:
+                return False
+            return True if fresh.can(permission) else "permission removed"
+        if ctx.api_token is not None:
+            record = await self.api_token_store.get_token(ctx.api_token.id)
+            if record is None or record.user_id != ctx.user.id:
+                return False
+            try:
+                fresh = await self.context_for_api_token(record)
+            except Exception:
+                return False
+            if fresh.must_change_password:
+                return False
+            return True if fresh.can(permission) else "permission removed"
+        if ctx.session is None:
+            return False
+        session = await self.session_store.get_session_by_id(ctx.session.id)
+        if session is None or session.user_id != ctx.user.id or self.is_expired(session):
+            return False
+        user = await self.user_store.get_user(ctx.user.id)
+        if user is None or user.id != ctx.user.id or user.disabled or user.must_change_password:
+            return False
+        return True if has_permission(await self.user_permissions(user), permission) else "permission removed"
+
     @staticmethod
     def ensure_password_changed(ctx: AuthContext) -> None:
         if ctx.must_change_password:

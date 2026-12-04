@@ -440,6 +440,13 @@ class CliServerResult:
             for asset in getattr(plugin, "asset_routes", None) or []:
                 self.app.router.routes.append(_AssetRoute(asset))
 
+        # Per-socket changes to the events a plugin publishes: ``(type, personalize(message, can))``; ``can(permission)``
+        # is the receiving socket's check (always true on a server without sign-in); ``None`` sends nothing to that socket
+        for event_type, personalize in getattr(plugin, "event_personalizers", None) or []:
+            self.event_socket_manager.set_personalizer(
+                event_type, lambda message, principal, _p=personalize: _p(message, _socket_can(principal)),
+            )
+
         # Plugins may hook into the server (e.g. the users plugin protects
         # every route and scopes events to authenticated sockets).
         on_mount = getattr(plugin, "on_mount", None)
@@ -466,6 +473,14 @@ class CliServerResult:
             )
         elif console_prefix and console_app:
             self.app.mount(console_prefix, console_app)
+
+
+def _socket_can(principal: Any) -> Callable[[str], bool]:
+    """``can(permission)`` of an event socket's principal (everything on a server without sign-in)."""
+    if principal is None:
+        return lambda _permission: True
+    can = getattr(principal, "can", None)
+    return lambda permission: bool(can(permission)) if callable(can) else False
 
 
 def _new_or_old(plugin: object, new: str, old: str) -> Any:
