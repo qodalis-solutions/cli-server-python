@@ -16,6 +16,7 @@ from ..abstractions.cli_process_command import CliProcessCommand
 from qodalis_cli_server_abstractions import (
     OUTPUT_VERSION,
     CliPromptUnavailableError,
+    CliSessionUnavailableError,
     CliStreamingOutput,
     has_output_method,
     is_stream_capable,
@@ -55,6 +56,8 @@ class ExecuteRequest(BaseModel):
     # and whether it answers prompts (``/execute/stream`` only).
     output_version: int | None = Field(alias="outputVersion", default=None)
     interactive: bool | None = None
+    # The client can open interactive sessions (output v2 ``session`` blocks).
+    sessions: bool | None = None
 
     model_config = {"populate_by_name": True}
 
@@ -189,6 +192,7 @@ def create_cli_router(
             "streaming": True,
             "outputVersion": OUTPUT_VERSION,
             "prompts": True,
+            "sessions": True,
         }
         if enable_shell:
             # users | token | custom | anonymous | locked (Appendix C1)
@@ -234,6 +238,7 @@ def create_cli_router(
         with executing_as(get_auth_context(http_request)):
             result = await executor.execute_async(
                 cmd, cancellation_event=None, output_version=request.output_version or 1,
+                sessions=request.sessions is True,
             )
         return JSONResponse(result.model_dump(by_alias=True, exclude_none=True))
 
@@ -322,6 +327,7 @@ def create_cli_router(
                         args=command.args,
                         prompt_handler=ask if stream is not None else None,
                         max_table_rows=max_table_rows,
+                        sessions=request.sessions is True,
                     )
 
                     async def run_output() -> int:
@@ -339,7 +345,7 @@ def create_cli_router(
                             yield sse_event(*item)
                         try:
                             exit_code = output_task.result()
-                        except CliPromptUnavailableError as exc:
+                        except (CliPromptUnavailableError, CliSessionUnavailableError) as exc:
                             yield sse_event("output", {"type": "text", "value": str(exc), "style": "error"})
                             exit_code = 1
                         except Exception as exc:
@@ -388,6 +394,7 @@ def create_cli_router(
                     usage_failed = None
                     response = await executor.execute_async(
                         command, cancellation_event, output_version=request.output_version or 1,
+                        sessions=request.sessions is True,
                     )
                     for output in response.outputs:
                         yield sse_event("output", output if isinstance(output, dict)
