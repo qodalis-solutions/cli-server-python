@@ -122,6 +122,8 @@ class CliDockerBuilder:
         self._new_id: Optional[Callable[[], str]] = None
         self._suffix: Optional[Callable[[], str]] = None
         self._progress_tick: Optional[float] = None
+        self._data_dir: Optional[str] = None
+        self._server_data_dir: Optional[str] = None
         self._pull_silence: Optional[float] = None
         self._compose_timeout: Optional[float] = None
         self._compose_down_timeout: Optional[float] = None
@@ -168,6 +170,13 @@ class CliDockerBuilder:
         self._progress_tick = progress_tick_seconds
         return self
 
+    def set_data_dirs(self, data_dir: str, server_data_dir: Optional[str] = None) -> "CliDockerBuilder":
+        """The plugin's own data folder (``context.data_dir``: the private compose files live under ``tmp/``) and the server's
+        (``context.server_data_dir``: a ``bindMounts`` entry that covers it is ignored)."""
+        self._data_dir = data_dir
+        self._server_data_dir = server_data_dir
+        return self
+
     def build(self) -> CliDockerPlugin:
         holder: dict[str, CliDockerPlugin] = {}
 
@@ -180,7 +189,7 @@ class CliDockerBuilder:
             self._settings, audit=self._audit, publish=publish, log=self._logger, now=self._now, new_id=self._new_id,
             stats_gap_seconds=self._stats_gap, pull_silence_seconds=self._pull_silence,
             compose_timeout_seconds=self._compose_timeout, compose_down_timeout_seconds=self._compose_down_timeout, suffix=self._suffix,
-            progress_tick_seconds=self._progress_tick,
+            progress_tick_seconds=self._progress_tick, data_dir=self._data_dir, server_data_dir=self._server_data_dir,
         )
         page = docker_page(self._console_dir)
         plugin = CliDockerPlugin(

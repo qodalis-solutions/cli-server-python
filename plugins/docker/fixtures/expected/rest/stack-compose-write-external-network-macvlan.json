@@ -1,0 +1,7 @@
+{
+  "request": "PUT /admin/stacks/newapp/compose {\"content\":\"services: {}\\n# fake-config: {\\\"name\\\":\\\"newapp\\\",\\\"services\\\":{\\\"web\\\":{\\\"networks\\\":[\\\"front\\\"]}},\\\"networks\\\":{\\\"front\\\":{\\\"name\\\":\\\"lan\\\",\\\"external\\\":true}}}\\n\"}",
+  "status": 400,
+  "body": {
+    "error": "network lan: driver macvlan needs the allowPrivileged setting"
+  }
+}

@@ -63,6 +63,21 @@
         "builtin": false
       },
       {
+        "id": "c4e8a1d2f3b4950617283a4b5c6d7e8f9a0b1c2d3e4f5061728394a5b6c7d8e9",
+        "shortId": "c4e8a1d2f3b4",
+        "name": "lan",
+        "driver": "macvlan",
+        "scope": "local",
+        "internal": false,
+        "createdAt": "2026-12-04T08:30:00Z",
+        "subnets": [
+          "192.168.50.0/24"
+        ],
+        "containers": 1,
+        "stack": null,
+        "builtin": false
+      },
+      {
         "id": "5bb31fbdba3ef83d9a52e46e83f02647e2831b87f6f94e0ce4ef457d92df569a",
         "shortId": "5bb31fbdba3e",
         "name": "none",

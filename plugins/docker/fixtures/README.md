@@ -19,9 +19,9 @@ compose/fake-compose.sh   a fake `docker compose` CLI (POSIX sh) for the compose
              `{ type, source, target, read_only }` (absolute sources), `networks` (list or map of keys), `build` as `{ context, additional_contexts, ... }`
              with an absolute context, `labels` as a map, `container_name`, `scale` or `deploy.replicas`, and top-level `volumes`/`networks`/`secrets`/`configs`
              maps whose entries carry `name`, `driver`, `driver_opts`, `file`, `external`.
-             With `--no-env-resolution` it prints the `# fake-paths: <json>` line of the file when there is one (env_file, label_file and
-             build.dockerfile kept as paths: `env_file: [{ path }]`, `label_file: [path]`, `build.dockerfile`), else the same as without the flag.
-             On `up` it records `up-file-mode=` and `up-file-content=` of the file it was given (the private copy of the checked config).
+             A file that ends in `.json` (the private copy the plugin resolves again) is printed as it is. The `--no-env-resolution` flag changes
+             nothing in the fake: the paths form is the same JSON (a service's `env_file`, `label_file` and `build.dockerfile` are written in the `# fake-config:` line).
+             On `up` it records `up-file-mode=` and `up-file-content=` of the file it was given (the second private file: the checked config).
              The tests set `composeCommand` to the script. `compose/analytics.yml` is the file of the stack `analytics`
              (a folder under the root with no containers: listed as `down`)
 expected/    what the plugin must answer for those engine answers
@@ -64,7 +64,7 @@ Other files:
 | `version.json`, `info.json`, `df.json` | `GET /version`, `GET /info`, `GET /system/df` |
 | `images.json` | `GET /images/json`: nginx (two tags), postgres, redis, shop/jobs, alpine, qodalis/agent, `busybox:musl` (unused), one dangling image |
 | `volumes.json` | `GET /volumes` (and one volume): `shop_pgdata`, `shop_cache`, `prod_pgdata` in use, `old_data` and `jobs_state` unused |
-| `networks.json` | `GET /networks` and `GET /networks/{id}` (the same objects, with their `Containers`): `bridge`, `host`, `none`, `shop_default`, `jobs_default`, `backnet` (internal) |
+| `networks.json` | `GET /networks` and `GET /networks/{id}` (the same objects, with their `Containers`): `bridge`, `host`, `none`, `shop_default`, `jobs_default`, `backnet` (internal), `lan` (driver macvlan, id `c4e8a1d2…d8e9`, used by the running `scheduler`, so a prune keeps it; for the external-network rule) |
 | `events.json` | `GET /events`, oldest first; the fake keeps those between `since` and `until` (one event is older than an hour, one is of the hidden container, one is a `network connect` whose `attributes.container` is the id of the hidden container) |
 | `logs-<name>.json` | the lines of a container's log `{ stream, time, text }`, oldest first; the fake frames them (8-byte header per line, stdout 1 / stderr 2; raw text for a TTY container) and applies `tail`, `since`, `timestamps` |
 | `stats-<name>.json` | the samples of `GET /containers/{id}/stats?stream=0`; the fake answers the n-th call with sample n mod length (two samples per container: the plugin takes two) |

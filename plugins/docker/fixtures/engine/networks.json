@@ -219,5 +219,43 @@
     "Containers": {},
     "Options": {},
     "Labels": {}
+  },
+  {
+    "Name": "lan",
+    "Id": "c4e8a1d2f3b4950617283a4b5c6d7e8f9a0b1c2d3e4f5061728394a5b6c7d8e9",
+    "Created": "2026-12-04T08:30:00.000000000Z",
+    "Scope": "local",
+    "Driver": "macvlan",
+    "EnableIPv6": false,
+    "IPAM": {
+      "Driver": "default",
+      "Options": null,
+      "Config": [
+        {
+          "Subnet": "192.168.50.0/24",
+          "Gateway": "192.168.50.1"
+        }
+      ]
+    },
+    "Internal": false,
+    "Attachable": false,
+    "Ingress": false,
+    "ConfigFrom": {
+      "Network": ""
+    },
+    "ConfigOnly": false,
+    "Containers": {
+      "9bde279ad12ac7df2fbd0c715b66b5a541ac5fbdf0b99fcd617903f276398931": {
+        "Name": "scheduler",
+        "EndpointID": "3b9f2c0d4e5a617283940a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f",
+        "MacAddress": "02:42:c0:a8:32:02",
+        "IPv4Address": "192.168.50.2/24",
+        "IPv6Address": ""
+      }
+    },
+    "Options": {
+      "parent": "eth0"
+    },
+    "Labels": {}
   }
 ]

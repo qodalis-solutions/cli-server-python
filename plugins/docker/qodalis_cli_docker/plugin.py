@@ -31,6 +31,8 @@ async def create_plugin(context: Any) -> Any:
     if not current().endpoint:
         return context.needs_configuration(provider.missing_required())
     builder = CliDockerBuilder().set_settings(current).set_audit(context.audit).set_logger(context.logger)
+    if getattr(context, "data_dir", None):
+        builder.set_data_dirs(context.data_dir, getattr(context, "server_data_dir", None))
     if getattr(context, "event_bus", None) is not None:
         builder.set_event_bus(context.event_bus)
     return builder.build()

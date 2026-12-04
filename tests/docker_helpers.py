@@ -45,6 +45,8 @@ class DockerHarness:
     _previous_env: dict[str, Optional[str]] = field(default_factory=dict)
     #: How many WebSocket connections the app is still serving (a handler that has not returned).
     sockets: dict[str, int] = field(default_factory=lambda: {"open": 0})
+    #: The server's data folder (the plugin's own is ``<data_dir>/plugin-data/docker``, the private compose files are under its ``tmp/``).
+    data_dir: str = ""
 
     def compose_calls(self) -> list[ComposeCall]:
         """The calls the fake compose CLI received (``fixtures/compose/fake-compose.sh``), oldest first."""
@@ -79,6 +81,8 @@ class DockerHarness:
         if self._dir:
             shutil.rmtree(self._dir, ignore_errors=True)
         shutil.rmtree(self.compose_root, ignore_errors=True)
+        if self.data_dir:
+            shutil.rmtree(self.data_dir, ignore_errors=True)
         for key, value in self._previous_env.items():
             if value is None:
                 os.environ.pop(key, None)
@@ -88,7 +92,7 @@ class DockerHarness:
 
 def start_docker(
     *, settings: Optional[dict[str, Any]] = None, engine: Optional[dict[str, Any]] = None, unix: bool = False, no_mount: bool = False,
-    mcp: bool = False, with_audit: bool = True, protect: Optional[Callable[[Any], Any]] = None, testing: Optional[dict[str, Any]] = None,
+    mcp: bool = False, with_audit: bool = True, no_data_dir: bool = False, protect: Optional[Callable[[Any], Any]] = None, testing: Optional[dict[str, Any]] = None,
 ) -> DockerHarness:
     directory = tempfile.mkdtemp(prefix="qd-") if unix else None
     # The fixtures' /srv is a real folder here, so the compose file can be read (it must be under a composeRoot)
@@ -117,6 +121,10 @@ def start_docker(
         counter["n"] += 1
         return f"op-{counter['n']}"
 
+    # the plugin's own data folder (the private compose files go under tmp/) and the server's (outside the compose root)
+    server_data_dir = os.path.realpath(tempfile.mkdtemp(prefix="qd-data-"))
+    plugin_data_dir = os.path.join(server_data_dir, "plugin-data", "docker")
+    os.makedirs(plugin_data_dir, exist_ok=True)
     suffixes = {"n": 0}
 
     def suffix() -> str:
@@ -129,6 +137,8 @@ def start_docker(
         .set_console_dir(False)
         .set_testing(**{"stats_gap_seconds": 0, "now": lambda: FIXTURE_NOW, "new_id": new_id, "suffix": suffix, "progress_tick_seconds": 0, **(testing or {})})
     )
+    if not no_data_dir:
+        builder.set_data_dirs(plugin_data_dir, server_data_dir)
     if with_audit:
         async def record(entry: dict[str, Any]) -> None:
             audit.append({"timestamp": int(FIXTURE_NOW.timestamp() * 1000), **entry})
@@ -160,6 +170,7 @@ def start_docker(
     client.__enter__()
     harness = DockerHarness(cli, client, fake, plugin, values, audit, events, compose_root, directory, compose_log, previous_env)
     harness.sockets = sockets
+    harness.data_dir = server_data_dir
     return harness
 
 

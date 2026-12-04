@@ -344,7 +344,7 @@ def test_networks_builtin_subnets_containers_stack_and_the_detail_without_hidden
     a = docker(settings={"hide": ["internal-*"]})
     networks = a.get("/networks").json()["networks"]
     assert [[n["name"], n["builtin"], n["containers"], n["internal"]] for n in networks] == [
-        ["backnet", False, 0, True], ["bridge", True, 2, False], ["host", True, 0, False], ["jobs_default", False, 2, False], ["none", True, 0, False], ["shop_default", False, 3, False],
+        ["backnet", False, 0, True], ["bridge", True, 2, False], ["host", True, 0, False], ["jobs_default", False, 2, False], ["lan", False, 1, False], ["none", True, 0, False], ["shop_default", False, 3, False],
     ]
     shop = next(n for n in networks if n["name"] == "shop_default")
     assert (shop["driver"], shop["scope"], shop["subnets"], shop["stack"], shop["createdAt"]) == ("bridge", "local", ["172.20.0.0/16"], "shop", "2026-12-04T08:00:00Z")

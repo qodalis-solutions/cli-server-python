@@ -1723,9 +1723,15 @@ def test_compose_the_config_check_runs_after_config_quiet_on_the_temp_file_with_
     a = start()
     assert _write_compose(a, "services:\n  web:\n    image: nginx\n").status_code == 200
     calls = [c for c in a.h.compose_calls() if "config" in c.args]
-    assert [c.args[-2:] for c in calls] == [["config", "--quiet"], ["--format", "json"], ["json", "--no-env-resolution"]]
+    # 1. config --quiet; 2. the one resolution of the file (paths kept); 3. that resolved again from a private copy, reading only what was checked
+    assert [c.args[-2:] for c in calls] == [["config", "--quiet"], ["json", "--no-env-resolution"], ["--format", "json"]]
     assert next(x for x in calls[1].args if x.startswith("--file=")) == next(x for x in calls[0].args if x.startswith("--file="))
     assert calls[1].cwd == os.path.join(a.h.compose_root, "newapp")
+    third = calls[2].args
+    assert re.search(r"plugin-data/docker/tmp/c-[^/]+/stack\.json$", next(x for x in third if x.startswith("--file=")))
+    assert f"--project-directory={os.path.join(a.h.compose_root, 'newapp')}" in third
+    assert "--env-file=/dev/null" in third
+    assert os.listdir(os.path.join(a.h.data_dir, "plugin-data", "docker", "tmp")) == []
     assert os.listdir(os.path.join(a.h.compose_root, "newapp")) == ["compose.yaml"]
 
 
@@ -1842,6 +1848,9 @@ def test_compose_build_contexts_under_the_stack_folder_ssh_secrets_entitlements_
     a = start()
     own = os.path.join(a.h.compose_root, "newapp")
     os.makedirs(os.path.join(own, "app"), exist_ok=True)
+    for dockerfile in (os.path.join(own, "Dockerfile"), os.path.join(own, "app", "Dockerfile")):
+        with open(dockerfile, "w", encoding="utf-8") as f:
+            f.write("FROM x")
 
     def build(d: dict[str, Any]) -> str:
         return cfg({"web": {"build": d}})
@@ -2084,6 +2093,8 @@ def test_third_2_build_keys_the_allowed_ones_only_registry_caches_are_fine(start
     a = start()
     own = os.path.join(a.h.compose_root, "newapp")
     os.makedirs(own, exist_ok=True)
+    with open(os.path.join(own, "Dockerfile"), "w", encoding="utf-8") as f:
+        f.write("FROM x")
 
     def build(d: dict[str, Any]) -> str:
         return cfg3({"web": {"build": {"context": own, **d}}})
@@ -2126,19 +2137,19 @@ def test_third_3_env_file_label_file_and_build_dockerfile_must_resolve_under_the
     for path, text in ((os.path.join(own, "app.env"), "A=1"), (os.path.join(own, "app", "Dockerfile"), "FROM x"), (os.path.join(root, "outside.env"), "S=1")):
         with open(path, "w", encoding="utf-8") as f:
             f.write(text)
-    # fine: inside, relative dockerfile (joined to the context), an optional file that is missing
+    # fine: inside, a relative dockerfile (joined to the context), an optional file that is missing
     ok = {"web": {"env_file": [{"path": f"{own}/app.env"}, {"path": f"{own}/gone.env", "required": False}], "label_file": [f"{own}/app.env"], "build": {"context": f"{own}/app", "dockerfile": "Dockerfile"}}}
-    assert _write_compose(a, cfg3({"web": {"build": {"context": f"{own}/app"}}}, {}, ok)).status_code == 200
+    assert _write_compose(a, cfg3(ok)).status_code == 200
     bad: list[tuple[str, dict[str, Any], str]] = [
-        ("env_file", {"web": {"env_file": [{"path": f"{root}/outside.env"}]}}, f"{root}/outside.env"),
-        ("env_file", {"web": {"env_file": [f"{root}/outside.env"]}}, f"{root}/outside.env"),
-        ("env_file", {"web": {"env_file": [{"path": f"{own}/missing.env"}]}}, f"{own}/missing.env"),
-        ("label_file", {"web": {"label_file": [f"{root}/outside.env"]}}, f"{root}/outside.env"),
-        ("build.dockerfile", {"web": {"build": {"context": f"{own}/app", "dockerfile": "../../outside.env"}}}, f"{root}/outside.env"),
-        ("build.dockerfile", {"web": {"build": {"context": f"{own}/app", "dockerfile": "/etc/passwd"}}}, "/etc/passwd"),
+        ("env_file", {"env_file": [{"path": f"{root}/outside.env"}]}, f"{root}/outside.env"),
+        ("env_file", {"env_file": [f"{root}/outside.env"]}, f"{root}/outside.env"),
+        ("env_file", {"env_file": [{"path": f"{own}/missing.env"}]}, f"{own}/missing.env"),
+        ("label_file", {"label_file": [f"{root}/outside.env"]}, f"{root}/outside.env"),
+        ("build.dockerfile", {"build": {"context": f"{own}/app", "dockerfile": "../../outside.env"}}, f"{root}/outside.env"),
+        ("build.dockerfile", {"build": {"context": f"{own}/app", "dockerfile": "/etc/passwd"}}, "/etc/passwd"),
     ]
-    for key, services, path in bad:
-        res = _write_compose(a, cfg3({"web": {"build": {"context": f"{own}/app"}}}, {}, services))
+    for key, d, path in bad:
+        res = _write_compose(a, cfg3({"web": d}))
         assert [key, res.status_code, res.json()["error"]] == [key, 400, f"service web: {key} {path} is outside the stack folder"]
     calls = [c for c in a.h.compose_calls() if "--no-env-resolution" in c.args]
     assert len(calls) > 0
@@ -2242,3 +2253,298 @@ def test_third_6_a_compose_error_in_a_400_is_cut_to_its_first_line_300_character
     second = script("cli2", '#!/bin/sh\ncase "$*" in *version*) echo v5.7.1; exit 0;; *--quiet*) exit 0;; esac\necho "first" >&2\necho "second" >&2\nexit 1\n')
     a.h.settings.compose_command = second
     assert _write_compose(a, "services: {}\n").json()["error"] == "first"
+
+
+# -- rules found in the fourth review ------------------------------------------------------------------------------------------
+
+
+def _private_tmp(a: Ctx) -> str:
+    import os
+
+    return os.path.join(a.h.data_dir, "plugin-data", "docker", "tmp")
+
+
+def test_fourth_1_label_file_is_merged_into_labels_and_the_dockerfile_read_into_dockerfile_inline(start: Callable[..., Ctx]) -> None:
+    import json
+    import os
+
+    a = start()
+    folder = os.path.join(a.h.compose_root, "inl")
+    os.makedirs(os.path.join(folder, "app"), exist_ok=True)
+    with open(os.path.join(folder, "labels.env"), "w", encoding="utf-8") as f:
+        f.write("# comment\nfile.label=from-file\nboth=file\n")
+    with open(os.path.join(folder, "app", "Dockerfile"), "w", encoding="utf-8") as f:
+        f.write("FROM alpine\nRUN echo hi\n")
+    raw = {"name": "inl", "services": {"web": {"image": "nginx", "labels": {"both": "explicit"}, "label_file": [f"{folder}/labels.env"], "build": {"context": f"{folder}/app", "dockerfile": "Dockerfile"}}}}
+    with open(os.path.join(folder, "compose.yaml"), "w", encoding="utf-8") as f:
+        f.write(f"services: {{}}\n# fake-config: {json.dumps(raw, separators=(',', ':'))}\n")
+    res = a.post("/admin/stacks/inl/up", {})
+    assert res.status_code == 202
+    a.wait(res.json()["operation"]["id"])
+    with open(os.path.join(a.h.compose_root, ".compose-calls.log"), encoding="utf-8") as f:
+        content = re.search(r"up-file-content=(.*)", f.read())
+    assert content is not None
+    run = json.loads(content.group(1))
+    assert run["services"]["web"]["labels"] == {"file.label": "from-file", "both": "explicit"}
+    assert "label_file" not in run["services"]["web"]
+    assert run["services"]["web"]["build"] == {"context": f"{folder}/app", "dockerfile_inline": "FROM alpine\nRUN echo hi\n"}
+    # the checks ran on the resolved copy, not on the stack folder: one --no-env-resolution and one from the private file
+    configs = [c for c in a.h.compose_calls() if "config" in c.args]
+    assert ["--no-env-resolution" in c.args for c in configs] == [True, False]
+    assert re.search(r"plugin-data/docker/tmp/c-[^/]+/stack\.json$", next(x for x in configs[1].args if x.startswith("--file=")))
+
+
+def test_fourth_1_a_dockerfile_over_1_mb_or_not_a_file_is_400_a_missing_default_dockerfile_is_outside_the_stack_folder(start: Callable[..., Ctx]) -> None:
+    import os
+
+    a = start()
+    own = os.path.join(a.h.compose_root, "newapp")
+    os.makedirs(os.path.join(own, "app"), exist_ok=True)
+    with open(os.path.join(own, "app", "Dockerfile"), "w", encoding="utf-8") as f:
+        f.write("x" * (1024 * 1024 + 1))
+
+    def build(d: dict[str, Any]) -> str:
+        return cfg3({"web": {"build": d}})
+    res = _write_compose(a, build({"context": f"{own}/app"}))
+    assert [res.status_code, res.json()["error"]] == [400, f"service web: build.dockerfile {own}/app/Dockerfile is not a file of 1 MB or less"]
+    os.mkdir(os.path.join(own, "noimg"))
+    res = _write_compose(a, build({"context": f"{own}/noimg"}))
+    assert [res.status_code, res.json()["error"]] == [400, f"service web: build.dockerfile {own}/noimg/Dockerfile is outside the stack folder"]
+    # dockerfile_inline needs no file
+    assert _write_compose(a, build({"context": f"{own}/noimg", "dockerfile_inline": "FROM x"})).status_code == 200
+    assert len(a.h.compose_calls()) > 0
+
+
+def test_fourth_2_a_build_context_or_a_secret_file_inside_a_read_write_bind_of_the_stack_is_400(start: Callable[..., Ctx]) -> None:
+    import os
+
+    a = start()
+    own = os.path.join(a.h.compose_root, "newapp")
+    os.makedirs(os.path.join(own, "data", "sub"), exist_ok=True)
+    for path, text in ((os.path.join(own, "data", "sub", "Dockerfile"), "FROM x"), (os.path.join(own, "data", "token.txt"), "x")):
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text)
+
+    def bind(read_only: bool = False) -> dict[str, Any]:
+        return {"type": "bind", "source": f"{own}/data", "target": "/d", **({"read_only": True} if read_only else {})}
+    res = _write_compose(a, cfg3({"web": {"volumes": [bind()], "build": {"context": f"{own}/data/sub"}}}))
+    assert [res.status_code, res.json()["error"]] == [400, f"service web: build context {own}/data/sub lies inside the read-write bind {own}/data"]
+    res = _write_compose(a, cfg3({"web": {"volumes": [bind()], "build": {"context": own, "dockerfile_inline": "FROM x", "additional_contexts": {"x": f"{own}/data/sub"}}}}))
+    assert res.json()["error"] == f"service web: build context {own}/data/sub lies inside the read-write bind {own}/data"
+    res = _write_compose(a, cfg3({"web": {"volumes": [bind()]}}, {"secrets": {"t": {"file": f"{own}/data/token.txt"}}}))
+    assert res.json()["error"] == f"secret t: file {own}/data/token.txt lies inside the read-write bind {own}/data"
+    res = _write_compose(a, cfg3({"web": {"volumes": [bind()]}}, {"configs": {"c": {"file": f"{own}/data/token.txt"}}}))
+    assert res.json()["error"] == f"config c: file {own}/data/token.txt lies inside the read-write bind {own}/data"
+    # a read-only bind, or no bind, is fine
+    assert _write_compose(a, cfg3({"web": {"volumes": [bind(True)]}}, {"secrets": {"t": {"file": f"{own}/data/token.txt"}}})).status_code == 200
+    assert _write_compose(a, cfg3({"web": {"build": {"context": f"{own}/data/sub"}}})).status_code == 200
+
+
+def test_fourth_3_logging_drivers_json_file_local_journald_none_are_free_any_other_needs_allow_privileged(start: Callable[..., Ctx]) -> None:
+    a = start(settings={"allow_privileged": False})
+    for driver in ("json-file", "local", "journald", "none"):
+        assert [driver, _write_compose(a, cfg3({"web": {"logging": {"driver": driver, "options": {"max-size": "1m"}}}})).status_code] == [driver, 200]
+    res = _write_compose(a, cfg3({"web": {"logging": {"driver": "gelf"}}}))
+    assert [res.status_code, res.json()["error"]] == [400, "service web: logging driver gelf needs the allowPrivileged setting"]
+    res = a.post("/admin/containers", {"spec": {"image": "nginx:1.27", "logDriver": "syslog"}})
+    assert [res.status_code, res.json()["error"]] == [400, "logDriver syslog needs the allowPrivileged setting"]
+    for driver in ("json-file", "local", "journald", "none"):
+        assert a.post("/admin/containers", {"spec": {"image": "nginx:1.27", "logDriver": driver, "logOptions": {"a": "b"}}}).status_code == 202
+    a.h.settings.allow_privileged = True
+    assert a.post("/admin/containers", {"spec": {"image": "nginx:1.27", "logDriver": "syslog"}}).status_code == 202
+
+
+def test_fourth_3_a_log_driver_the_container_already_has_is_kept_on_an_edit(start: Callable[..., Ctx]) -> None:
+    a = start(settings={"allow_privileged": True})
+    a.create({"name": "logger", "image": "nginx:1.27", "logDriver": "syslog"})
+    a.h.settings.allow_privileged = False
+    # the existing syslog driver is a power now (the edit rule), so only in-place edits stay free
+    assert a.edit("logger", lambda s: with_(s, memoryBytes=67108864))["state"] == "done"
+
+
+def test_fourth_4_annotations_run_oci_and_io_containerd_need_allow_privileged(start: Callable[..., Ctx]) -> None:
+    a = start(settings={"allow_privileged": False})
+    for key in ("run.oci.keep_original_groups", "io.containerd.cri.runtime-handler"):
+        res = _write_compose(a, cfg3({"web": {"annotations": {key: "1"}}}))
+        assert [key, res.status_code, res.json()["error"]] == [key, 400, f"service web: annotation {key} needs the allowPrivileged setting"]
+    # the list form too
+    assert _write_compose(a, cfg3({"web": {"annotations": ["run.oci.x=1"]}})).status_code == 400
+    assert _write_compose(a, cfg3({"web": {"annotations": {"com.example.note": "x"}}})).status_code == 200
+    a.h.settings.allow_privileged = True
+    assert _write_compose(a, cfg3({"web": {"annotations": {"run.oci.x": "1"}}})).status_code == 200
+
+
+def test_fourth_5_an_external_network_whose_engine_driver_is_not_bridge_or_overlay_needs_allow_privileged(start: Callable[..., Ctx]) -> None:
+    a = start(settings={"allow_privileged": False})
+
+    def ext(name: str) -> str:
+        return cfg3({"web": {"networks": ["front"]}}, {"networks": {"front": {"name": name, "external": True}}})
+    res = _write_compose(a, ext("lan"))
+    assert [res.status_code, res.json()["error"]] == [400, "network lan: driver macvlan needs the allowPrivileged setting"]
+    for fine in ("shop_default", "backnet", "not-created-yet"):
+        assert [fine, _write_compose(a, ext(fine)).status_code] == [fine, 200]
+    res = a.post("/admin/containers", {"spec": {"image": "nginx:1.27", "networks": [{"name": "lan"}]}})
+    assert [res.status_code, res.json()["error"]] == [400, "network lan: driver macvlan needs the allowPrivileged setting"]
+    # by its id too, and a network mode naming it
+    lan_id = "c4e8a1d2f3b4950617283a4b5c6d7e8f9a0b1c2d3e4f5061728394a5b6c7d8e9"
+    assert a.post("/admin/containers", {"spec": {"image": "nginx:1.27", "networks": [{"name": lan_id}]}}).status_code == 400
+    assert a.post("/admin/containers", {"spec": {"image": "nginx:1.27", "networkMode": "lan"}}).status_code == 400
+    assert a.post("/admin/containers", {"spec": {"image": "nginx:1.27", "networks": [{"name": "shop_default"}]}}).status_code == 202
+    a.h.settings.allow_privileged = True
+    assert a.post("/admin/containers", {"spec": {"image": "nginx:1.27", "networks": [{"name": "lan"}]}}).status_code == 202
+    assert _write_compose(a, ext("lan")).status_code == 200
+
+
+def test_fourth_6_the_private_files_live_under_the_data_folder_tmp_0700_one_folder_per_check_or_up_removed_after(start: Callable[..., Ctx]) -> None:
+    import os
+    import stat
+
+    a = start()
+    root = _private_tmp(a)
+    assert _write_compose(a, cfg3({"web": {"image": "nginx"}})).status_code == 200
+    assert stat.S_IMODE(os.stat(root).st_mode) == 0o700
+    assert os.listdir(root) == []
+    os.makedirs(os.path.join(a.h.compose_root, "p6"), exist_ok=True)
+    with open(os.path.join(a.h.compose_root, "p6", "compose.yaml"), "w", encoding="utf-8") as f:
+        f.write(cfg3({"web": {}}))
+    res = a.post("/admin/stacks/p6/up", {})
+    assert res.status_code == 202
+    a.wait(res.json()["operation"]["id"])
+    assert os.listdir(root) == []
+    up = next(c for c in a.h.compose_calls() if "up" in c.args)
+    assert next(x for x in up.args if x.startswith("--file=")).startswith(f"--file={root}/c-")
+
+
+def test_fourth_6_a_bind_mounts_entry_that_covers_the_server_data_folder_is_ignored_and_logged(start: Callable[..., Ctx], caplog: Any) -> None:
+    import logging
+
+    a = start(settings={"bind_mounts": ["/", "/data"]})
+    service = a.h.plugin.service
+    with caplog.at_level(logging.WARNING):
+        assert service.bind_mounts() == ["/data"]
+        service.bind_mounts()
+    warnings = [r.getMessage() for r in caplog.records if "covers the server's data folder" in r.getMessage()]
+    assert warnings == ["docker: the bindMounts entry / covers the server's data folder and is ignored"]
+    res = a.post("/admin/containers", {"spec": {"image": "nginx:1.27", "mounts": [{"type": "bind", "source": a.h.data_dir, "destination": "/x"}]}})
+    assert [res.status_code, res.json()["error"]] == [400, f"bind mount {a.h.data_dir} is outside the allowed folders"]
+    res = a.post("/admin/containers", {"spec": {"image": "nginx:1.27", "mounts": [{"type": "bind", "source": "/data/x", "destination": "/x"}]}})
+    assert res.status_code == 202
+    assert a.get("/compose").json()["bindMounts"] == ["/data"]
+
+
+# -- safe reads and literal inlined text (fifth round) --------------------------------------------------------------------------
+
+
+def _up_content(a: Ctx) -> dict[str, Any]:
+    import json
+    import os
+
+    with open(os.path.join(a.h.compose_root, ".compose-calls.log"), encoding="utf-8") as f:
+        found = re.search(r"up-file-content=(.*)", f.read())
+    assert found is not None
+    return json.loads(found.group(1))
+
+
+def test_fifth_1_text_put_into_dockerfile_inline_and_labels_keeps_every_dollar_literal(start: Callable[..., Ctx]) -> None:
+    import json
+    import os
+
+    a = start()
+    folder = os.path.join(a.h.compose_root, "lit")
+    os.makedirs(os.path.join(folder, "app"), exist_ok=True)
+    with open(os.path.join(folder, "app", "Dockerfile"), "w", encoding="utf-8") as f:
+        f.write("ARG V=3\nFROM alpine:${V}\nRUN echo $HOME\n")
+    with open(os.path.join(folder, "labels.env"), "w", encoding="utf-8") as f:
+        f.write("home=${HOME}\nprice=$5\n")
+    raw = {"name": "lit", "services": {"web": {"image": "nginx", "labels": {"explicit": "$$kept"}, "label_file": [f"{folder}/labels.env"], "build": {"context": f"{folder}/app", "dockerfile": "Dockerfile"}}}}
+    with open(os.path.join(folder, "compose.yaml"), "w", encoding="utf-8") as f:
+        f.write(f"services: {{}}\n# fake-config: {json.dumps(raw, separators=(',', ':'))}\n")
+    res = a.post("/admin/stacks/lit/up", {})
+    assert res.status_code == 202
+    a.wait(res.json()["operation"]["id"])
+    run = _up_content(a)
+    assert run["services"]["web"]["build"]["dockerfile_inline"] == "ARG V=3\nFROM alpine:$${V}\nRUN echo $$HOME\n"
+    # the explicit label is what compose printed (already escaped); the file's values are doubled
+    assert run["services"]["web"]["labels"] == {"home": "$${HOME}", "price": "$$5", "explicit": "$$kept"}
+
+
+def test_fifth_2_files_are_read_safely_a_final_link_a_link_out_a_directory_and_a_big_file_are_refused(start: Callable[..., Ctx]) -> None:
+    import os
+
+    a = start()
+    root = a.h.compose_root
+    own = os.path.join(root, "newapp")
+    os.makedirs(os.path.join(own, "app"), exist_ok=True)
+
+    def write(path: str, text: str) -> None:
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text)
+    write(os.path.join(own, "real.env"), "A=1")
+    write(os.path.join(root, "secret.env"), "S=1")
+    os.symlink(os.path.join(own, "real.env"), os.path.join(own, "inside-link.env"))
+    os.symlink(os.path.join(root, "secret.env"), os.path.join(own, "out-link.env"))
+    os.mkdir(os.path.join(own, "dir.env"))
+    write(os.path.join(own, "big.env"), "x" * (1024 * 1024 + 1))
+
+    def at(d: dict[str, Any]) -> str:
+        return cfg3({"web": d})
+
+    def outside(key: str, path: str) -> str:
+        return f"service web: {key} {path} is outside the stack folder"
+    for link in ("inside-link.env", "out-link.env"):
+        res = _write_compose(a, at({"env_file": [{"path": f"{own}/{link}"}]}))
+        assert [link, res.status_code, res.json()["error"]] == [link, 400, outside("env_file", f"{own}/{link}")]
+    # a Dockerfile that is a link
+    write(os.path.join(own, "app", "Real"), "FROM x")
+    os.symlink(os.path.join(own, "app", "Real"), os.path.join(own, "app", "Dockerfile"))
+    res = _write_compose(a, at({"build": {"context": f"{own}/app"}}))
+    assert [res.status_code, res.json()["error"]] == [400, outside("build.dockerfile", f"{own}/app/Dockerfile")]
+    res = _write_compose(a, at({"env_file": [{"path": f"{own}/dir.env"}]}))
+    assert res.json()["error"] == f"service web: env_file {own}/dir.env is not a file of 1 MB or less"
+    res = _write_compose(a, at({"env_file": [{"path": f"{own}/big.env"}]}))
+    assert res.json()["error"] == f"service web: env_file {own}/big.env is not a file of 1 MB or less"
+    assert _write_compose(a, at({"env_file": [{"path": f"{own}/real.env"}]})).status_code == 200
+
+
+def test_fifth_3_env_files_are_copied_into_the_private_folder_and_env_file_points_at_the_copies(start: Callable[..., Ctx]) -> None:
+    import json
+    import os
+
+    a = start()
+    folder = os.path.join(a.h.compose_root, "envs")
+    os.makedirs(folder, exist_ok=True)
+    for name, text in (("a.env", "A=1\n"), ("b.env", "B=2\n")):
+        with open(os.path.join(folder, name), "w", encoding="utf-8") as f:
+            f.write(text)
+    raw = {"name": "envs", "services": {"web": {"image": "nginx", "env_file": [{"path": f"{folder}/a.env"}, {"path": f"{folder}/b.env", "required": True}, {"path": f"{folder}/gone.env", "required": False}]}}}
+    with open(os.path.join(folder, "compose.yaml"), "w", encoding="utf-8") as f:
+        f.write(f"services: {{}}\n# fake-config: {json.dumps(raw, separators=(',', ':'))}\n")
+    res = a.post("/admin/stacks/envs/up", {})
+    assert res.status_code == 202
+    a.wait(res.json()["operation"]["id"])
+    run = _up_content(a)
+    paths = [e["path"] for e in run["services"]["web"]["env_file"]]
+    assert len(paths) == 2
+    for p in paths:
+        assert p.startswith(f"{os.path.join(a.h.data_dir, 'plugin-data', 'docker', 'tmp')}/c-")
+        assert not p.startswith(folder)
+    assert run["services"]["web"]["env_file"][1]["required"] is True
+    # the copies are gone afterwards
+    assert os.listdir(os.path.join(a.h.data_dir, "plugin-data", "docker", "tmp")) == []
+
+
+def test_fifth_4_without_a_data_folder_the_private_files_go_to_a_fresh_0700_folder_under_the_system_temp_folder(start: Callable[..., Ctx]) -> None:
+    import os
+
+    a = start(no_data_dir=True)
+    folder = os.path.join(a.h.compose_root, "nodata")
+    os.makedirs(folder, exist_ok=True)
+    with open(os.path.join(folder, "compose.yaml"), "w", encoding="utf-8") as f:
+        f.write(cfg3({"web": {}}))
+    res = a.post("/admin/stacks/nodata/up", {})
+    assert res.status_code == 202
+    a.wait(res.json()["operation"]["id"])
+    up = next(c for c in a.h.compose_calls() if "up" in c.args)
+    file = next(x for x in up.args if x.startswith("--file="))[len("--file="):]
+    assert re.search(r"/qcli-docker-[^/]+$", os.path.dirname(file))
+    assert not os.path.exists(os.path.dirname(file))

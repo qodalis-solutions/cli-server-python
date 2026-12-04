@@ -14,6 +14,7 @@ import re
 from functools import cmp_to_key
 from typing import Any, Callable, NoReturn, Optional
 
+from .compose_rules import LOG_DRIVERS
 from .engine import DockerError
 from .shapes import MASK, mask_env, normalize_image_ref
 
@@ -752,6 +753,9 @@ def check_privileged(spec: ContainerSpec, allowed: bool, current: Optional[Conta
     have_opts = cur.get("securityOpt") or []
     if any(o not in have_opts for o in spec.get("securityOpt") or []):
         refuse("securityOpt")
+    # a log driver other than the built-in local ones sends the container's output to a plugin or a remote endpoint
+    if spec.get("logDriver") and spec["logDriver"] not in LOG_DRIVERS and spec["logDriver"] != cur.get("logDriver"):
+        bad(f"logDriver {spec['logDriver']} needs the allowPrivileged setting")
     for field in ("networkMode", "pidMode", "ipcMode", "usernsMode", "cgroupnsMode"):
         if field == "networkMode":
             if host_network_named(spec) and not host_network_named(cur):

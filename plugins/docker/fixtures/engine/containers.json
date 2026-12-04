@@ -190,6 +190,13 @@
           "Gateway": "172.21.0.1",
           "IPAddress": "172.21.0.2",
           "MacAddress": "02:42:ac:11:00:02"
+        },
+        "lan": {
+          "NetworkID": "c4e8a1d2f3b4950617283a4b5c6d7e8f9a0b1c2d3e4f5061728394a5b6c7d8e9",
+          "EndpointID": "3b9f2c0d4e5a617283940a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f",
+          "Gateway": "192.168.50.1",
+          "IPAddress": "192.168.50.2",
+          "MacAddress": "02:42:c0:a8:32:02"
         }
       }
     },
