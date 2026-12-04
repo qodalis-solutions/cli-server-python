@@ -52,7 +52,7 @@ def start_docker(
     shutil.copyfile(os.path.join(FIXTURES_DIR, "compose", "shop.yml"), os.path.join(compose_root, "shop", "docker-compose.yml"))
     fake = FakeEngine(socket_path=f"{directory}/e.sock" if directory else None, **{"compose_root": compose_root, **(engine or {})}).start()
     # The tests run as an anonymous caller unless they say otherwise (allow_unprotected=False)
-    values = DockerSettings(endpoint=fake.endpoint, **{"compose_roots": [compose_root], "allow_unprotected": True, **(settings or {})})
+    values = DockerSettings(**{"endpoint": fake.endpoint, "compose_roots": [compose_root], "allow_unprotected": True, **(settings or {})})
     audit: list[dict[str, Any]] = []
     events: list[Any] = []
     counter = {"n": 0}
