@@ -120,6 +120,7 @@ class CliDockerBuilder:
         self._stats_gap: Optional[float] = None
         self._now: Optional[Callable[[], datetime]] = None
         self._new_id: Optional[Callable[[], str]] = None
+        self._suffix: Optional[Callable[[], str]] = None
         self._pull_silence: Optional[float] = None
         self._compose_timeout: Optional[float] = None
         self._compose_down_timeout: Optional[float] = None
@@ -155,12 +156,13 @@ class CliDockerBuilder:
         self, *, stats_gap_seconds: Optional[float] = None, now: Optional[Callable[[], datetime]] = None,
         new_id: Optional[Callable[[], str]] = None, pull_silence_seconds: Optional[float] = None,
         compose_timeout_seconds: Optional[float] = None, compose_down_timeout_seconds: Optional[float] = None,
-        exec_check_interval_seconds: Optional[float] = None,
+        exec_check_interval_seconds: Optional[float] = None, suffix: Optional[Callable[[], str]] = None,
     ) -> "CliDockerBuilder":
-        """Tests: the pause between the two stats samples, the clock, the operation ids and how a compose file is read."""
+        """Tests: the pause between the two stats samples, the clock, the operation ids, the hex of the temporary names of a recreate and how a compose file is read."""
         self._stats_gap, self._now, self._new_id, self._pull_silence = stats_gap_seconds, now, new_id, pull_silence_seconds
         self._compose_timeout, self._compose_down_timeout = compose_timeout_seconds, compose_down_timeout_seconds
         self._exec_check_interval = exec_check_interval_seconds
+        self._suffix = suffix
         return self
 
     def build(self) -> CliDockerPlugin:
@@ -174,7 +176,7 @@ class CliDockerBuilder:
         service = DockerService(
             self._settings, audit=self._audit, publish=publish, log=self._logger, now=self._now, new_id=self._new_id,
             stats_gap_seconds=self._stats_gap, pull_silence_seconds=self._pull_silence,
-            compose_timeout_seconds=self._compose_timeout, compose_down_timeout_seconds=self._compose_down_timeout,
+            compose_timeout_seconds=self._compose_timeout, compose_down_timeout_seconds=self._compose_down_timeout, suffix=self._suffix,
         )
         page = docker_page(self._console_dir)
         plugin = CliDockerPlugin(

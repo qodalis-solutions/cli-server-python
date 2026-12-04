@@ -31,6 +31,7 @@ from qodalis_cli_server_abstractions import (
 from .controller import DOCKER_ADMIN, DOCKER_EXEC, DOCKER_MANAGE, DOCKER_READ
 from .engine import DockerError
 from .exec_socket import EXEC_SOCKET_PATH
+from .run_options import RUN_OPTION_NAMES, parse_options, words_after_verb
 from .service import CONTAINER_ACTIONS, DockerCaller, DockerService
 from .shapes import parse_time
 
@@ -213,7 +214,7 @@ async def _follow_operation(service: DockerService, start: dict[str, Any], out: 
                 op = service.operation(start["id"], _caller())["operation"]
             except DockerError:
                 continue
-            if op.get("progress") and op["kind"] == "pull":
+            if op.get("progress") and (op["kind"] == "pull" or op["kind"].startswith("container-")):
                 label = f"{running}: {format_bytes(op['progress']['current'])} / {format_bytes(op['progress']['total'])}"
             elif op.get("message"):
                 label = f"{running}: {op['message']}"
@@ -707,6 +708,131 @@ class _ExecProcessor(_DockerProcessor):
             if result["truncated"]:
                 out.warning("The output was cut at 1 MB.")
             return result["exitCode"]
+
+        return await self._guarded(out, body)
+
+
+# -- creating and editing containers (section 13) ---------------------------------------------------------------------------
+
+
+_RUN_PARAMETERS = [
+    _HOST,
+    *[
+        CliCommandParameterDescriptor(o["name"], f"Option --{o['name']} of docker run", False, "boolean" if o["kind"] == "bool" else "string", aliases=[o["short"]] if o["short"] else None)
+        for o in RUN_OPTION_NAMES
+        if o["name"] != "host"
+    ],
+]
+
+
+def _write_result(service: DockerService, op: dict[str, Any], out: CliOutput, verb: str, ok: bool) -> None:
+    """``Created <name> (<shortId>), <state>`` after a create, run or update."""
+    container = (service.operation(op["id"], _caller())["operation"].get("result") or {}).get("container")
+    if not container:
+        return
+    if ok:
+        out.success(f"{verb} {container['name']} ({container['shortId']}), {container['state']}")
+    else:
+        out.info(f"The container {container['name']} ({container['shortId']}) exists, {container['state']}.")
+
+
+class _CreateProcessor(_DockerProcessor):
+    """Output v2: a progress block ``Creating <name or image>`` whose label shows the step (and the pull's bytes), then a success
+    line ``Created <name> (<shortId>), <state>``; a failure ends with ``Error: <message>`` (exit 1), and when the container exists
+    (a failed start leaves it, as ``docker run`` does) an info line says so.  Options go before the image; everything after the
+    image is the command, taken from the raw line."""
+
+    value_required = True
+    required_permissions = [DOCKER_ADMIN]  # type: ignore[assignment]
+    parameters = _RUN_PARAMETERS
+    start_after = True
+
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        async def body() -> Optional[int]:
+            self.service.assert_writable()
+            after = words_after_verb(split_shell_words(command.raw_command or ""), self.command)
+            parsed = parse_options(after["words"], "run")
+            if not parsed.positionals:
+                return _fail(out, f"name an image: docker {self.command} [options] <image> [command...]")
+            image, rest = parsed.positionals[0], parsed.positionals[1:]
+            spec = {**parsed.spec, "image": image, **({"command": rest} if rest else {})}
+            label = spec.get("name") or image
+            body_: dict[str, Any] = {"spec": spec, "start": self.start_after}
+            if parsed.pull:
+                body_["pull"] = parsed.pull
+            op = await self.service.create_container(parsed.host or after["host"] or _host_of(command), body_, _caller())
+            code = await _follow_operation(self.service, op, out, f"Creating {label}", f"Created {label}", f"Could not create {label}")
+            _write_result(self.service, op, out, "Created", code == 0)
+            return code
+
+        return await self._guarded(out, body)
+
+
+class _RunProcessor(_CreateProcessor):
+    command = "run"
+    description = "Creates and starts a container from an image"
+    documentation = (
+        "docker run [options] <image> [command...]. Options (as the docker CLI spells them: --name, -p, -e, -v, --network, --restart, -m, --cpus, ...) go BEFORE the image; everything after it is the command. "
+        "The container always runs detached: use docker exec -it to get a terminal in it. Needs docker:admin; bind mounts and privileged settings are checked against the bindMounts and allowPrivileged settings."
+    )
+    examples = [
+        CliCommandExample("docker run --name web -p 8080:80 nginx:1.27", "Start nginx on port 8080"),
+        CliCommandExample("docker run --name db -e POSTGRES_PASSWORD=secret -v pgdata:/var/lib/postgresql/data --restart unless-stopped postgres:17"),
+        CliCommandExample("docker run --rm alpine:3.20 echo hello", "Everything after the image is the command"),
+    ]
+    start_after = True
+
+
+class _CreateContainerProcessor(_CreateProcessor):
+    command = "create"
+    description = "Creates a container from an image without starting it"
+    documentation = "docker create [options] <image> [command...]: the same options as docker run; the container is created and left stopped."
+    examples = [CliCommandExample("docker create --name web -p 8080:80 nginx:1.27")]
+    start_after = False
+
+
+class _UpdateProcessor(_DockerProcessor):
+    command = "update"
+    description = "Changes the restart policy and resource limits of a container in place"
+    documentation = (
+        "docker update [--restart <policy>[:<n>]] [--memory <size>] [--memory-reservation <size>] [--memory-swap <size>] [--cpus <n>] [--cpu-shares <n>] "
+        "[--cpuset-cpus <list>] [--pids-limit <n>] <container>. An in-place change only; nothing is recreated."
+    )
+    value_required = True
+    required_permissions = [DOCKER_ADMIN]  # type: ignore[assignment]
+    parameters = [
+        _HOST,
+        *[
+            CliCommandParameterDescriptor(n, f"Option --{n} of docker update", False, "string", aliases=["m"] if n == "memory" else None)
+            for n in ("restart", "memory", "memory-reservation", "memory-swap", "cpus", "cpu-shares", "cpuset-cpus", "pids-limit")
+        ],
+    ]
+    examples = [CliCommandExample("docker update --memory 512m --cpus 1.5 web"), CliCommandExample("docker update --restart on-failure:3 worker")]
+
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        """Output v2: a progress block ``Updating <name>``, then a success line ``Updated <name> (<shortId>), <state>``; errors as
+        the other commands."""
+
+        async def body() -> Optional[int]:
+            self.service.assert_writable()
+            after = words_after_verb(split_shell_words(command.raw_command or ""), "update")
+            parsed = parse_options(after["words"], "update")
+            if not parsed.positionals:
+                return _fail(out, "name a container: docker update [options] <container>")
+            if len(parsed.positionals) > 1:
+                return _fail(out, "docker update takes one container")
+            if parsed.options == 0:
+                return _fail(out, "nothing to update: give at least one option (--restart, --memory, --cpus, ...)")
+            ref = parsed.positionals[0]
+            host_name = parsed.host or after["host"] or _host_of(command)
+            current = (await self.service.container_spec(host_name, ref))["spec"]
+            patched = {**current, **parsed.spec}
+            if parsed.spec.get("restartPolicy") is not None and parsed.spec.get("maxRetries") is None:
+                patched.pop("maxRetries", None)
+            op = await self.service.update_container(host_name, ref, {"spec": patched}, _caller(), in_place_only=True)
+            code = await _follow_operation(self.service, op, out, f"Updating {ref}", f"Updated {ref}", f"Could not update {ref}")
+            _write_result(self.service, op, out, "Updated", code == 0)
+            return code
 
         return await self._guarded(out, body)
 
@@ -1390,7 +1516,8 @@ class DockerRootProcessor(_DockerProcessor):
         self.processors = [
             _HostsProcessor(service), _PsProcessor(service), _InspectProcessor(service), _LogsProcessor(service), _StatsProcessor(service),
             *[_ActionProcessor(service, a) for a in CONTAINER_ACTIONS],
-            _RmProcessor(service), _ExecProcessor(service), _ImagesProcessor(service), _PullProcessor(service), _RmiProcessor(service),
+            _RmProcessor(service), _ExecProcessor(service), _RunProcessor(service), _CreateContainerProcessor(service), _UpdateProcessor(service),
+            _ImagesProcessor(service), _PullProcessor(service), _RmiProcessor(service),
             _StacksProcessor(service), _VolumesProcessor(service), _NetworksProcessor(service), _SystemProcessor(service),
         ]
 

@@ -6,10 +6,17 @@ __plugin_icon__ = "🐳"
 
 from .builder import DOCKER_PERMISSION_ENTRIES, CliDockerBuilder, CliDockerPlugin
 from .commands import DockerModule
+from .containers import (
+    IN_PLACE_FIELDS, bind_allowed, canonical_spec, changed_fields, check_bind_mounts, check_privileged, map_spec, mask_spec, normalize_host_path,
+    resolve_masked, spec_from_inspect, validate_spec,
+)
 from .console_page import DOCKER_CONSOLE_PAGE, DOCKER_CONSOLE_PREFIX
 from .controller import DOCKER_ADMIN, DOCKER_EXEC, DOCKER_MANAGE, DOCKER_PREFIX, DOCKER_READ, create_docker_router
 from .engine import DockerError, DockerHostConfig, EngineClient, parse_endpoint
 from .exec_socket import EXEC_SOCKET_PATH, create_exec_handler
+from .run_options import (
+    parse_duration, parse_mount, parse_options, parse_publish, parse_restart, parse_size, parse_volume, words_after_verb,
+)
 from .service import UNPROTECTED_TEXT, DockerCaller, DockerService, read_compose_file
 from .shapes import container_name
 from .settings import DockerSettings, docker_settings, read_docker_settings
@@ -34,11 +41,31 @@ __all__ = [
     "DockerService",
     "DockerSettings",
     "EngineClient",
+    "IN_PLACE_FIELDS",
+    "bind_allowed",
+    "canonical_spec",
+    "changed_fields",
+    "check_bind_mounts",
+    "check_privileged",
     "container_name",
     "create_docker_router",
     "create_exec_handler",
     "docker_settings",
+    "map_spec",
+    "mask_spec",
+    "normalize_host_path",
+    "parse_duration",
     "parse_endpoint",
+    "parse_mount",
+    "parse_options",
+    "parse_publish",
+    "parse_restart",
+    "parse_size",
+    "parse_volume",
     "read_compose_file",
     "read_docker_settings",
+    "resolve_masked",
+    "spec_from_inspect",
+    "validate_spec",
+    "words_after_verb",
 ]
