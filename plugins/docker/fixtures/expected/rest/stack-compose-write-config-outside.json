@@ -1,0 +1,7 @@
+{
+  "request": "PUT /admin/stacks/newapp/compose {\"content\":\"services: {}\\n# fake-config: {\\\"name\\\":\\\"newapp\\\",\\\"services\\\":{\\\"web\\\":{}},\\\"configs\\\":{\\\"app\\\":{\\\"file\\\":\\\"/etc/passwd\\\"}}}\\n\"}",
+  "status": 400,
+  "body": {
+    "error": "config app: file /etc/passwd is outside the allowed folders"
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "request": "PUT /admin/stacks/newapp/compose {\"content\":\"services: {}\\n# fake-config: {\\\"name\\\":\\\"newapp\\\",\\\"services\\\":{\\\"web\\\":{\\\"build\\\":{\\\"context\\\":\\\"@CWD@\\\",\\\"ssh\\\":[\\\"default\\\"]}}}}\\n\"}",
+  "status": 400,
+  "body": {
+    "error": "service web: build.ssh is not allowed"
+  }
+}

@@ -32,13 +32,22 @@ def parse_size(text: str, allow_unlimited: bool = False) -> int:
 
 
 def parse_duration(text: str) -> float | int:
-    """``500ms``, ``30s``, ``5m``, ``1h`` -> seconds."""
-    m = _DURATION.fullmatch(text.strip())
-    if not m:
-        if text.strip() == "0":
-            return 0
-        bad(f"invalid duration {text} (use ms, s, m or h, for example 30s)")
-    return clean(float(m.group(1)) * {"ms": 0.001, "s": 1, "m": 60, "h": 3600}[m.group(2)])
+    """``500ms``, ``30s``, ``5m``, ``1h`` and Go's compound form (``1m30s``, ``1h2m``) -> seconds."""
+    value = text.strip()
+    if value == "0":
+        return 0
+    units = {"ms": 0.001, "s": 1, "m": 60, "h": 3600}
+    total = 0.0
+    at = 0
+    while at < len(value):
+        m = _DURATION.match(value, at)
+        if not m:
+            bad(f"invalid duration {text} (use ms, s, m or h, for example 30s or 1m30s)")
+        total += float(m.group(1)) * units[m.group(2)]
+        at = m.end()
+    if not value:
+        bad(f"invalid duration {text} (use ms, s, m or h, for example 30s or 1m30s)")
+    return clean(total)
 
 
 def _count(text: str, name: str) -> int:

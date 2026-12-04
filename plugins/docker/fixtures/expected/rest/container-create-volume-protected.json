@@ -1,0 +1,7 @@
+{
+  "request": "POST /admin/containers {\"spec\":{\"image\":\"nginx:1.27\",\"mounts\":[{\"type\":\"volume\",\"source\":\"prod_pgdata\",\"destination\":\"/d\"}]}}",
+  "status": 409,
+  "body": {
+    "error": "volume prod_pgdata belongs to protected container postgres-prod"
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "request": "PUT /admin/stacks/newapp/compose {\"content\":\"services: {}\\n# fake-config: {\\\"name\\\":\\\"newapp\\\",\\\"services\\\":{\\\"web\\\":{},\\\"db\\\":{\\\"cap_add\\\":[\\\"NET_ADMIN\\\"]}}}\\n\"}",
+  "status": 400,
+  "body": {
+    "error": "service db: cap_add needs the allowPrivileged setting"
+  }
+}

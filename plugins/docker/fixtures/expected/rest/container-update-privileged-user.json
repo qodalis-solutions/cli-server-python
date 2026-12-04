@@ -1,0 +1,7 @@
+{
+  "request": "PUT /admin/containers/toolbox {\"spec\":{\"name\":\"toolbox\",\"image\":\"alpine:3.20\",\"command\":[\"infinity\"],\"entrypoint\":[\"sleep\"],\"workdir\":\"/work\",\"user\":\"root\",\"env\":[\"API_KEY=••••••\",\"LOG_LEVEL=debug\"],\"labels\":{\"team\":\"platform\"},\"tty\":true,\"openStdin\":true,\"ports\":[{\"private\":22,\"public\":2222,\"ip\":\"127.0.0.1\"}],\"mounts\":[{\"type\":\"volume\",\"source\":\"09dc7ce4181304e69bba51165964198bba43fdb169e4373652b888357db7eba7\",\"destination\":\"/cache\"},{\"type\":\"volume\",\"source\":\"tools_data\",\"destination\":\"/data\"},{\"type\":\"tmpfs\",\"destination\":\"/scratch\",\"tmpfsSizeBytes\":67108864},{\"type\":\"bind\",\"source\":\"/srv/tools\",\"destination\":\"/srv/tools\",\"readOnly\":true}],\"dns\":[\"1.1.1.1\"],\"extraHosts\":[\"registry.local:10.0.0.5\"],\"restartPolicy\":\"on-failure\",\"maxRetries\":3,\"memoryBytes\":268435456,\"cpus\":0.5,\"cpuShares\":512,\"pidsLimit\":100,\"ulimits\":[{\"name\":\"nofile\",\"soft\":1024,\"hard\":4096}],\"logDriver\":\"json-file\",\"logOptions\":{\"max-size\":\"10m\"},\"capAdd\":[\"NET_ADMIN\"],\"capDrop\":[\"NET_RAW\"],\"securityOpt\":[\"no-new-privileges\"]}}",
+  "status": 400,
+  "body": {
+    "error": "user needs the allowPrivileged setting"
+  }
+}

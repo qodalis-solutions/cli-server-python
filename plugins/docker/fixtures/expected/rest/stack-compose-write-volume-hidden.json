@@ -1,0 +1,7 @@
+{
+  "request": "PUT /admin/stacks/newapp/compose {\"content\":\"services: {}\\n# fake-config: {\\\"name\\\":\\\"newapp\\\",\\\"services\\\":{\\\"web\\\":{\\\"volumes\\\":[{\\\"type\\\":\\\"volume\\\",\\\"source\\\":\\\"data\\\",\\\"target\\\":\\\"/d\\\",\\\"read_only\\\":true}]}},\\\"volumes\\\":{\\\"data\\\":{\\\"name\\\":\\\"agent_data\\\",\\\"external\\\":true}}}\\n\"}",
+  "status": 404,
+  "body": {
+    "error": "no such volume: agent_data"
+  }
+}

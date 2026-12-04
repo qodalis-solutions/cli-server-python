@@ -1,0 +1,32 @@
+{
+  "request": "POST /admin/stacks/ok-demo/up {}",
+  "status": 202,
+  "body": {
+    "operation": {
+      "id": "op-1",
+      "kind": "stack-up",
+      "title": "Deploy stack ok-demo",
+      "state": "running",
+      "startedAt": "2026-12-04T10:15:00Z",
+      "progress": null,
+      "log": [],
+      "host": "local"
+    }
+  },
+  "operation": {
+    "id": "op-1",
+    "kind": "stack-up",
+    "title": "Deploy stack ok-demo",
+    "state": "done",
+    "startedAt": "2026-12-04T10:15:00Z",
+    "progress": null,
+    "log": [
+      " Container ok-demo-web  Creating",
+      " Container ok-demo-web  Created",
+      " Container ok-demo-web  Started"
+    ],
+    "host": "local",
+    "message": " Container ok-demo-web  Started",
+    "finishedAt": "2026-12-04T10:15:00Z"
+  }
+}

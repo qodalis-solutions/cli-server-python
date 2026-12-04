@@ -14,6 +14,11 @@ compose/fake-compose.sh   a fake `docker compose` CLI (POSIX sh) for the compose
              folder and environment to `$FAKE_COMPOSE_LOG` and behaves by the sub-command and the project name (see the
              header of the script: `fail-*`, `slow-*`, `ansi-*`, `many-*`, `INVALID` in a file for `config`; the project is read from `-p` or `--project-name=`, the file from `-f` or `--file=`; the environment it records includes `DOCKER_HOST`, `DOCKER_CONTEXT`, `COMPOSE_FILE`, `TEST_LISTED`, `TEST_SECRET`, `HOME`, `PATH`; the tests list `FAKE_COMPOSE_LOG` and `FAKE_COMPOSE_DOWN_MARKER` in `composeEnv`, since the CLI gets a minimal environment); on `down` it
              writes the project to `$FAKE_COMPOSE_DOWN_MARKER`, after which the fake engine no longer lists that project.
+             `config --format json` prints the `# fake-config: <json>` line of the file (`@CWD@` becomes the working folder), else `{"name":"<project>","services":{}}`.
+             The `config` JSON the tests hand-write follows compose v2's `config --format json`: `name`, `services.<name>` with `volumes` as
+             `{ type, source, target, read_only }` (absolute sources), `networks` (list or map of keys), `build` as `{ context, additional_contexts, ... }`
+             with an absolute context, `labels` as a map, `container_name`, `scale` or `deploy.replicas`, and top-level `volumes`/`networks`/`secrets`/`configs`
+             maps whose entries carry `name`, `driver`, `driver_opts`, `file`, `external`.
              The tests set `composeCommand` to the script. `compose/analytics.yml` is the file of the stack `analytics`
              (a folder under the root with no containers: listed as `down`)
 expected/    what the plugin must answer for those engine answers

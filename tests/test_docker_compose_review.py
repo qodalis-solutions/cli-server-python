@@ -448,7 +448,7 @@ def test_l4_at_most_5_compose_processes_run_outside_operations_the_others_wait(e
     log = os.path.join(root, "concurrency.log")
     script = write_script(
         os.path.join(root, "cli"),
-        f"#!/bin/sh\ncase \"$*\" in *version*) echo v5.7.1; exit 0;; esac\necho s >> {log}\nsleep 0.5\necho e >> {log}\nexit 0\n",
+        f"#!/bin/sh\ncase \"$*\" in *version*) echo v5.7.1; exit 0;; esac\ncase \"$*\" in *json*) echo '{{\"services\":{{}}}}'; exit 0;; esac\necho s >> {log}\nsleep 0.5\necho e >> {log}\nexit 0\n",
     )
     a = env.start(settings={"compose_roots": [root], "compose_command": script})
     with ThreadPoolExecutor(max_workers=8) as pool:

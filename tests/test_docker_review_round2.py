@@ -340,6 +340,7 @@ def test_tls_file_paths_are_replaced_in_the_compose_error_the_write_400_and_the_
     script = _script(folder, f'''
 case " $* " in
   *" version "*) echo "5.0.0" ;;
+  *" json "*) echo '{{"services":{{}}}}' ;;
   *" config "*) echo "error: open {ca}: no such file" >&2; exit 1 ;;
   *" up "*) echo "tls: {ca} is bad"; exit 1 ;;
 esac

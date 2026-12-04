@@ -1,0 +1,7 @@
+{
+  "request": "PUT /admin/stacks/newapp/compose {\"content\":\"services: {}\\n# fake-config: {\\\"name\\\":\\\"newapp\\\",\\\"services\\\":{\\\"web\\\":{\\\"volumes\\\":[{\\\"type\\\":\\\"volume\\\",\\\"source\\\":\\\"data\\\",\\\"target\\\":\\\"/d\\\"}]}},\\\"volumes\\\":{\\\"data\\\":{\\\"name\\\":\\\"prod_pgdata\\\",\\\"external\\\":true}}}\\n\"}",
+  "status": 409,
+  "body": {
+    "error": "volume prod_pgdata belongs to protected container postgres-prod"
+  }
+}

@@ -9,7 +9,10 @@
 #                            COMPOSE_FILE, TEST_LISTED, TEST_SECRET, HOME, PATH)
 # then behaves by the sub-command and by the project name (the value of -p or --project-name=):
 #   version               prints v5.7.1
-#   config                exit 0, or exit 1 with a message on stderr when the file (-f) contains INVALID
+#   config                exit 0, or exit 1 with a message on stderr when the file (-f) contains INVALID. With
+#                         `--format json` it prints the line after `# fake-config: ` of the file (`@CWD@` replaced by the
+#                         working folder: how a compose file resolves a relative bind source), or, without such a line,
+#                         {"name":"<project>","services":{}}
 #   up                    project fail-*  : output, then "Error: boom" on stderr, exit 1
 #                         project slow-*  : sleeps 30 s (the plugin kills it at its time limit)
 #                         project ansi-*  : coloured output and a line of 3000 characters
@@ -35,7 +38,7 @@ LOG="${FAKE_COMPOSE_LOG:-/dev/null}"
   echo "env.PATH=$PATH"
 } >> "$LOG"
 
-project=""; file=""; sub=""; prev=""
+project=""; file=""; sub=""; prev=""; json=0
 for a in "$@"; do
   case "$prev" in
     -p) project="$a" ;;
@@ -48,6 +51,7 @@ for a in "$@"; do
   case "$a" in
     version|config|up|down) [ -z "$sub" ] && sub="$a" ;;
   esac
+  [ "$prev" = "--format" ] && [ "$a" = "json" ] && json=1
   prev="$a"
 done
 
@@ -57,6 +61,10 @@ case "$sub" in
     if [ -n "$file" ] && grep -q INVALID "$file" 2>/dev/null; then
       echo "services.web.image must be a string: INVALID" >&2
       exit 1
+    fi
+    if [ "$json" = 1 ]; then
+      line=$(sed -n 's/^# fake-config: //p' "$file" 2>/dev/null | head -1)
+      if [ -n "$line" ]; then printf '%s\n' "$line" | sed "s#@CWD@#$(pwd)#g"; else printf '{"name":"%s","services":{}}\n' "$project"; fi
     fi
     exit 0 ;;
   up)

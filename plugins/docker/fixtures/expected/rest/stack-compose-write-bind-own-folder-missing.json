@@ -1,0 +1,7 @@
+{
+  "request": "PUT /admin/stacks/newapp/compose {\"content\":\"services: {}\\n# fake-config: {\\\"name\\\":\\\"newapp\\\",\\\"services\\\":{\\\"web\\\":{\\\"volumes\\\":[{\\\"type\\\":\\\"bind\\\",\\\"source\\\":\\\"@CWD@/data\\\",\\\"target\\\":\\\"/d\\\"}]}}}\\n\"}",
+  "status": 400,
+  "body": {
+    "error": "service web: bind mount /srv/newapp/data is outside the allowed folders"
+  }
+}

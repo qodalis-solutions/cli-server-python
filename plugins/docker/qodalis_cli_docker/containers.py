@@ -9,6 +9,7 @@ from __future__ import annotations
 import ipaddress
 import json
 import math
+import os
 import re
 from functools import cmp_to_key
 from typing import Any, Callable, NoReturn, Optional
@@ -429,7 +430,7 @@ def _f_stop_signal(v: Any) -> Any:
 
 
 def _f_stop_timeout(v: Any) -> Any:
-    return _whole(v, "stopTimeoutSeconds", 0, 3600)
+    return _whole(v, "stopTimeoutSeconds", 0, 2147483647)
 
 
 def _f_init(v: Any) -> Any:
@@ -578,7 +579,7 @@ def normalize_host_path(path: str) -> Optional[str]:
     return "/" + "/".join(parts)
 
 
-def _is_under(path: str, root: str) -> bool:
+def is_under(path: str, root: str) -> bool:
     return root == "/" or path == root or path.startswith(f"{root}/")
 
 
@@ -589,9 +590,34 @@ def bind_allowed(source: str, allowed: list[str]) -> bool:
         return False
     for root in allowed:
         r = normalize_host_path(root.strip())
-        if r is not None and _is_under(path, r):
+        if r is not None and is_under(path, r):
             return True
     return False
+
+
+def _real_of(path: str) -> Optional[str]:
+    """The real path of an existing path, or None."""
+    try:
+        return os.path.realpath(path, strict=True)
+    except OSError:
+        return None
+
+
+def compose_source_allowed(source: str, bind_mounts: list[str], own_folder: Optional[str] = None) -> bool:
+    """Compose bind sources and files, on the server's disk: the stack's own folder (when ``own_folder`` is given) and ``bindMounts``
+    are the allowed roots.  An existing source is resolved with its real path (links followed) and must still lie under one; a source
+    that does not exist is allowed only under ``bindMounts`` (as text), never under the stack folder."""
+    text = normalize_host_path(source)
+    if text is None:
+        return False
+    roots = [r for r in (normalize_host_path(b.strip()) for b in bind_mounts) if r is not None]
+    real = _real_of(source)
+    if real is None:
+        return any(is_under(text, r) for r in roots)
+    real_roots = [x for r in roots for x in (r, _real_of(r)) if x is not None]
+    if own_folder is not None and is_under(text, own_folder) and is_under(real, own_folder):
+        return True
+    return any(is_under(real, r) for r in real_roots)
 
 
 def _bind_key(m: dict[str, Any]) -> str:
@@ -613,6 +639,47 @@ def check_bind_mounts(spec: ContainerSpec, allowed: list[str], current: Optional
             bad("bind mounts are not allowed (see the bindMounts setting)")
         if not bind_allowed(m["source"], allowed):
             bad(f"bind mount {m['source']} is outside the allowed folders")
+
+
+def host_network_named(spec: Optional[ContainerSpec]) -> bool:
+    """Whether the spec puts the container on the host network: ``networkMode`` host, or a network named ``host`` (the engine makes
+    that the mode)."""
+    return bool(spec) and (spec.get("networkMode") == "host" or any(n.get("name") == "host" for n in spec.get("networks") or []))  # type: ignore[union-attr]
+
+
+def privileged_fields(spec: ContainerSpec) -> list[str]:
+    """The fields of a spec that ``allowPrivileged`` gates, as set (an empty list when it sets none)."""
+    fields: list[str] = []
+    if spec.get("privileged") is True:
+        fields.append("privileged")
+    if spec.get("capAdd"):
+        fields.append("capAdd")
+    if spec.get("devices"):
+        fields.append("devices")
+    if spec.get("securityOpt"):
+        fields.append("securityOpt")
+    for f in ("networkMode", "pidMode", "ipcMode", "usernsMode", "cgroupnsMode"):
+        if spec.get(f) == "host" or (f == "networkMode" and host_network_named(spec)):
+            fields.append(f)
+    return fields
+
+
+def uses_host_power(inspect: Any) -> bool:
+    """Whether a container (its inspect answer) is privileged or uses a host network, pid, ipc, userns or cgroupns mode."""
+    h = (inspect or {}).get("HostConfig") or {}
+    return h.get("Privileged") is True or any(h.get(k) == "host" for k in ("NetworkMode", "PidMode", "IpcMode", "UsernsMode", "CgroupnsMode"))
+
+
+def has_gated_powers(inspect: Any) -> bool:
+    """Whether a container (its inspect answer) has any power ``allowPrivileged`` gates: privileged, added capabilities, devices,
+    security options or a host namespace."""
+    h = (inspect or {}).get("HostConfig") or {}
+    return uses_host_power(inspect) or any(isinstance(h.get(k), list) and len(h[k]) > 0 for k in ("CapAdd", "Devices", "SecurityOpt"))
+
+
+def container_mode_ref(mode: Optional[str]) -> Optional[str]:
+    """``container:<x>`` -> ``<x>``."""
+    return mode[len("container:"):] if isinstance(mode, str) and mode.startswith("container:") else None
 
 
 def _dev_key(d: dict[str, Any]) -> str:
@@ -641,7 +708,10 @@ def check_privileged(spec: ContainerSpec, allowed: bool, current: Optional[Conta
     if any(o not in have_opts for o in spec.get("securityOpt") or []):
         refuse("securityOpt")
     for field in ("networkMode", "pidMode", "ipcMode", "usernsMode", "cgroupnsMode"):
-        if spec.get(field) == "host" and cur.get(field) != "host":
+        if field == "networkMode":
+            if host_network_named(spec) and not host_network_named(cur):
+                refuse(field)
+        elif spec.get(field) == "host" and cur.get(field) != "host":
             refuse(field)
 
 
@@ -898,9 +968,12 @@ def spec_from_inspect(inspect: Any, image_config: Any = None) -> ContainerSpec:
     if c.get("User") and c["User"] != (img.get("User") if img.get("User") is not None else ""):
         spec["user"] = c["User"]
     container_id = str(ins.get("Id") or "")
-    if c.get("Hostname") and c["Hostname"] != container_id[:12]:
+    # the engine refuses a host name together with the host's or another container's network
+    own_mode = str(h.get("NetworkMode") if h.get("NetworkMode") is not None else "")
+    shared_net = is_special_mode(own_mode) and own_mode != "none"
+    if c.get("Hostname") and c["Hostname"] != container_id[:12] and not shared_net:
         spec["hostname"] = c["Hostname"]
-    if c.get("Domainname"):
+    if c.get("Domainname") and not shared_net:
         spec["domainname"] = c["Domainname"]
     image_env = set(arr(img.get("Env")))
     env = [e for e in arr(c.get("Env")) if e not in image_env]

@@ -7,6 +7,23 @@ PEP 440 for `1.0.0-beta.19`).
 ## Unreleased
 
 - **Docker: creating and editing containers** (section 13 of the Docker design): `POST /admin/containers` (a ContainerSpec; 202 with an operation of kind `container-create`: pull as asked, create, connect networks, start), `PUT /admin/containers/{id}` (kind `container-update`: the engine's in-place update for the restart policy and resource limits, otherwise a recreate under the same name that keeps the volumes and puts the old container back when it fails) and `GET /admin/containers/{id}/spec` (the container as a spec: image defaults left out, secret-like env values masked and kept when sent back, `editable` and `reason`). Commands `docker run`, `docker create` (the Docker CLI's options) and `docker update` (in-place options). New settings `bindMounts` (host folders containers may bind-mount; empty refuses bind mounts) and `allowPrivileged` (`privileged`, `capAdd`, `devices`, `securityOpt` and the `host` network, pid, ipc, userns and cgroupns modes; an edit keeps what the container already has); `GET /compose` reports both. `docker:admin`, refused in read-only mode, audited as `docker.container.create` and `docker.container.update` (the spec is never recorded); hidden, protected and stack containers cannot be edited, and a new name or label that a `hide` or `protect` pattern would match is refused. An edit's spec is the whole desired state (a field left out is the image's or engine's default; only settings a spec cannot express are kept), existing bind mounts are kept without the `bindMounts` check, and health check durations may be fractional seconds.
+- **Docker: rules found in review**: an `autoRemove` container cannot be recreated (409); `container:<x>` modes and
+  volumes are resolved through the visible list (hidden 404, protected 409, read-only volumes of protected containers),
+  privileged targets need `allowPrivileged`; editing the image, command, entrypoint or user of a container with
+  `allowPrivileged` fields needs the setting; a create refuses a masked env value; the spec read drops
+  `hostname`/`domainname` with a shared network; a create or update locks the container's names (409 `container <name>
+  is being updated`), reads the new container back before it commits and pauses a paused container again;
+  `stopTimeoutSeconds` up to 2147483647 and Go compound durations (`1m30s`). Compose files follow the same rules:
+  `config --format json` is checked on every write and `up` (a refused write changes nothing, a refused `up` starts
+  nothing).
+- **Docker: rules found in the second review**: a network named `host` is the host network (`allowPrivileged`);
+  `container:` chains are followed (5 steps) and the last target's powers count; a container with powers over the host
+  needs `allowPrivileged` for every edit that recreates it (in-place stays free); an edit is checked against the name
+  lock; compose: `device_cgroup_rules`, `uts: host`, `runtime`, `cgroup_parent`, `gpus`, reserved devices, volumes with
+  `driver_opts` or another driver need `allowPrivileged`; secrets and configs with `file` follow the bind rule; the
+  stack folder is a bind root only for `<root>/<name>` on the local host, with real paths resolved; `build` contexts
+  stay in the stack folder and `ssh`/`secrets`/`entitlements`/`privileged`/`network: host` are refused; `volumes_from
+  container:<x>` is checked; replica names are checked against hide/protect.
 
 ## 1.0.0b39
 

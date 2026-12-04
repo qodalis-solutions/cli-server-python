@@ -1,0 +1,7 @@
+{
+  "request": "PUT /admin/stacks/newapp/compose {\"content\":\"services: {}\\n# fake-config: {\\\"name\\\":\\\"newapp\\\",\\\"services\\\":{\\\"web\\\":{\\\"container_name\\\":\\\"postgres-new\\\"}}}\\n\"}",
+  "status": 409,
+  "body": {
+    "error": "service web: container postgres-new would be hidden or protected"
+  }
+}

@@ -127,7 +127,7 @@ def start_docker(
         CliDockerBuilder()
         .set_settings(lambda: values)
         .set_console_dir(False)
-        .set_testing(**{"stats_gap_seconds": 0, "now": lambda: FIXTURE_NOW, "new_id": new_id, "suffix": suffix, **(testing or {})})
+        .set_testing(**{"stats_gap_seconds": 0, "now": lambda: FIXTURE_NOW, "new_id": new_id, "suffix": suffix, "progress_tick_seconds": 0, **(testing or {})})
     )
     if with_audit:
         async def record(entry: dict[str, Any]) -> None:

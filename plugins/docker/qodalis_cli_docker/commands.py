@@ -205,9 +205,10 @@ async def _follow_operation(service: DockerService, start: dict[str, Any], out: 
     progress = out.progress(running)
     last = ""
     waiter = asyncio.ensure_future(service.wait_operation(start["id"]))
+    tick = service.progress_tick
     try:
-        while True:
-            await asyncio.wait({waiter}, timeout=0.15)
+        while tick > 0:
+            await asyncio.wait({waiter}, timeout=tick)
             if waiter.done():
                 break
             try:
@@ -223,7 +224,7 @@ async def _follow_operation(service: DockerService, start: dict[str, Any], out: 
             if label != last:
                 last = label
                 progress.update(0, label)
-        final = waiter.result()
+        final = await waiter
     finally:
         if not waiter.done():
             waiter.cancel()

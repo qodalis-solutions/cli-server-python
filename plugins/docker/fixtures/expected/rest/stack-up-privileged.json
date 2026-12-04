@@ -1,0 +1,7 @@
+{
+  "request": "POST /admin/stacks/priv-demo/up {}",
+  "status": 400,
+  "body": {
+    "error": "service web: privileged needs the allowPrivileged setting"
+  }
+}

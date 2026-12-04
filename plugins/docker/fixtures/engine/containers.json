@@ -293,7 +293,18 @@
         }
       }
     },
-    "Mounts": [],
+    "Mounts": [
+      {
+        "Type": "volume",
+        "Name": "agent_data",
+        "Source": "/var/lib/docker/volumes/agent_data/_data",
+        "Destination": "/var/lib/agent",
+        "Driver": "local",
+        "Mode": "z",
+        "RW": true,
+        "Propagation": ""
+      }
+    ],
     "SizeRw": 524288,
     "SizeRootFs": 8524288
   },
