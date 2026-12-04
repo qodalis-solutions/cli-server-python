@@ -172,7 +172,7 @@ def test_h2_compose_hosts_default_local_write_up_compose_down_and_delete_are_409
     h = a.h
     h.settings.hosts = {"other": {"endpoint": h.engine.endpoint}}
     error = {"error": "compose is not enabled for host other"}
-    assert a.get("/compose?host=other").json() == {"available": False, "roots": [h.compose_root], "error": "compose is not enabled for host other"}
+    assert a.get("/compose?host=other").json() == {"available": False, "roots": [h.compose_root], "error": "compose is not enabled for host other", "bindMounts": [], "allowPrivileged": False}
     for res in [
         a.put("/admin/stacks/newone/compose?host=other", {"content": "services: {}\n"}),
         a.post("/admin/stacks/analytics/up?host=other", {}),
@@ -360,7 +360,7 @@ def test_m4_a_relative_root_is_ignored_a_new_stack_goes_under_the_first_root_tha
 
 def test_m4_only_relative_roots_no_compose_roots_are_set(env: Env) -> None:
     a = env.start(settings={"compose_roots": ["relative/dir"]})
-    assert a.get("/compose").json() == {"available": False, "roots": [], "error": "no composeRoots are set"}
+    assert a.get("/compose").json() == {"available": False, "roots": [], "error": "no composeRoots are set", "bindMounts": [], "allowPrivileged": False}
     res = a.put("/admin/stacks/newone/compose", {"content": "services: {}\n"})
     assert [res.status_code, res.json()] == [409, {"error": "no composeRoots are set"}]
 

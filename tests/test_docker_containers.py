@@ -1,0 +1,1384 @@
+"""Creating and editing containers (section 13 of the contract): the ContainerSpec rules, the settings (``bindMounts``,
+``allowPrivileged``), the engine mapping, the spec read, create and edit (in place and by recreate, with the restore), the
+refusals, the audit entries, permissions and the ``docker run`` / ``create`` / ``update`` commands (the Python port of
+``docker-containers.test.ts``)."""
+
+from __future__ import annotations
+
+import re
+from typing import Any, Callable, Iterator, Optional
+from urllib.parse import unquote
+
+import pytest
+
+from qodalis_cli_docker import (
+    DockerError, bind_allowed, canonical_spec, changed_fields, map_spec, mask_spec, normalize_host_path, parse_duration, parse_mount, parse_options,
+    parse_publish, parse_restart, parse_size, parse_volume, resolve_masked, spec_from_inspect, validate_spec, words_after_verb,
+)
+from qodalis_cli_server_abstractions import split_shell_words
+
+from .command_helpers import add_users, protect, run_command, sub_permissions
+from .docker_helpers import DOCKER, start_docker, until
+
+OLD_TOOLBOX = "bed3af926db9996933a56c0724f164c7e7328e1c6a3c43c4fd2b4008085a92b9"
+ANON_VOLUME = "09dc7ce4181304e69bba51165964198bba43fdb169e4373652b888357db7eba7"
+
+
+def matches(actual: Any, expected: Any) -> bool:
+    """``toMatchObject``: every key of ``expected`` is in ``actual`` with a matching value (lists match element by element)."""
+    if isinstance(expected, dict):
+        return isinstance(actual, dict) and all(k in actual and matches(actual[k], v) for k, v in expected.items())
+    if isinstance(expected, list):
+        return isinstance(actual, list) and len(actual) == len(expected) and all(matches(a, e) for a, e in zip(actual, expected))
+    return bool(actual == expected)
+
+
+def assert_matches(actual: Any, expected: Any) -> None:
+    assert matches(actual, expected), f"{actual!r} does not match {expected!r}"
+
+
+class Ctx:
+    """A server on a fake engine, with the calls of the tests (the ``start()`` of the Node tests)."""
+
+    def __init__(self, h: Any) -> None:
+        self.h = h
+
+    def get(self, path: str) -> Any:
+        return self.h.client.get(f"{DOCKER}{path}")
+
+    def post(self, path: str, body: Any = None) -> Any:
+        return self.h.client.post(f"{DOCKER}{path}", json=body) if body is not None else self.h.client.post(f"{DOCKER}{path}")
+
+    def put(self, path: str, body: Any = None) -> Any:
+        return self.h.client.put(f"{DOCKER}{path}", json=body) if body is not None else self.h.client.put(f"{DOCKER}{path}")
+
+    def wait(self, op_id: str) -> dict[str, Any]:
+        """The operation once it ended."""
+        until(lambda: self.get(f"/operations/{op_id}").json()["operation"]["state"] != "running")
+        return self.get(f"/operations/{op_id}").json()["operation"]
+
+    def create(self, spec: dict[str, Any], **extra: Any) -> dict[str, Any]:
+        """Creates a container and waits for the operation."""
+        res = self.post("/admin/containers", {"spec": spec, **extra})
+        assert res.status_code == 202, res.text
+        return self.wait(res.json()["operation"]["id"])
+
+    def spec_of(self, ref: str) -> dict[str, Any]:
+        """The spec of a container as the Console would load it."""
+        res = self.get(f"/admin/containers/{ref}/spec")
+        assert res.status_code == 200, res.text
+        return res.json()["spec"]
+
+    def edit(self, ref: str, change: Callable[[dict[str, Any]], dict[str, Any]], **extra: Any) -> dict[str, Any]:
+        res = self.put(f"/admin/containers/{ref}", {"spec": change(self.spec_of(ref)), **extra})
+        assert res.status_code == 202, res.text
+        return self.wait(res.json()["operation"]["id"])
+
+    def calls(self, method: str, prefix: str) -> list[dict[str, Any]]:
+        return self.h.engine.calls(method, prefix)
+
+    def changes(self, start: int = 0) -> list[str]:
+        """The engine requests that change something (everything but reads), as ``METHOD path``."""
+        return [
+            f"{r['method']} {r['path']}{'?name=' + r['query']['name'] if r['query'].get('name') else ''}"
+            for r in self.h.engine.requests[start:] if r["method"] != "GET"
+        ]
+
+
+@pytest.fixture()
+def start() -> Iterator[Callable[..., Ctx]]:
+    started: list[Any] = []
+
+    def make(**options: Any) -> Ctx:
+        h = start_docker(**options)
+        started.append(h)
+        return Ctx(h)
+
+    yield make
+    for h in reversed(started):
+        h.close()
+
+
+def with_(spec: dict[str, Any], **changes: Any) -> dict[str, Any]:
+    """``{...spec, ...changes}``: a change of ``None`` drops the key (``undefined``)."""
+    out = dict(spec)
+    for key, value in changes.items():
+        if value is None:
+            out.pop(key, None)
+        else:
+            out[key] = value
+    return out
+
+
+# -- ContainerSpec validation -------------------------------------------------------------------------------------------
+
+
+def bad(spec: Any, text: str) -> None:
+    with pytest.raises(DockerError, match=re.escape(text)):
+        validate_spec(spec)
+
+
+def test_validation_needs_an_object_with_an_image_unknown_fields_are_400() -> None:
+    bad(None, "spec must be an object")
+    bad([], "spec must be an object")
+    bad({}, "image is required")
+    bad({"image": "a", "colour": "red"}, "unknown field colour")
+    bad({"image": "a", "ports": [{"private": 80, "extra": 1}]}, "unknown field ports[0].extra")
+    assert validate_spec({"image": "nginx"}) == {"image": "nginx"}
+
+
+def test_validation_null_counts_as_missing() -> None:
+    assert validate_spec({"image": "nginx", "name": None, "command": None, "memoryBytes": None}) == {"image": "nginx"}
+
+
+def test_validation_image_1_to_255_characters_no_whitespace() -> None:
+    bad({"image": ""}, "image must be an image name")
+    bad({"image": "a b"}, "image must be an image name")
+    bad({"image": "a" * 256}, "image must be an image name")
+    bad({"image": 5}, "image must be an image name")
+    assert len(validate_spec({"image": "a" * 255})["image"]) == 255
+
+
+def test_validation_name_matches_the_pattern() -> None:
+    for name in ["-x", "_x", "a b", "a/b", "", "a" * 129]:
+        bad({"image": "a", "name": name}, "name must start with a letter or digit")
+    for name in ["a", "A_b.c-1", "a" * 128]:
+        assert validate_spec({"image": "a", "name": name})["name"] == name
+
+
+def test_validation_command_and_entrypoint_are_string_arrays_workdir_is_absolute() -> None:
+    bad({"image": "a", "command": "ls"}, "command must be an array of strings")
+    bad({"image": "a", "command": [1]}, "command[0] must be a string")
+    bad({"image": "a", "workdir": "work"}, "workdir must be an absolute path")
+    assert validate_spec({"image": "a", "entrypoint": [""]})["entrypoint"] == [""]
+
+
+def test_validation_user_hostname_domainname() -> None:
+    for user in ["a b", ":x", "a:b:c"]:
+        bad({"image": "a", "user": user}, "user must be user or user:group")
+    for user in ["root", "1000:1000", "app:staff"]:
+        assert validate_spec({"image": "a", "user": user})["user"] == user
+    bad({"image": "a", "hostname": "-bad"}, "hostname must be a host name")
+    bad({"image": "a", "domainname": "a b"}, "domainname must be a domain name")
+
+
+def test_validation_env_is_name_equals_value_200_at_most() -> None:
+    bad({"image": "a", "env": ["NOVALUE"]}, "env[0] must be NAME=value")
+    bad({"image": "a", "env": ["=x"]}, "env[0] must be NAME=value")
+    bad({"image": "a", "env": ["1BAD=x"]}, "env name 1BAD is invalid")
+    bad({"image": "a", "env": [f"A{i}=1" for i in range(201)]}, "env has too many entries (200 at most)")
+    assert validate_spec({"image": "a", "env": ["A=", "B=x=y"]})["env"] == ["A=", "B=x=y"]
+    assert len(validate_spec({"image": "a", "env": [f"A{i}=1" for i in range(200)]})["env"]) == 200
+
+
+def test_validation_labels_strings_100_at_most_compose_labels_are_reserved() -> None:
+    bad({"image": "a", "labels": {"a": 1}}, "labels must be an object of strings")
+    bad({"image": "a", "labels": {"com.docker.compose.project": "x"}}, "labels com.docker.compose.* are reserved")
+    bad({"image": "a", "labels": {f"k{i}": "v" for i in range(101)}}, "labels has too many entries (100 at most)")
+    assert validate_spec({"image": "a", "labels": {"com.docker.composer": "ok", "team": "x"}})["labels"] == {"com.docker.composer": "ok", "team": "x"}
+
+
+def test_validation_ports() -> None:
+    bad({"image": "a", "ports": [{}]}, "ports[0].private is required")
+    bad({"image": "a", "ports": [{"private": 0}]}, "ports[0].private must be a whole number from 1 to 65535")
+    bad({"image": "a", "ports": [{"private": 65536}]}, "ports[0].private must be a whole number from 1 to 65535")
+    bad({"image": "a", "ports": [{"private": 80, "public": 65536}]}, "ports[0].public must be a whole number from 0 to 65535")
+    bad({"image": "a", "ports": [{"private": 80, "ip": "localhost"}]}, "ports[0].ip must be an IP address")
+    bad({"image": "a", "ports": [{"private": 80, "type": "icmp"}]}, "ports[0].type must be tcp, udp or sctp")
+    bad({"image": "a", "ports": [{"private": i + 1} for i in range(101)]}, "ports has too many entries (100 at most)")
+    port = {"private": 53, "public": 0, "ip": "::1", "type": "udp"}
+    assert validate_spec({"image": "a", "ports": [port]})["ports"] == [port]
+
+
+def test_validation_mounts() -> None:
+    bad({"image": "a", "mounts": [{"type": "nfs", "destination": "/x"}]}, "mounts[0].type must be volume, bind or tmpfs")
+    bad({"image": "a", "mounts": [{"type": "volume", "destination": "x"}]}, "mounts[0].destination must be an absolute path")
+    bad({"image": "a", "mounts": [{"type": "bind", "destination": "/x"}]}, "mounts[0].source is required for a bind mount")
+    bad({"image": "a", "mounts": [{"type": "bind", "source": "rel", "destination": "/x"}]}, "mounts[0].source must be an absolute path")
+    bad({"image": "a", "mounts": [{"type": "tmpfs", "source": "x", "destination": "/x"}]}, "mounts[0]: tmpfs mounts take no source")
+    bad({"image": "a", "mounts": [{"type": "volume", "source": "bad name", "destination": "/x"}]}, "mounts[0].source must be a volume name")
+    bad({"image": "a", "mounts": [{"type": "volume", "destination": "/x", "tmpfsSizeBytes": 1}]}, "mounts[0].tmpfsSizeBytes only applies to tmpfs mounts")
+    bad({"image": "a", "mounts": [{"type": "volume", "destination": "/x"}, {"type": "tmpfs", "destination": "/x"}]}, "more than one mount has destination /x")
+    bad({"image": "a", "mounts": [{"type": "volume", "destination": f"/d{i}"} for i in range(51)]}, "mounts has too many entries (50 at most)")
+    mounts = [{"type": "volume", "destination": "/anon"}, {"type": "tmpfs", "destination": "/t", "tmpfsSizeBytes": 5, "readOnly": True}]
+    assert len(validate_spec({"image": "a", "mounts": mounts})["mounts"]) == 2
+
+
+def test_validation_network_mode_and_networks() -> None:
+    bad({"image": "a", "networkMode": "a b"}, "networkMode must be bridge")
+    for mode in ["host", "none", "container:web"]:
+        bad({"image": "a", "networkMode": mode, "networks": [{"name": "n"}]}, f"networks cannot be set with network mode {mode}")
+    bad({"image": "a", "networkMode": "other", "networks": [{"name": "n"}]}, "networkMode other must be one of the networks")
+    bad({"image": "a", "networks": [{"name": "n"}, {"name": "n"}]}, "network n is listed twice")
+    bad({"image": "a", "networks": [{"name": "n", "ipv4Address": "::1"}]}, "networks[0].ipv4Address must be an IPv4 address")
+    bad({"image": "a", "networks": [{"name": "n", "ipv6Address": "1.2.3.4"}]}, "networks[0].ipv6Address must be an IPv6 address")
+    assert validate_spec({"image": "a", "networkMode": "container:web"})["networkMode"] == "container:web"
+    assert len(validate_spec({"image": "a", "networkMode": "n", "networks": [{"name": "m"}, {"name": "n", "aliases": ["x"]}]})["networks"]) == 2
+
+
+def test_validation_dns_and_extra_hosts() -> None:
+    bad({"image": "a", "dns": ["dns.local"]}, "dns[0] must be an IP address")
+    bad({"image": "a", "extraHosts": ["nocolon"]}, "extraHosts[0] must be host:ip")
+    spec = {"image": "a", "dns": ["1.1.1.1"], "dnsSearch": ["a.b"], "dnsOptions": ["ndots:1"], "extraHosts": ["h:1.2.3.4", "g:host-gateway"]}
+    assert len(validate_spec(spec)["extraHosts"]) == 2
+
+
+def test_validation_restart_policy_and_max_retries() -> None:
+    bad({"image": "a", "restartPolicy": "sometimes"}, "restartPolicy must be no, always, unless-stopped or on-failure")
+    bad({"image": "a", "maxRetries": 3}, "maxRetries only applies to restartPolicy on-failure")
+    bad({"image": "a", "restartPolicy": "always", "maxRetries": 3}, "maxRetries only applies to restartPolicy on-failure")
+    bad({"image": "a", "restartPolicy": "on-failure", "maxRetries": 101}, "maxRetries must be a whole number from 0 to 100")
+    assert validate_spec({"image": "a", "restartPolicy": "on-failure", "maxRetries": 100})["maxRetries"] == 100
+
+
+def test_validation_resources() -> None:
+    bad({"image": "a", "memoryBytes": 6291455}, "memory must be at least 6 MB")
+    bad({"image": "a", "memoryBytes": 1.5}, "memoryBytes must be a whole number")
+    bad({"image": "a", "memoryBytes": -1}, "memoryBytes must be a whole number")
+    assert validate_spec({"image": "a", "memoryBytes": 0})["memoryBytes"] == 0
+    assert validate_spec({"image": "a", "memoryBytes": 6291456})["memoryBytes"] == 6291456
+    bad({"image": "a", "cpus": 0.001}, "cpus must be 0 (no limit) or a number from 0.01 to 1024")
+    bad({"image": "a", "cpus": 1025}, "cpus must be 0 (no limit) or a number from 0.01 to 1024")
+    for cpus in [0, 0.01, 1024]:
+        assert validate_spec({"image": "a", "cpus": cpus})["cpus"] == cpus
+    bad({"image": "a", "memorySwapBytes": -2}, "memorySwapBytes must be a whole number")
+    spec = validate_spec({"image": "a", "memorySwapBytes": -1, "pidsLimit": -1, "memoryReservationBytes": 0, "cpuShares": 2, "shmSizeBytes": 1})
+    assert_matches(spec, {"memorySwapBytes": -1, "pidsLimit": -1})
+    bad({"image": "a", "cpusetCpus": "a"}, "cpusetCpus must be a list of CPUs")
+    bad({"image": "a", "cpuShares": -1}, "cpuShares must be a whole number")
+    assert validate_spec({"image": "a", "cpusetCpus": "0-2,5"})["cpusetCpus"] == "0-2,5"
+
+
+def test_validation_ulimits_healthcheck_stop_signal_and_timeout() -> None:
+    bad({"image": "a", "ulimits": [{"name": "NOFILE", "soft": 1, "hard": 2}]}, "ulimits[0].name must be a ulimit name")
+    bad({"image": "a", "ulimits": [{"name": "nofile", "soft": 1}]}, "ulimits[0].hard must be a whole number")
+    bad({"image": "a", "healthcheck": {"test": ["curl"]}}, "healthcheck.test must start with NONE, CMD or CMD-SHELL")
+    bad({"image": "a", "healthcheck": {"test": ["CMD"]}}, "healthcheck.test CMD needs a command")
+    bad({"image": "a", "healthcheck": {"test": ["CMD-SHELL", "a", "b"]}}, "healthcheck.test CMD-SHELL takes one command line")
+    bad({"image": "a", "healthcheck": {"test": ["NONE", "x"]}}, "healthcheck.test NONE takes no arguments")
+    bad({"image": "a", "healthcheck": {"test": ["NONE"], "intervalSeconds": -1}}, "healthcheck.intervalSeconds must be a number of seconds")
+    bad({"image": "a", "healthcheck": {"test": ["NONE"], "bogus": 1}}, "unknown field healthcheck.bogus")
+    check = {"test": ["CMD-SHELL", "curl -f x"], "intervalSeconds": 0.5, "timeoutSeconds": 3, "startPeriodSeconds": 10, "retries": 2}
+    assert validate_spec({"image": "a", "healthcheck": check})["healthcheck"]["retries"] == 2
+    bad({"image": "a", "stopSignal": "term"}, "stopSignal must be a signal name")
+    bad({"image": "a", "stopTimeoutSeconds": 3601}, "stopTimeoutSeconds must be a whole number from 0 to 3600")
+    assert_matches(validate_spec({"image": "a", "stopSignal": "SIGQUIT", "stopTimeoutSeconds": 0}), {"stopSignal": "SIGQUIT", "stopTimeoutSeconds": 0})
+
+
+def test_validation_flags_log_sysctls_capabilities_devices_modes_and_platform() -> None:
+    bad({"image": "a", "tty": "yes"}, "tty must be true or false")
+    bad({"image": "a", "logOptions": {"a": 1}}, "logOptions must be an object of strings")
+    bad({"image": "a", "capAdd": ["net admin"]}, "capAdd[0] must be a capability name")
+    bad({"image": "a", "devices": [{"host": "dev/x"}]}, "devices[0].host must be an absolute path")
+    bad({"image": "a", "devices": [{"host": "/dev/x", "permissions": "rx"}]}, "devices[0].permissions must be some of r, w and m")
+    bad({"image": "a", "platform": "arm64"}, "platform must be like linux/arm64")
+    spec = validate_spec({
+        "image": "a", "platform": "linux/arm64/v8", "init": True, "readOnlyRootfs": True, "autoRemove": True, "privileged": False, "sysctls": {"net.x": "1"},
+        "securityOpt": ["seccomp=unconfined"], "pidMode": "host",
+    })
+    assert_matches(spec, {"init": True, "pidMode": "host"})
+
+
+# -- bind mount and privileged rules -------------------------------------------------------------------------------------
+
+
+def test_paths_are_normalized_as_text_and_a_path_that_climbs_above_root_is_refused() -> None:
+    assert normalize_host_path("/srv//data/./x/../y/") == "/srv/data/y"
+    assert normalize_host_path("/") == "/"
+    assert normalize_host_path("/..") is None
+    assert normalize_host_path("/a/../..") is None
+    assert normalize_host_path("rel") is None
+
+
+def test_a_source_is_allowed_when_it_is_an_allowed_folder_or_under_one() -> None:
+    allowed = ["/srv", "/data/"]
+    for ok in ["/srv", "/srv/", "/srv/a/b", "/srv/a/../b", "/data/x"]:
+        assert bind_allowed(ok, allowed) is True, ok
+    for no in ["/srvx", "/srv/../etc", "/", "/dat", "/etc", "/..", "srv"]:
+        assert bind_allowed(no, allowed) is False, no
+    assert bind_allowed("/anything", ["/"]) is True
+    assert bind_allowed("/srv", []) is False
+
+
+# -- the options of docker run / create / update ------------------------------------------------------------------------
+
+
+def parse(line: str, mode: str = "run") -> Any:
+    verb = "run" if mode == "run" else "update"
+    return parse_options(words_after_verb(split_shell_words(f"docker {verb} {line}"), verb)["words"], mode)
+
+
+def raises(fn: Callable[[], Any], text: str) -> None:
+    with pytest.raises(DockerError, match=re.escape(text)):
+        fn()
+
+
+def test_sizes_take_b_k_m_g_and_durations_ms_s_m_h() -> None:
+    assert [parse_size(s) for s in ["512", "1k", "1kb", "2m", "1.5g", "10b"]] == [512, 1024, 1024, 2097152, 1610612736, 10]
+    assert parse_size("-1", True) == -1
+    raises(lambda: parse_size("-1"), "invalid size -1")
+    raises(lambda: parse_size("x"), "invalid size x")
+    assert [parse_duration(s) for s in ["500ms", "30s", "2m", "1h", "0"]] == [0.5, 30, 120, 3600, 0]
+    raises(lambda: parse_duration("5"), "invalid duration 5")
+
+
+def test_publish_ip_public_private_proto_with_the_ipv6_ip_in_brackets() -> None:
+    assert parse_publish("80") == {"private": 80}
+    assert parse_publish("8080:80") == {"private": 80, "public": 8080}
+    assert parse_publish("127.0.0.1:8080:80/udp") == {"private": 80, "public": 8080, "ip": "127.0.0.1", "type": "udp"}
+    assert parse_publish("127.0.0.1::80") == {"private": 80, "ip": "127.0.0.1"}
+    assert parse_publish("[::1]:8080:80") == {"private": 80, "public": 8080, "ip": "::1"}
+    for text in ["a:b", "1:2:3:4", "[::1", "8080-8090:80"]:
+        raises(lambda: parse_publish(text), "invalid publish")
+
+
+def test_volume_a_source_starting_with_a_slash_is_a_bind_else_a_volume() -> None:
+    assert parse_volume("/data") == {"type": "volume", "destination": "/data"}
+    assert parse_volume("vol:/data") == {"type": "volume", "source": "vol", "destination": "/data"}
+    assert parse_volume("/srv/a:/data:ro") == {"type": "bind", "source": "/srv/a", "destination": "/data", "readOnly": True}
+    assert parse_volume("vol:/data:rw") == {"type": "volume", "source": "vol", "destination": "/data"}
+    raises(lambda: parse_volume("a:b:c:d"), "invalid volume")
+    raises(lambda: parse_volume("a:/b:z"), "unknown volume option z")
+
+
+def test_mount_option() -> None:
+    assert parse_mount("type=bind,source=/a,target=/b,readonly") == {"type": "bind", "source": "/a", "destination": "/b", "readOnly": True}
+    assert parse_mount("src=v,dst=/b") == {"type": "volume", "source": "v", "destination": "/b"}
+    assert parse_mount("type=tmpfs,target=/t,tmpfs-size=1m") == {"type": "tmpfs", "destination": "/t", "tmpfsSizeBytes": 1048576}
+    raises(lambda: parse_mount("type=bind,nope=1"), "unknown mount option nope")
+
+
+def test_restart_name_and_retries() -> None:
+    assert parse_restart("always") == {"restartPolicy": "always"}
+    assert parse_restart("on-failure:3") == {"restartPolicy": "on-failure", "maxRetries": 3}
+    raises(lambda: parse_restart("always:3"), "a retry count only applies")
+    raises(lambda: parse_restart("x"), "invalid restart policy x")
+
+
+def test_options_go_before_the_image_and_everything_after_it_is_the_command() -> None:
+    r = parse('--name web -p 8080:80 nginx:1.27 nginx -g "daemon off;" --not-an-option -x')
+    assert_matches(r.spec, {"name": "web", "ports": [{"private": 80, "public": 8080}]})
+    assert r.positionals == ["nginx:1.27", "nginx", "-g", "daemon off;", "--not-an-option", "-x"]
+    assert parse("-- nginx --name x").positionals == ["nginx", "--name", "x"]
+
+
+def test_equals_form_short_clusters_attached_values_and_quoted_values() -> None:
+    r = parse('--name=web -dit -p8080:80 -e "A=b c" -l team=web alpine')
+    assert_matches(r.spec, {"name": "web", "tty": True, "openStdin": True, "ports": [{"private": 80, "public": 8080}], "env": ["A=b c"], "labels": {"team": "web"}})
+    assert r.positionals == ["alpine"]
+
+
+def test_every_option_of_the_contract_maps_to_its_spec_field() -> None:
+    r = parse(
+        "--name n -p 1:2 -P -e A=1 -l a=b -v /h:/c:ro -v vol:/v --mount type=volume,source=m,target=/m --tmpfs /t:size=1m --network n1 --network-alias al --ip 10.0.0.2 --ip6 fd00::2 --dns 1.1.1.1 --dns-search s --dns-option o "
+        "--add-host h:1.2.3.4 --restart on-failure:2 -m 64m --memory-reservation 32m --memory-swap -1 --cpus 1.5 --cpu-shares 10 --cpuset-cpus 0-1 --pids-limit 5 --shm-size 1g --ulimit nofile=1:2 --ulimit core=3 "
+        '--health-cmd "true" --health-interval 5s --health-timeout 1s --health-start-period 2s --health-retries 4 --stop-signal SIGINT --stop-timeout 7 --init --read-only --rm --log-driver syslog --log-opt a=b --sysctl net.x=1 '
+        "--cap-add NET_ADMIN --cap-drop ALL --privileged --device /dev/a:/dev/b:r --security-opt x --pid host --ipc host --userns host --cgroupns host --platform linux/arm64 -w /w -u me -h host --domainname d.io --entrypoint sh -t -i -d --pull always img",
+    )
+    assert r.pull == "always"
+    assert r.positionals == ["img"]
+    assert r.spec == {
+        "name": "n", "ports": [{"private": 2, "public": 1}], "publishAll": True, "env": ["A=1"], "labels": {"a": "b"},
+        "mounts": [
+            {"type": "bind", "source": "/h", "destination": "/c", "readOnly": True}, {"type": "volume", "source": "vol", "destination": "/v"},
+            {"type": "volume", "source": "m", "destination": "/m"}, {"type": "tmpfs", "destination": "/t", "tmpfsSizeBytes": 1048576},
+        ],
+        "networks": [{"name": "n1", "aliases": ["al"], "ipv4Address": "10.0.0.2", "ipv6Address": "fd00::2"}], "dns": ["1.1.1.1"], "dnsSearch": ["s"], "dnsOptions": ["o"], "extraHosts": ["h:1.2.3.4"],
+        "restartPolicy": "on-failure", "maxRetries": 2, "memoryBytes": 67108864, "memoryReservationBytes": 33554432, "memorySwapBytes": -1, "cpus": 1.5, "cpuShares": 10, "cpusetCpus": "0-1",
+        "pidsLimit": 5, "shmSizeBytes": 1073741824, "ulimits": [{"name": "nofile", "soft": 1, "hard": 2}, {"name": "core", "soft": 3, "hard": 3}],
+        "healthcheck": {"test": ["CMD-SHELL", "true"], "intervalSeconds": 5, "timeoutSeconds": 1, "startPeriodSeconds": 2, "retries": 4}, "stopSignal": "SIGINT", "stopTimeoutSeconds": 7,
+        "init": True, "readOnlyRootfs": True, "autoRemove": True, "logDriver": "syslog", "logOptions": {"a": "b"}, "sysctls": {"net.x": "1"}, "capAdd": ["NET_ADMIN"], "capDrop": ["ALL"],
+        "privileged": True, "devices": [{"host": "/dev/a", "container": "/dev/b", "permissions": "r"}], "securityOpt": ["x"], "pidMode": "host", "ipcMode": "host", "usernsMode": "host",
+        "cgroupnsMode": "host", "platform": "linux/arm64", "workdir": "/w", "user": "me", "hostname": "host", "domainname": "d.io", "entrypoint": ["sh"], "tty": True, "openStdin": True,
+    }
+
+
+def test_network_option_first_is_the_mode_or_first_network_and_no_healthcheck() -> None:
+    assert parse("--network host i").spec == {"networkMode": "host"}
+    assert parse("--network bridge i").spec == {"networkMode": "bridge"}
+    assert parse("--network a --network b i").spec == {"networks": [{"name": "a"}, {"name": "b"}]}
+    assert parse("--no-healthcheck i").spec == {"healthcheck": {"test": ["NONE"]}}
+    raises(lambda: parse("--no-healthcheck --health-cmd x i"), "--no-healthcheck cannot be combined")
+    raises(lambda: parse("--health-retries 3 i"), "the --health options need --health-cmd")
+    raises(lambda: parse("--ip 10.0.0.1 i"), "need a network")
+
+
+def test_env_file_unknown_options_missing_values_and_bad_numbers_are_400() -> None:
+    raises(lambda: parse("--env-file f i"), "--env-file is not supported")
+    raises(lambda: parse("--bogus i"), "unknown option --bogus")
+    raises(lambda: parse("-z i"), "unknown option -z")
+    raises(lambda: parse("--name"), "option --name needs a value")
+    raises(lambda: parse("--privileged=maybe i"), "option --privileged takes no value")
+    raises(lambda: parse("--pull sometimes i"), "--pull must be missing, always or never")
+    raises(lambda: parse("--cpus fast i"), "--cpus must be a number")
+    raises(lambda: parse("--pids-limit 1.5 i"), "--pids-limit must be a whole number")
+
+
+def test_docker_update_has_only_the_in_place_options() -> None:
+    r = parse("--memory 512m toolbox --restart always --cpus 2", "update")
+    assert r.spec == {"memoryBytes": 536870912, "restartPolicy": "always", "cpus": 2}
+    assert r.positionals == ["toolbox"]
+    assert r.options == 3
+    raises(lambda: parse("--name x toolbox", "update"), "unknown option --name")
+    raises(lambda: parse("-p 1:2 toolbox", "update"), "unknown option -p")
+
+
+def test_the_host_before_the_verb_is_read_from_the_raw_line() -> None:
+    assert words_after_verb(split_shell_words("docker --host prod run --name x img"), "run") == {"host": "prod", "words": ["--name", "x", "img"]}
+    assert words_after_verb(split_shell_words("docker --host=prod create img"), "create") == {"host": "prod", "words": ["img"]}
+    # a word equal to the verb inside the command is not the verb
+    assert words_after_verb(split_shell_words("docker run --name run img run"), "run")["words"] == ["--name", "run", "img", "run"]
+
+
+# -- the engine mapping --------------------------------------------------------------------------------------------------
+
+
+def test_maps_every_field_of_the_spec_to_the_create_call_and_sends_nothing_else() -> None:
+    spec = validate_spec({
+        "name": "full", "image": "nginx", "command": ["a", "b"], "entrypoint": [""], "workdir": "/w", "user": "u:g", "hostname": "h", "domainname": "d.io", "env": ["A=1"], "labels": {"k": "v"},
+        "tty": True, "openStdin": True, "ports": [{"private": 80, "public": 8080, "ip": "127.0.0.1"}, {"private": 80, "type": "udp"}, {"private": 443, "public": 0}], "publishAll": True,
+        "mounts": [
+            {"type": "bind", "source": "/srv//x/", "destination": "/b", "readOnly": True}, {"type": "volume", "source": "v", "destination": "/v"}, {"type": "volume", "destination": "/anon"},
+            {"type": "tmpfs", "destination": "/t", "tmpfsSizeBytes": 1024},
+        ],
+        "networks": [{"name": "n1", "aliases": ["a1"], "ipv4Address": "10.0.0.5"}, {"name": "n2"}], "dns": ["1.1.1.1"], "dnsSearch": ["s"], "dnsOptions": ["o"], "extraHosts": ["h:1.2.3.4"],
+        "restartPolicy": "on-failure", "maxRetries": 3, "memoryBytes": 10485760, "memoryReservationBytes": 5242880, "memorySwapBytes": -1, "cpus": 1.5, "cpuShares": 100, "cpusetCpus": "0",
+        "pidsLimit": 10, "shmSizeBytes": 2048, "ulimits": [{"name": "nofile", "soft": 1, "hard": 2}],
+        "healthcheck": {"test": ["CMD-SHELL", "x"], "intervalSeconds": 1.5, "timeoutSeconds": 2, "startPeriodSeconds": 3, "retries": 4}, "stopSignal": "SIGINT", "stopTimeoutSeconds": 9,
+        "init": True, "readOnlyRootfs": True, "autoRemove": True, "logDriver": "syslog", "logOptions": {"a": "b"}, "sysctls": {"s": "1"}, "capAdd": ["NET_ADMIN"], "capDrop": ["ALL"], "privileged": True,
+        "devices": [{"host": "/dev/a"}, {"host": "/dev/b", "container": "/dev/c", "permissions": "r"}], "securityOpt": ["x"], "pidMode": "host", "ipcMode": "host", "usernsMode": "host",
+        "cgroupnsMode": "host", "platform": "linux/arm64",
+    })
+    m = map_spec(spec)
+    assert m["name"] == "full"
+    assert m["platform"] == "linux/arm64"
+    assert m["config"] == {
+        "Image": "nginx:latest", "Cmd": ["a", "b"], "Entrypoint": [""], "WorkingDir": "/w", "User": "u:g", "Hostname": "h", "Domainname": "d.io", "Env": ["A=1"], "Labels": {"k": "v"}, "Tty": True,
+        "OpenStdin": True, "AttachStdin": False, "ExposedPorts": {"80/tcp": {}, "80/udp": {}, "443/tcp": {}},
+        "Healthcheck": {"Test": ["CMD-SHELL", "x"], "Interval": 1_500_000_000, "Timeout": 2_000_000_000, "StartPeriod": 3_000_000_000, "Retries": 4}, "StopSignal": "SIGINT", "StopTimeout": 9,
+    }
+    assert m["hostConfig"] == {
+        "PortBindings": {"80/tcp": [{"HostIp": "127.0.0.1", "HostPort": "8080"}], "80/udp": [{"HostIp": "", "HostPort": ""}], "443/tcp": [{"HostIp": "", "HostPort": ""}]}, "PublishAllPorts": True,
+        "Mounts": [
+            {"Type": "bind", "Source": "/srv/x", "Target": "/b", "ReadOnly": True}, {"Type": "volume", "Source": "v", "Target": "/v"}, {"Type": "volume", "Target": "/anon"},
+            {"Type": "tmpfs", "Target": "/t", "TmpfsOptions": {"SizeBytes": 1024}},
+        ],
+        "NetworkMode": "n1", "Dns": ["1.1.1.1"], "DnsSearch": ["s"], "DnsOptions": ["o"], "ExtraHosts": ["h:1.2.3.4"], "RestartPolicy": {"Name": "on-failure", "MaximumRetryCount": 3}, "Memory": 10485760,
+        "MemoryReservation": 5242880, "MemorySwap": -1, "NanoCpus": 1_500_000_000, "CpuShares": 100, "CpusetCpus": "0", "PidsLimit": 10, "ShmSize": 2048,
+        "Ulimits": [{"Name": "nofile", "Soft": 1, "Hard": 2}], "Init": True, "ReadonlyRootfs": True, "AutoRemove": True, "LogConfig": {"Type": "syslog", "Config": {"a": "b"}}, "Sysctls": {"s": "1"},
+        "CapAdd": ["NET_ADMIN"], "CapDrop": ["ALL"], "Privileged": True,
+        "Devices": [{"PathOnHost": "/dev/a", "PathInContainer": "/dev/a", "CgroupPermissions": "rwm"}, {"PathOnHost": "/dev/b", "PathInContainer": "/dev/c", "CgroupPermissions": "r"}],
+        "SecurityOpt": ["x"], "PidMode": "host", "IpcMode": "host", "UsernsMode": "host", "CgroupnsMode": "host",
+    }
+    assert m["networking"] == {"EndpointsConfig": {"n1": {"Aliases": ["a1"], "IPAMConfig": {"IPv4Address": "10.0.0.5"}}}}
+    assert m["extraNetworks"] == [{"name": "n2"}]
+
+
+def test_a_minimal_spec_sends_the_image_and_attach_stdin_false_and_an_empty_host_config() -> None:
+    m = map_spec(validate_spec({"image": "busybox"}))
+    assert (m["config"], m["hostConfig"], m["extraNetworks"], m["networking"], m["name"], m["platform"]) == ({"Image": "busybox:latest", "AttachStdin": False}, {}, [], None, None, None)
+    # a digest is kept, a registry port is not a tag
+    assert map_spec(validate_spec({"image": "reg:5000/app"}))["config"]["Image"] == "reg:5000/app:latest"
+    assert map_spec(validate_spec({"image": "app@sha256:abc"}))["config"]["Image"] == "app@sha256:abc"
+
+
+def test_the_first_network_is_the_mode_or_the_network_the_mode_names() -> None:
+    assert map_spec(validate_spec({"image": "a", "networks": [{"name": "x"}, {"name": "y"}]}))["hostConfig"]["NetworkMode"] == "x"
+    named = map_spec(validate_spec({"image": "a", "networkMode": "y", "networks": [{"name": "x"}, {"name": "y", "aliases": ["q"]}]}))
+    assert named["hostConfig"]["NetworkMode"] == "y"
+    assert named["networking"] == {"EndpointsConfig": {"y": {"Aliases": ["q"]}}}
+    assert named["extraNetworks"] == [{"name": "x"}]
+    assert map_spec(validate_spec({"image": "a", "networkMode": "host"}))["hostConfig"]["NetworkMode"] == "host"
+
+
+# -- the spec of a container ---------------------------------------------------------------------------------------------
+
+
+def test_the_spec_read_leaves_out_what_the_image_or_the_engine_sets_and_masks_secrets(start: Callable[..., Ctx]) -> None:
+    a = start()
+    body = a.get("/admin/containers/toolbox/spec").json()
+    spec = body["spec"]
+    assert [body["host"], body["stack"], body["editable"]] == ["local", None, True]
+    assert spec["env"] == ["API_KEY=••••••", "LOG_LEVEL=debug"]
+    assert "hostname" not in spec
+    assert "networkMode" not in spec
+    assert "memorySwapBytes" not in spec  # twice the memory: the engine's
+    assert spec["entrypoint"] == ["sleep"]
+    assert [[m["type"], m.get("source"), m["destination"], m.get("readOnly", False)] for m in spec["mounts"]] == [
+        ["volume", ANON_VOLUME, "/cache", False], ["volume", "tools_data", "/data", False], ["tmpfs", None, "/scratch", False], ["bind", "/srv/tools", "/srv/tools", True],
+    ]
+    assert spec["cpus"] == 0.5
+    assert "very-secret" not in a.get("/admin/containers/toolbox/spec").text
+
+
+def test_a_protected_or_stack_container_is_not_editable_with_the_reason_a_hidden_one_is_404(start: Callable[..., Ctx]) -> None:
+    a = start(settings={"protect": ["postgres*"], "hide": ["internal-*"]})
+    assert_matches(a.get("/admin/containers/postgres-prod/spec").json(), {"editable": False, "reason": "container postgres-prod is protected", "stack": None})
+    assert_matches(a.get("/admin/containers/web/spec").json(), {"editable": False, "reason": "container web belongs to stack shop; change the stack's compose file", "stack": "shop"})
+    assert a.get("/admin/containers/internal-agent/spec").status_code == 404
+    assert a.get("/admin/containers/nope/spec").status_code == 404
+    # the compose labels are not part of the spec: they cannot be set
+    assert a.get("/admin/containers/web/spec").json()["spec"].get("labels", {}) == {}
+
+
+def test_a_container_created_from_a_spec_reads_back_as_that_spec_and_applying_a_spec_read_changes_nothing(start: Callable[..., Ctx]) -> None:
+    a = start(settings={"bind_mounts": ["/srv"], "allow_privileged": True})
+    wanted = {
+        "name": "roundtrip", "image": "nginx:1.27", "command": ["nginx", "-g", "daemon off;", "-q"], "workdir": "/work", "user": "nobody", "env": ["MODE=test", "DB_PASSWORD=s3cret"],
+        "labels": {"team": "web"}, "tty": True, "ports": [{"private": 80, "public": 8081, "ip": "127.0.0.1"}, {"private": 53, "type": "udp"}],
+        "mounts": [
+            {"type": "volume", "source": "rt_data", "destination": "/data"}, {"type": "bind", "source": "/srv/x", "destination": "/x", "readOnly": True},
+            {"type": "tmpfs", "destination": "/t", "tmpfsSizeBytes": 2097152},
+        ],
+        "networks": [{"name": "shop_default", "aliases": ["rt"]}, {"name": "backnet"}], "dns": ["1.1.1.1"], "restartPolicy": "on-failure", "maxRetries": 2, "memoryBytes": 67108864, "cpus": 2,
+        "pidsLimit": 20, "ulimits": [{"name": "nofile", "soft": 1, "hard": 2}], "healthcheck": {"test": ["CMD-SHELL", "true"], "intervalSeconds": 10, "retries": 2}, "stopSignal": "SIGINT",
+        "stopTimeoutSeconds": 5, "init": True, "logDriver": "local", "logOptions": {"max-size": "1m"}, "capAdd": ["NET_ADMIN"], "privileged": True,
+    }
+    op = a.create(wanted)
+    assert op["state"] == "done", op.get("error")
+    spec = a.spec_of("roundtrip")
+    env = ["MODE=test", "DB_PASSWORD=s3cret"]
+    assert changed_fields(validate_spec({**wanted, "env": env}), validate_spec({**spec, "env": env})) == []
+    assert spec["env"] == ["MODE=test", "DB_PASSWORD=••••••"]
+    # sending the spec read back unchanged (the secret still masked) changes nothing: an in-place no-op, no engine change
+    start_at = len(a.h.engine.requests)
+    same = a.edit("roundtrip", lambda s: s)
+    assert_matches(same, {"state": "done", "message": "updated in place"})
+    assert a.changes(start_at) == []
+
+
+# -- create --------------------------------------------------------------------------------------------------------------
+
+
+def test_create_and_start_the_image_is_looked_up_the_container_created_with_its_name_and_body_then_started(start: Callable[..., Ctx]) -> None:
+    a = start()
+    start_at = len(a.h.engine.requests)
+    op = a.create({"name": "demo", "image": "nginx:1.27", "ports": [{"private": 80, "public": 8081}], "env": ["MODE=test"]})
+    assert_matches(op, {"kind": "container-create", "title": "Create demo", "state": "done", "message": "created demo", "host": "local"})
+    assert_matches(op["result"]["container"], {"name": "demo", "state": "running", "image": "nginx:1.27", "ports": [{"ip": "0.0.0.0", "private": 80, "public": 8081, "type": "tcp"}]})
+    seen = a.h.engine.requests[start_at:]
+    assert "/images/nginx:1.27/json" in [unquote(r["path"]) for r in seen]
+    created = next(r for r in seen if r["path"] == "/containers/create")
+    assert created["query"] == {"name": "demo"}
+    assert created["body"] == {
+        "Image": "nginx:1.27", "Env": ["MODE=test"], "AttachStdin": False, "ExposedPorts": {"80/tcp": {}}, "HostConfig": {"PortBindings": {"80/tcp": [{"HostIp": "", "HostPort": "8081"}]}},
+    }
+    assert a.changes(start_at) == ["POST /containers/create?name=demo", f"POST /containers/{op['result']['container']['id']}/start"]
+
+
+def test_start_false_leaves_it_created_an_unnamed_container_gets_the_engine_name(start: Callable[..., Ctx]) -> None:
+    a = start()
+    op = a.create({"image": "alpine:3.20", "command": ["sleep", "30"]}, start=False)
+    assert_matches(op["result"]["container"], {"name": "fake_1", "state": "created"})
+    assert a.calls("POST", "/containers/create")[0]["query"] == {}
+    assert a.calls("POST", "/containers/create")[0]["body"]["Cmd"] == ["sleep", "30"]
+    assert [r for r in a.calls("POST", "/containers/") if r["path"].endswith("/start")] == []
+
+
+def test_pull_missing_pulls_only_when_the_host_lacks_the_image_always_pulls_never_fails_without_it(start: Callable[..., Ctx]) -> None:
+    a = start()
+    op = a.create({"name": "p1", "image": "nginx:1.27"})
+    assert op["state"] == "done"
+    assert a.calls("POST", "/images/create") == []
+    op = a.create({"name": "p2", "image": "nginx:1.26"})
+    assert op["state"] == "done", op.get("error")
+    assert [r["query"] for r in a.calls("POST", "/images/create")] == [{"fromImage": "nginx", "tag": "1.26"}]
+    # the pulled image is there now
+    b = start()
+    op = b.create({"name": "p3", "image": "nginx:1.27"}, pull="always")
+    assert op["state"] == "done"
+    assert len(b.calls("POST", "/images/create")) == 1
+    op = b.create({"name": "p4", "image": "nginx:1.25"}, pull="never")
+    assert_matches(op, {"state": "failed", "error": "image nginx:1.25 is not on host local"})
+    assert len(b.calls("POST", "/containers/create")) == 1
+
+
+def test_a_pull_reports_its_progress_and_the_step_on_the_operation_and_the_events(start: Callable[..., Ctx]) -> None:
+    a = start()
+    a.h.engine.hold_pulls()
+    res = a.post("/admin/containers", {"spec": {"name": "slow", "image": "nginx:1.26"}})
+    assert res.status_code == 202
+    op_id = res.json()["operation"]["id"]
+    until(lambda: a.get(f"/operations/{op_id}").json()["operation"]["progress"] is not None)
+    running = a.get(f"/operations/{op_id}").json()["operation"]
+    assert running["state"] == "running"
+    assert re.search(r"^pulling nginx:1.26|Downloading|Pulling", running["message"])
+    assert running["progress"]["total"] > 0
+    a.h.engine.release_pulls()
+    done = a.wait(op_id)
+    assert_matches(done, {"state": "done", "message": "created slow", "progress": None})
+    assert len([e for e in a.h.events if e.type == "docker:operation"]) > 1
+
+
+def test_a_failed_pull_fails_the_operation_with_the_engine_message_nothing_is_created(start: Callable[..., Ctx]) -> None:
+    a = start()
+    op = a.create({"image": "nothing/here:1"})
+    assert op["state"] == "failed"
+    assert "pull access denied" in op["error"]
+    assert a.calls("POST", "/containers/create") == []
+
+
+def test_a_failed_start_leaves_the_created_container_and_carries_the_result(start: Callable[..., Ctx]) -> None:
+    a = start(engine={"fail_created_start": True})
+    op = a.create({"name": "boom", "image": "nginx:1.27"})
+    assert op["state"] == "failed"
+    assert "port is already allocated" in op["error"]
+    assert_matches(op["result"]["container"], {"name": "boom", "state": "created"})
+    assert a.calls("DELETE", "/containers/") == []
+
+
+def test_the_other_networks_are_connected_before_the_start_the_first_one_is_used_at_create(start: Callable[..., Ctx]) -> None:
+    a = start()
+    start_at = len(a.h.engine.requests)
+    op = a.create({"name": "nets", "image": "nginx:1.27", "networks": [{"name": "shop_default", "aliases": ["app"]}, {"name": "backnet", "ipv4Address": "10.9.0.4"}]})
+    assert op["state"] == "done", op.get("error")
+    container_id = op["result"]["container"]["id"]
+    created = a.calls("POST", "/containers/create")[0]
+    assert created["body"]["HostConfig"]["NetworkMode"] == "shop_default"
+    assert created["body"]["NetworkingConfig"] == {"EndpointsConfig": {"shop_default": {"Aliases": ["app"]}}}
+    assert a.changes(start_at) == ["POST /containers/create?name=nets", "POST /networks/backnet/connect", f"POST /containers/{container_id}/start"]
+    assert a.calls("POST", "/networks/backnet/connect")[0]["body"] == {"Container": container_id, "EndpointConfig": {"IPAMConfig": {"IPv4Address": "10.9.0.4"}}}
+
+
+def test_a_network_that_cannot_be_connected_removes_the_container_again_and_fails(start: Callable[..., Ctx]) -> None:
+    a = start(engine={"fail_requests": [{"method": "POST", "path": re.compile(r"/networks/backnet/connect"), "message": "endpoint is not available"}]})
+    op = a.create({"name": "nets", "image": "nginx:1.27", "networks": [{"name": "shop_default"}, {"name": "backnet"}]})
+    assert_matches(op, {"state": "failed", "error": "endpoint is not available"})
+    assert "result" not in op
+    assert [r["query"] for r in a.calls("DELETE", "/containers/")] == [{"force": "1", "v": "0"}]
+
+
+def test_create_is_202_with_the_operation_listed_by_operations_the_body_must_be_an_object_with_a_spec(start: Callable[..., Ctx]) -> None:
+    a = start()
+    res = a.post("/admin/containers", {"spec": {"image": "nginx:1.27", "name": "listed"}})
+    assert res.status_code == 202
+    assert_matches(res.json()["operation"], {"kind": "container-create", "state": "running"})
+    op_id = res.json()["operation"]["id"]
+    a.wait(op_id)
+    assert [o["id"] for o in a.get("/operations").json()["operations"]] == [op_id]
+    assert a.post("/admin/containers", {"start": True}).json() == {"error": "spec must be an object"}
+    assert a.post("/admin/containers", {"spec": {"image": "a"}, "start": "yes"}).json() == {"error": "start must be true or false"}
+    assert a.post("/admin/containers", {"spec": {"image": "a"}, "pull": "sometimes"}).json() == {"error": "pull must be missing, always or never"}
+    assert a.post("/admin/containers", []).json()["error"]
+
+
+# -- the rules of the settings and the names -----------------------------------------------------------------------------
+
+
+def test_bind_mounts_empty_refuses_outside_the_list_is_refused_under_it_is_allowed(start: Callable[..., Ctx]) -> None:
+    a = start()
+
+    def bind(source: str) -> dict[str, Any]:
+        return {"image": "nginx:1.27", "mounts": [{"type": "bind", "source": source, "destination": "/x"}]}
+
+    res = a.post("/admin/containers", {"spec": bind("/srv/data")})
+    assert (res.status_code, res.json()) == (400, {"error": "bind mounts are not allowed (see the bindMounts setting)"})
+    b = start(settings={"bind_mounts": ["/srv", "/data/shared/"]})
+    res = b.post("/admin/containers", {"spec": bind("/etc")})
+    assert (res.status_code, res.json()) == (400, {"error": "bind mount /etc is outside the allowed folders"})
+    assert "outside the allowed folders" in b.post("/admin/containers", {"spec": bind("/srv/../etc")}).json()["error"]
+    assert "outside" in b.post("/admin/containers", {"spec": bind("/srvx")}).json()["error"]
+    assert "outside" in b.post("/admin/containers", {"spec": bind("/..")}).json()["error"]
+    for source in ["/srv", "/srv/a/../b", "/data/shared/x//y/"]:
+        assert b.create(bind(source), start=False)["state"] == "done", source
+    # what the engine received is the normalized source
+    assert [r["body"]["HostConfig"]["Mounts"][0]["Source"] for r in b.calls("POST", "/containers/create")] == ["/srv", "/srv/b", "/data/shared/x/y"]
+    # tmpfs and volumes never need the setting
+    c = start()
+    assert c.create({"image": "nginx:1.27", "mounts": [{"type": "tmpfs", "destination": "/t"}, {"type": "volume", "source": "v", "destination": "/v"}]}, start=False)["state"] == "done"
+
+
+def test_allow_privileged_every_field_of_the_list_is_refused_with_its_own_name_allowed_with_the_setting(start: Callable[..., Ctx]) -> None:
+    a = start()
+    refused: list[tuple[str, dict[str, Any]]] = [
+        ("privileged", {"privileged": True}), ("capAdd", {"capAdd": ["NET_ADMIN"]}), ("devices", {"devices": [{"host": "/dev/fuse"}]}), ("securityOpt", {"securityOpt": ["seccomp=unconfined"]}),
+        ("networkMode", {"networkMode": "host"}), ("pidMode", {"pidMode": "host"}), ("ipcMode", {"ipcMode": "host"}), ("usernsMode", {"usernsMode": "host"}), ("cgroupnsMode", {"cgroupnsMode": "host"}),
+    ]
+    for field, extra in refused:
+        assert [field, a.post("/admin/containers", {"spec": {"image": "nginx:1.27", **extra}}).json()] == [field, {"error": f"{field} needs the allowPrivileged setting"}]
+    # values that do not give power are fine
+    op = a.create({"image": "nginx:1.27", "privileged": False, "capDrop": ["ALL"], "pidMode": "container:web", "ipcMode": "private", "networkMode": "bridge"}, start=False)
+    assert op["state"] == "done"
+    b = start(settings={"allow_privileged": True})
+    for field, extra in refused:
+        op = b.create({"image": "nginx:1.27", **extra}, start=False)
+        assert [field, op["state"], op.get("error")] == [field, "done", None]
+
+
+def test_a_name_that_a_hide_or_protect_pattern_would_match_or_labels_a_label_pattern_would_match_is_409(start: Callable[..., Ctx]) -> None:
+    a = start(settings={"hide": ["internal-*"], "protect": ["postgres*", "label:keep=yes"]})
+    for spec in [{"name": "internal-x", "image": "a"}, {"name": "postgres-2", "image": "a"}, {"name": "ok", "image": "a", "labels": {"keep": "yes"}}]:
+        res = a.post("/admin/containers", {"spec": spec})
+        assert [res.status_code, res.json()["error"]] == [409, f"container {spec['name']} would be hidden or protected"]
+    assert a.create({"name": "fine", "image": "nginx:1.27", "labels": {"keep": "no"}}, start=False)["state"] == "done"
+    assert len(a.calls("POST", "/containers/create")) == 1
+    # an unnamed container is checked by its labels only
+    res = a.post("/admin/containers", {"spec": {"image": "nginx:1.27", "labels": {"keep": "yes"}}})
+    assert [res.status_code, res.json()["error"]] == [409, "container nginx:1.27 would be hidden or protected"]
+
+
+def test_an_existing_container_with_the_name_hidden_ones_too_is_409_an_unknown_network_is_404(start: Callable[..., Ctx]) -> None:
+    a = start(settings={"hide": ["label:qodalis.hidden"]})
+    res = a.post("/admin/containers", {"spec": {"name": "web", "image": "nginx:1.27"}})
+    assert [res.status_code, res.json()["error"]] == [409, "a container named web already exists"]
+    res = a.post("/admin/containers", {"spec": {"name": "internal-agent", "image": "nginx:1.27"}})
+    assert [res.status_code, res.json()["error"]] == [409, "a container named internal-agent already exists"]
+    res = a.post("/admin/containers", {"spec": {"image": "nginx:1.27", "networks": [{"name": "shop_default"}, {"name": "nope"}]}})
+    assert [res.status_code, res.json()["error"]] == [404, "no such network: nope"]
+    res = a.post("/admin/containers", {"spec": {"image": "nginx:1.27", "networkMode": "ghost"}})
+    assert [res.status_code, res.json()["error"]] == [404, "no such network: ghost"]
+    assert a.post("/admin/containers", {"spec": {"image": "nginx:1.27", "networkMode": "container:web"}}).status_code == 202
+
+
+def test_one_operation_per_container_name_a_second_create_or_edit_is_409(start: Callable[..., Ctx]) -> None:
+    a = start()
+    a.h.engine.hold_pulls()
+    first = a.post("/admin/containers", {"spec": {"name": "busy", "image": "nginx:1.26"}})
+    assert first.status_code == 202
+    assert a.post("/admin/containers", {"spec": {"name": "busy", "image": "nginx:1.27"}}).json() == {"error": "container busy is already being updated"}
+    # another name is fine; an unnamed container never clashes
+    assert a.post("/admin/containers", {"spec": {"name": "other", "image": "nginx:1.27"}}).status_code == 202
+    assert a.post("/admin/containers", {"spec": {"image": "nginx:1.27"}}).status_code == 202
+    # an edit that renames onto a name an operation holds
+    spec = a.get("/admin/containers/toolbox/spec").json()["spec"]
+    assert a.put("/admin/containers/toolbox", {"spec": {**spec, "name": "busy"}}).json() == {"error": "container busy is already being updated"}
+    # two edits of one container: the second finds the first running (its pull is held)
+    edit = a.put("/admin/containers/toolbox", {"spec": spec, "pull": "always"})
+    assert edit.status_code == 202
+    assert a.put("/admin/containers/toolbox", {"spec": spec}).json() == {"error": "container toolbox is already being updated"}
+    # a create onto the name the edit renames to is refused too
+    renaming = a.get("/admin/containers/toolbox/spec").json()["spec"]
+    assert a.post("/admin/containers", {"spec": {"name": renaming["name"], "image": "nginx:1.27"}}).status_code == 409
+    a.h.engine.release_pulls()
+    a.wait(first.json()["operation"]["id"])
+    a.wait(edit.json()["operation"]["id"])
+    # when they are done the names are free again
+    assert a.post("/admin/containers", {"spec": {"name": "busy2", "image": "nginx:1.27"}}).status_code == 202
+
+
+def test_at_most_5_operations_run_at_once_creates_count_towards_the_limit(start: Callable[..., Ctx]) -> None:
+    a = start()
+    a.h.engine.hold_pulls()
+    for i in range(5):
+        assert a.post("/admin/containers", {"spec": {"name": f"n{i}", "image": f"nginx:1.2{i}"}}).status_code == 202
+    assert a.post("/admin/containers", {"spec": {"name": "n5", "image": "nginx:1.29"}}).json() == {"error": "too many operations are running (5 at most)"}
+    a.h.engine.release_pulls()
+
+
+# -- edit ----------------------------------------------------------------------------------------------------------------
+
+
+def test_edit_in_place_only_the_restart_policy_and_the_resources_differ(start: Callable[..., Ctx]) -> None:
+    a = start()
+    start_at = len(a.h.engine.requests)
+    op = a.edit("toolbox", lambda s: with_(s, restartPolicy="always", maxRetries=None, memoryBytes=536870912, cpus=1, pidsLimit=200))
+    assert_matches(op, {"kind": "container-update", "title": "Update toolbox", "state": "done", "message": "updated in place"})
+    assert op["result"]["container"]["name"] == "toolbox"
+    toolbox_id = op["result"]["container"]["id"]
+    assert a.changes(start_at) == [f"POST /containers/{toolbox_id}/update"]
+    assert a.calls("POST", f"/containers/{toolbox_id}/update")[0]["body"] == {"RestartPolicy": {"Name": "always", "MaximumRetryCount": 0}, "Memory": 536870912, "NanoCpus": 1_000_000_000, "PidsLimit": 200}
+
+
+def test_edit_in_place_each_field_of_the_list_has_its_own_key_a_pids_limit_is_removed_with_minus_one(start: Callable[..., Ctx]) -> None:
+    a = start()
+    a.edit("toolbox", lambda s: with_(s, restartPolicy="on-failure", maxRetries=7, memoryReservationBytes=1048576, memorySwapBytes=-1, cpuShares=1, cpusetCpus="0", pidsLimit=None))
+    assert a.calls("POST", "/containers/")[0]["body"] == {
+        "RestartPolicy": {"Name": "on-failure", "MaximumRetryCount": 7}, "MemoryReservation": 1048576, "MemorySwap": -1, "CpuShares": 1, "CpusetCpus": "0", "PidsLimit": -1,
+    }
+
+
+def test_nothing_changed_is_an_in_place_no_op_a_pull_always_recreates_it(start: Callable[..., Ctx]) -> None:
+    a = start()
+    start_at = len(a.h.engine.requests)
+    op = a.edit("toolbox", lambda s: s)
+    assert_matches(op, {"state": "done", "message": "updated in place"})
+    assert a.changes(start_at) == []
+    again = a.edit("toolbox", lambda s: s, pull="always")
+    assert_matches(again, {"state": "done", "message": "recreated toolbox"})
+
+
+def test_removing_a_limit_cannot_be_done_in_place_the_container_is_recreated(start: Callable[..., Ctx]) -> None:
+    a = start()
+    op = a.edit("toolbox", lambda s: with_(s, memoryBytes=None, memorySwapBytes=None))
+    assert op["message"] == "recreated toolbox"
+    assert len(a.calls("POST", "/containers/create")) == 1
+    assert "Memory" not in a.calls("POST", "/containers/create")[0]["body"]["HostConfig"]
+
+
+def test_recreate_the_new_container_is_made_next_to_the_old_one_which_is_stopped_renamed_and_removed(start: Callable[..., Ctx]) -> None:
+    a = start()
+    start_at = len(a.h.engine.requests)
+    op = a.edit("toolbox", lambda s: with_(s, workdir="/srv", env=[*s["env"], "EXTRA=1"], ports=[{"private": 22, "public": 2223, "ip": "127.0.0.1"}]))
+    assert_matches(op, {"state": "done", "message": "recreated toolbox", "title": "Update toolbox"})
+    fresh = op["result"]["container"]
+    assert fresh["id"] != OLD_TOOLBOX
+    assert_matches(fresh, {"name": "toolbox", "state": "running"})
+    assert a.changes(start_at) == [
+        "POST /containers/create?name=toolbox-next-000001",
+        f"POST /containers/{OLD_TOOLBOX}/stop",
+        f"POST /containers/{OLD_TOOLBOX}/rename?name=toolbox-old-000001",
+        f"POST /containers/{fresh['id']}/rename?name=toolbox",
+        f"POST /containers/{fresh['id']}/start",
+        f"DELETE /containers/{OLD_TOOLBOX}",
+    ]
+    assert a.calls("DELETE", f"/containers/{OLD_TOOLBOX}")[0]["query"] == {"force": "0", "v": "0"}
+    # the masked secret kept its value, the spec's fields were applied
+    body = a.calls("POST", "/containers/create")[0]["body"]
+    assert body["Env"] == ["API_KEY=very-secret", "LOG_LEVEL=debug", "EXTRA=1"]
+    assert body["WorkingDir"] == "/srv"
+    assert body["HostConfig"]["PortBindings"] == {"22/tcp": [{"HostIp": "127.0.0.1", "HostPort": "2223"}]}
+
+
+def test_recreate_keeps_what_the_spec_does_not_express_and_drops_what_it_replaces(start: Callable[..., Ctx]) -> None:
+    a = start()
+    a.edit("toolbox", lambda s: with_(s, workdir="/srv"))
+    body = a.calls("POST", "/containers/create")[0]["body"]
+    # not expressed by a spec: kept from the old container's configuration
+    assert body["HostConfig"]["OomKillDisable"] is True
+    assert body["HostConfig"]["GroupAdd"] == ["audio"]
+    assert "Binds" not in body["HostConfig"]
+    # expressed: replaced by what the spec says (the image's PATH is not sent, the engine merges it)
+    assert body["Env"] == ["API_KEY=very-secret", "LOG_LEVEL=debug"]
+    assert "Hostname" not in body
+    assert [[m["Type"], m.get("Source"), m["Target"]] for m in body["HostConfig"]["Mounts"]] == [
+        ["volume", ANON_VOLUME, "/cache"], ["volume", "tools_data", "/data"], ["tmpfs", None, "/scratch"], ["bind", "/srv/tools", "/srv/tools"],
+    ]
+    assert body["Image"] == "alpine:3.20"
+    assert body["Cmd"] == ["infinity"]
+    assert body["Entrypoint"] == ["sleep"]
+
+
+def test_a_rename_is_an_edit_like_any_other(start: Callable[..., Ctx]) -> None:
+    a = start()
+    op = a.edit("toolbox", lambda s: with_(s, name="toolbox2"))
+    assert op["result"]["container"]["name"] == "toolbox2"
+    assert a.calls("POST", "/containers/create")[0]["query"] == {"name": "toolbox2-next-000001"}
+    # the old one is renamed after its own name, the new one gets the new name
+    assert [r["query"]["name"] for r in a.calls("POST", "/containers/") if r["path"].endswith("/rename")] == ["toolbox-old-000001", "toolbox2"]
+
+
+def test_a_container_that_is_not_running_is_recreated_without_stopping_the_old_one_or_starting_the_new_one(start: Callable[..., Ctx]) -> None:
+    a = start()
+    a.create({"name": "idle", "image": "nginx:1.27"}, start=False)
+    start_at = len(a.h.engine.requests)
+    op = a.edit("idle", lambda s: with_(s, workdir="/srv"))
+    assert_matches(op, {"state": "done", "message": "recreated idle"})
+    assert_matches(op["result"]["container"], {"name": "idle", "state": "created"})
+    assert [re.sub(r"[0-9a-f]{64}", "<id>", c) for c in a.changes(start_at)] == [
+        "POST /containers/create?name=idle-next-000001", "POST /containers/<id>/rename?name=idle-old-000001", "POST /containers/<id>/rename?name=idle", "DELETE /containers/<id>",
+    ]
+
+
+def test_the_masking_round_trip_keeps_the_value_a_name_the_container_does_not_have_is_400(start: Callable[..., Ctx]) -> None:
+    a = start()
+    a.edit("toolbox", lambda s: with_(s, workdir="/tmp"))
+    assert "API_KEY=very-secret" in a.calls("POST", "/containers/create")[0]["body"]["Env"]
+    spec = a.get("/admin/containers/toolbox/spec").json()["spec"]
+    res = a.put("/admin/containers/toolbox", {"spec": {**spec, "env": [*spec["env"], "NOPE_TOKEN=••••••"]}})
+    assert [res.status_code, res.json()] == [400, {"error": "env NOPE_TOKEN has no value to keep"}]
+    # a new value replaces it
+    op = a.edit("toolbox", lambda s: with_(s, env=["API_KEY=new-value", "LOG_LEVEL=debug"]))
+    assert op["state"] == "done"
+    assert a.calls("POST", "/containers/create")[-1]["body"]["Env"] == ["API_KEY=new-value", "LOG_LEVEL=debug"]
+
+
+def test_restore_a_failed_start_puts_the_old_container_back_and_says_so(start: Callable[..., Ctx]) -> None:
+    a = start(engine={"fail_created_start": True})
+    start_at = len(a.h.engine.requests)
+    op = a.edit("toolbox", lambda s: with_(s, workdir="/srv"))
+    assert a.calls("POST", "/containers/create")
+    assert op["state"] == "failed"
+    assert op["error"] == "driver failed programming external connectivity on endpoint toolbox: Bind for 0.0.0.0:8080 failed: port is already allocated; the old container was restored"
+    assert_matches(op["result"]["container"], {"id": OLD_TOOLBOX, "name": "toolbox"})
+    sequence = a.changes(start_at)
+    assert sequence[:3] == ["POST /containers/create?name=toolbox-next-000001", f"POST /containers/{OLD_TOOLBOX}/stop", f"POST /containers/{OLD_TOOLBOX}/rename?name=toolbox-old-000001"]
+    assert re.search(r"/rename\?name=toolbox$", sequence[3]) and re.search(r"/start$", sequence[4])
+    assert re.fullmatch(r"DELETE /containers/[0-9a-f]{64}", sequence[5])
+    assert sequence[6:] == [f"POST /containers/{OLD_TOOLBOX}/rename?name=toolbox", f"POST /containers/{OLD_TOOLBOX}/start"]
+    assert a.calls("DELETE", "/containers/")[0]["query"] == {"force": "1", "v": "0"}
+    # the old one is the one and only toolbox again
+    listing = a.get("/containers?all=true").json()["containers"]
+    assert [c["name"] for c in listing if c["name"].startswith("toolbox")] == ["toolbox"]
+
+
+def test_restore_a_failure_before_the_old_container_was_touched_does_not_claim_a_restore(start: Callable[..., Ctx]) -> None:
+    a = start(engine={"fail_requests": [{"method": "POST", "path": re.compile(r"/networks/backnet/connect"), "message": "endpoint is not available"}]})
+    start_at = len(a.h.engine.requests)
+    op = a.edit("toolbox", lambda s: with_(s, networks=[{"name": "bridge"}, {"name": "backnet"}]))
+    assert_matches(op, {"state": "failed", "error": "endpoint is not available"})
+    assert [c for c in a.changes(start_at) if re.search(r"stop|rename", c)] == []
+    assert len(a.calls("DELETE", "/containers/")) == 1
+
+
+def test_restore_a_failed_rename_of_the_old_container_after_it_was_stopped_starts_it_again(start: Callable[..., Ctx]) -> None:
+    a = start(engine={"fail_requests": [{"method": "POST", "path": re.compile(r"/containers/[0-9a-f]+/rename"), "message": "rename is not possible"}]})
+    start_at = len(a.h.engine.requests)
+    op = a.edit("toolbox", lambda s: with_(s, workdir="/srv"))
+    assert op["error"] == "rename is not possible; the old container was restored"
+    assert op["result"]["container"]["id"] == OLD_TOOLBOX
+    sequence = [c for c in a.changes(start_at) if "/rename" not in c]
+    assert sequence[:2] == ["POST /containers/create?name=toolbox-next-000001", f"POST /containers/{OLD_TOOLBOX}/stop"]
+    assert re.fullmatch(r"DELETE /containers/[0-9a-f]{64}", sequence[2])
+    assert sequence[3:] == [f"POST /containers/{OLD_TOOLBOX}/start"]
+
+
+def test_restore_when_putting_the_old_container_back_fails_too_the_error_says_so(start: Callable[..., Ctx]) -> None:
+    a = start(engine={
+        "fail_created_start": True,
+        "fail_requests": [{"method": "POST", "path": re.compile(r"/containers/bed3af[0-9a-f]+/rename"), "query": {"name": re.compile(r"^toolbox$")}, "message": "cannot rename back"}],
+    })
+    op = a.edit("toolbox", lambda s: with_(s, workdir="/srv"))
+    assert op["state"] == "failed"
+    assert op["error"] == "driver failed programming external connectivity on endpoint toolbox: Bind for 0.0.0.0:8080 failed: port is already allocated; restoring the old container failed: cannot rename back"
+    # it still started the old one (its name is the temporary one)
+    assert len([r for r in a.calls("POST", "/containers/bed3af") if r["path"].endswith("/start")]) == 1
+
+
+def test_a_failure_to_remove_the_old_container_after_the_new_one_runs_names_the_leftover(start: Callable[..., Ctx]) -> None:
+    a = start(engine={"fail_requests": [{"method": "DELETE", "path": re.compile(r"/containers/bed3af"), "message": "device or resource busy"}]})
+    op = a.edit("toolbox", lambda s: with_(s, workdir="/srv"))
+    assert_matches(op, {"state": "failed", "error": "device or resource busy; the old container remains as toolbox-old-000001"})
+    assert_matches(op["result"]["container"], {"name": "toolbox", "state": "running"})
+    assert len([r for r in a.calls("POST", "/containers/") if r["path"].endswith("/start")]) == 1
+
+
+def test_an_edit_that_adds_a_bind_mount_or_a_privileged_value_is_checked_one_that_keeps_the_containers_own_is_not(start: Callable[..., Ctx]) -> None:
+    a = start()
+    spec = a.get("/admin/containers/toolbox/spec").json()["spec"]
+    # toolbox already has a bind mount, cap NET_ADMIN and no-new-privileges: sending them back is fine without the settings
+    assert a.edit("toolbox", lambda s: with_(s, env=[*s["env"], "X=1"]))["state"] == "done"
+    # widening the existing read-only bind to read-write is a new bind mount
+    res = a.put("/admin/containers/toolbox", {"spec": {**spec, "mounts": [{**m, "readOnly": False} if m["type"] == "bind" else m for m in spec["mounts"]]}})
+    assert [res.status_code, res.json()["error"]] == [400, "bind mounts are not allowed (see the bindMounts setting)"]
+    res = a.put("/admin/containers/toolbox", {"spec": {**spec, "mounts": [*spec["mounts"], {"type": "bind", "source": "/etc", "destination": "/host"}]}})
+    assert res.status_code == 400
+    res = a.put("/admin/containers/toolbox", {"spec": {**spec, "capAdd": ["NET_ADMIN", "SYS_ADMIN"]}})
+    assert [res.status_code, res.json()["error"]] == [400, "capAdd needs the allowPrivileged setting"]
+    res = a.put("/admin/containers/toolbox", {"spec": {**spec, "privileged": True}})
+    assert [res.status_code, res.json()["error"]] == [400, "privileged needs the allowPrivileged setting"]
+    res = a.put("/admin/containers/toolbox", {"spec": {**spec, "securityOpt": ["no-new-privileges", "seccomp=unconfined"]}})
+    assert res.json()["error"] == "securityOpt needs the allowPrivileged setting"
+    res = a.put("/admin/containers/toolbox", {"spec": {**spec, "devices": [{"host": "/dev/x"}]}})
+    assert res.json()["error"] == "devices needs the allowPrivileged setting"
+    res = a.put("/admin/containers/toolbox", {"spec": with_(spec, networkMode="host", networks=None)})
+    assert res.json()["error"] == "networkMode needs the allowPrivileged setting"
+
+
+def test_a_privileged_container_stays_privileged_when_its_spec_is_sent_back_unchanged(start: Callable[..., Ctx]) -> None:
+    a = start(settings={"allow_privileged": True})
+    assert a.create({"name": "priv", "image": "nginx:1.27", "privileged": True, "networkMode": "host", "pidMode": "host"})["state"] == "done"
+    a.h.settings.allow_privileged = False
+    spec = a.spec_of("priv")
+    assert_matches(spec, {"privileged": True, "networkMode": "host", "pidMode": "host"})
+    op = a.edit("priv", lambda s: with_(s, env=["A=1"]))
+    assert op["state"] == "done", op.get("error")
+    assert_matches(a.calls("POST", "/containers/create")[-1]["body"]["HostConfig"], {"Privileged": True, "NetworkMode": "host", "PidMode": "host"})
+    # adding another one is refused
+    res = a.put("/admin/containers/priv", {"spec": {**spec, "ipcMode": "host"}})
+    assert res.json()["error"] == "ipcMode needs the allowPrivileged setting"
+
+
+def test_edit_hidden_is_404_protected_and_stack_containers_are_409_with_the_reason_an_unknown_one_is_404(start: Callable[..., Ctx]) -> None:
+    a = start(settings={"hide": ["internal-*"], "protect": ["postgres*"]})
+
+    def body(image: str) -> dict[str, Any]:
+        return {"spec": {"image": image}}
+
+    res = a.put("/admin/containers/internal-agent", body("qodalis/agent:1"))
+    assert [res.status_code, res.json()["error"]] == [404, "no such container: internal-agent"]
+    res = a.put("/admin/containers/postgres-prod", body("postgres:17"))
+    assert [res.status_code, res.json()["error"]] == [409, "container postgres-prod is protected"]
+    res = a.put("/admin/containers/web", body("nginx:1.27"))
+    assert [res.status_code, res.json()["error"]] == [409, "container web belongs to stack shop; change the stack's compose file"]
+    res = a.put("/admin/containers/aa11bb", body("nginx:1.27"))
+    assert [res.status_code, res.json()["error"]] == [400, "more than one container matches aa11bb"]
+    assert a.put("/admin/containers/nope", body("nginx:1.27")).status_code == 404
+    res = a.put("/admin/containers/toolbox", {"spec": {"image": "alpine:3.20", "cpus": 5000}})
+    assert [res.status_code, res.json()["error"]] == [400, "cpus must be 0 (no limit) or a number from 0.01 to 1024"]
+
+
+def test_a_new_name_that_a_pattern_would_hide_or_protect_or_that_exists_is_409(start: Callable[..., Ctx]) -> None:
+    a = start(settings={"hide": ["internal-*"]})
+    spec = a.get("/admin/containers/toolbox/spec").json()["spec"]
+    res = a.put("/admin/containers/toolbox", {"spec": {**spec, "name": "internal-box"}})
+    assert [res.status_code, res.json()["error"]] == [409, "container internal-box would be hidden or protected"]
+    res = a.put("/admin/containers/toolbox", {"spec": {**spec, "name": "web"}})
+    assert [res.status_code, res.json()["error"]] == [409, "a container named web already exists"]
+    # its own name is not a conflict
+    assert a.put("/admin/containers/toolbox", {"spec": spec}).status_code == 202
+
+
+def test_a_spec_without_a_name_keeps_the_containers_name(start: Callable[..., Ctx]) -> None:
+    a = start()
+    op = a.edit("toolbox", lambda s: with_({k: v for k, v in s.items() if k != "name"}, workdir="/srv"))
+    assert op["result"]["container"]["name"] == "toolbox"
+    assert a.calls("POST", "/containers/create")[0]["query"] == {"name": "toolbox-next-000001"}
+
+
+# -- read-only mode, sign-in and permissions -----------------------------------------------------------------------------
+
+
+def test_read_only_create_and_edit_are_403_the_spec_read_still_works(start: Callable[..., Ctx]) -> None:
+    a = start(settings={"read_only": True})
+    assert a.post("/admin/containers", {"spec": {"image": "nginx:1.27"}}).json() == {"error": "the Docker plugin is read-only"}
+    assert a.put("/admin/containers/toolbox", {"spec": {"image": "alpine:3.20"}}).status_code == 403
+    assert a.get("/admin/containers/toolbox/spec").status_code == 200
+    assert [r for r in a.h.engine.requests if r["method"] != "GET"] == []
+
+
+def test_without_sign_in_every_route_of_this_section_is_403(start: Callable[..., Ctx]) -> None:
+    a = start(settings={"allow_unprotected": False})
+    text = "the Docker plugin needs a protected server (sign-in); see its allowUnprotected setting"
+    assert a.get("/admin/containers/toolbox/spec").json() == {"error": text}
+    assert a.post("/admin/containers", {"spec": {"image": "a"}}).json() == {"error": text}
+    assert a.put("/admin/containers/toolbox", {"spec": {"image": "a"}}).json() == {"error": text}
+
+
+def test_all_three_routes_need_docker_admin_the_commands_too() -> None:
+    h = start_docker(settings={"allow_privileged": True}, protect=protect)
+    try:
+        tokens = add_users(h.client, {
+            "reader": ["commands:execute", "docker:read"], "manager": ["commands:execute", "docker:read", "docker:manage"], "exec": ["commands:execute", "docker:exec"],
+            "admin": ["commands:execute", "docker:admin"],
+        })
+
+        def call(method: str, path: str, token: Optional[str], body: Any) -> Any:
+            headers = {"Authorization": f"Bearer {token}"} if token else {}
+            return h.client.request(method, f"{DOCKER}{path}", headers=headers, **({"json": body} if body is not None else {}))
+
+        routes = [
+            ("GET", "/admin/containers/toolbox/spec", None), ("POST", "/admin/containers", {"spec": {"image": "nginx:1.27", "name": "perm"}}),
+            ("PUT", "/admin/containers/toolbox", {"spec": {"image": "alpine:3.20"}}),
+        ]
+        for method, path, body in routes:
+            assert call(method, path, None, body).status_code == 401
+            for role in ("reader", "manager", "exec"):
+                assert (method, path, role, call(method, path, tokens[role], body).status_code) == (method, path, role, 403)
+            assert call(method, path, tokens["admin"], body).status_code in (200, 202), (method, path)
+        perms = sub_permissions(h.cli, "docker")
+        assert [perms["run"], perms["create"], perms["update"]] == [["docker:admin"], ["docker:admin"], ["docker:admin"]]
+        denied = run_command(h.client, h.cli, "docker run nginx:1.27", tokens["manager"])
+        assert denied.status == 403
+    finally:
+        h.close()
+
+
+def test_get_compose_tells_the_form_what_is_allowed(start: Callable[..., Ctx]) -> None:
+    a = start(settings={"bind_mounts": ["/srv//a/", "/data", "relative", ""], "allow_privileged": True})
+    body = a.get("/compose").json()
+    assert_matches(body, {"bindMounts": ["/srv/a", "/data"], "allowPrivileged": True, "available": True})
+    a.h.settings.compose_roots = []
+    assert a.get("/compose").json() == {"available": False, "roots": [], "error": "no composeRoots are set", "bindMounts": ["/srv/a", "/data"], "allowPrivileged": True}
+
+
+# -- audit ---------------------------------------------------------------------------------------------------------------
+
+
+def audit_events(h: Any) -> list[list[Any]]:
+    return [[e["event"], e["target"], e["properties"].get("error"), e["properties"].get("recreated")] for e in h.audit]
+
+
+def test_audit_a_create_is_recorded_without_the_spec_and_its_env(start: Callable[..., Ctx]) -> None:
+    a = start()
+    a.create({"name": "demo", "image": "nginx:1.27", "env": ["DB_PASSWORD=hunter2"]})
+    assert len(a.h.audit) == 1
+    assert_matches(a.h.audit[0], {
+        "event": "docker.container.create", "target": "docker:local/container/demo", "username": "anonymous", "details": "create container demo",
+        "properties": {"host": "local", "image": "nginx:1.27", "recreated": False},
+    })
+    assert "hunter2" not in repr(a.h.audit)
+    assert sorted(a.h.audit[0]["properties"]) == ["host", "image", "recreated"]
+
+
+def test_audit_an_unnamed_container_is_recorded_under_the_name_the_engine_gave_it_a_failed_create_carries_the_error(start: Callable[..., Ctx]) -> None:
+    a = start(engine={"fail_created_start": True})
+    a.create({"image": "nginx:1.27"})
+    events = audit_events(a.h)
+    assert len(events) == 1
+    assert events[0][:2] == ["docker.container.create", "docker:local/container/fake_1"]
+    assert "port is already allocated" in events[0][2]
+    assert events[0][3] is False
+    assert re.search(r"^create container nginx:1.27 \(failed: ", a.h.audit[0]["details"])
+
+
+def test_audit_edits_are_recorded_with_recreated_true_or_false(start: Callable[..., Ctx]) -> None:
+    a = start()
+    a.edit("toolbox", lambda s: with_(s, restartPolicy="always", maxRetries=None))
+    a.edit("toolbox", lambda s: with_(s, workdir="/srv"))
+    assert audit_events(a.h) == [["docker.container.update", "docker:local/container/toolbox", None, False], ["docker.container.update", "docker:local/container/toolbox", None, True]]
+    assert a.h.audit[1]["properties"] == {"host": "local", "image": "alpine:3.20", "recreated": True}
+    assert "very-secret" not in repr(a.h.audit)
+
+
+def test_audit_refusals_are_recorded_with_the_error(start: Callable[..., Ctx]) -> None:
+    a = start(settings={"read_only": True})
+    a.post("/admin/containers", {"spec": {"name": "x", "image": "a"}})
+    a.put("/admin/containers/toolbox", {"spec": {"image": "a"}})
+    assert audit_events(a.h) == [
+        ["docker.container.create", "docker:local/container/x", "the Docker plugin is read-only", None],
+        ["docker.container.update", "docker:local/container/toolbox", "the Docker plugin is read-only", None],
+    ]
+    b = start(settings={"protect": ["postgres*"]})
+    b.put("/admin/containers/postgres-prod", {"spec": {"image": "postgres:17"}})
+    b.put("/admin/containers/web", {"spec": {"image": "nginx:1.27"}})
+    b.post("/admin/containers", {"spec": {"name": "a", "image": "nginx:1.27", "privileged": True}})
+    b.post("/admin/containers", {"spec": {"name": "postgres-x", "image": "postgres:17"}})
+    assert [e[:3] for e in audit_events(b.h)] == [
+        ["docker.container.update", "docker:local/container/postgres-prod", "container postgres-prod is protected"],
+        ["docker.container.update", "docker:local/container/web", "container web belongs to stack shop; change the stack's compose file"],
+        ["docker.container.create", "docker:local/container/a", "privileged needs the allowPrivileged setting"],
+        ["docker.container.create", "docker:local/container/postgres-x", "container postgres-x would be hidden or protected"],
+    ]
+
+
+def test_audit_invalid_input_and_unknown_containers_are_not_recorded(start: Callable[..., Ctx]) -> None:
+    a = start()
+    a.post("/admin/containers", {"spec": {"image": "a", "colour": 1}})
+    a.put("/admin/containers/nope", {"spec": {"image": "a"}})
+    assert a.h.audit == []
+
+
+# -- docker run / create / update ----------------------------------------------------------------------------------------
+
+
+def run(h: Any, line: str) -> Any:
+    return run_command(h.client, h.cli, line, output_version=2)
+
+
+def last_value(res: Any) -> Any:
+    return res.body["outputs"][-1].get("value")
+
+
+def test_run_a_progress_block_then_created_name_short_id_state(start: Callable[..., Ctx]) -> None:
+    h = start().h
+    res = run(h, 'docker run --name demo -p 8081:80 -e MODE=test -v data:/data --restart unless-stopped -m 64m nginx:1.27 nginx -g "daemon off;"')
+    assert res.exit_code == 0
+    assert [o["type"] for o in res.body["outputs"]] == ["progress", "text"]
+    assert res.body["outputs"][1]["style"] == "success"
+    assert re.fullmatch(r"Created demo \([0-9a-f]{12}\), running", res.body["outputs"][1]["value"])
+    body = h.engine.calls("POST", "/containers/create")[0]["body"]
+    assert_matches(body, {
+        "Image": "nginx:1.27", "Env": ["MODE=test"], "Cmd": ["nginx", "-g", "daemon off;"],
+        "HostConfig": {"Memory": 67108864, "RestartPolicy": {"Name": "unless-stopped"}, "Mounts": [{"Type": "volume", "Source": "data", "Target": "/data"}]},
+    })
+    assert [e["event"] for e in h.audit] == ["docker.container.create"]
+
+
+def test_create_does_not_start_run_pull_never_fails_when_the_image_is_missing_with_exit_code_1(start: Callable[..., Ctx]) -> None:
+    h = start().h
+    created = run(h, "docker create --name later nginx:1.27")
+    assert re.search(r"^Created later \([0-9a-f]{12}\), created$", created.body["outputs"][1]["value"])
+    assert [r for r in h.engine.calls("POST", "/containers/") if r["path"].endswith("/start")] == []
+    failed = run(h, "docker run --pull never nginx:1.26")
+    assert failed.exit_code == 1
+    assert_matches(failed.body["outputs"][-1], {"style": "error", "value": "Error: image nginx:1.26 is not on host local"})
+
+
+def test_a_failed_start_ends_with_error_and_says_the_container_exists(start: Callable[..., Ctx]) -> None:
+    h = start(engine={"fail_created_start": True}).h
+    res = run(h, "docker run --name boom nginx:1.27")
+    assert res.exit_code == 1
+    lines = [o.get("value", o.get("label")) for o in res.body["outputs"]]
+    assert "Error: driver failed programming" in lines[-2]
+    assert re.search(r"^The container boom \([0-9a-f]{12}\) exists, created\.$", lines[-1])
+
+
+def test_run_errors(start: Callable[..., Ctx]) -> None:
+    h = start().h
+
+    def error(line: str, **settings: Any) -> list[Any]:
+        for key, value in {"bind_mounts": [], "allow_privileged": False, "read_only": False, **settings}.items():
+            setattr(h.settings, key, value)
+        res = run(h, line)
+        return [res.exit_code, last_value(res)]
+
+    assert error("docker run") == [1, "Error: name an image: docker run [options] <image> [command...]"]
+    assert error("docker create --bogus nginx") == [1, "Error: unknown option --bogus"]
+    assert error("docker run --env-file x nginx") == [1, "Error: --env-file is not supported"]
+    assert error("docker run -m 1000 nginx") == [1, "Error: memory must be at least 6 MB"]
+    assert error("docker run -m big nginx") == [1, "Error: invalid size big (use b, k, m or g, for example 512m)"]
+    assert error("docker run -p x nginx") == [1, "Error: invalid publish x"]
+    assert error("docker run -v /etc:/h nginx:1.27") == [1, "Error: bind mounts are not allowed (see the bindMounts setting)"]
+    assert error("docker run -v /etc:/h nginx:1.27", bind_mounts=["/srv"]) == [1, "Error: bind mount /etc is outside the allowed folders"]
+    assert error("docker run --privileged nginx:1.27") == [1, "Error: privileged needs the allowPrivileged setting"]
+    assert error("docker run --name web nginx:1.27") == [1, "Error: a container named web already exists"]
+    assert error("docker run nginx:1.27", read_only=True) == [1, "Error: the Docker plugin is read-only"]
+    assert error("docker --host nope run nginx:1.27") == [1, "Error: unknown Docker host: nope"]
+    assert error("docker run --network host --network backnet nginx:1.27", allow_privileged=True) == [1, "Error: networks cannot be set with network mode host"]
+    assert h.engine.calls("POST", "/containers/create") == []
+
+
+def test_update_an_in_place_edit_of_the_listed_options(start: Callable[..., Ctx]) -> None:
+    h = start().h
+    res = run(h, "docker update --memory 512m --restart on-failure:5 --cpus 2 --pids-limit 50 toolbox")
+    assert res.exit_code == 0
+    assert re.search(r"^Updated toolbox \(bed3af926db9\), running$", last_value(res))
+    assert h.engine.calls("POST", f"/containers/{OLD_TOOLBOX}/update")[0]["body"] == {
+        "RestartPolicy": {"Name": "on-failure", "MaximumRetryCount": 5}, "Memory": 536870912, "NanoCpus": 2_000_000_000, "PidsLimit": 50,
+    }
+
+    def err(line: str) -> Any:
+        return last_value(run(h, line))
+
+    assert err("docker update --name x toolbox") == "Error: unknown option --name"
+    assert err("docker update toolbox") == "Error: nothing to update: give at least one option (--restart, --memory, --cpus, ...)"
+    assert err("docker update --memory 512m") == "Error: name a container: docker update [options] <container>"
+    assert err("docker update --memory 512m toolbox web") == "Error: docker update takes one container"
+    assert "cannot be applied in place" in err("docker update --memory 0 toolbox")
+    assert err("docker update --memory 512m web") == "Error: container web belongs to stack shop; change the stack's compose file"
+    assert err("docker update --memory 512m nope") == "Error: no such container: nope"
+    assert err("docker update --memory 1000 toolbox") == "Error: memory must be at least 6 MB"
+    assert h.engine.calls("POST", "/containers/create") == []
+
+
+def test_v1_clients_see_the_same_lines_as_text(start: Callable[..., Ctx]) -> None:
+    h = start().h
+    res = run_command(h.client, h.cli, "docker run --name v1 nginx:1.27")
+    assert res.exit_code == 0
+    assert re.search(r"Created v1 \([0-9a-f]{12}\), running", res.plain)
+
+
+def test_a_container_the_command_created_can_be_removed_again_and_its_operation_shows_in_the_list(start: Callable[..., Ctx]) -> None:
+    a = start()
+    run(a.h, "docker create --name gone nginx:1.27")
+    assert run(a.h, "docker rm gone --yes").exit_code == 0
+    assert len(a.h.engine.calls("DELETE", "/containers/")) == 1
+    assert [o["kind"] for o in a.get("/operations").json()["operations"]] == ["container-create"]
+
+
+# -- canonical specs -----------------------------------------------------------------------------------------------------
+
+
+def test_two_ways_to_write_the_same_configuration_compare_equal_a_real_difference_is_named() -> None:
+    a = validate_spec({"image": "nginx", "name": "x", "env": ["B=2", "A=1"], "ports": [{"private": 80, "public": 0, "type": "tcp", "ip": "0.0.0.0"}], "restartPolicy": "no", "capAdd": ["net_admin"]})
+    b = validate_spec({"image": "nginx:latest", "name": "x", "env": ["A=1", "B=2"], "ports": [{"private": 80}], "capAdd": ["NET_ADMIN"], "networkMode": "bridge"})
+    assert canonical_spec(a) == canonical_spec(b)
+    assert changed_fields(a, b) == []
+    assert changed_fields({**a, "memoryBytes": 10485760, "workdir": "/x"}, b) == ["memoryBytes", "workdir"]
+
+
+def test_masking_and_resolving_are_inverse_for_the_secret_like_names() -> None:
+    spec = validate_spec({"image": "a", "env": ["A=1", "DB_PASSWORD=x", "API_TOKEN=y"]})
+    shown = mask_spec(spec)
+    assert shown["env"] == ["A=1", "DB_PASSWORD=••••••", "API_TOKEN=••••••"]
+    assert resolve_masked(shown, ["DB_PASSWORD=x", "API_TOKEN=y"]) == spec
+    raises(lambda: resolve_masked(shown, ["DB_PASSWORD=x"]), "env API_TOKEN has no value to keep")
+
+
+def test_spec_from_inspect_is_the_inverse_of_the_mapping_for_a_container_the_engine_made() -> None:
+    inspect = {
+        "Id": "a" * 64, "Name": "/x", "Config": {"Image": "nginx", "Hostname": "aaaaaaaaaaaa", "Env": ["PATH=/bin", "A=1"], "Cmd": ["nginx"], "Labels": {"com.docker.compose.project": "p", "team": "t"}},
+        "HostConfig": {
+            "NetworkMode": "default", "RestartPolicy": {"Name": "no"}, "MemorySwap": 0, "PidsLimit": None, "ShmSize": 67108864, "LogConfig": {"Type": "json-file", "Config": {}},
+            "IpcMode": "private", "CgroupnsMode": "private",
+        },
+        "Mounts": [], "NetworkSettings": {"Networks": {"bridge": {}}},
+    }
+    assert spec_from_inspect(inspect, {"Cmd": ["nginx"], "Env": ["PATH=/bin"]}) == {"name": "x", "image": "nginx", "env": ["A=1"], "labels": {"team": "t"}}
+
+
+# -- contract amendments -------------------------------------------------------------------------------------------------
+
+
+def test_amendment_1_a_field_left_out_of_an_edit_means_the_images_or_engines_default(start: Callable[..., Ctx]) -> None:
+    a = start(settings={"allow_privileged": True})
+    gone = {"command", "user", "workdir", "memoryBytes", "cpus", "restartPolicy", "maxRetries", "labels", "ports", "tty", "dns"}
+    a.edit("toolbox", lambda s: {k: v for k, v in s.items() if k not in gone})
+    body = a.calls("POST", "/containers/create")[0]["body"]
+    # the image's command, user and workdir apply again: nothing is sent for them, and the old container's values are not carried over
+    for key in ["Cmd", "User", "WorkingDir", "Tty"]:
+        assert key not in body, key
+    assert "Labels" not in body
+    for key in ["Memory", "NanoCpus", "RestartPolicy", "PortBindings", "Dns"]:
+        assert key not in body["HostConfig"], key
+    # only what a spec cannot express is kept
+    assert_matches(body["HostConfig"], {"OomKillDisable": True, "GroupAdd": ["audio"]})
+    fresh = a.get("/admin/containers/toolbox/spec").json()
+    assert "memoryBytes" not in fresh["spec"]
+    assert "workdir" not in fresh["spec"]
+
+
+def test_amendment_1_explicit_zero_values_equal_leaving_the_field_out() -> None:
+    base = validate_spec({"image": "a", "name": "x", "memoryBytes": 10485760, "cpus": 1, "cpusetCpus": "0", "tty": True, "restartPolicy": "always", "env": ["A=1"]})
+    omitted = validate_spec({"image": "a", "name": "x"})
+    zeros = validate_spec({"image": "a", "name": "x", "memoryBytes": 0, "cpus": 0, "cpusetCpus": None, "tty": False, "restartPolicy": "no", "env": [], "dns": [], "labels": {}})
+    assert canonical_spec(zeros) == canonical_spec(omitted)
+    assert changed_fields(zeros, base) == changed_fields(omitted, base)
+    assert changed_fields(omitted, base) == ["cpus", "cpusetCpus", "env", "memoryBytes", "restartPolicy", "tty"]
+
+
+def test_amendment_1_a_limit_left_out_is_removed_the_container_is_recreated_without_it(start: Callable[..., Ctx]) -> None:
+    a = start()
+    op = a.edit("toolbox", lambda s: with_(s, memoryBytes=0, cpus=0, pidsLimit=None, cpuShares=None))
+    assert op["message"] == "recreated toolbox"
+    body = a.calls("POST", "/containers/create")[0]["body"]["HostConfig"]
+    for key in ["Memory", "NanoCpus", "PidsLimit", "CpuShares"]:
+        assert key not in body, key
+    spec = a.get("/admin/containers/toolbox/spec").json()["spec"]
+    for key in ["memoryBytes", "cpus", "pidsLimit", "cpuShares"]:
+        assert key not in spec
+
+
+def test_amendment_2_a_bind_mount_the_container_already_has_is_kept_without_the_bind_mounts_check(start: Callable[..., Ctx]) -> None:
+    a = start(settings={"bind_mounts": ["/data"]})
+    # toolbox has /srv/tools -> /srv/tools (read-only), outside the allowed folders: sending it back is fine
+    assert a.edit("toolbox", lambda s: with_(s, env=[*s["env"], "X=1"]))["state"] == "done"
+    spec = a.get("/admin/containers/toolbox/spec").json()["spec"]
+    bind = next(m for m in spec["mounts"] if m["type"] == "bind")
+
+    def with_bind(m: dict[str, Any]) -> dict[str, Any]:
+        return {"spec": {**spec, "mounts": [*[x for x in spec["mounts"] if x is not bind], m]}}
+
+    # the same destination from another source, a second destination of the same source, and a widened mount are new
+    res = a.put("/admin/containers/toolbox", with_bind({**bind, "source": "/srv/other"}))
+    assert [res.status_code, res.json()["error"]] == [400, "bind mount /srv/other is outside the allowed folders"]
+    res = a.put("/admin/containers/toolbox", {"spec": {**spec, "mounts": [*spec["mounts"], {**bind, "destination": "/elsewhere"}]}})
+    assert [res.status_code, res.json()["error"]] == [400, "bind mount /srv/tools is outside the allowed folders"]
+    res = a.put("/admin/containers/toolbox", with_bind({**bind, "readOnly": False}))
+    assert res.status_code == 400
+    # a source inside an allowed folder is fine
+    res = a.put("/admin/containers/toolbox", {"spec": {**spec, "mounts": [*spec["mounts"], {"type": "bind", "source": "/data/x", "destination": "/x"}]}})
+    assert res.status_code == 202
+
+
+def test_amendment_3_get_compose_always_answers_bind_mounts_and_allow_privileged(start: Callable[..., Ctx]) -> None:
+    a = start(settings={"bind_mounts": ["/srv/a/"], "allow_privileged": True})
+    policy = {"bindMounts": ["/srv/a"], "allowPrivileged": True}
+    assert_matches(a.get("/compose").json(), {"available": True, **policy})
+    assert a.get("/compose?host=other").status_code == 404
+    a.h.settings.hosts = {"other": {"endpoint": a.h.engine.endpoint}}
+    assert a.get("/compose?host=other").json() == {"available": False, "roots": [a.h.compose_root], "error": "compose is not enabled for host other", **policy}
+    a.h.settings.compose_command = "/nonexistent/docker compose"
+    assert_matches(a.get("/compose").json(), {"available": False, "error": "the docker compose CLI was not found on this server", **policy})
+    a.h.settings.compose_roots = []
+    a.h.settings.allow_privileged = False
+    assert a.get("/compose").json() == {"available": False, "roots": [], "error": "no composeRoots are set", "bindMounts": ["/srv/a"], "allowPrivileged": False}
+
+
+def test_amendment_4_health_check_durations_may_be_fractional_seconds_nanoseconds_rounded_down() -> None:
+    def hc(interval: float, timeout: Optional[float] = None, start_period: Optional[float] = None) -> Any:
+        check: dict[str, Any] = {"test": ["CMD-SHELL", "x"], "intervalSeconds": interval}
+        if timeout is not None:
+            check["timeoutSeconds"] = timeout
+        if start_period is not None:
+            check["startPeriodSeconds"] = start_period
+        return map_spec(validate_spec({"image": "a", "healthcheck": check}))["config"]["Healthcheck"]
+
+    assert_matches(hc(0.5, 1.25, 0.001), {"Interval": 500_000_000, "Timeout": 1_250_000_000, "StartPeriod": 1_000_000})
+    assert_matches(hc(0.29), {"Interval": 290_000_000})
+    assert_matches(hc(1.0000000019), {"Interval": 1_000_000_001})
+    assert_matches(hc(0.0000000009), {"Interval": 0})
+    assert_matches(hc(30), {"Interval": 30_000_000_000})
+
+
+def test_amendment_4_a_fractional_health_check_is_accepted_by_create_and_read_back_in_seconds(start: Callable[..., Ctx]) -> None:
+    a = start()
+    op = a.create({"name": "hc", "image": "nginx:1.27", "healthcheck": {"test": ["CMD-SHELL", "true"], "intervalSeconds": 0.5, "timeoutSeconds": 2.5, "retries": 3}}, start=False)
+    assert op["state"] == "done", op.get("error")
+    assert a.spec_of("hc")["healthcheck"] == {"test": ["CMD-SHELL", "true"], "intervalSeconds": 0.5, "timeoutSeconds": 2.5, "retries": 3}
+
+
+def test_the_masked_value_sent_back_keeps_the_value_on_edit_also_when_the_env_order_changes(start: Callable[..., Ctx]) -> None:
+    a = start()
+    a.edit("toolbox", lambda s: with_(s, env=["LOG_LEVEL=debug", "API_KEY=••••••"], workdir="/x"))
+    assert a.calls("POST", "/containers/create")[0]["body"]["Env"] == ["LOG_LEVEL=debug", "API_KEY=very-secret"]

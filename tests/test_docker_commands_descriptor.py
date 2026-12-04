@@ -18,7 +18,7 @@ from .docker_helpers import start_docker
 EXPECTED_TREE = {
     "hosts": {}, "ps": {}, "inspect": {}, "logs": {}, "stats": {},
     "start": {}, "stop": {}, "restart": {}, "kill": {}, "pause": {}, "unpause": {},
-    "rm": {}, "exec": {}, "images": {"prune": {}}, "pull": {}, "rmi": {},
+    "rm": {}, "exec": {}, "run": {}, "create": {}, "update": {}, "images": {"prune": {}}, "pull": {}, "rmi": {},
     "stacks": {"show": {}, "up": {}, "start": {}, "stop": {}, "restart": {}, "pull": {}, "down": {}, "rm": {}},
     "volumes": {"inspect": {}, "create": {}, "rm": {}, "prune": {}},
     "networks": {"inspect": {}, "create": {}, "rm": {}, "prune": {}},
@@ -82,6 +82,13 @@ NODE_EXAMPLES = {
         {"command": 'docker exec -u root web sh -c "echo a; exit 3"', "description": "Options go before the container"},
         {"command": "docker exec -it web", "description": "An interactive shell in the container"},
     ],
+    "docker run": [
+        {"command": "docker run --name web -p 8080:80 nginx:1.27", "description": "Start nginx on port 8080"},
+        {"command": "docker run --name db -e POSTGRES_PASSWORD=secret -v pgdata:/var/lib/postgresql/data --restart unless-stopped postgres:17"},
+        {"command": "docker run --rm alpine:3.20 echo hello", "description": "Everything after the image is the command"},
+    ],
+    "docker create": [{"command": "docker create --name web -p 8080:80 nginx:1.27"}],
+    "docker update": [{"command": "docker update --memory 512m --cpus 1.5 web"}, {"command": "docker update --restart on-failure:3 worker"}],
     "docker pull": [{"command": "docker pull busybox:musl"}],
     "docker stacks up": [{"command": "docker stacks up shop --pull"}],
 }

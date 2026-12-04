@@ -150,7 +150,7 @@ def test_says_whether_the_cli_answers_version_short_with_its_version_and_the_roo
     h = s.h
     res = s.get("/compose")
     assert res.status_code == 200
-    assert res.json() == {"available": True, "version": "v5.7.1", "roots": [h.compose_root]}
+    assert res.json() == {"available": True, "version": "v5.7.1", "roots": [h.compose_root], "bindMounts": [], "allowPrivileged": False}
     assert s.get("/compose").status_code == 200
     versions = calls_with(h, "version")
     assert len(versions) == 1
@@ -160,10 +160,10 @@ def test_says_whether_the_cli_answers_version_short_with_its_version_and_the_roo
 def test_a_cli_that_cannot_be_started_and_empty_roots_say_so(env: Env) -> None:
     s = env.start(settings={"compose_command": "/nonexistent/docker compose"})
     h = s.h
-    assert s.get("/compose").json() == {"available": False, "roots": [h.compose_root], "error": "the docker compose CLI was not found on this server"}
+    assert s.get("/compose").json() == {"available": False, "roots": [h.compose_root], "error": "the docker compose CLI was not found on this server", "bindMounts": [], "allowPrivileged": False}
     h.settings.compose_command = "/nonexistent/other"
     h.settings.compose_roots = []
-    assert s.get("/compose").json() == {"available": False, "roots": [], "error": "no composeRoots are set"}
+    assert s.get("/compose").json() == {"available": False, "roots": [], "error": "no composeRoots are set", "bindMounts": [], "allowPrivileged": False}
 
 
 def test_needs_docker_read_only(env: Env) -> None:
