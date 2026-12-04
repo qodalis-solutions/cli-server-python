@@ -179,6 +179,18 @@ class CliPluginContext:
     #: ``status``), ``None`` when there is none or it has not been attempted yet (it loads later): how a plugin checks
     #: an optional dependency (``(context.plugin("search") or ...).status == "loaded"``).  ``None`` on servers before it.
     plugin: Optional[Callable[[str], Optional[CliPluginInfo]]] = None
+    #: ``await context.audit(entry)``: records an action in the server's audit log (the users plugin's, or the store
+    #: the host set).  ``entry`` is an :class:`AuditEntry` or a mapping of its fields (``event``, ``username``,
+    #: ``actor``, ``target``, ``details``, ``properties``, ...; ``timestamp`` defaults to now).  A no-op when the server
+    #: has no audit log; never raises.
+    audit: Callable[[Any], Awaitable[None]] = None  # type: ignore[assignment]
+
+    def __post_init__(self) -> None:
+        if self.audit is None:
+            async def _no_audit(entry: Any) -> None:
+                return None
+
+            self.audit = _no_audit
 
 
 #: ``create_plugin(context)``: sync or async, returns a plugin result, a module or ``None``.

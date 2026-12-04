@@ -573,6 +573,19 @@ class CliServerPlugins:
             self._services.set(name, value)
             self._providers[name] = candidate.name
 
+        async def audit(entry: Any) -> None:
+            try:
+                sink = getattr(host.builder, "audit_sink", None)
+                if sink is None:
+                    return
+                if isinstance(entry, dict):
+                    from qodalis_cli_server_abstractions import AuditEntry
+
+                    entry = AuditEntry(**entry)
+                await sink(entry)
+            except Exception as exc:  # noqa: BLE001 - an audit failure never breaks the action
+                plugin_logger.warning("audit failed: %s", exc)
+
         context = CliPluginContext(
             plugin_id=candidate.name, package_name=candidate.package, version=candidate.version, builder=host.builder,
             config=host.config, logger=plugin_logger, data_dir=data_dir,
@@ -580,7 +593,7 @@ class CliServerPlugins:
             needs_configuration=needs_configuration, options=dict(options), source=candidate.source,
             services=self._services, settings_file=self.settings_file(),
             notifications=getattr(host.builder, "notifications", None),
-            provide=provide, plugin=self._plugin_info,
+            provide=provide, plugin=self._plugin_info, audit=audit,
         )
         try:
             try:

@@ -239,6 +239,8 @@ def downgrade_output(block: Mapping[str, Any]) -> list[CliOutputBlock]:
             "type": "list",
             "items": [f"{js_string(i.get('label'))}: {js_string(i.get('command'))}" for i in block.get("items") or []],
         }]
+    if kind == "session":
+        return [_text(f"Interactive session: {js_string(block['title'])}" if block.get("title") else "Interactive session")]
     return []
 
 
@@ -450,6 +452,19 @@ class CliPromptUnavailableError(Exception):
         super().__init__(text)
 
 
+class CliSessionUnavailableError(Exception):
+    """Raised by :meth:`CliOutput.session` when the request cannot open an
+    interactive session (an older client, ``/execute`` from a script, MCP, a
+    job). Uncaught, it ends the command with exit code 1 and this text."""
+
+    def __init__(self, title: str | None = None) -> None:
+        self.title = title
+        suffix = f" ({title})" if title else ""
+        super().__init__(
+            f"This command opens an interactive session{suffix}. Run it in a web CLI terminal, version 2.12 or newer"
+        )
+
+
 #: Asks one prompt (its wire form without ``streamId``) and returns
 #: ``{"value": ...}`` or ``{"cancelled": True}`` (cancelled, timed out, aborted).
 CliPromptHandler = Callable[[dict[str, Any]], Awaitable[Mapping[str, Any]]]
@@ -539,8 +554,11 @@ class CliOutput(abc.ABC):
         args: Mapping[str, Any] | None = None,
         prompt_handler: CliPromptHandler | None = None,
         max_table_rows: int = 0,
+        sessions: bool = False,
     ) -> None:
         self.version = 2 if version >= 2 else 1
+        #: Whether the client can open interactive sessions (see :meth:`session`).
+        self.sessions = sessions is True
         self.interactive = bool(interactive and prompt_handler is not None)
         self._args = dict(args or {})
         self._prompt_handler = prompt_handler if self.interactive else None
@@ -726,6 +744,16 @@ class CliOutput(abc.ABC):
     def link(self, url: str, text: str | None = None) -> None:
         self.emit(_compact(type="link", text=text, url=url))
 
+    def session(self, path: str, params: Mapping[str, str] | None = None, title: str | None = None) -> None:
+        """Asks the client to open an interactive session on one of this
+        server's WebSockets (``path`` starts with ``/ws/``; ``params`` are added
+        to its query) once the blocks before it are shown. Write it last and
+        return 0. Raises :class:`CliSessionUnavailableError` when
+        :attr:`sessions` is false."""
+        if not self.sessions:
+            raise CliSessionUnavailableError(title)
+        self.emit(_compact(type="session", path=path, params=dict(params) if params else None, title=title))
+
     def actions(self, items: Sequence[Mapping[str, Any]]) -> None:
         """Follow-up commands: ``[{"label": "Restart", "command": "admin restart"}]``."""
         self.emit({"type": "actions", "items": [dict(i) for i in items]})
@@ -798,8 +826,9 @@ class CliCollectingOutput(CliOutput):
     id, at the position of the first."""
 
     def __init__(self, version: int = OUTPUT_VERSION, interactive: bool = False,
-                 args: Mapping[str, Any] | None = None, max_table_rows: int = 0) -> None:
-        super().__init__(version, False, args, None, max_table_rows)
+                 args: Mapping[str, Any] | None = None, max_table_rows: int = 0,
+                 sessions: bool = False) -> None:
+        super().__init__(version, False, args, None, max_table_rows, sessions)
         self._blocks: list[CliOutputBlock] = []
         self._index: dict[str, int] = {}
 
@@ -823,8 +852,9 @@ class CliStreamingOutput(CliOutput):
 
     def __init__(self, send: Callable[[CliOutputBlock], None], version: int = OUTPUT_VERSION,
                  interactive: bool = False, args: Mapping[str, Any] | None = None,
-                 prompt_handler: CliPromptHandler | None = None, max_table_rows: int = 0) -> None:
-        super().__init__(version, interactive, args, prompt_handler, max_table_rows)
+                 prompt_handler: CliPromptHandler | None = None, max_table_rows: int = 0,
+                 sessions: bool = False) -> None:
+        super().__init__(version, interactive, args, prompt_handler, max_table_rows, sessions)
         self._send = send
 
     def _deliver(self, block: CliOutputBlock) -> None:

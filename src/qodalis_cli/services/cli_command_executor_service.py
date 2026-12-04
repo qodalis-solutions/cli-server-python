@@ -13,6 +13,7 @@ from qodalis_cli_server_abstractions import (
     CliCollectingOutput,
     CliCommandRefusal,
     CliPromptUnavailableError,
+    CliSessionUnavailableError,
     has_output_method,
     run_output_method,
 )
@@ -101,6 +102,7 @@ class ICliCommandExecutorService(abc.ABC):
         cancellation_event: asyncio.Event | None = None,
         *,
         output_version: int = 1,
+        sessions: bool = False,
     ) -> CliServerResponse:
         """Execute a command and return a structured response.
 
@@ -111,6 +113,8 @@ class ICliCommandExecutorService(abc.ABC):
             output_version: The highest output version the caller renders
                 (1 = v1 blocks only: v2 blocks are downgraded). Never
                 interactive: a prompt answers its default or fails.
+            sessions: Whether the caller can open interactive sessions (output
+                v2 ``session`` blocks); without it such a command fails.
 
         Returns:
             A ``CliServerResponse`` containing outputs and an exit code.
@@ -205,11 +209,12 @@ class CliCommandExecutorService(ICliCommandExecutorService):
         cancellation_event: asyncio.Event | None = None,
         *,
         output_version: int = 1,
+        sessions: bool = False,
     ) -> CliServerResponse:
         started = time.perf_counter()
         failed = True
         try:
-            response = await self._execute(command, cancellation_event, output_version)
+            response = await self._execute(command, cancellation_event, output_version, sessions)
             failed = response.exit_code != 0
             return response
         finally:
@@ -222,6 +227,7 @@ class CliCommandExecutorService(ICliCommandExecutorService):
         command: CliProcessCommand,
         cancellation_event: asyncio.Event | None = None,
         output_version: int = 1,
+        sessions: bool = False,
     ) -> CliServerResponse:
         chain = command.chain_commands if command.chain_commands else None
         full_command = (
@@ -259,7 +265,7 @@ class CliCommandExecutorService(ICliCommandExecutorService):
             )
 
         if has_output_method(processor):
-            return await self._execute_output(processor, command, full_command, output_version)
+            return await self._execute_output(processor, command, full_command, output_version, sessions)
 
         try:
             structured = await processor.handle_structured_async(command, cancellation_event)
@@ -296,17 +302,19 @@ class CliCommandExecutorService(ICliCommandExecutorService):
         command: CliProcessCommand,
         full_command: str,
         output_version: int,
+        sessions: bool = False,
     ) -> CliServerResponse:
         """Runs ``handle_output`` and collects its blocks (the last version of
         each id; v1 blocks for a v1 caller)."""
         out = CliCollectingOutput(
             version=output_version, args=command.args, max_table_rows=self.max_table_rows,
+            sessions=sessions,
         )
         try:
             exit_code = await run_output_method(processor, command, out)
             logger.info("Command completed (output): %s", full_command)
             return CliServerResponse.model_construct(exit_code=exit_code, outputs=out.blocks)
-        except CliPromptUnavailableError as exc:
+        except (CliPromptUnavailableError, CliSessionUnavailableError) as exc:
             logger.warning("Command needs an answer: %s", full_command)
             out.error(str(exc))
             return CliServerResponse.model_construct(exit_code=1, outputs=out.blocks)
