@@ -78,6 +78,8 @@ class CliEventSocketManager(SessionBoundSockets):
         ``None`` to skip it.  The principal is ``None`` on a server without sign-in."""
         if personalizer is None:
             self._personalizers.pop(type, None)
+        elif type in self._personalizers and self._personalizers[type] is not personalizer:
+            logger.warning("Event type %s already has a personalizer; the new one is ignored", type)
         else:
             self._personalizers[type] = personalizer
 
@@ -97,9 +99,9 @@ class CliEventSocketManager(SessionBoundSockets):
                 continue
             try:
                 own = personalize(dict(raw), principal if requires_auth else None)
-            except Exception:  # noqa: BLE001 - the shared message then
-                logger.debug("Event personalizer failed", exc_info=True)
-                own = raw
+            except Exception:  # noqa: BLE001 - fail closed: the shared message may hold what this socket may not see
+                logger.warning("Event personalizer of %s failed; the event is not sent to this socket", event.type, exc_info=True)
+                own = None
             if own is not None:
                 self._enqueue(client, json.dumps(own, default=str))
 

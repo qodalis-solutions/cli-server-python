@@ -286,21 +286,41 @@ def test_the_compose_label_cannot_leave_the_root_through_dotdot_or_a_symlink(doc
 
 def test_the_compose_label_reads_a_regular_file_under_a_root_but_not_a_big_one_or_a_folder(docker: Any, outside: _Outside) -> None:
     root = outside.folder()
-    with open(os.path.join(root, "ok.yml"), "w") as f:
+    os.mkdir(os.path.join(root, "app"))
+    with open(os.path.join(root, "app", "ok.yml"), "w") as f:
         f.write("services: {}\n")
-    with open(os.path.join(root, "big.yaml"), "w") as f:
+    with open(os.path.join(root, "app", "big.yaml"), "w") as f:
         f.write("x" * (256 * 1024 + 1))
-    os.mkdir(os.path.join(root, "dir.yml"))
-    assert _compose_of(docker, os.path.join(root, "ok.yml"), compose_roots=[root]) == {"path": os.path.join(root, "ok.yml"), "content": "services: {}\n"}
-    assert _compose_of(docker, os.path.join(root, "big.yaml"), compose_roots=[root]) is None
-    assert _compose_of(docker, os.path.join(root, "dir.yml"), compose_roots=[root]) is None
+    os.mkdir(os.path.join(root, "app", "dir.yml"))
+    ok = os.path.join(root, "app", "ok.yml")
+    assert _compose_of(docker, ok, compose_roots=[root]) == {"path": ok, "content": "services: {}\n"}
+    assert _compose_of(docker, os.path.join(root, "app", "big.yaml"), compose_roots=[root]) is None
+    assert _compose_of(docker, os.path.join(root, "app", "dir.yml"), compose_roots=[root]) is None
     # the sibling folder with the same prefix is not inside the root
     sibling = f"{root}-x"
-    os.mkdir(sibling)
+    os.makedirs(os.path.join(sibling, "app"))
     outside.dirs.append(sibling)
-    with open(os.path.join(sibling, "a.yml"), "w") as f:
+    with open(os.path.join(sibling, "app", "a.yml"), "w") as f:
         f.write("a: 1\n")
-    assert _compose_of(docker, os.path.join(sibling, "a.yml"), compose_roots=[root]) is None
+    assert _compose_of(docker, os.path.join(sibling, "app", "a.yml"), compose_roots=[root]) is None
+
+
+def test_the_compose_label_needs_the_files_folder_to_be_a_real_folder_directly_under_a_root(docker: Any, outside: _Outside) -> None:
+    root, other = outside.folder(), outside.folder()
+    os.makedirs(os.path.join(root, "app", "deeper"))
+    for name in (os.path.join(root, "top.yml"), os.path.join(root, "app", "deeper", "deep.yml")):
+        with open(name, "w") as f:
+            f.write("services: {}\n")
+    os.makedirs(os.path.join(other, "real"))
+    with open(os.path.join(other, "real", "linked.yml"), "w") as f:
+        f.write("services: {}\n")
+    os.symlink(os.path.join(other, "real"), os.path.join(root, "linkdir"))  # a link to a folder: not a stack folder
+    os.symlink(os.path.join(root, "app"), os.path.join(root, "alias"))
+    with open(os.path.join(root, "app", "ok.yml"), "w") as f:
+        f.write("services: {}\n")
+    for label in (os.path.join(root, "top.yml"), os.path.join(root, "app", "deeper", "deep.yml"), os.path.join(root, "linkdir", "linked.yml"), os.path.join(root, "alias", "ok.yml")):
+        assert _compose_of(docker, label, compose_roots=[root]) is None, label
+    assert _compose_of(docker, os.path.join(root, "app", "ok.yml"), compose_roots=[root]) is not None
 
 
 # -- volumes, networks, operations -------------------------------------------------------------------------------------

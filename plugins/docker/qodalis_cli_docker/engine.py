@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import json
 import socket
+import os
 import ssl
 from dataclasses import dataclass
 from typing import Any, AsyncIterator, Mapping, Optional
@@ -149,6 +150,13 @@ async def _read_head(reader: asyncio.StreamReader) -> _Head:
     return _Head(int(parts[1]), parts[2] if len(parts) > 2 else "", headers)
 
 
+#: One chunk of a chunked answer, and a whole buffered answer, are never larger than these (a misbehaving engine cannot
+#: make the server hold more).
+MAX_CHUNK = 16 * 1024 * 1024
+MAX_BUFFERED = 64 * 1024 * 1024
+MAX_REFUSAL = 64 * 1024
+
+
 async def _iter_body(reader: asyncio.StreamReader, head: _Head) -> AsyncIterator[bytes]:
     """The decoded body of an answer, piece by piece (chunked, by length, or until the connection closes)."""
     if head.status in (204, 304) or 100 <= head.status < 200:
@@ -159,7 +167,13 @@ async def _iter_body(reader: asyncio.StreamReader, head: _Head) -> AsyncIterator
             if not size_line:
                 # the connection ended where a chunk should begin: the body is not complete
                 raise asyncio.IncompleteReadError(b"", None)
-            size = int(size_line.split(b";")[0].strip() or b"0", 16)
+            try:
+                size = int(size_line.split(b";")[0].strip() or b"0", 16)
+            except ValueError:
+                # not a chunk size: the stream is broken, as if the connection had dropped
+                raise asyncio.IncompleteReadError(size_line, None) from None
+            if size < 0 or size > MAX_CHUNK:
+                raise DockerError(502, "the engine sent a chunk that is too large")
             if size == 0:
                 # trailers, then the end
                 while True:
@@ -171,7 +185,10 @@ async def _iter_body(reader: asyncio.StreamReader, head: _Head) -> AsyncIterator
             yield data
     length = head.headers.get("content-length")
     if length is not None:
-        remaining = int(length)
+        try:
+            remaining = int(length)
+        except ValueError:
+            raise asyncio.IncompleteReadError(b"", None) from None
         while remaining > 0:
             data = await reader.read(min(65536, remaining))
             if not data:
@@ -259,6 +276,8 @@ class EngineClient:
         self._config = config
         self._timeout = default_timeout
         self._endpoint = parse_endpoint(config)
+        self._tls_context: Optional[ssl.SSLContext] = None
+        self._tls_stamp: Any = None
 
     @property
     def display(self) -> str:
@@ -289,6 +308,9 @@ class EngineClient:
     def _ssl_context(self) -> Optional[ssl.SSLContext]:
         if self._endpoint.protocol != "https":
             return None
+        stamp = self._tls_files_stamp()
+        if self._tls_context is not None and stamp == self._tls_stamp:
+            return self._tls_context
         # The files are read here, in their own try: the error of a missing file names a path, which no text may show
         try:
             context = ssl.create_default_context(cafile=self._config.tls_ca) if self._config.tls_ca else ssl.create_default_context()
@@ -299,7 +321,18 @@ class EngineClient:
         if self._config.tls_verify is False:
             context.check_hostname = False
             context.verify_mode = ssl.CERT_NONE
+        # built once per client; a replaced file (rotated certificate) makes a new one
+        self._tls_context, self._tls_stamp = context, stamp
         return context
+
+    def _tls_files_stamp(self) -> tuple[Any, ...]:
+        stamp: list[Any] = []
+        for path in (self._config.tls_ca, self._config.tls_cert, self._config.tls_key):
+            try:
+                stamp.append(os.stat(path).st_mtime_ns if path else None)
+            except OSError:
+                stamp.append(-1)
+        return tuple(stamp)
 
     async def _open(self) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
         if self._endpoint.socket_path:
@@ -325,8 +358,17 @@ class EngineClient:
         return head.encode("latin-1") + payload
 
     async def _refusal(self, reader: asyncio.StreamReader, head: _Head) -> DockerError:
-        chunks = [c async for c in _iter_body(reader, head)]
-        text = b"".join(chunks).decode("utf-8", "replace").strip()
+        chunks: list[bytes] = []
+        size = 0
+        try:
+            async for chunk in _iter_body(reader, head):
+                chunks.append(chunk)
+                size += len(chunk)
+                if size > MAX_REFUSAL:
+                    break
+        except (DockerError, asyncio.IncompleteReadError, ConnectionError, ssl.SSLError):
+            pass  # what arrived is the message
+        text = b"".join(chunks)[:MAX_REFUSAL].decode("utf-8", "replace").strip()
         message = text
         try:
             parsed = json.loads(text)
@@ -351,10 +393,16 @@ class EngineClient:
             writer.write(self._head_bytes(method, path, query, body))
             await writer.drain()
             head = await _read_head(reader)
-            if head.status >= 400 or (head.status == 304 and not allow_304):
+            if not 200 <= head.status < 300 and not (head.status == 304 and allow_304):
                 raise await self._refusal(reader, head)
-            data = b"".join([c async for c in _iter_body(reader, head)])
-            return EngineResponse(head.status, head.headers, data)
+            pieces: list[bytes] = []
+            size = 0
+            async for piece in _iter_body(reader, head):
+                size += len(piece)
+                if size > MAX_BUFFERED:
+                    raise DockerError(502, f"cannot reach Docker at {self.name}: the engine's answer is too large")
+                pieces.append(piece)
+            return EngineResponse(head.status, head.headers, b"".join(pieces))
 
         try:
             return await asyncio.wait_for(run(), timeout if timeout is not None else self._timeout)
@@ -393,7 +441,7 @@ class EngineClient:
             writer.write(self._head_bytes(method, path, query, body))
             await writer.drain()
             head = await _read_head(reader)
-            if head.status >= 400:
+            if not 200 <= head.status < 300:
                 raise await self._refusal(reader, head)
             return EngineStream(reader, writer, head)
 

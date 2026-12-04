@@ -57,7 +57,19 @@ def check_compose_file(path: str, roots: list[str], max_bytes: int = COMPOSE_FIL
         st = os.stat(real)
     except OSError:
         return None
-    return real if stat.S_ISREG(st.st_mode) and st.st_size <= max_bytes else None
+    if not stat.S_ISREG(st.st_mode) or st.st_size > max_bytes:
+        return None
+    # the file's folder is a real directory (not a link) directly under a root, as for ``<root>/<name>``
+    folder = os.path.dirname(path)
+    try:
+        if not stat.S_ISDIR(os.lstat(folder).st_mode):
+            return None
+    except OSError:
+        return None
+    real_folder = _real_of(folder)
+    if real_folder is None or os.path.dirname(real_folder) not in real_roots(roots) or os.path.dirname(real) != real_folder:
+        return None
+    return real
 
 
 def read_compose_file(path: str, roots: list[str], max_bytes: int = COMPOSE_FILE_CAP) -> Optional[str]:
