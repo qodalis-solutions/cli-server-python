@@ -64,9 +64,6 @@ _RESOURCE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,254}$")
 logger = logging.getLogger("qcli.plugin.docker")
 
 
-def _is_admin(caller: Any) -> bool:
-    """Only a caller that holds ``docker:admin`` (or has no identity on a server that allows it) sees a compose log."""
-    return caller.admin is True if isinstance(caller, DockerCaller) else False
 
 
 
@@ -280,6 +277,28 @@ class DockerService:
         if self.settings.allow_unprotected is True or as_caller(caller).signed_in:
             return
         raise DockerError(403, UNPROTECTED_TEXT)
+
+    CROSS_SITE_TEXT = "cross-site requests are refused"
+
+    @staticmethod
+    def is_cross_site(origin: Optional[str], host: Optional[str]) -> bool:
+        """Whether an ``Origin`` header names another site than the request's own ``Host`` (host:port).  An absent origin
+        passes; one that cannot be parsed (``null``) counts as cross-site."""
+        if origin is None:
+            return False
+        from urllib.parse import urlsplit
+
+        try:
+            netloc = urlsplit(origin).netloc
+        except ValueError:
+            return True
+        return not netloc or not host or netloc.lower() != host.strip().lower()
+
+    def assert_same_site(self, caller: Caller, origin: Optional[str], host: Optional[str]) -> None:
+        """With ``allowUnprotected``, a change by a caller without a principal that carries a foreign ``Origin`` is refused
+        (403 ``cross-site requests are refused``): a page of another site cannot drive the plugin."""
+        if not as_caller(caller).signed_in and self.settings.allow_unprotected is True and self.is_cross_site(origin, host):
+            raise DockerError(403, self.CROSS_SITE_TEXT)
 
     def assert_writable(self) -> None:
         """403 while read-only."""
@@ -626,7 +645,13 @@ class DockerService:
                 buffer += decoder.decode(chunk)
                 parts = buffer.split("\n")
                 buffer = parts.pop()
-                events = [e for e in self._parse_events("\n".join(parts)) if not self._is_hidden_event(e, hidden)]
+                parsed = self._parse_events("\n".join(parts))
+                # a hidden container created after the follow started: its id is hidden from then on (its network and
+                # volume events name it in their attributes)
+                for e in parsed:
+                    if e.get("type") == "container" and e.get("id") and self.is_hidden(e.get("name") or "", e.get("attributes") or {}):
+                        hidden.add(e["id"])
+                events = [e for e in parsed if not self._is_hidden_event(e, hidden)]
                 if events:
                     on_events(events)
         finally:
@@ -852,6 +877,10 @@ class DockerService:
             caller, h.name, "docker.exec.session", "container", container["name"], f"interactive session in {container['name']}",
             {"container": container["name"]}, lambda: self._assert_not_protected(container),
         )
+        if container["state"] == "paused":
+            raise DockerError(409, f"container {container['name']} is paused, unpause it before exec")
+        if container["state"] != "running":
+            raise DockerError(409, f"container {container['name']} is not running")
         argv = command if command else list(DEFAULT_SHELL)
         body: dict[str, Any] = {
             "AttachStdin": True, "AttachStdout": True, "AttachStderr": True, "Tty": True, "Cmd": argv, "Env": ["TERM=xterm-256color"],
@@ -950,6 +979,14 @@ class DockerService:
 
     # -- operations (pulls) -----------------------------------------------------------------------------------------
 
+    def is_admin(self, caller: Caller) -> bool:
+        """Whether a caller sees the log of a compose operation: it holds ``docker:admin``, or it has no principal and the
+        server allows unprotected callers (``allowUnprotected``)."""
+        c = as_caller(caller)
+        if c.admin is True:
+            return True
+        return not c.signed_in and self.settings.allow_unprotected is True
+
     @staticmethod
     def public_operation(op: dict[str, Any], admin: bool = False) -> dict[str, Any]:
         """A copy of the operation; for a caller without ``docker:admin`` a ``stack-up`` has no log and no message."""
@@ -964,11 +1001,21 @@ class DockerService:
         return self.public_operation(op, False)
 
     def operations(self, caller: Caller = None) -> dict[str, Any]:
-        admin = _is_admin(caller)
-        return {"operations": [self.public_operation(r.op, admin) for r in reversed(self._operations[-MAX_OPERATIONS:])]}
+        """Every running operation and the newest finished ones, 50 in all, newest first."""
+        admin = self.is_admin(caller)
+        running = len([r for r in self._operations if r.op["state"] == "running"])
+        budget = max(0, MAX_OPERATIONS - running)
+        shown: list[OperationRecord] = []
+        for r in reversed(self._operations):
+            if r.op["state"] == "running":
+                shown.append(r)
+            elif budget > 0:
+                shown.append(r)
+                budget -= 1
+        return {"operations": [self.public_operation(r.op, admin) for r in shown]}
 
     def operation(self, op_id: str, caller: Caller = None) -> dict[str, Any]:
-        admin = _is_admin(caller)
+        admin = self.is_admin(caller)
         record = next((r for r in self._operations if r.op["id"] == op_id), None)
         if record is None:
             raise DockerError(404, f"no such operation: {op_id}")
@@ -1139,14 +1186,20 @@ class DockerService:
 
     # -- stacks -----------------------------------------------------------------------------------------------------
 
-    def _compose_roots(self) -> list[str]:
+    def _compose_roots(self, h: Optional[HostContext] = None) -> list[str]:
+        """The absolute ``composeRoots``; with a host only when it is one of ``composeHosts`` (the roots belong to those
+        hosts: for any other no root file is used and no ``down`` stack is listed)."""
+        if h is not None:
+            hosts = self.settings.compose_hosts if isinstance(self.settings.compose_hosts, list) else [LOCAL_HOST]
+            if h.name not in hosts:
+                return []
         roots = self.settings.compose_roots
-        return [r for r in roots if isinstance(r, str) and r.strip() and os.path.isabs(r)] if isinstance(roots, list) else []
+        return [r.strip() for r in roots if isinstance(r, str) and r.strip() and os.path.isabs(r.strip())] if isinstance(roots, list) else []
 
     def _compose_file_of(self, h: HostContext, name: str, config_files: list[str]) -> Optional[str]:
         """The compose file of a stack: the first of the stack's ``config_files`` label (only on a unix socket host, and it
         must pass the checks of the roots) and ``<root>/<name>/compose.yaml|compose.yml|docker-compose.yml|docker-compose.yaml``."""
-        roots = self._compose_roots()
+        roots = self._compose_roots(h)
         if not roots:
             return None
         label = config_files[0] if config_files else None
@@ -1202,7 +1255,7 @@ class DockerService:
             (c.get("Labels") or {}).get(COMPOSE_PROJECT) for c in everything
             if (c.get("Labels") or {}).get(COMPOSE_PROJECT) and self.is_hidden(container_name(c), c.get("Labels") or {})
         } - set(groups)
-        for name, file in cmp.discover_compose_stacks(self._compose_roots()):
+        for name, file in cmp.discover_compose_stacks(self._compose_roots(h)):
             if name not in groups and name not in hidden:
                 stacks.append(self._down_stack(name, file))
         return {"host": h.name, "stacks": _sorted(stacks, lambda s: s["name"])}
@@ -1216,7 +1269,7 @@ class DockerService:
     async def stack(self, host_name: Optional[str], name: str) -> dict[str, Any]:
         h = self.host(host_name)
         containers = _sorted([c for c in (self._map(r) for r in await self._raw_containers(h)) if c["stack"] == name], lambda c: c["name"])
-        roots = self._compose_roots()
+        roots = self._compose_roots(h)
         if containers:
             stack = self._stack_of(name, containers, self._compose_file_of(h, name, self._label_files(containers)))
         else:
@@ -1389,12 +1442,12 @@ class DockerService:
         file = self._compose_file_of(h, name, self._label_files(mapped))
         if not file and body.get("file") is not None:
             # ``file`` is only for a stack that has no file by the rule, and it must pass the same checks
-            if not cmp.check_compose_file(body["file"], self._compose_roots()):
+            if not cmp.check_compose_file(body["file"], self._compose_roots(h)):
                 raise DockerError(400, "file must be a compose file under composeRoots")
             file = body["file"]
         if not file:
             raise DockerError(400, f"stack {name} has no compose file under composeRoots")
-        real = cmp.check_compose_file(file, self._compose_roots())
+        real = cmp.check_compose_file(file, self._compose_roots(h))
         if real is None:
             raise DockerError(400, f"stack {name} has no compose file under composeRoots")
         limit = self._compose_timeout if self._compose_timeout is not None else float(min(3600, max(10, float(self.settings.compose_timeout_seconds or 900))))
@@ -1456,7 +1509,7 @@ class DockerService:
         h = self.host(host_name)
         self._assert_compose_host(h.name)
         await self._assert_compose(h.name)
-        roots = self._compose_roots()
+        roots = self._compose_roots(h)
         visible = [c for c in (self._map(r) for r in await self._raw_containers(h)) if c["stack"] == name]
         existing = self._compose_file_of(h, name, self._label_files(visible))
         # a new stack goes under the first root that exists
@@ -1550,7 +1603,7 @@ class DockerService:
         await self._assert_compose(h.name)
         if await self._stack_containers_unfiltered(h, name):
             raise DockerError(409, f"stack {name} still has containers")
-        file = cmp.find_root_compose_file(name, self._compose_roots())
+        file = cmp.find_root_compose_file(name, self._compose_roots(h))
         if not file:
             raise DockerError(404, f"stack {name} has no compose file under composeRoots")
 
@@ -1575,7 +1628,7 @@ class DockerService:
         await self._assert_compose(h.name)
         raw = await self._stack_containers_unfiltered(h, name)
         await self._refusing(caller, h.name, event, "stack", name, f"take down stack {name}", {"stack": name}, lambda: self._assert_stack_changeable(name, raw))
-        real = cmp.check_compose_file(file, self._compose_roots())
+        real = cmp.check_compose_file(file, self._compose_roots(h))
         if real is None:
             raise DockerError(400, f"stack {name} has no compose file under composeRoots")
         argv, env = self._compose_invocation(h, [f"--project-name={name}", f"--file={real}", "down", *(["--volumes"] if volumes else [])])
@@ -1671,7 +1724,7 @@ class DockerService:
             raise DockerError(400, "volumes must be true or false")
         h = self.host(host_name)
         # a stack with a compose file goes down through the compose CLI (and ``volumes`` removes its volumes)
-        if self._compose_roots():
+        if self._compose_roots(h):
             visible = [c for c in (self._map(r) for r in await self._raw_containers(h)) if c["stack"] == name]
             file = self._compose_file_of(h, name, self._label_files(visible))
             if file:

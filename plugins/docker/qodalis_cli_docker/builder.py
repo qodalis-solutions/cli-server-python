@@ -56,10 +56,13 @@ class CliDockerPlugin:
         ``stack-up`` (compose output can quote values)."""
         service = self.service
 
-        def personalize(message: dict[str, Any], can: Callable[[str], bool]) -> Optional[dict[str, Any]]:
-            if can(DOCKER_ADMIN):
-                return message
-            return service.operation_for_readers(message)
+        def personalize(message: dict[str, Any], can: Callable[[str], bool], principal: Any = None) -> Optional[dict[str, Any]]:
+            # a socket without a principal sees the log only when the server allows unprotected callers
+            if principal is None:
+                allowed = service.settings.allow_unprotected is True
+            else:
+                allowed = bool(can(DOCKER_ADMIN))
+            return message if allowed else service.operation_for_readers(message)
 
         return [("docker:operation", personalize)]
 

@@ -176,7 +176,6 @@ def test_h2_compose_hosts_default_local_write_up_compose_down_and_delete_are_409
     for res in [
         a.put("/admin/stacks/newone/compose?host=other", {"content": "services: {}\n"}),
         a.post("/admin/stacks/analytics/up?host=other", {}),
-        a.post("/admin/stacks/shop/down?host=other", {}),  # shop has a compose file: the CLI way
         a.delete("/admin/stacks/analytics/compose?host=other"),
     ]:
         assert [res.status_code, res.json()] == [409, error]

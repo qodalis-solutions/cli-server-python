@@ -242,6 +242,8 @@ The structured provider has no remove or prune tool.
 - A stack's compose file is the first of the label `com.docker.compose.project.config_files` (only on a unix socket host and
   only when it passes the checks of `composeRoots`) and the file of the root's sub-folder (see Compose). The label is
   written by whoever created the container, so it is never trusted; anything that fails a check is `composeFile: null`.
+- Cross-site: with `allowUnprotected`, a change by a caller without a principal (any route but GET, HEAD and OPTIONS, and the exec socket) that carries an `Origin` whose host:port differs from the request's `Host` is refused: 403 / close 4403 `cross-site requests are refused` (an absent Origin passes, `null` counts as cross-site). A principal always needs `docker:exec` on the exec socket, also on a server that is not protected.
+- The `log` and `message` of a `stack-up` go to `docker:admin`, and to a caller without a principal only with `allowUnprotected`.
 - A timed-out one-off exec (`504`) may keep running in the container: the Engine API cannot kill an exec.
 - Pulls: at most 5 run at once (`409 too many operations are running (5 at most)`); a pull whose connection drops or that
   receives nothing for 120 s fails. `GET /stats` takes at most 100 ids (`400 too many ids (100 at most)`) and samples at

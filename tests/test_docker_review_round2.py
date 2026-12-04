@@ -151,11 +151,13 @@ def test_a_caller_is_not_admin_unless_it_says_so_and_a_stack_up_log_is_only_for_
     assert op.status_code == 202
     op_id = op.json()["operation"]["id"]
     until(lambda: h.client.get(f"{DOCKER}/operations/{op_id}").json()["operation"]["state"] != "running")
-    assert service.operation(op_id)["operation"]["log"] == []  # no caller: no log
+    h.settings.allow_unprotected = False
+    assert service.operation(op_id)["operation"]["log"] == []  # no caller and no allowUnprotected: no log
     assert service.operation(op_id, "someone")["operation"]["log"] == []
     assert service.operation(op_id, DockerCaller(name="x"))["operation"]["log"] == []
     assert len(service.operation(op_id, DockerCaller(name="x", admin=True))["operation"]["log"]) > 0
-    # on a server that allows unprotected callers the identity-less REST caller sees it
+    # on a server that allows unprotected callers the identity-less caller sees it
+    h.settings.allow_unprotected = True
     assert len(h.client.get(f"{DOCKER}/operations/{op_id}").json()["operation"]["log"]) > 0
 
 

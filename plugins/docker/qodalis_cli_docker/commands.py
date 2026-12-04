@@ -76,10 +76,10 @@ def _caller() -> DockerCaller:
     try:
         from qodalis_cli import get_cli_caller  # the server package, optional here
     except ImportError:
-        return DockerCaller(admin=True)
+        return DockerCaller()
     caller = get_cli_caller()
     name = getattr(caller, "user_name", None) if caller is not None else None
-    admin = True
+    admin = False  # no principal: the service decides (allowUnprotected)
     if caller is not None:
         can = getattr(caller, "can", None)
         admin = bool(can(DOCKER_ADMIN)) if callable(can) else False

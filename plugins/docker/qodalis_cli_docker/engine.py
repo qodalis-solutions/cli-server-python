@@ -103,7 +103,9 @@ _SAFE = "-_.!~*'()"
 
 
 def encode_component(value: str) -> str:
-    """``encodeURIComponent``."""
+    """``encodeURIComponent``; ``.`` and ``..`` are refused (they would walk up an engine path)."""
+    if value in (".", ".."):
+        raise DockerError(400, "invalid name")
     return quote(value, safe=_SAFE)
 
 

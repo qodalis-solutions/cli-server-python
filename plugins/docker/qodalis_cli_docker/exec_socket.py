@@ -158,6 +158,11 @@ def create_exec_handler(
         try:
             caller = caller_from_auth(auth)
             try:
+                service.assert_same_site(caller, websocket.headers.get("origin"), websocket.headers.get("host"))
+            except Exception as err:  # noqa: BLE001 - a foreign page cannot drive the plugin
+                await websocket.close(code=4403, reason=getattr(err, "message", None) or service.CROSS_SITE_TEXT)
+                return
+            try:
                 service.assert_caller(caller)
             except Exception:  # noqa: BLE001 - the sign-in rule
                 await websocket.close(code=4401, reason="login required")
