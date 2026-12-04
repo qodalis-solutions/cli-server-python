@@ -1,0 +1,22 @@
+{
+  "request": "PUT /admin/stacks/newapp/compose {\"content\":\"services:\\n  web:\\n    image: nginx:1.27\\n\"}",
+  "status": 200,
+  "body": {
+    "stack": {
+      "name": "newapp",
+      "state": "down",
+      "containers": 0,
+      "running": 0,
+      "services": [],
+      "workingDir": "/srv/newapp",
+      "configFiles": [
+        "/srv/newapp/compose.yaml"
+      ],
+      "composeFile": "/srv/newapp/compose.yaml"
+    },
+    "composeFile": {
+      "path": "/srv/newapp/compose.yaml",
+      "content": "services:\n  web:\n    image: nginx:1.27\n"
+    }
+  }
+}

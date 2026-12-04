@@ -9,6 +9,7 @@
       "state": "running",
       "startedAt": "2026-12-04T10:15:00Z",
       "progress": null,
+      "log": [],
       "host": "local"
     }
   },
@@ -19,6 +20,7 @@
     "state": "failed",
     "startedAt": "2026-12-04T10:15:00Z",
     "progress": null,
+    "log": [],
     "host": "local",
     "message": "Pulling fs layer",
     "finishedAt": "2026-12-04T10:15:00Z",

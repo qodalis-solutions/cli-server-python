@@ -1,0 +1,32 @@
+{
+  "request": "POST /admin/stacks/fail-demo/up {}",
+  "status": 202,
+  "body": {
+    "operation": {
+      "id": "op-1",
+      "kind": "stack-up",
+      "title": "Deploy stack fail-demo",
+      "state": "running",
+      "startedAt": "2026-12-04T10:15:00Z",
+      "progress": null,
+      "log": [],
+      "host": "local"
+    }
+  },
+  "operation": {
+    "id": "op-1",
+    "kind": "stack-up",
+    "title": "Deploy stack fail-demo",
+    "state": "failed",
+    "startedAt": "2026-12-04T10:15:00Z",
+    "progress": null,
+    "log": [
+      " Container fail-demo-web  Creating",
+      "Error: boom"
+    ],
+    "host": "local",
+    "message": "Error: boom",
+    "finishedAt": "2026-12-04T10:15:00Z",
+    "error": "compose exited with code 1"
+  }
+}

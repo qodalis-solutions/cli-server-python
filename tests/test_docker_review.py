@@ -242,12 +242,13 @@ def test_stacks_down_a_protected_container_refuses_the_whole_down(docker: Any) -
 
 
 def test_stacks_down_with_hidden_containers_leaves_them_and_the_stacks_networks(docker: Any) -> None:
-    a = docker(settings={"hide": ["cache"]})
-    res = a.post("/admin/stacks/shop/down")
-    assert (res.status_code, res.json()) == (200, {"ok": True, "removedContainers": ["db", "web"], "removedNetworks": [], "errors": []})
+    # jobs has no compose file: the Engine API way
+    a = docker(settings={"hide": ["worker"]})
+    res = a.post("/admin/stacks/jobs/down")
+    assert (res.status_code, res.json()) == (200, {"ok": True, "removedContainers": ["scheduler"], "removedNetworks": [], "errors": []})
     assert a.h.engine.calls("DELETE", "/networks/") == []
     with _one() as b:  # without hidden containers the networks go
-        assert b.post("/admin/stacks/shop/down").json()["removedNetworks"] == ["shop_default"]
+        assert b.post("/admin/stacks/jobs/down").json()["removedNetworks"] == ["jobs_default"]
 
 
 # -- exit codes, sessions, refusals ------------------------------------------------------------------------------------

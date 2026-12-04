@@ -1,0 +1,7 @@
+{
+  "request": "PUT /admin/stacks/newapp/compose {}",
+  "status": 400,
+  "body": {
+    "error": "content must be the compose file as text"
+  }
+}

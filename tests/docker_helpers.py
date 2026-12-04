@@ -18,6 +18,15 @@ from .docker_fake_engine import FIXTURE_NOW, FakeEngine
 
 DOCKER = "/api/v1/qcli/docker"
 FIXTURES_DIR = os.path.join(os.path.dirname(__file__), "..", "plugins", "docker", "fixtures")
+#: The fake compose CLI of the fixtures (a shell script that records its calls).
+FAKE_COMPOSE = os.path.realpath(os.path.join(FIXTURES_DIR, "compose", "fake-compose.sh"))
+
+
+@dataclass
+class ComposeCall:
+    cwd: str = ""
+    args: list[str] = field(default_factory=list)
+    env: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass
@@ -32,6 +41,27 @@ class DockerHarness:
     #: The folder that stands for the fixtures' ``/srv`` (the compose file of ``shop`` is under it; the default ``composeRoots``).
     compose_root: str = ""
     _dir: Optional[str] = None
+    _compose_log: str = ""
+    _previous_env: dict[str, Optional[str]] = field(default_factory=dict)
+
+    def compose_calls(self) -> list[ComposeCall]:
+        """The calls the fake compose CLI received (``fixtures/compose/fake-compose.sh``), oldest first."""
+        if not os.path.exists(self._compose_log):
+            return []
+        with open(self._compose_log, encoding="utf-8") as handle:
+            text = handle.read()
+        calls: list[ComposeCall] = []
+        for block in [b for b in text.split("--- call\n") if b]:
+            call = ComposeCall()
+            for line in [x for x in block.split("\n") if x]:
+                if line.startswith("cwd="):
+                    call.cwd = line[4:]
+                elif line.startswith("arg="):
+                    call.args.append(line[4:])
+                elif line.startswith("env."):
+                    call.env[line[4:line.index("=")]] = line[line.index("=") + 1:]
+            calls.append(call)
+        return calls
 
     def close(self) -> None:
         self.client.__exit__(None, None, None)
@@ -39,6 +69,11 @@ class DockerHarness:
         if self._dir:
             shutil.rmtree(self._dir, ignore_errors=True)
         shutil.rmtree(self.compose_root, ignore_errors=True)
+        for key, value in self._previous_env.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
 
 
 def start_docker(
@@ -50,9 +85,20 @@ def start_docker(
     compose_root = os.path.realpath(tempfile.mkdtemp(prefix="qd-srv-"))
     os.mkdir(os.path.join(compose_root, "shop"))
     shutil.copyfile(os.path.join(FIXTURES_DIR, "compose", "shop.yml"), os.path.join(compose_root, "shop", "docker-compose.yml"))
-    fake = FakeEngine(socket_path=f"{directory}/e.sock" if directory else None, **{"compose_root": compose_root, **(engine or {})}).start()
+    # a folder with a compose file and no containers: the stack ``analytics``, listed as down
+    os.mkdir(os.path.join(compose_root, "analytics"))
+    shutil.copyfile(os.path.join(FIXTURES_DIR, "compose", "analytics.yml"), os.path.join(compose_root, "analytics", "compose.yaml"))
+    compose_log = os.path.join(compose_root, ".compose-calls.log")
+    compose_marker = os.path.join(compose_root, ".compose-down")
+    previous_env = {k: os.environ.get(k) for k in ("FAKE_COMPOSE_LOG", "FAKE_COMPOSE_DOWN_MARKER")}
+    os.environ["FAKE_COMPOSE_LOG"] = compose_log
+    os.environ["FAKE_COMPOSE_DOWN_MARKER"] = compose_marker
+    fake = FakeEngine(socket_path=f"{directory}/e.sock" if directory else None, **{"compose_root": compose_root, "compose_down_marker": compose_marker, **(engine or {})}).start()
     # The tests run as an anonymous caller unless they say otherwise (allow_unprotected=False)
-    values = DockerSettings(**{"endpoint": fake.endpoint, "compose_roots": [compose_root], "allow_unprotected": True, **(settings or {})})
+    values = DockerSettings(**{
+        "endpoint": fake.endpoint, "compose_roots": [compose_root], "compose_command": FAKE_COMPOSE, "compose_timeout_seconds": 900,
+        "compose_hosts": ["local"], "compose_env": ["FAKE_COMPOSE_LOG", "FAKE_COMPOSE_DOWN_MARKER"], "allow_unprotected": True, **(settings or {}),
+    })
     audit: list[dict[str, Any]] = []
     events: list[Any] = []
     counter = {"n": 0}
@@ -85,7 +131,7 @@ def start_docker(
         protect(cli)
     client = TestClient(cli.app)
     client.__enter__()
-    return DockerHarness(cli, client, fake, plugin, values, audit, events, compose_root, directory)
+    return DockerHarness(cli, client, fake, plugin, values, audit, events, compose_root, directory, compose_log, previous_env)
 
 
 def until(cond: Callable[[], Any], seconds: float = 5.0) -> None:
@@ -100,4 +146,4 @@ def until(cond: Callable[[], Any], seconds: float = 5.0) -> None:
 def normalize_endpoint(text: str, endpoint: str, compose_root: Optional[str] = None) -> str:
     """The address of a unix-socket fake, and the temporary compose folder, as the expected files show them."""
     normalized = text.replace(endpoint.replace("unix://", "", 1), "/var/run/docker.sock")
-    return normalized.replace(f"{compose_root}/", "/srv/") if compose_root else normalized
+    return normalized.replace(f"{compose_root}/", "/srv/").replace(f'{compose_root}"', '/srv"') if compose_root else normalized

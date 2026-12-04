@@ -1,0 +1,22 @@
+{
+  "request": "PUT /admin/stacks/analytics/compose {\"content\":\"services:\\n  web:\\n    image: nginx:1.27\\n\"}",
+  "status": 200,
+  "body": {
+    "stack": {
+      "name": "analytics",
+      "state": "down",
+      "containers": 0,
+      "running": 0,
+      "services": [],
+      "workingDir": "/srv/analytics",
+      "configFiles": [
+        "/srv/analytics/compose.yaml"
+      ],
+      "composeFile": "/srv/analytics/compose.yaml"
+    },
+    "composeFile": {
+      "path": "/srv/analytics/compose.yaml",
+      "content": "services:\n  web:\n    image: nginx:1.27\n"
+    }
+  }
+}

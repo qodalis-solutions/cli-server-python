@@ -108,7 +108,7 @@ def test_pull_202_running_operation_progress_in_bytes_and_events_on_the_bus(dock
     a.h.engine.hold_pulls()
     res = a.post("/images/pull", {"image": "busybox:musl"})
     assert res.status_code == 202
-    assert res.json()["operation"] == {"id": "op-1", "kind": "pull", "title": "Pull busybox:musl", "state": "running", "startedAt": "2026-12-04T10:15:00Z", "progress": None, "host": "local"}
+    assert res.json()["operation"] == {"id": "op-1", "kind": "pull", "title": "Pull busybox:musl", "state": "running", "startedAt": "2026-12-04T10:15:00Z", "progress": None, "log": [], "host": "local"}
     until(lambda: ((a.get("/operations/op-1").json()["operation"]["progress"] or {}).get("total") or 0) > 0)
     assert a.get("/operations/op-1").json()["operation"]["progress"] == {"current": 500000, "total": 1000000}
     a.h.engine.release_pulls()

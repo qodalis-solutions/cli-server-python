@@ -1,0 +1,11 @@
+{
+  "request": "GET /compose",
+  "status": 200,
+  "body": {
+    "available": false,
+    "roots": [
+      "/srv"
+    ],
+    "error": "the docker compose CLI was not found on this server"
+  }
+}

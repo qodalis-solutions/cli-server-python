@@ -1,0 +1,82 @@
+#!/bin/sh
+# A fake `docker compose` CLI for the tests of the Docker plugin (POSIX sh, no dependencies).
+#
+# It appends every call to the file named by FAKE_COMPOSE_LOG, as blocks:
+#   --- call
+#   cwd=<working directory>
+#   arg=<argument>          (one line per argument, in order)
+#   env.<NAME>=<value>      (NO_COLOR, COMPOSE_INTERACTIVE_NO_CLI, COMPOSE_MENU, DOCKER_HOST, DOCKER_CONTEXT,
+#                            COMPOSE_FILE, TEST_LISTED, TEST_SECRET, HOME, PATH)
+# then behaves by the sub-command and by the project name (the value of -p or --project-name=):
+#   version               prints v5.7.1
+#   config                exit 0, or exit 1 with a message on stderr when the file (-f) contains INVALID
+#   up                    project fail-*  : output, then "Error: boom" on stderr, exit 1
+#                         project slow-*  : sleeps 30 s (the plugin kills it at its time limit)
+#                         project ansi-*  : coloured output and a line of 3000 characters
+#                         project many-*  : 250 lines
+#                         otherwise       : three lines, exit 0
+#   down                  project fail-*  : exit 2; slow-* : sleeps 30 s; otherwise exit 0 and, when
+#                         FAKE_COMPOSE_DOWN_MARKER is set, writes the project name to that file (the fake engine
+#                         then no longer lists the containers and networks of the project)
+LOG="${FAKE_COMPOSE_LOG:-/dev/null}"
+{
+  echo "--- call"
+  echo "cwd=$(pwd)"
+  for a in "$@"; do echo "arg=$a"; done
+  echo "env.NO_COLOR=$NO_COLOR"
+  echo "env.COMPOSE_INTERACTIVE_NO_CLI=$COMPOSE_INTERACTIVE_NO_CLI"
+  echo "env.COMPOSE_MENU=$COMPOSE_MENU"
+  echo "env.DOCKER_HOST=$DOCKER_HOST"
+  echo "env.DOCKER_CONTEXT=$DOCKER_CONTEXT"
+  echo "env.COMPOSE_FILE=$COMPOSE_FILE"
+  echo "env.TEST_LISTED=$TEST_LISTED"
+  echo "env.TEST_SECRET=$TEST_SECRET"
+  echo "env.HOME=$HOME"
+  echo "env.PATH=$PATH"
+} >> "$LOG"
+
+project=""; file=""; sub=""; prev=""
+for a in "$@"; do
+  case "$prev" in
+    -p) project="$a" ;;
+    -f) file="$a" ;;
+  esac
+  case "$a" in
+    --project-name=*) project="${a#--project-name=}" ;;
+    --file=*) file="${a#--file=}" ;;
+  esac
+  case "$a" in
+    version|config|up|down) [ -z "$sub" ] && sub="$a" ;;
+  esac
+  prev="$a"
+done
+
+case "$sub" in
+  version) echo "v5.7.1" ;;
+  config)
+    if [ -n "$file" ] && grep -q INVALID "$file" 2>/dev/null; then
+      echo "services.web.image must be a string: INVALID" >&2
+      exit 1
+    fi
+    exit 0 ;;
+  up)
+    case "$project" in
+      slow-*) sleep 30 ;;
+      fail-*) echo " Container $project-web  Creating"; echo "Error: boom" >&2; exit 1 ;;
+      ansi-*)
+        printf '\033[32m Container %s-web  Created\033[0m\n' "$project"
+        printf 'x%.0s' $(seq 1 3000); echo
+        echo " Container $project-web  Started" ;;
+      many-*) i=1; while [ $i -le 250 ]; do echo "line $i"; i=$((i+1)); done ;;
+      *) echo " Container $project-web  Creating"; echo " Container $project-web  Created"; echo " Container $project-web  Started" ;;
+    esac ;;
+  down)
+    case "$project" in
+      slow-*) sleep 30 ;;
+      fail-*) echo "down failed" >&2; exit 2 ;;
+      *)
+        [ -n "$FAKE_COMPOSE_DOWN_MARKER" ] && echo "$project" > "$FAKE_COMPOSE_DOWN_MARKER"
+        echo " Container $project-web  Removed" ;;
+    esac ;;
+esac
+exit 0

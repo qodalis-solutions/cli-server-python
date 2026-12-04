@@ -1,0 +1,7 @@
+{
+  "request": "POST /admin/stacks/shop/up {}",
+  "status": 409,
+  "body": {
+    "error": "stack shop has containers this plugin may not change"
+  }
+}

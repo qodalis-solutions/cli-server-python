@@ -1,0 +1,24 @@
+{
+  "request": "GET /stacks/analytics",
+  "status": 200,
+  "body": {
+    "host": "local",
+    "stack": {
+      "name": "analytics",
+      "state": "down",
+      "containers": 0,
+      "running": 0,
+      "services": [],
+      "workingDir": "/srv/analytics",
+      "configFiles": [
+        "/srv/analytics/compose.yaml"
+      ],
+      "composeFile": "/srv/analytics/compose.yaml"
+    },
+    "containers": [],
+    "composeFile": {
+      "path": "/srv/analytics/compose.yaml",
+      "content": "services:\n  etl:\n    image: busybox:musl\n    command: [\"sleep\", \"600\"]\n"
+    }
+  }
+}

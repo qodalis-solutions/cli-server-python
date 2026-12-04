@@ -1,0 +1,4 @@
+services:
+  etl:
+    image: busybox:musl
+    command: ["sleep", "600"]
