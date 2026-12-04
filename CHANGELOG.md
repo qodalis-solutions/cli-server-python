@@ -4,7 +4,7 @@ Notable changes to the Python CLI server packages (`qodalis-cli-server`, `qodali
 `qodalis-cli-server-plugin-*`). Every package shares one version with the .NET and Node servers (`1.0.0b19` is
 PEP 440 for `1.0.0-beta.19`).
 
-## Unreleased
+## 1.0.0b40
 
 - **Docker: creating and editing containers** (section 13 of the Docker design): `POST /admin/containers` (a ContainerSpec; 202 with an operation of kind `container-create`: pull as asked, create, connect networks, start), `PUT /admin/containers/{id}` (kind `container-update`: the engine's in-place update for the restart policy and resource limits, otherwise a recreate under the same name that keeps the volumes and puts the old container back when it fails) and `GET /admin/containers/{id}/spec` (the container as a spec: image defaults left out, secret-like env values masked and kept when sent back, `editable` and `reason`). Commands `docker run`, `docker create` (the Docker CLI's options) and `docker update` (in-place options). New settings `bindMounts` (host folders containers may bind-mount; empty refuses bind mounts) and `allowPrivileged` (`privileged`, `capAdd`, `devices`, `securityOpt` and the `host` network, pid, ipc, userns and cgroupns modes; an edit keeps what the container already has); `GET /compose` reports both. `docker:admin`, refused in read-only mode, audited as `docker.container.create` and `docker.container.update` (the spec is never recorded); hidden, protected and stack containers cannot be edited, and a new name or label that a `hide` or `protect` pattern would match is refused. An edit's spec is the whole desired state (a field left out is the image's or engine's default; only settings a spec cannot express are kept), existing bind mounts are kept without the `bindMounts` check, and health check durations may be fractional seconds.
 - **Docker: rules found in review**: an `autoRemove` container cannot be recreated (409); `container:<x>` modes and
@@ -44,6 +44,7 @@ PEP 440 for `1.0.0-beta.19`).
   with `O_NOFOLLOW`, checked on the open file and by device/inode against their real path under the stack folder; `$` in
   inlined text is doubled so the second `config` does not interpolate it; env files are copied into the private folder;
   without a data folder the private files use a fresh 0700 folder under the system temporary folder.
+- The admin plugin embeds Qodalis Console 1.0.0-beta.37.
 
 ## 1.0.0b39
 
