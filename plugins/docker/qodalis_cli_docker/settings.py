@@ -1,0 +1,134 @@
+"""The settings of the plugin (config provider ``docker``, section ``settings``), read on every call."""
+
+from __future__ import annotations
+
+import json
+from typing import Any, Callable, Optional
+
+from qodalis_cli_server_abstractions.config import CliConfigSettingDefinition, CliConfigValidation
+
+from .engine import DockerHostConfig
+
+
+def docker_settings() -> list[CliConfigSettingDefinition]:
+    """The twelve settings of the contract (code options of the same keys are their defaults)."""
+    return [
+        CliConfigSettingDefinition(
+            key="endpoint", label="Endpoint", type="string", required=True,
+            description="The default host: unix:///var/run/docker.sock, tcp://host:2375, tcp://host:2376 (TLS) or "
+                        "https://host:2376. The socket is root-equivalent, so there is no default.",
+            validation=CliConfigValidation(max=500),
+        ),
+        CliConfigSettingDefinition(key="tlsCa", label="TLS CA file", description="Path of the PEM file of the CA of the default host",
+                                   type="string", validation=CliConfigValidation(max=500)),
+        CliConfigSettingDefinition(key="tlsCert", label="TLS certificate file", description="Path of the PEM client certificate of the default host",
+                                   type="string", validation=CliConfigValidation(max=500)),
+        CliConfigSettingDefinition(key="tlsKey", label="TLS key file", description="Path of the PEM client key of the default host",
+                                   type="string", validation=CliConfigValidation(max=500)),
+        CliConfigSettingDefinition(key="tlsVerify", label="Verify the certificate", description="Verify the certificate of the engine",
+                                   type="boolean", default=True),
+        CliConfigSettingDefinition(
+            key="hosts", label="More hosts", type="json", default={},
+            description='Other hosts as JSON: { "<name>": { "endpoint": "...", "tlsCa": "...", "tlsCert": "...", "tlsKey": "...", '
+                        '"tlsVerify": true } }; names are a-z, 0-9 and -, up to 32 characters, and local is the default host',
+        ),
+        CliConfigSettingDefinition(key="readOnly", label="Read only", description="Refuse every change (actions, pulls, exec, removals)",
+                                   type="boolean", default=False),
+        CliConfigSettingDefinition(
+            key="hide", label="Hidden containers", type="string[]", default=[],
+            description="Containers nobody sees: names with * wildcards (postgres*) or label:<key>[=<value>]",
+        ),
+        CliConfigSettingDefinition(
+            key="protect", label="Protected containers", type="string[]", default=[],
+            description="Containers that can be read but not changed: names with * wildcards or label:<key>[=<value>]",
+        ),
+        CliConfigSettingDefinition(
+            key="composeRoots", label="Compose folders", type="string[]", default=[],
+            description="Folders whose compose files may be shown on a stack (absolute paths); empty: no compose file is ever read",
+        ),
+        CliConfigSettingDefinition(
+            key="allowUnprotected", label="Allow unprotected callers", type="boolean", default=False,
+            description="Serve callers that are not signed in (a server without the users plugin). The Docker socket is "
+                        "root-equivalent: leave it off unless the server is not reachable by anyone else",
+        ),
+        CliConfigSettingDefinition(
+            key="timeoutSeconds", label="Timeout (seconds)", type="number", default=15,
+            description="Timeout of one Engine API call (not of streams, pulls or exec)",
+            validation=CliConfigValidation(min=1, max=120),
+        ),
+    ]
+
+
+class DockerSettings:
+    """The settings of the plugin, read on every call (tests change the attributes of one)."""
+
+    def __init__(
+        self, endpoint: str = "", tls_ca: Optional[str] = None, tls_cert: Optional[str] = None, tls_key: Optional[str] = None,
+        tls_verify: bool = True, hosts: Optional[dict[str, Any]] = None, read_only: bool = False,
+        hide: Optional[list[str]] = None, protect: Optional[list[str]] = None, timeout_seconds: float = 15,
+        compose_roots: Optional[list[str]] = None, allow_unprotected: bool = False,
+    ) -> None:
+        self.endpoint = endpoint
+        self.tls_ca = tls_ca
+        self.tls_cert = tls_cert
+        self.tls_key = tls_key
+        self.tls_verify = tls_verify
+        #: ``{ "<name>": { "endpoint": ..., "tlsCa": ..., "tlsCert": ..., "tlsKey": ..., "tlsVerify": ... } }``.
+        self.hosts: dict[str, Any] = hosts if hosts is not None else {}
+        self.read_only = read_only
+        self.hide: list[str] = hide if hide is not None else []
+        self.protect: list[str] = protect if protect is not None else []
+        self.timeout_seconds = timeout_seconds
+        #: Folders whose compose files may be shown (empty: no compose file is ever read).
+        self.compose_roots: list[str] = compose_roots if compose_roots is not None else []
+        #: Serve callers that are not signed in.
+        self.allow_unprotected = allow_unprotected
+
+    def __repr__(self) -> str:  # never shows key paths
+        return f"DockerSettings(endpoint={self.endpoint!r}, read_only={self.read_only!r})"
+
+    def host_config(self) -> DockerHostConfig:
+        return DockerHostConfig(
+            endpoint=self.endpoint.strip(), tls_ca=self.tls_ca or None, tls_cert=self.tls_cert or None,
+            tls_key=self.tls_key or None, tls_verify=self.tls_verify is not False,
+        )
+
+
+def _text(value: Any) -> str:
+    return value.strip() if isinstance(value, str) else ""
+
+
+def _list(value: Any) -> list[str]:
+    return [s for s in (str(v).strip() for v in value) if s] if isinstance(value, (list, tuple)) else []
+
+
+def read_docker_settings(value: Callable[[str], Any]) -> DockerSettings:
+    """The plugin's settings from a provider's ``value("settings", key)``, read on every call."""
+    hosts = value("hosts")
+    parsed: Any = hosts
+    if isinstance(hosts, str):
+        try:
+            parsed = json.loads(hosts)
+        except ValueError:
+            parsed = {}
+    try:
+        timeout = float(value("timeoutSeconds"))
+    except (TypeError, ValueError):
+        timeout = 15.0
+    if timeout != timeout or timeout < 1:
+        timeout = 15.0
+    timeout = min(120.0, timeout)
+    return DockerSettings(
+        endpoint=_text(value("endpoint")),
+        tls_ca=_text(value("tlsCa")) or None,
+        tls_cert=_text(value("tlsCert")) or None,
+        tls_key=_text(value("tlsKey")) or None,
+        tls_verify=value("tlsVerify") is not False,
+        hosts=parsed if isinstance(parsed, dict) else {},
+        read_only=value("readOnly") is True,
+        hide=_list(value("hide")),
+        protect=_list(value("protect")),
+        compose_roots=_list(value("composeRoots")),
+        allow_unprotected=value("allowUnprotected") is True,
+        timeout_seconds=int(timeout) if timeout.is_integer() else timeout,
+    )

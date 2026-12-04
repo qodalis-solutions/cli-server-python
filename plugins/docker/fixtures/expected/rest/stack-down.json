@@ -1,0 +1,15 @@
+{
+  "request": "POST /admin/stacks/jobs/down",
+  "status": 200,
+  "body": {
+    "ok": true,
+    "removedContainers": [
+      "scheduler",
+      "worker"
+    ],
+    "removedNetworks": [
+      "jobs_default"
+    ],
+    "errors": []
+  }
+}

@@ -1,0 +1,95 @@
+{
+  "request": "GET /networks",
+  "status": 200,
+  "body": {
+    "host": "local",
+    "networks": [
+      {
+        "id": "8ddf577a99da97fb53b6499f08e6dc300202ed72a9dad44c73647b493d2a37c1",
+        "shortId": "8ddf577a99da",
+        "name": "backnet",
+        "driver": "bridge",
+        "scope": "local",
+        "internal": true,
+        "createdAt": "2026-11-28T14:00:00Z",
+        "subnets": [
+          "10.50.0.0/24"
+        ],
+        "containers": 0,
+        "stack": null,
+        "builtin": false
+      },
+      {
+        "id": "39d8b63b425b45d8ace7da5bb9765395172d694ae73a18869531b8f270eafcba",
+        "shortId": "39d8b63b425b",
+        "name": "bridge",
+        "driver": "bridge",
+        "scope": "local",
+        "internal": false,
+        "createdAt": "2026-10-01T00:00:00Z",
+        "subnets": [
+          "172.17.0.0/16"
+        ],
+        "containers": 2,
+        "stack": null,
+        "builtin": true
+      },
+      {
+        "id": "084047555d8af3660ca7a5c51374ba3d467cbeeb4c9745a8aa6a413ddeb20424",
+        "shortId": "084047555d8a",
+        "name": "host",
+        "driver": "host",
+        "scope": "local",
+        "internal": false,
+        "createdAt": "2026-10-01T00:00:00Z",
+        "subnets": [],
+        "containers": 0,
+        "stack": null,
+        "builtin": true
+      },
+      {
+        "id": "8c9127b1dd632995946b94ab75a405c8c71beab26abaddcaa32c9d86ba4b0c50",
+        "shortId": "8c9127b1dd63",
+        "name": "jobs_default",
+        "driver": "bridge",
+        "scope": "local",
+        "internal": false,
+        "createdAt": "2026-12-04T09:55:00Z",
+        "subnets": [
+          "172.21.0.0/16"
+        ],
+        "containers": 2,
+        "stack": "jobs",
+        "builtin": false
+      },
+      {
+        "id": "5bb31fbdba3ef83d9a52e46e83f02647e2831b87f6f94e0ce4ef457d92df569a",
+        "shortId": "5bb31fbdba3e",
+        "name": "none",
+        "driver": "null",
+        "scope": "local",
+        "internal": false,
+        "createdAt": "2026-10-01T00:00:00Z",
+        "subnets": [],
+        "containers": 0,
+        "stack": null,
+        "builtin": true
+      },
+      {
+        "id": "1ab5e9ea286e03b7dfb5aa4b704b14b1a120d05202b8dbaeb1529e933df0f274",
+        "shortId": "1ab5e9ea286e",
+        "name": "shop_default",
+        "driver": "bridge",
+        "scope": "local",
+        "internal": false,
+        "createdAt": "2026-12-04T08:00:00Z",
+        "subnets": [
+          "172.20.0.0/16"
+        ],
+        "containers": 3,
+        "stack": "shop",
+        "builtin": false
+      }
+    ]
+  }
+}

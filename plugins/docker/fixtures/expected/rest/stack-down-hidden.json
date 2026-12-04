@@ -1,0 +1,13 @@
+{
+  "request": "POST /admin/stacks/shop/down",
+  "status": 200,
+  "body": {
+    "ok": true,
+    "removedContainers": [
+      "db",
+      "web"
+    ],
+    "removedNetworks": [],
+    "errors": []
+  }
+}

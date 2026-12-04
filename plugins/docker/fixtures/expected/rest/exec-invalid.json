@@ -1,0 +1,7 @@
+{
+  "request": "POST /exec/web {\"command\":[]}",
+  "status": 400,
+  "body": {
+    "error": "command must be a non-empty array of strings"
+  }
+}

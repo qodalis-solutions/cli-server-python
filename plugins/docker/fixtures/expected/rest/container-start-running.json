@@ -1,0 +1,41 @@
+{
+  "request": "POST /containers/web/start",
+  "status": 200,
+  "body": {
+    "ok": true,
+    "container": {
+      "id": "aa11bb223edafbdfe8dbd1349ef2c5ae783545a50a2502d1886b231de6aae0f6",
+      "shortId": "aa11bb223eda",
+      "name": "web",
+      "image": "nginx:1.27",
+      "imageId": "sha256:68a5da0a1fa6c1f6d05a30524e810d65ba83ac5b5a7302ca3ea3c970d9590339",
+      "state": "running",
+      "status": "Up 2 hours (healthy)",
+      "health": "healthy",
+      "createdAt": "2026-12-04T08:00:00Z",
+      "ports": [
+        {
+          "ip": "0.0.0.0",
+          "private": 80,
+          "public": 8080,
+          "type": "tcp"
+        },
+        {
+          "ip": "::",
+          "private": 80,
+          "public": 8080,
+          "type": "tcp"
+        }
+      ],
+      "stack": "shop",
+      "service": "web",
+      "labels": {
+        "com.docker.compose.project": "shop",
+        "com.docker.compose.project.config_files": "/srv/shop/docker-compose.yml",
+        "com.docker.compose.project.working_dir": "/srv/shop",
+        "com.docker.compose.service": "web"
+      },
+      "protected": false
+    }
+  }
+}

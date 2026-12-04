@@ -1,0 +1,85 @@
+# Docker plugin fixtures
+
+Test data of the Docker plugin, shared by the three servers: the Python and .NET ports copy this folder and must give
+the same answers (byte for byte for the command transcripts, as parsed JSON for the REST answers). Nothing here varies
+from run to run: ids, times and sizes are fixed (the tests' clock is `2026-12-04T10:15:00Z`).
+
+```
+engine/      what the fake Docker Engine API answers (one JSON file per engine object)
+compose/     the compose file of the stack `shop`. The labels say `/srv/shop/docker-compose.yml`, which does not exist on the
+             machine: a test copies the file to `<tmp>/shop/docker-compose.yml`, serves the labels
+             `com.docker.compose.project.config_files` with `/srv/` replaced by `<tmp>/`, sets `composeRoots` to `[<tmp>]`
+             and writes `<tmp>/` as `/srv/` again in the output it compares (the `workingDir` labels stay `/srv/...`)
+expected/    what the plugin must answer for those engine answers
+  *.jsonl        the `/execute` answers of the commands, output version 2 (`<name>.v2.jsonl`) and 1 (`<name>.v1.jsonl`)
+  rest/*.json    the REST answers (compared as parsed JSON)
+```
+
+The fake engine for Node is `src/__tests__/docker/fake-engine.ts` (about 400 lines: read it for the exact rules). The
+expected files are written by `npm run generate:docker-expected` (`scripts/generate-docker-expected.ts`); the test
+`src/__tests__/docker-expected.test.ts` fails when a committed file differs from what the code produces. The address of
+the fake (a unix socket in a temporary folder) is replaced by `unix:///var/run/docker.sock`, and the temporary compose folder
+by `/srv/`, in the output before it is written or compared.
+
+The scenarios run as an anonymous caller on a server that is not protected, so they set `allowUnprotected: true` (the
+sign-in rule is off), except the ones that test the rule (`allowUnprotected: false`, answer 403 / `Error: the Docker plugin
+needs a protected server (sign-in); see its allowUnprotected setting`).
+
+## The data (engine/)
+
+Containers (`containers.json` is `GET /containers/json`, each `container-<name>.json` its `GET /containers/{id}/json`):
+
+| name | image | state | notes |
+|---|---|---|---|
+| `web` | `nginx:1.27` | running, healthy | stack `shop`, port 8080 -> 80 (IPv4 and IPv6), a bind mount, `API_TOKEN` in its environment |
+| `db` | `postgres:17` | running, healthy | stack `shop`, volume `shop_pgdata`, `POSTGRES_PASSWORD` |
+| `cache` | `redis:7` | paused | stack `shop`, volume `shop_cache` |
+| `scheduler` | `shop/jobs:2.3` | running, unhealthy | stack `jobs`, restart policy `on-failure:3`, two compose files |
+| `worker` | `shop/jobs:2.3` | exited (1) | stack `jobs` |
+| `toolbox` | `alpine:3.20` | running | standalone, TTY (its logs have no stderr stream) |
+| `internal-agent` | `qodalis/agent:1` | running | standalone, label `qodalis.hidden=true`: the tests hide it (`hide: ["internal-*"]`) |
+| `postgres-prod` | `postgres:17` | running, healthy | standalone, volume `prod_pgdata`: the tests protect it (`protect: ["postgres*"]`) |
+
+The ids of `web` and `cache` share the prefix `aa11bb` (an ambiguous reference); ids of every other object are the
+SHA-256 of `container:<name>`, `image:<name>`, `network:<name>`.
+
+Other files:
+
+| file | what it is |
+|---|---|
+| `version.json`, `info.json`, `df.json` | `GET /version`, `GET /info`, `GET /system/df` |
+| `images.json` | `GET /images/json`: nginx (two tags), postgres, redis, shop/jobs, alpine, qodalis/agent, `busybox:musl` (unused), one dangling image |
+| `volumes.json` | `GET /volumes` (and one volume): `shop_pgdata`, `shop_cache`, `prod_pgdata` in use, `old_data` and `jobs_state` unused |
+| `networks.json` | `GET /networks` and `GET /networks/{id}` (the same objects, with their `Containers`): `bridge`, `host`, `none`, `shop_default`, `jobs_default`, `backnet` (internal) |
+| `events.json` | `GET /events`, oldest first; the fake keeps those between `since` and `until` (one event is older than an hour, one is of the hidden container, one is a `network connect` whose `attributes.container` is the id of the hidden container) |
+| `logs-<name>.json` | the lines of a container's log `{ stream, time, text }`, oldest first; the fake frames them (8-byte header per line, stdout 1 / stderr 2; raw text for a TTY container) and applies `tail`, `since`, `timestamps` |
+| `stats-<name>.json` | the samples of `GET /containers/{id}/stats?stream=0`; the fake answers the n-th call with sample n mod length (two samples per container: the plugin takes two) |
+| `pull-<repo>.json` | the progress lines of `POST /images/create` (`/` in the repo becomes `_`); the first four lines are sent at once, the rest after the test releases the pull; `pull-broken_image.json` ends with an `error` line; any other repo is `404 pull access denied` |
+| `image-delete.json`, `images-prune.json`, `volumes-prune.json` | the answers of `DELETE /images/{id}` and of the image and volume prunes (there is no file for the network prune: the plugin never calls the engine's `POST /networks/prune`, it removes the unused custom networks itself with `DELETE /networks/{id}`, and a fake that is called for it answers 500) |
+| `exec.json` | `default` and per-command (`commands`, key: the words joined by spaces) results of a non-interactive exec: `frames` (stdout/stderr), `exitCode`, `hang` (never finishes), `bigOutput` (more than 1 MB); `interactive` is the script of a TTY session: a greeting, every input echoed with `echoPrefix`, the input `exitOn` ends it with `exitMessage` |
+
+## Which engine request answers from which file
+
+| plugin call | engine request | file / rule |
+|---|---|---|
+| hosts, info | `GET /version`, `GET /info`, `GET /containers/json?all=1` | `version.json`, `info.json`, `containers.json` |
+| df | `GET /system/df` | `df.json` |
+| events | `GET /events?since=&until=` | `events.json` filtered by time |
+| containers, stacks, references | `GET /containers/json?all=1` (`all=0`: running, paused and restarting only; `filters={"id":[...]}`) | `containers.json` |
+| container detail | `GET /containers/{id or name or prefix}/json` | `container-<name>.json`, else 404 `No such container: <ref>` |
+| logs | `GET /containers/{id}/logs?stdout=1&stderr=1&tail=&since=&timestamps=` | `logs-<name>.json` |
+| stats | `GET /containers/{id}/stats?stream=0&one-shot=1` (twice) | `stats-<name>.json` |
+| start, stop, restart, kill, pause, unpause | `POST /containers/{id}/<action>` | 204; 304 for start of a running and stop of an exited container; 409 for pause of a container that is not running, unpause of one that is not paused, kill of one that is not running, start of a paused one |
+| rm | `DELETE /containers/{id}?force=&v=` | 204; 409 for a container that is not exited without `force` |
+| exec | `POST /containers/{id}/exec`, `POST /exec/{id}/start` (upgrade to a raw stream), `GET /exec/{id}/json`, `POST /exec/{id}/resize` | `exec.json`; 409 for a container that is not running |
+| images | `GET /images/json` | `images.json` |
+| pull | `POST /images/create?fromImage=&tag=` | `pull-<repo>.json` |
+| rmi | `DELETE /images/{id or tag}?force=` | `image-delete.json`; 404 `No such image: <ref>`; 409 when a container uses the image and `force` is off |
+| images prune | `POST /images/prune?filters={"dangling":[...]}` | `images-prune.json` |
+| volumes | `GET /volumes`, `GET /volumes/{name}` | `volumes.json` plus the volumes the test created; 404 `get <name>: no such volume` |
+| volume create / rm / prune | `POST /volumes/create`, `DELETE /volumes/{name}`, `POST /volumes/prune` | created volumes are kept in memory; 409 `remove <name>: volume is in use - [ids]` for a volume a container mounts; the prune answers `volumes-prune.json` (with `oldVolumePrune` it rejects the `all` filter with 400) |
+| networks | `GET /networks` (`filters={"label":["k=v"]}`), `GET /networks/{id or name}` | `networks.json` plus the networks the test created; 404 `network <ref> not found` |
+| network create / rm / prune | `POST /networks/create`, `DELETE /networks/{id}`; prune: `GET /networks`, `GET /containers/json?all=1`, then `DELETE /networks/{id}` for each unused custom network | created networks in memory; 403 for `bridge`, `host`, `none` and for a network with a running container (a stopped container has no endpoint) |
+
+The fake is stateless apart from created and removed volumes and networks, and which containers were stopped or removed (only so that `rm` after `stop` and a network removal after its containers' removal work), so after `stop` a container is still
+`running` in the next list: the answers of the plugin to an action show the state of the fixture.

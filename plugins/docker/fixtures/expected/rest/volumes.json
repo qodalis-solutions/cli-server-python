@@ -1,0 +1,63 @@
+{
+  "request": "GET /volumes",
+  "status": 200,
+  "body": {
+    "host": "local",
+    "volumes": [
+      {
+        "name": "jobs_state",
+        "driver": "local",
+        "mountpoint": "/var/lib/docker/volumes/jobs_state/_data",
+        "createdAt": "2026-12-04T09:55:00Z",
+        "labels": {
+          "com.docker.compose.project": "jobs",
+          "com.docker.compose.volume": "state"
+        },
+        "stack": "jobs",
+        "inUse": false
+      },
+      {
+        "name": "old_data",
+        "driver": "local",
+        "mountpoint": "/var/lib/docker/volumes/old_data/_data",
+        "createdAt": "2026-10-02T09:00:00Z",
+        "labels": {},
+        "stack": null,
+        "inUse": false
+      },
+      {
+        "name": "prod_pgdata",
+        "driver": "local",
+        "mountpoint": "/var/lib/docker/volumes/prod_pgdata/_data",
+        "createdAt": "2026-11-25T10:00:00Z",
+        "labels": {},
+        "stack": null,
+        "inUse": true
+      },
+      {
+        "name": "shop_cache",
+        "driver": "local",
+        "mountpoint": "/var/lib/docker/volumes/shop_cache/_data",
+        "createdAt": "2026-12-04T08:00:00Z",
+        "labels": {
+          "com.docker.compose.project": "shop",
+          "com.docker.compose.volume": "cache"
+        },
+        "stack": "shop",
+        "inUse": true
+      },
+      {
+        "name": "shop_pgdata",
+        "driver": "local",
+        "mountpoint": "/var/lib/docker/volumes/shop_pgdata/_data",
+        "createdAt": "2026-12-04T08:00:00Z",
+        "labels": {
+          "com.docker.compose.project": "shop",
+          "com.docker.compose.volume": "pgdata"
+        },
+        "stack": "shop",
+        "inUse": true
+      }
+    ]
+  }
+}

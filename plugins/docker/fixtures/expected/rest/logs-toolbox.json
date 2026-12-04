@@ -1,0 +1,19 @@
+{
+  "request": "GET /containers/toolbox/logs",
+  "status": 200,
+  "body": {
+    "host": "local",
+    "lines": [
+      {
+        "stream": "stdout",
+        "time": "2026-12-01T10:00:03.000000000Z",
+        "text": "toolbox ready"
+      },
+      {
+        "stream": "stdout",
+        "time": "2026-12-01T10:00:04.000000000Z",
+        "text": "tty merges the streams"
+      }
+    ]
+  }
+}

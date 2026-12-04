@@ -1,0 +1,7 @@
+{
+  "request": "POST /exec/web {\"command\":[\"sleep\",\"60\"],\"timeoutSeconds\":1}",
+  "status": 504,
+  "body": {
+    "error": "the command did not finish in 1 s"
+  }
+}

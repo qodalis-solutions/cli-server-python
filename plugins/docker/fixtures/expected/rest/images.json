@@ -1,0 +1,96 @@
+{
+  "request": "GET /images",
+  "status": 200,
+  "body": {
+    "host": "local",
+    "images": [
+      {
+        "id": "sha256:f5e9dc16a2157a89448b902ae79975370d0a1e77ca9dd07f00bf131054e893e6",
+        "shortId": "f5e9dc16a215",
+        "tags": [
+          "shop/jobs:2.3"
+        ],
+        "sizeBytes": 88000000,
+        "createdAt": "2026-12-03T16:45:00Z",
+        "containers": 2,
+        "dangling": false
+      },
+      {
+        "id": "sha256:471b051ded5166676b19d2b90fc3d1ed585ea2867235f8869df7126776a022ef",
+        "shortId": "471b051ded51",
+        "tags": [
+          "postgres:17"
+        ],
+        "sizeBytes": 435000000,
+        "createdAt": "2026-11-25T12:00:00Z",
+        "containers": 2,
+        "dangling": false
+      },
+      {
+        "id": "sha256:68a5da0a1fa6c1f6d05a30524e810d65ba83ac5b5a7302ca3ea3c970d9590339",
+        "shortId": "68a5da0a1fa6",
+        "tags": [
+          "nginx:1.27",
+          "nginx:latest"
+        ],
+        "sizeBytes": 192000000,
+        "createdAt": "2026-11-20T08:00:00Z",
+        "containers": 1,
+        "dangling": false
+      },
+      {
+        "id": "sha256:139501e497d2f4a92f1548d3c07de8c74c12c677299e79602922e4bc74ce2629",
+        "shortId": "139501e497d2",
+        "tags": [
+          "qodalis/agent:1"
+        ],
+        "sizeBytes": 52000000,
+        "createdAt": "2026-11-15T10:00:00Z",
+        "containers": 1,
+        "dangling": false
+      },
+      {
+        "id": "sha256:2085d1acef90ee86ecec13c27317b8b3115ed83bcd46b9f8464c27ea14efbfe1",
+        "shortId": "2085d1acef90",
+        "tags": [
+          "redis:7"
+        ],
+        "sizeBytes": 117000000,
+        "createdAt": "2026-11-10T09:30:00Z",
+        "containers": 1,
+        "dangling": false
+      },
+      {
+        "id": "sha256:63f4b12abc242c83793a3f779fe8404dbc697d8b656640a3f87db5103030b115",
+        "shortId": "63f4b12abc24",
+        "tags": [],
+        "sizeBytes": 310000000,
+        "createdAt": "2026-11-01T00:00:00Z",
+        "containers": 0,
+        "dangling": true
+      },
+      {
+        "id": "sha256:b972dd35e466140146468d84041f3c352c6524c601379bd4ce4e38f0de083f44",
+        "shortId": "b972dd35e466",
+        "tags": [
+          "alpine:3.20"
+        ],
+        "sizeBytes": 8000000,
+        "createdAt": "2026-10-01T00:00:00Z",
+        "containers": 1,
+        "dangling": false
+      },
+      {
+        "id": "sha256:7c9437fb38f967515ace1c8baf4e13381fddb258b72db1752292477fd739e2ad",
+        "shortId": "7c9437fb38f9",
+        "tags": [
+          "busybox:musl"
+        ],
+        "sizeBytes": 1500000,
+        "createdAt": "2026-09-12T00:00:00Z",
+        "containers": 0,
+        "dangling": false
+      }
+    ]
+  }
+}

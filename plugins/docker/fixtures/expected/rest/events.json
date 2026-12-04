@@ -1,0 +1,67 @@
+{
+  "request": "GET /events",
+  "status": 200,
+  "body": {
+    "host": "local",
+    "events": [
+      {
+        "time": "2026-12-04T10:14:00Z",
+        "type": "container",
+        "action": "health_status: unhealthy",
+        "id": "9bde279ad12ac7df2fbd0c715b66b5a541ac5fbdf0b99fcd617903f276398931",
+        "name": "scheduler",
+        "attributes": {
+          "image": "shop/jobs:2.3",
+          "name": "scheduler",
+          "com.docker.compose.project": "jobs"
+        }
+      },
+      {
+        "time": "2026-12-04T10:12:00Z",
+        "type": "container",
+        "action": "die",
+        "id": "cf6d6effe9fdb6c88276b28c43cd3640e0ce699337079772e347490f414568fc",
+        "name": "worker",
+        "attributes": {
+          "exitCode": "1",
+          "image": "shop/jobs:2.3",
+          "name": "worker",
+          "com.docker.compose.project": "jobs"
+        }
+      },
+      {
+        "time": "2026-12-04T10:10:00Z",
+        "type": "container",
+        "action": "start",
+        "id": "cf6d6effe9fdb6c88276b28c43cd3640e0ce699337079772e347490f414568fc",
+        "name": "worker",
+        "attributes": {
+          "image": "shop/jobs:2.3",
+          "name": "worker",
+          "com.docker.compose.project": "jobs"
+        }
+      },
+      {
+        "time": "2026-12-04T09:55:00Z",
+        "type": "network",
+        "action": "create",
+        "id": "8c9127b1dd632995946b94ab75a405c8c71beab26abaddcaa32c9d86ba4b0c50",
+        "name": "jobs_default",
+        "attributes": {
+          "name": "jobs_default",
+          "type": "bridge"
+        }
+      },
+      {
+        "time": "2026-12-04T09:20:00Z",
+        "type": "image",
+        "action": "pull",
+        "id": "nginx:1.27",
+        "name": "nginx",
+        "attributes": {
+          "name": "nginx"
+        }
+      }
+    ]
+  }
+}

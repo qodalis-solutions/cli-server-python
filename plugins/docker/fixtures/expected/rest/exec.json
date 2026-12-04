@@ -1,0 +1,10 @@
+{
+  "request": "POST /exec/web {\"command\":[\"echo\",\"hi\"]}",
+  "status": 200,
+  "body": {
+    "exitCode": 0,
+    "stdout": "hello from the container\n",
+    "stderr": "warning: demo\n",
+    "truncated": false
+  }
+}

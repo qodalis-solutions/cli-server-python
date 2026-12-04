@@ -1,0 +1,7 @@
+{
+  "VolumesDeleted": [
+    "jobs_state",
+    "old_data"
+  ],
+  "SpaceReclaimed": 5242880
+}

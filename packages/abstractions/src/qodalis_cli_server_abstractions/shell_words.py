@@ -8,6 +8,7 @@ splitting it with the same rules.
 
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -73,6 +74,22 @@ def split_shell_words(text: str) -> list[str]:
     if in_word:
         words.append(current)
     return words
+
+
+_PLAIN_WORD = re.compile(r"[^\s\"'\\=|&;<>()$`*?#~-][^\s\"'\\=|&;<>()$`*?#~]*\Z")
+
+
+def quote_shell_word(value: str) -> str:
+    """Quotes a word for a command line so :func:`split_shell_words` (and the browser CLI's parser) reads it back
+    unchanged: as is when it has no spaces, quotes or special characters; in double quotes when it has no ``"``; in
+    single quotes when it has no ``'``; otherwise in double quotes with ``\\"`` and ``\\\\`` escapes."""
+    if _PLAIN_WORD.match(value):
+        return value
+    if '"' not in value:
+        return '"' + value.replace("\\", "\\\\") + '"'
+    if "'" not in value:
+        return "'" + value + "'"
+    return '"' + re.sub(r'[\\"]', lambda m: "\\" + m.group(0), value) + '"'
 
 
 def join_shell_words(text: str) -> str:

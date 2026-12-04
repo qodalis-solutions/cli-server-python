@@ -1,0 +1,24 @@
+{
+  "request": "GET /info",
+  "status": 200,
+  "body": {
+    "host": "local",
+    "version": "27.4.1",
+    "apiVersion": "1.47",
+    "os": "Ubuntu 24.04.1 LTS",
+    "kernel": "6.8.0-49-generic",
+    "arch": "x86_64",
+    "cpus": 4,
+    "memoryBytes": 8348286976,
+    "name": "docker-host",
+    "storageDriver": "overlay2",
+    "rootDir": "/var/lib/docker",
+    "containers": {
+      "total": 8,
+      "running": 6,
+      "paused": 1,
+      "stopped": 1
+    },
+    "images": 8
+  }
+}

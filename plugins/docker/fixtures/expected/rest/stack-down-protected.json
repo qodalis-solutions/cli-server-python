@@ -1,0 +1,7 @@
+{
+  "request": "POST /admin/stacks/shop/down",
+  "status": 409,
+  "body": {
+    "error": "container db is protected"
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "request": "GET /volumes/old_data",
+  "status": 200,
+  "body": {
+    "host": "local",
+    "volume": {
+      "name": "old_data",
+      "driver": "local",
+      "mountpoint": "/var/lib/docker/volumes/old_data/_data",
+      "createdAt": "2026-10-02T09:00:00Z",
+      "labels": {},
+      "stack": null,
+      "inUse": false
+    }
+  }
+}

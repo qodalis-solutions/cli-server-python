@@ -1,0 +1,119 @@
+[
+  {
+    "Type": "container",
+    "Action": "create",
+    "Actor": {
+      "ID": "aa11bb223edafbdfe8dbd1349ef2c5ae783545a50a2502d1886b231de6aae0f6",
+      "Attributes": {
+        "image": "nginx:1.27",
+        "name": "web"
+      }
+    },
+    "scope": "local",
+    "time": 1796371200,
+    "timeNano": 1796371200000000000
+  },
+  {
+    "Type": "image",
+    "Action": "pull",
+    "Actor": {
+      "ID": "nginx:1.27",
+      "Attributes": {
+        "name": "nginx"
+      }
+    },
+    "scope": "local",
+    "time": 1796376000,
+    "timeNano": 1796376000000000000
+  },
+  {
+    "Type": "container",
+    "Action": "start",
+    "Actor": {
+      "ID": "ab4efe7b2f3b797a25e117861d935c3c026c65654497ac518aa73ffbd20d3fef",
+      "Attributes": {
+        "image": "qodalis/agent:1",
+        "name": "internal-agent",
+        "qodalis.hidden": "true"
+      }
+    },
+    "scope": "local",
+    "time": 1796376600,
+    "timeNano": 1796376600000000000
+  },
+  {
+    "Type": "network",
+    "Action": "create",
+    "Actor": {
+      "ID": "8c9127b1dd632995946b94ab75a405c8c71beab26abaddcaa32c9d86ba4b0c50",
+      "Attributes": {
+        "name": "jobs_default",
+        "type": "bridge"
+      }
+    },
+    "scope": "local",
+    "time": 1796378100,
+    "timeNano": 1796378100000000000
+  },
+  {
+    "Type": "container",
+    "Action": "start",
+    "Actor": {
+      "ID": "cf6d6effe9fdb6c88276b28c43cd3640e0ce699337079772e347490f414568fc",
+      "Attributes": {
+        "image": "shop/jobs:2.3",
+        "name": "worker",
+        "com.docker.compose.project": "jobs"
+      }
+    },
+    "scope": "local",
+    "time": 1796379000,
+    "timeNano": 1796379000000000000
+  },
+  {
+    "Type": "container",
+    "Action": "die",
+    "Actor": {
+      "ID": "cf6d6effe9fdb6c88276b28c43cd3640e0ce699337079772e347490f414568fc",
+      "Attributes": {
+        "exitCode": "1",
+        "image": "shop/jobs:2.3",
+        "name": "worker",
+        "com.docker.compose.project": "jobs"
+      }
+    },
+    "scope": "local",
+    "time": 1796379120,
+    "timeNano": 1796379120000000000
+  },
+  {
+    "Type": "container",
+    "Action": "health_status: unhealthy",
+    "Actor": {
+      "ID": "9bde279ad12ac7df2fbd0c715b66b5a541ac5fbdf0b99fcd617903f276398931",
+      "Attributes": {
+        "image": "shop/jobs:2.3",
+        "name": "scheduler",
+        "com.docker.compose.project": "jobs"
+      }
+    },
+    "scope": "local",
+    "time": 1796379240,
+    "timeNano": 1796379240000000000
+  },
+  {
+    "Type": "network",
+    "Action": "connect",
+    "Actor": {
+      "ID": "39d8b63b425b45d8ace7da5bb9765395172d694ae73a18869531b8f270eafcba",
+      "Attributes": {
+        "container": "ab4efe7b2f3b797a25e117861d935c3c026c65654497ac518aa73ffbd20d3fef",
+        "name": "bridge",
+        "type": "bridge"
+      }
+    },
+    "scope": "local",
+    "time": 1796379270,
+    "timeNano": 1796379270000000000
+  }
+]

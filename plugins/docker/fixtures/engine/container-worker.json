@@ -1,0 +1,61 @@
+{
+  "Id": "cf6d6effe9fdb6c88276b28c43cd3640e0ce699337079772e347490f414568fc",
+  "Created": "2026-12-04T10:09:50.555555555Z",
+  "Path": "/app/run",
+  "Args": [
+    "worker"
+  ],
+  "State": {
+    "Status": "exited",
+    "Running": false,
+    "Paused": false,
+    "Restarting": false,
+    "OOMKilled": false,
+    "Dead": false,
+    "Pid": 0,
+    "ExitCode": 1,
+    "Error": "",
+    "StartedAt": "2026-12-04T10:10:00.123456789Z",
+    "FinishedAt": "2026-12-04T10:12:00.987654321Z"
+  },
+  "Image": "sha256:f5e9dc16a2157a89448b902ae79975370d0a1e77ca9dd07f00bf131054e893e6",
+  "Name": "/worker",
+  "RestartCount": 0,
+  "Driver": "overlayfs",
+  "Platform": "linux",
+  "HostConfig": {
+    "NetworkMode": "jobs_default",
+    "RestartPolicy": {
+      "Name": "",
+      "MaximumRetryCount": 0
+    }
+  },
+  "Mounts": [],
+  "Config": {
+    "Hostname": "cf6d6effe9fd",
+    "Tty": false,
+    "Env": [
+      "JOBS_QUEUE=default"
+    ],
+    "Cmd": [
+      "worker"
+    ],
+    "Image": "shop/jobs:2.3",
+    "Labels": {
+      "com.docker.compose.project": "jobs",
+      "com.docker.compose.service": "worker",
+      "com.docker.compose.project.working_dir": "/srv/jobs",
+      "com.docker.compose.project.config_files": "/srv/jobs/compose.yaml,/srv/jobs/compose.override.yaml"
+    }
+  },
+  "NetworkSettings": {
+    "Networks": {
+      "jobs_default": {
+        "NetworkID": "8c9127b1dd632995946b94ab75a405c8c71beab26abaddcaa32c9d86ba4b0c50",
+        "Gateway": "172.21.0.1",
+        "IPAddress": "172.21.0.3",
+        "MacAddress": "02:42:ac:11:00:02"
+      }
+    }
+  }
+}

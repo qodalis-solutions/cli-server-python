@@ -1,0 +1,50 @@
+{
+  "request": "GET /containers/worker",
+  "status": 200,
+  "body": {
+    "host": "local",
+    "container": {
+      "id": "cf6d6effe9fdb6c88276b28c43cd3640e0ce699337079772e347490f414568fc",
+      "shortId": "cf6d6effe9fd",
+      "name": "worker",
+      "image": "shop/jobs:2.3",
+      "imageId": "sha256:f5e9dc16a2157a89448b902ae79975370d0a1e77ca9dd07f00bf131054e893e6",
+      "state": "exited",
+      "status": "Exited (1) 3 minutes ago",
+      "health": null,
+      "createdAt": "2026-12-04T10:09:50Z",
+      "ports": [],
+      "stack": "jobs",
+      "service": "worker",
+      "labels": {
+        "com.docker.compose.project": "jobs",
+        "com.docker.compose.project.config_files": "/srv/jobs/compose.yaml,/srv/jobs/compose.override.yaml",
+        "com.docker.compose.project.working_dir": "/srv/jobs",
+        "com.docker.compose.service": "worker"
+      },
+      "protected": false,
+      "command": [
+        "/app/run",
+        "worker"
+      ],
+      "env": [
+        "JOBS_QUEUE=default"
+      ],
+      "mounts": [],
+      "networks": [
+        {
+          "name": "jobs_default",
+          "ip": "172.21.0.3",
+          "gateway": "172.21.0.1",
+          "mac": "02:42:ac:11:00:02"
+        }
+      ],
+      "restartPolicy": "no",
+      "startedAt": "2026-12-04T10:10:00Z",
+      "finishedAt": "2026-12-04T10:12:00Z",
+      "exitCode": 1,
+      "restartCount": 0,
+      "platform": "linux"
+    }
+  }
+}

@@ -1,0 +1,59 @@
+[
+  {
+    "status": "Pulling from library/shop/jobs",
+    "id": "2.3"
+  },
+  {
+    "status": "Pulling fs layer",
+    "progressDetail": {},
+    "id": "aaa111aaa111"
+  },
+  {
+    "status": "Pulling fs layer",
+    "progressDetail": {},
+    "id": "bbb222bbb222"
+  },
+  {
+    "status": "Downloading",
+    "progressDetail": {
+      "current": 500000,
+      "total": 1000000
+    },
+    "progress": "[=====>     ]  500kB/1MB",
+    "id": "aaa111aaa111"
+  },
+  {
+    "status": "Downloading",
+    "progressDetail": {
+      "current": 1000000,
+      "total": 1000000
+    },
+    "progress": "[==========]  1MB/1MB",
+    "id": "aaa111aaa111"
+  },
+  {
+    "status": "Downloading",
+    "progressDetail": {
+      "current": 500000,
+      "total": 500000
+    },
+    "progress": "[==========]  500kB/500kB",
+    "id": "bbb222bbb222"
+  },
+  {
+    "status": "Pull complete",
+    "progressDetail": {},
+    "id": "aaa111aaa111"
+  },
+  {
+    "status": "Pull complete",
+    "progressDetail": {},
+    "id": "bbb222bbb222"
+  },
+  {
+    "status": "Digest: sha256:4ac6c87fe02b24ccb7a1f3418a96083d1420e68bb4e1ebb3ead1c25ea9981eca"
+  },
+  {
+    "status": "Status: Downloaded newer image for shop/jobs:2.3"
+  }
+]

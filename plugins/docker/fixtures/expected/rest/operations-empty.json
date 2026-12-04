@@ -1,0 +1,7 @@
+{
+  "request": "GET /operations",
+  "status": 200,
+  "body": {
+    "operations": []
+  }
+}

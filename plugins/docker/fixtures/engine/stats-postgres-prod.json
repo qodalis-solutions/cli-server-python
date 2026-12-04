@@ -1,0 +1,86 @@
+[
+  {
+    "read": "2026-12-04T10:15:00Z",
+    "cpu_stats": {
+      "cpu_usage": {
+        "total_usage": 9000000000
+      },
+      "system_cpu_usage": 40000000000,
+      "online_cpus": 4
+    },
+    "memory_stats": {
+      "usage": 536870912,
+      "limit": 536870912,
+      "stats": {
+        "inactive_file": 0
+      }
+    },
+    "networks": {
+      "eth0": {
+        "rx_bytes": 90000,
+        "tx_bytes": 80000
+      }
+    },
+    "blkio_stats": {
+      "io_service_bytes_recursive": [
+        {
+          "major": 8,
+          "minor": 0,
+          "op": "read",
+          "value": 5242880
+        },
+        {
+          "major": 8,
+          "minor": 0,
+          "op": "write",
+          "value": 10485760
+        }
+      ]
+    },
+    "pids_stats": {
+      "current": 20
+    }
+  },
+  {
+    "read": "2026-12-04T10:15:00Z",
+    "cpu_stats": {
+      "cpu_usage": {
+        "total_usage": 9200000000
+      },
+      "system_cpu_usage": 40400000000,
+      "online_cpus": 4
+    },
+    "memory_stats": {
+      "usage": 536870912,
+      "limit": 536870912,
+      "stats": {
+        "inactive_file": 0
+      }
+    },
+    "networks": {
+      "eth0": {
+        "rx_bytes": 91000,
+        "tx_bytes": 81000
+      }
+    },
+    "blkio_stats": {
+      "io_service_bytes_recursive": [
+        {
+          "major": 8,
+          "minor": 0,
+          "op": "read",
+          "value": 5242880
+        },
+        {
+          "major": 8,
+          "minor": 0,
+          "op": "write",
+          "value": 10485760
+        }
+      ]
+    },
+    "pids_stats": {
+      "current": 20
+    }
+  }
+]
