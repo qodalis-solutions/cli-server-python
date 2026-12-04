@@ -7,8 +7,8 @@ __plugin_icon__ = "🐳"
 from .builder import DOCKER_PERMISSION_ENTRIES, CliDockerBuilder, CliDockerPlugin
 from .commands import DockerModule
 from .containers import (
-    IN_PLACE_FIELDS, bind_allowed, canonical_spec, changed_fields, check_bind_mounts, check_privileged, compose_source_allowed, container_mode_ref,
-    has_gated_powers, host_network_named, map_spec, mask_spec, normalize_host_path, privileged_fields, resolve_masked, spec_from_inspect,
+    IN_PLACE_FIELDS, bind_allowed, canonical_spec, changed_fields, check_bind_mounts, check_privileged, compose_source_allowed, compose_source_verdict, container_mode_ref,
+    has_bind_outside, has_gated_powers, nested_bind, host_network_named, map_spec, mask_spec, normalize_host_path, privileged_fields, resolve_masked, spec_from_inspect,
     uses_host_power, validate_spec,
 )
 from .console_page import DOCKER_CONSOLE_PAGE, DOCKER_CONSOLE_PREFIX
@@ -49,15 +49,18 @@ __all__ = [
     "check_bind_mounts",
     "check_privileged",
     "compose_source_allowed",
+    "compose_source_verdict",
     "container_mode_ref",
     "container_name",
     "create_docker_router",
     "create_exec_handler",
     "docker_settings",
+    "has_bind_outside",
     "has_gated_powers",
     "host_network_named",
     "map_spec",
     "mask_spec",
+    "nested_bind",
     "normalize_host_path",
     "parse_duration",
     "parse_endpoint",

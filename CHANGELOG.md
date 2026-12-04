@@ -24,6 +24,14 @@ PEP 440 for `1.0.0-beta.19`).
   stack folder is a bind root only for `<root>/<name>` on the local host, with real paths resolved; `build` contexts
   stay in the stack folder and `ssh`/`secrets`/`entitlements`/`privileged`/`network: host` are refused; `volumes_from
   container:<x>` is checked; replica names are checked against hide/protect.
+- **Docker: rules found in the third review**: compose files are checked against allowed keys (top level, service,
+  `build`, `networks`, `volumes`; anything else needs `allowPrivileged`) and `env_file`, `label_file` and
+  `build.dockerfile` (from `config --no-env-resolution`, compose 2.24+) must lie in the stack folder; `up` runs the
+  checked `config --format json` output from a private temp file with `--project-directory` and `--env-file=/dev/null`;
+  the stack folder itself is never a bind source and no bind lies inside another read-write bind (stacks and container
+  specs); a container's existing powers for the edit rule include device cgroup rules, device requests, UTS host, a
+  non-default runtime, cgroup parent, group add and binds outside `bindMounts`; a compose error in a 400 is cut to its
+  first line (300 characters).
 
 ## 1.0.0b39
 

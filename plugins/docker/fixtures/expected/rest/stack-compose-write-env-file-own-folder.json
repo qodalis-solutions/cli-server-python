@@ -1,0 +1,22 @@
+{
+  "request": "PUT /admin/stacks/newapp/compose {\"content\":\"services: {}\\n# fake-config: {\\\"name\\\":\\\"newapp\\\",\\\"services\\\":{\\\"web\\\":{}}}\\n# fake-paths: {\\\"name\\\":\\\"newapp\\\",\\\"services\\\":{\\\"web\\\":{\\\"env_file\\\":[{\\\"path\\\":\\\"@CWD@/app.env\\\"}]}}}\\n\"}",
+  "status": 200,
+  "body": {
+    "stack": {
+      "name": "newapp",
+      "state": "down",
+      "containers": 0,
+      "running": 0,
+      "services": [],
+      "workingDir": "/srv/newapp",
+      "configFiles": [
+        "/srv/newapp/compose.yaml"
+      ],
+      "composeFile": "/srv/newapp/compose.yaml"
+    },
+    "composeFile": {
+      "path": "/srv/newapp/compose.yaml",
+      "content": "services: {}\n# fake-config: {\"name\":\"newapp\",\"services\":{\"web\":{}}}\n# fake-paths: {\"name\":\"newapp\",\"services\":{\"web\":{\"env_file\":[{\"path\":\"@CWD@/app.env\"}]}}}\n"
+    }
+  }
+}

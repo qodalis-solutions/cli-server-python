@@ -19,6 +19,9 @@ compose/fake-compose.sh   a fake `docker compose` CLI (POSIX sh) for the compose
              `{ type, source, target, read_only }` (absolute sources), `networks` (list or map of keys), `build` as `{ context, additional_contexts, ... }`
              with an absolute context, `labels` as a map, `container_name`, `scale` or `deploy.replicas`, and top-level `volumes`/`networks`/`secrets`/`configs`
              maps whose entries carry `name`, `driver`, `driver_opts`, `file`, `external`.
+             With `--no-env-resolution` it prints the `# fake-paths: <json>` line of the file when there is one (env_file, label_file and
+             build.dockerfile kept as paths: `env_file: [{ path }]`, `label_file: [path]`, `build.dockerfile`), else the same as without the flag.
+             On `up` it records `up-file-mode=` and `up-file-content=` of the file it was given (the private copy of the checked config).
              The tests set `composeCommand` to the script. `compose/analytics.yml` is the file of the stack `analytics`
              (a folder under the root with no containers: listed as `down`)
 expected/    what the plugin must answer for those engine answers

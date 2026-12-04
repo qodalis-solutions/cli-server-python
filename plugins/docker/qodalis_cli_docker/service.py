@@ -14,6 +14,8 @@ import re
 import stat
 import time
 import secrets
+import shutil
+import tempfile
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -21,6 +23,7 @@ from typing import Any, Awaitable, Callable, Optional, Union
 
 from . import compose as cmp
 from . import containers as spec_rules
+from . import compose_rules as rules
 from .engine import DockerError, DockerHostConfig, EngineClient, EngineUpgrade, assert_path_name, encode_component
 from .settings import DockerSettings
 from qodalis_cli_server_abstractions import split_shell_words
@@ -127,6 +130,14 @@ class OperationRecord:
         self.key: Optional[str] = None
         #: ``<host>/<container>`` names a running create or update holds: one operation per container name.
         self.names: Optional[list[str]] = None
+
+
+def _real_or_text(path: str) -> str:
+    """The real path of a path that exists, else the path normalized as text."""
+    try:
+        return os.path.realpath(path, strict=True)
+    except OSError:
+        return spec_rules.normalize_host_path(path) or path
 
 
 class _Lock:
@@ -1550,8 +1561,9 @@ class DockerService:
         real = cmp.check_compose_file(file, self._compose_roots(h))
         if real is None:
             raise DockerError(400, f"stack {name} has no compose file under composeRoots")
+        checked = ""
         try:
-            await self._check_compose_rules(h, name, real, os.path.dirname(real))
+            checked = await self._check_compose_rules(h, name, real, os.path.dirname(real))
         except DockerError as err:
             def rethrow() -> None:
                 raise err
@@ -1560,7 +1572,28 @@ class DockerService:
             raise
         limit = self._compose_timeout if self._compose_timeout is not None else float(min(3600, max(10, float(self.settings.compose_timeout_seconds or 900))))
         pull = body.get("pull") is True
-        argv, env = self._compose_invocation(h, [f"--project-name={name}", f"--file={real}", "up", "-d", "--remove-orphans", *(["--pull", "always"] if pull else [])])
+        # ``up`` runs exactly the configuration that was checked: from a private temporary file outside the stack folder, with the stack
+        # folder as project directory and no .env (a container could rewrite the compose file, .env or included files meanwhile)
+        private_dir = tempfile.mkdtemp(prefix="qcli-compose-")
+
+        def clean_private() -> None:
+            shutil.rmtree(private_dir, ignore_errors=True)
+
+        try:
+            private_file = os.path.join(private_dir, "compose.json")
+            fd = os.open(private_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            try:
+                os.write(fd, checked.encode("utf-8"))
+                os.fchmod(fd, 0o600)
+            finally:
+                os.close(fd)
+            argv, env = self._compose_invocation(h, [
+                f"--project-name={name}", f"--file={private_file}", f"--project-directory={os.path.dirname(real)}", "--env-file=/dev/null",
+                "up", "-d", "--remove-orphans", *(["--pull", "always"] if pull else []),
+            ])
+        except BaseException:
+            clean_private()
+            raise
 
         def run(update: Callable[[dict[str, Any]], None]) -> Awaitable[Optional[str]]:
             async def go() -> Optional[str]:
@@ -1579,38 +1612,48 @@ class DockerService:
                     return await self._audited(caller, h.name, event, "stack", name, f"deploy stack {name}", {"stack": name, "file": file, "pull": pull}, go)
                 finally:
                     self._busy_stacks.discard(key)
+                    clean_private()
 
             return released()
 
-        return await self._start_operation("stack-up", f"Deploy stack {name}", h.name, caller, run, key)
+        try:
+            return await self._start_operation("stack-up", f"Deploy stack {name}", h.name, caller, run, key)
+        except BaseException:
+            clean_private()
+            raise
 
-    async def _check_compose_rules(self, h: HostContext, name: str, file: str, folder: str) -> None:
-        """Runs ``config --format json`` for a compose file and checks each service against the rules of the form: ``allowPrivileged``,
-        ``container:<x>`` modes, bind sources (under ``bindMounts`` or the stack's own folder), volumes of hidden and protected
-        containers, ``container_name`` against hide / protect, and ``volumes_from``.  Raises the refusal."""
-        argv, env = self._compose_invocation(h, [f"--project-name={name}", f"--file={file}", "config", "--format", "json"])
+    async def _compose_config(self, h: HostContext, name: str, file: str, folder: str, extra: Optional[list[str]] = None) -> tuple[str, Any]:
+        """Runs ``config --format json`` (and the ``extra`` flags) for a compose file and parses it; the refusals are the CLI's first line
+        (400) or a missing CLI (409)."""
+        argv, env = self._compose_invocation(h, [f"--project-name={name}", f"--file={file}", "config", "--format", "json", *(extra or [])])
         res = await self._run_compose(argv, folder, env, COMPOSE_CONFIG_SECONDS)
         if res.spawn_error is not None:
             raise DockerError(409, COMPOSE_NOT_FOUND)
         if res.timed_out:
             raise DockerError(504, f"compose config did not finish in {COMPOSE_CONFIG_SECONDS} s")
         if res.exit_code != 0:
-            raise DockerError(400, (self._scrub(h, res.text.strip()) or f"compose exited with code {res.exit_code}")[:2000])
+            raise DockerError(400, rules.first_line(self._scrub(h, res.text.strip()) or f"compose exited with code {res.exit_code}"))
         try:
-            config = json.loads(res.stdout)
+            return res.stdout, json.loads(res.stdout)
         except ValueError:
             raise DockerError(400, "compose config did not answer JSON") from None
+
+    async def _check_compose_rules(self, h: HostContext, name: str, file: str, folder: str) -> str:
+        """Checks a compose file before it is written or deployed: runs ``config --format json`` and checks every key against the
+        allow-lists (``compose_rules``), ``allowPrivileged``, ``container:`` modes, bind sources (``bindMounts`` or the stack's own
+        folder, real paths, no nesting), volumes of hidden and protected containers, ``container_name`` and labels against hide /
+        protect, ``volumes_from``, ``build``; then a second ``config --no-env-resolution`` for the files compose reads from the server
+        (``env_file``, ``label_file``, ``build.dockerfile``).  Returns the JSON that passed: ``up`` runs exactly that.  Raises the refusal."""
+        status = await self._compose_status(h.name)
+        if rules.compose_too_old(status.get("version")):
+            raise DockerError(409, f"compose {re.sub(r'^v', '', str(status.get('version')), flags=re.IGNORECASE)} is too old (2.24 or newer)")
+        text, config = await self._compose_config(h, name, file, folder)
         config = config if isinstance(config, dict) else {}
         allow_privileged = self.settings.allow_privileged is True
         bind_mounts = self.bind_mounts()
         local_disk = h.name == LOCAL_HOST
         own_folder = self._stack_own_folder(name, folder)
         bind_folder = own_folder if local_disk else None
-
-        def source_allowed(source: str) -> bool:
-            if local_disk:
-                return spec_rules.compose_source_allowed(source, bind_mounts, bind_folder)
-            return spec_rules.bind_allowed(source, bind_mounts)
 
         all_ = await self._all_raw_containers(h)
         visible = self._visible(all_)
@@ -1629,6 +1672,8 @@ class DockerService:
             return ids
 
         services = config.get("services") if isinstance(config.get("services"), dict) else {}
+        rules.check_top_level_keys(config, allow_privileged)
+        binds: list[dict[str, Any]] = []
         for service, d in services.items():
             d = d if isinstance(d, dict) else {}
             at = f"service {service}: "
@@ -1636,25 +1681,12 @@ class DockerService:
             def refuse(field: str) -> None:
                 raise DockerError(400, f"{at}{field} needs the allowPrivileged setting")
 
+            rules.check_service_keys(service, d, allow_privileged)
+            rules.check_build_keys(service, d.get("build"))
             if not allow_privileged:
-                if d.get("privileged") is True:
-                    refuse("privileged")
-                for field in ("cap_add", "devices", "security_opt", "device_cgroup_rules"):
-                    if isinstance(d.get(field), list) and d[field]:
-                        refuse(field)
-                for field in ("network_mode", "pid", "ipc", "userns_mode", "cgroup", "uts"):
+                for field in ("network_mode", "pid", "ipc"):
                     if d.get(field) == "host":
                         refuse(field)
-                if isinstance(d.get("runtime"), str) and d["runtime"]:
-                    refuse("runtime")
-                if isinstance(d.get("cgroup_parent"), str) and d["cgroup_parent"]:
-                    refuse("cgroup_parent")
-                gpus = d.get("gpus")
-                if (len(gpus) > 0) if isinstance(gpus, list) else _js_truthy(gpus):
-                    refuse("gpus")
-                reserved = ((((d.get("deploy") or {}).get("resources") or {}).get("reservations") or {}).get("devices")) if isinstance(d.get("deploy"), dict) else None
-                if isinstance(reserved, list) and reserved:
-                    refuse("deploy.resources.reservations.devices")
                 used_raw = d.get("networks")
                 used = list(used_raw) if isinstance(used_raw, list) else list(used_raw.keys()) if isinstance(used_raw, dict) else []
                 if used:
@@ -1674,8 +1706,15 @@ class DockerService:
                     continue
                 if m.get("type") == "bind":
                     source = js_str(m.get("source")) if m.get("source") is not None else ""
-                    if not source_allowed(source):
+                    if local_disk:
+                        verdict = spec_rules.compose_source_verdict(source, bind_mounts, bind_folder)
+                    else:
+                        verdict = "ok" if spec_rules.bind_allowed(source, bind_mounts) else "outside"
+                    if verdict == "folder":
+                        raise DockerError(400, f"{at}bind mount {source} would expose the stack folder")
+                    if verdict != "ok":
                         raise DockerError(400, f"{at}bind mount {source} is outside the allowed folders")
+                    binds.append({"service": service, "source": source, "readOnly": m.get("read_only") is True})
                 elif m.get("type") == "volume" and _js_truthy(m.get("source")):
                     entry = volume_names.get(m["source"])
                     given = entry.get("name") if isinstance(entry, dict) else None
@@ -1701,21 +1740,55 @@ class DockerService:
                     continue
                 inspect = (await h.client.json("GET", f"/containers/{target['id']}/json")) or {}
                 allowed_roots = [*bind_mounts, *([bind_folder] if bind_folder else [])]
-                outside = any(x.get("Type") == "bind" and not spec_rules.bind_allowed(js_str(x.get("Source")) if x.get("Source") is not None else "", allowed_roots) for x in inspect.get("Mounts") or [])
-                if spec_rules.has_gated_powers(inspect) or outside:
+                if spec_rules.has_gated_powers(inspect) or spec_rules.has_bind_outside(inspect, allowed_roots):
                     raise DockerError(400, f"{at}volumes_from {shown} needs the allowPrivileged setting")
-        if not allow_privileged:
-            for volume, d in volume_names.items():
-                opts = d.get("driver_opts") if isinstance(d, dict) else None
-                driver = d.get("driver") if isinstance(d, dict) else None
-                if (isinstance(opts, dict) and opts) or (isinstance(driver, str) and driver and driver != "local"):
-                    raise DockerError(400, f"volume {volume}: driver options need the allowPrivileged setting")
+        # no bind of the stack lies inside the source of another read-write bind of it (a container could swap that folder)
+        def real_of(source: str) -> str:
+            return _real_or_text(source) if local_disk else source
+
+        for inner in binds:
+            outer = next((o for o in binds if not o["readOnly"] and real_of(o["source"]) != real_of(inner["source"]) and spec_rules.is_under(real_of(inner["source"]), real_of(o["source"]))), None)
+            if outer is not None:
+                raise DockerError(400, f"service {inner['service']}: bind mount {inner['source']} lies inside the read-write bind {outer['source']}")
+        rules.check_volume_entries(config.get("volumes"), allow_privileged)
+        rules.check_network_entries(config.get("networks"), allow_privileged)
         # secrets and configs with a file are bind mounts of the server's disk
         for kind, entries in (("secret", config.get("secrets")), ("config", config.get("configs"))):
             for entry, d in (entries if isinstance(entries, dict) else {}).items():
-                file_ = d.get("file") if isinstance(d, dict) else None
-                if isinstance(file_, str) and not source_allowed(file_):
-                    raise DockerError(400, f"{kind} {entry}: file {file_} is outside the allowed folders")
+                secret_file = d.get("file") if isinstance(d, dict) else None
+                if not isinstance(secret_file, str):
+                    continue
+                ok = spec_rules.compose_source_allowed(secret_file, bind_mounts, bind_folder) if local_disk else spec_rules.bind_allowed(secret_file, bind_mounts)
+                if not ok:
+                    raise DockerError(400, f"{kind} {entry}: file {secret_file} is outside the allowed folders")
+        # the files compose reads from the server: env_file, label_file and build.dockerfile (the first call has already inlined the env files)
+        _paths_text, paths = await self._compose_config(h, name, file, folder, ["--no-env-resolution"])
+        paths_services = paths.get("services") if isinstance(paths, dict) and isinstance(paths.get("services"), dict) else {}
+        for service, d in paths_services.items():
+            def check(key: str, path: Any, optional: bool = False, service: str = service) -> None:
+                if not isinstance(path, str) or not path:
+                    return
+                try:
+                    real: Optional[str] = os.path.realpath(path, strict=True)
+                except OSError:
+                    real = None
+                    if optional:
+                        return
+                if real is None or own_folder is None or not spec_rules.is_under(real, own_folder):
+                    raise DockerError(400, f"service {service}: {key} {path} is outside the stack folder")
+
+            for key in ("env_file", "label_file"):
+                lst = d.get(key) if isinstance(d, dict) else None
+                for entry in lst if isinstance(lst, list) else [] if lst is None else [lst]:
+                    if isinstance(entry, str):
+                        check(key, entry)
+                    elif isinstance(entry, dict):
+                        check(key, entry.get("path"), entry.get("required") is False)
+            build = d.get("build") if isinstance(d, dict) else None
+            if isinstance(build, dict) and isinstance(build.get("dockerfile"), str) and build["dockerfile"]:
+                dockerfile = build["dockerfile"] if build["dockerfile"].startswith("/") else os.path.normpath(os.path.join(build["context"] if isinstance(build.get("context"), str) else folder, build["dockerfile"]))
+                check("build.dockerfile", dockerfile)
+        return text
 
     def _stack_own_folder(self, name: str, folder: str) -> Optional[str]:
         """The real folder of the stack when it is exactly ``<root>/<name>`` (a root's real path), else None."""
@@ -1729,26 +1802,12 @@ class DockerService:
 
     @staticmethod
     def _check_compose_build(at: str, build: Any, own_folder: Optional[str]) -> None:
-        """Compose ``build``: the context and ``additional_contexts`` under the stack's own folder; ``ssh``, ``secrets``, ``entitlements``,
-        ``privileged`` and ``network: host`` are refused."""
+        """Compose ``build``: the context and ``additional_contexts`` under the stack's own folder (the allowed keys are ``check_build_keys``)."""
         if build is None:
             return
         d = {"context": build} if isinstance(build, str) else build
         if not isinstance(d, dict):
             d = {}
-
-        def present(v: Any) -> bool:
-            if isinstance(v, (list, dict)):
-                return len(v) > 0
-            return _js_truthy(v)
-
-        for field in ("ssh", "secrets", "entitlements"):
-            if present(d.get(field)):
-                raise DockerError(400, f"{at}build.{field} is not allowed")
-        if d.get("privileged") is True:
-            raise DockerError(400, f"{at}build.privileged is not allowed")
-        if d.get("network") == "host":
-            raise DockerError(400, f"{at}build.network is not allowed")
 
         def inside(path: Any) -> bool:
             if not isinstance(path, str) or own_folder is None or not os.path.exists(path):
@@ -1853,7 +1912,7 @@ class DockerService:
                     shown_text = self._scrub(h, res.text.strip())
                     for x in {temp, os.path.join(folder, os.path.basename(temp)), os.path.join(real_folder, os.path.basename(temp))}:
                         shown_text = shown_text.replace(x, "compose.yaml")
-                    err = DockerError(400, (shown_text or f"compose exited with code {res.exit_code}")[:2000])
+                    err = DockerError(400, rules.first_line(shown_text or f"compose exited with code {res.exit_code}"))
                     err.audit_message = f"compose exited with code {res.exit_code}"  # type: ignore[attr-defined]
                     raise err
                 await self._check_compose_rules(h, name, temp, real_folder)
@@ -2226,9 +2285,12 @@ class DockerService:
                 return False
         return True
 
-    async def _current_has_gated_powers(self, h: HostContext, current: dict[str, Any]) -> bool:
+    async def _current_has_gated_powers(self, h: HostContext, current: dict[str, Any], inspect: dict[str, Any]) -> bool:
         """Whether a container's current spec has powers ``allowPrivileged`` gates, directly or through a ``container:`` target."""
-        if spec_rules.privileged_fields(current):
+        if spec_rules.privileged_fields(current) or spec_rules.has_gated_powers(inspect):
+            return True
+        # a bind mount ``bindMounts`` would not allow is a power too
+        if spec_rules.has_bind_outside(inspect, self.bind_mounts()):
             return True
         for field in ("networkMode", "pidMode", "ipcMode"):
             ref = spec_rules.container_mode_ref(current.get(field))
@@ -2404,7 +2466,7 @@ class DockerService:
         if in_place_only and not in_place:
             raise DockerError(400, "the change cannot be applied in place (the engine cannot remove a limit; edit the container to recreate it)")
         # a container with powers over the host (its own, or through a ``container:`` target) keeps them: any edit that recreates it needs the setting; in-place updates do not
-        if not in_place and self.settings.allow_privileged is not True and await self._current_has_gated_powers(h, current):
+        if not in_place and self.settings.allow_privileged is not True and await self._current_has_gated_powers(h, current, inspect):
             gated = next((k for k in changed if k not in spec_rules.IN_PLACE_FIELDS), "image")
 
             def needs_setting() -> None:

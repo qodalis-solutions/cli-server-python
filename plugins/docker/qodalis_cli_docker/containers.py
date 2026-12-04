@@ -603,21 +603,38 @@ def _real_of(path: str) -> Optional[str]:
         return None
 
 
-def compose_source_allowed(source: str, bind_mounts: list[str], own_folder: Optional[str] = None) -> bool:
+def compose_source_verdict(source: str, bind_mounts: list[str], own_folder: Optional[str] = None) -> str:
     """Compose bind sources and files, on the server's disk: the stack's own folder (when ``own_folder`` is given) and ``bindMounts``
     are the allowed roots.  An existing source is resolved with its real path (links followed) and must still lie under one; a source
-    that does not exist is allowed only under ``bindMounts`` (as text), never under the stack folder."""
+    that does not exist is allowed only under ``bindMounts`` (as text), never under the stack folder.  The stack folder itself is
+    never a source (``folder``) unless a ``bindMounts`` root covers it.  ``ok``, ``outside`` or ``folder``."""
     text = normalize_host_path(source)
     if text is None:
-        return False
+        return "outside"
     roots = [r for r in (normalize_host_path(b.strip()) for b in bind_mounts) if r is not None]
     real = _real_of(source)
     if real is None:
-        return any(is_under(text, r) for r in roots)
+        return "ok" if any(is_under(text, r) for r in roots) else "outside"
     real_roots = [x for r in roots for x in (r, _real_of(r)) if x is not None]
+    by_mounts = any(is_under(real, r) for r in real_roots)
     if own_folder is not None and is_under(text, own_folder) and is_under(real, own_folder):
-        return True
-    return any(is_under(real, r) for r in real_roots)
+        return "folder" if real == own_folder and not by_mounts else "ok"
+    return "ok" if by_mounts else "outside"
+
+
+def compose_source_allowed(source: str, bind_mounts: list[str], own_folder: Optional[str] = None) -> bool:
+    return compose_source_verdict(source, bind_mounts, own_folder) == "ok"
+
+
+def nested_bind(binds: list[dict[str, Any]]) -> Optional[tuple[str, str]]:
+    """The first bind of a list that lies strictly inside a read-write bind of the same list (so a container could swap a folder
+    another bind uses), as ``(inner, outer)``.  Each bind is ``{"source": str, "readOnly": bool}``."""
+    paths = [{**b, "path": normalize_host_path(b["source"]) or b["source"]} for b in binds]
+    for inner in paths:
+        outer = next((o for o in paths if not o["readOnly"] and o["path"] != inner["path"] and is_under(inner["path"], o["path"])), None)
+        if outer is not None:
+            return inner["source"], outer["source"]
+    return None
 
 
 def _bind_key(m: dict[str, Any]) -> str:
@@ -639,6 +656,10 @@ def check_bind_mounts(spec: ContainerSpec, allowed: list[str], current: Optional
             bad("bind mounts are not allowed (see the bindMounts setting)")
         if not bind_allowed(m["source"], allowed):
             bad(f"bind mount {m['source']} is outside the allowed folders")
+    # no bind lies inside the source of a read-write bind of the same container (it could swap that folder)
+    nested = nested_bind([{"source": m["source"], "readOnly": m.get("readOnly") is True} for m in spec.get("mounts") or [] if m.get("type") == "bind"])
+    if nested is not None:
+        bad(f"bind mount {nested[0]} lies inside the read-write bind {nested[1]}")
 
 
 def host_network_named(spec: Optional[ContainerSpec]) -> bool:
@@ -672,9 +693,33 @@ def uses_host_power(inspect: Any) -> bool:
 
 def has_gated_powers(inspect: Any) -> bool:
     """Whether a container (its inspect answer) has any power ``allowPrivileged`` gates: privileged, added capabilities, devices,
-    security options or a host namespace."""
+    security options, a host namespace, or what a spec cannot express (device cgroup rules, device requests, UTS host, a runtime, a
+    cgroup parent, extra groups)."""
     h = (inspect or {}).get("HostConfig") or {}
-    return uses_host_power(inspect) or any(isinstance(h.get(k), list) and len(h[k]) > 0 for k in ("CapAdd", "Devices", "SecurityOpt"))
+
+    def filled(v: Any) -> bool:
+        return isinstance(v, list) and len(v) > 0
+    return (
+        uses_host_power(inspect)
+        or filled(h.get("CapAdd")) or filled(h.get("Devices")) or filled(h.get("SecurityOpt"))
+        or filled(h.get("DeviceCgroupRules")) or filled(h.get("DeviceRequests")) or filled(h.get("GroupAdd"))
+        or h.get("UTSMode") == "host"
+        or (isinstance(h.get("Runtime"), str) and h["Runtime"] not in ("", "runc"))
+        or (isinstance(h.get("CgroupParent"), str) and h["CgroupParent"] != "")
+    )
+
+
+def has_bind_outside(inspect: Any, allowed: list[str]) -> bool:
+    """Whether a container has a bind mount (its inspect answer) that ``bindMounts`` would not allow."""
+    return any(
+        isinstance(m, dict) and m.get("Type") == "bind" and not bind_allowed(js_str_of(m.get("Source")), allowed)
+        for m in (inspect or {}).get("Mounts") or []
+    )
+
+
+def js_str_of(v: Any) -> str:
+    """``String(v ?? '')``."""
+    return "" if v is None else str(v)
 
 
 def container_mode_ref(mode: Optional[str]) -> Optional[str]:

@@ -1,0 +1,7 @@
+{
+  "request": "PUT /admin/stacks/newapp/compose {\"content\":\"services: {}\\n# fake-config: {\\\"name\\\":\\\"newapp\\\",\\\"services\\\":{\\\"web\\\":{\\\"build\\\":{\\\"context\\\":\\\"@CWD@\\\",\\\"cache_to\\\":[\\\"type=local,dest=/cache\\\"]}}}}\\n\"}",
+  "status": 400,
+  "body": {
+    "error": "service web: build.cache_to is not allowed"
+  }
+}

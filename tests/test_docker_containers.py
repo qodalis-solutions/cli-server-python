@@ -1723,7 +1723,7 @@ def test_compose_the_config_check_runs_after_config_quiet_on_the_temp_file_with_
     a = start()
     assert _write_compose(a, "services:\n  web:\n    image: nginx\n").status_code == 200
     calls = [c for c in a.h.compose_calls() if "config" in c.args]
-    assert [c.args[-2:] for c in calls] == [["config", "--quiet"], ["--format", "json"]]
+    assert [c.args[-2:] for c in calls] == [["config", "--quiet"], ["--format", "json"], ["json", "--no-env-resolution"]]
     assert next(x for x in calls[1].args if x.startswith("--file=")) == next(x for x in calls[0].args if x.startswith("--file="))
     assert calls[1].cwd == os.path.join(a.h.compose_root, "newapp")
     assert os.listdir(os.path.join(a.h.compose_root, "newapp")) == ["compose.yaml"]
@@ -1754,8 +1754,11 @@ def test_compose_bind_sources_must_be_under_bind_mounts_or_the_stacks_own_folder
     os.makedirs(os.path.join(own, "data"), exist_ok=True)
     os.mkdir(os.path.join(root, "other"))
     os.symlink(os.path.join(root, "other"), os.path.join(own, "escape"))
-    for ok in (f"{own}/data", own, "/data/shared", "/data/shared/x/../y"):
+    for ok in (f"{own}/data", "/data/shared", "/data/shared/x/../y"):
         assert [ok, _write_compose(a, bind(ok)).status_code] == [ok, 200]
+    # the stack folder itself is never a source
+    folder = _write_compose(a, bind(own))
+    assert [folder.status_code, folder.json()["error"]] == [400, f"service web: bind mount {own} would expose the stack folder"]
     # outside the folders, a path under the stack folder that does not exist, and a link that leaves the folder
     for no in ("/etc", f"{root}/other/data", f"{own}/../other", "/data/sharedx", "/", f"{own}/missing", f"{own}/escape", f"{own}/escape/x"):
         res = _write_compose(a, bind(no))
@@ -1826,7 +1829,7 @@ def test_compose_more_privileged_fields_device_cgroup_rules_uts_runtime_cgroup_p
     for field, d in cases:
         res = _write_compose(a, cfg({"web": d}))
         assert [field, res.status_code, res.json()["error"]] == [field, 400, f"service web: {field} needs the allowPrivileged setting"]
-    assert _write_compose(a, cfg({"web": {"uts": "private", "deploy": {"resources": {"limits": {"memory": "1g"}}}}})).status_code == 200
+    assert _write_compose(a, cfg({"web": {"ipc": "private", "deploy": {"resources": {"limits": {"memory": "1g"}}}}})).status_code == 200
     a.h.settings.allow_privileged = True
     for _field, d in cases:
         assert _write_compose(a, cfg({"web": d})).status_code == 200
@@ -1842,7 +1845,7 @@ def test_compose_build_contexts_under_the_stack_folder_ssh_secrets_entitlements_
 
     def build(d: dict[str, Any]) -> str:
         return cfg({"web": {"build": d}})
-    for ok in ({"context": own}, {"context": f"{own}/app"}, {"context": own, "additional_contexts": {"base": f"{own}/app", "img": "docker-image://alpine", "other": "service:db"}}, {"context": own, "network": "default", "privileged": False, "ssh": []}):
+    for ok in ({"context": own}, {"context": f"{own}/app"}, {"context": own, "additional_contexts": {"base": f"{own}/app", "img": "docker-image://alpine", "other": "service:db"}}, {"context": own, "args": {"A": "1"}, "target": "prod", "cache_from": ["alpine:3.20", "type=registry,ref=example.com/cache"]}):
         res = _write_compose(a, build(ok))
         assert [json.dumps(ok), res.status_code, res.json().get("error")] == [json.dumps(ok), 200, None]
     for bad in ("/etc", f"{own}/missing", "https://example.com/repo.git", a.h.compose_root):
@@ -1982,3 +1985,260 @@ def test_compose_a_cli_that_answers_something_that_is_not_json_or_fails_is_400_a
     failing = script("cli2", '#!/bin/sh\ncase "$*" in *version*) echo v5.7.1;; *json*) echo "boom" >&2; exit 3;; esac\nexit 0\n')
     a.h.settings.compose_command = failing
     assert _write_compose(a, "services: {}\n").json() == {"error": "boom"}
+
+
+# -- rules found in the third review ---------------------------------------------------------------------------------------------
+
+
+def cfg3(services: dict[str, Any], extra: Optional[dict[str, Any]] = None, paths: Optional[dict[str, Any]] = None) -> str:
+    import json
+
+    text = f"services: {{}}\n# fake-config: {json.dumps({'name': 'newapp', 'services': services, **(extra or {})}, separators=(',', ':'), ensure_ascii=False)}\n"
+    if paths is not None:
+        text += f"# fake-paths: {json.dumps({'name': 'newapp', 'services': paths}, separators=(',', ':'), ensure_ascii=False)}\n"
+    return text
+
+
+def test_third_1_up_runs_the_checked_config_from_a_private_0600_file_outside_the_stack_folder(start: Callable[..., Ctx]) -> None:
+    import json
+    import os
+
+    a = start()
+    folder = os.path.join(a.h.compose_root, "priv")
+    os.makedirs(folder, exist_ok=True)
+    checked = {"name": "priv", "services": {"web": {"image": "nginx"}}}
+    with open(os.path.join(folder, "compose.yaml"), "w", encoding="utf-8") as f:
+        f.write(f"services: {{}}\n# fake-config: {json.dumps(checked, separators=(',', ':'))}\n")
+    res = a.post("/admin/stacks/priv/up", {})
+    assert res.status_code == 202
+    a.wait(res.json()["operation"]["id"])
+    up = next(c for c in a.h.compose_calls() if "up" in c.args)
+    file = next(x for x in up.args if x.startswith("--file="))[len("--file="):]
+    own = up.args[2:] if up.args and up.args[0] == "--host" else up.args
+    assert [x for x in own if not x.startswith("--file=")] == ["--project-name=priv", f"--project-directory={folder}", "--env-file=/dev/null", "up", "-d", "--remove-orphans"]
+    assert not file.startswith(a.h.compose_root)
+    with open(os.path.join(a.h.compose_root, ".compose-calls.log"), encoding="utf-8") as f:
+        log = f.read()
+    assert "up-file-mode=-rw-------" in log
+    # exactly what config printed (the fake prints the line), not the file on disk
+    assert f"up-file-content={json.dumps(checked, separators=(',', ':'))}" in log
+    assert not os.path.exists(file)
+    assert not os.path.exists(os.path.dirname(file))
+
+
+def test_third_1_a_refused_or_failed_up_leaves_no_private_file_behind(start: Callable[..., Ctx]) -> None:
+    import os
+
+    a = start(settings={"allow_privileged": False})
+    for name, content in (("bad", cfg3({"web": {"privileged": True}})), ("fail-x", cfg3({"web": {}}))):
+        os.makedirs(os.path.join(a.h.compose_root, name), exist_ok=True)
+        with open(os.path.join(a.h.compose_root, name, "compose.yaml"), "w", encoding="utf-8") as f:
+            f.write(content)
+    # a refused up never runs compose up at all
+    assert a.post("/admin/stacks/bad/up", {}).status_code == 400
+    assert [c for c in a.h.compose_calls() if "up" in c.args] == []
+    failing = a.post("/admin/stacks/fail-x/up", {})
+    assert a.wait(failing.json()["operation"]["id"])["state"] == "failed"
+    up = next(c for c in a.h.compose_calls() if "up" in c.args)
+    file = next(x for x in up.args if x.startswith("--file="))[len("--file="):]
+    assert not os.path.exists(os.path.dirname(file))
+
+
+def test_third_2_top_level_only_the_allowed_keys_and_extensions(start: Callable[..., Ctx]) -> None:
+    a = start(settings={"allow_privileged": False})
+    res = _write_compose(a, cfg3({"web": {}}, {"include": [{"path": "x.yml"}]}))
+    assert [res.status_code, res.json()["error"]] == [400, "include is not supported"]
+    assert _write_compose(a, cfg3({"web": {}}, {"models": {"m": {}}})).json()["error"] == "models is not supported"
+    assert _write_compose(a, cfg3({"web": {}}, {"x-common": {"a": 1}})).status_code == 200
+    a.h.settings.allow_privileged = True
+    assert _write_compose(a, cfg3({"web": {}}, {"models": {"m": {}}})).status_code == 200
+
+
+def test_third_2_service_keys_outside_the_list_need_allow_privileged_null_values_are_absent(start: Callable[..., Ctx]) -> None:
+    a = start(settings={"allow_privileged": False})
+    keys: list[tuple[str, dict[str, Any]]] = [
+        ("use_api_socket", {"use_api_socket": True}), ("provider", {"provider": {"type": "x"}}), ("models", {"models": {"m": {}}}), ("isolation", {"isolation": "hyperv"}),
+        ("credential_spec", {"credential_spec": {"file": "x"}}), ("storage_opt", {"storage_opt": {"size": "1G"}}), ("oom_kill_disable", {"oom_kill_disable": True}), ("group_add", {"group_add": ["1"]}),
+        ("uts", {"uts": "private"}), ("userns_mode", {"userns_mode": "x"}), ("future_key", {"future_key": 1}), ("privileged", {"privileged": True}),
+        ("post_start", {"post_start": [{"command": "x", "privileged": True}]}), ("pre_stop", {"pre_stop": [{"command": "x", "privileged": True}]}),
+        ("deploy.endpoint_mode", {"deploy": {"endpoint_mode": "dnsrr"}}), ("deploy.mode", {"deploy": {"mode": "replicated-job"}}),
+        ("deploy.resources.reservations.devices", {"deploy": {"resources": {"reservations": {"devices": [{"capabilities": ["gpu"]}]}}}}),
+    ]
+    for key, d in keys:
+        res = _write_compose(a, cfg3({"web": d}))
+        assert [key, res.status_code, res.json()["error"]] == [key, 400, f"service web: {key} needs the allowPrivileged setting"]
+    fine = {
+        "image": "nginx", "command": None, "x-note": 1, "post_start": [{"command": "x", "privileged": False}],
+        "deploy": {"mode": "global", "replicas": 2, "resources": {"limits": {"cpus": "1"}, "reservations": {"memory": "1g"}}, "restart_policy": {"condition": "any"}},
+        "ipc": "shareable", "healthcheck": {"test": ["CMD", "true"]},
+    }
+    assert _write_compose(a, cfg3({"web": fine})).status_code == 200
+    a.h.settings.allow_privileged = True
+    for _key, d in keys[:12]:
+        assert _write_compose(a, cfg3({"web": d})).status_code == 200
+
+
+def test_third_2_build_keys_the_allowed_ones_only_registry_caches_are_fine(start: Callable[..., Ctx]) -> None:
+    import os
+
+    a = start()
+    own = os.path.join(a.h.compose_root, "newapp")
+    os.makedirs(own, exist_ok=True)
+
+    def build(d: dict[str, Any]) -> str:
+        return cfg3({"web": {"build": {"context": own, **d}}})
+    for key in ("isolation", "ulimits", "cache_to_local"):
+        d = {"cache_to": ["type=local,dest=/tmp/x"]} if key == "cache_to_local" else {key: {"nofile": 1} if key == "ulimits" else "x"}
+        field = "cache_to" if key == "cache_to_local" else key
+        res = _write_compose(a, build(d))
+        assert [key, res.status_code, res.json()["error"]] == [key, 400, f"service web: build.{field} is not allowed"]
+    assert _write_compose(a, build({"cache_from": ["type=local,src=/x"]})).json()["error"] == "service web: build.cache_from is not allowed"
+    ok = {"cache_from": ["alpine:3.20", "type=registry,ref=r/x"], "cache_to": ["type=registry,ref=r/x"], "dockerfile_inline": "FROM x", "tags": ["a:b"], "platforms": ["linux/amd64"], "no_cache": True, "pull": True}
+    assert _write_compose(a, build(ok)).status_code == 200
+    a.h.settings.allow_privileged = True
+    assert _write_compose(a, build({"isolation": "x"})).status_code == 400
+
+
+def test_third_2_top_level_networks_bridge_and_plain_keys_are_fine_driver_options_need_allow_privileged(start: Callable[..., Ctx]) -> None:
+    a = start(settings={"allow_privileged": False})
+
+    def nets(d: dict[str, Any]) -> str:
+        return cfg3({"web": {}}, {"networks": {"n": d}})
+    ok = {"driver": "bridge", "internal": True, "attachable": True, "labels": {"a": "b"}, "ipam": {"config": [{"subnet": "10.9.0.0/24", "gateway": "10.9.0.1"}]}}
+    assert _write_compose(a, nets(ok)).status_code == 200
+    for d in ({"driver": "macvlan"}, {"driver_opts": {"parent": "eth0"}}, {"driver": "bridge", "driver_opts": {"com.docker.network.bridge.name": "br9"}}):
+        res = _write_compose(a, nets(d))
+        assert [res.status_code, res.json()["error"]] == [400, "network n: driver options need the allowPrivileged setting"]
+    for d in ({"ipam": {"driver": "custom"}}, {"ipam": {"config": [{"subnet": "10.9.0.0/24", "aux_addresses": {"h": "10.9.0.9"}}]}}):
+        assert _write_compose(a, nets(d)).json()["error"] == "network n: ipam needs the allowPrivileged setting"
+    assert _write_compose(a, nets({"x_unknown": True})).json()["error"] == "network n: x_unknown needs the allowPrivileged setting"
+    a.h.settings.allow_privileged = True
+    assert _write_compose(a, nets({"driver": "macvlan"})).status_code == 200
+
+
+def test_third_3_env_file_label_file_and_build_dockerfile_must_resolve_under_the_stack_folder(start: Callable[..., Ctx]) -> None:
+    import os
+
+    a = start()
+    root = a.h.compose_root
+    own = os.path.join(root, "newapp")
+    os.makedirs(os.path.join(own, "app"), exist_ok=True)
+    for path, text in ((os.path.join(own, "app.env"), "A=1"), (os.path.join(own, "app", "Dockerfile"), "FROM x"), (os.path.join(root, "outside.env"), "S=1")):
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text)
+    # fine: inside, relative dockerfile (joined to the context), an optional file that is missing
+    ok = {"web": {"env_file": [{"path": f"{own}/app.env"}, {"path": f"{own}/gone.env", "required": False}], "label_file": [f"{own}/app.env"], "build": {"context": f"{own}/app", "dockerfile": "Dockerfile"}}}
+    assert _write_compose(a, cfg3({"web": {"build": {"context": f"{own}/app"}}}, {}, ok)).status_code == 200
+    bad: list[tuple[str, dict[str, Any], str]] = [
+        ("env_file", {"web": {"env_file": [{"path": f"{root}/outside.env"}]}}, f"{root}/outside.env"),
+        ("env_file", {"web": {"env_file": [f"{root}/outside.env"]}}, f"{root}/outside.env"),
+        ("env_file", {"web": {"env_file": [{"path": f"{own}/missing.env"}]}}, f"{own}/missing.env"),
+        ("label_file", {"web": {"label_file": [f"{root}/outside.env"]}}, f"{root}/outside.env"),
+        ("build.dockerfile", {"web": {"build": {"context": f"{own}/app", "dockerfile": "../../outside.env"}}}, f"{root}/outside.env"),
+        ("build.dockerfile", {"web": {"build": {"context": f"{own}/app", "dockerfile": "/etc/passwd"}}}, "/etc/passwd"),
+    ]
+    for key, services, path in bad:
+        res = _write_compose(a, cfg3({"web": {"build": {"context": f"{own}/app"}}}, {}, services))
+        assert [key, res.status_code, res.json()["error"]] == [key, 400, f"service web: {key} {path} is outside the stack folder"]
+    calls = [c for c in a.h.compose_calls() if "--no-env-resolution" in c.args]
+    assert len(calls) > 0
+    assert calls[0].args[-4:] == ["config", "--format", "json", "--no-env-resolution"]
+
+
+def test_third_3_a_compose_older_than_2_24_is_409_newer_ones_pass(start: Callable[..., Ctx], tmp_path: Any) -> None:
+    import os
+    import stat
+
+    path = os.path.join(str(tmp_path), "old")
+    with open(path, "w", encoding="utf-8") as f:
+        f.write('#!/bin/sh\ncase "$*" in *version*) echo 2.23.3;; *json*) echo "{}";; esac\nexit 0\n')
+    os.chmod(path, os.stat(path).st_mode | stat.S_IEXEC)
+    a = start(settings={"compose_command": path})
+    res = _write_compose(a, "services: {}\n")
+    assert [res.status_code, res.json()["error"]] == [409, "compose 2.23.3 is too old (2.24 or newer)"]
+    assert not os.path.exists(os.path.join(a.h.compose_root, "newapp"))
+
+
+def test_third_4_no_bind_of_a_stack_lies_inside_a_read_write_bind_of_it(start: Callable[..., Ctx]) -> None:
+    import os
+
+    a = start()
+    own = os.path.join(a.h.compose_root, "newapp")
+    os.makedirs(os.path.join(own, "data", "sub"), exist_ok=True)
+    os.makedirs(os.path.join(own, "other"), exist_ok=True)
+
+    def vol(source: str, read_only: bool = False) -> dict[str, Any]:
+        return {"type": "bind", "source": source, "target": f"/m{len(source)}", **({"read_only": True} if read_only else {})}
+
+    def stack(web: list[dict[str, Any]], db: Optional[list[dict[str, Any]]] = None) -> str:
+        return cfg3({"web": {"volumes": web}, "db": {"volumes": db or []}})
+    res = _write_compose(a, stack([vol(f"{own}/data")], [vol(f"{own}/data/sub")]))
+    assert [res.status_code, res.json()["error"]] == [400, f"service db: bind mount {own}/data/sub lies inside the read-write bind {own}/data"]
+    # the same service too, and the order does not matter
+    assert _write_compose(a, stack([vol(f"{own}/data/sub"), vol(f"{own}/data")])).status_code == 400
+    assert _write_compose(a, stack([vol(f"{own}/data", True)], [vol(f"{own}/data/sub")])).status_code == 200
+    assert _write_compose(a, stack([vol(f"{own}/data")], [vol(f"{own}/data"), vol(f"{own}/other")])).status_code == 200
+
+
+def test_third_4_within_one_container_spec_no_bind_lies_inside_a_read_write_bind(start: Callable[..., Ctx]) -> None:
+    a = start(settings={"bind_mounts": ["/data"]})
+
+    def mounts(*m: dict[str, Any]) -> dict[str, Any]:
+        return {"spec": {"image": "nginx:1.27", "mounts": list(m)}}
+
+    def bind(source: str, destination: str, read_only: bool = False) -> dict[str, Any]:
+        return {"type": "bind", "source": source, "destination": destination, **({"readOnly": True} if read_only else {})}
+    res = a.post("/admin/containers", mounts(bind("/data/a", "/a"), bind("/data/a/b", "/b")))
+    assert [res.status_code, res.json()["error"]] == [400, "bind mount /data/a/b lies inside the read-write bind /data/a"]
+    assert a.post("/admin/containers", mounts(bind("/data/a/b", "/b"), bind("/data/a/../a", "/a"))).status_code == 400
+    assert a.post("/admin/containers", mounts(bind("/data/a", "/a", True), bind("/data/a/b", "/b"))).status_code == 202
+    assert a.post("/admin/containers", mounts(bind("/data/a", "/a"), bind("/data/c", "/c"))).status_code == 202
+
+
+def test_third_5_the_edit_rule_counts_what_a_spec_cannot_express_and_binds_outside_bind_mounts() -> None:
+    from qodalis_cli_docker import has_bind_outside, has_gated_powers
+
+    assert has_gated_powers({"HostConfig": {}}) is False
+    for power in ({"DeviceCgroupRules": ["c 1:3 mr"]}, {"DeviceRequests": [{"Driver": "nvidia"}]}, {"UTSMode": "host"}, {"Runtime": "nvidia"}, {"CgroupParent": "g"}, {"GroupAdd": ["1"]}, {"CapAdd": ["X"]}, {"Privileged": True}):
+        assert has_gated_powers({"HostConfig": power}) is True, power
+    for none in ({"Runtime": "runc"}, {"Runtime": ""}, {"UTSMode": ""}, {"GroupAdd": []}, {"DeviceRequests": None}):
+        assert has_gated_powers({"HostConfig": none}) is False, none
+    with_bind = {"Mounts": [{"Type": "bind", "Source": "/etc"}, {"Type": "volume", "Name": "v"}]}
+    assert has_bind_outside(with_bind, ["/data"]) is True
+    assert has_bind_outside(with_bind, ["/etc"]) is False
+    assert has_bind_outside({"Mounts": [{"Type": "volume", "Name": "v"}]}, []) is False
+
+
+def test_third_5_a_container_with_a_bind_outside_bind_mounts_needs_allow_privileged_for_a_recreate(start: Callable[..., Ctx]) -> None:
+    a = start(settings={"bind_mounts": ["/data"], "allow_privileged": False})
+    assert a.create({"name": "binder", "image": "nginx:1.27", "mounts": [{"type": "bind", "source": "/data/x", "destination": "/x"}]})["state"] == "done"
+    # while its bind is allowed a recreate is fine
+    assert a.edit("binder", lambda s: with_(s, workdir="/srv"))["state"] == "done"
+    a.h.settings.bind_mounts = []
+    spec = a.spec_of("binder")
+    res = a.put("/admin/containers/binder", {"spec": {**spec, "workdir": "/other"}})
+    assert [res.status_code, res.json()["error"]] == [400, "workdir needs the allowPrivileged setting"]
+    assert a.edit("binder", lambda s: with_(s, memoryBytes=67108864))["state"] == "done"
+    a.h.settings.allow_privileged = True
+    assert a.edit("binder", lambda s: with_(s, workdir="/other"))["state"] == "done"
+
+
+def test_third_6_a_compose_error_in_a_400_is_cut_to_its_first_line_300_characters_at_most(start: Callable[..., Ctx], tmp_path: Any) -> None:
+    import os
+    import stat
+
+    def script(name: str, body: str) -> str:
+        path = os.path.join(str(tmp_path), name)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(body)
+        os.chmod(path, os.stat(path).st_mode | stat.S_IEXEC)
+        return path
+    first = script("cli", f'#!/bin/sh\ncase "$*" in *version*) echo v5.7.1; exit 0;; esac\necho "{"x" * 500}" >&2\necho "second line with a secret" >&2\nexit 1\n')
+    a = start(settings={"compose_command": first})
+    res = _write_compose(a, "services: {}\n")
+    assert res.status_code == 400
+    assert res.json()["error"] == "x" * 300
+    # the config --format json failure is cut the same way
+    second = script("cli2", '#!/bin/sh\ncase "$*" in *version*) echo v5.7.1; exit 0;; *--quiet*) exit 0;; esac\necho "first" >&2\necho "second" >&2\nexit 1\n')
+    a.h.settings.compose_command = second
+    assert _write_compose(a, "services: {}\n").json()["error"] == "first"
