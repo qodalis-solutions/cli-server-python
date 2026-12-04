@@ -1,0 +1,68 @@
+{
+  "Id": "9bde279ad12ac7df2fbd0c715b66b5a541ac5fbdf0b99fcd617903f276398931",
+  "Created": "2026-12-04T10:09:50.555555555Z",
+  "Path": "/app/run",
+  "Args": [
+    "scheduler"
+  ],
+  "State": {
+    "Status": "running",
+    "Running": true,
+    "Paused": false,
+    "Restarting": false,
+    "OOMKilled": false,
+    "Dead": false,
+    "Pid": 4009,
+    "ExitCode": 0,
+    "Error": "",
+    "StartedAt": "2026-12-04T10:10:00.123456789Z",
+    "FinishedAt": "0001-01-01T00:00:00Z",
+    "Health": {
+      "Status": "unhealthy",
+      "FailingStreak": 3,
+      "Log": []
+    }
+  },
+  "Image": "sha256:f5e9dc16a2157a89448b902ae79975370d0a1e77ca9dd07f00bf131054e893e6",
+  "Name": "/scheduler",
+  "RestartCount": 2,
+  "Driver": "overlayfs",
+  "Platform": "linux",
+  "HostConfig": {
+    "NetworkMode": "jobs_default",
+    "RestartPolicy": {
+      "Name": "on-failure",
+      "MaximumRetryCount": 3
+    }
+  },
+  "Mounts": [],
+  "Config": {
+    "Hostname": "9bde279ad12a",
+    "Tty": false,
+    "Env": [
+      "JOBS_QUEUE=default",
+      "DB_PASSWORD=s3cret",
+      "SECRET_KEY_BASE=abc"
+    ],
+    "Cmd": [
+      "scheduler"
+    ],
+    "Image": "shop/jobs:2.3",
+    "Labels": {
+      "com.docker.compose.project": "jobs",
+      "com.docker.compose.service": "scheduler",
+      "com.docker.compose.project.working_dir": "/srv/jobs",
+      "com.docker.compose.project.config_files": "/srv/jobs/compose.yaml,/srv/jobs/compose.override.yaml"
+    }
+  },
+  "NetworkSettings": {
+    "Networks": {
+      "jobs_default": {
+        "NetworkID": "8c9127b1dd632995946b94ab75a405c8c71beab26abaddcaa32c9d86ba4b0c50",
+        "Gateway": "172.21.0.1",
+        "IPAddress": "172.21.0.2",
+        "MacAddress": "02:42:ac:11:00:02"
+      }
+    }
+  }
+}

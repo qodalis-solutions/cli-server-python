@@ -1,0 +1,27 @@
+{
+  "request": "GET /df",
+  "status": 200,
+  "body": {
+    "host": "local",
+    "images": {
+      "count": 8,
+      "sizeBytes": 1203500000,
+      "reclaimableBytes": 311500000
+    },
+    "containers": {
+      "count": 8,
+      "sizeBytes": 168296448,
+      "reclaimableBytes": 3145728
+    },
+    "volumes": {
+      "count": 5,
+      "sizeBytes": 289406976,
+      "reclaimableBytes": 5242880
+    },
+    "buildCache": {
+      "count": 3,
+      "sizeBytes": 36700160,
+      "reclaimableBytes": 26214400
+    }
+  }
+}

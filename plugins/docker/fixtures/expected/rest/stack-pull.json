@@ -1,0 +1,33 @@
+{
+  "request": "POST /stacks/jobs/pull",
+  "status": 202,
+  "body": {
+    "operation": {
+      "id": "op-1",
+      "kind": "stack-pull",
+      "title": "Pull stack jobs",
+      "state": "running",
+      "startedAt": "2026-12-04T10:15:00Z",
+      "progress": {
+        "current": 0,
+        "total": 1
+      },
+      "host": "local",
+      "message": "pulling shop/jobs:2.3 (1/1)"
+    }
+  },
+  "operation": {
+    "id": "op-1",
+    "kind": "stack-pull",
+    "title": "Pull stack jobs",
+    "state": "done",
+    "startedAt": "2026-12-04T10:15:00Z",
+    "progress": {
+      "current": 1,
+      "total": 1
+    },
+    "host": "local",
+    "message": "pulled 1 image(s)",
+    "finishedAt": "2026-12-04T10:15:00Z"
+  }
+}

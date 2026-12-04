@@ -1,0 +1,17 @@
+[
+  {
+    "status": "Pulling from broken/image",
+    "id": "latest"
+  },
+  {
+    "status": "Pulling fs layer",
+    "progressDetail": {},
+    "id": "ccc333ccc333"
+  },
+  {
+    "errorDetail": {
+      "message": "unexpected EOF"
+    },
+    "error": "unexpected EOF"
+  }
+]

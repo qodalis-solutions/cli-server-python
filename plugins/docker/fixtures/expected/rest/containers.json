@@ -1,0 +1,176 @@
+{
+  "request": "GET /containers",
+  "status": 200,
+  "body": {
+    "host": "local",
+    "containers": [
+      {
+        "id": "aa11bb33a79c3d30b17f08559a0b8fb1cc19f6267322515777ab6489bfd37b4c",
+        "shortId": "aa11bb33a79c",
+        "name": "cache",
+        "image": "redis:7",
+        "imageId": "sha256:2085d1acef90ee86ecec13c27317b8b3115ed83bcd46b9f8464c27ea14efbfe1",
+        "state": "paused",
+        "status": "Up 2 hours (Paused)",
+        "health": null,
+        "createdAt": "2026-12-04T08:00:00Z",
+        "ports": [
+          {
+            "private": 6379,
+            "type": "tcp"
+          }
+        ],
+        "stack": "shop",
+        "service": "cache",
+        "labels": {
+          "com.docker.compose.project": "shop",
+          "com.docker.compose.project.config_files": "/srv/shop/docker-compose.yml",
+          "com.docker.compose.project.working_dir": "/srv/shop",
+          "com.docker.compose.service": "cache"
+        },
+        "protected": false
+      },
+      {
+        "id": "79b03b2ec073d2c93a58c085fe175fbffe6216134b98aa57e62374aa616679a4",
+        "shortId": "79b03b2ec073",
+        "name": "db",
+        "image": "postgres:17",
+        "imageId": "sha256:471b051ded5166676b19d2b90fc3d1ed585ea2867235f8869df7126776a022ef",
+        "state": "running",
+        "status": "Up 2 hours (healthy)",
+        "health": "healthy",
+        "createdAt": "2026-12-04T08:00:00Z",
+        "ports": [
+          {
+            "private": 5432,
+            "type": "tcp"
+          }
+        ],
+        "stack": "shop",
+        "service": "db",
+        "labels": {
+          "com.docker.compose.project": "shop",
+          "com.docker.compose.project.config_files": "/srv/shop/docker-compose.yml",
+          "com.docker.compose.project.working_dir": "/srv/shop",
+          "com.docker.compose.service": "db"
+        },
+        "protected": false
+      },
+      {
+        "id": "cc8db42e0a2421003a597a5634a536730673cccf7b3396aad31fd9828cc9bf8c",
+        "shortId": "cc8db42e0a24",
+        "name": "postgres-prod",
+        "image": "postgres:17",
+        "imageId": "sha256:471b051ded5166676b19d2b90fc3d1ed585ea2867235f8869df7126776a022ef",
+        "state": "running",
+        "status": "Up 9 days (healthy)",
+        "health": "healthy",
+        "createdAt": "2026-11-25T10:00:00Z",
+        "ports": [
+          {
+            "ip": "127.0.0.1",
+            "private": 5432,
+            "public": 5433,
+            "type": "tcp"
+          }
+        ],
+        "stack": null,
+        "service": null,
+        "labels": {},
+        "protected": true
+      },
+      {
+        "id": "9bde279ad12ac7df2fbd0c715b66b5a541ac5fbdf0b99fcd617903f276398931",
+        "shortId": "9bde279ad12a",
+        "name": "scheduler",
+        "image": "shop/jobs:2.3",
+        "imageId": "sha256:f5e9dc16a2157a89448b902ae79975370d0a1e77ca9dd07f00bf131054e893e6",
+        "state": "running",
+        "status": "Up 5 minutes (unhealthy)",
+        "health": "unhealthy",
+        "createdAt": "2026-12-04T10:09:50Z",
+        "ports": [],
+        "stack": "jobs",
+        "service": "scheduler",
+        "labels": {
+          "com.docker.compose.project": "jobs",
+          "com.docker.compose.project.config_files": "/srv/jobs/compose.yaml,/srv/jobs/compose.override.yaml",
+          "com.docker.compose.project.working_dir": "/srv/jobs",
+          "com.docker.compose.service": "scheduler"
+        },
+        "protected": false
+      },
+      {
+        "id": "bed3af926db9996933a56c0724f164c7e7328e1c6a3c43c4fd2b4008085a92b9",
+        "shortId": "bed3af926db9",
+        "name": "toolbox",
+        "image": "alpine:3.20",
+        "imageId": "sha256:b972dd35e466140146468d84041f3c352c6524c601379bd4ce4e38f0de083f44",
+        "state": "running",
+        "status": "Up 3 days",
+        "health": null,
+        "createdAt": "2026-12-01T10:00:00Z",
+        "ports": [],
+        "stack": null,
+        "service": null,
+        "labels": {},
+        "protected": false
+      },
+      {
+        "id": "aa11bb223edafbdfe8dbd1349ef2c5ae783545a50a2502d1886b231de6aae0f6",
+        "shortId": "aa11bb223eda",
+        "name": "web",
+        "image": "nginx:1.27",
+        "imageId": "sha256:68a5da0a1fa6c1f6d05a30524e810d65ba83ac5b5a7302ca3ea3c970d9590339",
+        "state": "running",
+        "status": "Up 2 hours (healthy)",
+        "health": "healthy",
+        "createdAt": "2026-12-04T08:00:00Z",
+        "ports": [
+          {
+            "ip": "0.0.0.0",
+            "private": 80,
+            "public": 8080,
+            "type": "tcp"
+          },
+          {
+            "ip": "::",
+            "private": 80,
+            "public": 8080,
+            "type": "tcp"
+          }
+        ],
+        "stack": "shop",
+        "service": "web",
+        "labels": {
+          "com.docker.compose.project": "shop",
+          "com.docker.compose.project.config_files": "/srv/shop/docker-compose.yml",
+          "com.docker.compose.project.working_dir": "/srv/shop",
+          "com.docker.compose.service": "web"
+        },
+        "protected": false
+      },
+      {
+        "id": "cf6d6effe9fdb6c88276b28c43cd3640e0ce699337079772e347490f414568fc",
+        "shortId": "cf6d6effe9fd",
+        "name": "worker",
+        "image": "shop/jobs:2.3",
+        "imageId": "sha256:f5e9dc16a2157a89448b902ae79975370d0a1e77ca9dd07f00bf131054e893e6",
+        "state": "exited",
+        "status": "Exited (1) 3 minutes ago",
+        "health": null,
+        "createdAt": "2026-12-04T10:09:50Z",
+        "ports": [],
+        "stack": "jobs",
+        "service": "worker",
+        "labels": {
+          "com.docker.compose.project": "jobs",
+          "com.docker.compose.project.config_files": "/srv/jobs/compose.yaml,/srv/jobs/compose.override.yaml",
+          "com.docker.compose.project.working_dir": "/srv/jobs",
+          "com.docker.compose.service": "worker"
+        },
+        "protected": false
+      }
+    ]
+  }
+}

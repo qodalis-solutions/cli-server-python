@@ -1,0 +1,13 @@
+{
+  "request": "GET /containers/web/logs?tail=1&timestamps=false",
+  "status": 200,
+  "body": {
+    "host": "local",
+    "lines": [
+      {
+        "stream": "stdout",
+        "text": "172.20.0.1 - - \"GET /health HTTP/1.1\" 200 2"
+      }
+    ]
+  }
+}

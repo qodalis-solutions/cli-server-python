@@ -1,0 +1,29 @@
+{
+  "request": "POST /images/pull {\"image\":\"busybox:musl\"}",
+  "status": 202,
+  "body": {
+    "operation": {
+      "id": "op-1",
+      "kind": "pull",
+      "title": "Pull busybox:musl",
+      "state": "running",
+      "startedAt": "2026-12-04T10:15:00Z",
+      "progress": null,
+      "host": "local"
+    }
+  },
+  "operation": {
+    "id": "op-1",
+    "kind": "pull",
+    "title": "Pull busybox:musl",
+    "state": "done",
+    "startedAt": "2026-12-04T10:15:00Z",
+    "progress": {
+      "current": 1500000,
+      "total": 1500000
+    },
+    "host": "local",
+    "message": "Status: Downloaded newer image for busybox:musl",
+    "finishedAt": "2026-12-04T10:15:00Z"
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "request": "POST /admin/networks/prune",
+  "status": 200,
+  "body": {
+    "removed": [
+      "backnet"
+    ]
+  }
+}

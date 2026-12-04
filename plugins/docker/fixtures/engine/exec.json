@@ -1,0 +1,52 @@
+{
+  "default": {
+    "exitCode": 0,
+    "frames": [
+      {
+        "stream": "stdout",
+        "text": "hello from the container\n"
+      },
+      {
+        "stream": "stderr",
+        "text": "warning: demo\n"
+      }
+    ]
+  },
+  "commands": {
+    "id -un": {
+      "exitCode": 0,
+      "frames": [
+        {
+          "stream": "stdout",
+          "text": "root\n"
+        }
+      ]
+    },
+    "sh -c exit 3": {
+      "exitCode": 3,
+      "frames": [
+        {
+          "stream": "stderr",
+          "text": "failing on purpose\n"
+        }
+      ]
+    },
+    "sleep 60": {
+      "hang": true,
+      "exitCode": 0,
+      "frames": []
+    },
+    "yes": {
+      "exitCode": 0,
+      "bigOutput": true,
+      "frames": []
+    }
+  },
+  "interactive": {
+    "greeting": "welcome to the fake shell\r\n$ ",
+    "echoPrefix": "echo: ",
+    "exitOn": "exit\r",
+    "exitMessage": "bye\r\n",
+    "exitCode": 0
+  }
+}

@@ -1,0 +1,46 @@
+{
+  "request": "GET /events?since=86400&limit=3",
+  "status": 200,
+  "body": {
+    "host": "local",
+    "events": [
+      {
+        "time": "2026-12-04T10:14:30Z",
+        "type": "network",
+        "action": "connect",
+        "id": "39d8b63b425b45d8ace7da5bb9765395172d694ae73a18869531b8f270eafcba",
+        "name": "bridge",
+        "attributes": {
+          "container": "ab4efe7b2f3b797a25e117861d935c3c026c65654497ac518aa73ffbd20d3fef",
+          "name": "bridge",
+          "type": "bridge"
+        }
+      },
+      {
+        "time": "2026-12-04T10:14:00Z",
+        "type": "container",
+        "action": "health_status: unhealthy",
+        "id": "9bde279ad12ac7df2fbd0c715b66b5a541ac5fbdf0b99fcd617903f276398931",
+        "name": "scheduler",
+        "attributes": {
+          "image": "shop/jobs:2.3",
+          "name": "scheduler",
+          "com.docker.compose.project": "jobs"
+        }
+      },
+      {
+        "time": "2026-12-04T10:12:00Z",
+        "type": "container",
+        "action": "die",
+        "id": "cf6d6effe9fdb6c88276b28c43cd3640e0ce699337079772e347490f414568fc",
+        "name": "worker",
+        "attributes": {
+          "exitCode": "1",
+          "image": "shop/jobs:2.3",
+          "name": "worker",
+          "com.docker.compose.project": "jobs"
+        }
+      }
+    ]
+  }
+}

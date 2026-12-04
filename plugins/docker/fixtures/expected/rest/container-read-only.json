@@ -1,0 +1,7 @@
+{
+  "request": "POST /containers/web/restart",
+  "status": 403,
+  "body": {
+    "error": "the Docker plugin is read-only"
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "request": "GET /containers/web/logs",
+  "status": 200,
+  "body": {
+    "host": "local",
+    "lines": [
+      {
+        "stream": "stdout",
+        "time": "2026-12-04T10:00:01.123456789Z",
+        "text": "/docker-entrypoint.sh: Configuration complete; ready for start up"
+      },
+      {
+        "stream": "stdout",
+        "time": "2026-12-04T10:05:12.000000001Z",
+        "text": "172.20.0.1 - - \"GET / HTTP/1.1\" 200 615"
+      },
+      {
+        "stream": "stderr",
+        "time": "2026-12-04T10:07:30.500000000Z",
+        "text": "2026/12/04 10:07:30 [warn] 29#29: upstream server temporarily disabled"
+      },
+      {
+        "stream": "stdout",
+        "time": "2026-12-04T10:10:45.250000000Z",
+        "text": "172.20.0.1 - - \"GET /health HTTP/1.1\" 200 2"
+      }
+    ]
+  }
+}

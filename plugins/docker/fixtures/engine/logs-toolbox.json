@@ -1,0 +1,12 @@
+[
+  {
+    "stream": "stdout",
+    "time": "2026-12-01T10:00:03.000000000Z",
+    "text": "toolbox ready"
+  },
+  {
+    "stream": "stderr",
+    "time": "2026-12-01T10:00:04.000000000Z",
+    "text": "tty merges the streams"
+  }
+]

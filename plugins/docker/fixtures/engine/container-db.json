@@ -1,0 +1,79 @@
+{
+  "Id": "79b03b2ec073d2c93a58c085fe175fbffe6216134b98aa57e62374aa616679a4",
+  "Created": "2026-12-04T08:00:00.555555555Z",
+  "Path": "docker-entrypoint.sh",
+  "Args": [
+    "postgres"
+  ],
+  "State": {
+    "Status": "running",
+    "Running": true,
+    "Paused": false,
+    "Restarting": false,
+    "OOMKilled": false,
+    "Dead": false,
+    "Pid": 4002,
+    "ExitCode": 0,
+    "Error": "",
+    "StartedAt": "2026-12-04T08:00:03.123456789Z",
+    "FinishedAt": "0001-01-01T00:00:00Z",
+    "Health": {
+      "Status": "healthy",
+      "FailingStreak": 0,
+      "Log": []
+    }
+  },
+  "Image": "sha256:471b051ded5166676b19d2b90fc3d1ed585ea2867235f8869df7126776a022ef",
+  "Name": "/db",
+  "RestartCount": 0,
+  "Driver": "overlayfs",
+  "Platform": "linux",
+  "HostConfig": {
+    "NetworkMode": "shop_default",
+    "RestartPolicy": {
+      "Name": "always",
+      "MaximumRetryCount": 0
+    }
+  },
+  "Mounts": [
+    {
+      "Type": "volume",
+      "Name": "shop_pgdata",
+      "Source": "/var/lib/docker/volumes/shop_pgdata/_data",
+      "Destination": "/var/lib/postgresql/data",
+      "Driver": "local",
+      "Mode": "z",
+      "RW": true,
+      "Propagation": ""
+    }
+  ],
+  "Config": {
+    "Hostname": "79b03b2ec073",
+    "Tty": false,
+    "Env": [
+      "POSTGRES_USER=shop",
+      "POSTGRES_PASSWORD=hunter2",
+      "PGDATA=/var/lib/postgresql/data"
+    ],
+    "Cmd": [
+      "postgres"
+    ],
+    "Image": "postgres:17",
+    "Labels": {
+      "com.docker.compose.project": "shop",
+      "com.docker.compose.service": "db",
+      "com.docker.compose.project.working_dir": "/srv/shop",
+      "com.docker.compose.project.config_files": "/srv/shop/docker-compose.yml"
+    }
+  },
+  "NetworkSettings": {
+    "Networks": {
+      "shop_default": {
+        "NetworkID": "1ab5e9ea286e03b7dfb5aa4b704b14b1a120d05202b8dbaeb1529e933df0f274",
+        "Gateway": "172.20.0.1",
+        "IPAddress": "172.20.0.3",
+        "MacAddress": "02:42:ac:11:00:02"
+      }
+    }
+  }
+}

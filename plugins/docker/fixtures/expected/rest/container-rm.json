@@ -1,0 +1,7 @@
+{
+  "request": "DELETE /admin/containers/worker",
+  "status": 200,
+  "body": {
+    "ok": true
+  }
+}

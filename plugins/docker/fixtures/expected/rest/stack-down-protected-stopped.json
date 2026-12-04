@@ -1,0 +1,7 @@
+{
+  "request": "POST /admin/stacks/jobs/down",
+  "status": 409,
+  "body": {
+    "error": "container worker is protected"
+  }
+}

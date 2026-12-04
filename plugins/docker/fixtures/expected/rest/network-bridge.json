@@ -1,0 +1,34 @@
+{
+  "request": "GET /networks/bridge",
+  "status": 200,
+  "body": {
+    "host": "local",
+    "network": {
+      "id": "39d8b63b425b45d8ace7da5bb9765395172d694ae73a18869531b8f270eafcba",
+      "shortId": "39d8b63b425b",
+      "name": "bridge",
+      "driver": "bridge",
+      "scope": "local",
+      "internal": false,
+      "createdAt": "2026-10-01T00:00:00Z",
+      "subnets": [
+        "172.17.0.0/16"
+      ],
+      "containers": 2,
+      "stack": null,
+      "builtin": true
+    },
+    "containers": [
+      {
+        "id": "cc8db42e0a2421003a597a5634a536730673cccf7b3396aad31fd9828cc9bf8c",
+        "name": "postgres-prod",
+        "ip": "172.17.0.4"
+      },
+      {
+        "id": "bed3af926db9996933a56c0724f164c7e7328e1c6a3c43c4fd2b4008085a92b9",
+        "name": "toolbox",
+        "ip": "172.17.0.2"
+      }
+    ]
+  }
+}

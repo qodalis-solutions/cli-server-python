@@ -1,0 +1,7 @@
+{
+  "request": "POST /images/pull {}",
+  "status": 400,
+  "body": {
+    "error": "image must be an image name, for example nginx:1.27"
+  }
+}

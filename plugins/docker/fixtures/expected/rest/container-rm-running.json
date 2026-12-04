@@ -1,0 +1,7 @@
+{
+  "request": "DELETE /admin/containers/web",
+  "status": 409,
+  "body": {
+    "error": "You cannot remove a running container aa11bb223edafbdfe8dbd1349ef2c5ae783545a50a2502d1886b231de6aae0f6. Stop the container before attempting removal or force remove"
+  }
+}

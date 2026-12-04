@@ -1,0 +1,18 @@
+{
+  "request": "GET /hosts",
+  "status": 200,
+  "body": {
+    "hosts": [
+      {
+        "name": "local",
+        "endpoint": "unix:///var/run/docker.sock",
+        "default": true,
+        "reachable": true,
+        "version": "27.4.1",
+        "containers": 8,
+        "running": 6
+      }
+    ],
+    "readOnly": false
+  }
+}

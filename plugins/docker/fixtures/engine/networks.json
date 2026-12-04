@@ -1,0 +1,223 @@
+[
+  {
+    "Name": "bridge",
+    "Id": "39d8b63b425b45d8ace7da5bb9765395172d694ae73a18869531b8f270eafcba",
+    "Created": "2026-10-01T00:00:00.000000000Z",
+    "Scope": "local",
+    "Driver": "bridge",
+    "EnableIPv6": false,
+    "IPAM": {
+      "Driver": "default",
+      "Options": null,
+      "Config": [
+        {
+          "Subnet": "172.17.0.0/16",
+          "Gateway": "172.17.0.1"
+        }
+      ]
+    },
+    "Internal": false,
+    "Attachable": false,
+    "Ingress": false,
+    "ConfigFrom": {
+      "Network": ""
+    },
+    "ConfigOnly": false,
+    "Containers": {
+      "bed3af926db9996933a56c0724f164c7e7328e1c6a3c43c4fd2b4008085a92b9": {
+        "Name": "toolbox",
+        "EndpointID": "e07ac7e61a38c67bc33da0a7a254926ffbd3afae4568ccafb50d2a7a7526a3c6",
+        "MacAddress": "02:42:ac:11:00:02",
+        "IPv4Address": "172.17.0.2/16",
+        "IPv6Address": ""
+      },
+      "ab4efe7b2f3b797a25e117861d935c3c026c65654497ac518aa73ffbd20d3fef": {
+        "Name": "internal-agent",
+        "EndpointID": "ddc01f60d855dc48fc7303015efe373618a9c48e74891ddcc566b2b6b2a85a5a",
+        "MacAddress": "02:42:ac:11:00:03",
+        "IPv4Address": "172.17.0.3/16",
+        "IPv6Address": ""
+      },
+      "cc8db42e0a2421003a597a5634a536730673cccf7b3396aad31fd9828cc9bf8c": {
+        "Name": "postgres-prod",
+        "EndpointID": "c9d815767f08574f60f969f6b268e407db568a40244884a146b8f8dfda38055b",
+        "MacAddress": "02:42:ac:11:00:04",
+        "IPv4Address": "172.17.0.4/16",
+        "IPv6Address": ""
+      }
+    },
+    "Options": {},
+    "Labels": {}
+  },
+  {
+    "Name": "host",
+    "Id": "084047555d8af3660ca7a5c51374ba3d467cbeeb4c9745a8aa6a413ddeb20424",
+    "Created": "2026-10-01T00:00:00.000000000Z",
+    "Scope": "local",
+    "Driver": "host",
+    "EnableIPv6": false,
+    "IPAM": {
+      "Driver": "default",
+      "Options": null,
+      "Config": []
+    },
+    "Internal": false,
+    "Attachable": false,
+    "Ingress": false,
+    "ConfigFrom": {
+      "Network": ""
+    },
+    "ConfigOnly": false,
+    "Containers": {},
+    "Options": {},
+    "Labels": {}
+  },
+  {
+    "Name": "none",
+    "Id": "5bb31fbdba3ef83d9a52e46e83f02647e2831b87f6f94e0ce4ef457d92df569a",
+    "Created": "2026-10-01T00:00:00.000000000Z",
+    "Scope": "local",
+    "Driver": "null",
+    "EnableIPv6": false,
+    "IPAM": {
+      "Driver": "default",
+      "Options": null,
+      "Config": []
+    },
+    "Internal": false,
+    "Attachable": false,
+    "Ingress": false,
+    "ConfigFrom": {
+      "Network": ""
+    },
+    "ConfigOnly": false,
+    "Containers": {},
+    "Options": {},
+    "Labels": {}
+  },
+  {
+    "Name": "shop_default",
+    "Id": "1ab5e9ea286e03b7dfb5aa4b704b14b1a120d05202b8dbaeb1529e933df0f274",
+    "Created": "2026-12-04T08:00:00.000000000Z",
+    "Scope": "local",
+    "Driver": "bridge",
+    "EnableIPv6": false,
+    "IPAM": {
+      "Driver": "default",
+      "Options": null,
+      "Config": [
+        {
+          "Subnet": "172.20.0.0/16",
+          "Gateway": "172.20.0.1"
+        }
+      ]
+    },
+    "Internal": false,
+    "Attachable": false,
+    "Ingress": false,
+    "ConfigFrom": {
+      "Network": ""
+    },
+    "ConfigOnly": false,
+    "Containers": {
+      "aa11bb223edafbdfe8dbd1349ef2c5ae783545a50a2502d1886b231de6aae0f6": {
+        "Name": "web",
+        "EndpointID": "e1cf716406371ad7fc3ec951b12d8fda3cb803ca50a7e5ac10c7dce46055ddec",
+        "MacAddress": "02:42:ac:11:00:02",
+        "IPv4Address": "172.20.0.2/16",
+        "IPv6Address": ""
+      },
+      "79b03b2ec073d2c93a58c085fe175fbffe6216134b98aa57e62374aa616679a4": {
+        "Name": "db",
+        "EndpointID": "67e3c57a3d859afcf12c61f71ac51e41cba8b377d74a529c2d514cd1eec14219",
+        "MacAddress": "02:42:ac:11:00:03",
+        "IPv4Address": "172.20.0.3/16",
+        "IPv6Address": ""
+      },
+      "aa11bb33a79c3d30b17f08559a0b8fb1cc19f6267322515777ab6489bfd37b4c": {
+        "Name": "cache",
+        "EndpointID": "d610d4038cadcce93853c34fe51d8cf2a567479fe33483c7d16f3271d8d08d04",
+        "MacAddress": "02:42:ac:11:00:04",
+        "IPv4Address": "172.20.0.4/16",
+        "IPv6Address": ""
+      }
+    },
+    "Options": {},
+    "Labels": {
+      "com.docker.compose.project": "shop"
+    }
+  },
+  {
+    "Name": "jobs_default",
+    "Id": "8c9127b1dd632995946b94ab75a405c8c71beab26abaddcaa32c9d86ba4b0c50",
+    "Created": "2026-12-04T09:55:00.000000000Z",
+    "Scope": "local",
+    "Driver": "bridge",
+    "EnableIPv6": false,
+    "IPAM": {
+      "Driver": "default",
+      "Options": null,
+      "Config": [
+        {
+          "Subnet": "172.21.0.0/16",
+          "Gateway": "172.21.0.1"
+        }
+      ]
+    },
+    "Internal": false,
+    "Attachable": false,
+    "Ingress": false,
+    "ConfigFrom": {
+      "Network": ""
+    },
+    "ConfigOnly": false,
+    "Containers": {
+      "9bde279ad12ac7df2fbd0c715b66b5a541ac5fbdf0b99fcd617903f276398931": {
+        "Name": "scheduler",
+        "EndpointID": "1841149bc14807391b71cb94c87d13313eb8129d8ec35e318a7accdd371b470d",
+        "MacAddress": "02:42:ac:11:00:02",
+        "IPv4Address": "172.21.0.2/16",
+        "IPv6Address": ""
+      },
+      "cf6d6effe9fdb6c88276b28c43cd3640e0ce699337079772e347490f414568fc": {
+        "Name": "worker",
+        "EndpointID": "bcfed52b8c41d4f3a7e97a2227c044c7f951173d783686cbc227028237a42cea",
+        "MacAddress": "02:42:ac:11:00:03",
+        "IPv4Address": "172.21.0.3/16",
+        "IPv6Address": ""
+      }
+    },
+    "Options": {},
+    "Labels": {
+      "com.docker.compose.project": "jobs"
+    }
+  },
+  {
+    "Name": "backnet",
+    "Id": "8ddf577a99da97fb53b6499f08e6dc300202ed72a9dad44c73647b493d2a37c1",
+    "Created": "2026-11-28T14:00:00.000000000Z",
+    "Scope": "local",
+    "Driver": "bridge",
+    "EnableIPv6": false,
+    "IPAM": {
+      "Driver": "default",
+      "Options": null,
+      "Config": [
+        {
+          "Subnet": "10.50.0.0/24",
+          "Gateway": "10.50.0.1"
+        }
+      ]
+    },
+    "Internal": true,
+    "Attachable": false,
+    "Ingress": false,
+    "ConfigFrom": {
+      "Network": ""
+    },
+    "ConfigOnly": false,
+    "Containers": {},
+    "Options": {},
+    "Labels": {}
+  }
+]

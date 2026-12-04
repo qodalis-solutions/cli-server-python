@@ -1,0 +1,114 @@
+{
+  "request": "GET /stacks/shop",
+  "status": 200,
+  "body": {
+    "host": "local",
+    "stack": {
+      "name": "shop",
+      "state": "partial",
+      "containers": 3,
+      "running": 2,
+      "services": [
+        "cache",
+        "db",
+        "web"
+      ],
+      "workingDir": "/srv/shop",
+      "configFiles": [
+        "/srv/shop/docker-compose.yml"
+      ]
+    },
+    "containers": [
+      {
+        "id": "aa11bb33a79c3d30b17f08559a0b8fb1cc19f6267322515777ab6489bfd37b4c",
+        "shortId": "aa11bb33a79c",
+        "name": "cache",
+        "image": "redis:7",
+        "imageId": "sha256:2085d1acef90ee86ecec13c27317b8b3115ed83bcd46b9f8464c27ea14efbfe1",
+        "state": "paused",
+        "status": "Up 2 hours (Paused)",
+        "health": null,
+        "createdAt": "2026-12-04T08:00:00Z",
+        "ports": [
+          {
+            "private": 6379,
+            "type": "tcp"
+          }
+        ],
+        "stack": "shop",
+        "service": "cache",
+        "labels": {
+          "com.docker.compose.project": "shop",
+          "com.docker.compose.project.config_files": "/srv/shop/docker-compose.yml",
+          "com.docker.compose.project.working_dir": "/srv/shop",
+          "com.docker.compose.service": "cache"
+        },
+        "protected": false
+      },
+      {
+        "id": "79b03b2ec073d2c93a58c085fe175fbffe6216134b98aa57e62374aa616679a4",
+        "shortId": "79b03b2ec073",
+        "name": "db",
+        "image": "postgres:17",
+        "imageId": "sha256:471b051ded5166676b19d2b90fc3d1ed585ea2867235f8869df7126776a022ef",
+        "state": "running",
+        "status": "Up 2 hours (healthy)",
+        "health": "healthy",
+        "createdAt": "2026-12-04T08:00:00Z",
+        "ports": [
+          {
+            "private": 5432,
+            "type": "tcp"
+          }
+        ],
+        "stack": "shop",
+        "service": "db",
+        "labels": {
+          "com.docker.compose.project": "shop",
+          "com.docker.compose.project.config_files": "/srv/shop/docker-compose.yml",
+          "com.docker.compose.project.working_dir": "/srv/shop",
+          "com.docker.compose.service": "db"
+        },
+        "protected": false
+      },
+      {
+        "id": "aa11bb223edafbdfe8dbd1349ef2c5ae783545a50a2502d1886b231de6aae0f6",
+        "shortId": "aa11bb223eda",
+        "name": "web",
+        "image": "nginx:1.27",
+        "imageId": "sha256:68a5da0a1fa6c1f6d05a30524e810d65ba83ac5b5a7302ca3ea3c970d9590339",
+        "state": "running",
+        "status": "Up 2 hours (healthy)",
+        "health": "healthy",
+        "createdAt": "2026-12-04T08:00:00Z",
+        "ports": [
+          {
+            "ip": "0.0.0.0",
+            "private": 80,
+            "public": 8080,
+            "type": "tcp"
+          },
+          {
+            "ip": "::",
+            "private": 80,
+            "public": 8080,
+            "type": "tcp"
+          }
+        ],
+        "stack": "shop",
+        "service": "web",
+        "labels": {
+          "com.docker.compose.project": "shop",
+          "com.docker.compose.project.config_files": "/srv/shop/docker-compose.yml",
+          "com.docker.compose.project.working_dir": "/srv/shop",
+          "com.docker.compose.service": "web"
+        },
+        "protected": false
+      }
+    ],
+    "composeFile": {
+      "path": "/srv/shop/docker-compose.yml",
+      "content": "services:\n  web:\n    image: nginx:1.27\n    ports:\n      - \"8080:80\"\n    volumes:\n      - ./nginx.conf:/etc/nginx/nginx.conf:ro\n  db:\n    image: postgres:17\n    environment:\n      POSTGRES_USER: shop\n    volumes:\n      - pgdata:/var/lib/postgresql/data\n  cache:\n    image: redis:7\n    volumes:\n      - cache:/data\nvolumes:\n  pgdata:\n  cache:\n"
+    }
+  }
+}

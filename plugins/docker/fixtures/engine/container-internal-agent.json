@@ -1,0 +1,54 @@
+{
+  "Id": "ab4efe7b2f3b797a25e117861d935c3c026c65654497ac518aa73ffbd20d3fef",
+  "Created": "2026-12-01T10:00:00.555555555Z",
+  "Path": "/agent",
+  "Args": [],
+  "State": {
+    "Status": "running",
+    "Running": true,
+    "Paused": false,
+    "Restarting": false,
+    "OOMKilled": false,
+    "Dead": false,
+    "Pid": 4014,
+    "ExitCode": 0,
+    "Error": "",
+    "StartedAt": "2026-12-01T10:00:03.123456789Z",
+    "FinishedAt": "0001-01-01T00:00:00Z"
+  },
+  "Image": "sha256:139501e497d2f4a92f1548d3c07de8c74c12c677299e79602922e4bc74ce2629",
+  "Name": "/internal-agent",
+  "RestartCount": 0,
+  "Driver": "overlayfs",
+  "Platform": "linux",
+  "HostConfig": {
+    "NetworkMode": "bridge",
+    "RestartPolicy": {
+      "Name": "always",
+      "MaximumRetryCount": 0
+    }
+  },
+  "Mounts": [],
+  "Config": {
+    "Hostname": "ab4efe7b2f3b",
+    "Tty": false,
+    "Env": [
+      "AGENT_TOKEN=very-secret"
+    ],
+    "Cmd": [],
+    "Image": "qodalis/agent:1",
+    "Labels": {
+      "qodalis.hidden": "true"
+    }
+  },
+  "NetworkSettings": {
+    "Networks": {
+      "bridge": {
+        "NetworkID": "39d8b63b425b45d8ace7da5bb9765395172d694ae73a18869531b8f270eafcba",
+        "Gateway": "172.17.0.1",
+        "IPAddress": "172.17.0.3",
+        "MacAddress": "02:42:ac:11:00:02"
+      }
+    }
+  }
+}

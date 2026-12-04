@@ -1,0 +1,10 @@
+{
+  "request": "POST /admin/containers/prune",
+  "status": 200,
+  "body": {
+    "removed": [
+      "worker"
+    ],
+    "reclaimedBytes": 3145728
+  }
+}

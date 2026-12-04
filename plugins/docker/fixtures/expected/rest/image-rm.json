@@ -1,0 +1,13 @@
+{
+  "request": "DELETE /admin/images/busybox:musl",
+  "status": 200,
+  "body": {
+    "ok": true,
+    "untagged": [
+      "busybox:musl"
+    ],
+    "deleted": [
+      "sha256:7c9437fb38f967515ace1c8baf4e13381fddb258b72db1752292477fd739e2ad"
+    ]
+  }
+}

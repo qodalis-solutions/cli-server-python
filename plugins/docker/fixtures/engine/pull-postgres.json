@@ -1,0 +1,59 @@
+[
+  {
+    "status": "Pulling from library/postgres",
+    "id": "17"
+  },
+  {
+    "status": "Pulling fs layer",
+    "progressDetail": {},
+    "id": "aaa111aaa111"
+  },
+  {
+    "status": "Pulling fs layer",
+    "progressDetail": {},
+    "id": "bbb222bbb222"
+  },
+  {
+    "status": "Downloading",
+    "progressDetail": {
+      "current": 500000,
+      "total": 1000000
+    },
+    "progress": "[=====>     ]  500kB/1MB",
+    "id": "aaa111aaa111"
+  },
+  {
+    "status": "Downloading",
+    "progressDetail": {
+      "current": 1000000,
+      "total": 1000000
+    },
+    "progress": "[==========]  1MB/1MB",
+    "id": "aaa111aaa111"
+  },
+  {
+    "status": "Downloading",
+    "progressDetail": {
+      "current": 500000,
+      "total": 500000
+    },
+    "progress": "[==========]  500kB/500kB",
+    "id": "bbb222bbb222"
+  },
+  {
+    "status": "Pull complete",
+    "progressDetail": {},
+    "id": "aaa111aaa111"
+  },
+  {
+    "status": "Pull complete",
+    "progressDetail": {},
+    "id": "bbb222bbb222"
+  },
+  {
+    "status": "Digest: sha256:d1097592767c18b851bd7adc1bac88d6cbdf7b956a1b6df256bd481eb34f657f"
+  },
+  {
+    "status": "Status: Downloaded newer image for postgres:17"
+  }
+]

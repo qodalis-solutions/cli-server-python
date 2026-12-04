@@ -1,0 +1,30 @@
+{
+  "request": "GET /containers?all=false&stack=jobs",
+  "status": 200,
+  "body": {
+    "host": "local",
+    "containers": [
+      {
+        "id": "9bde279ad12ac7df2fbd0c715b66b5a541ac5fbdf0b99fcd617903f276398931",
+        "shortId": "9bde279ad12a",
+        "name": "scheduler",
+        "image": "shop/jobs:2.3",
+        "imageId": "sha256:f5e9dc16a2157a89448b902ae79975370d0a1e77ca9dd07f00bf131054e893e6",
+        "state": "running",
+        "status": "Up 5 minutes (unhealthy)",
+        "health": "unhealthy",
+        "createdAt": "2026-12-04T10:09:50Z",
+        "ports": [],
+        "stack": "jobs",
+        "service": "scheduler",
+        "labels": {
+          "com.docker.compose.project": "jobs",
+          "com.docker.compose.project.config_files": "/srv/jobs/compose.yaml,/srv/jobs/compose.override.yaml",
+          "com.docker.compose.project.working_dir": "/srv/jobs",
+          "com.docker.compose.service": "scheduler"
+        },
+        "protected": false
+      }
+    ]
+  }
+}

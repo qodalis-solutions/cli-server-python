@@ -1,0 +1,79 @@
+{
+  "Volumes": [
+    {
+      "CreatedAt": "2026-12-04T08:00:00Z",
+      "Driver": "local",
+      "Labels": {
+        "com.docker.compose.project": "shop",
+        "com.docker.compose.volume": "pgdata"
+      },
+      "Mountpoint": "/var/lib/docker/volumes/shop_pgdata/_data",
+      "Name": "shop_pgdata",
+      "Options": null,
+      "Scope": "local",
+      "UsageData": {
+        "RefCount": 1,
+        "Size": 73400320
+      }
+    },
+    {
+      "CreatedAt": "2026-12-04T08:00:00Z",
+      "Driver": "local",
+      "Labels": {
+        "com.docker.compose.project": "shop",
+        "com.docker.compose.volume": "cache"
+      },
+      "Mountpoint": "/var/lib/docker/volumes/shop_cache/_data",
+      "Name": "shop_cache",
+      "Options": null,
+      "Scope": "local",
+      "UsageData": {
+        "RefCount": 1,
+        "Size": 1048576
+      }
+    },
+    {
+      "CreatedAt": "2026-11-25T10:00:00Z",
+      "Driver": "local",
+      "Labels": {},
+      "Mountpoint": "/var/lib/docker/volumes/prod_pgdata/_data",
+      "Name": "prod_pgdata",
+      "Options": null,
+      "Scope": "local",
+      "UsageData": {
+        "RefCount": 1,
+        "Size": 209715200
+      }
+    },
+    {
+      "CreatedAt": "2026-10-02T09:00:00Z",
+      "Driver": "local",
+      "Labels": {},
+      "Mountpoint": "/var/lib/docker/volumes/old_data/_data",
+      "Name": "old_data",
+      "Options": null,
+      "Scope": "local",
+      "UsageData": {
+        "RefCount": 0,
+        "Size": 4194304
+      }
+    },
+    {
+      "CreatedAt": "2026-12-04T09:55:00Z",
+      "Driver": "local",
+      "Labels": {
+        "com.docker.compose.project": "jobs",
+        "com.docker.compose.volume": "state"
+      },
+      "Mountpoint": "/var/lib/docker/volumes/jobs_state/_data",
+      "Name": "jobs_state",
+      "Options": null,
+      "Scope": "local",
+      "UsageData": {
+        "RefCount": 0,
+        "Size": 1048576
+      }
+    }
+  ],
+  "Warnings": null
+}

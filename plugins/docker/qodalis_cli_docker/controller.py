@@ -1,0 +1,286 @@
+"""The Docker API, mounted at ``/api/v1/qcli/docker`` (the permission of each route is in the contract): reads
+(``docker:read``), container, image and stack actions (``docker:manage``), ``POST /exec/{id}`` (``docker:exec``) and
+removals, pruning, volumes and networks under ``/admin`` (``docker:admin``).  Errors answer ``{"error": "..."}``."""
+
+from __future__ import annotations
+
+import json
+import re
+from typing import Any, Awaitable, Callable, Optional
+
+from fastapi import APIRouter, Request, Response
+from fastapi.responses import JSONResponse
+from fastapi.routing import APIRoute
+
+from .engine import DockerError
+from .service import CONTAINER_ACTIONS, DockerCaller, DockerService
+
+DOCKER_PREFIX = "/api/v1/qcli/docker"
+
+#: Permissions of the Docker plugin.
+DOCKER_READ = "docker:read"
+DOCKER_MANAGE = "docker:manage"
+DOCKER_EXEC = "docker:exec"
+DOCKER_ADMIN = "docker:admin"
+
+#: Key under ``scope["state"]`` where an auth plugin stores the caller (shared with ``qodalis_cli.security``).
+AUTH_STATE_KEY = "qcli_auth"
+
+BODY_LIMIT = 256 * 1024
+
+
+def caller_name(ctx: Any) -> Optional[str]:
+    """The signed-in user's name from an auth context, if any."""
+    if ctx is None:
+        return None
+    user = getattr(ctx, "user", None)
+    name = getattr(user, "name", None) if user is not None else getattr(ctx, "user_name", None)
+    return name if isinstance(name, str) and name else None
+
+
+def scope_auth(scope: Any) -> Any:
+    """The auth context a protecting plugin stored on a request or WebSocket scope."""
+    scope = getattr(scope, "scope", scope)
+    state = scope.get("state") if isinstance(scope, dict) else None
+    if isinstance(state, dict):
+        return state.get(AUTH_STATE_KEY)
+    return getattr(state, AUTH_STATE_KEY, None) if state is not None else None
+
+
+def caller_from_auth(auth: Any) -> DockerCaller:
+    """The caller of an auth context: ``signed_in`` says whether a protecting plugin signed the caller in."""
+    return DockerCaller(name=caller_name(auth), signed_in=auth is not None)
+
+
+def caller_of(request: Request) -> DockerCaller:
+    """The caller of a request (protected servers), for the sign-in rule, the audit log and the operations."""
+    return caller_from_auth(scope_auth(request))
+
+
+def _str(value: Any) -> Optional[str]:
+    return value if isinstance(value, str) and value != "" else None
+
+
+def _flag(value: Any, name: str) -> Optional[bool]:
+    """``true``/``1`` and ``false``/``0``; ``None`` when absent; 400 for anything else."""
+    if value is None or value == "":
+        return None
+    if value in ("true", "1"):
+        return True
+    if value in ("false", "0"):
+        return False
+    raise DockerError(400, f"{name} must be true or false")
+
+
+def _whole(value: Any, name: str) -> Optional[int]:
+    if value is None or value == "":
+        return None
+    if not isinstance(value, str) or not re.match(r"^-?\d+$", value):
+        raise DockerError(400, f"{name} must be a whole number")
+    return int(value)
+
+
+def _route_class(service: DockerService) -> type[APIRoute]:
+    class _DockerRoute(APIRoute):
+        """Applies the sign-in rule to every route, answers a refused request (:class:`DockerError`) with its status and
+        ``{"error"}``, and reads JSON bodies the way the other servers do (400 for invalid JSON, 413 for a body over
+        256 KB)."""
+
+        def get_route_handler(self) -> Callable[[Request], Awaitable[Response]]:
+            original = super().get_route_handler()
+
+            async def handler(request: Request) -> Response:
+                try:
+                    service.assert_caller(caller_of(request))
+                    await _read_body(request)
+                    return await original(request)
+                except DockerError as err:
+                    return JSONResponse({"error": err.message}, status_code=err.status)
+                except Exception as err:  # noqa: BLE001 - an unexpected failure answers like the other errors
+                    return JSONResponse({"error": str(err) or type(err).__name__}, status_code=500)
+
+            return handler
+
+    return _DockerRoute
+
+
+async def _read_body(request: Request) -> None:
+    """Parses the JSON body once (``request.state.docker_body`` is an object, ``{}`` when there is none)."""
+    request.state.docker_body = {}
+    raw = await request.body()
+    if len(raw) > BODY_LIMIT:
+        raise DockerError(413, "the request body is too large")
+    if not raw or "application/json" not in request.headers.get("content-type", "").lower():
+        return
+    try:
+        parsed = json.loads(raw)
+    except ValueError as err:
+        raise DockerError(400, "invalid request body") from err
+    if not isinstance(parsed, (dict, list)):
+        raise DockerError(400, "invalid request body")
+    request.state.docker_body = parsed if isinstance(parsed, dict) else {}
+
+
+def _body(request: Request) -> dict[str, Any]:
+    return request.state.docker_body
+
+
+def create_docker_router(service: DockerService) -> APIRouter:
+    router = APIRouter(route_class=_route_class(service))
+
+    def host(request: Request) -> Optional[str]:
+        return _str(request.query_params.get("host"))
+
+    def query(request: Request, name: str) -> Optional[str]:
+        return request.query_params.get(name)
+
+    # ---- read ----
+    @router.get("/hosts")
+    async def hosts() -> Any:
+        return await service.hosts()
+
+    @router.get("/info")
+    async def info(request: Request) -> Any:
+        return await service.info(host(request))
+
+    @router.get("/df")
+    async def df(request: Request) -> Any:
+        return await service.df(host(request))
+
+    @router.get("/events")
+    async def events(request: Request) -> Any:
+        return await service.events(host(request), since=_whole(query(request, "since"), "since"), limit=_whole(query(request, "limit"), "limit"))
+
+    @router.get("/containers")
+    async def containers(request: Request) -> Any:
+        return await service.list_containers(host(request), all=_flag(query(request, "all"), "all"), stack=_str(query(request, "stack")))
+
+    @router.get("/containers/{ref}")
+    async def container(request: Request, ref: str) -> Any:
+        return await service.get_container(host(request), ref)
+
+    @router.get("/containers/{ref}/logs")
+    async def logs(request: Request, ref: str) -> Any:
+        return await service.logs(
+            host(request), ref, tail=_whole(query(request, "tail"), "tail"), since=_str(query(request, "since")),
+            timestamps=_flag(query(request, "timestamps"), "timestamps"),
+        )
+
+    @router.get("/stats")
+    async def stats(request: Request) -> Any:
+        raw = _str(query(request, "ids"))
+        ids = [s for s in (p.strip() for p in raw.split(",")) if s] if raw else None
+        return await service.stats(host(request), ids)
+
+    @router.get("/images")
+    async def images(request: Request) -> Any:
+        return await service.images(host(request))
+
+    @router.get("/stacks")
+    async def stacks(request: Request) -> Any:
+        return await service.stacks(host(request))
+
+    @router.get("/stacks/{name}")
+    async def stack(request: Request, name: str) -> Any:
+        return await service.stack(host(request), name)
+
+    @router.get("/volumes")
+    async def volumes(request: Request) -> Any:
+        return await service.volumes(host(request))
+
+    @router.get("/volumes/{name}")
+    async def volume(request: Request, name: str) -> Any:
+        return await service.volume(host(request), name)
+
+    @router.get("/networks")
+    async def networks(request: Request) -> Any:
+        return await service.networks(host(request))
+
+    @router.get("/networks/{network_id}")
+    async def network(request: Request, network_id: str) -> Any:
+        return await service.network(host(request), network_id)
+
+    @router.get("/operations")
+    async def operations() -> Any:
+        return service.operations()
+
+    @router.get("/operations/{op_id}")
+    async def operation(op_id: str) -> Any:
+        return service.operation(op_id)
+
+    # ---- manage ----
+    @router.post("/containers/{ref}/{action}")
+    async def container_action(request: Request, ref: str, action: str) -> Any:
+        if action not in CONTAINER_ACTIONS:
+            raise DockerError(404, f"unknown action: {action}")
+        return await service.container_action(host(request), ref, action, caller_of(request))
+
+    @router.post("/images/pull")
+    async def pull(request: Request) -> Any:
+        return JSONResponse({"operation": await service.pull(host(request), _body(request).get("image"), caller_of(request))}, status_code=202)
+
+    @router.post("/stacks/{name}/{action}")
+    async def stack_action(request: Request, name: str, action: str) -> Any:
+        if action == "pull":
+            return JSONResponse({"operation": await service.stack_pull(host(request), name, caller_of(request))}, status_code=202)
+        if action not in ("start", "stop", "restart"):
+            raise DockerError(404, f"unknown action: {action}")
+        return await service.stack_action(host(request), name, action, caller_of(request))
+
+    # ---- exec ----
+    @router.post("/exec/{ref}")
+    async def exec_(request: Request, ref: str) -> Any:
+        return await service.exec(host(request), ref, _body(request), caller_of(request))
+
+    # ---- admin ----
+    @router.post("/admin/containers/prune")
+    async def prune_containers(request: Request) -> Any:
+        return await service.prune_containers(host(request), caller_of(request))
+
+    @router.delete("/admin/containers/{ref}")
+    async def remove_container(request: Request, ref: str) -> Any:
+        return await service.remove_container(
+            host(request), ref, force=_flag(query(request, "force"), "force"), volumes=_flag(query(request, "volumes"), "volumes"),
+            caller=caller_of(request),
+        )
+
+    @router.post("/admin/images/prune")
+    async def prune_images(request: Request) -> Any:
+        everything = _body(request).get("all")
+        if everything is not None and not isinstance(everything, bool):
+            raise DockerError(400, "all must be true or false")
+        return await service.prune_images(host(request), all=everything, caller=caller_of(request))
+
+    @router.delete("/admin/images/{image_id:path}")
+    async def remove_image(request: Request, image_id: str) -> Any:
+        return await service.remove_image(host(request), image_id, force=_flag(query(request, "force"), "force"), caller=caller_of(request))
+
+    @router.post("/admin/volumes/prune")
+    async def prune_volumes(request: Request) -> Any:
+        return await service.prune_volumes(host(request), caller_of(request))
+
+    @router.post("/admin/volumes")
+    async def create_volume(request: Request) -> Any:
+        return JSONResponse(await service.create_volume(host(request), _body(request), caller_of(request)), status_code=201)
+
+    @router.delete("/admin/volumes/{name}")
+    async def remove_volume(request: Request, name: str) -> Any:
+        return await service.remove_volume(host(request), name, force=_flag(query(request, "force"), "force"), caller=caller_of(request))
+
+    @router.post("/admin/networks/prune")
+    async def prune_networks(request: Request) -> Any:
+        return await service.prune_networks(host(request), caller_of(request))
+
+    @router.post("/admin/networks")
+    async def create_network(request: Request) -> Any:
+        return JSONResponse(await service.create_network(host(request), _body(request), caller_of(request)), status_code=201)
+
+    @router.delete("/admin/networks/{network_id}")
+    async def remove_network(request: Request, network_id: str) -> Any:
+        return await service.remove_network(host(request), network_id, caller_of(request))
+
+    @router.post("/admin/stacks/{name}/down")
+    async def stack_down(request: Request, name: str) -> Any:
+        return await service.stack_down(host(request), name, caller_of(request))
+
+    return router

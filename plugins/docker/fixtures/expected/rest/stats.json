@@ -1,0 +1,88 @@
+{
+  "request": "GET /stats",
+  "status": 200,
+  "body": {
+    "host": "local",
+    "at": "2026-12-04T10:15:00Z",
+    "stats": [
+      {
+        "id": "79b03b2ec073d2c93a58c085fe175fbffe6216134b98aa57e62374aa616679a4",
+        "name": "db",
+        "cpuPercent": 100,
+        "memoryBytes": 268435456,
+        "memoryLimitBytes": 536870912,
+        "memoryPercent": 50,
+        "netRxBytes": 5600,
+        "netTxBytes": 7900,
+        "blockReadBytes": 1048576,
+        "blockWriteBytes": 2097152,
+        "pids": 12
+      },
+      {
+        "id": "ab4efe7b2f3b797a25e117861d935c3c026c65654497ac518aa73ffbd20d3fef",
+        "name": "internal-agent",
+        "cpuPercent": 0,
+        "memoryBytes": 1048576,
+        "memoryLimitBytes": 536870912,
+        "memoryPercent": 0.2,
+        "netRxBytes": 0,
+        "netTxBytes": 0,
+        "blockReadBytes": 0,
+        "blockWriteBytes": 0,
+        "pids": 1
+      },
+      {
+        "id": "cc8db42e0a2421003a597a5634a536730673cccf7b3396aad31fd9828cc9bf8c",
+        "name": "postgres-prod",
+        "cpuPercent": 200,
+        "memoryBytes": 536870912,
+        "memoryLimitBytes": 536870912,
+        "memoryPercent": 100,
+        "netRxBytes": 91000,
+        "netTxBytes": 81000,
+        "blockReadBytes": 5242880,
+        "blockWriteBytes": 10485760,
+        "pids": 20
+      },
+      {
+        "id": "9bde279ad12ac7df2fbd0c715b66b5a541ac5fbdf0b99fcd617903f276398931",
+        "name": "scheduler",
+        "cpuPercent": 0,
+        "memoryBytes": 20971520,
+        "memoryLimitBytes": 536870912,
+        "memoryPercent": 3.91,
+        "netRxBytes": 100,
+        "netTxBytes": 100,
+        "blockReadBytes": 0,
+        "blockWriteBytes": 0,
+        "pids": 3
+      },
+      {
+        "id": "bed3af926db9996933a56c0724f164c7e7328e1c6a3c43c4fd2b4008085a92b9",
+        "name": "toolbox",
+        "cpuPercent": 0,
+        "memoryBytes": 1048576,
+        "memoryLimitBytes": 536870912,
+        "memoryPercent": 0.2,
+        "netRxBytes": 0,
+        "netTxBytes": 0,
+        "blockReadBytes": 0,
+        "blockWriteBytes": 0,
+        "pids": 1
+      },
+      {
+        "id": "aa11bb223edafbdfe8dbd1349ef2c5ae783545a50a2502d1886b231de6aae0f6",
+        "name": "web",
+        "cpuPercent": 50,
+        "memoryBytes": 50331648,
+        "memoryLimitBytes": 536870912,
+        "memoryPercent": 9.38,
+        "netRxBytes": 1500,
+        "netTxBytes": 2600,
+        "blockReadBytes": 4096,
+        "blockWriteBytes": 8192,
+        "pids": 5
+      }
+    ]
+  }
+}

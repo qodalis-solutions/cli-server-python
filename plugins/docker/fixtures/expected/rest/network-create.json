@@ -1,0 +1,21 @@
+{
+  "request": "POST /admin/networks {\"name\":\"qd-net\",\"internal\":true,\"subnet\":\"10.60.0.0/24\"}",
+  "status": 201,
+  "body": {
+    "network": {
+      "id": "12cc03abe8906887ba21ec22509f4e3d4bcf87d8eb1371f192d87e419b505cd4",
+      "shortId": "12cc03abe890",
+      "name": "qd-net",
+      "driver": "bridge",
+      "scope": "local",
+      "internal": true,
+      "createdAt": "2026-12-04T10:15:00Z",
+      "subnets": [
+        "10.60.0.0/24"
+      ],
+      "containers": 0,
+      "stack": null,
+      "builtin": false
+    }
+  }
+}

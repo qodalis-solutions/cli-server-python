@@ -1,0 +1,184 @@
+{
+  "LayersSize": 1200000000,
+  "Images": [
+    {
+      "Id": "sha256:68a5da0a1fa6c1f6d05a30524e810d65ba83ac5b5a7302ca3ea3c970d9590339",
+      "Size": 192000000,
+      "SharedSize": 0,
+      "Containers": 1
+    },
+    {
+      "Id": "sha256:471b051ded5166676b19d2b90fc3d1ed585ea2867235f8869df7126776a022ef",
+      "Size": 435000000,
+      "SharedSize": 0,
+      "Containers": 2
+    },
+    {
+      "Id": "sha256:2085d1acef90ee86ecec13c27317b8b3115ed83bcd46b9f8464c27ea14efbfe1",
+      "Size": 117000000,
+      "SharedSize": 0,
+      "Containers": 1
+    },
+    {
+      "Id": "sha256:f5e9dc16a2157a89448b902ae79975370d0a1e77ca9dd07f00bf131054e893e6",
+      "Size": 88000000,
+      "SharedSize": 0,
+      "Containers": 2
+    },
+    {
+      "Id": "sha256:b972dd35e466140146468d84041f3c352c6524c601379bd4ce4e38f0de083f44",
+      "Size": 8000000,
+      "SharedSize": 0,
+      "Containers": 1
+    },
+    {
+      "Id": "sha256:139501e497d2f4a92f1548d3c07de8c74c12c677299e79602922e4bc74ce2629",
+      "Size": 52000000,
+      "SharedSize": 0,
+      "Containers": 1
+    },
+    {
+      "Id": "sha256:7c9437fb38f967515ace1c8baf4e13381fddb258b72db1752292477fd739e2ad",
+      "Size": 1500000,
+      "SharedSize": 0,
+      "Containers": 0
+    },
+    {
+      "Id": "sha256:63f4b12abc242c83793a3f779fe8404dbc697d8b656640a3f87db5103030b115",
+      "Size": 310000000,
+      "SharedSize": 0,
+      "Containers": 0
+    }
+  ],
+  "Containers": [
+    {
+      "Id": "aa11bb223edafbdfe8dbd1349ef2c5ae783545a50a2502d1886b231de6aae0f6",
+      "Names": [
+        "/web"
+      ],
+      "State": "running",
+      "SizeRw": 1048576,
+      "SizeRootFs": 9048576
+    },
+    {
+      "Id": "79b03b2ec073d2c93a58c085fe175fbffe6216134b98aa57e62374aa616679a4",
+      "Names": [
+        "/db"
+      ],
+      "State": "running",
+      "SizeRw": 52428800,
+      "SizeRootFs": 60428800
+    },
+    {
+      "Id": "aa11bb33a79c3d30b17f08559a0b8fb1cc19f6267322515777ab6489bfd37b4c",
+      "Names": [
+        "/cache"
+      ],
+      "State": "paused",
+      "SizeRw": 2097152,
+      "SizeRootFs": 10097152
+    },
+    {
+      "Id": "9bde279ad12ac7df2fbd0c715b66b5a541ac5fbdf0b99fcd617903f276398931",
+      "Names": [
+        "/scheduler"
+      ],
+      "State": "running",
+      "SizeRw": 4194304,
+      "SizeRootFs": 12194304
+    },
+    {
+      "Id": "cf6d6effe9fdb6c88276b28c43cd3640e0ce699337079772e347490f414568fc",
+      "Names": [
+        "/worker"
+      ],
+      "State": "exited",
+      "SizeRw": 3145728,
+      "SizeRootFs": 11145728
+    },
+    {
+      "Id": "bed3af926db9996933a56c0724f164c7e7328e1c6a3c43c4fd2b4008085a92b9",
+      "Names": [
+        "/toolbox"
+      ],
+      "State": "running",
+      "SizeRw": 0,
+      "SizeRootFs": 8000000
+    },
+    {
+      "Id": "ab4efe7b2f3b797a25e117861d935c3c026c65654497ac518aa73ffbd20d3fef",
+      "Names": [
+        "/internal-agent"
+      ],
+      "State": "running",
+      "SizeRw": 524288,
+      "SizeRootFs": 8524288
+    },
+    {
+      "Id": "cc8db42e0a2421003a597a5634a536730673cccf7b3396aad31fd9828cc9bf8c",
+      "Names": [
+        "/postgres-prod"
+      ],
+      "State": "running",
+      "SizeRw": 104857600,
+      "SizeRootFs": 112857600
+    }
+  ],
+  "Volumes": [
+    {
+      "Name": "shop_pgdata",
+      "UsageData": {
+        "RefCount": 1,
+        "Size": 73400320
+      }
+    },
+    {
+      "Name": "shop_cache",
+      "UsageData": {
+        "RefCount": 1,
+        "Size": 1048576
+      }
+    },
+    {
+      "Name": "prod_pgdata",
+      "UsageData": {
+        "RefCount": 1,
+        "Size": 209715200
+      }
+    },
+    {
+      "Name": "old_data",
+      "UsageData": {
+        "RefCount": 0,
+        "Size": 4194304
+      }
+    },
+    {
+      "Name": "jobs_state",
+      "UsageData": {
+        "RefCount": 0,
+        "Size": 1048576
+      }
+    }
+  ],
+  "BuildCache": [
+    {
+      "ID": "bc1",
+      "Size": 20971520,
+      "InUse": false,
+      "Shared": false
+    },
+    {
+      "ID": "bc2",
+      "Size": 10485760,
+      "InUse": true,
+      "Shared": false
+    },
+    {
+      "ID": "bc3",
+      "Size": 5242880,
+      "InUse": false,
+      "Shared": true
+    }
+  ]
+}

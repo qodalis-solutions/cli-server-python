@@ -1,0 +1,73 @@
+{
+  "Id": "cc8db42e0a2421003a597a5634a536730673cccf7b3396aad31fd9828cc9bf8c",
+  "Created": "2026-11-25T10:00:00.555555555Z",
+  "Path": "docker-entrypoint.sh",
+  "Args": [
+    "postgres"
+  ],
+  "State": {
+    "Status": "running",
+    "Running": true,
+    "Paused": false,
+    "Restarting": false,
+    "OOMKilled": false,
+    "Dead": false,
+    "Pid": 4013,
+    "ExitCode": 0,
+    "Error": "",
+    "StartedAt": "2026-11-25T10:00:04.123456789Z",
+    "FinishedAt": "0001-01-01T00:00:00Z",
+    "Health": {
+      "Status": "healthy",
+      "FailingStreak": 0,
+      "Log": []
+    }
+  },
+  "Image": "sha256:471b051ded5166676b19d2b90fc3d1ed585ea2867235f8869df7126776a022ef",
+  "Name": "/postgres-prod",
+  "RestartCount": 0,
+  "Driver": "overlayfs",
+  "Platform": "linux",
+  "HostConfig": {
+    "NetworkMode": "bridge",
+    "RestartPolicy": {
+      "Name": "always",
+      "MaximumRetryCount": 0
+    }
+  },
+  "Mounts": [
+    {
+      "Type": "volume",
+      "Name": "prod_pgdata",
+      "Source": "/var/lib/docker/volumes/prod_pgdata/_data",
+      "Destination": "/var/lib/postgresql/data",
+      "Driver": "local",
+      "Mode": "z",
+      "RW": true,
+      "Propagation": ""
+    }
+  ],
+  "Config": {
+    "Hostname": "cc8db42e0a24",
+    "Tty": false,
+    "Env": [
+      "POSTGRES_PASSWORD=prodpass",
+      "POSTGRES_DB=prod"
+    ],
+    "Cmd": [
+      "postgres"
+    ],
+    "Image": "postgres:17",
+    "Labels": {}
+  },
+  "NetworkSettings": {
+    "Networks": {
+      "bridge": {
+        "NetworkID": "39d8b63b425b45d8ace7da5bb9765395172d694ae73a18869531b8f270eafcba",
+        "Gateway": "172.17.0.1",
+        "IPAddress": "172.17.0.4",
+        "MacAddress": "02:42:ac:11:00:02"
+      }
+    }
+  }
+}

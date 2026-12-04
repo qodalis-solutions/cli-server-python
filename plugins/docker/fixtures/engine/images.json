@@ -1,0 +1,127 @@
+[
+  {
+    "Id": "sha256:68a5da0a1fa6c1f6d05a30524e810d65ba83ac5b5a7302ca3ea3c970d9590339",
+    "ParentId": "",
+    "RepoTags": [
+      "nginx:1.27",
+      "nginx:latest"
+    ],
+    "RepoDigests": [
+      "nginx@sha256:08ac5c4d03a24f2f9e5b50330a8a6314be1716faaac4c0bc5bd4824ef896ac3e"
+    ],
+    "Created": 1795161600,
+    "Size": 192000000,
+    "SharedSize": -1,
+    "VirtualSize": 192000000,
+    "Labels": null,
+    "Containers": -1
+  },
+  {
+    "Id": "sha256:471b051ded5166676b19d2b90fc3d1ed585ea2867235f8869df7126776a022ef",
+    "ParentId": "",
+    "RepoTags": [
+      "postgres:17"
+    ],
+    "RepoDigests": [
+      "postgres@sha256:d1097592767c18b851bd7adc1bac88d6cbdf7b956a1b6df256bd481eb34f657f"
+    ],
+    "Created": 1795608000,
+    "Size": 435000000,
+    "SharedSize": -1,
+    "VirtualSize": 435000000,
+    "Labels": null,
+    "Containers": -1
+  },
+  {
+    "Id": "sha256:2085d1acef90ee86ecec13c27317b8b3115ed83bcd46b9f8464c27ea14efbfe1",
+    "ParentId": "",
+    "RepoTags": [
+      "redis:7"
+    ],
+    "RepoDigests": [
+      "redis@sha256:efe6d8440017153acdb4758b1e4da590aa77c438dfcee2ff9bfc01a048a66329"
+    ],
+    "Created": 1794303000,
+    "Size": 117000000,
+    "SharedSize": -1,
+    "VirtualSize": 117000000,
+    "Labels": null,
+    "Containers": -1
+  },
+  {
+    "Id": "sha256:f5e9dc16a2157a89448b902ae79975370d0a1e77ca9dd07f00bf131054e893e6",
+    "ParentId": "",
+    "RepoTags": [
+      "shop/jobs:2.3"
+    ],
+    "RepoDigests": [
+      "shop/jobs@sha256:7f8f7a77f4cd6ebbc792a6975addbede2d4463e0d47c09e7d294bb57ea3a5187"
+    ],
+    "Created": 1796316300,
+    "Size": 88000000,
+    "SharedSize": -1,
+    "VirtualSize": 88000000,
+    "Labels": null,
+    "Containers": -1
+  },
+  {
+    "Id": "sha256:b972dd35e466140146468d84041f3c352c6524c601379bd4ce4e38f0de083f44",
+    "ParentId": "",
+    "RepoTags": [
+      "alpine:3.20"
+    ],
+    "RepoDigests": [
+      "alpine@sha256:6842053d52bad956b27d9fb3d462cdb07d32ab32dd7e8e53bd1a43890d43e0ac"
+    ],
+    "Created": 1790812800,
+    "Size": 8000000,
+    "SharedSize": -1,
+    "VirtualSize": 8000000,
+    "Labels": null,
+    "Containers": -1
+  },
+  {
+    "Id": "sha256:139501e497d2f4a92f1548d3c07de8c74c12c677299e79602922e4bc74ce2629",
+    "ParentId": "",
+    "RepoTags": [
+      "qodalis/agent:1"
+    ],
+    "RepoDigests": [
+      "qodalis/agent@sha256:74fcf378cb4787f460a08a65fd1eb7fb58f320d7b1be07a117c85d3dd1707d19"
+    ],
+    "Created": 1794736800,
+    "Size": 52000000,
+    "SharedSize": -1,
+    "VirtualSize": 52000000,
+    "Labels": null,
+    "Containers": -1
+  },
+  {
+    "Id": "sha256:7c9437fb38f967515ace1c8baf4e13381fddb258b72db1752292477fd739e2ad",
+    "ParentId": "",
+    "RepoTags": [
+      "busybox:musl"
+    ],
+    "RepoDigests": [
+      "busybox@sha256:9304a64ea9aea85c262b79611630364daf1a4b6da4a09418704d743a4c56695f"
+    ],
+    "Created": 1789171200,
+    "Size": 1500000,
+    "SharedSize": -1,
+    "VirtualSize": 1500000,
+    "Labels": null,
+    "Containers": -1
+  },
+  {
+    "Id": "sha256:63f4b12abc242c83793a3f779fe8404dbc697d8b656640a3f87db5103030b115",
+    "ParentId": "",
+    "RepoTags": null,
+    "RepoDigests": [],
+    "Created": 1793491200,
+    "Size": 310000000,
+    "SharedSize": -1,
+    "VirtualSize": 310000000,
+    "Labels": null,
+    "Containers": -1
+  }
+]

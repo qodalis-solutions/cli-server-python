@@ -1,0 +1,7 @@
+{
+  "request": "DELETE /admin/volumes/shop_pgdata",
+  "status": 409,
+  "body": {
+    "error": "remove shop_pgdata: volume is in use - [79b03b2ec073d2c93a58c085fe175fbffe6216134b98aa57e62374aa616679a4]"
+  }
+}

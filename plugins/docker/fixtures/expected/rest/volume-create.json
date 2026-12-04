@@ -1,0 +1,17 @@
+{
+  "request": "POST /admin/volumes {\"name\":\"qd-vol\",\"labels\":{\"a\":\"b\"}}",
+  "status": 201,
+  "body": {
+    "volume": {
+      "name": "qd-vol",
+      "driver": "local",
+      "mountpoint": "/var/lib/docker/volumes/qd-vol/_data",
+      "createdAt": "2026-12-04T10:15:00Z",
+      "labels": {
+        "a": "b"
+      },
+      "stack": null,
+      "inUse": false
+    }
+  }
+}

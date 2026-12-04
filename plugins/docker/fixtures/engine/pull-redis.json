@@ -1,0 +1,59 @@
+[
+  {
+    "status": "Pulling from library/redis",
+    "id": "7"
+  },
+  {
+    "status": "Pulling fs layer",
+    "progressDetail": {},
+    "id": "aaa111aaa111"
+  },
+  {
+    "status": "Pulling fs layer",
+    "progressDetail": {},
+    "id": "bbb222bbb222"
+  },
+  {
+    "status": "Downloading",
+    "progressDetail": {
+      "current": 500000,
+      "total": 1000000
+    },
+    "progress": "[=====>     ]  500kB/1MB",
+    "id": "aaa111aaa111"
+  },
+  {
+    "status": "Downloading",
+    "progressDetail": {
+      "current": 1000000,
+      "total": 1000000
+    },
+    "progress": "[==========]  1MB/1MB",
+    "id": "aaa111aaa111"
+  },
+  {
+    "status": "Downloading",
+    "progressDetail": {
+      "current": 500000,
+      "total": 500000
+    },
+    "progress": "[==========]  500kB/500kB",
+    "id": "bbb222bbb222"
+  },
+  {
+    "status": "Pull complete",
+    "progressDetail": {},
+    "id": "aaa111aaa111"
+  },
+  {
+    "status": "Pull complete",
+    "progressDetail": {},
+    "id": "bbb222bbb222"
+  },
+  {
+    "status": "Digest: sha256:efe6d8440017153acdb4758b1e4da590aa77c438dfcee2ff9bfc01a048a66329"
+  },
+  {
+    "status": "Status: Downloaded newer image for redis:7"
+  }
+]

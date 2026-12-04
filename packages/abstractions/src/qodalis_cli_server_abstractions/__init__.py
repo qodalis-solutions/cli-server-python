@@ -3,7 +3,7 @@ __plugin_icon__ = "🧱"
 
 from .cli_command_author import ICliCommandAuthor, CliCommandAuthor, DEFAULT_LIBRARY_AUTHOR
 from .cli_process_command import CliProcessCommand
-from .shell_words import split_shell_words, join_shell_words, get_positionals, get_positional_text
+from .shell_words import split_shell_words, join_shell_words, get_positionals, get_positional_text, quote_shell_word
 from .cli_command_parameter_descriptor import (
     ICliCommandParameterDescriptor,
     CliCommandParameterDescriptor,
@@ -122,6 +122,7 @@ __all__ = [
     "CliCommandRefusal",
     "split_shell_words",
     "join_shell_words",
+    "quote_shell_word",
     "get_positionals",
     "get_positional_text",
     "ICliCommandParameterDescriptor",

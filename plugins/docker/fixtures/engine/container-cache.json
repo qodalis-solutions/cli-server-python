@@ -1,0 +1,72 @@
+{
+  "Id": "aa11bb33a79c3d30b17f08559a0b8fb1cc19f6267322515777ab6489bfd37b4c",
+  "Created": "2026-12-04T08:00:00.555555555Z",
+  "Path": "docker-entrypoint.sh",
+  "Args": [
+    "redis-server"
+  ],
+  "State": {
+    "Status": "paused",
+    "Running": false,
+    "Paused": true,
+    "Restarting": false,
+    "OOMKilled": false,
+    "Dead": false,
+    "Pid": 4005,
+    "ExitCode": 0,
+    "Error": "",
+    "StartedAt": "2026-12-04T08:00:04.123456789Z",
+    "FinishedAt": "0001-01-01T00:00:00Z"
+  },
+  "Image": "sha256:2085d1acef90ee86ecec13c27317b8b3115ed83bcd46b9f8464c27ea14efbfe1",
+  "Name": "/cache",
+  "RestartCount": 0,
+  "Driver": "overlayfs",
+  "Platform": "linux",
+  "HostConfig": {
+    "NetworkMode": "shop_default",
+    "RestartPolicy": {
+      "Name": "",
+      "MaximumRetryCount": 0
+    }
+  },
+  "Mounts": [
+    {
+      "Type": "volume",
+      "Name": "shop_cache",
+      "Source": "/var/lib/docker/volumes/shop_cache/_data",
+      "Destination": "/data",
+      "Driver": "local",
+      "Mode": "z",
+      "RW": true,
+      "Propagation": ""
+    }
+  ],
+  "Config": {
+    "Hostname": "aa11bb33a79c",
+    "Tty": false,
+    "Env": [
+      "REDIS_VERSION=7.4.1"
+    ],
+    "Cmd": [
+      "redis-server"
+    ],
+    "Image": "redis:7",
+    "Labels": {
+      "com.docker.compose.project": "shop",
+      "com.docker.compose.service": "cache",
+      "com.docker.compose.project.working_dir": "/srv/shop",
+      "com.docker.compose.project.config_files": "/srv/shop/docker-compose.yml"
+    }
+  },
+  "NetworkSettings": {
+    "Networks": {
+      "shop_default": {
+        "NetworkID": "1ab5e9ea286e03b7dfb5aa4b704b14b1a120d05202b8dbaeb1529e933df0f274",
+        "Gateway": "172.20.0.1",
+        "IPAddress": "172.20.0.4",
+        "MacAddress": "02:42:ac:11:00:02"
+      }
+    }
+  }
+}

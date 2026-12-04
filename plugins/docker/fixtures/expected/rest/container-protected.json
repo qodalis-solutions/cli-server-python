@@ -1,0 +1,7 @@
+{
+  "request": "POST /containers/postgres-prod/restart",
+  "status": 409,
+  "body": {
+    "error": "container postgres-prod is protected"
+  }
+}

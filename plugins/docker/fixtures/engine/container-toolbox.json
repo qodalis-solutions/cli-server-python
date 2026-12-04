@@ -1,0 +1,56 @@
+{
+  "Id": "bed3af926db9996933a56c0724f164c7e7328e1c6a3c43c4fd2b4008085a92b9",
+  "Created": "2026-12-01T10:00:00.555555555Z",
+  "Path": "sleep",
+  "Args": [
+    "infinity"
+  ],
+  "State": {
+    "Status": "running",
+    "Running": true,
+    "Paused": false,
+    "Restarting": false,
+    "OOMKilled": false,
+    "Dead": false,
+    "Pid": 4007,
+    "ExitCode": 0,
+    "Error": "",
+    "StartedAt": "2026-12-01T10:00:02.123456789Z",
+    "FinishedAt": "0001-01-01T00:00:00Z"
+  },
+  "Image": "sha256:b972dd35e466140146468d84041f3c352c6524c601379bd4ce4e38f0de083f44",
+  "Name": "/toolbox",
+  "RestartCount": 0,
+  "Driver": "overlayfs",
+  "Platform": "linux",
+  "HostConfig": {
+    "NetworkMode": "bridge",
+    "RestartPolicy": {
+      "Name": "",
+      "MaximumRetryCount": 0
+    }
+  },
+  "Mounts": [],
+  "Config": {
+    "Hostname": "bed3af926db9",
+    "Tty": true,
+    "Env": [
+      "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+    ],
+    "Cmd": [
+      "infinity"
+    ],
+    "Image": "alpine:3.20",
+    "Labels": {}
+  },
+  "NetworkSettings": {
+    "Networks": {
+      "bridge": {
+        "NetworkID": "39d8b63b425b45d8ace7da5bb9765395172d694ae73a18869531b8f270eafcba",
+        "Gateway": "172.17.0.1",
+        "IPAddress": "172.17.0.2",
+        "MacAddress": "02:42:ac:11:00:02"
+      }
+    }
+  }
+}

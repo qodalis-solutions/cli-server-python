@@ -1,0 +1,10 @@
+{
+  "request": "POST /exec/web {\"command\":[\"sh\",\"-c\",\"exit 3\"]}",
+  "status": 200,
+  "body": {
+    "exitCode": 3,
+    "stdout": "",
+    "stderr": "failing on purpose\n",
+    "truncated": false
+  }
+}

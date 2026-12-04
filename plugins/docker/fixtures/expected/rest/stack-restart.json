@@ -1,0 +1,22 @@
+{
+  "request": "POST /stacks/shop/restart",
+  "status": 200,
+  "body": {
+    "ok": false,
+    "results": [
+      {
+        "container": "cache",
+        "ok": true
+      },
+      {
+        "container": "db",
+        "ok": false,
+        "error": "container db is protected"
+      },
+      {
+        "container": "web",
+        "ok": true
+      }
+    ]
+  }
+}

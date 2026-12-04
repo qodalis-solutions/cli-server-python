@@ -1,0 +1,18 @@
+{
+  "ID": "FAKE:ENGINE:0001",
+  "Containers": 8,
+  "ContainersRunning": 6,
+  "ContainersPaused": 1,
+  "ContainersStopped": 1,
+  "Images": 8,
+  "Driver": "overlay2",
+  "DockerRootDir": "/var/lib/docker",
+  "Name": "docker-host",
+  "NCPU": 4,
+  "MemTotal": 8348286976,
+  "OperatingSystem": "Ubuntu 24.04.1 LTS",
+  "OSType": "linux",
+  "Architecture": "x86_64",
+  "KernelVersion": "6.8.0-49-generic",
+  "ServerVersion": "27.4.1"
+}

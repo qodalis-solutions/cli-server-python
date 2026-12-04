@@ -1,0 +1,27 @@
+{
+  "request": "POST /images/pull {\"image\":\"broken/image\"}",
+  "status": 202,
+  "body": {
+    "operation": {
+      "id": "op-1",
+      "kind": "pull",
+      "title": "Pull broken/image:latest",
+      "state": "running",
+      "startedAt": "2026-12-04T10:15:00Z",
+      "progress": null,
+      "host": "local"
+    }
+  },
+  "operation": {
+    "id": "op-1",
+    "kind": "pull",
+    "title": "Pull broken/image:latest",
+    "state": "failed",
+    "startedAt": "2026-12-04T10:15:00Z",
+    "progress": null,
+    "host": "local",
+    "message": "Pulling fs layer",
+    "finishedAt": "2026-12-04T10:15:00Z",
+    "error": "unexpected EOF"
+  }
+}

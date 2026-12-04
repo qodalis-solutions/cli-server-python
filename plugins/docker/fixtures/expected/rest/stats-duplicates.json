@@ -1,0 +1,23 @@
+{
+  "request": "GET /stats?ids=web,aa11bb2,web",
+  "status": 200,
+  "body": {
+    "host": "local",
+    "at": "2026-12-04T10:15:00Z",
+    "stats": [
+      {
+        "id": "aa11bb223edafbdfe8dbd1349ef2c5ae783545a50a2502d1886b231de6aae0f6",
+        "name": "web",
+        "cpuPercent": 50,
+        "memoryBytes": 50331648,
+        "memoryLimitBytes": 536870912,
+        "memoryPercent": 9.38,
+        "netRxBytes": 1500,
+        "netTxBytes": 2600,
+        "blockReadBytes": 4096,
+        "blockWriteBytes": 8192,
+        "pids": 5
+      }
+    ]
+  }
+}

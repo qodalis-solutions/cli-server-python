@@ -1,0 +1,59 @@
+[
+  {
+    "status": "Pulling from library/nginx",
+    "id": "1.27"
+  },
+  {
+    "status": "Pulling fs layer",
+    "progressDetail": {},
+    "id": "aaa111aaa111"
+  },
+  {
+    "status": "Pulling fs layer",
+    "progressDetail": {},
+    "id": "bbb222bbb222"
+  },
+  {
+    "status": "Downloading",
+    "progressDetail": {
+      "current": 500000,
+      "total": 1000000
+    },
+    "progress": "[=====>     ]  500kB/1MB",
+    "id": "aaa111aaa111"
+  },
+  {
+    "status": "Downloading",
+    "progressDetail": {
+      "current": 1000000,
+      "total": 1000000
+    },
+    "progress": "[==========]  1MB/1MB",
+    "id": "aaa111aaa111"
+  },
+  {
+    "status": "Downloading",
+    "progressDetail": {
+      "current": 500000,
+      "total": 500000
+    },
+    "progress": "[==========]  500kB/500kB",
+    "id": "bbb222bbb222"
+  },
+  {
+    "status": "Pull complete",
+    "progressDetail": {},
+    "id": "aaa111aaa111"
+  },
+  {
+    "status": "Pull complete",
+    "progressDetail": {},
+    "id": "bbb222bbb222"
+  },
+  {
+    "status": "Digest: sha256:08ac5c4d03a24f2f9e5b50330a8a6314be1716faaac4c0bc5bd4824ef896ac3e"
+  },
+  {
+    "status": "Status: Downloaded newer image for nginx:1.27"
+  }
+]

@@ -1,0 +1,11 @@
+{
+  "request": "POST /admin/volumes/prune",
+  "status": 200,
+  "body": {
+    "removed": [
+      "jobs_state",
+      "old_data"
+    ],
+    "reclaimedBytes": 5242880
+  }
+}

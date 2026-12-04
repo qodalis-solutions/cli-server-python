@@ -1,0 +1,17 @@
+[
+  {
+    "stream": "stdout",
+    "time": "2026-12-04T10:10:01.000000000Z",
+    "text": "worker started"
+  },
+  {
+    "stream": "stderr",
+    "time": "2026-12-04T10:11:59.000000000Z",
+    "text": "fatal: cannot connect to the queue"
+  },
+  {
+    "stream": "stdout",
+    "time": "2026-12-04T10:12:00.000000000Z",
+    "text": "worker exiting"
+  }
+]
