@@ -1,0 +1,71 @@
+"""``GET /api/v1/qcli/commands`` with the Docker plugin mounted, and a guard that every registered processor maps to a descriptor.
+
+The byte-identical transcript tests run commands through ``/execute``; only ``/commands`` maps a processor's metadata
+(``examples``, ``parameters``, ...) into a descriptor, so a wrongly shaped attribute surfaced only there."""
+
+from __future__ import annotations
+
+from typing import Any, Iterator
+
+import pytest
+
+from qodalis_cli.controllers.cli_controller import _map_to_descriptor
+from qodalis_cli_server_abstractions import CliCommandExample, CliCommandParameterDescriptor
+
+from .docker_helpers import start_docker
+
+#: The sub-command tree of the Node plugin (``plugins/docker/commands.ts``).
+EXPECTED_TREE = {
+    "hosts": {}, "ps": {}, "inspect": {}, "logs": {}, "stats": {},
+    "start": {}, "stop": {}, "restart": {}, "kill": {}, "pause": {}, "unpause": {},
+    "rm": {}, "exec": {}, "images": {"prune": {}}, "pull": {}, "rmi": {},
+    "stacks": {"show": {}, "up": {}, "start": {}, "stop": {}, "restart": {}, "pull": {}, "down": {}, "rm": {}},
+    "volumes": {"inspect": {}, "create": {}, "rm": {}, "prune": {}},
+    "networks": {"inspect": {}, "create": {}, "rm": {}, "prune": {}},
+    "system": {"info": {}, "df": {}, "events": {}},
+}
+
+
+def _tree(descriptor: dict[str, Any]) -> dict[str, Any]:
+    return {p["command"]: _tree(p) for p in descriptor.get("processors") or []}
+
+
+@pytest.fixture()
+def docker() -> Iterator[Any]:
+    h = start_docker()
+    yield h
+    h.close()
+
+
+def test_commands_lists_docker_with_the_node_sub_command_tree(docker: Any) -> None:
+    response = docker.client.get("/api/v1/qcli/commands")
+    assert response.status_code == 200
+    root = next(c for c in response.json() if c["command"] == "docker")
+    assert _tree(root) == EXPECTED_TREE
+    up = next(p for p in next(p for p in root["processors"] if p["command"] == "stacks")["processors"] if p["command"] == "up")
+    assert up["examples"] == [{"command": "docker stacks up shop --pull"}]
+
+
+def _walk(processor: Any) -> Iterator[Any]:
+    yield processor
+    for sub in processor.processors or []:
+        yield from _walk(sub)
+
+
+def test_every_registered_processor_maps_to_a_descriptor(docker: Any) -> None:
+    from qodalis_cli import CliServerOptions, create_cli_server
+
+    plain = create_cli_server(CliServerOptions())
+    roots = [*plain.registry.processors, *docker.cli.registry.processors]
+    assert any(p.command == "docker" for p in roots)
+    for root in roots:
+        for p in _walk(root):
+            try:
+                _map_to_descriptor(p)
+            except Exception as error:  # pragma: no cover - the message names the processor
+                pytest.fail(f"{p.command!r} ({type(p).__name__}) does not map to a descriptor: {error!r}")
+            for example in getattr(p, "examples", None) or []:
+                assert isinstance(example, CliCommandExample), f"{p.command!r}: example {example!r}"
+            for parameter in p.parameters or []:
+                assert isinstance(parameter, CliCommandParameterDescriptor), f"{p.command!r}: parameter {parameter!r}"
+            assert all(isinstance(a, str) for a in (getattr(p, "aliases", None) or []))
