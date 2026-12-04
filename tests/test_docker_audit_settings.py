@@ -146,12 +146,13 @@ def test_no_audit_log_no_entries_and_a_failing_sink_never_fails_the_action(docke
 # -- settings ----------------------------------------------------------------------------------------------------------
 
 
-def test_declares_the_sixteen_settings_of_the_contract_with_their_types_and_defaults() -> None:
+def test_declares_the_eighteen_settings_of_the_contract_with_their_types_and_defaults() -> None:
     settings = docker_settings()
     assert [(s.key, s.type, s.default, s.required is True) for s in settings] == [
         ("endpoint", "string", None, True), ("tlsCa", "string", None, False), ("tlsCert", "string", None, False), ("tlsKey", "string", None, False), ("tlsVerify", "boolean", True, False),
         ("hosts", "json", {}, False), ("readOnly", "boolean", False, False), ("hide", "string[]", [], False), ("protect", "string[]", [], False),
         ("composeRoots", "string[]", [], False), ("allowUnprotected", "boolean", False, False),
+        ("bindMounts", "string[]", [], False), ("allowPrivileged", "boolean", False, False),
         ("composeCommand", "string", "docker compose", False), ("composeHosts", "string[]", ["local"], False), ("composeEnv", "string[]", [], False),
         ("composeTimeoutSeconds", "number", 900, False), ("timeoutSeconds", "number", 15, False),
     ]
@@ -166,8 +167,8 @@ def test_reads_the_values_trimmed_strings_a_hosts_object_or_its_json_text_lists_
     }
     s = read_docker_settings(lambda k: values.get(k))
     assert (s.endpoint, s.tls_ca, s.tls_cert, s.tls_key, s.tls_verify) == ("unix:///var/run/docker.sock", None, None, None, False)
-    assert (s.hosts, s.read_only, s.hide, s.protect, s.compose_roots, s.allow_unprotected, s.timeout_seconds) == (
-        {"a": {"endpoint": "tcp://a:2375"}}, True, ["x*"], ["label:a"], [], False, 120,
+    assert (s.hosts, s.read_only, s.hide, s.protect, s.compose_roots, s.allow_unprotected, s.bind_mounts, s.allow_privileged, s.timeout_seconds) == (
+        {"a": {"endpoint": "tcp://a:2375"}}, True, ["x*"], ["label:a"], [], False, [], False, 120,
     )
     d = read_docker_settings(lambda k: None)
     assert (d.endpoint, d.tls_verify, d.hosts, d.read_only, d.hide, d.protect, d.timeout_seconds) == ("", True, {}, False, [], [], 15)
