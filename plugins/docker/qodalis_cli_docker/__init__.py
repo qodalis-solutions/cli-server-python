@@ -10,7 +10,8 @@ from .console_page import DOCKER_CONSOLE_PAGE, DOCKER_CONSOLE_PREFIX
 from .controller import DOCKER_ADMIN, DOCKER_EXEC, DOCKER_MANAGE, DOCKER_PREFIX, DOCKER_READ, create_docker_router
 from .engine import DockerError, DockerHostConfig, EngineClient, parse_endpoint
 from .exec_socket import EXEC_SOCKET_PATH, create_exec_handler
-from .service import DockerService
+from .service import UNPROTECTED_TEXT, DockerCaller, DockerService, read_compose_file
+from .shapes import container_name
 from .settings import DockerSettings, docker_settings, read_docker_settings
 
 __all__ = [
@@ -22,18 +23,22 @@ __all__ = [
     "DOCKER_PERMISSION_ENTRIES",
     "DOCKER_PREFIX",
     "DOCKER_READ",
+    "UNPROTECTED_TEXT",
     "EXEC_SOCKET_PATH",
     "CliDockerBuilder",
     "CliDockerPlugin",
+    "DockerCaller",
     "DockerError",
     "DockerHostConfig",
     "DockerModule",
     "DockerService",
     "DockerSettings",
     "EngineClient",
+    "container_name",
     "create_docker_router",
     "create_exec_handler",
     "docker_settings",
     "parse_endpoint",
+    "read_compose_file",
     "read_docker_settings",
 ]
