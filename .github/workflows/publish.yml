@@ -26,6 +26,7 @@ jobs:
           pip install ./plugins/filesystem-sqlite
           pip install ./plugins/filesystem-s3
           pip install ./plugins/weather
+          pip install ./plugins/docker
           pip install ./plugins/jobs
           pip install ./plugins/audit
           pip install ./plugins/users
@@ -71,7 +72,7 @@ jobs:
       - name: Embed the Console pages
         run: |
           for pair in jobs:jobs:qodalis_cli_jobs audit:audit:qodalis_cli_audit weather:weather:qodalis_cli_weather \
-                      filesystem:filesystem:qodalis_cli_filesystem data-explorer:data-explorer:qodalis_cli_data_explorer; do
+                      docker:docker:qodalis_cli_docker filesystem:filesystem:qodalis_cli_filesystem data-explorer:data-explorer:qodalis_cli_data_explorer; do
             IFS=: read -r plugin module package <<< "$pair"
             npm install --no-save --no-package-lock --ignore-scripts --prefix plugins/$plugin @qodalis/console-module-$module
             python plugins/$plugin/scripts/copy_console.py
@@ -161,6 +162,20 @@ jobs:
         with:
           password: ${{ secrets.PYPI_TOKEN }}
           packages-dir: dist-plugin-weather/
+          skip-existing: true
+          verbose: true
+          attestations: false
+
+      - name: Build docker plugin
+        run: |
+          python -m build plugins/docker/ --outdir dist-plugin-docker/
+          python -m zipfile -l dist-plugin-docker/*.whl | grep -q "qodalis_cli_docker/console/extension.js"
+
+      - name: Publish docker plugin to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          password: ${{ secrets.PYPI_TOKEN }}
+          packages-dir: dist-plugin-docker/
           skip-existing: true
           verbose: true
           attestations: false

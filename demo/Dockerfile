@@ -27,6 +27,7 @@ RUN pip install --no-cache-dir ./plugins/filesystem \
     && pip install --no-cache-dir ./plugins/filesystem-sqlite \
     && (pip install --no-cache-dir ./plugins/filesystem-s3 || true) \
     && pip install --no-cache-dir ./plugins/weather \
+    && pip install --no-cache-dir ./plugins/docker \
     && pip install --no-cache-dir ./plugins/jobs \
     && pip install --no-cache-dir ./plugins/audit \
     && pip install --no-cache-dir ./plugins/users \
