@@ -157,7 +157,8 @@ async def _iter_body(reader: asyncio.StreamReader, head: _Head) -> AsyncIterator
         while True:
             size_line = await reader.readline()
             if not size_line:
-                return
+                # the connection ended where a chunk should begin: the body is not complete
+                raise asyncio.IncompleteReadError(b"", None)
             size = int(size_line.split(b";")[0].strip() or b"0", 16)
             if size == 0:
                 # trailers, then the end
