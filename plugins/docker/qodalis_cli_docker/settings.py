@@ -52,6 +52,17 @@ def docker_settings() -> list[CliConfigSettingDefinition]:
                         "root-equivalent: leave it off unless the server is not reachable by anyone else",
         ),
         CliConfigSettingDefinition(
+            key="bindMounts", label="Bind-mountable folders", type="string[]", default=[],
+            description="Host folders a created or edited container may bind-mount (absolute paths); a bind source must be one of them or "
+                        "lie under one. The folders are on the engine's machine, so list only folders whose content the admins control. "
+                        "Empty: bind mounts are refused",
+        ),
+        CliConfigSettingDefinition(
+            key="allowPrivileged", label="Allow privileged containers", type="boolean", default=False,
+            description="Allow a created or edited container to ask for power over the host: privileged, capAdd, devices, securityOpt and the "
+                        "host network, pid, ipc, userns and cgroupns modes. An edit keeps what the container already has",
+        ),
+        CliConfigSettingDefinition(
             key="composeCommand", label="Compose command", type="string", default="docker compose", validation=CliConfigValidation(max=500),
             description="The compose CLI, words split like a shell line and run without a shell: docker compose (default) or "
                         "docker-compose. It must be installed on the machine the server runs on",
@@ -87,6 +98,7 @@ class DockerSettings:
         hide: Optional[list[str]] = None, protect: Optional[list[str]] = None, timeout_seconds: float = 15,
         compose_roots: Optional[list[str]] = None, allow_unprotected: bool = False, compose_command: str = "docker compose",
         compose_timeout_seconds: float = 900, compose_hosts: Optional[list[str]] = None, compose_env: Optional[list[str]] = None,
+        bind_mounts: Optional[list[str]] = None, allow_privileged: bool = False,
     ) -> None:
         self.endpoint = endpoint
         self.tls_ca = tls_ca
@@ -111,6 +123,10 @@ class DockerSettings:
         self.compose_hosts: list[str] = compose_hosts if compose_hosts is not None else ["local"]
         #: Names of the server's environment variables the compose CLI may see.
         self.compose_env: list[str] = compose_env if compose_env is not None else []
+        #: Host folders a created or edited container may bind-mount (absolute paths; empty: no bind mounts).
+        self.bind_mounts: list[str] = bind_mounts if bind_mounts is not None else []
+        #: Allow the settings that give a container power over the host (privileged, capAdd, devices, host namespaces, ...).
+        self.allow_privileged = allow_privileged
 
     def __repr__(self) -> str:  # never shows key paths
         return f"DockerSettings(endpoint={self.endpoint!r}, read_only={self.read_only!r})"
@@ -168,5 +184,7 @@ def read_docker_settings(value: Callable[[str], Any]) -> DockerSettings:
         compose_timeout_seconds=int(compose_timeout) if compose_timeout.is_integer() else compose_timeout,
         compose_hosts=_list(raw_hosts) if raw_hosts is not None else ["local"],
         compose_env=_list(value("composeEnv")),
+        bind_mounts=_list(value("bindMounts")),
+        allow_privileged=value("allowPrivileged") is True,
         timeout_seconds=int(timeout) if timeout.is_integer() else timeout,
     )

@@ -244,6 +244,18 @@ def create_docker_router(service: DockerService) -> APIRouter:
         return await service.exec(host(request), ref, _body(request), caller_of(request))
 
     # ---- admin ----
+    @router.post("/admin/containers")
+    async def create_container(request: Request) -> Any:
+        return JSONResponse({"operation": await service.create_container(host(request), _body(request), caller_of(request))}, status_code=202)
+
+    @router.get("/admin/containers/{ref}/spec")
+    async def container_spec(request: Request, ref: str) -> Any:
+        return await service.container_spec(host(request), ref)
+
+    @router.put("/admin/containers/{ref}")
+    async def update_container(request: Request, ref: str) -> Any:
+        return JSONResponse({"operation": await service.update_container(host(request), ref, _body(request), caller_of(request))}, status_code=202)
+
     @router.post("/admin/containers/prune")
     async def prune_containers(request: Request) -> Any:
         return await service.prune_containers(host(request), caller_of(request))
