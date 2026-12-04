@@ -300,6 +300,7 @@ class _PsProcessor(_DockerProcessor):
     command = "ps"
     description = "Lists containers (the running ones; --all for every one)"
     aliases = ["ls"]
+    examples = [CliCommandExample("docker ps --all --stack shop", "Every container of the stack shop")]
     parameters = [_HOST, CliCommandParameterDescriptor("all", "Include stopped containers", False, "boolean", aliases=["a"]),
                   CliCommandParameterDescriptor("stack", "Only this compose stack", False, "string"), _JSON]
 
@@ -394,6 +395,7 @@ class _InspectProcessor(_DockerProcessor):
 class _LogsProcessor(_DockerProcessor):
     command = "logs"
     description = "Shows the log of a container"
+    examples = [CliCommandExample("docker logs web --tail 50 --since 10m", "The last 50 lines of the last ten minutes")]
     value_required = True
     parameters = [
         _HOST,
@@ -507,6 +509,7 @@ class _ActionProcessor(_DockerProcessor):
         self.action = action
         self.command = action
         self.description = f"{action[0].upper()}{action[1:]}s one or more containers"
+        self.examples = [CliCommandExample(f"docker {action} web db")]
 
     async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
         async def body() -> Optional[int]:
@@ -644,6 +647,12 @@ def _exec_from_parsed_args(command: CliProcessCommand) -> _ExecInvocation:
 class _ExecProcessor(_DockerProcessor):
     command = "exec"
     description = "Runs a command in a running container and prints its output"
+    examples = [
+        CliCommandExample("docker exec web nginx -t", "Run a command"),
+        CliCommandExample("docker exec db ls -la /var/lib", "Everything after the container is the command, flags included"),
+        CliCommandExample('docker exec -u root web sh -c "echo a; exit 3"', "Options go before the container"),
+        CliCommandExample("docker exec -it web", "An interactive shell in the container"),
+    ]
     documentation = (
         "docker exec [options] <container> [command...]. Options (-i, -t, -it, --interactive, --tty, --user/-u, --workdir/-w, "
         "--timeout, --host) go BEFORE the container; everything after the container is the command, flags included "
@@ -754,6 +763,7 @@ class _ImagesProcessor(_DockerProcessor):
 class _PullProcessor(_DockerProcessor):
     command = "pull"
     description = "Pulls an image"
+    examples = [CliCommandExample("docker pull busybox:musl")]
     value_required = True
     required_permissions = [DOCKER_MANAGE]  # type: ignore[assignment]
 

@@ -69,3 +69,32 @@ def test_every_registered_processor_maps_to_a_descriptor(docker: Any) -> None:
             for parameter in p.parameters or []:
                 assert isinstance(parameter, CliCommandParameterDescriptor), f"{p.command!r}: parameter {parameter!r}"
             assert all(isinstance(a, str) for a in (getattr(p, "aliases", None) or []))
+
+
+#: The examples of the Node plugin (``plugins/docker/commands.ts``), by command path: the help is the same on the three servers.
+NODE_EXAMPLES = {
+    "docker ps": [{"command": "docker ps --all --stack shop", "description": "Every container of the stack shop"}],
+    "docker logs": [{"command": "docker logs web --tail 50 --since 10m", "description": "The last 50 lines of the last ten minutes"}],
+    **{f"docker {a}": [{"command": f"docker {a} web db"}] for a in ("start", "stop", "restart", "kill", "pause", "unpause")},
+    "docker exec": [
+        {"command": "docker exec web nginx -t", "description": "Run a command"},
+        {"command": "docker exec db ls -la /var/lib", "description": "Everything after the container is the command, flags included"},
+        {"command": 'docker exec -u root web sh -c "echo a; exit 3"', "description": "Options go before the container"},
+        {"command": "docker exec -it web", "description": "An interactive shell in the container"},
+    ],
+    "docker pull": [{"command": "docker pull busybox:musl"}],
+    "docker stacks up": [{"command": "docker stacks up shop --pull"}],
+}
+
+
+def _examples(descriptor: dict[str, Any], path: str = "") -> dict[str, Any]:
+    here = f"{path} {descriptor['command']}".strip()
+    found = {here: descriptor["examples"]} if descriptor.get("examples") else {}
+    for sub in descriptor.get("processors") or []:
+        found.update(_examples(sub, here))
+    return found
+
+
+def test_commands_carry_the_examples_of_the_node_plugin(docker: Any) -> None:
+    root = next(c for c in docker.client.get("/api/v1/qcli/commands").json() if c["command"] == "docker")
+    assert _examples(root) == NODE_EXAMPLES
