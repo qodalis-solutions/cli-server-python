@@ -103,10 +103,14 @@ _SAFE = "-_.!~*'()"
 
 
 def encode_component(value: str) -> str:
-    """``encodeURIComponent``; ``.`` and ``..`` are refused (they would walk up an engine path)."""
-    if value in (".", ".."):
-        raise DockerError(400, "invalid name")
+    """``encodeURIComponent``. Callers refuse ``.`` and ``..`` first (:func:`assert_path_name`)."""
     return quote(value, safe=_SAFE)
+
+
+def assert_path_name(kind: str, name: Optional[str]) -> None:
+    """A name or id of ``.`` or ``..`` would be normalised away from the engine path (``/volumes/..`` is ``/``): never sent."""
+    if name in (".", ".."):
+        raise DockerError(404, f"no such {kind}: {name}")
 
 
 def network_message(err: BaseException) -> str:

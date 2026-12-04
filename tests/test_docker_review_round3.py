@@ -163,15 +163,38 @@ def test_an_exec_on_a_stopped_or_paused_container_answers_on_the_socket_before_a
     assert h.engine.calls("POST", "/containers/") == []
 
 
-async def test_dot_and_dotdot_are_no_names_before_an_engine_path_is_built(start: Any) -> None:
+async def test_dot_and_dotdot_are_404_not_found_before_an_engine_path_is_built(start: Any) -> None:
     h = start()
     service = h.plugin.service
-    for call in (lambda x: service.volume(None, x), lambda x: service.network(None, x)):
+    admin = DockerCaller(admin=True)
+    calls = (
+        ("volume", lambda x: service.volume(None, x)),
+        ("volume", lambda x: service.remove_volume(None, x, caller=admin)),
+        ("network", lambda x: service.network(None, x)),
+        ("network", lambda x: service.remove_network(None, x, caller=admin)),
+        ("image", lambda x: service.remove_image(None, x, caller=admin)),
+    )
+    for kind, call in calls:
         for bad in (".", ".."):
             with pytest.raises(DockerError) as err:
                 await call(bad)
-            assert err.value.status == 400
-    assert h.engine.calls("GET", "/volumes/..") == [] and h.engine.calls("GET", "/networks/..") == []
+            assert (err.value.status, err.value.message) == (404, f"no such {kind}: {bad}")
+    assert h.engine.requests == []
+
+
+def test_dot_and_dotdot_answer_404_on_the_rest_routes(start: Any) -> None:
+    h = start()
+    for kind, method, path in (
+        ("volume", "get", "/volumes/%s"),
+        ("volume", "delete", "/admin/volumes/%s"),
+        ("network", "get", "/networks/%s"),
+        ("network", "delete", "/admin/networks/%s"),
+        ("image", "delete", "/admin/images/%s"),
+    ):
+        for bad in (".", ".."):
+            res = getattr(h.client, method)(f"{DOCKER}{path % bad.replace('.', '%2E')}")
+            assert (res.status_code, res.json()) == (404, {"error": f"no such {kind}: {bad}"})
+    assert h.engine.requests == []
 
 
 def test_get_operations_lists_every_running_operation_and_the_newest_finished_ones_up_to_fifty(start: Any) -> None:
