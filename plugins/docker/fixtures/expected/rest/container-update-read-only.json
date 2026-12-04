@@ -1,0 +1,7 @@
+{
+  "request": "PUT /admin/containers/toolbox {\"spec\":{\"image\":\"alpine:3.20\"}}",
+  "status": 403,
+  "body": {
+    "error": "the Docker plugin is read-only"
+  }
+}

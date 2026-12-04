@@ -1,0 +1,7 @@
+{
+  "request": "POST /admin/containers {\"spec\":{\"name\":\"sneaky\",\"image\":\"nginx:1.27\",\"labels\":{\"qodalis.hidden\":\"true\"}}}",
+  "status": 409,
+  "body": {
+    "error": "container sneaky would be hidden or protected"
+  }
+}

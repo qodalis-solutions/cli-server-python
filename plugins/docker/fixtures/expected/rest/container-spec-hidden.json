@@ -1,0 +1,7 @@
+{
+  "request": "GET /admin/containers/internal-agent/spec",
+  "status": 404,
+  "body": {
+    "error": "no such container: internal-agent"
+  }
+}

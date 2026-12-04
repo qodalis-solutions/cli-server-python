@@ -1,0 +1,7 @@
+{
+  "request": "POST /admin/containers {\"spec\":{\"image\":\"nginx:1.27\",\"mounts\":[{\"type\":\"bind\",\"source\":\"/srv/../etc\",\"destination\":\"/data\"}]}}",
+  "status": 400,
+  "body": {
+    "error": "bind mount /srv/../etc is outside the allowed folders"
+  }
+}

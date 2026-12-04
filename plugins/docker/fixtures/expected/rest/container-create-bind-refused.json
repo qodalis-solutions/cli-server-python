@@ -1,0 +1,7 @@
+{
+  "request": "POST /admin/containers {\"spec\":{\"image\":\"nginx:1.27\",\"mounts\":[{\"type\":\"bind\",\"source\":\"/srv/data\",\"destination\":\"/data\"}]}}",
+  "status": 400,
+  "body": {
+    "error": "bind mounts are not allowed (see the bindMounts setting)"
+  }
+}

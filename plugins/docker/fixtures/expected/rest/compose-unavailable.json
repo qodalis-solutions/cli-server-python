@@ -6,6 +6,8 @@
     "roots": [
       "/srv"
     ],
-    "error": "the docker compose CLI was not found on this server"
+    "error": "the docker compose CLI was not found on this server",
+    "bindMounts": [],
+    "allowPrivileged": false
   }
 }

@@ -1,0 +1,31 @@
+{
+  "request": "GET /admin/containers/web/spec",
+  "status": 200,
+  "body": {
+    "host": "local",
+    "spec": {
+      "name": "web",
+      "image": "nginx:1.27",
+      "entrypoint": [
+        ""
+      ],
+      "env": [
+        "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin",
+        "API_TOKEN=••••••"
+      ],
+      "mounts": [
+        {
+          "type": "bind",
+          "source": "/srv/shop/nginx.conf",
+          "destination": "/etc/nginx/nginx.conf",
+          "readOnly": true
+        }
+      ],
+      "networkMode": "shop_default",
+      "restartPolicy": "unless-stopped"
+    },
+    "stack": "shop",
+    "editable": false,
+    "reason": "container web belongs to stack shop; change the stack's compose file"
+  }
+}

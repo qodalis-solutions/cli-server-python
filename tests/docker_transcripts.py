@@ -25,8 +25,8 @@ def _both(*parts: dict[str, Any]) -> dict[str, Any]:
     return merged
 
 
-def cmd(line: str, settings: Optional[dict[str, Any]] = None, dead_host: bool = False, sessions: bool = False, setup: Optional[Callable[[Any], None]] = None) -> dict[str, Any]:
-    return {"line": line, "settings": settings, "dead_host": dead_host, "sessions": sessions, "setup": setup}
+def cmd(line: str, settings: Optional[dict[str, Any]] = None, dead_host: bool = False, sessions: bool = False, setup: Optional[Callable[[Any], None]] = None, engine: Optional[dict[str, Any]] = None) -> dict[str, Any]:
+    return {"line": line, "settings": settings, "dead_host": dead_host, "sessions": sessions, "setup": setup, "engine": engine}
 
 
 def with_stack(name: str, content: str = "services:\n  web:\n    image: busybox:musl\n") -> Callable[[Any], None]:
@@ -178,11 +178,76 @@ COMMAND_SCENARIOS: list[dict[str, Any]] = [
     cmd("docker system events --since 5m", HIDE),
     cmd("docker system events --since soon"),
     cmd("docker system events --follow"),
+    cmd("docker run --name demo -p 8081:80 -e MODE=test --restart unless-stopped nginx:1.27"),
+    cmd('docker run --name demo2 nginx:1.27 nginx -g "daemon off;"'),
+    cmd("docker run -d --rm --name tmp alpine:3.20 echo hi"),
+    cmd("docker run --name nets --network shop_default --network-alias app --network backnet nginx:1.27"),
+    cmd("docker run --name vols -v data:/data -v /srv/data:/host:ro --tmpfs /scratch:size=64m nginx:1.27", {"bindMounts": ["/srv"]}),
+    cmd("docker run --name big -m 512m --memory-swap 1g --cpus 1.5 --cpu-shares 512 --pids-limit 200 --ulimit nofile=1024:2048 --shm-size 128m nginx:1.27"),
+    cmd('docker run --name checked --health-cmd "curl -f http://localhost/" --health-interval 30s --health-retries 3 --stop-signal SIGQUIT --stop-timeout 20 nginx:1.27'),
+    cmd('docker run --name quoted -e "GREETING=hello world" -l team=web --entrypoint sh alpine:3.20 -c "echo $GREETING"'),
+    cmd("docker run --pull never nginx:1.26"),
+    cmd("docker run --pull always --name fresh alpine:3.20"),
+    cmd("docker run --privileged nginx:1.27"),
+    cmd("docker run --name priv --privileged --cap-add NET_ADMIN --network host nginx:1.27", {"allowPrivileged": True}),
+    cmd("docker run -v /etc:/host nginx:1.27"),
+    cmd("docker run -v /etc:/host nginx:1.27", {"bindMounts": ["/srv"]}),
+    cmd("docker run --name web nginx:1.27"),
+    cmd("docker run --name internal-x nginx:1.27", HIDE),
+    cmd("docker run --name boom nginx:1.27", engine={"failCreatedStart": True}),
+    cmd("docker create --name later -p 8082:80 nginx:1.27"),
+    cmd("docker create --name later --restart on-failure:3 -m 256m nginx:1.27", {"readOnly": True}),
+    cmd("docker run nothing/here:1"),
+    cmd("docker run"),
+    cmd("docker run --bogus nginx:1.27"),
+    cmd("docker run -z nginx:1.27"),
+    cmd("docker run --env-file app.env nginx:1.27"),
+    cmd("docker run -m 1000 nginx:1.27"),
+    cmd("docker run -m lots nginx:1.27"),
+    cmd("docker run -p 99999:80 nginx:1.27"),
+    cmd("docker run --restart sometimes nginx:1.27"),
+    cmd("docker run --network-alias app nginx:1.27"),
+    cmd("docker run --network host --network backnet nginx:1.27", {"allowPrivileged": True}),
+    cmd("docker run --name Bad_Name! nginx:1.27"),
+    cmd("docker run nginx:1.27", {"allowUnprotected": False}),
+    cmd("docker --host nope run nginx:1.27"),
+    cmd("docker update --memory 512m --restart always toolbox"),
+    cmd("docker update toolbox --cpus 2 --pids-limit 50 --restart on-failure:5"),
+    cmd("docker update toolbox"),
+    cmd("docker update --memory 0 toolbox"),
+    cmd("docker update --name other toolbox"),
+    cmd("docker update --memory 512m postgres-prod", PROTECT),
+    cmd("docker update --memory 512m web"),
+    cmd("docker update --memory 512m nope"),
+    cmd("docker update --memory 512m internal-agent", HIDE),
+    cmd("docker update --memory 1000 toolbox"),
+    cmd("docker update --memory 512m toolbox", {"readOnly": True}),
+    cmd("docker update --memory 512m"),
+    cmd("docker update --memory 512m toolbox web"),
 ]
 
 
-def rest(name: str, method: str, path: str, body: Any = None, settings: Optional[dict[str, Any]] = None, wait_operation: bool = False, setup: Optional[Callable[[Any], None]] = None) -> dict[str, Any]:
-    return {"name": name, "method": method, "path": path, "body": body, "settings": settings, "wait_operation": wait_operation, "setup": setup}
+def rest(
+    name: str, method: str, path: str, body: Any = None, settings: Optional[dict[str, Any]] = None, wait_operation: bool = False, setup: Optional[Callable[[Any], None]] = None,
+    engine: Optional[dict[str, Any]] = None, edit: Optional[dict[str, Any]] = None,
+) -> dict[str, Any]:
+    """``edit``: the body is ``{"spec": change(<the spec of this container>), **extra}``, the spec read from ``GET /admin/containers/<container>/spec`` first."""
+    return {"name": name, "method": method, "path": path, "body": body, "settings": settings, "wait_operation": wait_operation, "setup": setup, "engine": engine, "edit": edit}
+
+
+def _with(spec: dict[str, Any], **changes: Any) -> dict[str, Any]:
+    """``{...spec, ...changes}``: keys that exist keep their place, new ones come last; a change of ``None`` drops the key (``undefined``)."""
+    out = dict(spec)
+    for key, value in changes.items():
+        if value is None:
+            out.pop(key, None)
+        else:
+            out[key] = value
+    return out
+
+
+def _edit(container: str, change: Callable[[dict[str, Any]], Any], **extra: Any) -> dict[str, Any]:
+    return {"container": container, "change": change, "extra": extra}
 
 
 #: The REST answers, one file each (``rest/<name>.json``).
@@ -266,18 +331,75 @@ REST_SCENARIOS: list[dict[str, Any]] = [
     rest("stats-duplicates", "GET", "/stats?ids=web,aa11bb2,web"),
     rest("stack-down-protected", "POST", "/admin/stacks/shop/down", settings={"protect": ["db"]}),
     rest("unknown-host", "GET", "/containers?host=nope"),
+    # ---- creating and editing containers (section 13) ----
+    rest("container-spec-toolbox", "GET", "/admin/containers/toolbox/spec"),
+    rest("container-spec-stack", "GET", "/admin/containers/web/spec"),
+    rest("container-spec-protected", "GET", "/admin/containers/postgres-prod/spec", settings=PROTECT),
+    rest("container-spec-hidden", "GET", "/admin/containers/internal-agent/spec", settings=HIDE),
+    rest("container-create", "POST", "/admin/containers", {"spec": {"name": "demo", "image": "nginx:1.27", "ports": [{"private": 80, "public": 8081}], "env": ["MODE=test"], "restartPolicy": "unless-stopped"}}, wait_operation=True),
+    rest("container-create-unnamed", "POST", "/admin/containers", {"spec": {"image": "alpine:3.20", "command": ["sleep", "30"]}}, wait_operation=True),
+    rest("container-create-no-start", "POST", "/admin/containers", {"spec": {"name": "later", "image": "nginx:1.27"}, "start": False}, wait_operation=True),
+    rest("container-create-pull", "POST", "/admin/containers", {"spec": {"name": "older", "image": "nginx:1.26"}}, wait_operation=True),
+    rest("container-create-pull-never", "POST", "/admin/containers", {"spec": {"name": "older", "image": "nginx:1.26"}, "pull": "never"}, wait_operation=True),
+    rest("container-create-pull-denied", "POST", "/admin/containers", {"spec": {"image": "nothing/here:1"}}, wait_operation=True),
+    rest("container-create-start-failed", "POST", "/admin/containers", {"spec": {"name": "boom", "image": "nginx:1.27", "ports": [{"private": 80, "public": 8080}]}}, wait_operation=True, engine={"failCreatedStart": True}),
+    rest("container-create-networks", "POST", "/admin/containers", {"spec": {"name": "nets", "image": "nginx:1.27", "networks": [{"name": "shop_default", "aliases": ["app"]}, {"name": "backnet"}]}}, wait_operation=True),
+    rest("container-create-bind", "POST", "/admin/containers", {"spec": {"name": "bound", "image": "nginx:1.27", "mounts": [{"type": "bind", "source": "/srv/data/../data", "destination": "/data", "readOnly": True}, {"type": "volume", "source": "bound_data", "destination": "/var/lib/data"}, {"type": "tmpfs", "destination": "/scratch", "tmpfsSizeBytes": 1048576}]}}, settings={"bindMounts": ["/srv/"]}, wait_operation=True),
+    rest("container-create-bind-refused", "POST", "/admin/containers", {"spec": {"image": "nginx:1.27", "mounts": [{"type": "bind", "source": "/srv/data", "destination": "/data"}]}}),
+    rest("container-create-bind-outside", "POST", "/admin/containers", {"spec": {"image": "nginx:1.27", "mounts": [{"type": "bind", "source": "/srv/../etc", "destination": "/data"}]}}, settings={"bindMounts": ["/srv"]}),
+    rest("container-create-privileged-refused", "POST", "/admin/containers", {"spec": {"image": "nginx:1.27", "privileged": True}}),
+    rest("container-create-host-network-refused", "POST", "/admin/containers", {"spec": {"image": "nginx:1.27", "networkMode": "host"}}),
+    rest("container-create-privileged", "POST", "/admin/containers", {"spec": {"name": "priv", "image": "nginx:1.27", "privileged": True, "capAdd": ["NET_ADMIN"], "networkMode": "host"}}, settings={"allowPrivileged": True}, wait_operation=True),
+    rest("container-create-unknown-field", "POST", "/admin/containers", {"spec": {"image": "nginx:1.27", "colour": "red"}}),
+    rest("container-create-no-image", "POST", "/admin/containers", {"spec": {"name": "x"}}),
+    rest("container-create-memory", "POST", "/admin/containers", {"spec": {"image": "nginx:1.27", "memoryBytes": 1000}}),
+    rest("container-create-labels-reserved", "POST", "/admin/containers", {"spec": {"image": "nginx:1.27", "labels": {"com.docker.compose.project": "x"}}}),
+    rest("container-create-networks-host", "POST", "/admin/containers", {"spec": {"image": "nginx:1.27", "networkMode": "host", "networks": [{"name": "backnet"}]}}, settings={"allowPrivileged": True}),
+    rest("container-create-unknown-network", "POST", "/admin/containers", {"spec": {"image": "nginx:1.27", "networks": [{"name": "nope"}]}}),
+    rest("container-create-name-conflict", "POST", "/admin/containers", {"spec": {"name": "web", "image": "nginx:1.27"}}),
+    rest("container-create-hidden-name", "POST", "/admin/containers", {"spec": {"name": "internal-x", "image": "nginx:1.27"}}, settings=HIDE),
+    rest("container-create-protected-name", "POST", "/admin/containers", {"spec": {"name": "postgres-test", "image": "postgres:17"}}, settings=PROTECT),
+    rest("container-create-hidden-label", "POST", "/admin/containers", {"spec": {"name": "sneaky", "image": "nginx:1.27", "labels": {"qodalis.hidden": "true"}}}, settings={"hide": ["label:qodalis.hidden=true"]}),
+    rest("container-create-read-only", "POST", "/admin/containers", {"spec": {"image": "nginx:1.27"}}, settings={"readOnly": True}),
+    rest("container-create-unprotected-refused", "POST", "/admin/containers", {"spec": {"image": "nginx:1.27"}}, settings={"allowUnprotected": False}),
+    rest("container-update-in-place", "PUT", "/admin/containers/toolbox", edit=_edit("toolbox", lambda s: _with(s, restartPolicy="always", maxRetries=None, memoryBytes=536870912, cpus=1, pidsLimit=200)), wait_operation=True),
+    rest("container-update-unchanged", "PUT", "/admin/containers/toolbox", edit=_edit("toolbox", lambda s: s), wait_operation=True),
+    rest("container-update-recreate", "PUT", "/admin/containers/toolbox", edit=_edit("toolbox", lambda s: _with(s, workdir="/srv", env=[*s["env"], "EXTRA=1"], ports=[{"private": 22, "public": 2223, "ip": "127.0.0.1"}])), wait_operation=True),
+    rest("container-update-rename", "PUT", "/admin/containers/toolbox", edit=_edit("toolbox", lambda s: _with(s, name="toolbox2")), wait_operation=True),
+    rest("container-update-limit-removed", "PUT", "/admin/containers/toolbox", edit=_edit("toolbox", lambda s: _with(s, memoryBytes=None, memorySwapBytes=None)), wait_operation=True),
+    rest("container-update-pull-always", "PUT", "/admin/containers/toolbox", edit=_edit("toolbox", lambda s: s, pull="always"), wait_operation=True),
+    rest("container-update-restore", "PUT", "/admin/containers/toolbox", edit=_edit("toolbox", lambda s: _with(s, workdir="/srv")), wait_operation=True, engine={"failCreatedStart": True}),
+    rest("container-update-privileged-kept", "PUT", "/admin/containers/toolbox", edit=_edit("toolbox", lambda s: _with(s, env=[*s["env"], "EXTRA=1"])), wait_operation=True),
+    rest("container-update-privileged-added", "PUT", "/admin/containers/toolbox", edit=_edit("toolbox", lambda s: _with(s, capAdd=[*s["capAdd"], "SYS_ADMIN"]))),
+    rest("container-update-bind-added", "PUT", "/admin/containers/toolbox", edit=_edit("toolbox", lambda s: _with(s, mounts=[*s["mounts"], {"type": "bind", "source": "/etc", "destination": "/host-etc"}]))),
+    rest("container-update-masked-missing", "PUT", "/admin/containers/toolbox", edit=_edit("toolbox", lambda s: _with(s, env=[*s["env"], "NOPE_TOKEN=••••••"]))),
+    rest("container-update-name-conflict", "PUT", "/admin/containers/toolbox", edit=_edit("toolbox", lambda s: _with(s, name="web"))),
+    rest("container-update-protected", "PUT", "/admin/containers/postgres-prod", {"spec": {"image": "postgres:17"}}, settings=PROTECT),
+    rest("container-update-stack", "PUT", "/admin/containers/web", {"spec": {"image": "nginx:1.27"}}),
+    rest("container-update-hidden", "PUT", "/admin/containers/internal-agent", {"spec": {"image": "qodalis/agent:1"}}, settings=HIDE),
+    rest("container-update-unknown", "PUT", "/admin/containers/nope", {"spec": {"image": "nginx:1.27"}}),
+    rest("container-update-invalid", "PUT", "/admin/containers/toolbox", {"spec": {"image": "alpine:3.20", "cpus": 5000}}),
+    rest("container-update-read-only", "PUT", "/admin/containers/toolbox", {"spec": {"image": "alpine:3.20"}}, settings={"readOnly": True}),
 ]
 
 _SETTING_KEYS = {
     "readOnly": "read_only", "timeoutSeconds": "timeout_seconds", "allowUnprotected": "allow_unprotected", "composeRoots": "compose_roots",
     "composeCommand": "compose_command", "composeHosts": "compose_hosts", "composeEnv": "compose_env", "composeTimeoutSeconds": "compose_timeout_seconds",
 }
-_NO_VALUE_FLAGS = {"--json", "--all", "--yes", "--force", "--volumes", "--internal", "--timestamps", "--follow", "--pull"}
+_NO_VALUE_FLAGS = {
+    "--json", "--all", "--yes", "--force", "--volumes", "--internal", "--timestamps", "--follow", "--pull", "--rm", "--privileged", "--init", "--no-healthcheck",
+    "-d", "-P", "-t", "-i", "-it", "--read-only",
+}
 _FLAG = re.compile(r"^--?([A-Za-z][\w-]*)$")
 
 
 def settings_kwargs(settings: Optional[dict[str, Any]]) -> dict[str, Any]:
-    return {_SETTING_KEYS.get(k, k): v for k, v in (settings or {}).items()}
+    return {_SETTING_KEYS.get(k, re.sub(r"[A-Z]", lambda m: "_" + m.group(0).lower(), k)): v for k, v in (settings or {}).items()}
+
+
+def engine_kwargs(engine: Optional[dict[str, Any]]) -> dict[str, Any]:
+    """The options of a scenario's fake engine (named as in the Node fake: ``failCreatedStart``) as keyword arguments."""
+    return {re.sub(r"[A-Z]", lambda m: "_" + m.group(0).lower(), k): v for k, v in (engine or {}).items()}
 
 
 def execute(h: Any, line: str, output_version: int, sessions: bool = False) -> dict[str, Any]:
@@ -325,12 +447,14 @@ def command_label(s: dict[str, Any]) -> str:
         label += " [+ host remote: tcp://127.0.0.1:1]"
     if s["sessions"]:
         label += " [sessions]"
+    if s.get("engine"):
+        label += f" [engine {json.dumps(s['engine'], separators=(',', ':'))}]"
     return label
 
 
 def command_line(s: dict[str, Any], version: int) -> str:
     """One line of ``commands.v<version>.jsonl`` for a scenario."""
-    h = start_docker(unix=True, settings=settings_kwargs(s["settings"]))
+    h = start_docker(unix=True, settings=settings_kwargs(s["settings"]), engine=engine_kwargs(s.get("engine")))
     try:
         if s.get("setup"):
             s["setup"](h)
@@ -345,12 +469,17 @@ def command_line(s: dict[str, Any], version: int) -> str:
 
 def rest_answer(s: dict[str, Any]) -> str:
     """The text of ``rest/<name>.json`` for a scenario."""
-    h = start_docker(unix=True, settings=settings_kwargs(s["settings"]))
+    h = start_docker(unix=True, settings=settings_kwargs(s["settings"]), engine=engine_kwargs(s.get("engine")))
     try:
         if s.get("setup"):
             s["setup"](h)
-        res = h.client.request(s["method"], f"{DOCKER}{s['path']}", **({"json": s["body"]} if s["body"] is not None else {}))
-        label = f"{s['method']} {s['path']}" + (f" {json.dumps(s['body'], separators=(',', ':'))}" if s["body"] is not None else "")
+        body = s["body"]
+        if s.get("edit"):
+            edit = s["edit"]
+            read = h.client.get(f"{DOCKER}/admin/containers/{edit['container']}/spec").json()
+            body = {"spec": edit["change"](read["spec"]), **edit["extra"]}
+        res = h.client.request(s["method"], f"{DOCKER}{s['path']}", **({"json": body} if body is not None else {}))
+        label = f"{s['method']} {s['path']}" + (f" {json.dumps(body, separators=(',', ':'), ensure_ascii=False)}" if body is not None else "")
         entry: dict[str, Any] = {"request": label, "status": res.status_code, "body": res.json()}
         if s["wait_operation"]:
             until(lambda: h.client.get(f"{DOCKER}/operations/op-1").json()["operation"]["state"] != "running")

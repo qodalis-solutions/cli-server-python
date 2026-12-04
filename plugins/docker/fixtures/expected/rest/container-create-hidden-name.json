@@ -1,0 +1,7 @@
+{
+  "request": "POST /admin/containers {\"spec\":{\"name\":\"internal-x\",\"image\":\"nginx:1.27\"}}",
+  "status": 409,
+  "body": {
+    "error": "container internal-x would be hidden or protected"
+  }
+}

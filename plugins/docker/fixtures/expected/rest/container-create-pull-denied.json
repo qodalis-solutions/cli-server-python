@@ -1,0 +1,29 @@
+{
+  "request": "POST /admin/containers {\"spec\":{\"image\":\"nothing/here:1\"}}",
+  "status": 202,
+  "body": {
+    "operation": {
+      "id": "op-1",
+      "kind": "container-create",
+      "title": "Create nothing/here:1",
+      "state": "running",
+      "startedAt": "2026-12-04T10:15:00Z",
+      "progress": null,
+      "log": [],
+      "host": "local"
+    }
+  },
+  "operation": {
+    "id": "op-1",
+    "kind": "container-create",
+    "title": "Create nothing/here:1",
+    "state": "failed",
+    "startedAt": "2026-12-04T10:15:00Z",
+    "progress": null,
+    "log": [],
+    "host": "local",
+    "message": "pulling nothing/here:1",
+    "finishedAt": "2026-12-04T10:15:00Z",
+    "error": "pull access denied for nothing/here, repository does not exist or may require 'docker login'"
+  }
+}

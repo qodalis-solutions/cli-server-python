@@ -1,0 +1,7 @@
+{
+  "request": "PUT /admin/containers/toolbox {\"spec\":{\"image\":\"alpine:3.20\",\"cpus\":5000}}",
+  "status": 400,
+  "body": {
+    "error": "cpus must be 0 (no limit) or a number from 0.01 to 1024"
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "request": "GET /admin/containers/postgres-prod/spec",
+  "status": 200,
+  "body": {
+    "host": "local",
+    "spec": {
+      "name": "postgres-prod",
+      "image": "postgres:17",
+      "entrypoint": [
+        ""
+      ],
+      "env": [
+        "POSTGRES_PASSWORD=••••••",
+        "POSTGRES_DB=prod"
+      ],
+      "mounts": [
+        {
+          "type": "volume",
+          "source": "prod_pgdata",
+          "destination": "/var/lib/postgresql/data"
+        }
+      ],
+      "restartPolicy": "always"
+    },
+    "stack": null,
+    "editable": false,
+    "reason": "container postgres-prod is protected"
+  }
+}

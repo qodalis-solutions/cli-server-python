@@ -1,0 +1,7 @@
+{
+  "request": "POST /admin/containers {\"spec\":{\"name\":\"web\",\"image\":\"nginx:1.27\"}}",
+  "status": 409,
+  "body": {
+    "error": "a container named web already exists"
+  }
+}

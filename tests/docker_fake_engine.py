@@ -57,9 +57,14 @@ class FakeEngine:
         compose_root: Optional[str] = None, config_files_label: Optional[str] = None,
         container_overrides: Optional[dict[str, dict[str, Any]]] = None, exec_running_polls: int = 0, exec_start_delay: float = 0,
         pull_drops: bool = False, pull_silent: bool = False, long_log_line: int = 0, clone_running: int = 0, stats_delay: float = 0,
-        compose_down_marker: Optional[str] = None,
+        compose_down_marker: Optional[str] = None, fail_created_start: bool = False, fail_requests: Optional[list[dict[str, Any]]] = None,
     ) -> None:
         self.socket_path = socket_path
+        #: Containers made by ``POST /containers/create`` fail to start (500, a port that is already allocated).
+        self.fail_created_start = fail_created_start
+        #: Requests that fail with this status (default 500) and message instead of being served: ``{"method", "path": regex, "query":
+        #: {key: regex}, "status", "message"}``.
+        self.fail_requests = fail_requests or []
         #: A file the fake compose CLI writes a project name to on ``down``: that project's containers and networks are no longer listed.
         self.compose_down_marker = compose_down_marker
         self.hang = hang
@@ -106,6 +111,10 @@ class FakeEngine:
         self._created_networks: list[dict[str, Any]] = []
         self._removed_networks: set[str] = set()
         self._removed_containers: set[str] = set()
+        self._created: list[dict[str, Any]] = []
+        self._renames: dict[str, str] = {}
+        self._pulled: set[str] = set()
+        self._create_count = 0
         self._stopped_containers: set[str] = set()
         self._followers: list[tuple[str, asyncio.StreamWriter]] = []
         self._event_followers: list[asyncio.StreamWriter] = []
@@ -212,10 +221,77 @@ class FakeEngine:
         toolbox = next(c for c in base if c["Names"][0] == "/toolbox")
         clones = [{**toolbox, "Id": _sha(f"clone:{i + 1}"), "Names": [f"/clone-{i + 1}"]} for i in range(self.clone_running)]
         gone = self._gone_project()
-        return [
-            {**c, **self.container_overrides.get(c["Names"][0][1:], {})} for c in [*base, *clones]
-            if not gone or (c.get("Labels") or {}).get("com.docker.compose.project") != gone
+        listed = [
+            {**c, **self.container_overrides.get(c["Names"][0][1:], {}), **({"Names": [f"/{self._renames[c['Id']]}"]} if c["Id"] in self._renames else {})}
+            for c in [*base, *clones]
+            if (not gone or (c.get("Labels") or {}).get("com.docker.compose.project") != gone)
+            # a removed container stays listed (the fake is stateless), unless it was renamed: a recreate removes its old one
+            and not (c["Id"] in self._removed_containers and c["Id"] in self._renames)
         ]
+        return [*listed, *[self._created_item(c) for c in self._created]]
+
+    @staticmethod
+    def _base_name(c: dict[str, Any]) -> str:
+        """The file name of a fixture container: its name in ``containers.json``, whatever it was renamed to."""
+        found = next((b for b in _json("containers.json") if b["Id"] == c["Id"]), None)
+        return (found["Names"][0] if found else c["Names"][0])[1:]
+
+    def _created_item(self, c: dict[str, Any]) -> dict[str, Any]:
+        running = c["state"] in ("running", "paused")
+        bindings = c["hostConfig"].get("PortBindings") or {}
+        ports: list[dict[str, Any]] = []
+        if running:
+            for k, (key, entries) in enumerate(bindings.items()):
+                for i, b in enumerate(entries):
+                    host_port = int(b["HostPort"]) if b.get("HostPort") else 0
+                    parts = key.split("/")
+                    ports.append({
+                        "IP": b.get("HostIp") or "0.0.0.0", "PrivatePort": int(parts[0]), "PublicPort": host_port or 32768 + k * 10 + i,
+                        "Type": parts[1] if len(parts) > 1 else "tcp",
+                    })
+        status = {"created": "Created", "running": "Up Less than a second", "paused": "Up Less than a second (Paused)", "exited": "Exited (0) Less than a second ago"}[c["state"]]
+        config = c["config"]
+        return {
+            "Id": c["id"], "Names": [f"/{c['name']}"], "Image": c["image"], "ImageID": c["imageId"],
+            "Command": " ".join([*(config.get("Entrypoint") or []), *(config.get("Cmd") or [])]), "Created": 1796379300, "Ports": ports,
+            "Labels": config.get("Labels") or {}, "State": c["state"], "Status": status,
+            "HostConfig": {"NetworkMode": c["hostConfig"].get("NetworkMode") or "default"}, "NetworkSettings": {"Networks": c["networks"]}, "Mounts": c["mounts"],
+        }
+
+    def _created_inspect(self, c: dict[str, Any]) -> dict[str, Any]:
+        running = c["state"] in ("running", "paused")
+        config = c["config"]
+        entry = config.get("Entrypoint") if config.get("Entrypoint") is not None else (config.get("Cmd") if config.get("Cmd") is not None else [""])
+        cmd = config.get("Cmd") or []
+        return {
+            "Id": c["id"], "Created": "2026-12-04T10:15:00.000000000Z", "Path": entry[0] if entry else "",
+            "Args": [*(cmd if config.get("Entrypoint") else cmd[1:])],
+            "State": {
+                "Status": c["state"], "Running": running, "Paused": c["state"] == "paused", "Restarting": False, "OOMKilled": False, "Dead": False,
+                "Pid": 5000 + c["number"] if running else 0, "ExitCode": 0, "Error": "",
+                "StartedAt": "2026-12-04T10:15:00.000000000Z" if running else "0001-01-01T00:00:00Z", "FinishedAt": "0001-01-01T00:00:00Z",
+            },
+            "Image": c["imageId"], "Name": f"/{c['name']}", "RestartCount": 0, "Driver": "overlayfs", "Platform": "linux", "HostConfig": c["hostConfig"],
+            "Mounts": c["mounts"], "Config": config, "NetworkSettings": {"Networks": c["networks"]},
+        }
+
+    # -- images the plugin inspects (defaults of a container's image) ------------------------------------------------
+
+    def _find_image(self, ref: str) -> Optional[dict[str, Any]]:
+        normalized = ref if re.search(r":[^:/]*$", ref) or "@" in ref else f"{ref}:latest"
+        found = next(
+            (i for i in _json("images.json") if i["Id"] == ref or i["Id"] == f"sha256:{ref}" or (len(ref) >= 6 and i["Id"].startswith(f"sha256:{ref}")) or normalized in (i.get("RepoTags") or [])),
+            None,
+        )
+        if found:
+            return found
+        return {"Id": f"sha256:{_sha(f'image:{normalized}')}", "RepoTags": [normalized]} if normalized in self._pulled else None
+
+    @staticmethod
+    def _image_config(image: dict[str, Any], ref: str) -> dict[str, Any]:
+        tags = image.get("RepoTags")
+        repo = re.sub(r":[^:/]*$", "", tags[0] if tags else ref)
+        return _json("image-config.json").get(repo) or {}
 
     def _gone_project(self) -> str:
         """The project the fake compose CLI took down (see ``compose_down_marker``)."""
@@ -314,6 +390,17 @@ class FakeEngine:
             self.requests.append(entry)
             if self.hang is not None and self.hang.search(path):
                 await asyncio.Event().wait()
+            failing = next(
+                (
+                    f for f in self.fail_requests
+                    if f["method"] == method and f["path"].search(path) and all(r.search(query.get(k, "")) for k, r in (f.get("query") or {}).items())
+                ),
+                None,
+            )
+            if failing:
+                self._fail(writer, failing.get("status") or 500, failing["message"])
+                await writer.drain()
+                return
             try:
                 await self._route(method, path, query, body, writer)
             except Exception as err:  # noqa: BLE001
@@ -356,7 +443,10 @@ class FakeEngine:
             c = self._find_container(unquote(m.group(1)))
             if not c:
                 return fail(404, f"No such container: {m.group(1)}")
-            return send(200, _json(f"container-{c['Names'][0][1:]}.json"))
+            made = next((x for x in self._created if x["id"] == c["Id"]), None)
+            if made:
+                return send(200, self._created_inspect(made))
+            return send(200, {**_json(f"container-{self._base_name(c)}.json"), **({"Name": f"/{self._renames[c['Id']]}"} if c["Id"] in self._renames else {})})
         m = re.match(r"^/containers/([^/]+)/logs$", path)
         if m and method == "GET":
             return self._logs(unquote(m.group(1)), query, writer)
@@ -365,7 +455,7 @@ class FakeEngine:
             c = self._find_container(unquote(m.group(1)))
             if not c:
                 return fail(404, f"No such container: {m.group(1)}")
-            name = c["Names"][0][1:]
+            name = self._base_name(c)
             file = f"stats-{'toolbox' if name.startswith('clone-') else name}.json"
             if not _exists(file):
                 return fail(409, f"container {c['Id']} is not running")
@@ -409,11 +499,64 @@ class FakeEngine:
         if m and method == "POST":
             self.resizes.append({"exec": m.group(1), "h": query.get("h", ""), "w": query.get("w", "")})
             return send(200)
+        if method == "POST" and path == "/containers/create":
+            return self._create(query, body, writer)
+        m = re.match(r"^/containers/([^/]+)/rename$", path)
+        if m and method == "POST":
+            c = self._find_container(unquote(m.group(1)))
+            if not c:
+                return fail(404, f"No such container: {m.group(1)}")
+            new_name = query.get("name")
+            clash = next((x for x in self._containers() if x["Names"][0] == f"/{new_name}" and x["Id"] != c["Id"]), None)
+            if clash:
+                return fail(409, f'Conflict. The container name "/{new_name}" is already in use by container "{clash["Id"]}". You have to remove (or rename) that container to be able to reuse that name.')
+            made = next((x for x in self._created if x["id"] == c["Id"]), None)
+            if made:
+                made["name"] = new_name
+            else:
+                self._renames[c["Id"]] = new_name or ""
+            return send(204)
+        m = re.match(r"^/containers/([^/]+)/update$", path)
+        if m and method == "POST":
+            c = self._find_container(unquote(m.group(1)))
+            if not c:
+                return fail(404, f"No such container: {m.group(1)}")
+            made = next((x for x in self._created if x["id"] == c["Id"]), None)
+            if made:
+                made["hostConfig"].update(body or {})
+            return send(200, {"Warnings": []})
+        m = re.match(r"^/networks/([^/]+)/connect$", path)
+        if m and method == "POST":
+            ref = unquote(m.group(1))
+            network = next((n for n in self._networks() if n["Name"] == ref or n["Id"] == ref), None)
+            if not network:
+                return fail(404, f"network {ref} not found")
+            given = body or {}
+            c = self._find_container(str(given.get("Container") or ""))
+            if not c:
+                return fail(404, f"No such container: {given.get('Container')}")
+            made = next((x for x in self._created if x["id"] == c["Id"]), None)
+            if made:
+                made["networks"][network["Name"]] = self._network_endpoint(network, made["number"], given.get("EndpointConfig"))
+            return send(200)
+        m = re.match(r"^/images/(.+)/json$", path)
+        if m and method == "GET":
+            ref = unquote(m.group(1))
+            image = self._find_image(ref)
+            if not image:
+                return fail(404, f"No such image: {ref}")
+            return send(200, {"Id": image["Id"], "RepoTags": image.get("RepoTags"), "Config": self._image_config(image, ref)})
         m = re.match(r"^/containers/([^/]+)$", path)
         if m and method == "DELETE":
             c = self._find_container(unquote(m.group(1)))
             if not c:
                 return fail(404, f"No such container: {m.group(1)}")
+            made = next((x for x in self._created if x["id"] == c["Id"]), None)
+            if made:
+                if made["state"] in ("running", "paused") and query.get("force") != "1":
+                    return fail(409, f"You cannot remove a running container {c['Id']}. Stop the container before attempting removal or force remove")
+                self._created.remove(made)
+                return send(204)
             if c["State"] != "exited" and c["Id"] not in self._stopped_containers and query.get("force") != "1":
                 return fail(409, f"You cannot remove a running container {c['Id']}. Stop the container before attempting removal or force remove")
             self._removed_containers.add(c["Id"])
@@ -535,7 +678,7 @@ class FakeEngine:
         c = self._find_container(ref)
         if not c:
             return self._fail(writer, 404, f"No such container: {ref}")
-        name = c["Names"][0][1:]
+        name = self._base_name(c)
         tty = _json(f"container-{name}.json")["Config"].get("Tty") is True
         entries = _json(f"logs-{name}.json")
         if name == "web" and self.long_log_line:
@@ -556,8 +699,11 @@ class FakeEngine:
         c = self._find_container(ref)
         if not c:
             return self._fail(writer, 404, f"No such container: {ref}")
+        made = next((x for x in self._created if x["id"] == c["Id"]), None)
+        if made:
+            return self._action_created(made, action, writer)
         state = c["State"]
-        name = c["Names"][0][1:]
+        name = self._base_name(c)
         if action == "start":
             self._stopped_containers.discard(c["Id"])
             if state == "running":
@@ -584,6 +730,8 @@ class FakeEngine:
         file = f"pull-{repo.replace('/', '_')}.json"
         if not _exists(file):
             return self._fail(writer, 404, f"pull access denied for {repo}, repository does not exist or may require 'docker login'")
+        from_image = query.get("fromImage", "")
+        self._pulled.add(f"{from_image}:{query['tag']}" if query.get("tag") else from_image if "@" in from_image else f"{from_image}:latest")
         lines = _json(file)
         self._start_chunked(writer, "application/json")
         self._write_chunk(writer, ("\r\n".join(json.dumps(line, separators=(",", ":")) for line in lines[:4]) + "\r\n").encode())
@@ -598,6 +746,122 @@ class FakeEngine:
         await self._pull_gate.wait()
         self._write_chunk(writer, ("\r\n".join(json.dumps(line, separators=(",", ":")) for line in lines[4:]) + "\r\n").encode())
         self._end_chunked(writer)
+
+    def _action_created(self, made: dict[str, Any], action: str, writer: asyncio.StreamWriter) -> None:
+        state = made["state"]
+        if action == "start":
+            if self.fail_created_start:
+                return self._fail(writer, 500, f"driver failed programming external connectivity on endpoint {made['name']}: Bind for 0.0.0.0:8080 failed: port is already allocated")
+            made["state"] = "running"
+            return self._send(writer, 304) if state == "running" else self._send(writer, 204)
+        if action == "stop":
+            made["state"] = "exited"
+            return self._send(writer, 304) if state in ("exited", "created") else self._send(writer, 204)
+        if action == "restart":
+            made["state"] = "running"
+            return self._send(writer, 204)
+        if action == "kill":
+            if state not in ("running", "paused"):
+                return self._fail(writer, 409, f"Cannot kill container: {made['name']}: Container {made['id']} is not running")
+            made["state"] = "exited"
+            return self._send(writer, 204)
+        if action == "pause":
+            if state != "running":
+                return self._fail(writer, 409, f"Container {made['id']} is not running")
+            made["state"] = "paused"
+            return self._send(writer, 204)
+        if action == "unpause":
+            if state != "paused":
+                return self._fail(writer, 409, f"Container {made['id']} is not paused")
+            made["state"] = "running"
+            return self._send(writer, 204)
+
+    @staticmethod
+    def _network_endpoint(network: dict[str, Any], number: int, config: Any) -> dict[str, Any]:
+        """An endpoint of a network as the engine reports it (addresses are counted per created container)."""
+        config = config or {}
+        ipam = config.get("IPAMConfig")
+        endpoint: dict[str, Any] = {
+            "NetworkID": network["Id"], "EndpointID": _sha(f"endpoint:{network['Name']}:{number}"), "Gateway": "172.30.0.1",
+            "IPAddress": (ipam or {}).get("IPv4Address") or f"172.30.0.{number + 1}", "MacAddress": f"02:42:ac:1e:00:0{number}",
+        }
+        if config.get("Aliases"):
+            endpoint["Aliases"] = config["Aliases"]
+        if ipam:
+            endpoint["IPAMConfig"] = ipam
+        return endpoint
+
+    def _create(self, query: dict[str, str], body: Any, writer: asyncio.StreamWriter) -> None:
+        """``POST /containers/create``: keeps the container in memory with the image's defaults merged into its configuration (as the engine does)."""
+        given = body or {}
+        ref = str(given.get("Image") or "")
+        image = self._find_image(ref)
+        if not image:
+            return self._fail(writer, 404, f"No such image: {ref}")
+        self._create_count += 1
+        number = self._create_count
+        container_id = _sha(f"created:{number}")
+        name = query["name"] if "name" in query else f"fake_{number}"
+        clash = next((c for c in self._containers() if c["Names"][0] == f"/{name}"), None)
+        if clash:
+            return self._fail(writer, 409, f'Conflict. The container name "/{name}" is already in use by container "{clash["Id"]}". You have to remove (or rename) that container to be able to reuse that name.')
+        defaults = self._image_config(image, ref)
+        host_config_in = given.get("HostConfig")
+        networking = given.get("NetworkingConfig")
+        own = {k: v for k, v in given.items() if k not in ("HostConfig", "NetworkingConfig")}
+        env: dict[str, str] = {}
+        for e in [*(defaults.get("Env") or []), *(own.get("Env") or [])]:
+            env[e[:e.index("=")] if "=" in e else e[:-1]] = e
+        if "Entrypoint" in own and own["Entrypoint"] is not None:
+            entrypoint = [x for x in own["Entrypoint"] if x != ""]
+        else:
+            entrypoint = defaults.get("Entrypoint") or []
+        cmd_given = own.get("Cmd")
+        config: dict[str, Any] = {
+            **own,
+            "Hostname": own["Hostname"] if own.get("Hostname") is not None else container_id[:12],
+            "Env": list(env.values()),
+            "Cmd": cmd_given if cmd_given is not None else (None if own.get("Entrypoint") is not None else (defaults.get("Cmd") if defaults.get("Cmd") is not None else None)),
+            "Entrypoint": entrypoint if entrypoint else None,
+            "WorkingDir": own["WorkingDir"] if own.get("WorkingDir") is not None else (defaults.get("WorkingDir") if defaults.get("WorkingDir") is not None else ""),
+            "User": own["User"] if own.get("User") is not None else (defaults.get("User") if defaults.get("User") is not None else ""),
+            "Labels": {**(defaults.get("Labels") or {}), **(own.get("Labels") or {})},
+        }
+        health = own.get("Healthcheck") if own.get("Healthcheck") is not None else defaults.get("Healthcheck")
+        if health:
+            config["Healthcheck"] = health
+        stop_signal = own.get("StopSignal") if own.get("StopSignal") is not None else defaults.get("StopSignal")
+        if stop_signal:
+            config["StopSignal"] = stop_signal
+        host_config: dict[str, Any] = {"NetworkMode": "default", "RestartPolicy": {"Name": "no", "MaximumRetryCount": 0}, **(host_config_in or {})}
+        mounts: list[dict[str, Any]] = []
+        for m in host_config.get("Mounts") or []:
+            named = (m.get("Source") or _sha(f"volume:anonymous:{container_id}:{m['Target']}")) if m["Type"] == "volume" else None
+            mounts.append({
+                "Type": m["Type"], **({"Name": named} if named else {}),
+                "Source": f"/var/lib/docker/volumes/{named}/_data" if named else (m.get("Source") if m.get("Source") is not None else ""),
+                "Destination": m["Target"], "Mode": "", "RW": m.get("ReadOnly") is not True, "Propagation": "",
+            })
+        networks: dict[str, Any] = {}
+        mode = str(host_config["NetworkMode"])
+        endpoints = (networking or {}).get("EndpointsConfig") or {}
+        attach = list(endpoints)
+        if attach:
+            wanted = attach
+        elif mode in ("host", "none") or mode.startswith("container:"):
+            wanted = []
+        else:
+            wanted = ["bridge" if mode == "default" else mode]
+        for n in wanted:
+            network = next((x for x in self._networks() if x["Name"] == n), None)
+            if not network:
+                return self._fail(writer, 404, f"network {n} not found")
+            networks[n] = self._network_endpoint(network, number, endpoints.get(n))
+        self._created.append({
+            "id": container_id, "name": name, "image": ref, "imageId": image["Id"], "state": "created", "config": config, "hostConfig": host_config,
+            "networks": networks, "mounts": mounts, "number": number,
+        })
+        self._send(writer, 201, {"Id": container_id, "Warnings": []})
 
     @staticmethod
     def _exec_fixture(e: dict[str, Any]) -> Any:

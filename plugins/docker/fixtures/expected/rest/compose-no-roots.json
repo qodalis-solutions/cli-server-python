@@ -4,6 +4,8 @@
   "body": {
     "available": false,
     "roots": [],
-    "error": "no composeRoots are set"
+    "error": "no composeRoots are set",
+    "bindMounts": [],
+    "allowPrivileged": false
   }
 }

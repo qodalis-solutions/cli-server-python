@@ -1,0 +1,7 @@
+{
+  "request": "POST /admin/containers {\"spec\":{\"image\":\"nginx:1.27\",\"networks\":[{\"name\":\"nope\"}]}}",
+  "status": 404,
+  "body": {
+    "error": "no such network: nope"
+  }
+}
