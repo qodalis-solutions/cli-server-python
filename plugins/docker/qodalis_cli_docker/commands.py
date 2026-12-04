@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 from typing import Any, Optional, Sequence
 
 from qodalis_cli_server_abstractions import (
+    CliCommandExample,
     CliCommandParameterDescriptor,
     CliCommandProcessor,
     CliModule,
@@ -916,7 +917,7 @@ class _StackUpProcessor(_DockerProcessor):
         CliCommandParameterDescriptor("file", "A compose file under composeRoots, for a stack that has none by the rule", False, "string"),
         CliCommandParameterDescriptor("pull", "Pull the images first (--pull always)", False, "boolean"),
     ]
-    examples = [{"command": "docker stacks up shop --pull"}]
+    examples = [CliCommandExample("docker stacks up shop --pull")]
 
     async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
         async def body() -> Optional[int]:
