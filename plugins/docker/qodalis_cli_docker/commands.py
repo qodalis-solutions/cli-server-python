@@ -44,7 +44,7 @@ def _force(text: str) -> CliCommandParameterDescriptor:
 
 CONTAINER_STATE_TONES = {"running": "success", "paused": "warning", "restarting": "warning", "removing": "warning", "created": "muted", "exited": "muted", "dead": "error"}
 HEALTH_TONES = {"healthy": "success", "unhealthy": "error", "starting": "warning"}
-STACK_STATE_TONES = {"running": "success", "partial": "warning", "stopped": "muted"}
+STACK_STATE_TONES = {"running": "success", "partial": "warning", "stopped": "muted", "down": "muted"}
 HOST_STATE_TONES = {"reachable": "success", "unreachable": "error"}
 
 
@@ -79,7 +79,11 @@ def _caller() -> DockerCaller:
         return DockerCaller()
     caller = get_cli_caller()
     name = getattr(caller, "user_name", None) if caller is not None else None
-    return DockerCaller(name=name or None, signed_in=caller is not None)
+    admin = True
+    if caller is not None:
+        can = getattr(caller, "can", None)
+        admin = bool(can(DOCKER_ADMIN)) if callable(can) else False
+    return DockerCaller(name=name or None, signed_in=caller is not None, admin=admin)
 
 
 def _fail(out: CliOutput, err: Any) -> int:
@@ -205,7 +209,7 @@ async def _follow_operation(service: DockerService, start: dict[str, Any], out: 
             if waiter.done():
                 break
             try:
-                op = service.operation(start["id"])["operation"]
+                op = service.operation(start["id"], _caller())["operation"]
             except DockerError:
                 continue
             if op.get("progress") and op["kind"] == "pull":
@@ -581,7 +585,13 @@ def _parse_exec(command: CliProcessCommand) -> _ExecInvocation:
     if "exec" not in tokens:
         return _exec_from_parsed_args(command)
     result = _ExecInvocation()
-    i = tokens.index("exec") + 1
+    start = tokens.index("exec")
+    # a host given before ``exec`` (``docker --host prod exec web ls``) is the command's own option
+    for k in range(start):
+        m0 = re.match(r"^--host(?:=(.*))?\Z", tokens[k], re.DOTALL)
+        if m0:
+            result.host = m0.group(1) if m0.group(1) is not None else (tokens[k + 1] if k + 1 < len(tokens) else None)
+    i = start + 1
     while i < len(tokens):
         m = _FLAG_WORD.match(tokens[i])
         if not m:
@@ -864,10 +874,10 @@ class _StackPullProcessor(_DockerProcessor):
 
 class _StackDownProcessor(_DockerProcessor):
     command = "down"
-    description = "Stops and removes the containers and networks of a stack (volumes stay)"
+    description = "Stops and removes the containers and networks of a stack (volumes stay unless --volumes)"
     value_required = True
     required_permissions = [DOCKER_ADMIN]  # type: ignore[assignment]
-    parameters = [_HOST, _YES]
+    parameters = [_HOST, CliCommandParameterDescriptor("volumes", "Remove the stack's volumes too (a stack with a compose file)", False, "boolean", aliases=["v"]), _YES]
 
     async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
         async def body() -> Optional[int]:
@@ -876,11 +886,15 @@ class _StackDownProcessor(_DockerProcessor):
                 return _fail(out, "name a stack: docker stacks down <name>")
             name = refs[0]
             self.service.assert_writable()
-            await self.service.stack(_host_of(command), name)
-            if not await _confirmed(command, out, f"Remove the containers and networks of stack {name}?"):
+            shown = await self.service.stack(_host_of(command), name)
+            volumes = _flag(command, "volumes", "v")
+            if volumes and not shown["stack"].get("composeFile"):
+                return _fail(out, "volumes needs a compose file")
+            question = f"Remove the containers, networks and volumes of stack {name}?" if volumes else f"Remove the containers and networks of stack {name}?"
+            if not await _confirmed(command, out, question):
                 out.info("Not removed.")
                 return None
-            r = await self.service.stack_down(_host_of(command), name, _caller())
+            r = await self.service.stack_down(_host_of(command), name, _caller(), True if volumes else None)
             if r["removedContainers"]:
                 out.success(f"Removed containers: {_names(r['removedContainers'])}")
             if r["removedNetworks"]:
@@ -892,17 +906,75 @@ class _StackDownProcessor(_DockerProcessor):
         return await self._guarded(out, body)
 
 
+class _StackUpProcessor(_DockerProcessor):
+    command = "up"
+    description = "Deploys a stack from its compose file (docker compose up -d)"
+    value_required = True
+    required_permissions = [DOCKER_ADMIN]  # type: ignore[assignment]
+    parameters = [
+        _HOST,
+        CliCommandParameterDescriptor("file", "A compose file under composeRoots, for a stack that has none by the rule", False, "string"),
+        CliCommandParameterDescriptor("pull", "Pull the images first (--pull always)", False, "boolean"),
+    ]
+    examples = [{"command": "docker stacks up shop --pull"}]
+
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        async def body() -> Optional[int]:
+            refs = get_positionals(command)
+            if not refs:
+                return _fail(out, "name a stack: docker stacks up <name>")
+            name = refs[0]
+            file = (command.args or {}).get("file")
+            body_: dict[str, Any] = {}
+            if isinstance(file, str) and file:
+                body_["file"] = file
+            if _flag(command, "pull"):
+                body_["pull"] = True
+            op = await self.service.up_stack(_host_of(command), name, body_, _caller())
+            code = await _follow_operation(self.service, op, out, f"Deploying stack {name}", f"Deployed stack {name}", f"Could not deploy stack {name}")
+            log = self.service.operation(op["id"], _caller())["operation"]["log"]
+            if code != 0 and log:
+                out.code("\n".join(log), title="Compose output")
+            return code
+
+        return await self._guarded(out, body)
+
+
+class _StackRmProcessor(_DockerProcessor):
+    command = "rm"
+    description = "Deletes the compose file of a stack that is down"
+    value_required = True
+    required_permissions = [DOCKER_ADMIN]  # type: ignore[assignment]
+    parameters = [_HOST, _YES]
+
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        async def body() -> Optional[int]:
+            refs = get_positionals(command)
+            if not refs:
+                return _fail(out, "name a stack: docker stacks rm <name>")
+            name = refs[0]
+            self.service.assert_writable()
+            if not await _confirmed(command, out, f"Delete the compose file of stack {name}?"):
+                out.info("Not removed.")
+                return None
+            await self.service.delete_stack_compose(_host_of(command), name, _caller())
+            out.success(f"Deleted the compose file of stack {name}")
+            return None
+
+        return await self._guarded(out, body)
+
+
 class _StacksProcessor(_DockerProcessor):
     command = "stacks"
     description = "Lists the compose stacks (the containers with a compose project label)"
-    aliases = ["stack"]
+    aliases = ["stack", "compose"]
     parameters = [_HOST, _JSON]
 
     def __init__(self, service: DockerService) -> None:
         super().__init__(service)
         self.processors = [
-            _StacksShowProcessor(service), _StackActionProcessor(service, "start", ["up"]), _StackActionProcessor(service, "stop"),
-            _StackActionProcessor(service, "restart"), _StackPullProcessor(service), _StackDownProcessor(service),
+            _StacksShowProcessor(service), _StackUpProcessor(service), _StackActionProcessor(service, "start"), _StackActionProcessor(service, "stop"),
+            _StackActionProcessor(service, "restart"), _StackPullProcessor(service), _StackDownProcessor(service), _StackRmProcessor(service),
         ]
 
     async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:

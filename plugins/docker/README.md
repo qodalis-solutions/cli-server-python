@@ -55,7 +55,11 @@ read on every call, so a change applies without a restart, except hosts and TLS 
 | `readOnly` | boolean | false | Refuse every change (actions, pulls, exec, removals, prunes, creation) |
 | `hide` | string[] | `[]` | Containers nobody sees (404, left out of lists, counts, stacks, events) |
 | `protect` | string[] | `[]` | Containers that can be read but not changed (409 `container <name> is protected`) |
-| `composeRoots` | string[] | `[]` | Folders whose compose files `GET /stacks/{name}` may show (absolute paths); empty: no compose file is ever read |
+| `composeRoots` | string[] | `[]` | The only folders compose files are read from, written to and run from (absolute paths); empty: no compose file is read and no compose feature works |
+| `composeCommand` | string | `docker compose` | The compose CLI: words split like a shell line, run without a shell (`docker-compose` works too) |
+| `composeHosts` | string[] | `["local"]` | The hosts compose may change; write, `up`, compose `down` and delete on another host are 409 `compose is not enabled for host <name>` (the Engine API way of `down` for a stack without a file works on any host) |
+| `composeEnv` | string[] | `[]` | Names of the server's environment variables the compose CLI may see (for `${VAR}` in compose files); names starting with `DOCKER_` or `COMPOSE_` are ignored |
+| `composeTimeoutSeconds` | number 10-3600 | 900 | Time limit of one compose `up` (`down` has 120 s) |
 | `allowUnprotected` | boolean | false | Serve callers that are not signed in (a server without the users plugin's protection); off: see the first rule below |
 | `timeoutSeconds` | number 1-120 | 15 | Timeout of one Engine API call (not of streams, pulls or exec) |
 
@@ -92,8 +96,9 @@ prefix of at least 3 characters or a name.
 | `GET /containers?all=&stack=`, `/containers/{id}` | read | containers sorted by name; one with its detail (command, masked environment, mounts, networks) |
 | `GET /containers/{id}/logs?tail=&since=&timestamps=` | read | `{ host, lines }`, oldest first |
 | `GET /stats?ids=` | read | CPU, memory, network, block I/O and pids (two samples per container) |
-| `GET /images`, `/stacks`, `/stacks/{name}`, `/volumes[/{name}]`, `/networks[/{id}]` | read | lists and details (`composeFile` of a stack when the host is a unix socket) |
-| `GET /operations`, `/operations/{id}` | read | the last 50 operations (pulls), newest first |
+| `GET /compose` | read | `{ available, version?, roots, error? }`: whether the compose CLI answers (`version --short`, 5 s, cached 60 s) |
+| `GET /images`, `/stacks`, `/stacks/{name}`, `/volumes[/{name}]`, `/networks[/{id}]` | read | lists and details; a stack has `composeFile` (the path found by the rule) and the state `down` when only its folder exists |
+| `GET /operations`, `/operations/{id}` | read | the last 50 operations (pulls, stack updates), newest first |
 | `POST /containers/{id}/start\|stop\|restart\|kill\|pause\|unpause` | manage | `{ ok, container }` |
 | `POST /images/pull` `{ image }` | manage | 202 `{ operation }`; the pull runs in the background |
 | `POST /stacks/{name}/start\|stop\|restart` | manage | `{ ok, results }` per container (a protected one is reported, the rest run) |
@@ -103,10 +108,13 @@ prefix of at least 3 characters or a name.
 | `DELETE /admin/images/{id}?force=`, `POST /admin/images/prune` `{ all? }` | admin | `{ ok, untagged, deleted }`; `{ removed, reclaimedBytes }` |
 | `POST /admin/volumes`, `DELETE /admin/volumes/{name}?force=`, `POST /admin/volumes/prune` | admin | 201 `{ volume }`; `{ ok }`; `{ removed, reclaimedBytes }` |
 | `POST /admin/networks`, `DELETE /admin/networks/{id}`, `POST /admin/networks/prune` | admin | 201 `{ network }`; `{ ok }` (a built-in network is 409); `{ removed }` |
-| `POST /admin/stacks/{name}/down` | admin | stops and removes the containers, then the stack's networks; refused whole (409) with a protected container |
+| `POST /admin/stacks/{name}/down` body `{ volumes? }` | admin | a stack with a compose file: `compose down` (`--volumes`), 120 s; without a file the Engine API way: stops and removes the containers, then the stack's networks; refused whole (409) with a protected container |
+| `PUT /admin/stacks/{name}/compose` body `{ content }` | admin | writes the stack's compose file after `config --quiet` accepted it; `{ stack, composeFile }` |
+| `POST /admin/stacks/{name}/up` body `{ pull?, file? }` | admin | 202 `{ operation }` (kind `stack-up`, with the CLI's `log`) |
+| `DELETE /admin/stacks/{name}/compose` | admin | removes the file of a stack that is down |
 
-There is no "compose up" from a file: the Engine API has no compose. `stacks start` starts the stack's existing
-containers and `stacks down` removes them; creating a stack stays with `docker compose` on the host.
+`stacks start` starts the stack's existing containers; creating and updating stacks is the Compose feature below (the
+Engine API has no compose).
 
 A pull publishes `docker:operation` on the event bus (data: the operation, audience `docker:read`) on each state change
 and at most once a second while its progress changes.
@@ -146,14 +154,61 @@ printed (the route's answer indented by 2); destructive commands ask first (`--y
 | `docker images`, `docker images prune [--all] [--yes]` | read; admin | |
 | `docker pull <image>` | manage | progress until done |
 | `docker rmi <image...> [--force] [--yes]` | admin | asks first |
-| `docker stacks`, `stacks show <name>` | read | the compose file is shown when it can be read |
-| `docker stacks start\|up\|stop\|restart\|pull <name>` | manage | |
-| `docker stacks down <name> [--yes]` | admin | asks first |
+| `docker stacks`, `stacks show <name>` | read | the compose file is shown when it can be read; a folder with a compose file and no containers is listed as `down` |
+| `docker stacks start\|stop\|restart\|pull <name>` | manage | |
+| `docker stacks up <name> [--file <path>] [--pull]` | admin | compose up; a progress block labelled with the last output line, the log as a code block when it fails |
+| `docker stacks down <name> [--volumes] [--yes]` | admin | asks first |
+| `docker stacks rm <name> [--yes]` | admin | deletes the compose file of a stack that is down; asks first |
+| `docker compose ...` | | `compose` is an alias of `stacks` (`docker compose up shop`) |
 | `docker volumes`, `volumes inspect <name>` | read | |
 | `docker volumes create <name> [--driver <d>]`, `rm <name...> [--force] [--yes]`, `prune [--yes]` | admin | |
 | `docker networks`, `networks inspect <name>` | read | |
 | `docker networks create <name> [--driver <d>] [--internal] [--subnet <cidr>]`, `rm <name...> [--yes]`, `prune [--yes]` | admin | |
 | `docker system info`, `system df`, `system events [--since <1h>] [--follow]` | read | |
+
+## Compose
+
+Stacks can be created, updated and removed from their compose file. This runs the `docker compose` CLI on the machine
+the server runs on (the Engine API cannot do it), so **the CLI must be installed there**, for example in the server's own
+container image, and the files must be under `composeRoots`: no root, no compose feature (every route answers 409 with the
+text of `GET /compose`).
+
+- Settings: `composeRoots` (the only folders files are read from, written to and run from; absolute paths only),
+  `composeCommand` (default `docker compose`; `docker-compose` works, except on a TLS host) and `composeTimeoutSeconds` (900).
+- Compose runs on the server's machine and **resolves `env_file`, build contexts, file secrets and `include`s on the server's disk**
+  (and sends them to the engine), so compose is on for the host `local` only unless `composeHosts` lists more hosts.
+- The file of stack `<name>` is the first of: the stack's `com.docker.compose.project.config_files` label (when the host is
+  a unix socket and it passes the checks of the roots), `<root>/<name>/compose.yaml`, `compose.yml`, `docker-compose.yml`,
+  `docker-compose.yaml` (the folder `<root>/<name>` must be a real folder directly under the root, not a link). Every path is
+  checked the same way: absolute, `.yml`/`.yaml`, real path under a root, regular file, at most 256 KB. A folder directly
+  under a root with one of those files and a valid name (`^[a-z0-9][a-z0-9_-]{0,62}$`) is a stack even without containers:
+  it is listed with the state `down` (at most 200 folders per root); a project that has containers, hidden ones too, is never
+  `down`, and a project whose containers are all hidden does not exist (`GET /stacks/<name>` is 404).
+- `PUT .../compose` checks the content with `<composeCommand> --project-name=<name> --file=<temp file in the same folder> config --quiet`
+  (a failure is 400 with compose's message, the temp file's path replaced by `compose.yaml`; nothing changes), then renames
+  the temp file over the target: the existing file (it keeps the file's mode; a new file is 0644), or
+  `<first existing root>/<name>/compose.yaml` (the folder is created, and removed again when the write fails). The target and
+  its folder are never links.
+- `POST .../up` is an operation of kind `stack-up` (`--project-name=<name> --file=<real path> up -d --remove-orphans`,
+  `--pull always` with `pull`, in the file's folder, killed at `composeTimeoutSeconds`). `file` only serves a stack with no
+  file by the rule. Its `log` holds the last 200 lines of the CLI's output (stdout and stderr merged, ANSI codes stripped,
+  lines cut at 2000 characters); `message` is the last line. The `log` and `message` of a `stack-up` are shown only to
+  `docker:admin` (`GET /operations`, `GET /operations/{id}` and the `docker:operation` event, personalised per socket; the
+  others get `log: []` and no `message`), because compose output can quote values. One stack has at most one running `up`
+  (409), it counts towards the 5 running operations, and `down`, a write and a delete of that stack are 409
+  `stack <name> is already being updated` meanwhile. At most 5 other compose processes (checks, `down`) run at once.
+  `down` with a file is `compose down` (`--volumes` with `volumes`), 120 s, 504 on timeout; `volumes` without a file is 400
+  `volumes needs a compose file`.
+- The CLI is started without a shell from an argument list, with the host's connection always as docker's global flags, the
+  default socket included (`--host`, `--tlsverify --tlscacert --tlscert --tlskey`; `docker-compose` gets `DOCKER_HOST`), so a
+  docker context or `DOCKER_HOST` of the server can never pick another engine. Its environment is minimal: `PATH`, `HOME`,
+  `USER`, `LANG`, `TMPDIR`, the names in `composeEnv`, and `COMPOSE_INTERACTIVE_NO_CLI=1`, `COMPOSE_MENU=false`, `NO_COLOR=1`.
+  Its output is never interpreted, only shown. The running processes are killed (with their process group) at the time limit
+  and when the plugin stops. The audit of a failed write or `up` says `compose exited with code <n>`, never compose's message.
+- `up` and compose `down` are refused (409) when the stack has a protected container (`container <name> is protected`) or
+  a hidden one (`stack <name> has containers this plugin may not change`). Changes are audited (`docker.stack.up`,
+  `docker.stack.down`, `docker.stack.compose.write`, `docker.stack.compose.remove`; the content is not recorded).
+- The demo reads `QCLI_DOCKER_COMPOSE_ROOTS` (comma separated).
 
 ## MCP tools
 
@@ -181,11 +236,12 @@ The structured provider has no remove or prune tool.
   prune): it removes the unused custom networks and leaves those a hidden or protected container is attached to.
 - Hidden containers also stay out of events: an event of another type that names one in its attributes is dropped.
 - The exec socket's `exit` message carries the exec's real exit code; the exec of a client that leaves while the session
-  starts is ended.
-- A stack's compose file (`GET /stacks/{name}`) is shown only when the host is a unix socket and the first file of the
-  `com.docker.compose.project.config_files` label is an absolute `.yml`/`.yaml` path whose real path lies under the real
-  path of a `composeRoots` folder, is a regular file and has at most 256 KB; anything else is `composeFile: null`. The label
-  is written by whoever created the container, so it is never trusted.
+  starts is ended. An open exec session ends (close 4401 `permission removed`) when its user loses `docker:exec`, and with 4401
+  `session ended` when its session ends (logout, revoke, expiry, user disabled); re-checked on every change and every 30 s
+  like the shell socket.
+- A stack's compose file is the first of the label `com.docker.compose.project.config_files` (only on a unix socket host and
+  only when it passes the checks of `composeRoots`) and the file of the root's sub-folder (see Compose). The label is
+  written by whoever created the container, so it is never trusted; anything that fails a check is `composeFile: null`.
 - A timed-out one-off exec (`504`) may keep running in the container: the Engine API cannot kill an exec.
 - Pulls: at most 5 run at once (`409 too many operations are running (5 at most)`); a pull whose connection drops or that
   receives nothing for 120 s fails. `GET /stats` takes at most 100 ids (`400 too many ids (100 at most)`) and samples at

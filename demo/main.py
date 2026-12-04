@@ -217,6 +217,7 @@ def create_demo_server():  # noqa: ANN201
             builder.add_plugin(docker_plugin, {
                 "endpoint": os.environ["QCLI_DOCKER_ENDPOINT"],
                 "allowUnprotected": os.environ.get("QCLI_DOCKER_ALLOW_UNPROTECTED") == "true",
+                "composeRoots": [r for r in os.environ.get("QCLI_DOCKER_COMPOSE_ROOTS", "").split(",") if r],
             })
 
         # -----------------------------------------------------------

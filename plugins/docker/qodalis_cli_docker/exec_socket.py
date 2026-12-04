@@ -13,7 +13,7 @@ from __future__ import annotations
 import asyncio
 import codecs
 import json
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
@@ -26,6 +26,46 @@ EXEC_SOCKET_PATH = "/ws/v1/qcli/docker/exec"
 EXEC_SOCKET_PATH_UNVERSIONED = "/ws/qcli/docker/exec"
 
 
+async def _watch_access(websocket: WebSocket, users: Any, auth: Any, interval: Optional[float]) -> None:
+    """Closes the socket (4401) when the session ended or its user lost ``docker:exec``; checks on every change of
+    sessions, users and groups and every ``interval`` seconds."""
+    seconds = interval if interval is not None else getattr(users, "external_socket_check_interval", 30.0)
+    seconds = min(max(float(seconds), 0.01), 60.0)
+    loop = asyncio.get_running_loop()
+    changed = asyncio.Event()
+
+    def listener() -> None:
+        try:
+            loop.call_soon_threadsafe(changed.set)
+        except RuntimeError:
+            pass  # loop closed
+
+    add, remove = getattr(users, "add_change_listener", None), getattr(users, "remove_change_listener", None)
+    if callable(add):
+        add(listener)
+    try:
+        while True:
+            try:
+                await asyncio.wait_for(changed.wait(), seconds)
+            except (asyncio.TimeoutError, TimeoutError):
+                pass
+            changed.clear()
+            try:
+                state = await users.socket_access_state(auth, DOCKER_EXEC)
+            except Exception:  # noqa: BLE001 - a failing check ends the session like the shell socket's
+                state = False
+            if state is True:
+                continue
+            try:
+                await websocket.close(code=4401, reason=state if isinstance(state, str) else SESSION_ENDED)
+            except Exception:  # noqa: BLE001 - already gone
+                pass
+            return
+    finally:
+        if callable(remove):
+            remove(listener)
+
+
 def _dimension(value: Any, fallback: int) -> int:
     try:
         n = float(value)
@@ -34,8 +74,19 @@ def _dimension(value: Any, fallback: int) -> int:
     return int(n) if n.is_integer() and 1 <= n <= 1000 else fallback
 
 
-def create_exec_handler(service: DockerService) -> Any:
-    """The handler of the exec WebSocket (``await handler(websocket)``)."""
+PERMISSION_REMOVED = "permission removed"
+SESSION_ENDED = "session ended"
+
+
+def create_exec_handler(
+    service: DockerService, access: Optional[Callable[[], Any]] = None, check_interval: Optional[float] = None,
+) -> Any:
+    """The handler of the exec WebSocket (``await handler(websocket)``).
+
+    ``access()`` returns the auth plugin of a protected server (``socket_access_state``/``add_change_listener``), if any:
+    an open session ends with close 4401 ``permission removed`` when its user loses ``docker:exec`` and 4401
+    ``session ended`` when the session ends (logout, revoke, expiry, user disabled or deleted), re-checked on every change
+    and every ``check_interval`` seconds (default 30, at most 60), like the server's shell socket."""
 
     async def handler(websocket: WebSocket) -> None:
         await websocket.accept()
@@ -45,6 +96,11 @@ def create_exec_handler(service: DockerService) -> Any:
             if callable(can) and not can(DOCKER_EXEC):
                 await websocket.close(code=4403, reason="forbidden")
                 return
+
+        monitor: Optional["asyncio.Future[None]"] = None
+        users = access() if (access is not None and auth is not None) else None
+        if users is not None and callable(getattr(users, "socket_access_state", None)):
+            monitor = asyncio.ensure_future(_watch_access(websocket, users, auth, check_interval))
 
         async def send(message: dict[str, Any]) -> None:
             try:
@@ -154,6 +210,8 @@ def create_exec_handler(service: DockerService) -> Any:
             if upgrade is not None:
                 upgrade.close()
             reader.cancel()
-            await asyncio.gather(reader, return_exceptions=True)
+            if monitor is not None:
+                monitor.cancel()
+            await asyncio.gather(reader, *([monitor] if monitor is not None else []), return_exceptions=True)
 
     return handler

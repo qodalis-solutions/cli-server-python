@@ -11,7 +11,7 @@ from .engine import DockerHostConfig
 
 
 def docker_settings() -> list[CliConfigSettingDefinition]:
-    """The twelve settings of the contract (code options of the same keys are their defaults)."""
+    """The settings of the contract (code options of the same keys are their defaults)."""
     return [
         CliConfigSettingDefinition(
             key="endpoint", label="Endpoint", type="string", required=True,
@@ -52,6 +52,25 @@ def docker_settings() -> list[CliConfigSettingDefinition]:
                         "root-equivalent: leave it off unless the server is not reachable by anyone else",
         ),
         CliConfigSettingDefinition(
+            key="composeCommand", label="Compose command", type="string", default="docker compose", validation=CliConfigValidation(max=500),
+            description="The compose CLI, words split like a shell line and run without a shell: docker compose (default) or "
+                        "docker-compose. It must be installed on the machine the server runs on",
+        ),
+        CliConfigSettingDefinition(
+            key="composeHosts", label="Compose hosts", type="string[]", default=["local"],
+            description="The hosts compose may change (default: local only). Compose reads env_file, build contexts, file secrets and includes from "
+                        "the server's disk and sends them to the engine, so other hosts are off unless listed",
+        ),
+        CliConfigSettingDefinition(
+            key="composeEnv", label="Compose environment", type="string[]", default=[],
+            description="Names of the server's environment variables the compose CLI may see (for ${VAR} in compose files); "
+                        "nothing else of the server's environment is passed, and names starting with DOCKER_ or COMPOSE_ are ignored",
+        ),
+        CliConfigSettingDefinition(
+            key="composeTimeoutSeconds", label="Compose time limit (seconds)", type="number", default=900,
+            description="Time limit of one compose up (down has 120 s)", validation=CliConfigValidation(min=10, max=3600),
+        ),
+        CliConfigSettingDefinition(
             key="timeoutSeconds", label="Timeout (seconds)", type="number", default=15,
             description="Timeout of one Engine API call (not of streams, pulls or exec)",
             validation=CliConfigValidation(min=1, max=120),
@@ -66,7 +85,8 @@ class DockerSettings:
         self, endpoint: str = "", tls_ca: Optional[str] = None, tls_cert: Optional[str] = None, tls_key: Optional[str] = None,
         tls_verify: bool = True, hosts: Optional[dict[str, Any]] = None, read_only: bool = False,
         hide: Optional[list[str]] = None, protect: Optional[list[str]] = None, timeout_seconds: float = 15,
-        compose_roots: Optional[list[str]] = None, allow_unprotected: bool = False,
+        compose_roots: Optional[list[str]] = None, allow_unprotected: bool = False, compose_command: str = "docker compose",
+        compose_timeout_seconds: float = 900, compose_hosts: Optional[list[str]] = None, compose_env: Optional[list[str]] = None,
     ) -> None:
         self.endpoint = endpoint
         self.tls_ca = tls_ca
@@ -83,6 +103,14 @@ class DockerSettings:
         self.compose_roots: list[str] = compose_roots if compose_roots is not None else []
         #: Serve callers that are not signed in.
         self.allow_unprotected = allow_unprotected
+        #: The compose CLI (words split like a shell line, run without a shell).
+        self.compose_command = compose_command
+        #: Time limit of one ``up`` in seconds (10-3600).
+        self.compose_timeout_seconds = compose_timeout_seconds
+        #: The hosts compose may change.
+        self.compose_hosts: list[str] = compose_hosts if compose_hosts is not None else ["local"]
+        #: Names of the server's environment variables the compose CLI may see.
+        self.compose_env: list[str] = compose_env if compose_env is not None else []
 
     def __repr__(self) -> str:  # never shows key paths
         return f"DockerSettings(endpoint={self.endpoint!r}, read_only={self.read_only!r})"
@@ -118,6 +146,12 @@ def read_docker_settings(value: Callable[[str], Any]) -> DockerSettings:
     if timeout != timeout or timeout < 1:
         timeout = 15.0
     timeout = min(120.0, timeout)
+    try:
+        compose_timeout = float(value("composeTimeoutSeconds"))
+    except (TypeError, ValueError):
+        compose_timeout = 900.0
+    compose_timeout = min(3600.0, compose_timeout) if compose_timeout == compose_timeout and compose_timeout >= 10 else 900.0
+    raw_hosts = value("composeHosts")
     return DockerSettings(
         endpoint=_text(value("endpoint")),
         tls_ca=_text(value("tlsCa")) or None,
@@ -130,5 +164,9 @@ def read_docker_settings(value: Callable[[str], Any]) -> DockerSettings:
         protect=_list(value("protect")),
         compose_roots=_list(value("composeRoots")),
         allow_unprotected=value("allowUnprotected") is True,
+        compose_command=_text(value("composeCommand")) or "docker compose",
+        compose_timeout_seconds=int(compose_timeout) if compose_timeout.is_integer() else compose_timeout,
+        compose_hosts=_list(raw_hosts) if raw_hosts is not None else ["local"],
+        compose_env=_list(value("composeEnv")),
         timeout_seconds=int(timeout) if timeout.is_integer() else timeout,
     )
