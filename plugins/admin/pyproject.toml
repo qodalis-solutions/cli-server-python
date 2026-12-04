@@ -26,6 +26,12 @@ classifiers = [
 dependencies = [
     "PyJWT>=2.0.0",
     "fastapi>=0.100.0",
+    # FastAPI 0.165.x depends on opentelemetry-api>=1.44.0 without an upper bound and calls
+    # opentelemetry._logs.get_logger("fastapi", __version__, provider, ...) positionally;
+    # opentelemetry-api 1.46.0 (2026-12-04) made `version` keyword-only, so every request
+    # raises TypeError. Lift the cap once a FastAPI release is out that works with
+    # opentelemetry-api>=1.46 (check: TestClient(FastAPI()).get("/") with the newest of both).
+    "opentelemetry-api<1.46",
     "packaging>=22.0",
     "psutil>=5.9.0",
     "qodalis-cli-server-abstractions>=1.0.0b23",
