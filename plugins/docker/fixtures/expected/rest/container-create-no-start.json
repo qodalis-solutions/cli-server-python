@@ -1,0 +1,48 @@
+{
+  "request": "POST /admin/containers {\"spec\":{\"name\":\"later\",\"image\":\"nginx:1.27\"},\"start\":false}",
+  "status": 202,
+  "body": {
+    "operation": {
+      "id": "op-1",
+      "kind": "container-create",
+      "title": "Create later",
+      "state": "running",
+      "startedAt": "2026-12-04T10:15:00Z",
+      "progress": null,
+      "log": [],
+      "host": "local"
+    }
+  },
+  "operation": {
+    "id": "op-1",
+    "kind": "container-create",
+    "title": "Create later",
+    "state": "done",
+    "startedAt": "2026-12-04T10:15:00Z",
+    "progress": null,
+    "log": [],
+    "host": "local",
+    "message": "created later",
+    "result": {
+      "container": {
+        "id": "4a426a2e61cace7003343b4752e7906c328c81a2337fb56635d422c169b77350",
+        "shortId": "4a426a2e61ca",
+        "name": "later",
+        "image": "nginx:1.27",
+        "imageId": "sha256:68a5da0a1fa6c1f6d05a30524e810d65ba83ac5b5a7302ca3ea3c970d9590339",
+        "state": "created",
+        "status": "Created",
+        "health": null,
+        "createdAt": "2026-12-04T10:15:00Z",
+        "ports": [],
+        "stack": null,
+        "service": null,
+        "labels": {
+          "maintainer": "NGINX Docker Maintainers <docker-maint@nginx.com>"
+        },
+        "protected": false
+      }
+    },
+    "finishedAt": "2026-12-04T10:15:00Z"
+  }
+}

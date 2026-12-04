@@ -1,0 +1,7 @@
+{
+  "request": "PUT /admin/containers/internal-agent {\"spec\":{\"image\":\"qodalis/agent:1\"}}",
+  "status": 404,
+  "body": {
+    "error": "no such container: internal-agent"
+  }
+}

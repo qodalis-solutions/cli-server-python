@@ -1,0 +1,122 @@
+{
+  "nginx": {
+    "Cmd": [
+      "nginx",
+      "-g",
+      "daemon off;"
+    ],
+    "Entrypoint": [
+      "/docker-entrypoint.sh"
+    ],
+    "WorkingDir": "",
+    "User": "",
+    "Env": [
+      "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+      "NGINX_VERSION=1.27.3"
+    ],
+    "Labels": {
+      "maintainer": "NGINX Docker Maintainers <docker-maint@nginx.com>"
+    },
+    "ExposedPorts": {
+      "80/tcp": {}
+    },
+    "StopSignal": "SIGQUIT"
+  },
+  "postgres": {
+    "Cmd": [
+      "postgres"
+    ],
+    "Entrypoint": [
+      "docker-entrypoint.sh"
+    ],
+    "WorkingDir": "",
+    "User": "",
+    "Env": [
+      "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+      "PGDATA=/var/lib/postgresql/data"
+    ],
+    "Labels": null,
+    "ExposedPorts": {
+      "5432/tcp": {}
+    },
+    "StopSignal": "SIGINT"
+  },
+  "redis": {
+    "Cmd": [
+      "redis-server"
+    ],
+    "Entrypoint": [
+      "docker-entrypoint.sh"
+    ],
+    "WorkingDir": "/data",
+    "User": "",
+    "Env": [
+      "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+    ],
+    "Labels": null,
+    "ExposedPorts": {
+      "6379/tcp": {}
+    }
+  },
+  "alpine": {
+    "Cmd": [
+      "/bin/sh"
+    ],
+    "Entrypoint": null,
+    "WorkingDir": "",
+    "User": "",
+    "Env": [
+      "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+    ],
+    "Labels": null
+  },
+  "busybox": {
+    "Cmd": [
+      "sh"
+    ],
+    "Entrypoint": null,
+    "WorkingDir": "",
+    "User": "",
+    "Env": [
+      "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+    ],
+    "Labels": null
+  },
+  "shop/jobs": {
+    "Cmd": [
+      "jobs",
+      "run"
+    ],
+    "Entrypoint": null,
+    "WorkingDir": "/app",
+    "User": "app",
+    "Env": [
+      "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+    ],
+    "Labels": {
+      "org.opencontainers.image.title": "jobs"
+    },
+    "Healthcheck": {
+      "Test": [
+        "CMD",
+        "jobs",
+        "ping"
+      ],
+      "Interval": 30000000000,
+      "Timeout": 5000000000,
+      "Retries": 3
+    }
+  },
+  "qodalis/agent": {
+    "Cmd": [
+      "agent"
+    ],
+    "Entrypoint": null,
+    "WorkingDir": "",
+    "User": "",
+    "Env": [
+      "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+    ],
+    "Labels": null
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "request": "PUT /admin/containers/nope {\"spec\":{\"image\":\"nginx:1.27\"}}",
+  "status": 404,
+  "body": {
+    "error": "no such container: nope"
+  }
+}

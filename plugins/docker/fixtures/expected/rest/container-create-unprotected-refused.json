@@ -1,0 +1,7 @@
+{
+  "request": "POST /admin/containers {\"spec\":{\"image\":\"nginx:1.27\"}}",
+  "status": 403,
+  "body": {
+    "error": "the Docker plugin needs a protected server (sign-in); see its allowUnprotected setting"
+  }
+}

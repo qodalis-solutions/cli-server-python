@@ -1,0 +1,7 @@
+{
+  "request": "PUT /admin/containers/postgres-prod {\"spec\":{\"image\":\"postgres:17\"}}",
+  "status": 409,
+  "body": {
+    "error": "container postgres-prod is protected"
+  }
+}

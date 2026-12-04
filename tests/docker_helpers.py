@@ -117,11 +117,17 @@ def start_docker(
         counter["n"] += 1
         return f"op-{counter['n']}"
 
+    suffixes = {"n": 0}
+
+    def suffix() -> str:
+        suffixes["n"] += 1
+        return f"{suffixes['n']:06x}"
+
     builder = (
         CliDockerBuilder()
         .set_settings(lambda: values)
         .set_console_dir(False)
-        .set_testing(stats_gap_seconds=0, now=lambda: FIXTURE_NOW, new_id=new_id, **(testing or {}))
+        .set_testing(**{"stats_gap_seconds": 0, "now": lambda: FIXTURE_NOW, "new_id": new_id, "suffix": suffix, **(testing or {})})
     )
     if with_audit:
         async def record(entry: dict[str, Any]) -> None:

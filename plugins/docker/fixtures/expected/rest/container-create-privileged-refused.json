@@ -1,0 +1,7 @@
+{
+  "request": "POST /admin/containers {\"spec\":{\"image\":\"nginx:1.27\",\"privileged\":true}}",
+  "status": 400,
+  "body": {
+    "error": "privileged needs the allowPrivileged setting"
+  }
+}

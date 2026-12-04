@@ -1,0 +1,7 @@
+{
+  "request": "POST /admin/containers {\"spec\":{\"name\":\"postgres-test\",\"image\":\"postgres:17\"}}",
+  "status": 409,
+  "body": {
+    "error": "container postgres-test would be hidden or protected"
+  }
+}

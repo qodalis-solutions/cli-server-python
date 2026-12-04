@@ -1,0 +1,7 @@
+{
+  "request": "POST /admin/containers {\"spec\":{\"name\":\"x\"}}",
+  "status": 400,
+  "body": {
+    "error": "image is required"
+  }
+}

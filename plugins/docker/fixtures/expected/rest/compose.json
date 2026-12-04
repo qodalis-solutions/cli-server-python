@@ -6,6 +6,8 @@
     "version": "v5.7.1",
     "roots": [
       "/srv"
-    ]
+    ],
+    "bindMounts": [],
+    "allowPrivileged": false
   }
 }

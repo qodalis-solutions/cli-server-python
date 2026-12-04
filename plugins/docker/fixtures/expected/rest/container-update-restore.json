@@ -1,0 +1,47 @@
+{
+  "request": "PUT /admin/containers/toolbox {\"spec\":{\"name\":\"toolbox\",\"image\":\"alpine:3.20\",\"command\":[\"infinity\"],\"entrypoint\":[\"sleep\"],\"workdir\":\"/srv\",\"user\":\"nobody\",\"env\":[\"API_KEY=••••••\",\"LOG_LEVEL=debug\"],\"labels\":{\"team\":\"platform\"},\"tty\":true,\"openStdin\":true,\"ports\":[{\"private\":22,\"public\":2222,\"ip\":\"127.0.0.1\"}],\"mounts\":[{\"type\":\"volume\",\"source\":\"09dc7ce4181304e69bba51165964198bba43fdb169e4373652b888357db7eba7\",\"destination\":\"/cache\"},{\"type\":\"volume\",\"source\":\"tools_data\",\"destination\":\"/data\"},{\"type\":\"tmpfs\",\"destination\":\"/scratch\",\"tmpfsSizeBytes\":67108864},{\"type\":\"bind\",\"source\":\"/srv/tools\",\"destination\":\"/srv/tools\",\"readOnly\":true}],\"dns\":[\"1.1.1.1\"],\"extraHosts\":[\"registry.local:10.0.0.5\"],\"restartPolicy\":\"on-failure\",\"maxRetries\":3,\"memoryBytes\":268435456,\"cpus\":0.5,\"cpuShares\":512,\"pidsLimit\":100,\"ulimits\":[{\"name\":\"nofile\",\"soft\":1024,\"hard\":4096}],\"logDriver\":\"json-file\",\"logOptions\":{\"max-size\":\"10m\"},\"capAdd\":[\"NET_ADMIN\"],\"capDrop\":[\"NET_RAW\"],\"securityOpt\":[\"no-new-privileges\"]}}",
+  "status": 202,
+  "body": {
+    "operation": {
+      "id": "op-1",
+      "kind": "container-update",
+      "title": "Update toolbox",
+      "state": "running",
+      "startedAt": "2026-12-04T10:15:00Z",
+      "progress": null,
+      "log": [],
+      "host": "local"
+    }
+  },
+  "operation": {
+    "id": "op-1",
+    "kind": "container-update",
+    "title": "Update toolbox",
+    "state": "failed",
+    "startedAt": "2026-12-04T10:15:00Z",
+    "progress": null,
+    "log": [],
+    "host": "local",
+    "message": "starting toolbox",
+    "result": {
+      "container": {
+        "id": "bed3af926db9996933a56c0724f164c7e7328e1c6a3c43c4fd2b4008085a92b9",
+        "shortId": "bed3af926db9",
+        "name": "toolbox",
+        "image": "alpine:3.20",
+        "imageId": "sha256:b972dd35e466140146468d84041f3c352c6524c601379bd4ce4e38f0de083f44",
+        "state": "running",
+        "status": "Up 3 days",
+        "health": null,
+        "createdAt": "2026-12-01T10:00:00Z",
+        "ports": [],
+        "stack": null,
+        "service": null,
+        "labels": {},
+        "protected": false
+      }
+    },
+    "finishedAt": "2026-12-04T10:15:00Z",
+    "error": "driver failed programming external connectivity on endpoint toolbox: Bind for 0.0.0.0:8080 failed: port is already allocated; the old container was restored"
+  }
+}

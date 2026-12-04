@@ -1,0 +1,7 @@
+{
+  "request": "PUT /admin/containers/web {\"spec\":{\"image\":\"nginx:1.27\"}}",
+  "status": 409,
+  "body": {
+    "error": "container web belongs to stack shop; change the stack's compose file"
+  }
+}

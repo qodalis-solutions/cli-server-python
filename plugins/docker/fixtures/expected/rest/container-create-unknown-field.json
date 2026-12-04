@@ -1,0 +1,7 @@
+{
+  "request": "POST /admin/containers {\"spec\":{\"image\":\"nginx:1.27\",\"colour\":\"red\"}}",
+  "status": 400,
+  "body": {
+    "error": "unknown field colour"
+  }
+}

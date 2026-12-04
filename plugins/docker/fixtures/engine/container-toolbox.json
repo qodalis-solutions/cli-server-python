@@ -26,22 +26,124 @@
   "HostConfig": {
     "NetworkMode": "bridge",
     "RestartPolicy": {
-      "Name": "",
-      "MaximumRetryCount": 0
-    }
+      "Name": "on-failure",
+      "MaximumRetryCount": 3
+    },
+    "PortBindings": {
+      "22/tcp": [
+        {
+          "HostIp": "127.0.0.1",
+          "HostPort": "2222"
+        }
+      ]
+    },
+    "Memory": 268435456,
+    "MemorySwap": 536870912,
+    "MemoryReservation": 0,
+    "NanoCpus": 500000000,
+    "CpuShares": 512,
+    "PidsLimit": 100,
+    "Dns": [
+      "1.1.1.1"
+    ],
+    "ExtraHosts": [
+      "registry.local:10.0.0.5"
+    ],
+    "Ulimits": [
+      {
+        "Name": "nofile",
+        "Hard": 4096,
+        "Soft": 1024
+      }
+    ],
+    "LogConfig": {
+      "Type": "json-file",
+      "Config": {
+        "max-size": "10m"
+      }
+    },
+    "CapDrop": [
+      "NET_RAW"
+    ],
+    "Mounts": [
+      {
+        "Type": "tmpfs",
+        "Target": "/scratch",
+        "TmpfsOptions": {
+          "SizeBytes": 67108864
+        }
+      }
+    ],
+    "CapAdd": [
+      "NET_ADMIN"
+    ],
+    "SecurityOpt": [
+      "no-new-privileges"
+    ],
+    "OomKillDisable": true,
+    "GroupAdd": [
+      "audio"
+    ]
   },
-  "Mounts": [],
+  "Mounts": [
+    {
+      "Type": "volume",
+      "Name": "tools_data",
+      "Source": "/var/lib/docker/volumes/tools_data/_data",
+      "Destination": "/data",
+      "Driver": "local",
+      "Mode": "z",
+      "RW": true,
+      "Propagation": ""
+    },
+    {
+      "Type": "bind",
+      "Source": "/srv/tools",
+      "Destination": "/srv/tools",
+      "Mode": "ro",
+      "RW": false,
+      "Propagation": "rprivate"
+    },
+    {
+      "Type": "volume",
+      "Name": "09dc7ce4181304e69bba51165964198bba43fdb169e4373652b888357db7eba7",
+      "Source": "/var/lib/docker/volumes/09dc7ce4181304e69bba51165964198bba43fdb169e4373652b888357db7eba7/_data",
+      "Destination": "/cache",
+      "Driver": "local",
+      "Mode": "",
+      "RW": true,
+      "Propagation": ""
+    },
+    {
+      "Type": "tmpfs",
+      "Source": "",
+      "Destination": "/scratch",
+      "Mode": "",
+      "RW": true,
+      "Propagation": ""
+    }
+  ],
   "Config": {
     "Hostname": "bed3af926db9",
     "Tty": true,
     "Env": [
-      "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+      "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+      "API_KEY=very-secret",
+      "LOG_LEVEL=debug"
     ],
     "Cmd": [
       "infinity"
     ],
     "Image": "alpine:3.20",
-    "Labels": {}
+    "Labels": {
+      "team": "platform"
+    },
+    "Entrypoint": [
+      "sleep"
+    ],
+    "WorkingDir": "/work",
+    "User": "nobody",
+    "OpenStdin": true
   },
   "NetworkSettings": {
     "Networks": {
@@ -49,7 +151,8 @@
         "NetworkID": "39d8b63b425b45d8ace7da5bb9765395172d694ae73a18869531b8f270eafcba",
         "Gateway": "172.17.0.1",
         "IPAddress": "172.17.0.2",
-        "MacAddress": "02:42:ac:11:00:02"
+        "MacAddress": "02:42:ac:11:00:02",
+        "Aliases": null
       }
     }
   }
