@@ -66,8 +66,8 @@ Register it on the server with `builder.add_module(GreetingsModule())`; see the 
 | Area | Types |
 |---|---|
 | Processors | `ICliCommandProcessor`, `CliCommandProcessor`, `ICliStreamCommandProcessor`, `is_stream_capable`, `ICliProcessorFilter` |
-| Input | `CliProcessCommand`, `ICliCommandParameterDescriptor`, `CliCommandParameterDescriptor`, `split_shell_words`, `join_shell_words`, `get_positionals`, `get_positional_text` |
-| Output v2 | `CliOutput` (what `handle_output(command, out)` writes to), `CliCollectingOutput`, `CliStreamingOutput`, `CliProgress`, `ICliOutputCommandProcessor`, `has_output_method`, `col` (typed columns), `span`, `icon`, `CliPromptUnavailableError`, `format_cell`, `downgrade_output`, `downgrade_sequence`, `collect_blocks`, `render_plain_text`, `OUTPUT_VERSION`: the same blocks and plain formatting as the Node and .NET servers (shared test vectors) |
+| Input | `CliProcessCommand`, `ICliCommandParameterDescriptor`, `CliCommandParameterDescriptor`, `split_shell_words`, `join_shell_words`, `quote_shell_word`, `get_positionals`, `get_positional_text` |
+| Output v2 | `CliOutput` (what `handle_output(command, out)` writes to), `CliCollectingOutput`, `CliStreamingOutput`, `CliProgress`, `ICliOutputCommandProcessor`, `has_output_method`, `col` (typed columns), `span`, `icon`, `CliPromptUnavailableError`, `CliSessionUnavailableError`, `format_cell`, `downgrade_output`, `downgrade_sequence`, `collect_blocks`, `render_plain_text`, `OUTPUT_VERSION`: the same blocks and plain formatting as the Node and .NET servers (shared test vectors) |
 | Paging | `CliPaging` (`parameters()`, `from_command()`), `CliPageRequest` (`skip`, `take`), `DEFAULT_TAKE`, `MAX_TAKE` |
 | Modules and metadata | `ICliModule`, `CliModule`, `ICliCommandAuthor`, `CliCommandAuthor`, `DEFAULT_LIBRARY_AUTHOR` |
 | Jobs | `ICliJob`, `ICliJobExecutionContext`, `ICliJobLogger`, `CliJobOptions`, `ICliJobStorageProvider`, `JobExecution`, `JobState`, `JobLogEntry` |

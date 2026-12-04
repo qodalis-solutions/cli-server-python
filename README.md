@@ -30,7 +30,7 @@ A FastAPI server that runs commands, files, data queries and shells for the Qoda
 - **Users plugin**: sign-in, groups and permissions, sessions, API tokens; protects every route and socket
 - **Audit plugin**: the audit log and its API, added by the users plugin or used on its own
 - **MCP endpoint** exposing commands, files, data and jobs as tools for AI clients
-- **Jobs**, **Qodalis Console**, **AWS** and **weather** (example) plugins
+- **Jobs**, **Qodalis Console**, **AWS**, **Docker** and **weather** (example) plugins
 
 ## Installation
 
@@ -200,7 +200,7 @@ Without a `total`, pass `has_more` (query `take + 1` rows to find out). Tables f
 
 ### Rich output (output v2)
 
-Write `handle_output(self, command, out)` instead of `handle_async` to send typed blocks: headings, typed tables, key-value entries, panels, trees, code, charts, callouts, links, follow-up actions, live progress and prompts. The web CLI colors, aligns and shortens them; an older client (and MCP, and jobs) gets the same command downgraded to the v1 blocks, so a command is written once. `CliCommandProcessor` derives `handle_async` from it (the plain text of the downgraded blocks). The output method comes first on every path: output, then stream, then structured, then text. Returning `None` means exit code 0.
+Write `handle_output(self, command, out)` instead of `handle_async` to send typed blocks: headings, typed tables, key-value entries, panels, trees, code, charts, callouts, links, follow-up actions, live progress, prompts and interactive sessions (`out.session(path, params, title)`, only when the client sent `sessions: true`; else `CliSessionUnavailableError`, exit code 1). The web CLI colors, aligns and shortens them; an older client (and MCP, and jobs) gets the same command downgraded to the v1 blocks, so a command is written once. `CliCommandProcessor` derives `handle_async` from it (the plain text of the downgraded blocks). The output method comes first on every path: output, then stream, then structured, then text. Returning `None` means exit code 0.
 
 ```python
 from qodalis_cli import CliCommandProcessor, CliOutput, CliProcessCommand, col, span
@@ -330,7 +330,7 @@ CORS never combines `*` with credentials. With `allowed_origins` set, a WebSocke
 |---|---|---|
 | GET | `/api/qcli/versions` | Version discovery (supported and preferred version) |
 | GET | `/api/v1/qcli/version` | Server version |
-| GET | `/api/v1/qcli/capabilities` | OS, shell, streaming, `shellAuth`, `outputVersion` (2), `prompts` |
+| GET | `/api/v1/qcli/capabilities` | OS, shell, streaming, `shellAuth`, `outputVersion` (2), `prompts`, `sessions` |
 | GET | `/api/v1/qcli/commands` | Registered processors with their parameters |
 | GET | `/api/v1/qcli/commands/stats` | Command usage since start: executions, failures, average duration (ms), last execution and failure per root command (REST, stream and MCP) |
 | POST | `/api/v1/qcli/execute` | Execute a command (`outputVersion: 2` for v2 blocks; without it they are downgraded to v1) |
@@ -1403,6 +1403,7 @@ Each plugin is a separate package under [`plugins/`](plugins) with its own READM
 | [`...-filesystem-json`](plugins/filesystem-json/README.md), [`-sqlite`](plugins/filesystem-sqlite/README.md), [`-s3`](plugins/filesystem-s3/README.md) | `qodalis_cli_filesystem_json`, `_sqlite`, `_s3` | Persistent file storage |
 | [`qodalis-cli-server-plugin-data-explorer`](plugins/data-explorer/README.md) | `qodalis_cli_data_explorer` | Data explorer routes and executor |
 | [`...-data-explorer-sql`](plugins/data-explorer-sql/README.md), [`-postgres`](plugins/data-explorer-postgres/README.md), [`-mysql`](plugins/data-explorer-mysql/README.md), [`-mssql`](plugins/data-explorer-mssql/README.md), [`-mongo`](plugins/data-explorer-mongo/README.md), [`-redis`](plugins/data-explorer-redis/README.md), [`-elasticsearch`](plugins/data-explorer-elasticsearch/README.md) | `qodalis_cli_data_explorer_<name>` | Data explorer providers |
+| [`qodalis-cli-server-plugin-docker`](plugins/docker/README.md) | `qodalis_cli_docker` | Docker containers, images, compose stacks, volumes and networks of one or more hosts through the Docker Engine API: the API (`/api/v1/qcli/docker`), terminal `docker`, MCP tools, an interactive exec socket and the Console's Docker page; opt-in (needs an `endpoint`) |
 | [`qodalis-cli-server-plugin-weather`](plugins/weather/README.md) | `qodalis_cli_weather` | Example module (`weather current`, `weather forecast`) |
 | [`qodalis-cli-server-plugin-public-api`](plugins/public-api/README.md) | `qodalis_cli_public_api` | A public REST API of the host: routes guarded by `host` tokens with per-account quotas and `X-RateLimit-*` headers, usage per token, the public OpenAPI document and Swagger UI (`/qcli/api`) |
 | [`qodalis-cli-server-plugin-docs`](plugins/docs/README.md) | `qodalis_cli_docs` | Markdown guides from folders or code, with front matter and variables, served as JSON (`/qcli/docs`) and read with `docs` |
@@ -1607,6 +1608,7 @@ from a plugin's `module`, or by `add_module`; permissions enforced on a protecte
 | [docs](plugins/docs/README.md#terminal-commands) | `docs list [--group]`, `docs read <slug>` | none |
 | [public-api](plugins/public-api/README.md#terminal-commands) | `api usage [--user <name\|id>] [--days N]` | none for your own; `tokens:read` for another account |
 | [aws](plugins/aws/README.md#terminal-commands) | `aws configure\|status\|s3\|ec2\|lambda\|cloudwatch\|sns\|sqs\|iam\|ecs\|dynamodb ...` | `aws:read`; changes also `aws:write` |
+| [docker](plugins/docker/README.md#terminal-commands) | `docker [hosts\|ps\|inspect\|logs\|stats\|start\|stop\|restart\|kill\|pause\|unpause\|rm\|exec\|images\|pull\|rmi\|stacks\|volumes\|networks\|system] ...` | `docker:read`; actions `docker:manage`; `exec` `docker:exec`; removals, prunes, volumes and networks `docker:admin` |
 | [weather](plugins/weather/README.md#terminal-commands) | `weather [current\|forecast] [location]` | none |
 
 Lists take `--json`. Plugins driven by web CLI plugins: jobs (`server jobs ...`, `@qodalis/cli-server-jobs`), users
@@ -1695,7 +1697,7 @@ Every package in this repository (`qodalis-cli-server`, `qodalis-cli-server-abst
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -e packages/abstractions/ -e plugins/filesystem/ -e plugins/filesystem-json/ \
-    -e plugins/databases/ -e plugins/filesystem-sqlite/ -e plugins/filesystem-s3/ -e plugins/weather/ \
+    -e plugins/databases/ -e plugins/filesystem-sqlite/ -e plugins/filesystem-s3/ -e plugins/weather/ -e plugins/docker/ \
     -e plugins/jobs/ -e plugins/audit/ -e plugins/users/ -e plugins/admin/ -e plugins/config-redis/
 pip install -e ".[test]"
 pytest tests/ plugins/aws/tests/ plugins/config-redis/tests/   # the suite CI runs (QCLI_TEST_REDIS adds a real Redis)

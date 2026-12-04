@@ -210,6 +210,15 @@ def create_demo_server():  # noqa: ANN201
             .set_file_storage_provider(file_storage_provider) \
             .add_filesystem(FileSystemOptions(allowed_paths=["/tmp", "/app", "/home"]))
 
+        # Docker: opt-in, only when an endpoint is given (QCLI_DOCKER_ENDPOINT=unix:///var/run/docker.sock)
+        if os.environ.get("QCLI_DOCKER_ENDPOINT"):
+            from qodalis_cli_docker import plugin as docker_plugin
+
+            builder.add_plugin(docker_plugin, {
+                "endpoint": os.environ["QCLI_DOCKER_ENDPOINT"],
+                "allowUnprotected": os.environ.get("QCLI_DOCKER_ALLOW_UNPROTECTED") == "true",
+            })
+
         # -----------------------------------------------------------
         # Data Explorer — MongoDB Provider
         # -----------------------------------------------------------
