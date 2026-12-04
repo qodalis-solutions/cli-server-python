@@ -278,6 +278,49 @@ def test_exec_an_interactive_session_is_a_session_block_and_an_error_otherwise(d
     assert "Interactive session" in json.dumps(v1["outputs"])
 
 
+def _exec(h: Any, line: str) -> dict[str, Any]:
+    r = run_command(h.client, h.cli, line, output_version=2)
+    return {"exitCode": r.exit_code, "text": "\n".join(o.get("value") if isinstance(o.get("value"), str) else json.dumps(o) for o in r.body["outputs"])}
+
+
+def _last_cmd(h: Any) -> Any:
+    return h.engine.calls("POST", "/containers/")[-1]["body"]["Cmd"]
+
+
+def test_exec_keeps_the_flags_of_the_command(docker: Any) -> None:
+    h = docker()
+    assert _exec(h, "docker exec web uname -a")["text"] == "Linux web 6.1.0 #1 SMP x86_64 GNU/Linux"
+    assert _last_cmd(h) == ["uname", "-a"]
+    assert _exec(h, "docker exec web ls -la /")["text"] == "total 0"
+    assert _last_cmd(h) == ["ls", "-la", "/"]
+    assert _exec(h, 'docker exec web sh -c "echo a; exit 3"') == {"exitCode": 3, "text": "a"}
+    assert _last_cmd(h) == ["sh", "-c", "echo a; exit 3"]
+
+
+def test_exec_options_after_the_container_belong_to_the_command_before_it_they_are_ours(docker: Any) -> None:
+    h = docker()
+    assert _exec(h, "docker exec web echo --host remote")["text"] == "--host remote"
+    assert _last_cmd(h) == ["echo", "--host", "remote"]
+    assert _exec(h, "docker exec --host nope web ls")["text"] == "Error: unknown Docker host: nope"
+    assert _exec(h, "docker exec -u root --workdir /tmp web id -un")["text"] == "root"
+    create = h.engine.calls("POST", "/containers/")[-1]["body"]
+    assert (create["Cmd"], create["User"], create["WorkingDir"]) == (["id", "-un"], "root", "/tmp")
+    assert _exec(h, "docker exec --timeout=0 web ls")["text"] == "Error: --timeout must be a whole number from 1 to 300"
+    assert _exec(h, 'docker exec --timeout 1 web "sleep 60"')["text"] == "Error: the command did not finish in 1 s"
+
+
+def test_the_session_block_carries_the_command_verbatim(docker: Any) -> None:
+    h = docker()
+    res = h.client.post("/api/v1/qcli/execute", json={
+        "command": "docker", "chainCommands": ["exec"], "rawCommand": 'docker exec -it web sh -c "echo a; exit 3"', "positionals": [],
+        "args": {"it": "web", "c": "echo a; exit 3"}, "outputVersion": 2, "sessions": True,
+    }).json()
+    block = res["outputs"][0]
+    assert block["type"] == "session" and block["params"]["container"] == "web" and block["params"]["cmd"] == 'sh "-c" "echo a; exit 3"'
+    # the socket splits it back into exactly the words that were typed
+    assert split_shell_words(block["params"]["cmd"]) == ["sh", "-c", "echo a; exit 3"]
+
+
 def test_permissions_are_enforced_through_execute(docker: Any) -> None:
     h = docker(protect=protect)
     tokens = add_users(h.client, {
