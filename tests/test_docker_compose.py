@@ -115,7 +115,7 @@ def up_args(project: str, file: str) -> list[Any]:
     """``up`` runs the checked configuration from a private temp file, with the stack's folder (the compose file's own folder) as
     project directory and no .env."""
     return [
-        f"--project-name={project}", _Like(r"qcli-compose-[^/]+/compose\.json$"), f"--project-directory={os.path.dirname(file)}", "--env-file=/dev/null",
+        f"--project-name={project}", _Like(r"plugin-data/docker/tmp/c-[^/]+/compose\.json$"), f"--project-directory={os.path.dirname(file)}", "--env-file=/dev/null",
         "up", "-d", "--remove-orphans",
     ]
 

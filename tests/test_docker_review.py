@@ -216,17 +216,17 @@ def test_the_container_name_is_the_entry_of_names_with_a_single_slash() -> None:
 
 def test_networks_prune_removes_the_unused_networks_itself(docker: Any) -> None:
     a = docker(engine={"container_overrides": {"scheduler": {"State": "exited"}}})
-    # jobs_default: scheduler stopped, worker stopped: no running container; backnet: nobody
+    # jobs_default: scheduler stopped, worker stopped: no running container; backnet: nobody; lan (macvlan): only the stopped scheduler
     res = a.post("/admin/networks/prune")
-    assert (res.status_code, res.json()) == (200, {"removed": ["backnet", "jobs_default"]})
+    assert (res.status_code, res.json()) == (200, {"removed": ["backnet", "jobs_default", "lan"]})
     assert a.h.engine.calls("POST", "/networks/prune") == []
-    assert len(a.h.engine.calls("DELETE", "/networks/")) == 2
+    assert len(a.h.engine.calls("DELETE", "/networks/")) == 3
 
 
 @pytest.mark.parametrize("settings", [{"protect": ["worker"]}, {"hide": ["worker"]}])
 def test_networks_prune_leaves_the_networks_of_a_protected_or_hidden_container(docker: Any, settings: dict[str, Any]) -> None:
     a = docker(engine={"container_overrides": {"scheduler": {"State": "exited"}}}, settings=settings)
-    assert a.post("/admin/networks/prune").json() == {"removed": ["backnet"]}
+    assert a.post("/admin/networks/prune").json() == {"removed": ["backnet", "lan"]}
 
 
 def test_a_network_with_a_running_container_stays(docker: Any) -> None:

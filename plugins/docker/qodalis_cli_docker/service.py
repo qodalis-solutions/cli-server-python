@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import codecs
+import errno
 import json
 import logging
 import math
@@ -19,7 +20,7 @@ import tempfile
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Any, Awaitable, Callable, Optional, Union
+from typing import Any, Awaitable, Callable, NoReturn, Optional, Union
 
 from . import compose as cmp
 from . import containers as spec_rules
@@ -132,6 +133,56 @@ class OperationRecord:
         self.names: Optional[list[str]] = None
 
 
+def _dockerfile_path_of(build: Any, folder: str) -> Optional[str]:
+    """The Dockerfile a ``build`` reads: ``dockerfile`` joined to the context (default ``Dockerfile``), None with ``dockerfile_inline`` or
+    without a build."""
+    if not isinstance(build, dict) or "dockerfile_inline" in build:
+        return None
+    dockerfile = build["dockerfile"] if isinstance(build.get("dockerfile"), str) and build["dockerfile"] else "Dockerfile"
+    if dockerfile.startswith("/"):
+        return dockerfile
+    return os.path.normpath(os.path.join(build["context"] if isinstance(build.get("context"), str) else folder, dockerfile))
+
+
+INLINE_CAP = 1024 * 1024
+
+
+def _read_safe(path: str, key: str, service: str, optional: bool, own_folder: Optional[str]) -> Optional[str]:
+    """The text of a file a stack names, read safely: opened without following a final link (``O_NOFOLLOW``), checked on the open file
+    (regular, 1 MB at most), its real path checked again under the stack folder and against the open file (same device and inode: a
+    swap between the check and the read is caught), then read from that open file.  A missing optional file is None."""
+    def outside() -> NoReturn:
+        raise DockerError(400, f"service {service}: {key} {path} is outside the stack folder")
+
+    try:
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    except OSError as err:
+        if optional and err.errno == errno.ENOENT:
+            return None
+        outside()
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_size > INLINE_CAP:
+            raise DockerError(400, f"service {service}: {key} {path} is not a file of 1 MB or less")
+        try:
+            real = os.path.realpath(path, strict=True)
+            on_disk = os.stat(real)
+            same = on_disk.st_dev == st.st_dev and on_disk.st_ino == st.st_ino
+        except OSError:
+            outside()
+        if not same or own_folder is None or not spec_rules.is_under(real, own_folder):
+            outside()
+        with os.fdopen(os.dup(fd), "r", encoding="utf-8", errors="replace") as f:
+            return f.read()
+    finally:
+        os.close(fd)
+
+
+def _literal(text: str) -> str:
+    """Text that goes into the configuration that is resolved again: every ``$`` doubled, so compose does not interpolate it."""
+    return text.replace("$", "$$")
+
+
 def _real_or_text(path: str) -> str:
     """The real path of a path that exists, else the path normalized as text."""
     try:
@@ -199,8 +250,11 @@ class DockerService:
         new_id: Optional[Callable[[], str]] = None, stats_gap_seconds: Optional[float] = None,
         pull_silence_seconds: Optional[float] = None, compose_timeout_seconds: Optional[float] = None,
         compose_down_timeout_seconds: Optional[float] = None, suffix: Optional[Callable[[], str]] = None,
-        progress_tick_seconds: Optional[float] = None,
+        progress_tick_seconds: Optional[float] = None, data_dir: Optional[str] = None, server_data_dir: Optional[str] = None,
     ) -> None:
+        self._data_dir = data_dir
+        self._server_data_dir = server_data_dir
+        self._ignored_bind_mounts: set[str] = set()
         self._suffix = suffix
         self._progress_tick = progress_tick_seconds
         self._settings = settings
@@ -1425,7 +1479,32 @@ class DockerService:
         """The folders created and edited containers may bind-mount (absolute paths, normalized)."""
         roots = self.settings.bind_mounts if isinstance(self.settings.bind_mounts, list) else []
         normalized = [spec_rules.normalize_host_path(p.strip()) for p in roots if isinstance(p, str)]
-        return [p for p in normalized if p is not None]
+        everything = [p for p in normalized if p is not None]
+        # an entry that covers the server's data folder would let a container read and rewrite the server's own files: ignored
+        data = spec_rules.normalize_host_path(self._server_data_dir) if self._server_data_dir else None
+        real = _real_or_text(self._server_data_dir) if self._server_data_dir else None
+        kept: list[str] = []
+        for root in everything:
+            covers = (data is not None and spec_rules.is_under(data, root)) or (real is not None and spec_rules.is_under(real, root))
+            if covers and root not in self._ignored_bind_mounts:
+                self._ignored_bind_mounts.add(root)
+                self._log.warning("docker: the bindMounts entry %s covers the server's data folder and is ignored", root)
+            if not covers:
+                kept.append(root)
+        return kept
+
+    def _make_private_dir(self) -> str:
+        """A new private folder (0700) for the compose files of one check or ``up``: ``<dataDir>/tmp/c-<random>``, never the system
+        temporary folder."""
+        # without a data folder (library use) a fresh 0700 folder straight under the system temporary folder, which only this user can open
+        if not self._data_dir:
+            return tempfile.mkdtemp(prefix="qcli-docker-")
+        root = os.path.join(self._data_dir, "tmp")
+        os.makedirs(root, mode=0o700, exist_ok=True)
+        os.chmod(root, 0o700)
+        if hasattr(os, "getuid") and os.stat(root).st_uid != os.getuid():
+            raise DockerError(500, f"the private folder {root} is not owned by the server's user")
+        return tempfile.mkdtemp(prefix="c-", dir=root)
 
     async def _compose_status(self, host_name: Optional[str] = None) -> dict[str, Any]:
         roots = self._compose_roots()
@@ -1574,7 +1653,7 @@ class DockerService:
         pull = body.get("pull") is True
         # ``up`` runs exactly the configuration that was checked: from a private temporary file outside the stack folder, with the stack
         # folder as project directory and no .env (a container could rewrite the compose file, .env or included files meanwhile)
-        private_dir = tempfile.mkdtemp(prefix="qcli-compose-")
+        private_dir = self._make_private_dir()
 
         def clean_private() -> None:
             shutil.rmtree(private_dir, ignore_errors=True)
@@ -1622,10 +1701,12 @@ class DockerService:
             clean_private()
             raise
 
-    async def _compose_config(self, h: HostContext, name: str, file: str, folder: str, extra: Optional[list[str]] = None) -> tuple[str, Any]:
+    async def _compose_config(
+        self, h: HostContext, name: str, file: str, folder: str, globals_: Optional[list[str]] = None, flags: Optional[list[str]] = None,
+    ) -> tuple[str, Any]:
         """Runs ``config --format json`` (and the ``extra`` flags) for a compose file and parses it; the refusals are the CLI's first line
         (400) or a missing CLI (409)."""
-        argv, env = self._compose_invocation(h, [f"--project-name={name}", f"--file={file}", "config", "--format", "json", *(extra or [])])
+        argv, env = self._compose_invocation(h, [f"--project-name={name}", f"--file={file}", *(globals_ or []), "config", "--format", "json", *(flags or [])])
         res = await self._run_compose(argv, folder, env, COMPOSE_CONFIG_SECONDS)
         if res.spawn_error is not None:
             raise DockerError(409, COMPOSE_NOT_FOUND)
@@ -1639,20 +1720,34 @@ class DockerService:
             raise DockerError(400, "compose config did not answer JSON") from None
 
     async def _check_compose_rules(self, h: HostContext, name: str, file: str, folder: str) -> str:
-        """Checks a compose file before it is written or deployed: runs ``config --format json`` and checks every key against the
-        allow-lists (``compose_rules``), ``allowPrivileged``, ``container:`` modes, bind sources (``bindMounts`` or the stack's own
-        folder, real paths, no nesting), volumes of hidden and protected containers, ``container_name`` and labels against hide /
-        protect, ``volumes_from``, ``build``; then a second ``config --no-env-resolution`` for the files compose reads from the server
-        (``env_file``, ``label_file``, ``build.dockerfile``).  Returns the JSON that passed: ``up`` runs exactly that.  Raises the refusal."""
+        """Checks a compose file before it is written or deployed, and returns the configuration ``up`` runs.  One resolution, checked
+        and run: ``config --no-env-resolution`` once, the paths in it checked (``env_file``, ``label_file``, ``build.dockerfile``), what
+        ``up`` would read again inlined (each ``label_file`` merged into ``labels``, the Dockerfile into ``build.dockerfile_inline``), that
+        written to a private file and resolved again (``--project-directory``, ``--env-file=/dev/null``: it reads only the env files that
+        were checked), and every key check run on that output (allow-lists, ``allowPrivileged``, ``container:`` modes, bind sources,
+        volumes, names, ``volumes_from``, ``build``, logging, annotations, external networks).  Raises the refusal."""
         status = await self._compose_status(h.name)
         if rules.compose_too_old(status.get("version")):
             raise DockerError(409, f"compose {re.sub(r'^v', '', str(status.get('version')), flags=re.IGNORECASE)} is too old (2.24 or newer)")
-        text, config = await self._compose_config(h, name, file, folder)
+        own_folder = self._stack_own_folder(name, folder)
+        _raw_text, raw = await self._compose_config(h, name, file, folder, flags=["--no-env-resolution"])
+        self._check_raw_paths(raw, own_folder, folder)
+        private_dir = self._make_private_dir()
+        try:
+            inlined = self._inline_files(raw, own_folder, folder, private_dir)
+            resolvable = os.path.join(private_dir, "stack.json")
+            fd = os.open(resolvable, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            try:
+                os.write(fd, json.dumps(inlined, separators=(",", ":"), ensure_ascii=False).encode("utf-8"))
+            finally:
+                os.close(fd)
+            text, config = await self._compose_config(h, name, resolvable, folder, globals_=[f"--project-directory={folder}", "--env-file=/dev/null"])
+        finally:
+            shutil.rmtree(private_dir, ignore_errors=True)
         config = config if isinstance(config, dict) else {}
         allow_privileged = self.settings.allow_privileged is True
         bind_mounts = self.bind_mounts()
         local_disk = h.name == LOCAL_HOST
-        own_folder = self._stack_own_folder(name, folder)
         bind_folder = own_folder if local_disk else None
 
         all_ = await self._all_raw_containers(h)
@@ -1750,6 +1845,49 @@ class DockerService:
             outer = next((o for o in binds if not o["readOnly"] and real_of(o["source"]) != real_of(inner["source"]) and spec_rules.is_under(real_of(inner["source"]), real_of(o["source"]))), None)
             if outer is not None:
                 raise DockerError(400, f"service {inner['service']}: bind mount {inner['source']} lies inside the read-write bind {outer['source']}")
+        # files read at up time (build contexts, secret and config files) must not lie inside a read-write bind of the stack either
+        def inside_bind(path: str) -> Optional[str]:
+            here = _real_or_text(path) if local_disk else path
+            for o in binds:
+                if o["readOnly"]:
+                    continue
+                outer_path = _real_or_text(o["source"]) if local_disk else o["source"]
+                if outer_path != here and spec_rules.is_under(here, outer_path):
+                    return o["source"]
+            return None
+
+        for service, d in services.items():
+            build = d.get("build") if isinstance(d, dict) else None
+            if not isinstance(build, dict):
+                continue
+            extra = build.get("additional_contexts")
+            if isinstance(extra, list):
+                extras: list[Any] = ["=".join(js_str(x).split("=")[1:]) for x in extra]
+            elif isinstance(extra, dict):
+                extras = list(extra.values())
+            else:
+                extras = []
+            for path in [build.get("context"), *extras]:
+                if not isinstance(path, str) or not path.startswith("/"):
+                    continue
+                outer = inside_bind(path)
+                if outer is not None:
+                    raise DockerError(400, f"service {service}: build context {path} lies inside the read-write bind {outer}")
+        for kind, entries in (("secret", config.get("secrets")), ("config", config.get("configs"))):
+            for entry, d in (entries if isinstance(entries, dict) else {}).items():
+                path = d.get("file") if isinstance(d, dict) and isinstance(d.get("file"), str) else None
+                outer = inside_bind(path) if path else None
+                if path and outer is not None:
+                    raise DockerError(400, f"{kind} {entry}: file {path} lies inside the read-write bind {outer}")
+        # an external network of another driver than bridge or overlay (macvlan, ipvlan, plugins) reaches the physical network
+        if not allow_privileged:
+            for key, d in network_names.items():
+                if not isinstance(d, dict) or d.get("external") is not True:
+                    continue
+                external = js_str(d["name"] if d.get("name") is not None else key)
+                driver = await self._network_driver(h, external)
+                if driver is not None:
+                    self._refuse_network_driver(external, driver)
         rules.check_volume_entries(config.get("volumes"), allow_privileged)
         rules.check_network_entries(config.get("networks"), allow_privileged)
         # secrets and configs with a file are bind mounts of the server's disk
@@ -1761,10 +1899,13 @@ class DockerService:
                 ok = spec_rules.compose_source_allowed(secret_file, bind_mounts, bind_folder) if local_disk else spec_rules.bind_allowed(secret_file, bind_mounts)
                 if not ok:
                     raise DockerError(400, f"{kind} {entry}: file {secret_file} is outside the allowed folders")
-        # the files compose reads from the server: env_file, label_file and build.dockerfile (the first call has already inlined the env files)
-        _paths_text, paths = await self._compose_config(h, name, file, folder, ["--no-env-resolution"])
-        paths_services = paths.get("services") if isinstance(paths, dict) and isinstance(paths.get("services"), dict) else {}
-        for service, d in paths_services.items():
+        return text
+
+    def _check_raw_paths(self, raw: Any, own_folder: Optional[str], folder: str) -> None:
+        """The files ``up`` would read on the server (``env_file``, ``label_file``, ``build.dockerfile``): each must resolve under the
+        stack's own folder."""
+        services = raw.get("services") if isinstance(raw, dict) and isinstance(raw.get("services"), dict) else {}
+        for service, d in services.items():
             def check(key: str, path: Any, optional: bool = False, service: str = service) -> None:
                 if not isinstance(path, str) or not path:
                     return
@@ -1785,10 +1926,68 @@ class DockerService:
                     elif isinstance(entry, dict):
                         check(key, entry.get("path"), entry.get("required") is False)
             build = d.get("build") if isinstance(d, dict) else None
-            if isinstance(build, dict) and isinstance(build.get("dockerfile"), str) and build["dockerfile"]:
-                dockerfile = build["dockerfile"] if build["dockerfile"].startswith("/") else os.path.normpath(os.path.join(build["context"] if isinstance(build.get("context"), str) else folder, build["dockerfile"]))
+            # the context first (a Dockerfile outside the stack is then reported as the context)
+            self._check_compose_build(f"service {service}: ", build, own_folder)
+            dockerfile = _dockerfile_path_of(build, folder)
+            if dockerfile is not None:
                 check("build.dockerfile", dockerfile)
-        return text
+
+    def _inline_files(self, raw: Any, own_folder: Optional[str], folder: str, private_dir: str) -> Any:
+        """What ``up`` would read again, put into the configuration that is resolved and run: each ``label_file`` merged into ``labels``
+        (the explicit labels win) and removed, the Dockerfile (real path, 1 MB at most) into ``build.dockerfile_inline`` with
+        ``dockerfile`` removed."""
+        config = json.loads(json.dumps(raw if raw is not None else {}))
+        services = config.get("services") if isinstance(config, dict) and isinstance(config.get("services"), dict) else {}
+        for service, d in services.items():
+            if not isinstance(d, dict):
+                continue
+            # env files are read the same safe way and copied into the private folder: the second config reads nothing from the stack folder
+            if d.get("env_file") is not None:
+                copies: list[Any] = []
+                n = 0
+                for entry in d["env_file"] if isinstance(d["env_file"], list) else [d["env_file"]]:
+                    path = entry if isinstance(entry, str) else entry.get("path") if isinstance(entry, dict) else None
+                    if not isinstance(path, str):
+                        continue
+                    content = _read_safe(path, "env_file", service, isinstance(entry, dict) and entry.get("required") is False, own_folder)
+                    if content is None:
+                        continue
+                    copy = os.path.join(private_dir, f"env-{re.sub(r'[^A-Za-z0-9_.-]', '_', service)}-{n}")
+                    n += 1
+                    cfd = os.open(copy, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                    try:
+                        os.write(cfd, content.encode("utf-8"))
+                    finally:
+                        os.close(cfd)
+                    copies.append({"path": copy} if isinstance(entry, str) else {**entry, "path": copy})
+                if copies:
+                    d["env_file"] = copies
+                else:
+                    del d["env_file"]
+            lst = d.get("label_file")
+            if "label_file" in d:
+                labels: dict[str, str] = {}
+                for entry in lst if isinstance(lst, list) else [lst]:
+                    path = entry if isinstance(entry, str) else entry.get("path") if isinstance(entry, dict) else None
+                    if not isinstance(path, str):
+                        continue
+                    content = _read_safe(path, "label_file", service, isinstance(entry, dict) and entry.get("required") is False, own_folder)
+                    for line in [] if content is None else re.split(r"\r?\n", content):
+                        m = re.match(r"^\s*([^#=\s][^=]*?)\s*=\s*(.*)$", line)
+                        if m:
+                            labels[m.group(1)] = _literal(m.group(2))
+                explicit = d["labels"] if isinstance(d.get("labels"), dict) else {}
+                d["labels"] = {**labels, **explicit}
+                del d["label_file"]
+            build = d.get("build")
+            if isinstance(build, dict):
+                if "dockerfile_inline" not in build:
+                    path = _dockerfile_path_of(build, folder)
+                    if path is not None:
+                        inline = _read_safe(path, "build.dockerfile", service, False, own_folder)
+                        build["dockerfile_inline"] = _literal("" if inline is None else inline)
+                build.pop("dockerfile", None)
+        return config
 
     def _stack_own_folder(self, name: str, folder: str) -> Optional[str]:
         """The real folder of the stack when it is exactly ``<root>/<name>`` (a root's real path), else None."""
@@ -2206,7 +2405,7 @@ class DockerService:
         settings = self.settings
 
         def settings_rules() -> None:
-            spec_rules.check_bind_mounts(spec, [p for p in settings.bind_mounts if isinstance(p, str)] if isinstance(settings.bind_mounts, list) else [], current)
+            spec_rules.check_bind_mounts(spec, self.bind_mounts(), current)
             spec_rules.check_privileged(spec, settings.allow_privileged is True, current)
 
         await refuse(settings_rules)
@@ -2254,6 +2453,35 @@ class DockerService:
                     raise DockerError(400, "networkMode needs the allowPrivileged setting")
 
                 await refuse(deny)
+            # a network of another driver than bridge or overlay (macvlan, ipvlan, plugins) reaches the physical network
+            if settings.allow_privileged is not True:
+                for n in wanted:
+                    if had(n):
+                        continue
+                    found = next((x for x in networks if js_str(x.get("Name")) == n or js_str(x.get("Id")) == n), None)
+                    if found is not None:
+                        driver = js_str(found.get("Driver") if found.get("Driver") is not None else "")
+
+                        def refuse_driver(n: str = n, driver: str = driver) -> None:
+                            self._refuse_network_driver(n, driver)
+
+                        await refuse(refuse_driver)
+
+    async def _network_driver(self, h: HostContext, ref: str) -> Optional[str]:
+        """The driver of an engine network by name or id (None when there is none)."""
+        networks = (await h.client.json("GET", "/networks")) or []
+        found = next((n for n in networks if js_str(n.get("Name")) == ref or js_str(n.get("Id")) == ref), None)
+        if found is None:
+            found = next((n for n in networks if js_str(n.get("Id")).startswith(ref) and len(ref) >= 12), None)
+        return None if found is None else js_str(found.get("Driver") if found.get("Driver") is not None else "")
+
+    @staticmethod
+    def _refuse_network_driver(name: str, driver: str) -> None:
+        """400 ``network <name>: driver <driver> needs the allowPrivileged setting`` unless the driver is ``bridge`` or ``overlay`` (the
+        built-in ``none`` network is free)."""
+        if name == "none" or driver in ("bridge", "overlay"):
+            return
+        raise DockerError(400, f"network {name}: driver {driver or 'unknown'} needs the allowPrivileged setting")
 
     async def _check_container_mode(self, h: HostContext, field: str, ref: str, prefix: str = "") -> None:
         """``container:<x>``: resolved like a container reference (404 hidden or unknown, 409 protected); a target that (directly or down

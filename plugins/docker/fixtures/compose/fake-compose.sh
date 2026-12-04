@@ -12,9 +12,9 @@
 #   config                exit 0, or exit 1 with a message on stderr when the file (-f) contains INVALID. With
 #                         `--format json` it prints the line after `# fake-config: ` of the file (`@CWD@` replaced by the
 #                         working folder: how a compose file resolves a relative bind source), or, without such a line,
-#                         {"name":"<project>","services":{}}. With `--no-env-resolution` too (the paths form: env_file,
-#                         label_file and build.dockerfile kept as paths) it prints the line after `# fake-paths: ` when the
-#                         file has one, else the same as without the flag
+#                         {"name":"<project>","services":{}}. A file that ends in .json (the private
+#                         copy the plugin resolves again) is printed as it is, as compose renders its own output; `--no-env-resolution`
+#                         and the other flags change nothing
 #   up                    records the mode and the content (one line) of the file it was given (-f / --file=) as
 #                         `up-file-mode=` and `up-file-content=` in the log, then behaves by the project:
 #                         project fail-*  : output, then "Error: boom" on stderr, exit 1
@@ -42,7 +42,7 @@ LOG="${FAKE_COMPOSE_LOG:-/dev/null}"
   echo "env.PATH=$PATH"
 } >> "$LOG"
 
-project=""; file=""; sub=""; prev=""; json=0; noenv=0
+project=""; file=""; sub=""; prev=""; json=0
 for a in "$@"; do
   case "$prev" in
     -p) project="$a" ;;
@@ -56,7 +56,6 @@ for a in "$@"; do
     version|config|up|down) [ -z "$sub" ] && sub="$a" ;;
   esac
   [ "$prev" = "--format" ] && [ "$a" = "json" ] && json=1
-  [ "$a" = "--no-env-resolution" ] && noenv=1
   prev="$a"
 done
 
@@ -68,15 +67,16 @@ case "$sub" in
       exit 1
     fi
     if [ "$json" = 1 ]; then
-      line=""
-      [ "$noenv" = 1 ] && line=$(sed -n 's/^# fake-paths: //p' "$file" 2>/dev/null | head -1)
-      [ -z "$line" ] && line=$(sed -n 's/^# fake-config: //p' "$file" 2>/dev/null | head -1)
+      case "$file" in
+        *.json) cat "$file"; exit 0 ;;
+      esac
+      line=$(sed -n 's/^# fake-config: //p' "$file" 2>/dev/null | head -1)
       if [ -n "$line" ]; then printf '%s\n' "$line" | sed "s#@CWD@#$(pwd)#g"; else printf '{"name":"%s","services":{}}\n' "$project"; fi
     fi
     exit 0 ;;
   up)
     if [ -n "$file" ]; then
-      { echo "up-file-mode=$(ls -ln "$file" 2>/dev/null | cut -c1-10)"; echo "up-file-content=$(tr '\n' ' ' < "$file" 2>/dev/null)"; } >> "$LOG"
+      { echo "up-file-mode=$(ls -ln "$file" 2>/dev/null | cut -c1-10)"; printf 'up-file-content=%s\n' "$(tr '\n' ' ' < "$file" 2>/dev/null)"; } >> "$LOG"
     fi
     case "$project" in
       slow-*) sleep 30 ;;

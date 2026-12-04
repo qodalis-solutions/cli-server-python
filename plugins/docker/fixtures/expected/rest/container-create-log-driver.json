@@ -1,0 +1,7 @@
+{
+  "request": "POST /admin/containers {\"spec\":{\"image\":\"nginx:1.27\",\"logDriver\":\"gelf\",\"logOptions\":{\"gelf-address\":\"udp://logs:12201\"}}}",
+  "status": 400,
+  "body": {
+    "error": "logDriver gelf needs the allowPrivileged setting"
+  }
+}

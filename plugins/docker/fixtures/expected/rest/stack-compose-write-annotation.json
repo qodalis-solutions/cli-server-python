@@ -1,0 +1,7 @@
+{
+  "request": "PUT /admin/stacks/newapp/compose {\"content\":\"services: {}\\n# fake-config: {\\\"name\\\":\\\"newapp\\\",\\\"services\\\":{\\\"web\\\":{\\\"annotations\\\":{\\\"run.oci.keep_original_groups\\\":\\\"1\\\"}}}}\\n\"}",
+  "status": 400,
+  "body": {
+    "error": "service web: annotation run.oci.keep_original_groups needs the allowPrivileged setting"
+  }
+}

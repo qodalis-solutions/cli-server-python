@@ -24,6 +24,9 @@ DEPLOY_KEYS = {"resources", "replicas", "restart_policy", "labels", "mode", "upd
 
 BUILD_KEYS = {"context", "dockerfile", "dockerfile_inline", "args", "target", "labels", "tags", "shm_size", "extra_hosts", "platforms", "pull", "no_cache", "additional_contexts"}
 
+#: The log drivers that are free: their options are free too.
+LOG_DRIVERS = {"json-file", "local", "journald", "none"}
+
 _NETWORK_KEYS = {"name", "external", "labels", "attachable", "internal", "enable_ipv6", "ipam", "driver"}
 _IPAM_CONFIG_KEYS = {"subnet", "gateway", "ip_range"}
 _VOLUME_KEYS = {"name", "external", "labels", "driver"}
@@ -106,6 +109,20 @@ def check_service_keys(service: str, d: Any, allow_privileged: bool) -> None:
             devices = reservations.get("devices") if isinstance(reservations, dict) else None
             if isinstance(devices, list) and devices:
                 _needs(at, "deploy.resources.reservations.devices")
+    logging_def = d.get("logging") if isinstance(d, dict) else None
+    driver = logging_def.get("driver") if isinstance(logging_def, dict) else None
+    if isinstance(driver, str) and driver and driver not in LOG_DRIVERS:
+        raise DockerError(400, f"{at}logging driver {driver} needs the allowPrivileged setting")
+    annotations = d.get("annotations") if isinstance(d, dict) else None
+    if isinstance(annotations, list):
+        keys = [str(a).split("=")[0] for a in annotations]
+    elif isinstance(annotations, dict):
+        keys = list(annotations.keys())
+    else:
+        keys = []
+    risky = next((k for k in keys if k.startswith("run.oci.") or k.startswith("io.containerd.")), None)
+    if risky is not None:
+        raise DockerError(400, f"{at}annotation {risky} needs the allowPrivileged setting")
     for hook in ("post_start", "pre_stop"):
         items = d.get(hook) if isinstance(d, dict) else None
         if isinstance(items, list) and any(isinstance(x, dict) and x.get("privileged") is True for x in items):

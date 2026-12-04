@@ -1,5 +1,5 @@
 {
-  "request": "PUT /admin/stacks/newapp/compose {\"content\":\"services: {}\\n# fake-config: {\\\"name\\\":\\\"newapp\\\",\\\"services\\\":{\\\"web\\\":{\\\"build\\\":{\\\"context\\\":\\\"@CWD@\\\"}}}}\\n# fake-paths: {\\\"name\\\":\\\"newapp\\\",\\\"services\\\":{\\\"web\\\":{\\\"build\\\":{\\\"context\\\":\\\"@CWD@\\\",\\\"dockerfile\\\":\\\"/etc/passwd\\\"}}}}\\n\"}",
+  "request": "PUT /admin/stacks/newapp/compose {\"content\":\"services: {}\\n# fake-config: {\\\"name\\\":\\\"newapp\\\",\\\"services\\\":{\\\"web\\\":{\\\"build\\\":{\\\"context\\\":\\\"@CWD@\\\",\\\"dockerfile\\\":\\\"/etc/passwd\\\"}}}}\\n\"}",
   "status": 400,
   "body": {
     "error": "service web: build.dockerfile /etc/passwd is outside the stack folder"

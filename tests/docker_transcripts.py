@@ -59,11 +59,6 @@ def compose_with(config: dict[str, Any]) -> str:
     return f"services: {{}}\n# fake-config: {json.dumps(config, separators=(',', ':'), ensure_ascii=False)}\n"
 
 
-def compose_with_paths(config: dict[str, Any], paths: dict[str, Any]) -> str:
-    """The same with the answer of ``config --format json --no-env-resolution`` (the files compose reads from the server stay paths)."""
-    return f"{compose_with(config)}# fake-paths: {json.dumps({'name': 'newapp', 'services': paths}, separators=(',', ':'), ensure_ascii=False)}\n"
-
-
 def own_folder(*paths: str) -> Callable[[Any], None]:
     """Files and folders in the folder of the stack ``newapp`` (it exists before the write, as a stack folder with no compose file)."""
     def setup(h: Any) -> None:
@@ -72,6 +67,7 @@ def own_folder(*paths: str) -> Callable[[Any], None]:
             if path.endswith("/"):
                 os.makedirs(os.path.join(h.compose_root, "newapp", path), exist_ok=True)
             else:
+                os.makedirs(os.path.dirname(os.path.join(h.compose_root, "newapp", path)), exist_ok=True)
                 with open(os.path.join(h.compose_root, "newapp", path), "w", encoding="utf-8") as f:
                     f.write("x")
     return setup
@@ -473,21 +469,29 @@ REST_SCENARIOS: list[dict[str, Any]] = [
     rest("stack-compose-write-runtime", "PUT", "/admin/stacks/newapp/compose", {"content": compose_with({"name": "newapp", "services": {"web": {"runtime": "nvidia"}}})}),
     rest("stack-compose-write-gpus", "PUT", "/admin/stacks/newapp/compose", {"content": compose_with({"name": "newapp", "services": {"web": {"gpus": [{"driver": "nvidia", "count": 1}]}}})}),
     rest("stack-compose-write-build-outside", "PUT", "/admin/stacks/newapp/compose", {"content": compose_with({"name": "newapp", "services": {"web": {"build": {"context": "/srv/other"}}}})}),
-    rest("stack-compose-write-build-ssh", "PUT", "/admin/stacks/newapp/compose", {"content": compose_with({"name": "newapp", "services": {"web": {"build": {"context": "@CWD@", "ssh": ["default"]}}}})}),
-    rest("stack-compose-write-build-ok", "PUT", "/admin/stacks/newapp/compose", {"content": compose_with({"name": "newapp", "services": {"web": {"build": {"context": "@CWD@", "additional_contexts": {"base": "docker-image://alpine"}}}}})}),
+    rest("stack-compose-write-build-ssh", "PUT", "/admin/stacks/newapp/compose", {"content": compose_with({"name": "newapp", "services": {"web": {"build": {"context": "@CWD@", "ssh": ["default"]}}}})}, setup=own_folder("Dockerfile")),
+    rest("stack-compose-write-build-ok", "PUT", "/admin/stacks/newapp/compose", {"content": compose_with({"name": "newapp", "services": {"web": {"build": {"context": "@CWD@", "additional_contexts": {"base": "docker-image://alpine"}}}}})}, setup=own_folder("Dockerfile")),
     rest("stack-compose-write-volumes-from-privileged", "PUT", "/admin/stacks/newapp/compose", {"content": compose_with({"name": "newapp", "services": {"web": {"volumes_from": ["container:toolbox"]}}})}),
     rest("stack-compose-write-replica-protected", "PUT", "/admin/stacks/newapp/compose", {"content": compose_with({"name": "newapp", "services": {"web": {"scale": 3}}})}, settings={"protect": ["newapp-web-3"]}),
     rest("stack-compose-write-top-level-key", "PUT", "/admin/stacks/newapp/compose", {"content": compose_with({"name": "newapp", "services": {"web": {}}, "include": [{"path": "other.yml"}]})}),
     rest("stack-compose-write-service-key", "PUT", "/admin/stacks/newapp/compose", {"content": compose_with({"name": "newapp", "services": {"web": {"use_api_socket": True}}})}),
     rest("stack-compose-write-hook-privileged", "PUT", "/admin/stacks/newapp/compose", {"content": compose_with({"name": "newapp", "services": {"web": {"post_start": [{"command": "chown 1:1 /d", "privileged": True}]}}})}),
-    rest("stack-compose-write-build-cache-local", "PUT", "/admin/stacks/newapp/compose", {"content": compose_with({"name": "newapp", "services": {"web": {"build": {"context": "@CWD@", "cache_to": ["type=local,dest=/cache"]}}}})}),
+    rest("stack-compose-write-build-cache-local", "PUT", "/admin/stacks/newapp/compose", {"content": compose_with({"name": "newapp", "services": {"web": {"build": {"context": "@CWD@", "cache_to": ["type=local,dest=/cache"]}}}})}, setup=own_folder("Dockerfile")),
     rest("stack-compose-write-network-driver-opts", "PUT", "/admin/stacks/newapp/compose", {"content": compose_with({"name": "newapp", "services": {"web": {}}, "networks": {"front": {"driver": "macvlan", "driver_opts": {"parent": "eth0"}}}})}),
-    rest("stack-compose-write-env-file-outside", "PUT", "/admin/stacks/newapp/compose", {"content": compose_with_paths({"name": "newapp", "services": {"web": {}}}, {"web": {"env_file": [{"path": "/etc/shadow"}]}})}),
-    rest("stack-compose-write-env-file-own-folder", "PUT", "/admin/stacks/newapp/compose", {"content": compose_with_paths({"name": "newapp", "services": {"web": {}}}, {"web": {"env_file": [{"path": "@CWD@/app.env"}]}})}, setup=own_folder("app.env")),
-    rest("stack-compose-write-dockerfile-outside", "PUT", "/admin/stacks/newapp/compose", {"content": compose_with_paths({"name": "newapp", "services": {"web": {"build": {"context": "@CWD@"}}}}, {"web": {"build": {"context": "@CWD@", "dockerfile": "/etc/passwd"}}})}),
+    rest("stack-compose-write-env-file-outside", "PUT", "/admin/stacks/newapp/compose", {"content": compose_with({"name": "newapp", "services": {"web": {"env_file": [{"path": "/etc/shadow"}]}}})}),
+    rest("stack-compose-write-env-file-own-folder", "PUT", "/admin/stacks/newapp/compose", {"content": compose_with({"name": "newapp", "services": {"web": {"env_file": [{"path": "@CWD@/app.env"}]}}})}, setup=own_folder("app.env")),
+    rest("stack-compose-write-dockerfile-outside", "PUT", "/admin/stacks/newapp/compose", {"content": compose_with({"name": "newapp", "services": {"web": {"build": {"context": "@CWD@", "dockerfile": "/etc/passwd"}}}})}),
     rest("stack-compose-write-bind-stack-folder", "PUT", "/admin/stacks/newapp/compose", {"content": compose_with({"name": "newapp", "services": {"web": {"volumes": [{"type": "bind", "source": "@CWD@", "target": "/d"}]}}})}),
     rest("stack-compose-write-bind-nested", "PUT", "/admin/stacks/newapp/compose", {"content": compose_with({"name": "newapp", "services": {"web": {"volumes": [{"type": "bind", "source": "@CWD@/data", "target": "/d"}]}, "db": {"volumes": [{"type": "bind", "source": "@CWD@/data/sub", "target": "/s"}]}}})}, setup=own_folder("data/sub/")),
     rest("container-create-bind-nested", "POST", "/admin/containers", {"spec": {"image": "nginx:1.27", "mounts": [{"type": "bind", "source": "/data/shared/a", "destination": "/a"}, {"type": "bind", "source": "/data/shared/a/b", "destination": "/b"}]}}, settings={"bindMounts": ["/data/shared"]}),
+    rest("stack-compose-write-logging-driver", "PUT", "/admin/stacks/newapp/compose", {"content": compose_with({"name": "newapp", "services": {"web": {"logging": {"driver": "gelf", "options": {"gelf-address": "udp://logs:12201"}}}}})}),
+    rest("stack-compose-write-logging-driver-allowed", "PUT", "/admin/stacks/newapp/compose", {"content": compose_with({"name": "newapp", "services": {"web": {"logging": {"driver": "json-file", "options": {"max-size": "10m"}}}}})}),
+    rest("stack-compose-write-annotation", "PUT", "/admin/stacks/newapp/compose", {"content": compose_with({"name": "newapp", "services": {"web": {"annotations": {"run.oci.keep_original_groups": "1"}}}})}),
+    rest("stack-compose-write-external-network-macvlan", "PUT", "/admin/stacks/newapp/compose", {"content": compose_with({"name": "newapp", "services": {"web": {"networks": ["front"]}}, "networks": {"front": {"name": "lan", "external": True}}})}),
+    rest("stack-compose-write-build-context-nested", "PUT", "/admin/stacks/newapp/compose", {"content": compose_with({"name": "newapp", "services": {"web": {"volumes": [{"type": "bind", "source": "@CWD@/data", "target": "/d"}], "build": {"context": "@CWD@/data/sub"}}}})}, setup=own_folder("data/sub/", "data/sub/Dockerfile")),
+    rest("stack-compose-write-secret-nested", "PUT", "/admin/stacks/newapp/compose", {"content": compose_with({"name": "newapp", "services": {"web": {"volumes": [{"type": "bind", "source": "@CWD@/data", "target": "/d"}]}}, "secrets": {"token": {"file": "@CWD@/data/token.txt"}}})}, setup=own_folder("data/token.txt")),
+    rest("container-create-log-driver", "POST", "/admin/containers", {"spec": {"image": "nginx:1.27", "logDriver": "gelf", "logOptions": {"gelf-address": "udp://logs:12201"}}}),
+    rest("container-create-network-macvlan", "POST", "/admin/containers", {"spec": {"image": "nginx:1.27", "networks": [{"name": "lan"}]}}),
     rest("stack-up-privileged", "POST", "/admin/stacks/priv-demo/up", {}, setup=with_stack("priv-demo", compose_with({"name": "priv-demo", "services": {"web": {"privileged": True}}}))),
     rest("stack-up-bind-outside", "POST", "/admin/stacks/bind-demo/up", {}, setup=with_stack("bind-demo", compose_with({"name": "bind-demo", "services": {"web": {"volumes": [{"type": "bind", "source": "/etc", "target": "/host"}]}}}))),
     rest("stack-up-rules-ok", "POST", "/admin/stacks/ok-demo/up", {}, setup=_then(with_stack("ok-demo", compose_with({"name": "ok-demo", "services": {"web": {"volumes": [{"type": "bind", "source": "@CWD@/html", "target": "/h"}]}}})), lambda h: os.mkdir(os.path.join(h.compose_root, "ok-demo", "html"))), wait_operation=True),

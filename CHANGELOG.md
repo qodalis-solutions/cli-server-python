@@ -32,6 +32,18 @@ PEP 440 for `1.0.0-beta.19`).
   specs); a container's existing powers for the edit rule include device cgroup rules, device requests, UTS host, a
   non-default runtime, cgroup parent, group add and binds outside `bindMounts`; a compose error in a 400 is cut to its
   first line (300 characters).
+- **Docker: rules found in the fourth review**: compose is resolved once and `up` runs what was checked (`config
+  --no-env-resolution`, paths checked, label files and Dockerfile inlined, the result resolved from a private file with
+  `--project-directory` and `--env-file=/dev/null`, checked, and run from a second private file); build contexts, secret
+  and config files may not lie inside a read-write bind of the stack; logging drivers other than `json-file`, `local`,
+  `journald`, `none`, `run.oci.*`/`io.containerd.*` annotations and external networks of another driver than
+  `bridge`/`overlay` need `allowPrivileged` (also for a container spec's `logDriver` and networks); the private files
+  live under `<dataDir>/plugin-data/docker/tmp`; a `bindMounts` entry covering the server's data folder is ignored and
+  logged.
+- **Docker: inlined compose files are read safely and kept literal**: Dockerfile, label files and env files are opened
+  with `O_NOFOLLOW`, checked on the open file and by device/inode against their real path under the stack folder; `$` in
+  inlined text is doubled so the second `config` does not interpolate it; env files are copied into the private folder;
+  without a data folder the private files use a fresh 0700 folder under the system temporary folder.
 
 ## 1.0.0b39
 

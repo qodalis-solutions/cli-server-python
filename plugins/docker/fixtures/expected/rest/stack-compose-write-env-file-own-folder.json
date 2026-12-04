@@ -1,5 +1,5 @@
 {
-  "request": "PUT /admin/stacks/newapp/compose {\"content\":\"services: {}\\n# fake-config: {\\\"name\\\":\\\"newapp\\\",\\\"services\\\":{\\\"web\\\":{}}}\\n# fake-paths: {\\\"name\\\":\\\"newapp\\\",\\\"services\\\":{\\\"web\\\":{\\\"env_file\\\":[{\\\"path\\\":\\\"@CWD@/app.env\\\"}]}}}\\n\"}",
+  "request": "PUT /admin/stacks/newapp/compose {\"content\":\"services: {}\\n# fake-config: {\\\"name\\\":\\\"newapp\\\",\\\"services\\\":{\\\"web\\\":{\\\"env_file\\\":[{\\\"path\\\":\\\"@CWD@/app.env\\\"}]}}}\\n\"}",
   "status": 200,
   "body": {
     "stack": {
@@ -16,7 +16,7 @@
     },
     "composeFile": {
       "path": "/srv/newapp/compose.yaml",
-      "content": "services: {}\n# fake-config: {\"name\":\"newapp\",\"services\":{\"web\":{}}}\n# fake-paths: {\"name\":\"newapp\",\"services\":{\"web\":{\"env_file\":[{\"path\":\"@CWD@/app.env\"}]}}}\n"
+      "content": "services: {}\n# fake-config: {\"name\":\"newapp\",\"services\":{\"web\":{\"env_file\":[{\"path\":\"@CWD@/app.env\"}]}}}\n"
     }
   }
 }
