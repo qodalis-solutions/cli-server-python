@@ -1,0 +1,7 @@
+{
+  "request": "PUT /admin/stacks/newapp/compose {\"content\":\"services: {}\\n# fake-config: {\\\"name\\\":\\\"newapp\\\",\\\"services\\\":{\\\"web\\\":{\\\"volumes_from\\\":[\\\"container:toolbox\\\"]}}}\\n\"}",
+  "status": 400,
+  "body": {
+    "error": "service web: volumes_from toolbox needs the allowPrivileged setting"
+  }
+}

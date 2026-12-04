@@ -1,0 +1,7 @@
+{
+  "request": "POST /admin/containers {\"spec\":{\"image\":\"nginx:1.27\",\"mounts\":[{\"type\":\"volume\",\"source\":\"agent_data\",\"destination\":\"/d\"}]}}",
+  "status": 404,
+  "body": {
+    "error": "no such volume: agent_data"
+  }
+}

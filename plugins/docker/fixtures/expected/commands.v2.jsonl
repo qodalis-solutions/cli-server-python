@@ -179,3 +179,10 @@
 {"command":"docker update --memory 512m toolbox {\"readOnly\":true}","exitCode":1,"outputs":[{"type":"text","value":"Error: the Docker plugin is read-only","style":"error"}]}
 {"command":"docker update --memory 512m","exitCode":1,"outputs":[{"type":"text","value":"Error: name a container: docker update [options] <container>","style":"error"}]}
 {"command":"docker update --memory 512m toolbox web","exitCode":1,"outputs":[{"type":"text","value":"Error: docker update takes one container","style":"error"}]}
+{"command":"docker run -e \"API_KEY=••••••\" nginx:1.27","exitCode":1,"outputs":[{"type":"text","value":"Error: env API_KEY has no value to keep","style":"error"}]}
+{"command":"docker run --network container:internal-agent nginx:1.27 {\"hide\":[\"internal-*\"]}","exitCode":1,"outputs":[{"type":"text","value":"Error: no such container: internal-agent","style":"error"}]}
+{"command":"docker run -v prod_pgdata:/d nginx:1.27 {\"protect\":[\"postgres*\"]}","exitCode":1,"outputs":[{"type":"text","value":"Error: volume prod_pgdata belongs to protected container postgres-prod","style":"error"}]}
+{"command":"docker run --name reader -v prod_pgdata:/d:ro nginx:1.27 {\"protect\":[\"postgres*\"]}","exitCode":0,"outputs":[{"type":"progress","id":"progress-1","label":"Created reader","done":true},{"type":"text","value":"Created reader (4a426a2e61ca), running","style":"success"}]}
+{"command":"docker update --memory 64m tmp","exitCode":0,"outputs":[{"type":"progress","id":"progress-1","label":"Updated tmp","done":true},{"type":"text","value":"Updated tmp (4a426a2e61ca), running","style":"success"}]}
+{"command":"docker stacks up priv-demo","exitCode":1,"outputs":[{"type":"text","value":"Error: service web: privileged needs the allowPrivileged setting","style":"error"}]}
+{"command":"docker stacks up ok-demo","exitCode":0,"outputs":[{"type":"progress","id":"progress-1","label":"Deployed stack ok-demo","done":true}]}

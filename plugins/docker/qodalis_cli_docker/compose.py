@@ -5,6 +5,7 @@ and a minimal environment, and its output is only ever shown, never interpreted.
 from __future__ import annotations
 
 import asyncio
+import codecs
 import os
 import re
 import signal
@@ -171,6 +172,7 @@ def is_plain_folder_under_root(folder: str, roots: list[str]) -> bool:
 
 _ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b[@-Z\\-_]|\x1b\][^\x07]*\x07")
 MAX_LOG_LINES = 200
+MAX_STDOUT = 2 * 1024 * 1024
 MAX_LINE = 2000
 MAX_OUTPUT = 64 * 1024
 
@@ -189,6 +191,8 @@ class ComposeRunResult:
     lines: list[str] = field(default_factory=list)
     #: The same output as text, at most 64 KB.
     text: str = ""
+    #: Standard output alone (what ``config --format json`` answers), at most 2 MB.
+    stdout: str = ""
 
 
 def _kill_group(proc: "asyncio.subprocess.Process") -> None:
@@ -265,11 +269,16 @@ async def run_compose(
     if registry is not None:
         registry.add(proc)
 
+    stdout_parts = [""]
+    out_decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+
     async def pump(stream: "asyncio.StreamReader", kind: str) -> None:
         while True:
             chunk = await stream.read(4096)
             if not chunk:
                 return
+            if kind == "out" and len(stdout_parts[0]) < MAX_STDOUT:
+                stdout_parts[0] += out_decoder.decode(chunk)
             feed(kind, chunk)
 
     pumps = [asyncio.ensure_future(pump(proc.stdout, "out")), asyncio.ensure_future(pump(proc.stderr, "err"))]  # type: ignore[arg-type]
@@ -295,6 +304,7 @@ async def run_compose(
         flush()
         result.lines = lines[-MAX_LOG_LINES:]
         result.text = text_parts["text"]
+        result.stdout = stdout_parts[0]
     return result
 
 

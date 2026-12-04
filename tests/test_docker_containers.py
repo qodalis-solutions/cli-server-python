@@ -74,6 +74,9 @@ class Ctx:
         assert res.status_code == 202, res.text
         return self.wait(res.json()["operation"]["id"])
 
+    def delete(self, path: str) -> Any:
+        return self.h.client.delete(f"{DOCKER}{path}")
+
     def calls(self, method: str, prefix: str) -> list[dict[str, Any]]:
         return self.h.engine.calls(method, prefix)
 
@@ -90,6 +93,8 @@ def start() -> Iterator[Callable[..., Ctx]]:
     started: list[Any] = []
 
     def make(**options: Any) -> Ctx:
+        # the fixture container ``toolbox`` has fields allowPrivileged gates, so its recreating edits need the setting: on unless a test says otherwise
+        options["settings"] = {"allow_privileged": True, **(options.get("settings") or {})}
         h = start_docker(**options)
         started.append(h)
         return Ctx(h)
@@ -261,7 +266,8 @@ def test_validation_ulimits_healthcheck_stop_signal_and_timeout() -> None:
     check = {"test": ["CMD-SHELL", "curl -f x"], "intervalSeconds": 0.5, "timeoutSeconds": 3, "startPeriodSeconds": 10, "retries": 2}
     assert validate_spec({"image": "a", "healthcheck": check})["healthcheck"]["retries"] == 2
     bad({"image": "a", "stopSignal": "term"}, "stopSignal must be a signal name")
-    bad({"image": "a", "stopTimeoutSeconds": 3601}, "stopTimeoutSeconds must be a whole number from 0 to 3600")
+    bad({"image": "a", "stopTimeoutSeconds": 2147483648}, "stopTimeoutSeconds must be a whole number from 0 to 2147483647")
+    assert validate_spec({"image": "a", "stopTimeoutSeconds": 2147483647})["stopTimeoutSeconds"] == 2147483647
     assert_matches(validate_spec({"image": "a", "stopSignal": "SIGQUIT", "stopTimeoutSeconds": 0}), {"stopSignal": "SIGQUIT", "stopTimeoutSeconds": 0})
 
 
@@ -689,7 +695,7 @@ def test_bind_mounts_empty_refuses_outside_the_list_is_refused_under_it_is_allow
 
 
 def test_allow_privileged_every_field_of_the_list_is_refused_with_its_own_name_allowed_with_the_setting(start: Callable[..., Ctx]) -> None:
-    a = start()
+    a = start(settings={"allow_privileged": False})
     refused: list[tuple[str, dict[str, Any]]] = [
         ("privileged", {"privileged": True}), ("capAdd", {"capAdd": ["NET_ADMIN"]}), ("devices", {"devices": [{"host": "/dev/fuse"}]}), ("securityOpt", {"securityOpt": ["seccomp=unconfined"]}),
         ("networkMode", {"networkMode": "host"}), ("pidMode", {"pidMode": "host"}), ("ipcMode", {"ipcMode": "host"}), ("usernsMode", {"usernsMode": "host"}), ("cgroupnsMode", {"cgroupnsMode": "host"}),
@@ -745,7 +751,8 @@ def test_one_operation_per_container_name_a_second_create_or_edit_is_409(start: 
     # two edits of one container: the second finds the first running (its pull is held)
     edit = a.put("/admin/containers/toolbox", {"spec": spec, "pull": "always"})
     assert edit.status_code == 202
-    assert a.put("/admin/containers/toolbox", {"spec": spec}).json() == {"error": "container toolbox is already being updated"}
+    # (the name lock answers first: the container itself is being updated)
+    assert a.put("/admin/containers/toolbox", {"spec": spec}).json() == {"error": "container toolbox is being updated"}
     # a create onto the name the edit renames to is refused too
     renaming = a.get("/admin/containers/toolbox/spec").json()["spec"]
     assert a.post("/admin/containers", {"spec": {"name": renaming["name"], "image": "nginx:1.27"}}).status_code == 409
@@ -943,10 +950,10 @@ def test_a_failure_to_remove_the_old_container_after_the_new_one_runs_names_the_
 
 
 def test_an_edit_that_adds_a_bind_mount_or_a_privileged_value_is_checked_one_that_keeps_the_containers_own_is_not(start: Callable[..., Ctx]) -> None:
-    a = start()
+    a = start(settings={"allow_privileged": False})
     spec = a.get("/admin/containers/toolbox/spec").json()["spec"]
-    # toolbox already has a bind mount, cap NET_ADMIN and no-new-privileges: sending them back is fine without the settings
-    assert a.edit("toolbox", lambda s: with_(s, env=[*s["env"], "X=1"]))["state"] == "done"
+    # toolbox already has a bind mount, cap NET_ADMIN and no-new-privileges: sending them back is fine without the settings (an in-place edit)
+    assert a.edit("toolbox", lambda s: with_(s, memoryBytes=67108864))["state"] == "done"
     # widening the existing read-only bind to read-write is a new bind mount
     res = a.put("/admin/containers/toolbox", {"spec": {**spec, "mounts": [{**m, "readOnly": False} if m["type"] == "bind" else m for m in spec["mounts"]]}})
     assert [res.status_code, res.json()["error"]] == [400, "bind mounts are not allowed (see the bindMounts setting)"]
@@ -970,9 +977,12 @@ def test_a_privileged_container_stays_privileged_when_its_spec_is_sent_back_unch
     a.h.settings.allow_privileged = False
     spec = a.spec_of("priv")
     assert_matches(spec, {"privileged": True, "networkMode": "host", "pidMode": "host"})
-    op = a.edit("priv", lambda s: with_(s, env=["A=1"]))
+    # in place, still allowed; a recreate is not (it has powers over the host)
+    op = a.edit("priv", lambda s: with_(s, memoryBytes=67108864))
     assert op["state"] == "done", op.get("error")
-    assert_matches(a.calls("POST", "/containers/create")[-1]["body"]["HostConfig"], {"Privileged": True, "NetworkMode": "host", "PidMode": "host"})
+    res = a.put("/admin/containers/priv", {"spec": {**spec, "env": ["A=1"]}})
+    assert [res.status_code, res.json()["error"]] == [400, "env needs the allowPrivileged setting"]
+    assert len(a.calls("POST", "/containers/create")) == 1
     # adding another one is refused
     res = a.put("/admin/containers/priv", {"spec": {**spec, "ipcMode": "host"}})
     assert res.json()["error"] == "ipcMode needs the allowPrivileged setting"
@@ -1111,14 +1121,14 @@ def test_audit_edits_are_recorded_with_recreated_true_or_false(start: Callable[.
 
 
 def test_audit_refusals_are_recorded_with_the_error(start: Callable[..., Ctx]) -> None:
-    a = start(settings={"read_only": True})
+    a = start(settings={"read_only": True, "allow_privileged": False})
     a.post("/admin/containers", {"spec": {"name": "x", "image": "a"}})
     a.put("/admin/containers/toolbox", {"spec": {"image": "a"}})
     assert audit_events(a.h) == [
         ["docker.container.create", "docker:local/container/x", "the Docker plugin is read-only", None],
         ["docker.container.update", "docker:local/container/toolbox", "the Docker plugin is read-only", None],
     ]
-    b = start(settings={"protect": ["postgres*"]})
+    b = start(settings={"protect": ["postgres*"], "allow_privileged": False})
     b.put("/admin/containers/postgres-prod", {"spec": {"image": "postgres:17"}})
     b.put("/admin/containers/web", {"spec": {"image": "nginx:1.27"}})
     b.post("/admin/containers", {"spec": {"name": "a", "image": "nginx:1.27", "privileged": True}})
@@ -1382,3 +1392,593 @@ def test_the_masked_value_sent_back_keeps_the_value_on_edit_also_when_the_env_or
     a = start()
     a.edit("toolbox", lambda s: with_(s, env=["LOG_LEVEL=debug", "API_KEY=••••••"], workdir="/x"))
     assert a.calls("POST", "/containers/create")[0]["body"]["Env"] == ["LOG_LEVEL=debug", "API_KEY=very-secret"]
+
+
+# -- rules found in review ---------------------------------------------------------------------------------------------------
+
+
+def _sha(text: str) -> str:
+    import hashlib
+
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def test_review_1_auto_remove_a_recreate_is_409_an_in_place_update_still_works_the_refusal_is_audited(start: Callable[..., Ctx]) -> None:
+    a = start()
+    a.create({"name": "tmp", "image": "alpine:3.20", "command": ["sleep", "60"], "autoRemove": True})
+    spec = a.spec_of("tmp")
+    assert spec["autoRemove"] is True
+    frm = len(a.h.engine.requests)
+    res = a.put("/admin/containers/tmp", {"spec": {**spec, "workdir": "/srv"}})
+    assert [res.status_code, res.json()["error"]] == [409, "container tmp removes itself when stopped (autoRemove); it cannot be recreated"]
+    # dropping autoRemove is a recreate too
+    assert a.put("/admin/containers/tmp", {"spec": {**spec, "autoRemove": False}}).status_code == 409
+    assert a.changes(frm) == []
+    assert_matches(a.h.audit[-1], {"event": "docker.container.update", "target": "docker:local/container/tmp"})
+    assert "autoRemove" in a.h.audit[-1]["properties"]["error"]
+    op = a.edit("tmp", lambda s: with_(s, memoryBytes=67108864, restartPolicy="no"))
+    assert_matches(op, {"state": "done", "message": "updated in place"})
+
+
+def test_review_2_container_modes_are_resolved_through_the_visible_list_hidden_and_unknown_are_404_protected_409(start: Callable[..., Ctx]) -> None:
+    a = start(settings={"hide": ["internal-*"], "protect": ["postgres*"]})
+    for field in ("networkMode", "pidMode", "ipcMode"):
+        def spec(target: str) -> dict[str, Any]:
+            return {"spec": {"image": "nginx:1.27", field: f"container:{target}"}}
+        res = a.post("/admin/containers", spec("internal-agent"))
+        assert [field, res.status_code, res.json()["error"]] == [field, 404, "no such container: internal-agent"]
+        assert [field, a.post("/admin/containers", spec("nope")).status_code] == [field, 404]
+        res = a.post("/admin/containers", spec("postgres-prod"))
+        assert [field, res.status_code, res.json()["error"]] == [field, 409, "container postgres-prod is protected"]
+        assert [field, a.post("/admin/containers", spec("web")).status_code] == [field, 202]
+
+
+def test_review_2_a_target_that_is_privileged_or_uses_a_host_namespace_needs_allow_privileged(start: Callable[..., Ctx]) -> None:
+    a = start(settings={"allow_privileged": True})
+    a.create({"name": "priv", "image": "nginx:1.27", "privileged": True})
+    for mode in ("networkMode", "pidMode", "ipcMode", "usernsMode", "cgroupnsMode"):
+        a.create({"name": f"host-{mode}", "image": "nginx:1.27", mode: "host"})
+    a.h.settings.allow_privileged = False
+    for target in ("priv", "host-networkMode", "host-pidMode", "host-ipcMode", "host-usernsMode", "host-cgroupnsMode"):
+        for field in ("networkMode", "pidMode", "ipcMode"):
+            res = a.post("/admin/containers", {"spec": {"image": "nginx:1.27", field: f"container:{target}"}})
+            assert [target, field, res.status_code, res.json()["error"]] == [target, field, 400, f"{field} needs the allowPrivileged setting"]
+    cid = next(c["id"] for c in a.get("/containers").json()["containers"] if c["name"] == "priv")
+    assert a.post("/admin/containers", {"spec": {"image": "nginx:1.27", "pidMode": f"container:{cid[:8]}"}}).status_code == 400
+    a.h.settings.allow_privileged = True
+    assert a.post("/admin/containers", {"spec": {"image": "nginx:1.27", "pidMode": "container:priv"}}).status_code == 202
+
+
+def test_review_2_on_an_edit_a_container_mode_the_container_already_has_is_kept(start: Callable[..., Ctx]) -> None:
+    a = start()
+    a.create({"name": "sidecar", "image": "nginx:1.27", "networkMode": "container:web"})
+    a.h.settings.protect = ["web"]
+    assert a.edit("sidecar", lambda s: with_(s, workdir="/srv"))["state"] == "done"
+    spec = a.spec_of("sidecar")
+    assert a.put("/admin/containers/sidecar", {"spec": {**spec, "ipcMode": "container:web"}}).status_code == 409
+
+
+def test_review_3_a_volume_used_by_a_hidden_container_is_404_by_a_protected_one_only_read_only(start: Callable[..., Ctx]) -> None:
+    a = start(settings={"hide": ["internal-*"], "protect": ["postgres*"]})
+
+    def mount(source: str, read_only: Optional[bool] = None) -> dict[str, Any]:
+        return {"spec": {"image": "nginx:1.27", "mounts": [{"type": "volume", "source": source, "destination": "/d", **({} if read_only is None else {"readOnly": read_only})}]}}
+    res = a.post("/admin/containers", mount("agent_data"))
+    assert [res.status_code, res.json()["error"]] == [404, "no such volume: agent_data"]
+    assert a.post("/admin/containers", mount("agent_data", True)).status_code == 404
+    res = a.post("/admin/containers", mount("prod_pgdata"))
+    assert [res.status_code, res.json()["error"]] == [409, "volume prod_pgdata belongs to protected container postgres-prod"]
+    assert a.post("/admin/containers", mount("prod_pgdata", True)).status_code == 202
+    assert a.post("/admin/containers", mount("fresh_volume")).status_code == 202
+    # tmpfs, binds and anonymous volumes are not volume names
+    assert a.create({"name": "anon", "image": "nginx:1.27", "mounts": [{"type": "volume", "destination": "/a"}]})["state"] == "done"
+
+
+def test_review_3_an_edit_keeps_the_mounts_the_container_has_and_checks_new_ones(start: Callable[..., Ctx]) -> None:
+    a = start(settings={"protect": ["postgres*"]})
+    a.create({"name": "reader", "image": "nginx:1.27", "mounts": [{"type": "volume", "source": "prod_pgdata", "destination": "/d", "readOnly": True}]})
+    assert a.edit("reader", lambda s: with_(s, workdir="/srv"))["state"] == "done"
+    spec = a.spec_of("reader")
+    res = a.put("/admin/containers/reader", {"spec": {**spec, "mounts": [{**spec["mounts"][0], "readOnly": False}]}})
+    assert [res.status_code, res.json()["error"]] == [409, "volume prod_pgdata belongs to protected container postgres-prod"]
+    res = a.put("/admin/containers/reader", {"spec": {**spec, "mounts": [*spec["mounts"], {"type": "volume", "source": "prod_pgdata", "destination": "/e"}]}})
+    assert res.status_code == 409
+    assert any(e["properties"].get("error") == "volume prod_pgdata belongs to protected container postgres-prod" for e in a.h.audit)
+
+
+def test_review_4_a_container_that_already_has_gated_fields_changing_image_command_entrypoint_or_user_needs_the_setting(start: Callable[..., Ctx]) -> None:
+    a = start(settings={"allow_privileged": False})
+    spec = a.spec_of("toolbox")
+    tries = [("image", {"image": "alpine:3.19"}), ("command", {"command": ["sh"]}), ("entrypoint", {"entrypoint": ["cat"]}), ("user", {"user": "root"})]
+    for field, change in tries:
+        res = a.put("/admin/containers/toolbox", {"spec": {**spec, **change}})
+        assert [field, res.status_code, res.json()["error"]] == [field, 400, f"{field} needs the allowPrivileged setting"]
+    assert len([e for e in a.h.audit if "needs the allowPrivileged" in str(e["properties"].get("error"))]) == 4
+    # every edit that recreates it needs the setting; an in-place one does not
+    other = a.put("/admin/containers/toolbox", {"spec": {**spec, "env": [*spec["env"], "X=1"]}})
+    assert [other.status_code, other.json()["error"]] == [400, "env needs the allowPrivileged setting"]
+    assert a.edit("toolbox", lambda s: with_(s, memoryBytes=67108864))["state"] == "done"
+    a.h.settings.allow_privileged = True
+    assert a.edit("toolbox", lambda s: with_(s, user="root", command=["sh"]))["state"] == "done"
+
+
+def test_review_9_a_container_that_has_powers_only_through_a_container_target_counts_the_same(start: Callable[..., Ctx]) -> None:
+    a = start(settings={"allow_privileged": True})
+    a.create({"name": "hostbox", "image": "nginx:1.27", "pidMode": "host"})
+    a.create({"name": "hop1", "image": "nginx:1.27", "pidMode": "container:hostbox"})
+    a.create({"name": "hop2", "image": "nginx:1.27", "pidMode": "container:hop1"})
+    a.h.settings.allow_privileged = False
+    for name in ("hop1", "hop2"):
+        spec = a.spec_of(name)
+        res = a.put(f"/admin/containers/{name}", {"spec": {**spec, "workdir": "/srv"}})
+        assert [name, res.status_code, res.json()["error"]] == [name, 400, "workdir needs the allowPrivileged setting"]
+        assert a.put(f"/admin/containers/{name}", {"spec": {**spec, "memoryBytes": 67108864}}).status_code == 202
+
+
+def test_review_8_container_chains_are_followed_5_steps_at_most(start: Callable[..., Ctx]) -> None:
+    a = start(settings={"allow_privileged": True})
+    a.create({"name": "c0", "image": "nginx:1.27", "networkMode": "host"})
+    for i in range(1, 7):
+        a.create({"name": f"c{i}", "image": "nginx:1.27", "networkMode": f"container:c{i - 1}"})
+    a.h.settings.allow_privileged = False
+
+    def make(target: str) -> Any:
+        return a.post("/admin/containers", {"spec": {"image": "nginx:1.27", "networkMode": f"container:{target}"}})
+    for target in ("c0", "c1", "c3", "c4"):
+        assert [target, make(target).json()["error"]] == [target, "networkMode needs the allowPrivileged setting"]
+    # a chain longer than 5 steps counts as powerful as well
+    assert make("c6").json()["error"] == "networkMode needs the allowPrivileged setting"
+    a.h.settings.allow_privileged = True
+    assert make("c3").status_code == 202
+
+
+def test_review_3_a_network_named_host_or_the_host_networks_id_is_the_host_network(start: Callable[..., Ctx]) -> None:
+    a = start(settings={"allow_privileged": False})
+    res = a.post("/admin/containers", {"spec": {"image": "nginx:1.27", "networks": [{"name": "host"}]}})
+    assert [res.status_code, res.json()["error"]] == [400, "networkMode needs the allowPrivileged setting"]
+    assert a.post("/admin/containers", {"spec": {"image": "nginx:1.27", "networkMode": "host"}}).status_code == 400
+    spec = a.spec_of("toolbox")
+    res = a.put("/admin/containers/toolbox", {"spec": with_(spec, networkMode=None, networks=[{"name": "host"}])})
+    assert [res.status_code, res.json()["error"]] == [400, "networkMode needs the allowPrivileged setting"]
+    res = a.post("/admin/containers", {"spec": {"image": "nginx:1.27", "networks": [{"name": "084047555d8af3660ca7a5c51374ba3d467cbeeb4c9745a8aa6a413ddeb20424"}]}})
+    assert [res.status_code, res.json()["error"]] == [400, "networkMode needs the allowPrivileged setting"]
+    a.h.settings.allow_privileged = True
+    assert a.post("/admin/containers", {"spec": {"image": "nginx:1.27", "networks": [{"name": "host"}]}}).status_code == 202
+
+
+_STOP_HANGS = {"hang": re.compile(r"/containers/[0-9a-f]+/stop$")}
+
+
+def _wait_for_stop(a: Ctx) -> None:
+    until(lambda: any(r["path"].endswith("/stop") for r in a.calls("POST", "/containers/")))
+
+
+def test_review_7_an_edit_of_the_old_new_next_or_old_container_while_a_recreate_runs_is_409(start: Callable[..., Ctx]) -> None:
+    a = start(engine=_STOP_HANGS)
+    spec = a.spec_of("toolbox")
+    assert a.put("/admin/containers/toolbox", {"spec": {**spec, "workdir": "/srv"}}).status_code == 202
+    _wait_for_stop(a)
+    for ref in ("toolbox", OLD_TOOLBOX):
+        res = a.put(f"/admin/containers/{ref}", {"spec": {**spec, "workdir": "/other"}})
+        assert [ref, res.status_code, res.json()["error"]] == [ref, 409, "container toolbox is being updated"]
+    res = a.put("/admin/containers/toolbox-next-000001", {"spec": {"image": "nginx:1.27"}})
+    assert [res.status_code, res.json()["error"]] == [409, "container toolbox-next-000001 is being updated"]
+    assert_matches(a.h.audit[-1], {"event": "docker.container.update", "properties": {"error": "container toolbox-next-000001 is being updated"}})
+
+
+def test_review_4_a_container_without_such_fields_is_not_affected(start: Callable[..., Ctx]) -> None:
+    a = start()
+    a.create({"name": "plain", "image": "nginx:1.27"})
+    assert a.edit("plain", lambda s: with_(s, command=["nginx"], user="nobody"))["state"] == "done"
+
+
+def test_review_5_a_create_refuses_a_masked_value_an_edit_still_keeps_the_value(start: Callable[..., Ctx]) -> None:
+    a = start()
+    res = a.post("/admin/containers", {"spec": {"image": "nginx:1.27", "env": ["A=1", "DB_PASSWORD=••••••"]}})
+    assert [res.status_code, res.json()["error"]] == [400, "env DB_PASSWORD has no value to keep"]
+    assert len(a.calls("POST", "/containers/create")) == 0
+    # a value that merely contains the mask is a value
+    assert a.post("/admin/containers", {"spec": {"image": "nginx:1.27", "env": ["A=x••••••"]}}).status_code == 202
+    assert a.edit("toolbox", lambda s: with_(s, workdir="/srv"))["state"] == "done"
+
+
+def test_review_6_the_spec_read_leaves_out_hostname_and_domainname_with_the_host_network_or_another_containers() -> None:
+    def inspect(mode: str) -> dict[str, Any]:
+        return {"Id": "a" * 64, "Name": "/x", "Config": {"Image": "nginx", "Hostname": "myhost", "Domainname": "d.io"}, "HostConfig": {"NetworkMode": mode}, "NetworkSettings": {"Networks": {}}}
+    for mode in ("host", "container:web"):
+        out = spec_from_inspect(inspect(mode), {})
+        assert "hostname" not in out and "domainname" not in out
+    for mode in ("bridge", "default", "shop_default", "none"):
+        assert_matches(spec_from_inspect(inspect(mode), {}), {"hostname": "myhost", "domainname": "d.io"})
+
+
+def test_review_7_while_an_update_runs_the_containers_it_works_on_are_409_actions_rm_exec_prune(start: Callable[..., Ctx]) -> None:
+    # the stop of the old container never answers: the new -next- container exists and the old one is still named toolbox
+    a = start(engine=_STOP_HANGS)
+    spec = a.spec_of("toolbox")
+    assert a.put("/admin/containers/toolbox", {"spec": {**spec, "workdir": "/srv"}}).status_code == 202
+    _wait_for_stop(a)
+    for name in ("toolbox", OLD_TOOLBOX, "toolbox-next-000001"):
+        busy = {"error": f"container {'toolbox' if len(name) > 40 else name} is being updated"}
+        assert [name, a.post(f"/containers/{name}/restart").json()] == [name, busy]
+        assert a.post(f"/containers/{name}/stop").status_code == 409
+        assert a.post(f"/exec/{name}", {"command": ["id"]}).status_code == 409
+        assert a.delete(f"/admin/containers/{name}?force=true").status_code == 409
+    # the engine's list shows the new container created: prune must not take it
+    before = len(a.calls("DELETE", "/containers/"))
+    pruned = a.post("/admin/containers/prune")
+    assert "toolbox-next-000001" not in pruned.json()["removed"]
+    assert len(a.calls("DELETE", "/containers/")) == before + len(pruned.json()["removed"])
+    # an edit or create onto the same names is 409 as before
+    assert a.post("/admin/containers", {"spec": {"name": "toolbox", "image": "nginx:1.27"}}).status_code == 409
+    # other containers are not affected
+    assert a.post("/containers/postgres-prod/restart").status_code == 200
+    assert any(e["event"] == "docker.container.restart" and e["properties"].get("error") == "container toolbox is being updated" for e in a.h.audit)
+
+
+def test_review_7_the_interactive_exec_checks_the_lock_too(start: Callable[..., Ctx]) -> None:
+    a = start(engine=_STOP_HANGS)
+    spec = a.spec_of("toolbox")
+    assert a.put("/admin/containers/toolbox", {"spec": {**spec, "workdir": "/srv"}}).status_code == 202
+    _wait_for_stop(a)
+    service = a.h.plugin.service
+    for call in (lambda: service.check_exec(None, "toolbox"), lambda: service.prepare_exec_session(None, "toolbox")):
+        with pytest.raises(DockerError) as err:
+            a.h.client.portal.call(call)
+        assert (err.value.status, str(err.value)) == (409, "container toolbox is being updated")
+
+
+def test_review_7_a_locked_name_is_released_when_the_operation_fails_too(start: Callable[..., Ctx]) -> None:
+    a = start(engine={"fail_created_start": True})
+    op = a.edit("toolbox", lambda s: with_(s, workdir="/srv"))
+    assert op["state"] == "failed"
+    assert a.post("/containers/toolbox/restart").status_code == 200
+    assert len([r for r in a.calls("POST", "/containers/") if r["path"].endswith("/restart")]) == 1
+
+
+def test_review_7_a_failure_while_reading_the_new_container_back_puts_the_old_one_back(start: Callable[..., Ctx]) -> None:
+    new_id = _sha("created:1")
+    a = start(engine={"fail_requests": [{"method": "GET", "path": re.compile(r"^/containers/json$"), "query": {"filters": re.compile(new_id[:8])}, "message": "engine hiccup"}]})
+    op = a.edit("toolbox", lambda s: with_(s, workdir="/srv"))
+    assert_matches(op, {"state": "failed", "error": "engine hiccup; the old container was restored"})
+    assert_matches(op["result"]["container"], {"id": OLD_TOOLBOX, "name": "toolbox"})
+    sequence = [c for c in a.changes() if "/create" not in c]
+    assert re.match(r"^DELETE /containers/4a426a2e", sequence[-3])
+    assert sequence[-2] == f"POST /containers/{OLD_TOOLBOX}/rename?name=toolbox"
+    assert sequence[-1] == f"POST /containers/{OLD_TOOLBOX}/start"
+
+
+def test_review_7_a_paused_container_is_paused_again_after_the_recreate(start: Callable[..., Ctx]) -> None:
+    a = start()
+    a.create({"name": "pz", "image": "nginx:1.27"})
+    assert a.post("/containers/pz/pause").status_code == 200
+    op = a.edit("pz", lambda s: with_(s, workdir="/srv"))
+    assert op["state"] == "done", op.get("error")
+    assert_matches(op["result"]["container"], {"name": "pz", "state": "paused"})
+    sequence = [re.sub(r"[0-9a-f]{64}", "<id>", c) for c in a.changes() if re.search(r"unpause|stop|start|pause", c)]
+    assert sequence[-4:] == ["POST /containers/<id>/unpause", "POST /containers/<id>/stop", "POST /containers/<id>/start", "POST /containers/<id>/pause"]
+
+
+def test_review_7_the_restore_of_a_paused_container_pauses_it_again(start: Callable[..., Ctx]) -> None:
+    # the second container the fake creates is the -next- one: its start fails
+    next_id = _sha("created:2")
+    a = start(engine={"fail_requests": [{"method": "POST", "path": re.compile(f"^/containers/{next_id}/start$"), "message": "cannot start"}]})
+    a.create({"name": "pz", "image": "nginx:1.27"})
+    assert a.post("/containers/pz/pause").status_code == 200
+    op = a.edit("pz", lambda s: with_(s, workdir="/srv"))
+    assert op["state"] == "failed"
+    assert op["error"] == "cannot start; the old container was restored"
+    sequence = [re.sub(r"[0-9a-f]{64}", "<id>", c) for c in a.changes()]
+    assert sequence[-3:] == ["POST /containers/<id>/rename?name=pz", "POST /containers/<id>/start", "POST /containers/<id>/pause"]
+    listed = a.get("/containers").json()["containers"]
+    assert_matches(next(c for c in listed if c["name"] == "pz"), {"state": "paused"})
+
+
+def test_review_8_durations_accept_gos_compound_form() -> None:
+    assert [parse_duration(x) for x in ("1m30s", "1h2m", "2m500ms", "1.5s", "1h1m1s", "30s", "1m")] == [90, 3720, 120.5, 1.5, 3661, 30, 60]
+    for bad in ("", "1m30", "m", "1 m", "1x", "1m 30s", "-1s"):
+        with pytest.raises(Exception, match="invalid duration"):
+            parse_duration(bad)
+    parse_options(["--health-interval", "1m30s", "--health-cmd", "x", "img"], "run")
+    assert_matches(
+        parse_options(["--health-cmd", "x", "--health-interval", "1m30s", "--health-start-period", "2h", "img"], "run").spec["healthcheck"],
+        {"intervalSeconds": 90, "startPeriodSeconds": 7200},
+    )
+
+
+# -- compose follows the same rules ---------------------------------------------------------------------------------------------
+
+
+def cfg(services: dict[str, Any], **extra: Any) -> str:
+    import json
+
+    return f"services: {{}}\n# fake-config: {json.dumps({'name': 'newapp', 'services': services, **extra}, separators=(',', ':'), ensure_ascii=False)}\n"
+
+
+def _write_compose(a: Ctx, content: str, name: str = "newapp") -> Any:
+    return a.put(f"/admin/stacks/{name}/compose", {"content": content})
+
+
+def test_compose_privileged_fields_are_refused_with_the_service_and_the_field_the_write_changes_nothing(start: Callable[..., Ctx]) -> None:
+    import os
+
+    a = start(settings={"allow_privileged": False})
+    cases: list[tuple[str, dict[str, Any]]] = [
+        ("privileged", {"privileged": True}), ("cap_add", {"cap_add": ["NET_ADMIN"]}), ("devices", {"devices": ["/dev/fuse:/dev/fuse:rwm"]}), ("security_opt", {"security_opt": ["seccomp=unconfined"]}),
+        ("network_mode", {"network_mode": "host"}), ("pid", {"pid": "host"}), ("ipc", {"ipc": "host"}), ("userns_mode", {"userns_mode": "host"}), ("cgroup", {"cgroup": "host"}),
+    ]
+    for field, d in cases:
+        res = _write_compose(a, cfg({"ok": {}, "web": d}))
+        assert [field, res.status_code, res.json()["error"]] == [field, 400, f"service web: {field} needs the allowPrivileged setting"]
+    assert not os.path.exists(os.path.join(a.h.compose_root, "newapp"))
+    assert a.get("/stacks/newapp").status_code == 404
+    a.h.settings.allow_privileged = True
+    for _field, d in cases:
+        assert _write_compose(a, cfg({"web": d})).status_code == 200
+
+
+def test_compose_the_config_check_runs_after_config_quiet_on_the_temp_file_with_the_same_flags(start: Callable[..., Ctx]) -> None:
+    import os
+
+    a = start()
+    assert _write_compose(a, "services:\n  web:\n    image: nginx\n").status_code == 200
+    calls = [c for c in a.h.compose_calls() if "config" in c.args]
+    assert [c.args[-2:] for c in calls] == [["config", "--quiet"], ["--format", "json"]]
+    assert next(x for x in calls[1].args if x.startswith("--file=")) == next(x for x in calls[0].args if x.startswith("--file="))
+    assert calls[1].cwd == os.path.join(a.h.compose_root, "newapp")
+    assert os.listdir(os.path.join(a.h.compose_root, "newapp")) == ["compose.yaml"]
+
+
+def test_compose_a_refused_write_leaves_an_existing_file_as_it_was_and_no_temp_file(start: Callable[..., Ctx]) -> None:
+    import os
+
+    a = start(settings={"allow_privileged": False})
+    file = os.path.join(a.h.compose_root, "analytics", "compose.yaml")
+    before = open(file, encoding="utf-8").read()
+    res = _write_compose(a, cfg({"web": {"privileged": True}}), "analytics")
+    assert res.status_code == 400
+    assert open(file, encoding="utf-8").read() == before
+    assert os.listdir(os.path.join(a.h.compose_root, "analytics")) == ["compose.yaml"]
+    assert_matches(a.h.audit[-1], {"event": "docker.stack.compose.write", "properties": {"error": "service web: privileged needs the allowPrivileged setting"}})
+
+
+def test_compose_bind_sources_must_be_under_bind_mounts_or_the_stacks_own_folder(start: Callable[..., Ctx]) -> None:
+    import os
+
+    a = start(settings={"bind_mounts": ["/data/shared"]})
+    root = a.h.compose_root
+
+    def bind(source: str) -> str:
+        return cfg({"web": {"volumes": [{"type": "bind", "source": source, "target": "/d"}]}})
+    own = os.path.join(root, "newapp")
+    os.makedirs(os.path.join(own, "data"), exist_ok=True)
+    os.mkdir(os.path.join(root, "other"))
+    os.symlink(os.path.join(root, "other"), os.path.join(own, "escape"))
+    for ok in (f"{own}/data", own, "/data/shared", "/data/shared/x/../y"):
+        assert [ok, _write_compose(a, bind(ok)).status_code] == [ok, 200]
+    # outside the folders, a path under the stack folder that does not exist, and a link that leaves the folder
+    for no in ("/etc", f"{root}/other/data", f"{own}/../other", "/data/sharedx", "/", f"{own}/missing", f"{own}/escape", f"{own}/escape/x"):
+        res = _write_compose(a, bind(no))
+        assert [no, res.status_code, res.json()["error"]] == [no, 400, f"service web: bind mount {no} is outside the allowed folders"]
+    # a relative source is resolved by compose against the folder: the fake answers it absolute
+    os.mkdir(os.path.join(own, "rel"))
+    assert _write_compose(a, bind("@CWD@/rel")).status_code == 200
+    # the folder of a stack that is not <root>/<name> is not a bind root: another name
+    os.mkdir(os.path.join(root, "plain"))
+    assert _write_compose(a, bind(os.path.join(root, "plain")), "other").status_code == 400
+
+
+def test_compose_secrets_and_configs_with_a_file_follow_the_bind_rule(start: Callable[..., Ctx]) -> None:
+    import os
+
+    a = start(settings={"bind_mounts": ["/data/shared"]})
+    own = os.path.join(a.h.compose_root, "newapp")
+    os.makedirs(own, exist_ok=True)
+    with open(os.path.join(own, "token.txt"), "w", encoding="utf-8") as f:
+        f.write("x")
+
+    def text(secrets: dict[str, Any], configs: Optional[dict[str, Any]] = None) -> str:
+        return cfg({"web": {}}, secrets=secrets, configs=configs or {})
+    for secrets in ({"t": {"file": f"{own}/token.txt"}}, {"t": {"environment": "TOKEN"}}):
+        assert _write_compose(a, text(secrets)).status_code == 200
+    assert _write_compose(a, text({}, {"c": {"content": "hello"}})).status_code == 200
+    res = _write_compose(a, text({"t": {"file": "/etc/shadow"}}))
+    assert [res.status_code, res.json()["error"]] == [400, "secret t: file /etc/shadow is outside the allowed folders"]
+    res = _write_compose(a, text({}, {"c": {"file": "/etc/passwd"}}))
+    assert [res.status_code, res.json()["error"]] == [400, "config c: file /etc/passwd is outside the allowed folders"]
+    assert _write_compose(a, text({"t": {"file": f"{own}/missing"}})).status_code == 400
+
+
+def test_compose_a_top_level_volume_with_driver_opts_or_a_driver_other_than_local_needs_allow_privileged(start: Callable[..., Ctx]) -> None:
+    a = start(settings={"allow_privileged": False})
+
+    def vol(d: dict[str, Any]) -> str:
+        return cfg({"web": {}}, volumes={"data": d})
+    assert _write_compose(a, vol({"driver": "local"})).status_code == 200
+    for d in ({"driver_opts": {"type": "nfs", "device": ":/x"}}, {"driver": "local", "driver_opts": {"o": "bind", "device": "/etc", "type": "none"}}, {"driver": "rexray"}):
+        res = _write_compose(a, vol(d))
+        assert [res.status_code, res.json()["error"]] == [400, "volume data: driver options need the allowPrivileged setting"]
+    a.h.settings.allow_privileged = True
+    assert _write_compose(a, vol({"driver_opts": {"o": "bind"}})).status_code == 200
+
+
+def test_compose_a_network_named_host_or_the_host_networks_id_is_network_mode_host(start: Callable[..., Ctx]) -> None:
+    a = start(settings={"allow_privileged": False})
+    host_id = "084047555d8af3660ca7a5c51374ba3d467cbeeb4c9745a8aa6a413ddeb20424"
+    for services, networks in (
+        ({"web": {"networks": {"host": None}}}, {"host": {"name": "host", "external": True}}),
+        ({"web": {"networks": ["front"]}}, {"front": {"name": "host", "external": True}}),
+        ({"web": {"networks": ["front"]}}, {"front": {"name": host_id, "external": True}}),
+    ):
+        res = _write_compose(a, cfg(services, networks=networks))
+        assert [res.status_code, res.json()["error"]] == [400, "service web: network_mode needs the allowPrivileged setting"]
+    assert _write_compose(a, cfg({"web": {"networks": ["front"]}}, networks={"front": {"name": "shop_default", "external": True}})).status_code == 200
+    a.h.settings.allow_privileged = True
+    assert _write_compose(a, cfg({"web": {"networks": ["front"]}}, networks={"front": {"name": "host", "external": True}})).status_code == 200
+
+
+def test_compose_more_privileged_fields_device_cgroup_rules_uts_runtime_cgroup_parent_gpus_reserved_devices(start: Callable[..., Ctx]) -> None:
+    a = start(settings={"allow_privileged": False})
+    cases: list[tuple[str, dict[str, Any]]] = [
+        ("device_cgroup_rules", {"device_cgroup_rules": ["c 1:3 mr"]}), ("uts", {"uts": "host"}), ("runtime", {"runtime": "nvidia"}), ("cgroup_parent", {"cgroup_parent": "m-group"}),
+        ("gpus", {"gpus": [{"driver": "nvidia", "count": 1}]}), ("deploy.resources.reservations.devices", {"deploy": {"resources": {"reservations": {"devices": [{"capabilities": ["gpu"]}]}}}}),
+    ]
+    for field, d in cases:
+        res = _write_compose(a, cfg({"web": d}))
+        assert [field, res.status_code, res.json()["error"]] == [field, 400, f"service web: {field} needs the allowPrivileged setting"]
+    assert _write_compose(a, cfg({"web": {"uts": "private", "deploy": {"resources": {"limits": {"memory": "1g"}}}}})).status_code == 200
+    a.h.settings.allow_privileged = True
+    for _field, d in cases:
+        assert _write_compose(a, cfg({"web": d})).status_code == 200
+
+
+def test_compose_build_contexts_under_the_stack_folder_ssh_secrets_entitlements_privileged_and_network_host_are_refused(start: Callable[..., Ctx]) -> None:
+    import json
+    import os
+
+    a = start()
+    own = os.path.join(a.h.compose_root, "newapp")
+    os.makedirs(os.path.join(own, "app"), exist_ok=True)
+
+    def build(d: dict[str, Any]) -> str:
+        return cfg({"web": {"build": d}})
+    for ok in ({"context": own}, {"context": f"{own}/app"}, {"context": own, "additional_contexts": {"base": f"{own}/app", "img": "docker-image://alpine", "other": "service:db"}}, {"context": own, "network": "default", "privileged": False, "ssh": []}):
+        res = _write_compose(a, build(ok))
+        assert [json.dumps(ok), res.status_code, res.json().get("error")] == [json.dumps(ok), 200, None]
+    for bad in ("/etc", f"{own}/missing", "https://example.com/repo.git", a.h.compose_root):
+        res = _write_compose(a, build({"context": bad}))
+        assert [bad, res.status_code, res.json()["error"]] == [bad, 400, f"service web: build context {bad} is outside the stack folder"]
+    res = _write_compose(a, build({"context": own, "additional_contexts": {"x": "/etc"}}))
+    assert res.json()["error"] == "service web: build context /etc is outside the stack folder"
+    for field, d in (("ssh", {"ssh": ["default"]}), ("secrets", {"secrets": ["s"]}), ("entitlements", {"entitlements": ["network.host"]}), ("privileged", {"privileged": True}), ("network", {"network": "host"})):
+        r = _write_compose(a, build({"context": own, **d}))
+        assert [field, r.status_code, r.json()["error"]] == [field, 400, f"service web: build.{field} is not allowed"]
+    # allowPrivileged does not lift these
+    a.h.settings.allow_privileged = True
+    assert _write_compose(a, build({"context": own, "ssh": ["default"]})).status_code == 400
+
+
+def test_compose_volumes_from_is_refused_when_the_container_has_binds_outside_the_allowed_folders_or_gated_powers(start: Callable[..., Ctx]) -> None:
+    a = start(settings={"allow_privileged": False, "bind_mounts": ["/srv/data"]})
+
+    def frm(x: str) -> str:
+        return cfg({"web": {"volumes_from": [f"container:{x}"]}})
+    res = _write_compose(a, frm("toolbox"))
+    assert [res.status_code, res.json()["error"]] == [400, "service web: volumes_from toolbox needs the allowPrivileged setting"]
+    assert _write_compose(a, frm("web")).status_code == 400
+    assert _write_compose(a, frm("db")).status_code == 200
+    a.h.settings.allow_privileged = True
+    assert _write_compose(a, frm("toolbox")).status_code == 200
+
+
+def test_compose_replicas_are_checked_against_hide_and_protect(start: Callable[..., Ctx]) -> None:
+    a = start(settings={"protect": ["newapp-web-3", "newapp-api-100"]})
+    res = _write_compose(a, cfg({"web": {"scale": 3}}))
+    assert [res.status_code, res.json()["error"]] == [409, "service web: container newapp-web-3 would be hidden or protected"]
+    assert _write_compose(a, cfg({"web": {"deploy": {"replicas": 5}}})).status_code == 409
+    assert _write_compose(a, cfg({"web": {"scale": 2}})).status_code == 200
+    assert _write_compose(a, cfg({"web": {}})).status_code == 200
+    res = _write_compose(a, cfg({"api": {"scale": 5000}}))
+    assert [res.status_code, res.json()["error"]] == [409, "service api: container newapp-api-100 would be hidden or protected"]
+    # a container_name wins over the replica names
+    assert _write_compose(a, cfg({"web": {"scale": 3, "container_name": "single"}})).status_code == 200
+
+
+def test_compose_volumes_hidden_is_404_protected_only_read_only_named_volumes_resolve_through_the_top_level_name(start: Callable[..., Ctx]) -> None:
+    a = start(settings={"hide": ["internal-*"], "protect": ["postgres*"]})
+
+    def vol(name: str, read_only: bool = False) -> str:
+        return cfg({"web": {"volumes": [{"type": "volume", "source": "data", "target": "/d", **({"read_only": True} if read_only else {})}]}}, volumes={"data": {"name": name}})
+    res = _write_compose(a, vol("agent_data"))
+    assert [res.status_code, res.json()["error"]] == [404, "no such volume: agent_data"]
+    res = _write_compose(a, vol("prod_pgdata"))
+    assert [res.status_code, res.json()["error"]] == [409, "volume prod_pgdata belongs to protected container postgres-prod"]
+    assert _write_compose(a, vol("prod_pgdata", True)).status_code == 200
+    assert _write_compose(a, vol("newapp_data")).status_code == 200
+    # without a top-level name the volume is <project>_<name>
+    plain = cfg({"web": {"volumes": [{"type": "volume", "source": "prod_pgdata", "target": "/d"}]}})
+    assert _write_compose(a, plain).status_code == 200
+
+
+def test_compose_container_name_and_labels_follow_hide_and_protect_a_default_name_too(start: Callable[..., Ctx]) -> None:
+    a = start(settings={"hide": ["label:qodalis.hidden"], "protect": ["postgres*", "newapp-locked-*"]})
+    res = _write_compose(a, cfg({"web": {"container_name": "postgres-2"}}))
+    assert [res.status_code, res.json()["error"]] == [409, "service web: container postgres-2 would be hidden or protected"]
+    res = _write_compose(a, cfg({"web": {"labels": {"qodalis.hidden": "true"}}}))
+    assert [res.status_code, res.json()["error"]] == [409, "service web: container newapp-web-1 would be hidden or protected"]
+    res = _write_compose(a, cfg({"locked": {}}))
+    assert [res.status_code, res.json()["error"]] == [409, "service locked: container newapp-locked-1 would be hidden or protected"]
+    assert _write_compose(a, cfg({"web": {"container_name": "fine", "labels": {"a": "b"}}})).status_code == 200
+
+
+def test_compose_container_modes_and_volumes_from_are_resolved_like_references_service_modes_are_fine(start: Callable[..., Ctx]) -> None:
+    a = start(settings={"hide": ["internal-*"], "protect": ["postgres*"]})
+    for field in ("network_mode", "pid", "ipc"):
+        res = _write_compose(a, cfg({"web": {field: "container:internal-agent"}}))
+        assert [field, res.status_code] == [field, 404]
+        res = _write_compose(a, cfg({"web": {field: "container:postgres-prod"}}))
+        assert [field, res.status_code, res.json()["error"]] == [field, 409, "container postgres-prod is protected"]
+        assert _write_compose(a, cfg({"web": {}, "side": {field: "service:web"}})).status_code == 200
+        assert _write_compose(a, cfg({"web": {field: "container:web"}})).status_code == 200
+    res = _write_compose(a, cfg({"web": {"volumes_from": ["container:postgres-prod:ro"]}}))
+    assert [res.status_code, res.json()["error"]] == [409, "container postgres-prod is protected"]
+    assert _write_compose(a, cfg({"web": {"volumes_from": ["container:internal-agent"]}})).status_code == 404
+    assert _write_compose(a, cfg({"web": {"volumes_from": ["db", "container:web:rw"]}})).status_code == 200
+
+
+def test_compose_up_checks_the_file_before_it_starts_a_refusal_is_the_answer_audited(start: Callable[..., Ctx]) -> None:
+    import os
+
+    a = start(settings={"allow_privileged": False})
+    os.makedirs(os.path.join(a.h.compose_root, "priv"), exist_ok=True)
+    with open(os.path.join(a.h.compose_root, "priv", "compose.yaml"), "w", encoding="utf-8") as f:
+        f.write(cfg({"web": {"privileged": True}}))
+    res = a.post("/admin/stacks/priv/up", {})
+    assert [res.status_code, res.json()] == [400, {"error": "service web: privileged needs the allowPrivileged setting"}]
+    assert a.get("/operations").json()["operations"] == []
+    assert [c for c in a.h.compose_calls() if "up" in c.args] == []
+    assert_matches(a.h.audit[-1], {"event": "docker.stack.up", "properties": {"error": "service web: privileged needs the allowPrivileged setting"}})
+    # with the setting it deploys
+    a.h.settings.allow_privileged = True
+    ok = a.post("/admin/stacks/priv/up", {})
+    assert ok.status_code == 202
+    a.wait(ok.json()["operation"]["id"])
+
+
+def test_compose_an_existing_stack_whose_file_breaks_a_rule_can_still_be_stopped_started_and_taken_down_not_deployed(start: Callable[..., Ctx]) -> None:
+    import json
+    import os
+
+    a = start(settings={"allow_privileged": False})
+    file = os.path.join(a.h.compose_root, "shop", "docker-compose.yml")
+    with open(file, encoding="utf-8") as f:
+        text = f.read()
+    with open(file, "w", encoding="utf-8") as f:
+        f.write(f"{text}# fake-config: {json.dumps({'name': 'shop', 'services': {'web': {'privileged': True}}}, separators=(',', ':'))}\n")
+    assert a.post("/stacks/shop/stop").status_code == 200
+    assert a.post("/stacks/shop/start").status_code == 200
+    assert a.post("/stacks/shop/restart").status_code == 200
+    up = a.post("/admin/stacks/shop/up", {})
+    assert [up.status_code, up.json()["error"]] == [400, "service web: privileged needs the allowPrivileged setting"]
+    down = a.post("/admin/stacks/shop/down", {})
+    assert [down.status_code, down.json()["ok"]] == [200, True]
+
+
+def test_compose_a_cli_that_answers_something_that_is_not_json_or_fails_is_400_and_nothing_is_written(start: Callable[..., Ctx], tmp_path: Any) -> None:
+    import os
+    import stat
+
+    def script(name: str, body: str) -> str:
+        path = os.path.join(str(tmp_path), name)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(body)
+        os.chmod(path, os.stat(path).st_mode | stat.S_IEXEC)
+        return path
+    first = script("cli", '#!/bin/sh\ncase "$*" in *version*) echo v5.7.1;; *json*) echo "not json";; esac\nexit 0\n')
+    a = start(settings={"compose_command": first})
+    res = _write_compose(a, "services: {}\n")
+    assert [res.status_code, res.json()["error"]] == [400, "compose config did not answer JSON"]
+    assert not os.path.exists(os.path.join(a.h.compose_root, "newapp"))
+    failing = script("cli2", '#!/bin/sh\ncase "$*" in *version*) echo v5.7.1;; *json*) echo "boom" >&2; exit 3;; esac\nexit 0\n')
+    a.h.settings.compose_command = failing
+    assert _write_compose(a, "services: {}\n").json() == {"error": "boom"}

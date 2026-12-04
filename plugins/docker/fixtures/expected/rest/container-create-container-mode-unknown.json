@@ -1,0 +1,7 @@
+{
+  "request": "POST /admin/containers {\"spec\":{\"image\":\"nginx:1.27\",\"ipcMode\":\"container:nope\"}}",
+  "status": 404,
+  "body": {
+    "error": "no such container: nope"
+  }
+}

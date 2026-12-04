@@ -1,0 +1,7 @@
+{
+  "request": "POST /admin/stacks/bind-demo/up {}",
+  "status": 400,
+  "body": {
+    "error": "service web: bind mount /etc is outside the allowed folders"
+  }
+}

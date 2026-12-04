@@ -121,6 +121,7 @@ class CliDockerBuilder:
         self._now: Optional[Callable[[], datetime]] = None
         self._new_id: Optional[Callable[[], str]] = None
         self._suffix: Optional[Callable[[], str]] = None
+        self._progress_tick: Optional[float] = None
         self._pull_silence: Optional[float] = None
         self._compose_timeout: Optional[float] = None
         self._compose_down_timeout: Optional[float] = None
@@ -157,12 +158,14 @@ class CliDockerBuilder:
         new_id: Optional[Callable[[], str]] = None, pull_silence_seconds: Optional[float] = None,
         compose_timeout_seconds: Optional[float] = None, compose_down_timeout_seconds: Optional[float] = None,
         exec_check_interval_seconds: Optional[float] = None, suffix: Optional[Callable[[], str]] = None,
+        progress_tick_seconds: Optional[float] = None,
     ) -> "CliDockerBuilder":
         """Tests: the pause between the two stats samples, the clock, the operation ids, the hex of the temporary names of a recreate and how a compose file is read."""
         self._stats_gap, self._now, self._new_id, self._pull_silence = stats_gap_seconds, now, new_id, pull_silence_seconds
         self._compose_timeout, self._compose_down_timeout = compose_timeout_seconds, compose_down_timeout_seconds
         self._exec_check_interval = exec_check_interval_seconds
         self._suffix = suffix
+        self._progress_tick = progress_tick_seconds
         return self
 
     def build(self) -> CliDockerPlugin:
@@ -177,6 +180,7 @@ class CliDockerBuilder:
             self._settings, audit=self._audit, publish=publish, log=self._logger, now=self._now, new_id=self._new_id,
             stats_gap_seconds=self._stats_gap, pull_silence_seconds=self._pull_silence,
             compose_timeout_seconds=self._compose_timeout, compose_down_timeout_seconds=self._compose_down_timeout, suffix=self._suffix,
+            progress_tick_seconds=self._progress_tick,
         )
         page = docker_page(self._console_dir)
         plugin = CliDockerPlugin(

@@ -7,8 +7,9 @@ __plugin_icon__ = "🐳"
 from .builder import DOCKER_PERMISSION_ENTRIES, CliDockerBuilder, CliDockerPlugin
 from .commands import DockerModule
 from .containers import (
-    IN_PLACE_FIELDS, bind_allowed, canonical_spec, changed_fields, check_bind_mounts, check_privileged, map_spec, mask_spec, normalize_host_path,
-    resolve_masked, spec_from_inspect, validate_spec,
+    IN_PLACE_FIELDS, bind_allowed, canonical_spec, changed_fields, check_bind_mounts, check_privileged, compose_source_allowed, container_mode_ref,
+    has_gated_powers, host_network_named, map_spec, mask_spec, normalize_host_path, privileged_fields, resolve_masked, spec_from_inspect,
+    uses_host_power, validate_spec,
 )
 from .console_page import DOCKER_CONSOLE_PAGE, DOCKER_CONSOLE_PREFIX
 from .controller import DOCKER_ADMIN, DOCKER_EXEC, DOCKER_MANAGE, DOCKER_PREFIX, DOCKER_READ, create_docker_router
@@ -47,10 +48,14 @@ __all__ = [
     "changed_fields",
     "check_bind_mounts",
     "check_privileged",
+    "compose_source_allowed",
+    "container_mode_ref",
     "container_name",
     "create_docker_router",
     "create_exec_handler",
     "docker_settings",
+    "has_gated_powers",
+    "host_network_named",
     "map_spec",
     "mask_spec",
     "normalize_host_path",
@@ -62,10 +67,12 @@ __all__ = [
     "parse_restart",
     "parse_size",
     "parse_volume",
+    "privileged_fields",
     "read_compose_file",
     "read_docker_settings",
     "resolve_masked",
     "spec_from_inspect",
+    "uses_host_power",
     "validate_spec",
     "words_after_verb",
 ]

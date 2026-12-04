@@ -129,6 +129,56 @@ class OperationRecord:
         self.names: Optional[list[str]] = None
 
 
+class _Lock:
+    """The names (``<name>``) and ids (``#<id>``) a create or update holds; counted, so two holders of a name release one by one."""
+
+    def __init__(self, table: dict[str, int], host: str, keys: list[str]) -> None:
+        self._table = table
+        self._host = host
+        self._held: list[str] = []
+        self.add(*keys)
+
+    def add(self, *more: str) -> None:
+        for k in more:
+            key = f"{self._host}/{k}"
+            self._table[key] = self._table.get(key, 0) + 1
+            self._held.append(key)
+
+    def release(self) -> None:
+        held, self._held = self._held, []
+        for key in held:
+            n = self._table.get(key, 1) - 1
+            if n <= 0:
+                self._table.pop(key, None)
+            else:
+                self._table[key] = n
+
+
+def _js_truthy(v: Any) -> bool:
+    if isinstance(v, (dict, list)):
+        return True
+    return bool(v) and v == v
+
+
+def _js_number(v: Any) -> float:
+    """``Number(v)`` of JSON values (NaN when it is not a number)."""
+    if v is None:
+        return 0.0
+    if isinstance(v, bool):
+        return 1.0 if v else 0.0
+    if isinstance(v, (int, float)):
+        return float(v)
+    if isinstance(v, str):
+        t = v.strip()
+        if not t:
+            return 0.0
+        try:
+            return float(t)
+        except ValueError:
+            return float("nan")
+    return float("nan")
+
+
 class DockerService:
     """The Docker plugin's service."""
 
@@ -138,8 +188,10 @@ class DockerService:
         new_id: Optional[Callable[[], str]] = None, stats_gap_seconds: Optional[float] = None,
         pull_silence_seconds: Optional[float] = None, compose_timeout_seconds: Optional[float] = None,
         compose_down_timeout_seconds: Optional[float] = None, suffix: Optional[Callable[[], str]] = None,
+        progress_tick_seconds: Optional[float] = None,
     ) -> None:
         self._suffix = suffix
+        self._progress_tick = progress_tick_seconds
         self._settings = settings
         self._audit = audit
         self._publish = publish
@@ -161,6 +213,13 @@ class DockerService:
         self._compose_checking: dict[str, "asyncio.Future[None]"] = {}
         #: ``<host>/<stack>`` of the compose changes that run now (an ``up`` blocks the others on the same stack).
         self._busy_stacks: set[str] = set()
+        #: ``<host>/<name>`` and ``<host>/#<id>`` of the containers a running create or update works on: no change touches them.
+        self._locks: dict[str, int] = {}
+
+    @property
+    def progress_tick(self) -> float:
+        """The interval (seconds) at which a command following an operation re-reads its progress (0: no tick)."""
+        return 0.15 if self._progress_tick is None else self._progress_tick
 
     # -- basics -----------------------------------------------------------------------------------------------------
 
@@ -309,6 +368,22 @@ class DockerService:
         """403 while read-only."""
         if self.read_only:
             raise DockerError(403, "the Docker plugin is read-only")
+
+    def _lock(self, host: str, keys: list[str]) -> "_Lock":
+        """Holds the names (``<name>``) and ids (``#<id>``) a create or update works on, until ``release``."""
+        return _Lock(self._locks, host, keys)
+
+    def _is_locked(self, host: str, c: dict[str, Any]) -> bool:
+        return f"{host}/{c['name']}" in self._locks or f"{host}/#{c['id']}" in self._locks
+
+    def _assert_not_locked(self, host: str, c: dict[str, Any]) -> None:
+        """409 while a create or update works on the container (its old, new and temporary names)."""
+        if self._is_locked(host, c):
+            raise DockerError(409, f"container {c['name']} is being updated")
+
+    def _check_changeable(self, h: "HostContext", container: dict[str, Any]) -> None:
+        self._assert_not_protected(container)
+        self._assert_not_locked(h.name, container)
 
     @staticmethod
     def _assert_not_protected(container: dict[str, Any]) -> None:
@@ -688,7 +763,7 @@ class DockerService:
         container = self._map(raw)
         await self._refusing(
             caller, h.name, f"docker.container.{action}", "container", container["name"], f"{action} container {container['name']}",
-            {"container": container["name"], "id": container["shortId"]}, lambda: self._assert_not_protected(container),
+            {"container": container["name"], "id": container["shortId"]}, lambda: self._check_changeable(h, container),
         )
         await self._audited(
             caller, h.name, f"docker.container.{action}", "container", container["name"], f"{action} container {container['name']}",
@@ -704,7 +779,7 @@ class DockerService:
         container = self._map(await self._resolve(h, ref))
         await self._refusing(
             caller, h.name, "docker.container.remove", "container", container["name"], f"remove container {container['name']}",
-            {"container": container["name"], "id": container["shortId"]}, lambda: self._assert_not_protected(container),
+            {"container": container["name"], "id": container["shortId"]}, lambda: self._check_changeable(h, container),
         )
         await self._audited(
             caller, h.name, "docker.container.remove", "container", container["name"], f"remove container {container['name']}",
@@ -718,7 +793,7 @@ class DockerService:
             caller, host_name, "docker.containers.prune", "containers", "stopped", "prune stopped containers", {}, self.assert_writable,
         )
         h = self.host(host_name)
-        stopped = [c for c in await self._raw_containers(h, True, True) if c.get("State") in ("exited", "dead", "created") and not self._map(c)["protected"]]
+        stopped = [c for c in await self._raw_containers(h, True, True) if c.get("State") in ("exited", "dead", "created") and not self._map(c)["protected"] and not self._is_locked(h.name, {"id": c["Id"], "name": container_name(c)})]
 
         async def run() -> dict[str, Any]:
             removed: list[str] = []
@@ -769,7 +844,7 @@ class DockerService:
         container = self._map(await self._resolve(h, ref))
         await self._refusing(
             caller, h.name, "docker.exec.run", "container", container["name"], f"run in {container['name']}: {brief}",
-            {"container": container["name"], "command": data["command"]}, lambda: self._assert_not_protected(container),
+            {"container": container["name"], "command": data["command"]}, lambda: self._check_changeable(h, container),
         )
         properties: dict[str, Any] = {"container": container["name"], "command": data["command"]}
         if data["user"]:
@@ -860,7 +935,7 @@ class DockerService:
         container = self._map(await self._resolve(h, ref))
         await self._refusing(
             caller, h.name, "docker.exec.session", "container", container["name"], f"interactive session in {container['name']}",
-            {"container": container["name"]}, lambda: self._assert_not_protected(container),
+            {"container": container["name"]}, lambda: self._check_changeable(h, container),
         )
         if container["state"] == "paused":
             raise DockerError(409, f"container {container['name']} is paused, unpause it before exec")
@@ -881,7 +956,7 @@ class DockerService:
         container = self._map(await self._resolve(h, ref))
         await self._refusing(
             caller, h.name, "docker.exec.session", "container", container["name"], f"interactive session in {container['name']}",
-            {"container": container["name"]}, lambda: self._assert_not_protected(container),
+            {"container": container["name"]}, lambda: self._check_changeable(h, container),
         )
         if container["state"] == "paused":
             raise DockerError(409, f"container {container['name']} is paused, unpause it before exec")
@@ -1413,13 +1488,16 @@ class DockerService:
         """The containers of a stack as the engine lists them, hidden ones included (they decide what may be changed)."""
         return [c for c in await self._all_raw_containers(h) if (c.get("Labels") or {}).get(COMPOSE_PROJECT) == name]
 
-    def _assert_stack_changeable(self, name: str, raw: list[dict[str, Any]]) -> None:
+    def _assert_stack_changeable(self, name: str, raw: list[dict[str, Any]], host: Optional[str] = None) -> None:
         """409 when a container of the stack is protected or hidden: compose would change it."""
         protected = next((m for m in (self._map(c) for c in raw) if m["protected"]), None)
         if protected:
             raise DockerError(409, f"container {protected['name']} is protected")
         if any(self.is_hidden(container_name(c), c.get("Labels") or {}) for c in raw):
             raise DockerError(409, f"stack {name} has containers this plugin may not change")
+        busy = None if host is None else next((c for c in raw if self._is_locked(host, {"id": str(c.get("Id")), "name": container_name(c)})), None)
+        if busy is not None:
+            raise DockerError(409, f"container {container_name(busy)} is being updated")
 
     def _reserve(self, host_name: Optional[str], name: str) -> str:
         """Reserves ``<host>/<stack>`` for one change (up, down, write, delete) with no wait between the check and the
@@ -1459,7 +1537,7 @@ class DockerService:
         await self._assert_compose(h.name)
         self._compose_invocation(h, [])  # a host the CLI cannot reach (docker-compose on a TLS host) is 400 before anything runs
         raw = await self._stack_containers_unfiltered(h, name)
-        await self._refusing(caller, h.name, event, "stack", name, f"deploy stack {name}", {"stack": name}, lambda: self._assert_stack_changeable(name, raw))
+        await self._refusing(caller, h.name, event, "stack", name, f"deploy stack {name}", {"stack": name}, lambda: self._assert_stack_changeable(name, raw, h.name))
         mapped = [self._map(c) for c in raw if not self.is_hidden(container_name(c), c.get("Labels") or {})]
         file = self._compose_file_of(h, name, self._label_files(mapped))
         if not file and body.get("file") is not None:
@@ -1472,6 +1550,14 @@ class DockerService:
         real = cmp.check_compose_file(file, self._compose_roots(h))
         if real is None:
             raise DockerError(400, f"stack {name} has no compose file under composeRoots")
+        try:
+            await self._check_compose_rules(h, name, real, os.path.dirname(real))
+        except DockerError as err:
+            def rethrow() -> None:
+                raise err
+
+            await self._refusing(caller, h.name, event, "stack", name, f"deploy stack {name}", {"stack": name}, rethrow)
+            raise
         limit = self._compose_timeout if self._compose_timeout is not None else float(min(3600, max(10, float(self.settings.compose_timeout_seconds or 900))))
         pull = body.get("pull") is True
         argv, env = self._compose_invocation(h, [f"--project-name={name}", f"--file={real}", "up", "-d", "--remove-orphans", *(["--pull", "always"] if pull else [])])
@@ -1497,6 +1583,189 @@ class DockerService:
             return released()
 
         return await self._start_operation("stack-up", f"Deploy stack {name}", h.name, caller, run, key)
+
+    async def _check_compose_rules(self, h: HostContext, name: str, file: str, folder: str) -> None:
+        """Runs ``config --format json`` for a compose file and checks each service against the rules of the form: ``allowPrivileged``,
+        ``container:<x>`` modes, bind sources (under ``bindMounts`` or the stack's own folder), volumes of hidden and protected
+        containers, ``container_name`` against hide / protect, and ``volumes_from``.  Raises the refusal."""
+        argv, env = self._compose_invocation(h, [f"--project-name={name}", f"--file={file}", "config", "--format", "json"])
+        res = await self._run_compose(argv, folder, env, COMPOSE_CONFIG_SECONDS)
+        if res.spawn_error is not None:
+            raise DockerError(409, COMPOSE_NOT_FOUND)
+        if res.timed_out:
+            raise DockerError(504, f"compose config did not finish in {COMPOSE_CONFIG_SECONDS} s")
+        if res.exit_code != 0:
+            raise DockerError(400, (self._scrub(h, res.text.strip()) or f"compose exited with code {res.exit_code}")[:2000])
+        try:
+            config = json.loads(res.stdout)
+        except ValueError:
+            raise DockerError(400, "compose config did not answer JSON") from None
+        config = config if isinstance(config, dict) else {}
+        allow_privileged = self.settings.allow_privileged is True
+        bind_mounts = self.bind_mounts()
+        local_disk = h.name == LOCAL_HOST
+        own_folder = self._stack_own_folder(name, folder)
+        bind_folder = own_folder if local_disk else None
+
+        def source_allowed(source: str) -> bool:
+            if local_disk:
+                return spec_rules.compose_source_allowed(source, bind_mounts, bind_folder)
+            return spec_rules.bind_allowed(source, bind_mounts)
+
+        all_ = await self._all_raw_containers(h)
+        visible = self._visible(all_)
+        volume_names: dict[str, Any] = config["volumes"] if isinstance(config.get("volumes"), dict) else {}
+        network_names: dict[str, Any] = config["networks"] if isinstance(config.get("networks"), dict) else {}
+        engine_networks: list[Optional[list[dict[str, Any]]]] = [None]
+
+        async def host_network_ids() -> set[str]:
+            if engine_networks[0] is None:
+                engine_networks[0] = (await h.client.json("GET", "/networks")) or []
+            ids: set[str] = set()
+            for n in engine_networks[0] or []:
+                if n.get("Driver") == "host" or n.get("Name") == "host":
+                    ids.add(js_str(n.get("Name")))
+                    ids.add(js_str(n.get("Id")))
+            return ids
+
+        services = config.get("services") if isinstance(config.get("services"), dict) else {}
+        for service, d in services.items():
+            d = d if isinstance(d, dict) else {}
+            at = f"service {service}: "
+
+            def refuse(field: str) -> None:
+                raise DockerError(400, f"{at}{field} needs the allowPrivileged setting")
+
+            if not allow_privileged:
+                if d.get("privileged") is True:
+                    refuse("privileged")
+                for field in ("cap_add", "devices", "security_opt", "device_cgroup_rules"):
+                    if isinstance(d.get(field), list) and d[field]:
+                        refuse(field)
+                for field in ("network_mode", "pid", "ipc", "userns_mode", "cgroup", "uts"):
+                    if d.get(field) == "host":
+                        refuse(field)
+                if isinstance(d.get("runtime"), str) and d["runtime"]:
+                    refuse("runtime")
+                if isinstance(d.get("cgroup_parent"), str) and d["cgroup_parent"]:
+                    refuse("cgroup_parent")
+                gpus = d.get("gpus")
+                if (len(gpus) > 0) if isinstance(gpus, list) else _js_truthy(gpus):
+                    refuse("gpus")
+                reserved = ((((d.get("deploy") or {}).get("resources") or {}).get("reservations") or {}).get("devices")) if isinstance(d.get("deploy"), dict) else None
+                if isinstance(reserved, list) and reserved:
+                    refuse("deploy.resources.reservations.devices")
+                used_raw = d.get("networks")
+                used = list(used_raw) if isinstance(used_raw, list) else list(used_raw.keys()) if isinstance(used_raw, dict) else []
+                if used:
+                    host_ids = await host_network_ids()
+                    for key in used:
+                        entry = network_names.get(key)
+                        given = entry.get("name") if isinstance(entry, dict) else None
+                        actual = js_str(given if given is not None else ("host" if key == "host" else f"{name}_{key}"))
+                        if actual == "host" or actual in host_ids:
+                            refuse("network_mode")
+            for field in ("network_mode", "pid", "ipc"):
+                ref = spec_rules.container_mode_ref(d.get(field) if isinstance(d.get(field), str) else None)
+                if ref is not None:
+                    await self._check_container_mode(h, field, ref, at)
+            for m in d.get("volumes") if isinstance(d.get("volumes"), list) else []:
+                if not isinstance(m, dict):
+                    continue
+                if m.get("type") == "bind":
+                    source = js_str(m.get("source")) if m.get("source") is not None else ""
+                    if not source_allowed(source):
+                        raise DockerError(400, f"{at}bind mount {source} is outside the allowed folders")
+                elif m.get("type") == "volume" and _js_truthy(m.get("source")):
+                    entry = volume_names.get(m["source"])
+                    given = entry.get("name") if isinstance(entry, dict) else None
+                    actual = js_str(given if given is not None else f"{name}_{m['source']}")
+                    self._check_volume_use(all_, actual, m.get("read_only") is True)
+            self._check_compose_build(at, d.get("build"), own_folder)
+            wanted = d["scale"] if d.get("scale") is not None else ((d.get("deploy") or {}).get("replicas") if isinstance(d.get("deploy"), dict) else None)
+            n = _js_number(1 if wanted is None else wanted)
+            replicas = min(100, max(1, (math.floor(n) if math.isfinite(n) else 0) or 1))
+            labels = d["labels"] if isinstance(d.get("labels"), dict) else {}
+            names = [d["container_name"]] if isinstance(d.get("container_name"), str) and d["container_name"] else [f"{name}-{service}-{i + 1}" for i in range(replicas)]
+            for cname in names:
+                if self.is_hidden(cname, labels) or self.is_protected(cname, labels):
+                    raise DockerError(409, f"{at}container {cname} would be hidden or protected")
+            for entry in d.get("volumes_from") if isinstance(d.get("volumes_from"), list) else []:
+                ref = spec_rules.container_mode_ref(entry if isinstance(entry, str) else None)
+                if ref is None:
+                    continue
+                shown = ref.split(":")[0]
+                target = self._map(self._resolve_in(visible, shown))
+                self._assert_not_protected(target)
+                if allow_privileged:
+                    continue
+                inspect = (await h.client.json("GET", f"/containers/{target['id']}/json")) or {}
+                allowed_roots = [*bind_mounts, *([bind_folder] if bind_folder else [])]
+                outside = any(x.get("Type") == "bind" and not spec_rules.bind_allowed(js_str(x.get("Source")) if x.get("Source") is not None else "", allowed_roots) for x in inspect.get("Mounts") or [])
+                if spec_rules.has_gated_powers(inspect) or outside:
+                    raise DockerError(400, f"{at}volumes_from {shown} needs the allowPrivileged setting")
+        if not allow_privileged:
+            for volume, d in volume_names.items():
+                opts = d.get("driver_opts") if isinstance(d, dict) else None
+                driver = d.get("driver") if isinstance(d, dict) else None
+                if (isinstance(opts, dict) and opts) or (isinstance(driver, str) and driver and driver != "local"):
+                    raise DockerError(400, f"volume {volume}: driver options need the allowPrivileged setting")
+        # secrets and configs with a file are bind mounts of the server's disk
+        for kind, entries in (("secret", config.get("secrets")), ("config", config.get("configs"))):
+            for entry, d in (entries if isinstance(entries, dict) else {}).items():
+                file_ = d.get("file") if isinstance(d, dict) else None
+                if isinstance(file_, str) and not source_allowed(file_):
+                    raise DockerError(400, f"{kind} {entry}: file {file_} is outside the allowed folders")
+
+    def _stack_own_folder(self, name: str, folder: str) -> Optional[str]:
+        """The real folder of the stack when it is exactly ``<root>/<name>`` (a root's real path), else None."""
+        if not os.path.exists(folder):
+            return None
+        real = os.path.realpath(folder)
+        for r in self._compose_roots():
+            if os.path.exists(r) and os.path.join(os.path.realpath(r), name) == real:
+                return real
+        return None
+
+    @staticmethod
+    def _check_compose_build(at: str, build: Any, own_folder: Optional[str]) -> None:
+        """Compose ``build``: the context and ``additional_contexts`` under the stack's own folder; ``ssh``, ``secrets``, ``entitlements``,
+        ``privileged`` and ``network: host`` are refused."""
+        if build is None:
+            return
+        d = {"context": build} if isinstance(build, str) else build
+        if not isinstance(d, dict):
+            d = {}
+
+        def present(v: Any) -> bool:
+            if isinstance(v, (list, dict)):
+                return len(v) > 0
+            return _js_truthy(v)
+
+        for field in ("ssh", "secrets", "entitlements"):
+            if present(d.get(field)):
+                raise DockerError(400, f"{at}build.{field} is not allowed")
+        if d.get("privileged") is True:
+            raise DockerError(400, f"{at}build.privileged is not allowed")
+        if d.get("network") == "host":
+            raise DockerError(400, f"{at}build.network is not allowed")
+
+        def inside(path: Any) -> bool:
+            if not isinstance(path, str) or own_folder is None or not os.path.exists(path):
+                return False
+            return spec_rules.is_under(os.path.realpath(path), own_folder)
+
+        contexts: list[Any] = [d["context"] if d.get("context") is not None else own_folder]
+        extra = d.get("additional_contexts")
+        if isinstance(extra, list):
+            extras: list[Any] = ["=".join(js_str(x).split("=")[1:]) for x in extra]
+        elif isinstance(extra, dict):
+            extras = list(extra.values())
+        else:
+            extras = []
+        for path in [*contexts, *[x for x in extras if not (isinstance(x, str) and (x.startswith("service:") or x.startswith("docker-image://")))]]:
+            if not inside(path):
+                raise DockerError(400, f"{at}build context {'undefined' if path is None else js_str(path)} is outside the stack folder")
 
     @staticmethod
     def _compose_outcome(res: cmp.ComposeRunResult, timeout_text: str) -> None:
@@ -1587,6 +1856,7 @@ class DockerService:
                     err = DockerError(400, (shown_text or f"compose exited with code {res.exit_code}")[:2000])
                     err.audit_message = f"compose exited with code {res.exit_code}"  # type: ignore[attr-defined]
                     raise err
+                await self._check_compose_rules(h, name, temp, real_folder)
                 os.replace(temp, os.path.join(real_folder, os.path.basename(target)))
                 temp = None
             except BaseException:
@@ -1649,7 +1919,7 @@ class DockerService:
         self._assert_compose_host(h.name)
         await self._assert_compose(h.name)
         raw = await self._stack_containers_unfiltered(h, name)
-        await self._refusing(caller, h.name, event, "stack", name, f"take down stack {name}", {"stack": name}, lambda: self._assert_stack_changeable(name, raw))
+        await self._refusing(caller, h.name, event, "stack", name, f"take down stack {name}", {"stack": name}, lambda: self._assert_stack_changeable(name, raw, h.name))
         real = cmp.check_compose_file(file, self._compose_roots(h))
         if real is None:
             raise DockerError(400, f"stack {name} has no compose file under composeRoots")
@@ -1700,6 +1970,8 @@ class DockerService:
         async def one(c: dict[str, Any]) -> dict[str, Any]:
             if c["protected"]:
                 return {"container": c["name"], "ok": False, "error": f"container {c['name']} is protected"}
+            if self._is_locked(h.name, c):
+                return {"container": c["name"], "ok": False, "error": f"container {c['name']} is being updated"}
             try:
                 await self._run_action(h, c["id"], action)
                 return {"container": c["name"], "ok": True}
@@ -1759,6 +2031,9 @@ class DockerService:
         def check_protected() -> None:
             if blocked:
                 raise DockerError(409, f"container {blocked['name']} is protected")
+            busy = next((c for c in containers if self._is_locked(h.name, c)), None)
+            if busy is not None:
+                raise DockerError(409, f"container {busy['name']} is being updated")
 
         await self._refusing(caller, h.name, "docker.stack.down", "stack", name, f"take down stack {name}", {"stack": name}, check_protected)
         # Hidden containers are not removed and cannot be told about: with some, the stack's networks stay too
@@ -1888,19 +2163,132 @@ class DockerService:
             clash = next((c for c in await self._all_raw_containers(h) if container_name(c) == spec["name"] and c.get("Id") != other_than), None)
             if clash is not None:
                 raise DockerError(409, f"a container named {spec['name']} already exists")
+        await self._check_container_modes(h, spec, current, refuse)
+        await self._check_volumes(h, spec, current, other_than, refuse)
         plan = spec_rules.network_plan(spec)
         mode = plan["mode"]
         wanted = [n["name"] for n in spec.get("networks") or []]
         if mode and not spec.get("networks") and mode not in ("bridge", "default", "host", "none") and not mode.startswith("container:"):
             wanted.append(mode)
         if wanted:
+            networks = (await h.client.json("GET", "/networks")) or []
             known: set[str] = set()
-            for n in (await h.client.json("GET", "/networks")) or []:
+            for n in networks:
                 known.add(js_str(n.get("Name")))
                 known.add(js_str(n.get("Id")))
             missing = next((n for n in wanted if n not in known and n not in ("bridge", "host", "none")), None)
             if missing is not None:
                 raise DockerError(404, f"no such network: {missing}")
+            # the host network by its id is the host network
+            host_ids: set[str] = set()
+            for n in networks:
+                if n.get("Driver") == "host" or n.get("Name") == "host":
+                    host_ids.add(js_str(n.get("Name")))
+                    host_ids.add(js_str(n.get("Id")))
+
+            def had(n: str) -> bool:
+                return any(x.get("name") == n for x in (current or {}).get("networks") or []) or (current or {}).get("networkMode") == n
+
+            added = next((n for n in wanted if n in host_ids and not had(n)), None)
+            if added is not None and settings.allow_privileged is not True:
+                def deny() -> None:
+                    raise DockerError(400, "networkMode needs the allowPrivileged setting")
+
+                await refuse(deny)
+
+    async def _check_container_mode(self, h: HostContext, field: str, ref: str, prefix: str = "") -> None:
+        """``container:<x>``: resolved like a container reference (404 hidden or unknown, 409 protected); a target that (directly or down
+        its ``container:`` chain) is privileged or on a host namespace needs ``allowPrivileged``."""
+        target = self._map(self._resolve_in(await self._raw_containers(h), ref))
+        self._assert_not_protected(target)
+        if self.settings.allow_privileged is True:
+            return
+        if await self._chain_has_power(h, field, target["id"]):
+            raise DockerError(400, f"{prefix}{field} needs the allowPrivileged setting")
+
+    async def _chain_has_power(self, h: HostContext, field: str, first_id: str) -> bool:
+        """Follows ``container:<y>`` modes of the same kind from a container (at most 5 steps) and tells whether any container on the way
+        is privileged or uses a host namespace: the last target's powers count as the container's own.  A longer chain counts as powerful."""
+        key = {"networkMode": "NetworkMode", "network_mode": "NetworkMode", "pidMode": "PidMode", "pid": "PidMode", "ipcMode": "IpcMode", "ipc": "IpcMode"}.get(field, "NetworkMode")
+        cid: Optional[str] = first_id
+        for _ in range(5):
+            if cid is None:
+                break
+            inspect = (await h.client.json("GET", f"/containers/{cid}/json")) or {}
+            if spec_rules.uses_host_power(inspect):
+                return True
+            nxt = spec_rules.container_mode_ref((inspect.get("HostConfig") or {}).get(key))
+            if nxt is None:
+                return False
+            try:
+                cid = str(self._resolve_in(await self._all_raw_containers(h), nxt).get("Id"))
+            except DockerError:
+                return False
+        return True
+
+    async def _current_has_gated_powers(self, h: HostContext, current: dict[str, Any]) -> bool:
+        """Whether a container's current spec has powers ``allowPrivileged`` gates, directly or through a ``container:`` target."""
+        if spec_rules.privileged_fields(current):
+            return True
+        for field in ("networkMode", "pidMode", "ipcMode"):
+            ref = spec_rules.container_mode_ref(current.get(field))
+            if ref is None:
+                continue
+            try:
+                cid = str(self._resolve_in(await self._all_raw_containers(h), ref).get("Id"))
+            except DockerError:
+                continue
+            if await self._chain_has_power(h, field, cid):
+                return True
+        return False
+
+    async def _check_container_modes(
+        self, h: HostContext, spec: dict[str, Any], current: Optional[dict[str, Any]], refuse: Callable[[Callable[[], None]], Awaitable[None]],
+    ) -> None:
+        for field in ("networkMode", "pidMode", "ipcMode"):
+            ref = spec_rules.container_mode_ref(spec.get(field))
+            # a mode the container already has is kept
+            if ref is None or (current or {}).get(field) == spec.get(field):
+                continue
+            try:
+                await self._check_container_mode(h, field, ref)
+            except DockerError as err:
+                if err.status != 404:
+                    def boom(e: DockerError = err) -> None:
+                        raise e
+
+                    await refuse(boom)
+                raise
+
+    def _check_volume_use(self, all_: list[dict[str, Any]], source: str, read_only: bool, except_id: Optional[str] = None) -> None:
+        """A volume used by a hidden container is 404 ``no such volume``; one used by a protected container may only be mounted read-only."""
+        users = [c for c in all_ if c.get("Id") != except_id and any(m.get("Type") == "volume" and m.get("Name") == source for m in c.get("Mounts") or [])]
+        if any(self.is_hidden(container_name(c), c.get("Labels") or {}) for c in users):
+            raise DockerError(404, f"no such volume: {source}")
+        guarded = next((c for c in users if self.is_protected(container_name(c), c.get("Labels") or {})), None)
+        if guarded is not None and not read_only:
+            raise DockerError(409, f"volume {source} belongs to protected container {container_name(guarded)}")
+
+    async def _check_volumes(
+        self, h: HostContext, spec: dict[str, Any], current: Optional[dict[str, Any]], own_id: Optional[str], refuse: Callable[[Callable[[], None]], Awaitable[None]],
+    ) -> None:
+        wanted = [m for m in spec.get("mounts") or [] if m.get("type") == "volume" and m.get("source")]
+        if not wanted:
+            return
+        all_ = await self._all_raw_containers(h)
+        for m in wanted:
+            # a mount the container already has (not widened to read-write) is kept
+            if any(x.get("type") == "volume" and x.get("source") == m["source"] and x.get("destination") == m.get("destination") and (m.get("readOnly") is True or x.get("readOnly") is not True) for x in (current or {}).get("mounts") or []):
+                continue
+            try:
+                self._check_volume_use(all_, m["source"], m.get("readOnly") is True, own_id)
+            except DockerError as err:
+                if err.status != 404:
+                    def boom(e: DockerError = err) -> None:
+                        raise e
+
+                    await refuse(boom)
+                raise
 
     @staticmethod
     def _body_of(body: Any) -> dict[str, Any]:
@@ -1922,7 +2310,7 @@ class DockerService:
         shown = self._spec_name(given.get("spec"))
         await self._refusing(caller, host_name, event, "container", shown, f"create container {shown}", {}, self.assert_writable)
         self._body_of(body)
-        spec = spec_rules.validate_spec(given.get("spec"))
+        spec = spec_rules.resolve_masked(spec_rules.validate_spec(given.get("spec")), [])  # nothing to keep on a create: NAME=•••••• is 400
         if "start" in given and not isinstance(given["start"], bool):
             raise DockerError(400, "start must be true or false")
         start = given.get("start") is not False
@@ -1939,6 +2327,8 @@ class DockerService:
         names = [f"{h.name}/{spec['name']}"] if spec.get("name") else None
 
         def run(update: Callable[[dict[str, Any]], None]) -> Awaitable[Optional[str]]:
+            lock = self._lock(h.name, [spec["name"]] if spec.get("name") else [])
+
             async def create() -> str:
                 mapped = spec_rules.map_spec(spec)
                 await self._ensure_image(h, spec["image"], pull, update)
@@ -1947,6 +2337,7 @@ class DockerService:
                     "POST", "/containers/create", query={"name": mapped["name"], "platform": mapped["platform"]}, body=spec_rules.create_body(mapped), timeout=60,
                 )
                 made = await self._refreshed(h, created["Id"])
+                lock.add(f"#{made['id']}", made["name"])
                 target["name"] = made["name"]
                 try:
                     await self._connect_networks(h, made["id"], mapped["extraNetworks"])
@@ -1963,7 +2354,13 @@ class DockerService:
                     update({"result": {"container": await self._refreshed(h, made["id"])}})
                 return f"created {made['name']}"
 
-            return self._audited(caller, h.name, event, "container", lambda: target["name"], f"create container {label}", properties, create)
+            async def guarded() -> Optional[str]:
+                try:
+                    return await self._audited(caller, h.name, event, "container", lambda: target["name"], f"create container {label}", properties, create)
+                finally:
+                    lock.release()
+
+            return guarded()
 
         return await self._start_operation("container-create", f"Create {label}", h.name, caller, run, None, names)
 
@@ -1986,6 +2383,7 @@ class DockerService:
             self._assert_not_protected(container)
             if container["stack"]:
                 raise DockerError(409, f"container {container['name']} belongs to stack {container['stack']}; change the stack's compose file")
+            self._assert_not_locked(h.name, container)
 
         await self._refusing(caller, h.name, event, "container", container["name"], f"update container {container['name']}", properties, stack_rules)
         inspect = await h.client.json("GET", f"/containers/{container['id']}/json") or {}
@@ -1998,13 +2396,28 @@ class DockerService:
         await self._check_spec_rules(h, spec, current, container["id"], refuse)
         changed = spec_rules.changed_fields(spec, current)
         in_place = all(k in spec_rules.IN_PLACE_FIELDS for k in changed) and not spec_rules.removes_limit(spec, current) and not (not changed and pull == "always")
+        if not in_place and inspect.get("HostConfig", {}).get("AutoRemove") is True:
+            def auto_remove() -> None:
+                raise DockerError(409, f"container {container['name']} removes itself when stopped (autoRemove); it cannot be recreated")
+
+            await refuse(auto_remove)
         if in_place_only and not in_place:
             raise DockerError(400, "the change cannot be applied in place (the engine cannot remove a limit; edit the container to recreate it)")
+        # a container with powers over the host (its own, or through a ``container:`` target) keeps them: any edit that recreates it needs the setting; in-place updates do not
+        if not in_place and self.settings.allow_privileged is not True and await self._current_has_gated_powers(h, current):
+            gated = next((k for k in changed if k not in spec_rules.IN_PLACE_FIELDS), "image")
+
+            def needs_setting() -> None:
+                raise DockerError(400, f"{gated} needs the allowPrivileged setting")
+
+            await refuse(needs_setting)
         final_name = spec["name"]
         details = f"update container {container['name']}"
         names = list(dict.fromkeys([f"{h.name}/{container['name']}", f"{h.name}/{final_name}"]))
 
         def run(update: Callable[[dict[str, Any]], None]) -> Awaitable[Optional[str]]:
+            lock = self._lock(h.name, [container["name"], final_name, f"#{container['id']}"])
+
             async def work() -> str:
                 if in_place:
                     patch = spec_rules.update_body(spec, current)
@@ -2012,16 +2425,22 @@ class DockerService:
                         await h.client.request("POST", f"/containers/{container['id']}/update", body=patch, timeout=60)
                     update({"result": {"container": await self._refreshed(h, container["id"])}})
                     return "updated in place"
-                return await self._recreate(h, container, inspect, spec, pull, update)
+                return await self._recreate(h, container, inspect, spec, pull, update, lock)
 
-            return self._audited(
-                caller, h.name, event, "container", container["name"], details, {"image": spec["image"], "recreated": not in_place}, work,
-            )
+            async def guarded() -> Optional[str]:
+                try:
+                    return await self._audited(
+                        caller, h.name, event, "container", container["name"], details, {"image": spec["image"], "recreated": not in_place}, work,
+                    )
+                finally:
+                    lock.release()
+
+            return guarded()
 
         return await self._start_operation("container-update", f"Update {container['name']}", h.name, caller, run, None, names)
 
     async def _recreate(
-        self, h: HostContext, old: dict[str, Any], inspect: dict[str, Any], spec: dict[str, Any], pull: str, update: Callable[[dict[str, Any]], None],
+        self, h: HostContext, old: dict[str, Any], inspect: dict[str, Any], spec: dict[str, Any], pull: str, update: Callable[[dict[str, Any]], None], lock: _Lock,
     ) -> str:
         """Recreates a container under its name (or a new one) from its own configuration with the spec's fields applied; the old one
         is put back on a failure."""
@@ -2030,11 +2449,14 @@ class DockerService:
         next_name = f"{final_name}-next-{hex_}"
         old_name = f"{old['name']}-old-{hex_}"
         was_running = old["state"] in ("running", "paused", "restarting")
+        was_paused = old["state"] == "paused"
+        lock.add(next_name, old_name)
         mapped = spec_rules.map_spec(spec)
         await self._ensure_image(h, spec["image"], pull, update)
         update({"message": f"creating {final_name}"})
         created = await h.client.json("POST", "/containers/create", query={"name": next_name}, body=spec_rules.recreate_body(inspect, mapped), timeout=60)
         new_id = created["Id"]
+        lock.add(f"#{new_id}")
         stopped = False
         renamed_old = False
 
@@ -2055,6 +2477,10 @@ class DockerService:
             if was_running:
                 update({"message": f"starting {final_name}"})
                 await self._run_action(h, new_id, "start")
+                if was_paused:
+                    await h.client.request("POST", f"/containers/{new_id}/pause")
+            # reading the new container back is part of the swap: a failure here puts the old one back
+            update({"result": {"container": await self._refreshed(h, new_id)}})
         except asyncio.CancelledError:
             raise
         except Exception as err:  # noqa: BLE001 - put the old container back, whatever failed
@@ -2073,6 +2499,8 @@ class DockerService:
                 await attempt(lambda: rename(old["id"], old["name"]))
             if stopped:
                 await attempt(lambda: self._run_action(h, old["id"], "start"))
+            if stopped and was_paused:
+                await attempt(lambda: h.client.request("POST", f"/containers/{old['id']}/pause"))
 
             async def show_old() -> None:
                 update({"result": {"container": await self._refreshed(h, old["id"])}})
@@ -2083,7 +2511,6 @@ class DockerService:
             if failures:
                 raise RuntimeError(f"{_message(err)}; restoring the old container failed: {'; '.join(failures)}") from err
             raise RuntimeError(f"{_message(err)}; the old container was restored") from err
-        update({"result": {"container": await self._refreshed(h, new_id)}})
         update({"message": "removing the old container"})
         try:
             await h.client.request("DELETE", f"/containers/{old['id']}", query={"force": 0, "v": 0})

@@ -1,0 +1,7 @@
+{
+  "request": "PUT /admin/stacks/newapp/compose {\"content\":\"services: {}\\n# fake-config: {\\\"name\\\":\\\"newapp\\\",\\\"services\\\":{\\\"web\\\":{\\\"network_mode\\\":\\\"container:internal-agent\\\"}}}\\n\"}",
+  "status": 404,
+  "body": {
+    "error": "no such container: internal-agent"
+  }
+}

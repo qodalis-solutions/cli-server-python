@@ -1,0 +1,7 @@
+{
+  "request": "PUT /admin/containers/tmp {\"spec\":{\"name\":\"tmp\",\"image\":\"alpine:3.20\",\"command\":[\"sleep\",\"60\"],\"autoRemove\":true,\"workdir\":\"/srv\"}}",
+  "status": 409,
+  "body": {
+    "error": "container tmp removes itself when stopped (autoRemove); it cannot be recreated"
+  }
+}

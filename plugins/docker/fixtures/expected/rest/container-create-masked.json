@@ -1,0 +1,7 @@
+{
+  "request": "POST /admin/containers {\"spec\":{\"image\":\"nginx:1.27\",\"env\":[\"API_KEY=••••••\"]}}",
+  "status": 400,
+  "body": {
+    "error": "env API_KEY has no value to keep"
+  }
+}

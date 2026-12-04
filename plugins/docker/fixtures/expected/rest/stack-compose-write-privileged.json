@@ -1,0 +1,7 @@
+{
+  "request": "PUT /admin/stacks/newapp/compose {\"content\":\"services: {}\\n# fake-config: {\\\"name\\\":\\\"newapp\\\",\\\"services\\\":{\\\"web\\\":{\\\"privileged\\\":true}}}\\n\"}",
+  "status": 400,
+  "body": {
+    "error": "service web: privileged needs the allowPrivileged setting"
+  }
+}

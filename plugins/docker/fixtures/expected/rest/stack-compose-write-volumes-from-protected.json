@@ -1,0 +1,7 @@
+{
+  "request": "PUT /admin/stacks/newapp/compose {\"content\":\"services: {}\\n# fake-config: {\\\"name\\\":\\\"newapp\\\",\\\"services\\\":{\\\"web\\\":{\\\"volumes_from\\\":[\\\"container:postgres-prod:ro\\\"]}}}\\n\"}",
+  "status": 409,
+  "body": {
+    "error": "container postgres-prod is protected"
+  }
+}

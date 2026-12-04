@@ -41,6 +41,44 @@ def with_stack(name: str, content: str = "services:\n  web:\n    image: busybox:
 NEW_STACK = "services:\n  web:\n    image: nginx:1.27\n"
 
 
+def made(spec: dict[str, Any], privileged: bool = False) -> Callable[[Any], None]:
+    """Creates a container through the plugin before the scenario (one operation: ``prior_ops=1``); ``privileged`` lets it have powers."""
+    def setup(h: Any) -> None:
+        before = h.settings.allow_privileged
+        if privileged:
+            h.settings.allow_privileged = True
+        res = h.client.post(f"{DOCKER}/admin/containers", json={"spec": spec})
+        op_id = res.json()["operation"]["id"]
+        until(lambda: h.client.get(f"{DOCKER}/operations/{op_id}").json()["operation"]["state"] != "running")
+        h.settings.allow_privileged = before
+    return setup
+
+
+def compose_with(config: dict[str, Any]) -> str:
+    """A compose file whose ``config --format json`` the fake CLI answers with this object (``@CWD@`` is the stack's folder)."""
+    return f"services: {{}}\n# fake-config: {json.dumps(config, separators=(',', ':'), ensure_ascii=False)}\n"
+
+
+def own_folder(*paths: str) -> Callable[[Any], None]:
+    """Files and folders in the folder of the stack ``newapp`` (it exists before the write, as a stack folder with no compose file)."""
+    def setup(h: Any) -> None:
+        os.makedirs(os.path.join(h.compose_root, "newapp"), exist_ok=True)
+        for path in paths:
+            if path.endswith("/"):
+                os.makedirs(os.path.join(h.compose_root, "newapp", path), exist_ok=True)
+            else:
+                with open(os.path.join(h.compose_root, "newapp", path), "w", encoding="utf-8") as f:
+                    f.write("x")
+    return setup
+
+
+def _then(*steps: Callable[[Any], None]) -> Callable[[Any], None]:
+    def setup(h: Any) -> None:
+        for step in steps:
+            step(h)
+    return setup
+
+
 #: The commands, in the order of the files.
 COMMAND_SCENARIOS: list[dict[str, Any]] = [
     cmd("docker"),
@@ -224,15 +262,22 @@ COMMAND_SCENARIOS: list[dict[str, Any]] = [
     cmd("docker update --memory 512m toolbox", {"readOnly": True}),
     cmd("docker update --memory 512m"),
     cmd("docker update --memory 512m toolbox web"),
+    cmd('docker run -e "API_KEY=••••••" nginx:1.27'),
+    cmd("docker run --network container:internal-agent nginx:1.27", HIDE),
+    cmd("docker run -v prod_pgdata:/d nginx:1.27", PROTECT),
+    cmd("docker run --name reader -v prod_pgdata:/d:ro nginx:1.27", PROTECT),
+    cmd("docker update --memory 64m tmp", setup=made({"name": "tmp", "image": "alpine:3.20", "command": ["sleep", "60"], "autoRemove": True})),
+    cmd("docker stacks up priv-demo", setup=with_stack("priv-demo", compose_with({"name": "priv-demo", "services": {"web": {"privileged": True}}}))),
+    cmd("docker stacks up ok-demo", setup=with_stack("ok-demo", compose_with({"name": "ok-demo", "services": {"web": {}}}))),
 ]
 
 
 def rest(
     name: str, method: str, path: str, body: Any = None, settings: Optional[dict[str, Any]] = None, wait_operation: bool = False, setup: Optional[Callable[[Any], None]] = None,
-    engine: Optional[dict[str, Any]] = None, edit: Optional[dict[str, Any]] = None,
+    engine: Optional[dict[str, Any]] = None, edit: Optional[dict[str, Any]] = None, prior_ops: int = 0,
 ) -> dict[str, Any]:
     """``edit``: the body is ``{"spec": change(<the spec of this container>), **extra}``, the spec read from ``GET /admin/containers/<container>/spec`` first."""
-    return {"name": name, "method": method, "path": path, "body": body, "settings": settings, "wait_operation": wait_operation, "setup": setup, "engine": engine, "edit": edit}
+    return {"name": name, "method": method, "path": path, "body": body, "settings": settings, "wait_operation": wait_operation, "setup": setup, "engine": engine, "edit": edit, "prior_ops": prior_ops}
 
 
 def _with(spec: dict[str, Any], **changes: Any) -> dict[str, Any]:
@@ -364,12 +409,13 @@ REST_SCENARIOS: list[dict[str, Any]] = [
     rest("container-create-unprotected-refused", "POST", "/admin/containers", {"spec": {"image": "nginx:1.27"}}, settings={"allowUnprotected": False}),
     rest("container-update-in-place", "PUT", "/admin/containers/toolbox", edit=_edit("toolbox", lambda s: _with(s, restartPolicy="always", maxRetries=None, memoryBytes=536870912, cpus=1, pidsLimit=200)), wait_operation=True),
     rest("container-update-unchanged", "PUT", "/admin/containers/toolbox", edit=_edit("toolbox", lambda s: s), wait_operation=True),
-    rest("container-update-recreate", "PUT", "/admin/containers/toolbox", edit=_edit("toolbox", lambda s: _with(s, workdir="/srv", env=[*s["env"], "EXTRA=1"], ports=[{"private": 22, "public": 2223, "ip": "127.0.0.1"}])), wait_operation=True),
-    rest("container-update-rename", "PUT", "/admin/containers/toolbox", edit=_edit("toolbox", lambda s: _with(s, name="toolbox2")), wait_operation=True),
-    rest("container-update-limit-removed", "PUT", "/admin/containers/toolbox", edit=_edit("toolbox", lambda s: _with(s, memoryBytes=None, memorySwapBytes=None)), wait_operation=True),
-    rest("container-update-pull-always", "PUT", "/admin/containers/toolbox", edit=_edit("toolbox", lambda s: s, pull="always"), wait_operation=True),
-    rest("container-update-restore", "PUT", "/admin/containers/toolbox", edit=_edit("toolbox", lambda s: _with(s, workdir="/srv")), wait_operation=True, engine={"failCreatedStart": True}),
-    rest("container-update-privileged-kept", "PUT", "/admin/containers/toolbox", edit=_edit("toolbox", lambda s: _with(s, env=[*s["env"], "EXTRA=1"])), wait_operation=True),
+    rest("container-update-recreate", "PUT", "/admin/containers/toolbox", edit=_edit("toolbox", lambda s: _with(s, workdir="/srv", env=[*s["env"], "EXTRA=1"], ports=[{"private": 22, "public": 2223, "ip": "127.0.0.1"}])), settings={"allowPrivileged": True}, wait_operation=True),
+    rest("container-update-rename", "PUT", "/admin/containers/toolbox", edit=_edit("toolbox", lambda s: _with(s, name="toolbox2")), settings={"allowPrivileged": True}, wait_operation=True),
+    rest("container-update-limit-removed", "PUT", "/admin/containers/toolbox", edit=_edit("toolbox", lambda s: _with(s, memoryBytes=None, memorySwapBytes=None)), settings={"allowPrivileged": True}, wait_operation=True),
+    rest("container-update-pull-always", "PUT", "/admin/containers/toolbox", edit=_edit("toolbox", lambda s: s, pull="always"), settings={"allowPrivileged": True}, wait_operation=True),
+    rest("container-update-restore", "PUT", "/admin/containers/toolbox", edit=_edit("toolbox", lambda s: _with(s, workdir="/srv")), settings={"allowPrivileged": True}, wait_operation=True, engine={"failCreatedStart": True}),
+    rest("container-update-privileged-kept", "PUT", "/admin/containers/toolbox", edit=_edit("toolbox", lambda s: _with(s, memoryBytes=67108864)), wait_operation=True),
+    rest("container-update-privileged-recreate", "PUT", "/admin/containers/toolbox", edit=_edit("toolbox", lambda s: _with(s, env=[*s["env"], "EXTRA=1"]))),
     rest("container-update-privileged-added", "PUT", "/admin/containers/toolbox", edit=_edit("toolbox", lambda s: _with(s, capAdd=[*s["capAdd"], "SYS_ADMIN"]))),
     rest("container-update-bind-added", "PUT", "/admin/containers/toolbox", edit=_edit("toolbox", lambda s: _with(s, mounts=[*s["mounts"], {"type": "bind", "source": "/etc", "destination": "/host-etc"}]))),
     rest("container-update-masked-missing", "PUT", "/admin/containers/toolbox", edit=_edit("toolbox", lambda s: _with(s, env=[*s["env"], "NOPE_TOKEN=••••••"]))),
@@ -380,6 +426,55 @@ REST_SCENARIOS: list[dict[str, Any]] = [
     rest("container-update-unknown", "PUT", "/admin/containers/nope", {"spec": {"image": "nginx:1.27"}}),
     rest("container-update-invalid", "PUT", "/admin/containers/toolbox", {"spec": {"image": "alpine:3.20", "cpus": 5000}}),
     rest("container-update-read-only", "PUT", "/admin/containers/toolbox", {"spec": {"image": "alpine:3.20"}}, settings={"readOnly": True}),
+    # ---- rules found in review ----
+    rest("container-create-masked", "POST", "/admin/containers", {"spec": {"image": "nginx:1.27", "env": ["API_KEY=••••••"]}}),
+    rest("container-create-container-mode", "POST", "/admin/containers", {"spec": {"name": "sidecar", "image": "nginx:1.27", "networkMode": "container:web", "pidMode": "container:web"}}, wait_operation=True),
+    rest("container-create-container-mode-hidden", "POST", "/admin/containers", {"spec": {"image": "nginx:1.27", "networkMode": "container:internal-agent"}}, settings=HIDE),
+    rest("container-create-container-mode-unknown", "POST", "/admin/containers", {"spec": {"image": "nginx:1.27", "ipcMode": "container:nope"}}),
+    rest("container-create-container-mode-protected", "POST", "/admin/containers", {"spec": {"image": "nginx:1.27", "networkMode": "container:postgres-prod"}}, settings=PROTECT),
+    rest("container-create-container-mode-privileged", "POST", "/admin/containers", {"spec": {"image": "nginx:1.27", "pidMode": "container:priv"}}, setup=made({"name": "priv", "image": "nginx:1.27", "privileged": True}, True)),
+    rest("container-create-container-mode-host-network", "POST", "/admin/containers", {"spec": {"image": "nginx:1.27", "networkMode": "container:hostnet"}}, setup=made({"name": "hostnet", "image": "nginx:1.27", "networkMode": "host"}, True)),
+    rest("container-create-volume-hidden", "POST", "/admin/containers", {"spec": {"image": "nginx:1.27", "mounts": [{"type": "volume", "source": "agent_data", "destination": "/d"}]}}, settings=HIDE),
+    rest("container-create-volume-protected", "POST", "/admin/containers", {"spec": {"image": "nginx:1.27", "mounts": [{"type": "volume", "source": "prod_pgdata", "destination": "/d"}]}}, settings=PROTECT),
+    rest("container-create-volume-protected-read-only", "POST", "/admin/containers", {"spec": {"name": "reader", "image": "nginx:1.27", "mounts": [{"type": "volume", "source": "prod_pgdata", "destination": "/d", "readOnly": True}]}}, settings=PROTECT, wait_operation=True),
+    rest("container-update-auto-remove", "PUT", "/admin/containers/tmp", edit=_edit("tmp", lambda s: _with(s, workdir="/srv")), setup=made({"name": "tmp", "image": "alpine:3.20", "command": ["sleep", "60"], "autoRemove": True})),
+    rest("container-update-auto-remove-in-place", "PUT", "/admin/containers/tmp", edit=_edit("tmp", lambda s: _with(s, memoryBytes=67108864)), setup=made({"name": "tmp", "image": "alpine:3.20", "command": ["sleep", "60"], "autoRemove": True}), wait_operation=True, prior_ops=1),
+    rest("container-update-privileged-image", "PUT", "/admin/containers/toolbox", edit=_edit("toolbox", lambda s: _with(s, image="alpine:3.19"))),
+    rest("container-update-privileged-user", "PUT", "/admin/containers/toolbox", edit=_edit("toolbox", lambda s: _with(s, user="root"))),
+    rest("container-update-privileged-image-allowed", "PUT", "/admin/containers/toolbox", edit=_edit("toolbox", lambda s: _with(s, image="alpine:3.20", command=["infinity", "1"])), settings={"allowPrivileged": True}, wait_operation=True),
+    rest("stack-compose-write-privileged", "PUT", "/admin/stacks/newapp/compose", {"content": compose_with({"name": "newapp", "services": {"web": {"privileged": True}}})}),
+    rest("stack-compose-write-cap-add", "PUT", "/admin/stacks/newapp/compose", {"content": compose_with({"name": "newapp", "services": {"web": {}, "db": {"cap_add": ["NET_ADMIN"]}}})}),
+    rest("stack-compose-write-host-network", "PUT", "/admin/stacks/newapp/compose", {"content": compose_with({"name": "newapp", "services": {"web": {"network_mode": "host"}}})}),
+    rest("stack-compose-write-privileged-allowed", "PUT", "/admin/stacks/newapp/compose", {"content": compose_with({"name": "newapp", "services": {"web": {"privileged": True, "network_mode": "host"}}})}, settings={"allowPrivileged": True}),
+    rest("stack-compose-write-bind-outside", "PUT", "/admin/stacks/newapp/compose", {"content": compose_with({"name": "newapp", "services": {"web": {"volumes": [{"type": "bind", "source": "/etc", "target": "/host"}]}}})}),
+    rest("stack-compose-write-bind-own-folder", "PUT", "/admin/stacks/newapp/compose", {"content": compose_with({"name": "newapp", "services": {"web": {"volumes": [{"type": "bind", "source": "@CWD@/data", "target": "/d"}]}}})}, setup=own_folder("data")),
+    rest("stack-compose-write-bind-own-folder-missing", "PUT", "/admin/stacks/newapp/compose", {"content": compose_with({"name": "newapp", "services": {"web": {"volumes": [{"type": "bind", "source": "@CWD@/data", "target": "/d"}]}}})}),
+    rest("stack-compose-write-bind-allowed-folder", "PUT", "/admin/stacks/newapp/compose", {"content": compose_with({"name": "newapp", "services": {"web": {"volumes": [{"type": "bind", "source": "/data/shared/x", "target": "/d"}]}}})}, settings={"bindMounts": ["/data/shared"]}),
+    rest("stack-compose-write-volume-protected", "PUT", "/admin/stacks/newapp/compose", {"content": compose_with({"name": "newapp", "services": {"web": {"volumes": [{"type": "volume", "source": "data", "target": "/d"}]}}, "volumes": {"data": {"name": "prod_pgdata", "external": True}}})}, settings=PROTECT),
+    rest("stack-compose-write-volume-hidden", "PUT", "/admin/stacks/newapp/compose", {"content": compose_with({"name": "newapp", "services": {"web": {"volumes": [{"type": "volume", "source": "data", "target": "/d", "read_only": True}]}}, "volumes": {"data": {"name": "agent_data", "external": True}}})}, settings=HIDE),
+    rest("stack-compose-write-volume-protected-read-only", "PUT", "/admin/stacks/newapp/compose", {"content": compose_with({"name": "newapp", "services": {"web": {"volumes": [{"type": "volume", "source": "data", "target": "/d", "read_only": True}]}}, "volumes": {"data": {"name": "prod_pgdata", "external": True}}})}, settings=PROTECT),
+    rest("stack-compose-write-name-protected", "PUT", "/admin/stacks/newapp/compose", {"content": compose_with({"name": "newapp", "services": {"web": {"container_name": "postgres-new"}}})}, settings=PROTECT),
+    rest("stack-compose-write-label-hidden", "PUT", "/admin/stacks/newapp/compose", {"content": compose_with({"name": "newapp", "services": {"web": {"labels": {"qodalis.hidden": "true"}}}})}, settings={"hide": ["label:qodalis.hidden"]}),
+    rest("stack-compose-write-mode-hidden", "PUT", "/admin/stacks/newapp/compose", {"content": compose_with({"name": "newapp", "services": {"web": {"network_mode": "container:internal-agent"}}})}, settings=HIDE),
+    rest("stack-compose-write-mode-service", "PUT", "/admin/stacks/newapp/compose", {"content": compose_with({"name": "newapp", "services": {"web": {}, "side": {"network_mode": "service:web"}}})}),
+    rest("stack-compose-write-volumes-from-protected", "PUT", "/admin/stacks/newapp/compose", {"content": compose_with({"name": "newapp", "services": {"web": {"volumes_from": ["container:postgres-prod:ro"]}}})}, settings=PROTECT),
+    rest("container-create-network-host-named", "POST", "/admin/containers", {"spec": {"image": "nginx:1.27", "networks": [{"name": "host"}]}}),
+    rest("container-create-mode-chain", "POST", "/admin/containers", {"spec": {"image": "nginx:1.27", "networkMode": "container:hop"}}, setup=_then(made({"name": "hostbox", "image": "nginx:1.27", "networkMode": "host"}, True), made({"name": "hop", "image": "nginx:1.27", "networkMode": "container:hostbox"}, True))),
+    rest("stack-compose-write-secret-outside", "PUT", "/admin/stacks/newapp/compose", {"content": compose_with({"name": "newapp", "services": {"web": {}}, "secrets": {"token": {"file": "/etc/shadow"}}})}),
+    rest("stack-compose-write-secret-own-folder", "PUT", "/admin/stacks/newapp/compose", {"content": compose_with({"name": "newapp", "services": {"web": {}}, "secrets": {"token": {"file": "@CWD@/token.txt"}}})}, setup=own_folder("token.txt")),
+    rest("stack-compose-write-config-outside", "PUT", "/admin/stacks/newapp/compose", {"content": compose_with({"name": "newapp", "services": {"web": {}}, "configs": {"app": {"file": "/etc/passwd"}}})}),
+    rest("stack-compose-write-volume-driver-opts", "PUT", "/admin/stacks/newapp/compose", {"content": compose_with({"name": "newapp", "services": {"web": {}}, "volumes": {"data": {"driver_opts": {"type": "nfs", "device": ":/export"}}}})}),
+    rest("stack-compose-write-network-host-named", "PUT", "/admin/stacks/newapp/compose", {"content": compose_with({"name": "newapp", "services": {"web": {"networks": ["front"]}}, "networks": {"front": {"name": "host", "external": True}}})}),
+    rest("stack-compose-write-runtime", "PUT", "/admin/stacks/newapp/compose", {"content": compose_with({"name": "newapp", "services": {"web": {"runtime": "nvidia"}}})}),
+    rest("stack-compose-write-gpus", "PUT", "/admin/stacks/newapp/compose", {"content": compose_with({"name": "newapp", "services": {"web": {"gpus": [{"driver": "nvidia", "count": 1}]}}})}),
+    rest("stack-compose-write-build-outside", "PUT", "/admin/stacks/newapp/compose", {"content": compose_with({"name": "newapp", "services": {"web": {"build": {"context": "/srv/other"}}}})}),
+    rest("stack-compose-write-build-ssh", "PUT", "/admin/stacks/newapp/compose", {"content": compose_with({"name": "newapp", "services": {"web": {"build": {"context": "@CWD@", "ssh": ["default"]}}}})}),
+    rest("stack-compose-write-build-ok", "PUT", "/admin/stacks/newapp/compose", {"content": compose_with({"name": "newapp", "services": {"web": {"build": {"context": "@CWD@", "additional_contexts": {"base": "docker-image://alpine"}}}}})}),
+    rest("stack-compose-write-volumes-from-privileged", "PUT", "/admin/stacks/newapp/compose", {"content": compose_with({"name": "newapp", "services": {"web": {"volumes_from": ["container:toolbox"]}}})}),
+    rest("stack-compose-write-replica-protected", "PUT", "/admin/stacks/newapp/compose", {"content": compose_with({"name": "newapp", "services": {"web": {"scale": 3}}})}, settings={"protect": ["newapp-web-3"]}),
+    rest("stack-up-privileged", "POST", "/admin/stacks/priv-demo/up", {}, setup=with_stack("priv-demo", compose_with({"name": "priv-demo", "services": {"web": {"privileged": True}}}))),
+    rest("stack-up-bind-outside", "POST", "/admin/stacks/bind-demo/up", {}, setup=with_stack("bind-demo", compose_with({"name": "bind-demo", "services": {"web": {"volumes": [{"type": "bind", "source": "/etc", "target": "/host"}]}}}))),
+    rest("stack-up-rules-ok", "POST", "/admin/stacks/ok-demo/up", {}, setup=_then(with_stack("ok-demo", compose_with({"name": "ok-demo", "services": {"web": {"volumes": [{"type": "bind", "source": "@CWD@/html", "target": "/h"}]}}})), lambda h: os.mkdir(os.path.join(h.compose_root, "ok-demo", "html"))), wait_operation=True),
 ]
 
 _SETTING_KEYS = {
@@ -482,8 +577,9 @@ def rest_answer(s: dict[str, Any]) -> str:
         label = f"{s['method']} {s['path']}" + (f" {json.dumps(body, separators=(',', ':'), ensure_ascii=False)}" if body is not None else "")
         entry: dict[str, Any] = {"request": label, "status": res.status_code, "body": res.json()}
         if s["wait_operation"]:
-            until(lambda: h.client.get(f"{DOCKER}/operations/op-1").json()["operation"]["state"] != "running")
-            entry["operation"] = h.client.get(f"{DOCKER}/operations/op-1").json()["operation"]
+            op_path = f"{DOCKER}/operations/op-{s.get('prior_ops', 0) + 1}"
+            until(lambda: h.client.get(op_path).json()["operation"]["state"] != "running")
+            entry["operation"] = h.client.get(op_path).json()["operation"]
         return normalize_endpoint(json.dumps(entry, indent=2, ensure_ascii=False), h.engine.endpoint, h.compose_root) + "\n"
     finally:
         h.close()

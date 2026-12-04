@@ -1,0 +1,7 @@
+{
+  "request": "PUT /admin/stacks/newapp/compose {\"content\":\"services: {}\\n# fake-config: {\\\"name\\\":\\\"newapp\\\",\\\"services\\\":{\\\"web\\\":{\\\"labels\\\":{\\\"qodalis.hidden\\\":\\\"true\\\"}}}}\\n\"}",
+  "status": 409,
+  "body": {
+    "error": "service web: container newapp-web-1 would be hidden or protected"
+  }
+}
