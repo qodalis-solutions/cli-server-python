@@ -302,17 +302,33 @@ def create_docker_router(service: DockerService) -> APIRouter:
     async def add_registry(request: Request) -> Any:
         return JSONResponse(await service.add_registry(host(request), _body(request), caller_of(request)), status_code=201)
 
-    # the server of a registry may be a URL (a path with slashes): the path converter keeps what the client encoded
+    def one_segment(request: Request, suffix: str = "") -> None:
+        """The server of a registry is one path segment (an encoded ``%2F`` stays inside it): a literal ``/`` in the raw path is a route
+        that does not exist, as on the Node server."""
+        raw = request.scope.get("raw_path")
+        text = raw.decode("latin-1") if isinstance(raw, (bytes, bytearray)) else request.url.path
+        tail = text.split("/admin/registries/", 1)[-1]
+        if suffix:
+            if not tail.endswith(suffix):
+                raise DockerError(404, "Not Found")
+            tail = tail[: -len(suffix)]
+        if "/" in tail or tail == "":
+            raise DockerError(404, "Not Found")
+
+    # the path converter keeps what the client encoded (Starlette decodes ``%2F`` before routing); ``one_segment`` refuses a literal slash
     @router.post("/admin/registries/{server:path}/test")
     async def test_registry(request: Request, server: str) -> Any:
+        one_segment(request, "/test")
         return await service.test_registry(host(request), server, caller_of(request))
 
     @router.put("/admin/registries/{server:path}")
     async def update_registry(request: Request, server: str) -> Any:
+        one_segment(request)
         return await service.update_registry(host(request), server, _body(request), caller_of(request))
 
     @router.delete("/admin/registries/{server:path}")
     async def remove_registry(request: Request, server: str) -> Any:
+        one_segment(request)
         return await service.remove_registry(server, caller_of(request))
 
     @router.post("/admin/networks/{network_id}/connect")

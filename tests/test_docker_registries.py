@@ -694,3 +694,57 @@ def test_the_password_is_in_no_expected_file_a_password_of_a_request_body_is_wri
             assert needle not in text, f"found {needle[:8]}… in an expected file"
     with open(os.path.join(expected, "rest", "registry-add.json"), encoding="utf-8") as f:
         assert '\\"password\\":\\"***\\"' in f.read()
+
+
+# -- review fixes ---------------------------------------------------------------------------------------------------------
+
+
+def test_a_literal_slash_in_the_server_segment_is_a_route_that_does_not_exist_an_encoded_one_works(docker: Any) -> None:
+    a = docker()
+    assert a.add(GH).status_code == 201
+    assert a.delete("/admin/registries/ghcr.io/test").status_code == 404
+    assert a.put("/admin/registries/ghcr.io/anything", {"password": GH["password"]}).status_code == 404
+    assert a.post("/admin/registries/ghcr.io/extra/test").status_code == 404
+    assert [r["server"] for r in a.get("/admin/registries").json()["registries"]] == ["ghcr.io"]
+    assert a.post("/admin/registries/https%3A%2F%2Fghcr.io/test").json()["ok"] is True
+    assert a.put("/admin/registries/https%3A%2F%2Fghcr.io", {"password": GH["password"]}).status_code == 200
+    assert a.delete("/admin/registries/https%3A%2F%2Fghcr.io").status_code == 200
+
+
+def test_a_password_in_a_line_longer_than_the_line_cap_is_blanked_before_the_line_is_cut() -> None:
+    import asyncio
+
+    from qodalis_cli_docker import compose as cmp
+
+    secret = "Zk3x-fixture-secret-91"
+    script = f"import sys; sys.stdout.write('x' * ({cmp.MAX_LINE} - 5) + '{secret}' + 'y' * 50)"
+    res = asyncio.run(cmp.run_compose([os.sys.executable, "-c", script], os.getcwd(), dict(os.environ), 20, secrets=[secret]))
+    shown = "\n".join(res.lines) + res.text
+    assert secret not in shown
+    assert secret[:4] not in shown
+
+
+def test_a_failed_write_leaves_no_temporary_file(monkeypatch: Any) -> None:
+    folder = os.path.realpath(tempfile.mkdtemp(prefix="qd-store-"))
+    try:
+        store = RegistryStore(folder)
+        at = "2026-12-04T10:15:00Z"
+        entry = RegistryEntry("ghcr.io", "octo", "pw", "x", at, at)
+
+        def boom(fd: int) -> None:
+            raise OSError("disk full")
+
+        monkeypatch.setattr(os, "fsync", boom)
+        with pytest.raises(OSError):
+            store.mutate(lambda entries: ([*entries, entry], None))
+        monkeypatch.undo()
+        assert os.listdir(folder) == []
+        # a short write is looped on
+        real = os.write
+        monkeypatch.setattr(os, "write", lambda fd, data: real(fd, bytes(data)[:7]))
+        store.mutate(lambda entries: ([*entries, entry], None))
+        monkeypatch.undo()
+        assert [e.server for e in store.load()] == ["ghcr.io"]
+        assert "pw" not in repr(entry)
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
