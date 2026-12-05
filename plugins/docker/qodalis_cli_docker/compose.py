@@ -230,11 +230,23 @@ async def run_compose(
             text = text.replace(secret, "***")
         return text
 
+    def cut_at(clean: str) -> str:
+        """The line cut at the cap; a secret whose tail was cut off (it is still arriving) is blanked by the prefix the cut leaves."""
+        if len(clean) <= MAX_LINE:
+            return clean
+        cut = clean[:MAX_LINE]
+        for secret in blank:
+            for k in range(min(len(secret) - 1, len(cut)), 0, -1):
+                if cut.endswith(secret[:k]):
+                    cut = cut[:-k] + "***"
+                    break
+        return f"{cut}…"
+
     def push(line: str) -> None:
         clean = scrubbed(line)
         if not clean.strip():
             return
-        cut = f"{clean[:MAX_LINE]}…" if len(clean) > MAX_LINE else clean
+        cut = cut_at(clean)
         lines.append(cut)
         if len(lines) > MAX_LOG_LINES:
             del lines[0]
@@ -254,7 +266,7 @@ async def run_compose(
             push(part)
         # a line that never ends is cut at the line cap; the rest of it is dropped
         if len(partial[kind]) > MAX_LINE and not skipping[kind]:
-            push(scrubbed(partial[kind])[:MAX_LINE] + "…")
+            push(partial[kind])
             partial[kind] = ""
             skipping[kind] = True
         elif skipping[kind]:
