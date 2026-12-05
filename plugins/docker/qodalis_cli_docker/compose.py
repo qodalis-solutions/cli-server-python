@@ -224,10 +224,14 @@ async def run_compose(
     partial = {"out": "", "err": ""}
     skipping = {"out": False, "err": False}
 
-    def push(line: str) -> None:
-        clean = strip_ansi(line).replace("\r", "")
+    def scrubbed(text: str) -> str:
+        text = strip_ansi(text).replace("\r", "")
         for secret in blank:
-            clean = clean.replace(secret, "***")
+            text = text.replace(secret, "***")
+        return text
+
+    def push(line: str) -> None:
+        clean = scrubbed(line)
         if not clean.strip():
             return
         cut = f"{clean[:MAX_LINE]}…" if len(clean) > MAX_LINE else clean
@@ -250,7 +254,7 @@ async def run_compose(
             push(part)
         # a line that never ends is cut at the line cap; the rest of it is dropped
         if len(partial[kind]) > MAX_LINE and not skipping[kind]:
-            push(partial[kind][:MAX_LINE] + "…")
+            push(scrubbed(partial[kind])[:MAX_LINE] + "…")
             partial[kind] = ""
             skipping[kind] = True
         elif skipping[kind]:

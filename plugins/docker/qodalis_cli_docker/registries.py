@@ -13,7 +13,7 @@ import re
 import secrets
 import threading
 import time
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import Any, Callable, Optional, TypeVar
 
 from .engine import DockerError
@@ -37,7 +37,7 @@ class RegistryEntry:
 
     server: str
     username: str
-    password: str
+    password: str = field(repr=False)
     added_by: str
     added_at: str
     updated_at: str
@@ -219,12 +219,13 @@ class RegistryStore:
         temp = f"{file}.{secrets.token_hex(6)}.tmp"
         fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         try:
-            body = json.dumps({"registries": [e.stored() for e in ordered]}, indent=2, ensure_ascii=False) + "\n"
-            os.write(fd, body.encode("utf-8"))
-            os.fsync(fd)
-        finally:
-            os.close(fd)
-        try:
+            try:
+                data = memoryview((json.dumps({"registries": [e.stored() for e in ordered]}, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
+                while data:
+                    data = data[os.write(fd, data):]
+                os.fsync(fd)
+            finally:
+                os.close(fd)
             os.chmod(temp, 0o600)
             os.replace(temp, file)
         except BaseException:
