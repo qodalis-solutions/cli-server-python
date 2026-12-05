@@ -1,0 +1,44 @@
+{
+  "request": "GET /stacks/jobs/logs",
+  "status": 200,
+  "body": {
+    "host": "local",
+    "lines": [
+      {
+        "container": "scheduler",
+        "service": "scheduler",
+        "stream": "stdout",
+        "time": "2026-12-04T10:10:01.000000000Z",
+        "text": "scheduler started"
+      },
+      {
+        "container": "worker",
+        "service": "worker",
+        "stream": "stdout",
+        "time": "2026-12-04T10:10:01.000000000Z",
+        "text": "worker started"
+      },
+      {
+        "container": "worker",
+        "service": "worker",
+        "stream": "stderr",
+        "time": "2026-12-04T10:11:59.000000000Z",
+        "text": "fatal: cannot connect to the queue"
+      },
+      {
+        "container": "worker",
+        "service": "worker",
+        "stream": "stdout",
+        "time": "2026-12-04T10:12:00.000000000Z",
+        "text": "worker exiting"
+      },
+      {
+        "container": "scheduler",
+        "service": "scheduler",
+        "stream": "stderr",
+        "time": "2026-12-04T10:14:00.000000000Z",
+        "text": "health check failed: queue stalled"
+      }
+    ]
+  }
+}

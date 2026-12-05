@@ -1,0 +1,31 @@
+{
+  "request": "POST /images/pull {\"image\":\"registry.example.com/team/app:1.0\"}",
+  "status": 202,
+  "body": {
+    "operation": {
+      "id": "op-1",
+      "kind": "pull",
+      "title": "Pull registry.example.com/team/app:1.0",
+      "state": "running",
+      "startedAt": "2026-12-04T10:15:00Z",
+      "progress": null,
+      "log": [],
+      "host": "local"
+    }
+  },
+  "operation": {
+    "id": "op-1",
+    "kind": "pull",
+    "title": "Pull registry.example.com/team/app:1.0",
+    "state": "done",
+    "startedAt": "2026-12-04T10:15:00Z",
+    "progress": {
+      "current": 1000000,
+      "total": 1000000
+    },
+    "log": [],
+    "host": "local",
+    "message": "Status: Downloaded newer image for registry.example.com/team/app:1.0",
+    "finishedAt": "2026-12-04T10:15:00Z"
+  }
+}

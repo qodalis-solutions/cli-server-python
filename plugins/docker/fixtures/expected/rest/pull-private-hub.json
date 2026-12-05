@@ -1,0 +1,31 @@
+{
+  "request": "POST /images/pull {\"image\":\"acme/private:2\"}",
+  "status": 202,
+  "body": {
+    "operation": {
+      "id": "op-1",
+      "kind": "pull",
+      "title": "Pull acme/private:2",
+      "state": "running",
+      "startedAt": "2026-12-04T10:15:00Z",
+      "progress": null,
+      "log": [],
+      "host": "local"
+    }
+  },
+  "operation": {
+    "id": "op-1",
+    "kind": "pull",
+    "title": "Pull acme/private:2",
+    "state": "done",
+    "startedAt": "2026-12-04T10:15:00Z",
+    "progress": {
+      "current": 600000,
+      "total": 600000
+    },
+    "log": [],
+    "host": "local",
+    "message": "Status: Downloaded newer image for acme/private:2",
+    "finishedAt": "2026-12-04T10:15:00Z"
+  }
+}

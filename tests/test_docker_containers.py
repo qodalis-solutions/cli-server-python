@@ -520,7 +520,7 @@ def test_the_spec_read_leaves_out_what_the_image_or_the_engine_sets_and_masks_se
 def test_a_protected_or_stack_container_is_not_editable_with_the_reason_a_hidden_one_is_404(start: Callable[..., Ctx]) -> None:
     a = start(settings={"protect": ["postgres*"], "hide": ["internal-*"]})
     assert_matches(a.get("/admin/containers/postgres-prod/spec").json(), {"editable": False, "reason": "container postgres-prod is protected", "stack": None})
-    assert_matches(a.get("/admin/containers/web/spec").json(), {"editable": False, "reason": "container web belongs to stack shop; change the stack's compose file", "stack": "shop"})
+    assert_matches(a.get("/admin/containers/web/spec").json(), {"editable": False, "reason": "container web belongs to stack shop; edit the stack", "stack": "shop", "stackEditable": True})
     assert a.get("/admin/containers/internal-agent/spec").status_code == 404
     assert a.get("/admin/containers/nope/spec").status_code == 404
     # the compose labels are not part of the spec: they cannot be set
@@ -999,7 +999,7 @@ def test_edit_hidden_is_404_protected_and_stack_containers_are_409_with_the_reas
     res = a.put("/admin/containers/postgres-prod", body("postgres:17"))
     assert [res.status_code, res.json()["error"]] == [409, "container postgres-prod is protected"]
     res = a.put("/admin/containers/web", body("nginx:1.27"))
-    assert [res.status_code, res.json()["error"]] == [409, "container web belongs to stack shop; change the stack's compose file"]
+    assert [res.status_code, res.json()["error"]] == [409, "container web belongs to stack shop; edit the stack"]
     res = a.put("/admin/containers/aa11bb", body("nginx:1.27"))
     assert [res.status_code, res.json()["error"]] == [400, "more than one container matches aa11bb"]
     assert a.put("/admin/containers/nope", body("nginx:1.27")).status_code == 404
@@ -1135,7 +1135,7 @@ def test_audit_refusals_are_recorded_with_the_error(start: Callable[..., Ctx]) -
     b.post("/admin/containers", {"spec": {"name": "postgres-x", "image": "postgres:17"}})
     assert [e[:3] for e in audit_events(b.h)] == [
         ["docker.container.update", "docker:local/container/postgres-prod", "container postgres-prod is protected"],
-        ["docker.container.update", "docker:local/container/web", "container web belongs to stack shop; change the stack's compose file"],
+        ["docker.container.update", "docker:local/container/web", "container web belongs to stack shop; edit the stack"],
         ["docker.container.create", "docker:local/container/a", "privileged needs the allowPrivileged setting"],
         ["docker.container.create", "docker:local/container/postgres-x", "container postgres-x would be hidden or protected"],
     ]
@@ -1235,7 +1235,7 @@ def test_update_an_in_place_edit_of_the_listed_options(start: Callable[..., Ctx]
     assert err("docker update --memory 512m") == "Error: name a container: docker update [options] <container>"
     assert err("docker update --memory 512m toolbox web") == "Error: docker update takes one container"
     assert "cannot be applied in place" in err("docker update --memory 0 toolbox")
-    assert err("docker update --memory 512m web") == "Error: container web belongs to stack shop; change the stack's compose file"
+    assert err("docker update --memory 512m web") == "Error: container web belongs to stack shop; edit the stack"
     assert err("docker update --memory 512m nope") == "Error: no such container: nope"
     assert err("docker update --memory 1000 toolbox") == "Error: memory must be at least 6 MB"
     assert h.engine.calls("POST", "/containers/create") == []

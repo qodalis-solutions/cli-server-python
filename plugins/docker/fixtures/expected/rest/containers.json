@@ -93,6 +93,7 @@
         "stack": "jobs",
         "service": "scheduler",
         "labels": {
+          "com.docker.compose.config-hash": "5d1c9e7b0a3f4c2e8b6d1a9f7e3c5b2d4a6f8e0c1b3d5f7a9c2e4b6d8f0a1c3e",
           "com.docker.compose.project": "jobs",
           "com.docker.compose.project.config_files": "/srv/jobs/compose.yaml,/srv/jobs/compose.override.yaml",
           "com.docker.compose.project.working_dir": "/srv/jobs",

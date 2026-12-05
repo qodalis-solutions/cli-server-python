@@ -1,0 +1,7 @@
+{
+  "request": "POST /admin/networks/shop_default/disconnect {\"container\":\"web\",\"force\":\"yes\"}",
+  "status": 400,
+  "body": {
+    "error": "force must be true or false"
+  }
+}

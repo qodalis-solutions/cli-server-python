@@ -388,7 +388,7 @@ class EngineClient:
 
     async def request(
         self, method: str, path: str, *, query: Optional[Mapping[str, Any]] = None, body: Any = None,
-        timeout: Optional[float] = None, allow_304: bool = False,
+        timeout: Optional[float] = None, allow_304: bool = False, headers: Optional[Mapping[str, str]] = None,
     ) -> EngineResponse:
         """A request whose whole answer is buffered under one timeout; errors become :class:`DockerError`."""
         writer: Optional[asyncio.StreamWriter] = None
@@ -396,7 +396,7 @@ class EngineClient:
         async def run() -> EngineResponse:
             nonlocal writer
             reader, writer = await self._open()
-            writer.write(self._head_bytes(method, path, query, body))
+            writer.write(self._head_bytes(method, path, query, body, headers))
             await writer.drain()
             head = await _read_head(reader)
             if not 200 <= head.status < 300 and not (head.status == 304 and allow_304):
@@ -425,8 +425,9 @@ class EngineClient:
 
     async def json(
         self, method: str, path: str, *, query: Optional[Mapping[str, Any]] = None, body: Any = None, timeout: Optional[float] = None,
+        headers: Optional[Mapping[str, str]] = None,
     ) -> Any:
-        res = await self.request(method, path, query=query, body=body, timeout=timeout)
+        res = await self.request(method, path, query=query, body=body, timeout=timeout, headers=headers)
         if not res.body:
             return None
         try:
@@ -436,6 +437,7 @@ class EngineClient:
 
     async def stream(
         self, method: str, path: str, *, query: Optional[Mapping[str, Any]] = None, body: Any = None, timeout: Optional[float] = None,
+        headers: Optional[Mapping[str, str]] = None,
     ) -> EngineStream:
         """A streamed answer (logs, pulls, events): resolves at the response headers (under ``timeout``) with the stream to
         read.  A refusal of the engine raises with its status and message."""
@@ -444,7 +446,7 @@ class EngineClient:
         async def run() -> EngineStream:
             nonlocal writer
             reader, writer = await self._open()
-            writer.write(self._head_bytes(method, path, query, body))
+            writer.write(self._head_bytes(method, path, query, body, headers))
             await writer.drain()
             head = await _read_head(reader)
             if not 200 <= head.status < 300:

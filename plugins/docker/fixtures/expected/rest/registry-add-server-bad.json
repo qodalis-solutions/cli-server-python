@@ -1,0 +1,7 @@
+{
+  "request": "POST /admin/registries {\"server\":\"bad host!\",\"username\":\"u\",\"password\":\"***\"}",
+  "status": 400,
+  "body": {
+    "error": "server must be a registry host name, for example ghcr.io"
+  }
+}

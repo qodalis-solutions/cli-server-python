@@ -1,0 +1,7 @@
+{
+  "request": "POST /admin/networks/backnet/connect?host=nope {\"container\":\"toolbox\"}",
+  "status": 404,
+  "body": {
+    "error": "unknown Docker host: nope"
+  }
+}

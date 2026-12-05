@@ -1,0 +1,22 @@
+{
+  "request": "GET /volumes/prod_pgdata",
+  "status": 200,
+  "body": {
+    "host": "local",
+    "volume": {
+      "name": "prod_pgdata",
+      "driver": "local",
+      "mountpoint": "/var/lib/docker/volumes/prod_pgdata/_data",
+      "createdAt": "2026-11-25T10:00:00Z",
+      "labels": {},
+      "stack": null,
+      "inUse": true
+    },
+    "containers": [
+      {
+        "id": "cc8db42e0a2421003a597a5634a536730673cccf7b3396aad31fd9828cc9bf8c",
+        "name": "postgres-prod"
+      }
+    ]
+  }
+}

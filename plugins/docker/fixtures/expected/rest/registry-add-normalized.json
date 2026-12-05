@@ -1,0 +1,13 @@
+{
+  "request": "POST /admin/registries {\"server\":\"HTTPS://Registry.Example.com/v2/path/\",\"username\":\"ci\",\"password\":\"***\"}",
+  "status": 201,
+  "body": {
+    "registry": {
+      "server": "registry.example.com",
+      "username": "ci",
+      "addedBy": "anonymous",
+      "addedAt": "2026-12-04T10:15:00Z",
+      "updatedAt": "2026-12-04T10:15:00Z"
+    }
+  }
+}

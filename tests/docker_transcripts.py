@@ -13,6 +13,7 @@ from typing import Any, Callable, Optional
 from qodalis_cli_server_abstractions import command_matches, split_shell_words
 
 from .docker_helpers import DOCKER, normalize_endpoint, start_docker, until
+from .docker_registry_scenarios import REGISTRY_COMMAND_SCENARIOS, REGISTRY_REST_SCENARIOS
 
 HIDE = {"hide": ["internal-*"]}
 PROTECT = {"protect": ["postgres*"]}
@@ -270,6 +271,7 @@ COMMAND_SCENARIOS: list[dict[str, Any]] = [
     cmd("docker update --memory 64m tmp", setup=made({"name": "tmp", "image": "alpine:3.20", "command": ["sleep", "60"], "autoRemove": True})),
     cmd("docker stacks up priv-demo", setup=with_stack("priv-demo", compose_with({"name": "priv-demo", "services": {"web": {"privileged": True}}}))),
     cmd("docker stacks up ok-demo", setup=with_stack("ok-demo", compose_with({"name": "ok-demo", "services": {"web": {}}}))),
+    *REGISTRY_COMMAND_SCENARIOS,
 ]
 
 
@@ -495,6 +497,7 @@ REST_SCENARIOS: list[dict[str, Any]] = [
     rest("stack-up-privileged", "POST", "/admin/stacks/priv-demo/up", {}, setup=with_stack("priv-demo", compose_with({"name": "priv-demo", "services": {"web": {"privileged": True}}}))),
     rest("stack-up-bind-outside", "POST", "/admin/stacks/bind-demo/up", {}, setup=with_stack("bind-demo", compose_with({"name": "bind-demo", "services": {"web": {"volumes": [{"type": "bind", "source": "/etc", "target": "/host"}]}}}))),
     rest("stack-up-rules-ok", "POST", "/admin/stacks/ok-demo/up", {}, setup=_then(with_stack("ok-demo", compose_with({"name": "ok-demo", "services": {"web": {"volumes": [{"type": "bind", "source": "@CWD@/html", "target": "/h"}]}}})), lambda h: os.mkdir(os.path.join(h.compose_root, "ok-demo", "html"))), wait_operation=True),
+    *REGISTRY_REST_SCENARIOS,
 ]
 
 _SETTING_KEYS = {
@@ -582,6 +585,15 @@ def command_line(s: dict[str, Any], version: int) -> str:
         h.close()
 
 
+def _hide_passwords(value: Any) -> Any:
+    """A password in a request body is never written down, not even in the expected files."""
+    if isinstance(value, dict):
+        return {k: "***" if k == "password" else _hide_passwords(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_hide_passwords(v) for v in value]
+    return value
+
+
 def rest_answer(s: dict[str, Any]) -> str:
     """The text of ``rest/<name>.json`` for a scenario."""
     h = start_docker(unix=True, settings=settings_kwargs(s["settings"]), engine=engine_kwargs(s.get("engine")))
@@ -594,7 +606,7 @@ def rest_answer(s: dict[str, Any]) -> str:
             read = h.client.get(f"{DOCKER}/admin/containers/{edit['container']}/spec").json()
             body = {"spec": edit["change"](read["spec"]), **edit["extra"]}
         res = h.client.request(s["method"], f"{DOCKER}{s['path']}", **({"json": body} if body is not None else {}))
-        label = f"{s['method']} {s['path']}" + (f" {json.dumps(body, separators=(',', ':'), ensure_ascii=False)}" if body is not None else "")
+        label = f"{s['method']} {s['path']}" + (f" {json.dumps(_hide_passwords(body), separators=(',', ':'), ensure_ascii=False)}" if body is not None else "")
         entry: dict[str, Any] = {"request": label, "status": res.status_code, "body": res.json()}
         if s["wait_operation"]:
             op_path = f"{DOCKER}/operations/op-{s.get('prior_ops', 0) + 1}"

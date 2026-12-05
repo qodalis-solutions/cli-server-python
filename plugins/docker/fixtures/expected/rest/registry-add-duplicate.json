@@ -1,0 +1,7 @@
+{
+  "request": "POST /admin/registries {\"server\":\"registry.example.com\",\"username\":\"ci\",\"password\":\"***\"}",
+  "status": 409,
+  "body": {
+    "error": "registry registry.example.com already exists"
+  }
+}

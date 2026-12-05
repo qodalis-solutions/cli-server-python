@@ -1,0 +1,7 @@
+{
+  "request": "POST /admin/registries {\"server\":\"registry.example.com\",\"username\":\"ci\",\"password\":\"***\"}",
+  "status": 403,
+  "body": {
+    "error": "the Docker plugin needs a protected server (sign-in); see its allowUnprotected setting"
+  }
+}

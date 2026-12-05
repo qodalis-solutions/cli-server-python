@@ -1,0 +1,5 @@
+{
+  "registry.example.com": { "username": "ci", "password": "Zk3x-fixture-secret-91" },
+  "ghcr.io": { "username": "octo", "password": "Qm8w-fixture-secret-47" },
+  "docker.io": { "username": "hubuser", "password": "Vt5n-fixture-secret-28", "privateRepos": ["acme/private"] }
+}

@@ -1,0 +1,7 @@
+{
+  "request": "PUT /admin/registries/registry.example.com {\"username\":\"\"}",
+  "status": 400,
+  "body": {
+    "error": "username must be 1 to 255 characters"
+  }
+}

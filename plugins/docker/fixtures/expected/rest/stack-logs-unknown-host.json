@@ -1,0 +1,7 @@
+{
+  "request": "GET /stacks/shop/logs?host=nope",
+  "status": 404,
+  "body": {
+    "error": "unknown Docker host: nope"
+  }
+}

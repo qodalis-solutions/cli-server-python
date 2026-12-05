@@ -1,0 +1,26 @@
+{
+  "request": "GET /admin/containers/scheduler/spec",
+  "status": 200,
+  "body": {
+    "host": "local",
+    "spec": {
+      "name": "scheduler",
+      "image": "shop/jobs:2.3",
+      "command": [
+        "scheduler"
+      ],
+      "env": [
+        "JOBS_QUEUE=default",
+        "DB_PASSWORD=••••••",
+        "SECRET_KEY_BASE=••••••"
+      ],
+      "networkMode": "jobs_default",
+      "restartPolicy": "on-failure",
+      "maxRetries": 3
+    },
+    "stack": "jobs",
+    "stackEditable": false,
+    "editable": true,
+    "warning": "container scheduler belongs to stack jobs, whose compose file the Console does not manage: docker compose up of that stack will undo these changes"
+  }
+}

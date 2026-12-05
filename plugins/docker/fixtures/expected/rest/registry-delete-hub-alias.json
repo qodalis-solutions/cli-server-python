@@ -1,0 +1,7 @@
+{
+  "request": "DELETE /admin/registries/https%3A%2F%2Findex.docker.io%2Fv1%2F",
+  "status": 200,
+  "body": {
+    "ok": true
+  }
+}

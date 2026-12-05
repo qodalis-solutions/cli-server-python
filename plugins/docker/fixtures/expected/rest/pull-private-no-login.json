@@ -1,0 +1,28 @@
+{
+  "request": "POST /images/pull {\"image\":\"registry.example.com/team/app:1.0\"}",
+  "status": 202,
+  "body": {
+    "operation": {
+      "id": "op-1",
+      "kind": "pull",
+      "title": "Pull registry.example.com/team/app:1.0",
+      "state": "running",
+      "startedAt": "2026-12-04T10:15:00Z",
+      "progress": null,
+      "log": [],
+      "host": "local"
+    }
+  },
+  "operation": {
+    "id": "op-1",
+    "kind": "pull",
+    "title": "Pull registry.example.com/team/app:1.0",
+    "state": "failed",
+    "startedAt": "2026-12-04T10:15:00Z",
+    "progress": null,
+    "log": [],
+    "host": "local",
+    "finishedAt": "2026-12-04T10:15:00Z",
+    "error": "Head \"https://registry.example.com/v2/team/app/manifests/1.0\": unauthorized: authentication required"
+  }
+}

@@ -212,6 +212,7 @@ def test_a_folder_directly_under_a_root_with_one_of_the_four_files_and_a_valid_n
     assert stacks[0] == {
         "name": "alpha", "state": "down", "containers": 0, "running": 0, "services": [], "workingDir": os.path.join(root, "alpha"),
         "configFiles": [os.path.join(root, "alpha", "compose.yml")], "composeFile": os.path.join(root, "alpha", "compose.yml"),
+        "editable": True,
     }
     assert stacks[2]["composeFile"] == os.path.join(root, "both", "compose.yaml")
     one = s.get("/stacks/alpha")

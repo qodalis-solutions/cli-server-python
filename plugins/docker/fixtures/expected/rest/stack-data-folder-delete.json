@@ -1,0 +1,7 @@
+{
+  "request": "DELETE /admin/stacks/holder/compose",
+  "status": 404,
+  "body": {
+    "error": "stack holder has no compose file under composeRoots"
+  }
+}

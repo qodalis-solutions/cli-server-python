@@ -12,7 +12,8 @@
       "configFiles": [
         "/srv/newapp/compose.yaml"
       ],
-      "composeFile": "/srv/newapp/compose.yaml"
+      "composeFile": "/srv/newapp/compose.yaml",
+      "editable": true
     },
     "composeFile": {
       "path": "/srv/newapp/compose.yaml",

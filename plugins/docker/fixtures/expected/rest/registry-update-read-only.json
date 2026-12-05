@@ -1,0 +1,7 @@
+{
+  "request": "PUT /admin/registries/registry.example.com {\"password\":\"***\"}",
+  "status": 403,
+  "body": {
+    "error": "the Docker plugin is read-only"
+  }
+}

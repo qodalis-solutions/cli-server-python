@@ -195,6 +195,10 @@ def create_docker_router(service: DockerService) -> APIRouter:
     async def stack(request: Request, name: str) -> Any:
         return await service.stack(host(request), name)
 
+    @router.get("/stacks/{name}/logs")
+    async def stack_logs(request: Request, name: str) -> Any:
+        return await service.stack_logs(host(request), name, tail=_whole(query(request, "tail"), "tail"), since=_str(query(request, "since")))
+
     @router.get("/volumes")
     async def volumes(request: Request) -> Any:
         return await service.volumes(host(request))
@@ -289,6 +293,35 @@ def create_docker_router(service: DockerService) -> APIRouter:
     @router.delete("/admin/volumes/{name}")
     async def remove_volume(request: Request, name: str) -> Any:
         return await service.remove_volume(host(request), name, force=_flag(query(request, "force"), "force"), caller=caller_of(request))
+
+    @router.get("/admin/registries")
+    async def registries(request: Request) -> Any:
+        return service.registries()
+
+    @router.post("/admin/registries")
+    async def add_registry(request: Request) -> Any:
+        return JSONResponse(await service.add_registry(host(request), _body(request), caller_of(request)), status_code=201)
+
+    # the server of a registry may be a URL (a path with slashes): the path converter keeps what the client encoded
+    @router.post("/admin/registries/{server:path}/test")
+    async def test_registry(request: Request, server: str) -> Any:
+        return await service.test_registry(host(request), server, caller_of(request))
+
+    @router.put("/admin/registries/{server:path}")
+    async def update_registry(request: Request, server: str) -> Any:
+        return await service.update_registry(host(request), server, _body(request), caller_of(request))
+
+    @router.delete("/admin/registries/{server:path}")
+    async def remove_registry(request: Request, server: str) -> Any:
+        return await service.remove_registry(server, caller_of(request))
+
+    @router.post("/admin/networks/{network_id}/connect")
+    async def connect_network(request: Request, network_id: str) -> Any:
+        return await service.change_network(host(request), network_id, "connect", _body(request), caller_of(request))
+
+    @router.post("/admin/networks/{network_id}/disconnect")
+    async def disconnect_network(request: Request, network_id: str) -> Any:
+        return await service.change_network(host(request), network_id, "disconnect", _body(request), caller_of(request))
 
     @router.post("/admin/networks/prune")
     async def prune_networks(request: Request) -> Any:

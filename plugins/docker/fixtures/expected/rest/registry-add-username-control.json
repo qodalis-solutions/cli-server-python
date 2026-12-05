@@ -1,0 +1,7 @@
+{
+  "request": "POST /admin/registries {\"server\":\"registry.example.com\",\"username\":\"u\\nx\",\"password\":\"***\"}",
+  "status": 400,
+  "body": {
+    "error": "username must not contain control characters"
+  }
+}

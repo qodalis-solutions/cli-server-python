@@ -1,0 +1,7 @@
+{
+  "request": "POST /admin/networks/backnet/connect {\"container\":\"toolbox\"}",
+  "status": 403,
+  "body": {
+    "error": "the Docker plugin needs a protected server (sign-in); see its allowUnprotected setting"
+  }
+}

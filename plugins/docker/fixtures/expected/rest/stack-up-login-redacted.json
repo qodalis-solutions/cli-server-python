@@ -1,0 +1,35 @@
+{
+  "request": "POST /admin/stacks/leak-demo/up {}",
+  "status": 202,
+  "body": {
+    "operation": {
+      "id": "op-1",
+      "kind": "stack-up",
+      "title": "Deploy stack leak-demo",
+      "state": "running",
+      "startedAt": "2026-12-04T10:15:00Z",
+      "progress": null,
+      "log": [],
+      "host": "local"
+    }
+  },
+  "operation": {
+    "id": "op-1",
+    "kind": "stack-up",
+    "title": "Deploy stack leak-demo",
+    "state": "done",
+    "startedAt": "2026-12-04T10:15:00Z",
+    "progress": null,
+    "log": [
+      " Container leak-demo-web  Creating",
+      "{\"auths\":{\"https://index.docker.io/v1/\":{\"auth\":\"***\"},\"registry.example.com\":{\"auth\":\"***\"}}}",
+      "login ***",
+      "***",
+      "login ***",
+      "***"
+    ],
+    "host": "local",
+    "message": "***",
+    "finishedAt": "2026-12-04T10:15:00Z"
+  }
+}

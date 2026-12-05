@@ -1,0 +1,7 @@
+{
+  "request": "GET /admin/registries",
+  "status": 200,
+  "body": {
+    "registries": []
+  }
+}

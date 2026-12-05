@@ -21,7 +21,10 @@ compose/fake-compose.sh   a fake `docker compose` CLI (POSIX sh) for the compose
              maps whose entries carry `name`, `driver`, `driver_opts`, `file`, `external`.
              A file that ends in `.json` (the private copy the plugin resolves again) is printed as it is. The `--no-env-resolution` flag changes
              nothing in the fake: the paths form is the same JSON (a service's `env_file`, `label_file` and `build.dockerfile` are written in the `# fake-config:` line).
-             On `up` it records `up-file-mode=` and `up-file-content=` of the file it was given (the second private file: the checked config).
+             On `up` it records `up-file-mode=` and `up-file-content=` of the file it was given (the second private file: the checked config), and, when
+             `DOCKER_CONFIG` is set (section 14.1: the registry logins), `docker-config=<DOCKER_CONFIG>` with the header of the call, then
+             `docker-config-mode=`, `docker-config-folder-mode=`, `docker-config-plugins=<target>` (when `DOCKER_CONFIG/cli-plugins` is a link: it points to `$HOME/.docker/cli-plugins`, which the server's user has) and `docker-config-content=`: the `config.json` with every `auth` decoded and its password
+             replaced by `***` (`{"auths":{"registry.example.com":{"auth":"ci:***"}}}`), so no log or transcript holds a password.
              The tests set `composeCommand` to the script. `compose/analytics.yml` is the file of the stack `analytics`
              (a folder under the root with no containers: listed as `down`)
 expected/    what the plugin must answer for those engine answers
@@ -34,6 +37,17 @@ expected files are written by `npm run generate:docker-expected` (`scripts/gener
 `src/__tests__/docker-expected.test.ts` fails when a committed file differs from what the code produces. The address of
 the fake (a unix socket in a temporary folder) is replaced by `unix:///var/run/docker.sock`, and the temporary compose folder
 by `/srv/`, in the output before it is written or compared.
+
+Review rules (14.7): `container-scheduler.json` and `containers.json` carry a `com.docker.compose.config-hash` label on `scheduler` (a recreate must drop it); the fake compose's project `leak-*` echoes the logins it was given (the plugin blanks them in the operation's log); the scenarios `*-data-folder*` make a stack folder with a link to the server's data folder (the folder is ignored).
+
+Private labels: the scenarios `*-private-label` serve `<system temporary folder>/qcli-docker-fixture/compose.json` as the `config_files` label of every container (option `configFilesLabel`; a port uses its own temporary folder): the plugin must answer the stack's managed file in `configFiles`, `composeFile` and in the containers' label, and no label at all when the stack has none (`jobs`).
+
+Section 14 (registries, stack containers, the Console's lists) has its scenarios in `src/__tests__/docker/registry-scenarios.ts`
+(added to the arrays of `transcripts.ts`; the expected files are `rest/registr*.json`, `rest/pull-private*.json`, `rest/network-connect*.json`,
+`rest/stack-logs-*.json`, `rest/stacks-*.json`, `rest/container-spec-stack-*.json` and so on). The fixture logins are `engine/registries.json`; a
+request body's `password` is written as `***` in the `request` line of every REST file (the engine of the fixtures sees the real one), and the
+test `docker-registries.test.ts` fails when any fixture password, or its base64 form, appears in an expected file, an answer, an event, an audit
+entry, a log or a compose record.
 
 The scenarios run as an anonymous caller on a server that is not protected, so they set `allowUnprotected: true` (the
 sign-in rule is off), except the ones that test the rule (`allowUnprotected: false`, answer 403 / `Error: the Docker plugin
@@ -70,6 +84,8 @@ Other files:
 | `stats-<name>.json` | the samples of `GET /containers/{id}/stats?stream=0`; the fake answers the n-th call with sample n mod length (two samples per container: the plugin takes two) |
 | `pull-<repo>.json` | the progress lines of `POST /images/create` (`/` in the repo becomes `_`); the first four lines are sent at once, the rest after the test releases the pull; `pull-broken_image.json` ends with an `error` line; any other repo is `404 pull access denied` |
 | `image-delete.json`, `images-prune.json`, `volumes-prune.json` | the answers of `DELETE /images/{id}` and of the image and volume prunes (there is no file for the network prune: the plugin never calls the engine's `POST /networks/prune`, it removes the unused custom networks itself with `DELETE /networks/{id}`, and a fake that is called for it answers 500) |
+| `registries.json` | the one fixture login per registry the fake engine accepts: `registry.example.com` (`ci`), `ghcr.io` (`octo`) and `docker.io` (`hubuser`, plus `privateRepos`: `acme/private`), each `{ username, password }` |
+| `pull-registry.example.com_team_app.json`, `pull-acme_private.json` | the pulls of the private image `registry.example.com/team/app:1.0` and of the private Docker Hub repo `acme/private` (the fake answers 401 for them unless `X-Registry-Auth` carries the fixture login of their registry; every image of a registry listed in `registries.json` is private, on Docker Hub only `privateRepos`) |
 | `image-config.json` | the `Config` (defaults) of each image repo, by repo name (`nginx`, `postgres`, `redis`, `alpine`, `busybox`, `shop/jobs`, `qodalis/agent`): what `GET /images/{ref}/json` answers and what the fake's create merges into a new container (Cmd, Entrypoint, Env, Labels, WorkingDir, User, Healthcheck, StopSignal) |
 | `exec.json` | `default` and per-command (`commands`, key: the words joined by spaces) results of a non-interactive exec: `frames` (stdout/stderr), `exitCode`, `hang` (never finishes), `bigOutput` (more than 1 MB); `interactive` is the script of a TTY session: a greeting, every input echoed with `echoPrefix`, the input `exitOn` ends it with `exitMessage` |
 
@@ -89,11 +105,14 @@ Other files:
 | exec | `POST /containers/{id}/exec`, `POST /exec/{id}/start` (upgrade to a raw stream), `GET /exec/{id}/json`, `POST /exec/{id}/resize` | `exec.json`; 409 for a container that is not running |
 | images | `GET /images/json` | `images.json` |
 | pull | `POST /images/create?fromImage=&tag=` | `pull-<repo>.json`; a pulled `repo:tag` exists afterwards for `GET /images/{ref}/json` and the create (it is not added to `images.json`'s list) |
+| registry login | `POST /auth` body `{ username, password, serveraddress }` | `registries.json` by the normalized server (`docker.io` for the Docker Hub names): 200 `{ IdentityToken: "", Status: "Login Succeeded" }`; any other login 401 `Get "https://<server>/v2/": unauthorized: incorrect username or password` (`registry-1.docker.io` for Docker Hub) |
+| pull with a login | `POST /images/create` with `X-Registry-Auth` | the decoded header is kept on the recorded request (`registryAuth`); a private repo without the fixture login of its registry: 401 `Head "https://<registry>/v2/<repo>/manifests/<tag>": unauthorized: authentication required` |
 | image inspect | `GET /images/{ref}/json` (a name with its slashes, a tag, an id or a prefix) | `{ Id, RepoTags, Config }` from `images.json` and `image-config.json`; 404 `No such image: <ref>` |
 | create | `POST /containers/create?name=&platform=` | keeps the container in memory (state `created`): id `sha256('created:<n>')`, `n` counting the creates of the run; name conflict 409 `Conflict. The container name "/x" is already in use by container "<id>"...`; unknown image 404 `No such image: <ref>`; the image's `Config` is merged as the engine does (Env by name, Labels, Cmd cleared by an entrypoint without a command, Hostname the id's first 12); `Mounts` derive from `HostConfig.Mounts` (a volume without a source gets a name from the id and the target); `NetworkSettings.Networks` from `NetworkingConfig` or the mode (404 `network <n> not found`); option `failCreatedStart` makes every start of a created container 500 |
 | rename | `POST /containers/{id}/rename?name=` | 204; 409 conflict as above; a renamed fixture container is listed under its new name (its inspect, logs and stats files are still found by the original name), and a removed one that was renamed is no longer listed |
 | update | `POST /containers/{id}/update` | 200 `{ Warnings: [] }`; the body is applied to a created container's `HostConfig` |
-| connect | `POST /networks/{id}/connect` | 200; 404 for an unknown network or container; the endpoint is added to a created container |
+| connect | `POST /networks/{id}/connect` | 200; 404 for an unknown network or container; the endpoint (and its `Aliases`) is added to a created container |
+| disconnect | `POST /networks/{id}/disconnect` | 200; 404 for an unknown network or container; the endpoint is removed from a created container (400 `container <id> is not connected to network <name>` when it has none); a running created container shows in the network's `Containers` while it is connected |
 | start, stop, ... of a created container | `POST /containers/{id}/<action>` | follow the created container's own state (`created` -> `running` -> `exited`), same statuses as for a fixture container |
 | rmi | `DELETE /images/{id or tag}?force=` | `image-delete.json`; 404 `No such image: <ref>`; 409 when a container uses the image and `force` is off |
 | images prune | `POST /images/prune?filters={"dangling":[...]}` | `images-prune.json` |

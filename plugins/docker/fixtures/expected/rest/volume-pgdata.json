@@ -1,0 +1,25 @@
+{
+  "request": "GET /volumes/shop_pgdata",
+  "status": 200,
+  "body": {
+    "host": "local",
+    "volume": {
+      "name": "shop_pgdata",
+      "driver": "local",
+      "mountpoint": "/var/lib/docker/volumes/shop_pgdata/_data",
+      "createdAt": "2026-12-04T08:00:00Z",
+      "labels": {
+        "com.docker.compose.project": "shop",
+        "com.docker.compose.volume": "pgdata"
+      },
+      "stack": "shop",
+      "inUse": true
+    },
+    "containers": [
+      {
+        "id": "79b03b2ec073d2c93a58c085fe175fbffe6216134b98aa57e62374aa616679a4",
+        "name": "db"
+      }
+    ]
+  }
+}

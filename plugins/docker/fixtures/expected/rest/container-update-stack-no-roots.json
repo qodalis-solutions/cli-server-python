@@ -1,0 +1,52 @@
+{
+  "request": "PUT /admin/containers/web {\"spec\":{\"name\":\"web\",\"image\":\"nginx:1.27\",\"entrypoint\":[\"\"],\"env\":[\"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin\",\"API_TOKEN=••••••\"],\"mounts\":[{\"type\":\"bind\",\"source\":\"/srv/shop/nginx.conf\",\"destination\":\"/etc/nginx/nginx.conf\",\"readOnly\":true}],\"networkMode\":\"shop_default\",\"restartPolicy\":\"unless-stopped\",\"workdir\":\"/srv\"}}",
+  "status": 202,
+  "body": {
+    "operation": {
+      "id": "op-1",
+      "kind": "container-update",
+      "title": "Update web",
+      "state": "running",
+      "startedAt": "2026-12-04T10:15:00Z",
+      "progress": null,
+      "log": [],
+      "host": "local"
+    }
+  },
+  "operation": {
+    "id": "op-1",
+    "kind": "container-update",
+    "title": "Update web",
+    "state": "done",
+    "startedAt": "2026-12-04T10:15:00Z",
+    "progress": null,
+    "log": [],
+    "host": "local",
+    "message": "recreated web",
+    "result": {
+      "container": {
+        "id": "4a426a2e61cace7003343b4752e7906c328c81a2337fb56635d422c169b77350",
+        "shortId": "4a426a2e61ca",
+        "name": "web",
+        "image": "nginx:1.27",
+        "imageId": "sha256:68a5da0a1fa6c1f6d05a30524e810d65ba83ac5b5a7302ca3ea3c970d9590339",
+        "state": "running",
+        "status": "Up Less than a second",
+        "health": null,
+        "createdAt": "2026-12-04T10:15:00Z",
+        "ports": [],
+        "stack": "shop",
+        "service": "web",
+        "labels": {
+          "com.docker.compose.project": "shop",
+          "com.docker.compose.project.config_files": "/srv/shop/docker-compose.yml",
+          "com.docker.compose.project.working_dir": "/srv/shop",
+          "com.docker.compose.service": "web",
+          "maintainer": "NGINX Docker Maintainers <docker-maint@nginx.com>"
+        },
+        "protected": false
+      }
+    },
+    "finishedAt": "2026-12-04T10:15:00Z"
+  }
+}

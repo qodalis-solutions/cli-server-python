@@ -1,0 +1,7 @@
+{
+  "request": "POST /admin/registries/registry.example.com/test?host=nope",
+  "status": 404,
+  "body": {
+    "error": "unknown Docker host: nope"
+  }
+}

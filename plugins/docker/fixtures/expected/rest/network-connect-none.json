@@ -1,0 +1,7 @@
+{
+  "request": "POST /admin/networks/none/connect {\"container\":\"toolbox\"}",
+  "status": 409,
+  "body": {
+    "error": "none is a built-in network"
+  }
+}

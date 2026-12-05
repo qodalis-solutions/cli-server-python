@@ -1,0 +1,7 @@
+{
+  "request": "DELETE /admin/stacks/shop/compose",
+  "status": 409,
+  "body": {
+    "error": "container db is protected"
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "request": "POST /images/pull {\"image\":\"acme/private:2\"}",
+  "status": 202,
+  "body": {
+    "operation": {
+      "id": "op-1",
+      "kind": "pull",
+      "title": "Pull acme/private:2",
+      "state": "running",
+      "startedAt": "2026-12-04T10:15:00Z",
+      "progress": null,
+      "log": [],
+      "host": "local"
+    }
+  },
+  "operation": {
+    "id": "op-1",
+    "kind": "pull",
+    "title": "Pull acme/private:2",
+    "state": "failed",
+    "startedAt": "2026-12-04T10:15:00Z",
+    "progress": null,
+    "log": [],
+    "host": "local",
+    "finishedAt": "2026-12-04T10:15:00Z",
+    "error": "Head \"https://registry-1.docker.io/v2/acme/private/manifests/2\": unauthorized: authentication required"
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "request": "DELETE /admin/registries/registry.example.com",
+  "status": 403,
+  "body": {
+    "error": "the Docker plugin is read-only"
+  }
+}

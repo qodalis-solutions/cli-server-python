@@ -211,12 +211,14 @@ def _kill_group(proc: "asyncio.subprocess.Process") -> None:
 
 async def run_compose(
     argv: list[str], cwd: str, env: dict[str, str], timeout: float, on_lines: Optional[Callable[[list[str]], None]] = None,
-    registry: Optional[set] = None,
+    registry: Optional[set] = None, secrets: Optional[list[str]] = None,
 ) -> ComposeRunResult:
     """Runs the compose CLI without a shell; its process group is killed at the time limit or when the task is
     cancelled.  Never raises (a failure to start is ``spawn_error``).  ``registry`` collects the running processes (the
-    service kills them when it stops)."""
+    service kills them when it stops).  ``secrets`` (registry passwords, in clear and encoded) are replaced by ``***`` in every
+    line of the output."""
     result = ComposeRunResult()
+    blank = sorted({x for x in (secrets or []) if isinstance(x, str) and x}, key=len, reverse=True)
     lines: list[str] = []
     text_parts = {"size": 0, "text": ""}
     partial = {"out": "", "err": ""}
@@ -224,6 +226,8 @@ async def run_compose(
 
     def push(line: str) -> None:
         clean = strip_ansi(line).replace("\r", "")
+        for secret in blank:
+            clean = clean.replace(secret, "***")
         if not clean.strip():
             return
         cut = f"{clean[:MAX_LINE]}…" if len(clean) > MAX_LINE else clean

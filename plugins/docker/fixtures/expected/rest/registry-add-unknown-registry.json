@@ -1,0 +1,7 @@
+{
+  "request": "POST /admin/registries {\"server\":\"other.example.org\",\"username\":\"u\",\"password\":\"***\"}",
+  "status": 400,
+  "body": {
+    "error": "login to other.example.org failed: Get \"https://other.example.org/v2/\": unauthorized: incorrect username or password"
+  }
+}

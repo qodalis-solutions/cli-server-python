@@ -1,0 +1,7 @@
+{
+  "request": "POST /admin/networks/shop_default/disconnect {\"container\":\"web\"}",
+  "status": 200,
+  "body": {
+    "ok": true
+  }
+}

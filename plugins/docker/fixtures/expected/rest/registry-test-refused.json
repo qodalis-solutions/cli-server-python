@@ -1,0 +1,8 @@
+{
+  "request": "POST /admin/registries/registry.example.com/test",
+  "status": 200,
+  "body": {
+    "ok": false,
+    "message": "Get \"https://registry.example.com/v2/\": unauthorized: incorrect username or password"
+  }
+}

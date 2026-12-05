@@ -1,0 +1,7 @@
+{
+  "request": "POST /admin/networks/backnet/connect {\"container\":\"nope\"}",
+  "status": 404,
+  "body": {
+    "error": "no such container: nope"
+  }
+}
