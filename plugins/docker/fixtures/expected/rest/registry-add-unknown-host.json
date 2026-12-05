@@ -1,0 +1,7 @@
+{
+  "request": "POST /admin/registries?host=nope {\"server\":\"registry.example.com\",\"username\":\"ci\",\"password\":\"***\"}",
+  "status": 404,
+  "body": {
+    "error": "unknown Docker host: nope"
+  }
+}

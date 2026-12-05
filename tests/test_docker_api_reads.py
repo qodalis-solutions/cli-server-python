@@ -211,11 +211,12 @@ def test_stacks_and_stack(docker: Any) -> None:
     root = a.h.compose_root  # the fixtures' /srv, a real folder
     assert a.get("/stacks").json()["stacks"] == [
         {"name": "analytics", "state": "down", "containers": 0, "running": 0, "services": [], "workingDir": f"{root}/analytics",
-         "configFiles": [f"{root}/analytics/compose.yaml"], "composeFile": f"{root}/analytics/compose.yaml"},
+         "configFiles": [f"{root}/analytics/compose.yaml"], "composeFile": f"{root}/analytics/compose.yaml", "editable": True},
         {"name": "jobs", "state": "partial", "containers": 2, "running": 1, "services": ["scheduler", "worker"], "workingDir": "/srv/jobs",
-         "configFiles": [f"{root}/jobs/compose.yaml", f"{root}/jobs/compose.override.yaml"], "composeFile": None},
+         "configFiles": [f"{root}/jobs/compose.yaml", f"{root}/jobs/compose.override.yaml"], "composeFile": None, "editable": False,
+         "reason": f"the compose file of stack jobs is outside the compose folders (composeRoots): {root}/jobs/compose.yaml"},
         {"name": "shop", "state": "partial", "containers": 3, "running": 2, "services": ["cache", "db", "web"], "workingDir": "/srv/shop",
-         "configFiles": [f"{root}/shop/docker-compose.yml"], "composeFile": f"{root}/shop/docker-compose.yml"},
+         "configFiles": [f"{root}/shop/docker-compose.yml"], "composeFile": f"{root}/shop/docker-compose.yml", "editable": True},
     ]
     shop = a.get("/stacks/shop").json()
     assert shop["stack"]["name"] == "shop"

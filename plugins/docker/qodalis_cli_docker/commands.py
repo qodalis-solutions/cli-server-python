@@ -31,6 +31,7 @@ from qodalis_cli_server_abstractions import (
 from .controller import DOCKER_ADMIN, DOCKER_EXEC, DOCKER_MANAGE, DOCKER_READ
 from .engine import DockerError
 from .exec_socket import EXEC_SOCKET_PATH
+from .registries import normalize_registry_server
 from .run_options import RUN_OPTION_NAMES, parse_options, words_after_verb
 from .service import CONTAINER_ACTIONS, DockerCaller, DockerService
 from .shapes import parse_time
@@ -1160,6 +1161,8 @@ class _VolumesInspectProcessor(_DockerProcessor):
                 {"key": "In use", "value": v["inUse"], "type": "bool"},
                 {"key": "Labels", "value": [f"{k}={x}" for k, x in v["labels"].items()], "type": "tags"},
             ])
+            if result["containers"]:
+                out.table([[c["name"], c["id"][:12]] for c in result["containers"]], [col.text("Container"), col.text("ID")])
             return None
 
         return await self._guarded(out, body)
@@ -1321,6 +1324,53 @@ class _NetworksCreateProcessor(_DockerProcessor):
         return await self._guarded(out, body)
 
 
+def _list_arg(command: CliProcessCommand, name: str) -> list[str]:
+    """The values of a flag given once or several times (``--alias a --alias b``)."""
+    v = (command.args or {}).get(name)
+    return [x for x in (v if isinstance(v, list) else [v]) if isinstance(x, str) and x != ""]
+
+
+class _NetworksConnectProcessor(_DockerProcessor):
+    command = "connect"
+    description = "Connects a container to a network"
+    value_required = True
+    required_permissions = [DOCKER_ADMIN]  # type: ignore[assignment]
+    parameters = [_HOST, CliCommandParameterDescriptor("alias", "A name the container answers to on the network (repeat the flag for more)", False, "string")]
+
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        async def body() -> Optional[int]:
+            positionals = get_positionals(command)
+            if len(positionals) < 2:
+                return _fail(out, "name a network and a container: docker networks connect <network> <container>")
+            network, container = positionals[0], positionals[1]
+            aliases = _list_arg(command, "alias")
+            await self.service.change_network(_host_of(command), network, "connect", {"container": container, **({"aliases": aliases} if aliases else {})}, _caller())
+            out.success(f"Connected {container} to {network}")
+            return None
+
+        return await self._guarded(out, body)
+
+
+class _NetworksDisconnectProcessor(_DockerProcessor):
+    command = "disconnect"
+    description = "Disconnects a container from a network"
+    value_required = True
+    required_permissions = [DOCKER_ADMIN]  # type: ignore[assignment]
+    parameters = [_HOST, _force("Force the disconnect")]
+
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        async def body() -> Optional[int]:
+            positionals = get_positionals(command)
+            if len(positionals) < 2:
+                return _fail(out, "name a network and a container: docker networks disconnect <network> <container>")
+            network, container = positionals[0], positionals[1]
+            await self.service.change_network(_host_of(command), network, "disconnect", {"container": container, **({"force": True} if _flag(command, "force") else {})}, _caller())
+            out.success(f"Disconnected {container} from {network}")
+            return None
+
+        return await self._guarded(out, body)
+
+
 class _NetworksRmProcessor(_DockerProcessor):
     command = "rm"
     description = "Removes one or more networks"
@@ -1377,7 +1427,10 @@ class _NetworksProcessor(_DockerProcessor):
 
     def __init__(self, service: DockerService) -> None:
         super().__init__(service)
-        self.processors = [_NetworksInspectProcessor(service), _NetworksCreateProcessor(service), _NetworksRmProcessor(service), _NetworksPruneProcessor(service)]
+        self.processors = [
+            _NetworksInspectProcessor(service), _NetworksCreateProcessor(service), _NetworksConnectProcessor(service), _NetworksDisconnectProcessor(service),
+            _NetworksRmProcessor(service), _NetworksPruneProcessor(service),
+        ]
 
     async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
         async def body() -> Optional[int]:
@@ -1389,6 +1442,96 @@ class _NetworksProcessor(_DockerProcessor):
                 [col.text("Name"), col.text("Driver"), col.text("Scope"), col.tags("Subnets"), col.number("Containers"), col.text("Stack")],
                 row_command=[f"docker networks inspect {n['name']}" for n in result["networks"]],
             )
+            return None
+
+        return await self._guarded(out, body)
+
+
+# -- registries ---------------------------------------------------------------------------------------------------------
+
+
+class _RegistriesProcessor(_DockerProcessor):
+    command = "registries"
+    description = "Lists the registry logins"
+    aliases = ["registry"]
+    required_permissions = [DOCKER_ADMIN]  # type: ignore[assignment]
+    parameters = [_JSON]
+
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        async def body() -> Optional[int]:
+            result = self.service.registries()
+            if _flag(command, "json"):
+                return _print_json(out, result)
+            if not result["registries"]:
+                out.info("No registries.")
+                return None
+            out.table(
+                [[r["server"], r["username"], r["addedBy"], r["updatedAt"]] for r in result["registries"]],
+                [col.text("Server"), col.text("Username"), col.text("Added by", "addedBy"), col.datetime("Updated")],
+            )
+            return None
+
+        return await self._guarded(out, body)
+
+
+class _LoginProcessor(_DockerProcessor):
+    command = "login"
+    description = "Saves the login to a private registry (the password is asked)"
+    value_required = True
+    required_permissions = [DOCKER_ADMIN]  # type: ignore[assignment]
+    parameters = [_HOST, CliCommandParameterDescriptor("username", "The user name (asked when missing)", False, "string")]
+
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        """Asks the user name (when ``--username`` is missing) and the password (a password prompt), checks the login with the engine of
+        the host and adds or updates the entry.  There is no flag that takes a password."""
+        async def body() -> Optional[int]:
+            positionals = get_positionals(command)
+            if not positionals:
+                return _fail(out, "name a registry: docker login <server>")
+            if (command.args or {}).get("password") is not None:
+                return _fail(out, "docker login has no --password flag: it asks for the password")
+            server = normalize_registry_server(positionals[0])
+            self.service.assert_writable()
+            if not out.interactive:
+                return _fail(out, "docker login needs an interactive terminal")
+            given = (command.args or {}).get("username")
+            username = given if isinstance(given, str) and given else await out.input("Username")
+            if not username:
+                return _fail(out, "a username is required")
+            password = await out.password("Password")
+            if not password:
+                return _fail(out, "a password is required")
+            if self.service.registry(server):
+                await self.service.update_registry(_host_of(command), server, {"username": username, "password": password}, _caller())
+            else:
+                await self.service.add_registry(_host_of(command), {"server": server, "username": username, "password": password}, _caller())
+            out.success(f"Logged in to {server} as {username}")
+            return None
+
+        return await self._guarded(out, body)
+
+
+class _LogoutProcessor(_DockerProcessor):
+    command = "logout"
+    description = "Removes the login to a registry"
+    value_required = True
+    required_permissions = [DOCKER_ADMIN]  # type: ignore[assignment]
+    parameters = [_YES]
+
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        async def body() -> Optional[int]:
+            positionals = get_positionals(command)
+            if not positionals:
+                return _fail(out, "name a registry: docker logout <server>")
+            self.service.assert_writable()
+            found = self.service.registry(positionals[0])
+            if not found:
+                raise DockerError(404, f"no such registry: {positionals[0]}")
+            if not await _confirmed(command, out, f"Remove the login to {found['server']}?"):
+                out.info("Not removed.")
+                return None
+            await self.service.remove_registry(found["server"], _caller())
+            out.success(f"Removed the login to {found['server']}")
             return None
 
         return await self._guarded(out, body)
@@ -1519,7 +1662,8 @@ class DockerRootProcessor(_DockerProcessor):
             *[_ActionProcessor(service, a) for a in CONTAINER_ACTIONS],
             _RmProcessor(service), _ExecProcessor(service), _RunProcessor(service), _CreateContainerProcessor(service), _UpdateProcessor(service),
             _ImagesProcessor(service), _PullProcessor(service), _RmiProcessor(service),
-            _StacksProcessor(service), _VolumesProcessor(service), _NetworksProcessor(service), _SystemProcessor(service),
+            _StacksProcessor(service), _VolumesProcessor(service), _NetworksProcessor(service),
+            _RegistriesProcessor(service), _LoginProcessor(service), _LogoutProcessor(service), _SystemProcessor(service),
         ]
 
     async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:

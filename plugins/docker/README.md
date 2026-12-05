@@ -99,20 +99,27 @@ prefix of at least 3 characters or a name.
 | `GET /containers/{id}/logs?tail=&since=&timestamps=` | read | `{ host, lines }`, oldest first |
 | `GET /stats?ids=` | read | CPU, memory, network, block I/O and pids (two samples per container) |
 | `GET /compose` | read | `{ available, version?, roots, error?, bindMounts, allowPrivileged }`: whether the compose CLI answers (`version --short`, 5 s, cached 60 s), and what the container form may offer (the normalized `bindMounts` and `allowPrivileged`) |
-| `GET /images`, `/stacks`, `/stacks/{name}`, `/volumes[/{name}]`, `/networks[/{id}]` | read | lists and details; a stack has `composeFile` (the path found by the rule) and the state `down` when only its folder exists |
+| `GET /images`, `/stacks`, `/stacks/{name}`, `/volumes`, `/volumes/{name}`, `/networks[/{id}]` | read | lists and details; a stack has `composeFile` (the path found by the rule), the state `down` when only its folder exists, and `editable` with a `reason` when not (see Stacks and registries below); `/volumes/{name}` also has `containers: [{ id, name }]`, the visible containers that mount it |
+| `GET /stacks/{name}/logs?tail=&since=` | read | `{ host, lines: [{ container, service, stream, time?, text }] }`: the logs of the stack's visible containers (each one's `tail`, default 100, 1-2000) merged by time, oldest first (equal times keep the container name order); a stack that is only a folder has no lines |
 | `GET /operations`, `/operations/{id}` | read | the last 50 operations (pulls, stack updates), newest first |
 | `POST /containers/{id}/start\|stop\|restart\|kill\|pause\|unpause` | manage | `{ ok, container }` |
 | `POST /images/pull` `{ image }` | manage | 202 `{ operation }`; the pull runs in the background |
 | `POST /stacks/{name}/start\|stop\|restart` | manage | `{ ok, results }` per container (a protected one is reported, the rest run) |
 | `POST /stacks/{name}/pull` | manage | 202 `{ operation }` |
 | `POST /exec/{id}` `{ command, user?, workdir?, timeoutSeconds? }` | exec | `{ exitCode, stdout, stderr, truncated }` (1 MB per stream; 504 on timeout) |
-| `GET /admin/containers/{id}/spec` | admin | `{ host, spec, stack, editable, reason? }`: the container's configuration as a ContainerSpec (see Creating and editing containers) |
+| `GET /admin/containers/{id}/spec` | admin | `{ host, spec, stack, stackEditable?, editable, reason?, warning? }`: the container's configuration as a ContainerSpec (see Creating and editing containers; `stackEditable` and `warning` only for a container of a stack) |
 | `POST /admin/containers` `{ spec, start?, pull? }` | admin | 202 `{ operation }` (kind `container-create`) |
 | `PUT /admin/containers/{id}` `{ spec, pull? }` | admin | 202 `{ operation }` (kind `container-update`): an in-place update or a recreate |
 | `DELETE /admin/containers/{id}?force=&volumes=`, `POST /admin/containers/prune` | admin | `{ ok }`; `{ removed, reclaimedBytes }` (hidden and protected containers are never pruned) |
 | `DELETE /admin/images/{id}?force=`, `POST /admin/images/prune` `{ all? }` | admin | `{ ok, untagged, deleted }`; `{ removed, reclaimedBytes }` |
 | `POST /admin/volumes`, `DELETE /admin/volumes/{name}?force=`, `POST /admin/volumes/prune` | admin | 201 `{ volume }`; `{ ok }`; `{ removed, reclaimedBytes }` |
 | `POST /admin/networks`, `DELETE /admin/networks/{id}`, `POST /admin/networks/prune` | admin | 201 `{ network }`; `{ ok }` (a built-in network is 409); `{ removed }` |
+| `POST /admin/networks/{id}/connect` `{ container, aliases? }`, `POST /admin/networks/{id}/disconnect` `{ container, force? }` | admin | `{ ok: true }`; the container is a reference like any other (hidden 404, ambiguous 400), a protected one is 409, a built-in network other than `bridge` is 409 `<name> is a built-in network`, and a connect to a network of a driver other than `bridge`/`overlay` needs `allowPrivileged` (400 `network <name>: driver <driver> needs the allowPrivileged setting`); `aliases` are up to 20 names (400 otherwise); audited as `docker.network.connect` / `docker.network.disconnect` |
+| `GET /admin/registries` | admin | `{ registries: [{ server, username, addedBy, addedAt, updatedAt }] }` sorted by server (never the password) |
+| `POST /admin/registries?host=` `{ server, username, password }` | admin | 201 `{ registry }` after the engine of the host accepted the login (`POST /auth`): 400 `login to <server> failed: <engine message>`, 409 `registry <server> already exists` or `too many registries (50 at most)` |
+| `PUT /admin/registries/{server}?host=` `{ username?, password? }` | admin | `{ registry }`, checked like a create (the missing one of the two is the stored one); 400 `username or password is required`; 404 `no such registry: <server>` |
+| `DELETE /admin/registries/{server}` | admin | `{ ok: true }`; 404 `no such registry: <server>` |
+| `POST /admin/registries/{server}/test?host=` | admin | `{ ok, message }`: `ok` false with the engine's message for a refused login (200, not a 4xx); allowed in read-only mode (it changes nothing) |
 | `POST /admin/stacks/{name}/down` body `{ volumes? }` | admin | a stack with a compose file: `compose down` (`--volumes`), 120 s; without a file the Engine API way: stops and removes the containers, then the stack's networks; refused whole (409) with a protected container |
 | `PUT /admin/stacks/{name}/compose` body `{ content }` | admin | writes the stack's compose file after `config --quiet` accepted it; `{ stack, composeFile }` |
 | `POST /admin/stacks/{name}/up` body `{ pull?, file? }` | admin | 202 `{ operation }` (kind `stack-up`, with the CLI's `log`) |
@@ -167,10 +174,14 @@ printed (the route's answer indented by 2); destructive commands ask first (`--y
 | `docker stacks down <name> [--volumes] [--yes]` | admin | asks first |
 | `docker stacks rm <name> [--yes]` | admin | deletes the compose file of a stack that is down; asks first |
 | `docker compose ...` | | `compose` is an alias of `stacks` (`docker compose up shop`) |
-| `docker volumes`, `volumes inspect <name>` | read | |
+| `docker volumes`, `volumes inspect <name>` | read | `inspect` also lists the containers that mount the volume |
 | `docker volumes create <name> [--driver <d>]`, `rm <name...> [--force] [--yes]`, `prune [--yes]` | admin | |
 | `docker networks`, `networks inspect <name>` | read | |
 | `docker networks create <name> [--driver <d>] [--internal] [--subnet <cidr>]`, `rm <name...> [--yes]`, `prune [--yes]` | admin | |
+| `docker networks connect <network> <container> [--alias <a>]`, `networks disconnect <network> <container> [--force]` | admin | `Connected <container> to <network>` / `Disconnected <container> from <network>` |
+| `docker registries` (alias `registry`) | admin | table: server, username, added by, updated; `--json` |
+| `docker login <server> [--username <u>]` | admin | asks the user name (when `--username` is missing) and the password (a password prompt), checks the login with the engine and adds or updates the entry; without prompts (`/execute`, MCP): `Error: docker login needs an interactive terminal`. There is no flag that takes a password (`--password` is refused) |
+| `docker logout <server> [--yes]` | admin | removes the login after asking |
 | `docker system info`, `system df`, `system events [--since <1h>] [--follow]` | read | |
 
 ## Creating and editing containers
@@ -197,7 +208,7 @@ the engine's create call.
   or the engine's defaults. Secret-like env values are `••••••`; sending `NAME=••••••` back keeps the container's value
   (a name it does not have: 400 `env <NAME> has no value to keep`). Anonymous volumes come back with their volume name as
   `source`, so an edit keeps their data. `editable` is false with a `reason` for a protected container and for one that
-  belongs to a compose stack (`container <name> belongs to stack <stack>; change the stack's compose file`).
+  belongs to a compose stack whose compose file the plugin manages (`container <name> belongs to stack <stack>; edit the stack`); see Stacks and registries below for a stack it does not manage.
 - Create: pull as asked (`pull`: `missing` (default), `always`, `never`: with the image missing it fails `image <image> is not on host <host>`),
   create, connect the other networks, start when `start` (default true). A failed start leaves the created container (as
   `docker run` does): the operation fails with the engine's message and carries `result.container`.
@@ -291,6 +302,51 @@ text of `GET /compose`).
   `docker.stack.down`, `docker.stack.compose.write`, `docker.stack.compose.remove`; the content is not recorded).
 - The demo reads `QCLI_DOCKER_COMPOSE_ROOTS` (comma separated).
 
+## Stacks and registries
+
+**Registries** (private registry logins, `docker:admin`): kept in `<plugin data dir>/registries.json` (created 0600, written through a
+temporary file and a rename, never under `composeRoots` or `bindMounts`; without a data folder in memory only). An entry is `{ server,
+username, password, addedBy, addedAt, updatedAt }`; `server` is normalized (lower case, no scheme, no path, no trailing `/`; Docker Hub is
+`docker.io`, also for `index.docker.io`, `registry-1.docker.io` and `https://index.docker.io/v1/`), at most 50 entries, `username` 1-255
+characters without `:`, `password` 1-4096, no control characters. A login is checked with the engine's `POST /auth` on the host of the
+request (`local` by default) before it is stored. Every Engine API pull (`POST /images/pull`, the pulls of a container create or edit,
+`stacks pull`) sends `X-Registry-Auth` (base64url JSON `{ username, password, serveraddress }`) with the login of the image's registry (the
+part before the first `/` when it has a `.` or `:` or is `localhost`, else `docker.io`). A compose `up` gets `DOCKER_CONFIG=<private folder>/docker`
+(only when there is at least one login) holding `config.json` `{ "auths": { "<server>": { "auth": "<base64 user:password>" } } }` (0600 in a
+0700 folder; Docker Hub as `https://index.docker.io/v1/`; no credential helper), made for that run and removed with the private folder; no other
+compose call gets it, and the server's own `DOCKER_CONFIG` never reaches compose. The password is never answered, logged, audited or put in an
+error text (an engine message that echoes it is scrubbed). When `$HOME/.docker/cli-plugins` exists, `<private folder>/docker/cli-plugins` is a symbolic link to it, so the docker CLI still finds its compose plugin. Audit: `docker.registry.add|update|remove|test` with `properties` `{ host, server,
+username, ok? }` (a remove has host `local`). A registries file that cannot be read is 500 `cannot read the registries file` on the admin routes;
+pulls go on without logins (one warning).
+
+A login is sent to the engine of every host that pulls with it (`X-Registry-Auth`) and of the host of `POST /auth`, so use TLS for remote
+hosts. While at least one login exists, compose runs with the plugin's `DOCKER_CONFIG`: the server user's own `~/.docker/config.json` (its
+logins, credential helpers, proxies) is not used by those runs; compose plugins under the user's `~/.docker/cli-plugins` stay available through
+the link. Every stored password (clear, and base64 of the password and of `user:password`) is blanked to `***` in the `log` and `message` of a
+`stack-up`, like the TLS paths. `registries.json.<hex>.tmp` files of a write that never finished, older than an hour, are removed on start.
+
+**Containers of stacks**: a container whose stack's compose file the plugin manages (found by the rule of the Compose section for that host) is
+not editable: the spec read says `editable: false`, `reason: "container <name> belongs to stack <stack>; edit the stack"`, `stack` and
+`stackEditable` (whether the stack itself is editable, see below); the edit is 409 with that reason. A container of a stack the plugin does not
+manage (no compose file it may use) is edited like any other: `editable: true` and `warning: "container <name> belongs to stack <stack>, whose
+compose file the Console does not manage: docker compose up of that stack will undo these changes"`; a recreate keeps every
+`com.docker.compose.*` label of the old container except `com.docker.compose.config-hash` (they stay reserved in the spec), so the next `docker compose up` of that stack recreates the container from its file. Protected and hidden containers are as before.
+
+**Stacks**: `editable` (and `reason` when false) says whether the plugin may edit and deploy the stack, with the first of: compose is not
+available (the `GET /compose` error: `the docker compose CLI was not found on this server`, `no composeRoots are set`, `compose is not
+enabled for host <name>`), `stack <name> has no compose file under composeRoots` (no label file, no file in a root),
+`the compose file of stack <name> is outside the compose folders (composeRoots): <file>` (the label names a file the rule refuses),
+`stack <name> has a protected container`, `stack <name> has containers this plugin may not change` (a hidden one). `configFiles` and
+`composeFile` never name the plugin's private files: a label that points into the private folder (`<data dir>/tmp/...`, or `qcli-docker-*`
+under the system temporary folder, where an `up` ran) is reported as the stack's managed file or left out. The same holds for the `com.docker.compose.project.config_files` label in every Container shape (lists, details, a stack's containers) and in event attributes: the managed file, or no label.
+
+**Rules found in review**: a stack folder (directly under a root) that is the server's data folder or the plugin's, lies inside one, or
+contains one (found by device and inode, at most 4 levels deep and 2000 entries, so another mount or a link to the same folder is found too) is
+ignored for discovery, write, `up`, `down` and delete, with one warning in the log. `PUT` and `DELETE /admin/stacks/{name}/compose` are refused like
+`up` (409 `container <name> is protected`, 409 `stack <name> has containers this plugin may not change`). The registry of an image follows Docker's
+`splitDockerDomain`: the first part of the name is a registry host when it contains `.` or `:`, is `localhost` or has an upper-case letter (matched
+lower-cased), else Docker Hub.
+
 ## MCP tools
 
 The commands are MCP tools like every command (with their permissions); besides them the provider `docker` offers
@@ -309,7 +365,7 @@ The structured provider has no remove or prune tool.
   not changed (actions, rm, exec, prune, stack actions on them).
 - Every change is recorded in the server's audit log when it has one: event `docker.<object>.<action>`
   (`docker.container.restart`, `docker.image.pull`, `docker.exec.run`, `docker.exec.session`, `docker.stack.down`,
-  `docker.volumes.prune`, `docker.container.create`, `docker.container.update`, ...), `target` `docker:<host>/<kind>/<name>`, `properties` `{ host, ... }`; the command of an exec
+  `docker.volumes.prune`, `docker.container.create`, `docker.container.update`, `docker.registry.add`, `docker.network.connect`, ...), `target` `docker:<host>/<kind>/<name>`, `properties` `{ host, ... }`; the command of an exec
   is recorded, its output is not; failures carry `properties.error`, and so do changes refused by read-only mode or
   protection (hidden containers do not exist, so they leave no entry).
 - A protected container, running or not, refuses `stacks down` of its stack whole; with hidden containers in the stack,

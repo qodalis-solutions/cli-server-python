@@ -1,0 +1,7 @@
+{
+  "request": "POST /admin/registries/nope.example.com/test",
+  "status": 404,
+  "body": {
+    "error": "no such registry: nope.example.com"
+  }
+}

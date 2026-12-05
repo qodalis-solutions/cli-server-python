@@ -1,0 +1,50 @@
+{
+  "request": "GET /containers?stack=jobs",
+  "status": 200,
+  "body": {
+    "host": "local",
+    "containers": [
+      {
+        "id": "9bde279ad12ac7df2fbd0c715b66b5a541ac5fbdf0b99fcd617903f276398931",
+        "shortId": "9bde279ad12a",
+        "name": "scheduler",
+        "image": "shop/jobs:2.3",
+        "imageId": "sha256:f5e9dc16a2157a89448b902ae79975370d0a1e77ca9dd07f00bf131054e893e6",
+        "state": "running",
+        "status": "Up 5 minutes (unhealthy)",
+        "health": "unhealthy",
+        "createdAt": "2026-12-04T10:09:50Z",
+        "ports": [],
+        "stack": "jobs",
+        "service": "scheduler",
+        "labels": {
+          "com.docker.compose.config-hash": "5d1c9e7b0a3f4c2e8b6d1a9f7e3c5b2d4a6f8e0c1b3d5f7a9c2e4b6d8f0a1c3e",
+          "com.docker.compose.project": "jobs",
+          "com.docker.compose.project.working_dir": "/srv/jobs",
+          "com.docker.compose.service": "scheduler"
+        },
+        "protected": false
+      },
+      {
+        "id": "cf6d6effe9fdb6c88276b28c43cd3640e0ce699337079772e347490f414568fc",
+        "shortId": "cf6d6effe9fd",
+        "name": "worker",
+        "image": "shop/jobs:2.3",
+        "imageId": "sha256:f5e9dc16a2157a89448b902ae79975370d0a1e77ca9dd07f00bf131054e893e6",
+        "state": "exited",
+        "status": "Exited (1) 3 minutes ago",
+        "health": null,
+        "createdAt": "2026-12-04T10:09:50Z",
+        "ports": [],
+        "stack": "jobs",
+        "service": "worker",
+        "labels": {
+          "com.docker.compose.project": "jobs",
+          "com.docker.compose.project.working_dir": "/srv/jobs",
+          "com.docker.compose.service": "worker"
+        },
+        "protected": false
+      }
+    ]
+  }
+}

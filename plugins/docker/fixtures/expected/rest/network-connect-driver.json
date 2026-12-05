@@ -1,0 +1,7 @@
+{
+  "request": "POST /admin/networks/lan/connect {\"container\":\"toolbox\"}",
+  "status": 400,
+  "body": {
+    "error": "network lan: driver macvlan needs the allowPrivileged setting"
+  }
+}

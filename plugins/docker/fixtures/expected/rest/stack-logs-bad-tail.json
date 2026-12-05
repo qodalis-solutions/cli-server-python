@@ -1,0 +1,7 @@
+{
+  "request": "GET /stacks/shop/logs?tail=0",
+  "status": 400,
+  "body": {
+    "error": "tail must be a whole number from 1 to 2000"
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "request": "POST /admin/registries/registry.example.com/test",
+  "status": 200,
+  "body": {
+    "ok": true,
+    "message": "Login Succeeded"
+  }
+}

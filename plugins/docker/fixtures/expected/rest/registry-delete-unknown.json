@@ -1,0 +1,7 @@
+{
+  "request": "DELETE /admin/registries/nope.example.com",
+  "status": 404,
+  "body": {
+    "error": "no such registry: nope.example.com"
+  }
+}

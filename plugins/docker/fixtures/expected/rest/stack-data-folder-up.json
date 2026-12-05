@@ -1,0 +1,7 @@
+{
+  "request": "POST /admin/stacks/holder/up {}",
+  "status": 400,
+  "body": {
+    "error": "stack holder has no compose file under composeRoots"
+  }
+}

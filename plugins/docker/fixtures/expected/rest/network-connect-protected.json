@@ -1,0 +1,7 @@
+{
+  "request": "POST /admin/networks/backnet/connect {\"container\":\"postgres-prod\"}",
+  "status": 409,
+  "body": {
+    "error": "container postgres-prod is protected"
+  }
+}

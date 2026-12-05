@@ -1,0 +1,57 @@
+{
+  "request": "GET /stacks",
+  "status": 200,
+  "body": {
+    "host": "local",
+    "stacks": [
+      {
+        "name": "analytics",
+        "state": "down",
+        "containers": 0,
+        "running": 0,
+        "services": [],
+        "workingDir": "/srv/analytics",
+        "configFiles": [
+          "/srv/analytics/compose.yaml"
+        ],
+        "composeFile": "/srv/analytics/compose.yaml",
+        "editable": true
+      },
+      {
+        "name": "jobs",
+        "state": "partial",
+        "containers": 2,
+        "running": 1,
+        "services": [
+          "scheduler",
+          "worker"
+        ],
+        "workingDir": "/srv/jobs",
+        "configFiles": [
+          "/srv/jobs/compose.yaml",
+          "/srv/jobs/compose.override.yaml"
+        ],
+        "composeFile": null,
+        "editable": false,
+        "reason": "the compose file of stack jobs is outside the compose folders (composeRoots): /srv/jobs/compose.yaml"
+      },
+      {
+        "name": "shop",
+        "state": "partial",
+        "containers": 3,
+        "running": 2,
+        "services": [
+          "cache",
+          "db",
+          "web"
+        ],
+        "workingDir": "/srv/shop",
+        "configFiles": [
+          "/srv/shop/docker-compose.yml"
+        ],
+        "composeFile": "/srv/shop/docker-compose.yml",
+        "editable": true
+      }
+    ]
+  }
+}

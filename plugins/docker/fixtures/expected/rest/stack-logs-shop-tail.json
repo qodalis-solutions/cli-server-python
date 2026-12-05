@@ -1,0 +1,30 @@
+{
+  "request": "GET /stacks/shop/logs?tail=1",
+  "status": 200,
+  "body": {
+    "host": "local",
+    "lines": [
+      {
+        "container": "cache",
+        "service": "cache",
+        "stream": "stdout",
+        "time": "2026-12-04T08:00:05.000000000Z",
+        "text": "Ready to accept connections tcp"
+      },
+      {
+        "container": "db",
+        "service": "db",
+        "stream": "stdout",
+        "time": "2026-12-04T09:00:00.000000000Z",
+        "text": "checkpoint complete: wrote 12 buffers (0.1%)"
+      },
+      {
+        "container": "web",
+        "service": "web",
+        "stream": "stdout",
+        "time": "2026-12-04T10:10:45.250000000Z",
+        "text": "172.20.0.1 - - \"GET /health HTTP/1.1\" 200 2"
+      }
+    ]
+  }
+}

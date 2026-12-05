@@ -1,0 +1,7 @@
+{
+  "request": "DELETE /admin/registries/registry.example.com",
+  "status": 200,
+  "body": {
+    "ok": true
+  }
+}

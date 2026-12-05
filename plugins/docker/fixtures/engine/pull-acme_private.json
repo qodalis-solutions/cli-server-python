@@ -1,0 +1,9 @@
+[
+  { "status": "Pulling from acme/private", "id": "2" },
+  { "status": "Pulling fs layer", "progressDetail": {}, "id": "ddd444ddd444" },
+  { "status": "Downloading", "progressDetail": { "current": 300000, "total": 600000 }, "progress": "[=====>     ]  300kB/600kB", "id": "ddd444ddd444" },
+  { "status": "Downloading", "progressDetail": { "current": 600000, "total": 600000 }, "progress": "[==========>]  600kB/600kB", "id": "ddd444ddd444" },
+  { "status": "Pull complete", "progressDetail": {}, "id": "ddd444ddd444" },
+  { "status": "Digest: sha256:7a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f9" },
+  { "status": "Status: Downloaded newer image for acme/private:2" }
+]

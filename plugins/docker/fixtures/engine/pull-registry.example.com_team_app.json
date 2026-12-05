@@ -1,0 +1,9 @@
+[
+  { "status": "Pulling from team/app", "id": "1.0" },
+  { "status": "Pulling fs layer", "progressDetail": {}, "id": "ccc333ccc333" },
+  { "status": "Downloading", "progressDetail": { "current": 400000, "total": 1000000 }, "progress": "[====>      ]  400kB/1MB", "id": "ccc333ccc333" },
+  { "status": "Downloading", "progressDetail": { "current": 1000000, "total": 1000000 }, "progress": "[==========>]  1MB/1MB", "id": "ccc333ccc333" },
+  { "status": "Pull complete", "progressDetail": {}, "id": "ccc333ccc333" },
+  { "status": "Digest: sha256:5f0d1c6e9a7b4c3d2e1f0a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a1b0c9d" },
+  { "status": "Status: Downloaded newer image for registry.example.com/team/app:1.0" }
+]

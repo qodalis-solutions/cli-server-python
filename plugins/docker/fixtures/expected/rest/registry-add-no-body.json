@@ -1,0 +1,7 @@
+{
+  "request": "POST /admin/registries {}",
+  "status": 400,
+  "body": {
+    "error": "server must be 1 to 253 characters"
+  }
+}

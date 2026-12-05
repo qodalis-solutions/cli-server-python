@@ -1,0 +1,52 @@
+{
+  "request": "PUT /admin/containers/scheduler {\"spec\":{\"name\":\"scheduler\",\"image\":\"shop/jobs:2.3\",\"command\":[\"scheduler\"],\"env\":[\"JOBS_QUEUE=default\",\"DB_PASSWORD=••••••\",\"SECRET_KEY_BASE=••••••\"],\"networkMode\":\"jobs_default\",\"restartPolicy\":\"on-failure\",\"maxRetries\":3,\"memoryBytes\":67108864}}",
+  "status": 202,
+  "body": {
+    "operation": {
+      "id": "op-1",
+      "kind": "container-update",
+      "title": "Update scheduler",
+      "state": "running",
+      "startedAt": "2026-12-04T10:15:00Z",
+      "progress": null,
+      "log": [],
+      "host": "local"
+    }
+  },
+  "operation": {
+    "id": "op-1",
+    "kind": "container-update",
+    "title": "Update scheduler",
+    "state": "done",
+    "startedAt": "2026-12-04T10:15:00Z",
+    "progress": null,
+    "log": [],
+    "host": "local",
+    "result": {
+      "container": {
+        "id": "9bde279ad12ac7df2fbd0c715b66b5a541ac5fbdf0b99fcd617903f276398931",
+        "shortId": "9bde279ad12a",
+        "name": "scheduler",
+        "image": "shop/jobs:2.3",
+        "imageId": "sha256:f5e9dc16a2157a89448b902ae79975370d0a1e77ca9dd07f00bf131054e893e6",
+        "state": "running",
+        "status": "Up 5 minutes (unhealthy)",
+        "health": "unhealthy",
+        "createdAt": "2026-12-04T10:09:50Z",
+        "ports": [],
+        "stack": "jobs",
+        "service": "scheduler",
+        "labels": {
+          "com.docker.compose.config-hash": "5d1c9e7b0a3f4c2e8b6d1a9f7e3c5b2d4a6f8e0c1b3d5f7a9c2e4b6d8f0a1c3e",
+          "com.docker.compose.project": "jobs",
+          "com.docker.compose.project.config_files": "/srv/jobs/compose.yaml,/srv/jobs/compose.override.yaml",
+          "com.docker.compose.project.working_dir": "/srv/jobs",
+          "com.docker.compose.service": "scheduler"
+        },
+        "protected": false
+      }
+    },
+    "finishedAt": "2026-12-04T10:15:00Z",
+    "message": "updated in place"
+  }
+}

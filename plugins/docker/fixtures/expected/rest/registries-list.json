@@ -1,0 +1,29 @@
+{
+  "request": "GET /admin/registries",
+  "status": 200,
+  "body": {
+    "registries": [
+      {
+        "server": "docker.io",
+        "username": "hubuser",
+        "addedBy": "anonymous",
+        "addedAt": "2026-12-04T10:15:00Z",
+        "updatedAt": "2026-12-04T10:15:00Z"
+      },
+      {
+        "server": "ghcr.io",
+        "username": "octo",
+        "addedBy": "anonymous",
+        "addedAt": "2026-12-04T10:15:00Z",
+        "updatedAt": "2026-12-04T10:15:00Z"
+      },
+      {
+        "server": "registry.example.com",
+        "username": "ci",
+        "addedBy": "anonymous",
+        "addedAt": "2026-12-04T10:15:00Z",
+        "updatedAt": "2026-12-04T10:15:00Z"
+      }
+    ]
+  }
+}

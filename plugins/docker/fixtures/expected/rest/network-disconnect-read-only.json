@@ -1,0 +1,7 @@
+{
+  "request": "POST /admin/networks/shop_default/disconnect {\"container\":\"web\"}",
+  "status": 403,
+  "body": {
+    "error": "the Docker plugin is read-only"
+  }
+}

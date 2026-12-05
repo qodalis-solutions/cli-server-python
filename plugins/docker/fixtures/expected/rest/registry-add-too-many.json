@@ -1,0 +1,7 @@
+{
+  "request": "POST /admin/registries {\"server\":\"ghcr.io\",\"username\":\"octo\",\"password\":\"***\"}",
+  "status": 409,
+  "body": {
+    "error": "too many registries (50 at most)"
+  }
+}

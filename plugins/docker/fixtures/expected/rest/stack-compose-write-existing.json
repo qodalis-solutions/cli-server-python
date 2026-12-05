@@ -12,7 +12,8 @@
       "configFiles": [
         "/srv/analytics/compose.yaml"
       ],
-      "composeFile": "/srv/analytics/compose.yaml"
+      "composeFile": "/srv/analytics/compose.yaml",
+      "editable": true
     },
     "composeFile": {
       "path": "/srv/analytics/compose.yaml",

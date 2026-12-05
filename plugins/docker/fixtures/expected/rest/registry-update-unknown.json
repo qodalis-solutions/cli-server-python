@@ -1,0 +1,7 @@
+{
+  "request": "PUT /admin/registries/nope.example.com {\"password\":\"***\"}",
+  "status": 404,
+  "body": {
+    "error": "no such registry: nope.example.com"
+  }
+}

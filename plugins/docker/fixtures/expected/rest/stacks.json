@@ -14,7 +14,8 @@
         "configFiles": [
           "/srv/analytics/compose.yaml"
         ],
-        "composeFile": "/srv/analytics/compose.yaml"
+        "composeFile": "/srv/analytics/compose.yaml",
+        "editable": true
       },
       {
         "name": "jobs",
@@ -30,7 +31,9 @@
           "/srv/jobs/compose.yaml",
           "/srv/jobs/compose.override.yaml"
         ],
-        "composeFile": null
+        "composeFile": null,
+        "editable": false,
+        "reason": "the compose file of stack jobs is outside the compose folders (composeRoots): /srv/jobs/compose.yaml"
       },
       {
         "name": "shop",
@@ -46,7 +49,8 @@
         "configFiles": [
           "/srv/shop/docker-compose.yml"
         ],
-        "composeFile": "/srv/shop/docker-compose.yml"
+        "composeFile": "/srv/shop/docker-compose.yml",
+        "editable": true
       }
     ]
   }

@@ -26,6 +26,20 @@ from . import compose as cmp
 from . import containers as spec_rules
 from . import compose_rules as rules
 from .engine import DockerError, DockerHostConfig, EngineClient, EngineUpgrade, assert_path_name, encode_component
+from .registries import (
+    MAX_REGISTRIES,
+    RegistryEntry,
+    RegistryStore,
+    check_password,
+    check_username,
+    docker_config_json,
+    normalize_registry_server,
+    registry_auth_header,
+    registry_of_image,
+    registry_secrets,
+    scrub,
+    to_registry,
+)
 from .settings import DockerSettings
 from qodalis_cli_server_abstractions import split_shell_words
 from .shapes import (
@@ -68,6 +82,11 @@ CONTAINER_ACTIONS = ("start", "stop", "restart", "kill", "pause", "unpause")
 _RESOURCE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,254}$")
 
 logger = logging.getLogger("qcli.plugin.docker")
+
+
+def unmanaged_warning(container: str, stack: str) -> str:
+    """The warning of a container of a stack whose compose file the plugin does not manage (section 14.2)."""
+    return f"container {container} belongs to stack {stack}, whose compose file the Console does not manage: docker compose up of that stack will undo these changes"
 
 
 
@@ -254,6 +273,10 @@ class DockerService:
     ) -> None:
         self._data_dir = data_dir
         self._server_data_dir = server_data_dir
+        #: The registry logins (``<plugin data dir>/registries.json``).
+        self._registry_store = RegistryStore(data_dir)
+        #: ``<folder>`` -> (when, forbidden) of the data-folder search of section 14.7 (kept for 10 s).
+        self._folder_checks: dict[str, tuple[float, bool]] = {}
         self._ignored_bind_mounts: set[str] = set()
         self._suffix = suffix
         self._progress_tick = progress_tick_seconds
@@ -397,7 +420,27 @@ class DockerService:
         return [c for c in raw if not self.is_hidden(container_name(c), c.get("Labels") or {})]
 
     def _map(self, raw: dict[str, Any]) -> dict[str, Any]:
-        return map_container(raw, self.is_protected(container_name(raw), raw.get("Labels") or {}))
+        container = map_container(raw, self.is_protected(container_name(raw), raw.get("Labels") or {}))
+        files = self._clean_config_files_label(container["stack"], container["labels"].get(COMPOSE_CONFIG_FILES))
+        if files == container["labels"].get(COMPOSE_CONFIG_FILES):
+            return container
+        labels = dict(container["labels"])
+        if files is None:
+            labels.pop(COMPOSE_CONFIG_FILES, None)
+        else:
+            labels[COMPOSE_CONFIG_FILES] = files
+        return {**container, "labels": labels}
+
+    def _clean_config_files_label(self, stack: Optional[str], value: Optional[str]) -> Optional[str]:
+        """The ``config_files`` label as an answer shows it: a file in the plugin's private folder is replaced by the stack's managed file
+        (as ``Stack.configFiles`` does) or left out, and the label itself is dropped (None) when nothing is left."""
+        if not value:
+            return value
+        files = [x.strip() for x in value.split(",") if x.strip()]
+        if not any(self._is_private_path(f) for f in files):
+            return value
+        shown = self._shown_config_files(self._compose_roots(), stack or "", files)
+        return ",".join(shown) if shown else None
 
     def assert_caller(self, caller: Caller) -> None:
         """The sign-in rule: the socket is root-equivalent, so unless ``allowUnprotected`` is on a call without a
@@ -736,10 +779,14 @@ class DockerService:
             },
         }
 
-    @staticmethod
-    def _map_event(raw: dict[str, Any]) -> dict[str, Any]:
+    def _map_event(self, raw: dict[str, Any]) -> dict[str, Any]:
         actor = raw.get("Actor") or {}
         attributes = {k: js_str(v) for k, v in (actor.get("Attributes") or {}).items()}
+        files = self._clean_config_files_label(attributes.get(COMPOSE_PROJECT), attributes.get(COMPOSE_CONFIG_FILES))
+        if files is None:
+            attributes.pop(COMPOSE_CONFIG_FILES, None)
+        else:
+            attributes[COMPOSE_CONFIG_FILES] = files
         when = raw.get("time")
         if when is None and raw.get("timeNano"):
             when = raw["timeNano"] / 1e9
@@ -1261,7 +1308,8 @@ class DockerService:
         ref = normalize_image_ref(image)
         name, tag = ref["name"], ref["tag"]
         query = {"fromImage": f"{name}{tag}"} if tag.startswith("@") else {"fromImage": name, "tag": tag}
-        stream = await h.client.stream("POST", "/images/create", query=query, timeout=60)
+        login = self._registry_for(name)
+        stream = await h.client.stream("POST", "/images/create", query=query, timeout=60, headers={"X-Registry-Auth": registry_auth_header(login)} if login else None)
         layers: dict[str, tuple[float, float]] = {}
         state: dict[str, Optional[str]] = {"last": None, "error": None}
 
@@ -1335,6 +1383,196 @@ class DockerService:
 
         return await self._start_operation("pull", f"Pull {ref}", h.name, caller, run)
 
+    # -- registries (section 14.1) ----------------------------------------------------------------------------------
+
+    def _registry_for(self, image_name: str) -> Optional[RegistryEntry]:
+        """The login for the registry an image comes from (used by every Engine API pull); a registries file that cannot be read
+        is warned about once and the pull goes without."""
+        try:
+            return self._registry_store.find(registry_of_image(image_name))
+        except DockerError as err:
+            self._warn_once("registries", f"docker: {err.message}; pulls go without registry logins")
+            return None
+
+    def _write_docker_config(self, private_dir: str) -> Optional[tuple[str, list[str]]]:
+        """The logins as the engine hands them to compose: ``<private folder>/docker/config.json`` (0600) and its folder (0700), as
+        (folder, secrets), or None without any login."""
+        try:
+            entries = self._registry_store.load()
+        except DockerError as err:
+            self._warn_once("registries", f"docker: {err.message}; compose runs go without registry logins")
+            return None
+        if not entries:
+            return None
+        folder = os.path.join(private_dir, "docker")
+        os.mkdir(folder, 0o700)
+        os.chmod(folder, 0o700)
+        file = os.path.join(folder, "config.json")
+        fd = os.open(file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        try:
+            os.write(fd, docker_config_json(entries).encode("utf-8"))
+        finally:
+            os.close(fd)
+        os.chmod(file, 0o600)
+        # the docker CLI finds its plugins (compose) under DOCKER_CONFIG: keep the server user's plugins findable through a link in the private folder
+        plugins = os.path.join(os.environ.get("HOME") or os.path.expanduser("~"), ".docker", "cli-plugins")
+        if os.path.isdir(plugins):
+            os.symlink(plugins, os.path.join(folder, "cli-plugins"))
+        return folder, registry_secrets(entries)
+
+    @staticmethod
+    def _registry_server(raw: Any) -> str:
+        """The server of a registry named by a path or an argument; 404 ``no such registry`` for text that is not a server."""
+        try:
+            return normalize_registry_server(raw)
+        except DockerError:
+            raise DockerError(404, f"no such registry: {str(raw)[:253]}") from None
+
+    @staticmethod
+    def _registry_label(raw: Any) -> str:
+        """The server a refused or failed change is audited under (a name that is not a server is ``(invalid)``)."""
+        try:
+            return normalize_registry_server(raw)
+        except DockerError:
+            return "(invalid)"
+
+    @staticmethod
+    async def _engine_login(h: HostContext, server: str, username: str, password: str) -> str:
+        """Checks a login with the engine's ``POST /auth``: its status text, or 400 ``login to <server> failed: <engine message>``
+        (an unreachable engine keeps its 502)."""
+        try:
+            res = await h.client.json("POST", "/auth", body={"username": username, "password": password, "serveraddress": server})
+            status = res.get("Status") if isinstance(res, dict) else None
+            return scrub(status, password) if isinstance(status, str) and status else "Login Succeeded"
+        except DockerError as err:
+            if err.message.startswith("cannot reach Docker at ") or err.message.startswith("cannot read the TLS files of "):
+                raise
+            raise DockerError(400, f"login to {server} failed: {scrub(err.message, password)}") from None
+
+    def registries(self) -> dict[str, Any]:
+        """The logins, without their passwords, sorted by server."""
+        return {"registries": [to_registry(e) for e in self._registry_store.load()]}
+
+    def registry(self, server: str) -> Optional[dict[str, str]]:
+        """One login without its password, or None."""
+        entry = self._registry_store.find(self._registry_server(server))
+        return to_registry(entry) if entry else None
+
+    async def add_registry(self, host_name: Optional[str], body: Any, caller: Caller = None) -> dict[str, Any]:
+        """Adds a login after the engine of the host accepted it; 409 for a server that is already there."""
+        event = "docker.registry.add"
+        data = body if isinstance(body, dict) else {}
+        label = self._registry_label(data.get("server"))
+        await self._refusing(caller, host_name, event, "registry", label, f"add the login to registry {label}", {}, self.assert_writable)
+        server = normalize_registry_server(data.get("server"))
+        username = check_username(data.get("username"))
+        password = check_password(data.get("password"))
+        h = self.host(host_name)
+        details = f"add the login to registry {server}"
+
+        def check_free() -> None:
+            entries = self._registry_store.load()
+            if any(e.server == server for e in entries):
+                raise DockerError(409, f"registry {server} already exists")
+            if len(entries) >= MAX_REGISTRIES:
+                raise DockerError(409, f"too many registries ({MAX_REGISTRIES} at most)")
+
+        await self._refusing(caller, h.name, event, "registry", server, details, {"server": server, "username": username}, check_free)
+
+        async def run() -> RegistryEntry:
+            await self._engine_login(h, server, username, password)
+            at = self._iso()
+            created = RegistryEntry(server, username, password, as_caller(caller).name or "anonymous", at, at)
+
+            def change(entries: list[RegistryEntry]) -> tuple[Optional[list[RegistryEntry]], RegistryEntry]:
+                if any(e.server == server for e in entries):
+                    raise DockerError(409, f"registry {server} already exists")
+                if len(entries) >= MAX_REGISTRIES:
+                    raise DockerError(409, f"too many registries ({MAX_REGISTRIES} at most)")
+                return [*entries, created], created
+
+            return self._registry_store.mutate(change)
+
+        entry = await self._audited(caller, h.name, event, "registry", server, details, {"server": server, "username": username}, run)
+        return {"registry": to_registry(entry)}
+
+    async def update_registry(self, host_name: Optional[str], raw_server: str, body: Any, caller: Caller = None) -> dict[str, Any]:
+        """Changes the username or the password of a login, checked with the engine like an add; 404 for an unknown server."""
+        event = "docker.registry.update"
+        server = self._registry_server(raw_server)
+        details = f"update the login to registry {server}"
+        await self._refusing(caller, host_name, event, "registry", server, details, {}, self.assert_writable)
+        data = body if isinstance(body, dict) else {}
+        if "username" not in data and "password" not in data:
+            raise DockerError(400, "username or password is required")
+        username = check_username(data["username"]) if "username" in data else None
+        password = check_password(data["password"]) if "password" in data else None
+        h = self.host(host_name)
+        current = self._registry_store.find(server)
+        if current is None:
+            raise DockerError(404, f"no such registry: {server}")
+        next_user = username if username is not None else current.username
+        next_password = password if password is not None else current.password
+
+        async def run() -> RegistryEntry:
+            await self._engine_login(h, server, next_user, next_password)
+            at = self._iso()
+
+            def change(entries: list[RegistryEntry]) -> tuple[Optional[list[RegistryEntry]], RegistryEntry]:
+                index = next((i for i, e in enumerate(entries) if e.server == server), -1)
+                if index < 0:
+                    raise DockerError(404, f"no such registry: {server}")
+                updated = RegistryEntry(entries[index].server, next_user, next_password, entries[index].added_by, entries[index].added_at, at)
+                return [updated if i == index else e for i, e in enumerate(entries)], updated
+
+            return self._registry_store.mutate(change)
+
+        entry = await self._audited(caller, h.name, event, "registry", server, details, {"server": server, "username": next_user}, run)
+        return {"registry": to_registry(entry)}
+
+    async def remove_registry(self, raw_server: str, caller: Caller = None) -> dict[str, Any]:
+        """Removes a login (it applies to every host); 404 for an unknown server."""
+        event = "docker.registry.remove"
+        server = self._registry_server(raw_server)
+        details = f"remove the login to registry {server}"
+        await self._refusing(caller, None, event, "registry", server, details, {}, self.assert_writable)
+        current = self._registry_store.find(server)
+        if current is None:
+            raise DockerError(404, f"no such registry: {server}")
+
+        async def run() -> None:
+            def change(entries: list[RegistryEntry]) -> tuple[Optional[list[RegistryEntry]], None]:
+                if not any(e.server == server for e in entries):
+                    raise DockerError(404, f"no such registry: {server}")
+                return [e for e in entries if e.server != server], None
+
+            self._registry_store.mutate(change)
+
+        await self._audited(caller, LOCAL_HOST, event, "registry", server, details, {"server": server, "username": current.username}, run)
+        return {"ok": True}
+
+    async def test_registry(self, host_name: Optional[str], raw_server: str, caller: Caller = None) -> dict[str, Any]:
+        """Tries a stored login with the engine of the host: ``ok`` false with the engine's message for a refused login (never a 4xx for that)."""
+        server = self._registry_server(raw_server)
+        h = self.host(host_name)
+        current = self._registry_store.find(server)
+        if current is None:
+            raise DockerError(404, f"no such registry: {server}")
+        prefix = f"login to {server} failed: "
+
+        async def run() -> dict[str, Any]:
+            try:
+                return {"ok": True, "message": await self._engine_login(h, server, current.username, current.password)}
+            except DockerError as err:
+                if err.status == 400 and err.message.startswith(prefix):
+                    return {"ok": False, "message": err.message[len(prefix):]}
+                raise
+
+        return await self._audited(
+            caller, h.name, "docker.registry.test", "registry", server, f"test the login to registry {server}", {"server": server, "username": current.username}, run,
+            lambda r: {"ok": r["ok"]},
+        )
+
     # -- stacks -----------------------------------------------------------------------------------------------------
 
     def _compose_roots(self, h: Optional[HostContext] = None) -> list[str]:
@@ -1347,6 +1585,78 @@ class DockerService:
         roots = self.settings.compose_roots
         return [r.strip() for r in roots if isinstance(r, str) and r.strip() and os.path.isabs(r.strip())] if isinstance(roots, list) else []
 
+    def _forbidden_folder(self, folder: str) -> bool:
+        """Section 14.7: a stack folder that is the server's data folder or the plugin's, lies inside one, or contains one (found by device
+        and inode, searching at most 4 levels deep and 2000 entries, so another mount or a link to the same folder is found too) is never
+        used: not found, not written, not deployed, not taken down.  One warning in the log.  The answer is kept for 10 s."""
+        targets = [x for x in (self._server_data_dir, self._data_dir) if isinstance(x, str) and x]
+        if not targets:
+            return False
+        cached = self._folder_checks.get(folder)
+        if cached is not None and time.monotonic() - cached[0] < 10:
+            return cached[1]
+        ids: set[tuple[int, int]] = set()
+        reals: list[str] = []
+        for target in targets:
+            try:
+                st = os.stat(target)
+                ids.add((st.st_dev, st.st_ino))
+            except OSError:
+                pass
+            reals.append(_real_or_text(target))
+
+        def same(path: str) -> bool:
+            try:
+                st = os.stat(path)
+            except OSError:
+                return False
+            return (st.st_dev, st.st_ino) in ids
+
+        def search() -> bool:
+            if same(folder):
+                return True
+            real = _real_or_text(folder)
+            if any(spec_rules.is_under(real, r) for r in reals):
+                return True
+            seen = 0
+            level = [folder]
+            depth = 1
+            while depth <= 4 and level:
+                following: list[str] = []
+                for directory in level:
+                    try:
+                        entries = sorted(os.listdir(directory))
+                    except OSError:
+                        continue
+                    for entry in entries:
+                        seen += 1
+                        if seen > 2000:
+                            return False
+                        path = os.path.join(directory, entry)
+                        if same(path):
+                            return True
+                        # links are compared but not followed
+                        if depth < 4:
+                            try:
+                                if stat.S_ISDIR(os.lstat(path).st_mode):
+                                    following.append(path)
+                            except OSError:
+                                pass
+                level = following
+                depth += 1
+            return False
+
+        forbidden = search()
+        self._folder_checks[folder] = (time.monotonic(), forbidden)
+        if forbidden:
+            self._warn_once(f"datafolder:{folder}", f"docker: ignoring the stack folder {folder}: it is, contains or lies inside the server's data folder")
+        return forbidden
+
+    def _root_compose_file(self, name: str, roots: list[str]) -> Optional[str]:
+        """:func:`cmp.find_root_compose_file` without the folders the server's data may be in."""
+        found = cmp.find_root_compose_file(name, roots)
+        return found if found and not self._forbidden_folder(os.path.dirname(found)) else None
+
     def _compose_file_of(self, h: HostContext, name: str, config_files: list[str]) -> Optional[str]:
         """The compose file of a stack: the first of the stack's ``config_files`` label (only on a unix socket host, and it
         must pass the checks of the roots) and ``<root>/<name>/compose.yaml|compose.yml|docker-compose.yml|docker-compose.yaml``."""
@@ -1354,17 +1664,44 @@ class DockerService:
         if not roots:
             return None
         label = config_files[0] if config_files else None
-        if label and h.client.is_unix_socket and cmp.check_compose_file(label, roots):
+        if label and h.client.is_unix_socket and cmp.check_compose_file(label, roots) and not self._forbidden_folder(os.path.dirname(label)):
             return label
-        return cmp.find_root_compose_file(name, roots)
+        return self._root_compose_file(name, roots)
+
+    def _is_private_path(self, path: str) -> bool:
+        """Whether a path lies in one of the plugin's private folders (the compose files of a run: ``<dataDir>/tmp/...``, or ``qcli-docker-*``
+        under the system temporary folder)."""
+        roots: list[str] = []
+        if self._data_dir:
+            own = os.path.join(self._data_dir, "tmp")
+            roots += [own, _real_or_text(own)]
+        for base in (tempfile.gettempdir(), _real_or_text(tempfile.gettempdir())):
+            roots.append(os.path.join(base, "qcli-docker-"))
+        normalized = spec_rules.normalize_host_path(path) or path
+        # ``<tmp>/qcli-docker-<random>/...`` is a folder named by prefix, the others are folders
+        return any(normalized.startswith(r) if r.endswith("qcli-docker-") else spec_rules.is_under(normalized, r) for r in roots)
+
+    def _shown_config_files(self, roots: list[str], name: str, label_files: list[str]) -> list[str]:
+        """The compose files a label names, as they are shown: a file in the plugin's private folder is replaced by the stack's
+        managed file (rule 2 of section 12) or left out, and a name shows once."""
+        shown: list[str] = []
+        managed: Optional[str] = None
+        for file in label_files:
+            path = file
+            if self._is_private_path(file):
+                if managed is None:
+                    managed = self._root_compose_file(name, roots) or ""
+                path = managed
+            if path and path not in shown:
+                shown.append(path)
+        return shown
 
     @staticmethod
     def _label_files(containers: list[dict[str, Any]]) -> list[str]:
         first = next((c for c in containers if c["labels"].get(COMPOSE_CONFIG_FILES)), None)
         return [x.strip() for x in ((first["labels"][COMPOSE_CONFIG_FILES] if first else "") or "").split(",") if x.strip()]
 
-    @staticmethod
-    def _stack_of(name: str, containers: list[dict[str, Any]], compose_file: Optional[str] = None) -> dict[str, Any]:
+    def _stack_of(self, h: HostContext, name: str, containers: list[dict[str, Any]], compose_file: Optional[str] = None) -> dict[str, Any]:
         running = len([c for c in containers if c["state"] == "running"])
         first = next((c for c in containers if c["labels"].get(COMPOSE_WORKING_DIR) or c["labels"].get(COMPOSE_CONFIG_FILES)), None)
         files = (first["labels"].get(COMPOSE_CONFIG_FILES) if first else None) or ""
@@ -1375,40 +1712,78 @@ class DockerService:
             "running": running,
             "services": sorted({c["service"] for c in containers if c["service"]}),
             "workingDir": (first["labels"].get(COMPOSE_WORKING_DIR) if first else None) or "",
-            "configFiles": [s.strip() for s in files.split(",") if s.strip()],
+            "configFiles": self._shown_config_files(self._compose_roots(h), name, [s.strip() for s in files.split(",") if s.strip()]),
             "composeFile": compose_file,
+            "editable": False,
         }
 
     @staticmethod
     def _down_stack(name: str, file: str) -> dict[str, Any]:
-        return {"name": name, "state": "down", "containers": 0, "running": 0, "services": [], "workingDir": os.path.dirname(file), "configFiles": [file], "composeFile": file}
+        return {"name": name, "state": "down", "containers": 0, "running": 0, "services": [], "workingDir": os.path.dirname(file), "configFiles": [file], "composeFile": file, "editable": False}
 
-    async def _hidden_projects(self, h: HostContext) -> set[str]:
-        """The compose projects all of whose containers are hidden (they do not exist for the caller, folder or not)."""
-        projects: dict[str, bool] = {}
-        for c in await self._all_raw_containers(h):
+    async def _compose_unavailable(self, h: HostContext) -> Optional[str]:
+        """The ``GET /compose`` error of a host (why no stack can be edited there), or None when compose is available."""
+        try:
+            status = await self._compose_status(h.name)
+            return None if status["available"] else (status.get("error") or COMPOSE_NOT_FOUND)
+        except Exception as err:  # noqa: BLE001 - the reason is shown, never raised
+            return _message(err)
+
+    def _editability(self, name: str, raw: list[dict[str, Any]], found: Optional[str], label_file: Optional[str], unavailable: Optional[str]) -> dict[str, Any]:
+        """Section 14.3: whether a stack may be edited and deployed, and why not (in this order: compose is not available, the
+        compose file is not one the plugin may use, a protected container, a hidden one).  ``raw`` are the engine's containers
+        of the project, hidden ones included."""
+        if unavailable:
+            return {"editable": False, "reason": unavailable}
+        if not found:
+            return {"editable": False, "reason": f"the compose file of stack {name} is outside the compose folders (composeRoots): {label_file}" if label_file else f"stack {name} has no compose file under composeRoots"}
+        if any(self._map(c)["protected"] for c in raw):
+            return {"editable": False, "reason": f"stack {name} has a protected container"}
+        if any(self.is_hidden(container_name(c), c.get("Labels") or {}) for c in raw):
+            return {"editable": False, "reason": f"stack {name} has containers this plugin may not change"}
+        return {"editable": True}
+
+    def _stack_with_containers(self, h: HostContext, name: str, items: list[dict[str, Any]], raw: list[dict[str, Any]], unavailable: Optional[str]) -> tuple[dict[str, Any], Optional[str]]:
+        """A stack that has visible containers, with its compose file by the rule of section 12 and its editability."""
+        stack = self._stack_of(h, name, items, None)
+        found = self._compose_file_of(h, name, stack["configFiles"])
+        stack["composeFile"] = found
+        stack.update(self._editability(name, raw, found, stack["configFiles"][0] if stack["configFiles"] else None, unavailable))
+        return stack, found
+
+    def _down_stack_of(self, name: str, file: str, unavailable: Optional[str]) -> dict[str, Any]:
+        """A stack of a root's folder that has no containers at all."""
+        return {**self._down_stack(name, file), **self._editability(name, [], file, None, unavailable)}
+
+    @staticmethod
+    def _by_project(everything: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
+        """The compose project of each engine container, hidden ones included."""
+        groups: dict[str, list[dict[str, Any]]] = {}
+        for c in everything:
             project = (c.get("Labels") or {}).get(COMPOSE_PROJECT)
             if project:
-                projects[project] = projects.get(project, True) and self.is_hidden(container_name(c), c.get("Labels") or {})
-        return {p for p, all_hidden in projects.items() if all_hidden}
+                groups.setdefault(project, []).append(c)
+        return groups
 
     async def stacks(self, host_name: Optional[str] = None) -> dict[str, Any]:
         h = self.host(host_name)
         everything = await self._all_raw_containers(h)
+        unavailable = await self._compose_unavailable(h)
         containers = [self._map(c) for c in self._visible(everything)]
         groups: dict[str, list[dict[str, Any]]] = {}
         for c in containers:
             if c["stack"]:
                 groups.setdefault(c["stack"], []).append(c)
-        stacks = [self._stack_of(name, items, self._compose_file_of(h, name, self._label_files(items))) for name, items in groups.items()]
+        projects = self._by_project(everything)
+        stacks = [self._stack_with_containers(h, name, items, projects.get(name, []), unavailable)[0] for name, items in groups.items()]
         # a folder of a root with a compose file is a stack even without containers (unless all its containers are hidden)
         hidden = {
             (c.get("Labels") or {}).get(COMPOSE_PROJECT) for c in everything
             if (c.get("Labels") or {}).get(COMPOSE_PROJECT) and self.is_hidden(container_name(c), c.get("Labels") or {})
         } - set(groups)
         for name, file in cmp.discover_compose_stacks(self._compose_roots(h)):
-            if name not in groups and name not in hidden:
-                stacks.append(self._down_stack(name, file))
+            if name not in groups and name not in hidden and not self._forbidden_folder(os.path.dirname(file)):
+                stacks.append(self._down_stack_of(name, file, unavailable))
         return {"host": h.name, "stacks": _sorted(stacks, lambda s: s["name"])}
 
     async def _stack_containers(self, h: HostContext, name: str) -> list[dict[str, Any]]:
@@ -1419,18 +1794,51 @@ class DockerService:
 
     async def stack(self, host_name: Optional[str], name: str) -> dict[str, Any]:
         h = self.host(host_name)
-        containers = _sorted([c for c in (self._map(r) for r in await self._raw_containers(h)) if c["stack"] == name], lambda c: c["name"])
+        everything = await self._all_raw_containers(h)
+        unavailable = await self._compose_unavailable(h)
+        containers = _sorted([c for c in (self._map(r) for r in self._visible(everything)) if c["stack"] == name], lambda c: c["name"])
         roots = self._compose_roots(h)
         if containers:
-            stack = self._stack_of(name, containers, self._compose_file_of(h, name, self._label_files(containers)))
+            stack, _found = self._stack_with_containers(h, name, containers, self._by_project(everything).get(name, []), unavailable)
         else:
-            file = cmp.find_root_compose_file(name, roots)
-            if not file or name in await self._hidden_projects(h):
+            # no containers at all: a down stack (a project whose containers are all hidden does not exist)
+            file = None if any((c.get("Labels") or {}).get(COMPOSE_PROJECT) == name for c in everything) else self._root_compose_file(name, roots)
+            if not file:
                 raise DockerError(404, f"no such stack: {name}")
-            stack = self._down_stack(name, file)
+            stack = self._down_stack_of(name, file, unavailable)
         content = cmp.read_compose_file(stack["composeFile"], roots) if stack["composeFile"] else None
         compose_file = {"path": stack["composeFile"], "content": content} if stack["composeFile"] and content is not None else None
         return {"host": h.name, "stack": stack, "containers": containers, "composeFile": compose_file}
+
+    async def stack_logs(self, host_name: Optional[str], name: str, *, tail: Optional[int] = None, since: Optional[str] = None) -> dict[str, Any]:
+        """The merged logs of a stack's containers (each one's tail), oldest first: ``GET /stacks/:name/logs``."""
+        h = self.host(host_name)
+        tail = 100 if tail is None else tail
+        if not isinstance(tail, int) or isinstance(tail, bool) or tail < 1 or tail > 2000:
+            raise DockerError(400, "tail must be a whole number from 1 to 2000")
+        everything = await self._all_raw_containers(h)
+        containers = _sorted([c for c in (self._map(r) for r in self._visible(everything)) if c["stack"] == name], lambda c: c["name"])
+        if not containers:
+            # a stack of a root's folder has no containers and no logs; any other name does not exist
+            known = not any((c.get("Labels") or {}).get(COMPOSE_PROJECT) == name for c in everything) and self._root_compose_file(name, self._compose_roots(h)) is not None
+            if not known:
+                raise DockerError(404, f"no such stack: {name}")
+            return {"host": h.name, "lines": []}
+        per_container = await asyncio.gather(*(self.logs(h.name, c["id"], tail=tail, since=since, timestamps=True) for c in containers))
+
+        # the engine's times have nine fractional digits; padded, the text compares like the time
+        def key(value: Optional[str]) -> str:
+            return re.sub(r"(\.\d*)?Z\Z", lambda m: "." + (m.group(1) or "")[1:].ljust(9, "0") + "Z", value) if value else ""
+
+        merged = [(key(line.get("time")), ci, li, containers[ci], line) for ci, res in enumerate(per_container) for li, line in enumerate(res["lines"])]
+        merged.sort(key=lambda m: (m[0], m[1], m[2]))
+        return {
+            "host": h.name,
+            "lines": [
+                {"container": container["name"], "service": container["service"], "stream": line["stream"], **({"time": line["time"]} if line.get("time") else {}), "text": line["text"]}
+                for _key, _ci, _li, container, line in merged
+            ],
+        }
 
     # -- compose (the docker compose CLI of the server's machine) ---------------------------------------------------
 
@@ -1446,12 +1854,12 @@ class DockerService:
             self._compose_gate = asyncio.Semaphore(MAX_COMPOSE_PROCESSES)
         return self._compose_gate
 
-    async def _run_compose(self, argv: list[str], cwd: str, env: dict[str, str], timeout: float, on_lines: Optional[Callable[[list[str]], None]] = None, gated: bool = True) -> cmp.ComposeRunResult:
+    async def _run_compose(self, argv: list[str], cwd: str, env: dict[str, str], timeout: float, on_lines: Optional[Callable[[list[str]], None]] = None, gated: bool = True, secrets: Optional[list[str]] = None) -> cmp.ComposeRunResult:
         """Runs the CLI (at most 5 compose processes at once besides the operations: more wait)."""
         if not gated:
-            return await cmp.run_compose(argv, cwd, env, timeout, on_lines, self._compose_processes)
+            return await cmp.run_compose(argv, cwd, env, timeout, on_lines, self._compose_processes, secrets)
         async with self._gate():
-            return await cmp.run_compose(argv, cwd, env, timeout, on_lines, self._compose_processes)
+            return await cmp.run_compose(argv, cwd, env, timeout, on_lines, self._compose_processes, secrets)
 
     @staticmethod
     def _scrub(h: HostContext, text: str) -> str:
@@ -1545,12 +1953,12 @@ class DockerService:
         if not info["available"]:
             raise DockerError(409, info.get("error") or COMPOSE_NOT_FOUND)
 
-    def _compose_invocation(self, h: HostContext, args: list[str]) -> tuple[list[str], dict[str, str]]:
+    def _compose_invocation(self, h: HostContext, args: list[str], extra_env: Optional[dict[str, str]] = None) -> tuple[list[str], dict[str, str]]:
         """The CLI's words and the host's connection as docker's global flags (always, the default socket included, so the
         server's own docker context or ``DOCKER_HOST`` can never pick another engine), in a minimal environment."""
         words = self._compose_words()
         c = h.client.connection
-        env = self._compose_env()
+        env = {**self._compose_env(), **(extra_env or {})}
         if cmp.is_legacy_compose(words):
             # docker-compose has no global connection flags: DOCKER_HOST cannot carry separate TLS files
             if c["tls"]:
@@ -1632,7 +2040,7 @@ class DockerService:
         file = self._compose_file_of(h, name, self._label_files(mapped))
         if not file and body.get("file") is not None:
             # ``file`` is only for a stack that has no file by the rule, and it must pass the same checks
-            if not cmp.check_compose_file(body["file"], self._compose_roots(h)):
+            if not cmp.check_compose_file(body["file"], self._compose_roots(h)) or self._forbidden_folder(os.path.dirname(body["file"])):
                 raise DockerError(400, "file must be a compose file under composeRoots")
             file = body["file"]
         if not file:
@@ -1666,10 +2074,13 @@ class DockerService:
                 os.fchmod(fd, 0o600)
             finally:
                 os.close(fd)
+            # the registry logins go to compose as a docker config folder inside the private folder (removed with it): the pulls and builds of ``up`` use them
+            docker_config = self._write_docker_config(private_dir)
+            secret_texts = docker_config[1] if docker_config else []
             argv, env = self._compose_invocation(h, [
                 f"--project-name={name}", f"--file={private_file}", f"--project-directory={os.path.dirname(real)}", "--env-file=/dev/null",
                 "up", "-d", "--remove-orphans", *(["--pull", "always"] if pull else []),
-            ])
+            ], {"DOCKER_CONFIG": docker_config[0]} if docker_config else None)
         except BaseException:
             clean_private()
             raise
@@ -1680,7 +2091,7 @@ class DockerService:
                     shown = [self._scrub(h, x) for x in lines]
                     update({"log": shown, **({"message": shown[-1]} if shown else {})})
 
-                res = await self._run_compose(argv, os.path.dirname(real), env, limit, on_lines, gated=False)
+                res = await self._run_compose(argv, os.path.dirname(real), env, limit, on_lines, gated=False, secrets=secret_texts)
                 shown = [self._scrub(h, x) for x in res.lines]
                 update({"log": shown})
                 self._compose_outcome(res, f"compose did not finish in {self._seconds(limit)} s")
@@ -1729,7 +2140,7 @@ class DockerService:
         status = await self._compose_status(h.name)
         if rules.compose_too_old(status.get("version")):
             raise DockerError(409, f"compose {re.sub(r'^v', '', str(status.get('version')), flags=re.IGNORECASE)} is too old (2.24 or newer)")
-        own_folder = self._stack_own_folder(name, folder)
+        own_folder = None if self._forbidden_folder(folder) else self._stack_own_folder(name, folder)
         _raw_text, raw = await self._compose_config(h, name, file, folder, flags=["--no-env-resolution"])
         self._check_raw_paths(raw, own_folder, folder)
         private_dir = self._make_private_dir()
@@ -2059,6 +2470,9 @@ class DockerService:
         self._assert_compose_host(h.name)
         await self._assert_compose(h.name)
         roots = self._compose_roots(h)
+        # refused like ``up``: a protected container, or hidden ones, of the stack (a write would change what the next ``up`` does to them)
+        unfiltered = await self._stack_containers_unfiltered(h, name)
+        await self._refusing(caller, h.name, event, "stack", name, details, {"stack": name}, lambda: self._assert_stack_changeable(name, unfiltered, h.name))
         visible = [c for c in (self._map(r) for r in await self._raw_containers(h)) if c["stack"] == name]
         existing = self._compose_file_of(h, name, self._label_files(visible))
         # a new stack goes under the first root that exists
@@ -2081,7 +2495,7 @@ class DockerService:
                     except OSError as err:
                         raise DockerError(500, f"cannot create the folder of stack {name}") from err
                 # the folder and the target are never links, and the folder's real path is under a root
-                if not cmp.is_plain_folder_under_root(folder, roots):
+                if not cmp.is_plain_folder_under_root(folder, roots) or self._forbidden_folder(folder):
                     raise DockerError(400, "the folder of the compose file is not a plain folder under composeRoots")
                 mode = 0o644
                 try:
@@ -2151,9 +2565,11 @@ class DockerService:
         h = self.host(host_name)
         self._assert_compose_host(h.name)
         await self._assert_compose(h.name)
-        if await self._stack_containers_unfiltered(h, name):
+        raw = await self._stack_containers_unfiltered(h, name)
+        await self._refusing(caller, h.name, event, "stack", name, details, {"stack": name}, lambda: self._assert_stack_changeable(name, raw, h.name))
+        if raw:
             raise DockerError(409, f"stack {name} still has containers")
-        file = cmp.find_root_compose_file(name, self._compose_roots(h))
+        file = self._root_compose_file(name, self._compose_roots(h))
         if not file:
             raise DockerError(404, f"stack {name} has no compose file under composeRoots")
 
@@ -2357,16 +2773,30 @@ class DockerService:
         container = self._map(await self._resolve(h, ref))
         inspect = await h.client.json("GET", f"/containers/{container['id']}/json")
         spec = spec_rules.mask_spec(await self._spec_of(h, inspect or {}))
+        belongs = await self._stack_of_container(h, container["stack"]) if container["stack"] else None
+        reason: Optional[str] = None
+        warning: Optional[str] = None
         if container["protected"]:
-            reason: Optional[str] = f"container {container['name']} is protected"
-        elif container["stack"]:
-            reason = f"container {container['name']} belongs to stack {container['stack']}; change the stack's compose file"
-        else:
-            reason = None
-        out: dict[str, Any] = {"host": h.name, "spec": spec, "stack": container["stack"], "editable": reason is None}
+            reason = f"container {container['name']} is protected"
+        elif belongs is not None and belongs[1]:
+            reason = f"container {container['name']} belongs to stack {container['stack']}; edit the stack"
+        elif belongs is not None:
+            warning = unmanaged_warning(container["name"], container["stack"])
+        out: dict[str, Any] = {"host": h.name, "spec": spec, "stack": container["stack"]}
+        if belongs is not None:
+            out["stackEditable"] = belongs[0]["editable"]
+        out["editable"] = reason is None
         if reason is not None:
             out["reason"] = reason
+        if warning is not None:
+            out["warning"] = warning
         return out
+
+    async def _stack_of_container(self, h: HostContext, name: str) -> tuple[dict[str, Any], Optional[str]]:
+        """The stack a container belongs to (visible containers) and the compose file the plugin may use for it (None: the stack is not managed)."""
+        everything = await self._all_raw_containers(h)
+        items = _sorted([c for c in (self._map(r) for r in self._visible(everything)) if c["stack"] == name], lambda c: c["name"])
+        return self._stack_with_containers(h, name, items, self._by_project(everything).get(name, []), await self._compose_unavailable(h))
 
     async def _ensure_image(self, h: HostContext, image: str, pull: str, update: Callable[[dict[str, Any]], None]) -> None:
         """Pulls as asked (``missing``: only when the host does not have it; ``never`` fails without it)."""
@@ -2668,11 +3098,13 @@ class DockerService:
         h = self.host(host_name)
         container = self._map(await self._resolve(h, ref))
         properties = {"image": submitted["image"], "recreated": False}
+        # a container of a stack whose compose file the plugin manages is changed through the stack; any other is edited like a standalone one
+        managed = (await self._stack_of_container(h, container["stack"]))[1] is not None if container["stack"] and not container["protected"] else False
 
         def stack_rules() -> None:
             self._assert_not_protected(container)
-            if container["stack"]:
-                raise DockerError(409, f"container {container['name']} belongs to stack {container['stack']}; change the stack's compose file")
+            if managed:
+                raise DockerError(409, f"container {container['name']} belongs to stack {container['stack']}; edit the stack")
             self._assert_not_locked(h.name, container)
 
         await self._refusing(caller, h.name, event, "container", container["name"], f"update container {container['name']}", properties, stack_rules)
@@ -2846,8 +3278,15 @@ class DockerService:
     async def volume(self, host_name: Optional[str], name: str) -> dict[str, Any]:
         h = self.host(host_name)
         assert_path_name("volume", name)
-        raw, used = await asyncio.gather(h.client.json("GET", f"/volumes/{encode_component(name)}"), self._volumes_in_use(h))
-        return {"host": h.name, "volume": self._map_volume(raw, used)}
+        raw, everything = await asyncio.gather(h.client.json("GET", f"/volumes/{encode_component(name)}"), self._all_raw_containers(h))
+        used: set[str] = set()
+        for c in everything:
+            for m in c.get("Mounts") or []:
+                if m.get("Type") == "volume" and m.get("Name"):
+                    used.add(js_str(m["Name"]))
+        # the containers that mount it: visible ones only (a hidden container does not exist)
+        users = [c for c in self._visible(everything) if any(m.get("Type") == "volume" and m.get("Name") == js_str(raw["Name"]) for m in c.get("Mounts") or [])]
+        return {"host": h.name, "volume": self._map_volume(raw, used), "containers": _sorted([{"id": js_str(c["Id"]), "name": container_name(c)} for c in users], lambda c: c["name"])}
 
     async def create_volume(self, host_name: Optional[str], body: dict[str, Any], caller: Caller = None) -> dict[str, Any]:
         name = body.get("name") if isinstance(body, dict) else None
@@ -2982,6 +3421,56 @@ class DockerService:
             lambda: h.client.json("POST", "/networks/create", body=request_body),
         )
         return {"network": (await self.network(h.name, created["Id"]))["network"]}
+
+    async def change_network(self, host_name: Optional[str], network_id: str, action: str, body: Any, caller: Caller = None) -> dict[str, Any]:
+        """Connects a container to a network (``POST /admin/networks/:id/connect``, body ``{ container, aliases? }``) or takes it off
+        (``.../disconnect``, body ``{ container, force? }``).  The container is resolved like any reference (hidden: 404), a protected
+        one is 409, a built-in network other than ``bridge`` is 409, and, without ``allowPrivileged``, a network of a driver that
+        reaches the physical network (macvlan, ipvlan, plugins) is refused for a connect, as for a created container."""
+        event = f"docker.network.{action}"
+        data = body if isinstance(body, dict) else {}
+        shown = str(network_id)[:255]
+        direction = "to" if action == "connect" else "from"
+        await self._refusing(caller, host_name, event, "network", shown, f"{action} a container {direction} network {shown}", {}, self.assert_writable)
+        container_ref = data.get("container")
+        if not isinstance(container_ref, str) or not container_ref.strip():
+            raise DockerError(400, "container must be a container name or id")
+        aliases: Optional[list[str]] = None
+        if action == "connect" and data.get("aliases") is not None:
+            given = data["aliases"]
+            if not isinstance(given, list) or len(given) > 20 or any(not isinstance(a, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,62}", a) for a in given):
+                raise DockerError(400, "aliases must be a list of up to 20 names (letters, digits, _ . -)")
+            aliases = given
+        if action == "disconnect" and data.get("force") is not None and not isinstance(data.get("force"), bool):
+            raise DockerError(400, "force must be true or false")
+        h = self.host(host_name)
+        assert_path_name("network", network_id)
+        raw = await h.client.json("GET", f"/networks/{encode_component(network_id)}")
+        network = js_str(raw["Name"])
+        container = self._map(self._resolve_in(await self._raw_containers(h), container_ref))
+        details = f"{action} container {container['name']} {direction} network {network}"
+        force = data.get("force") is True
+        properties: dict[str, Any] = {"network": network, "container": container["name"]}
+        if aliases:
+            properties["aliases"] = aliases
+        if action == "disconnect":
+            properties["force"] = force
+
+        def rules_check() -> None:
+            if network in BUILTIN_NETWORKS and network != "bridge":
+                raise DockerError(409, f"{network} is a built-in network")
+            self._assert_not_protected(container)
+            self._assert_not_locked(h.name, container)
+            if action == "connect" and self.settings.allow_privileged is not True:
+                self._refuse_network_driver(network, js_str(raw.get("Driver") if raw.get("Driver") is not None else ""))
+
+        await self._refusing(caller, h.name, event, "network", network, details, properties, rules_check)
+        if action == "connect":
+            request_body: dict[str, Any] = {"Container": container["id"], **({"EndpointConfig": {"Aliases": aliases}} if aliases else {})}
+        else:
+            request_body = {"Container": container["id"], "Force": force}
+        await self._audited(caller, h.name, event, "network", network, details, properties, lambda: h.client.request("POST", f"/networks/{raw['Id']}/{action}", body=request_body))
+        return {"ok": True}
 
     async def remove_network(self, host_name: Optional[str], network_id: str, caller: Caller = None) -> dict[str, Any]:
         await self._refusing(

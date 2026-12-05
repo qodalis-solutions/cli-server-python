@@ -1,0 +1,7 @@
+{
+  "request": "POST /admin/networks/nope/connect {\"container\":\"toolbox\"}",
+  "status": 404,
+  "body": {
+    "error": "network nope not found"
+  }
+}

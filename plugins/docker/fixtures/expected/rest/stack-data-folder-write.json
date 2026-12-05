@@ -1,0 +1,7 @@
+{
+  "request": "PUT /admin/stacks/holder/compose {\"content\":\"services:\\n  web:\\n    image: nginx:1.27\\n\"}",
+  "status": 400,
+  "body": {
+    "error": "the folder of the compose file is not a plain folder under composeRoots"
+  }
+}

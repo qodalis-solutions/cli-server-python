@@ -7,6 +7,7 @@ fake (``cli-server-node/src/__tests__/docker/fake-engine.ts``)."""
 from __future__ import annotations
 
 import asyncio
+import base64
 import hashlib
 import http
 import json
@@ -43,6 +44,12 @@ def _frame(stream: str, text: str) -> bytes:
 
 def _compact(value: Any) -> bytes:
     return json.dumps(value, separators=(",", ":")).encode("utf-8")
+
+
+def _registry_host(server: str) -> str:
+    """``https://Registry.Example.com/v1/`` -> ``registry.example.com``; Docker Hub is ``docker.io``."""
+    host = re.sub(r"^[a-z][a-z0-9+.-]*://", "", server.lower()).split("/")[0]
+    return "docker.io" if host in ("docker.io", "index.docker.io", "registry-1.docker.io") else host
 
 
 def _epoch(text: str) -> float:
@@ -210,6 +217,10 @@ class FakeEngine:
 
         self._call(send)
 
+    def set_config_files_label(self, label: Optional[str]) -> None:
+        """From now on the compose files label of every container is this (a test points it into the plugin's private folder)."""
+        self.config_files_label = label
+
     def calls(self, method: str, prefix: str) -> list[dict[str, Any]]:
         """The requests of ``method`` whose path starts with ``prefix``."""
         return [r for r in list(self.requests) if r["method"] == method and r["path"].startswith(prefix)]
@@ -312,10 +323,23 @@ class FakeEngine:
 
     def _networks(self) -> list[dict[str, Any]]:
         gone = self._gone_project()
-        return [
+        listed = [
             n for n in [*_json("networks.json"), *self._created_networks]
             if n["Name"] not in self._removed_networks and (not gone or (n.get("Labels") or {}).get("com.docker.compose.project") != gone)
         ]
+        out = []
+        for n in listed:
+            # a running container made by a test has an endpoint on each network it is on
+            joined = [c for c in self._created if c["state"] in ("running", "paused") and n["Name"] in c["networks"]]
+            if not joined:
+                out.append(n)
+                continue
+            out.append({**n, "Containers": {
+                **(n.get("Containers") or {}),
+                **{c["id"]: {"Name": c["name"], "EndpointID": c["networks"][n["Name"]]["EndpointID"], "MacAddress": c["networks"][n["Name"]]["MacAddress"],
+                             "IPv4Address": f"{c['networks'][n['Name']]['IPAddress']}/16", "IPv6Address": ""} for c in joined},
+            }})
+        return out
 
     def _volumes(self) -> list[dict[str, Any]]:
         return [v for v in [*_json("volumes.json")["Volumes"], *self._created_volumes] if v["Name"] not in self._removed_volumes]
@@ -382,6 +406,13 @@ class FakeEngine:
             entry: dict[str, Any] = {"method": method, "path": path, "query": query}
             if body is not None and method in ("POST", "DELETE"):
                 entry["body"] = body
+            if headers.get("x-registry-auth"):
+                try:
+                    padded = headers["x-registry-auth"] + "=" * (-len(headers["x-registry-auth"]) % 4)
+                    entry["registryAuth"] = json.loads(base64.urlsafe_b64decode(padded).decode("utf-8"))
+                except ValueError:
+                    pass
+            registry_header = headers.get("x-registry-auth")
             if headers.get("upgrade"):
                 entry["query"] = {}
                 self.requests.append(entry)
@@ -402,7 +433,7 @@ class FakeEngine:
                 await writer.drain()
                 return
             try:
-                await self._route(method, path, query, body, writer)
+                await self._route(method, path, query, body, writer, entry.get("registryAuth") if registry_header else None)
             except Exception as err:  # noqa: BLE001
                 self._fail(writer, 500, f"fake engine: {err}")
             await writer.drain()
@@ -419,7 +450,7 @@ class FakeEngine:
             self._event_followers = [w for w in self._event_followers if w is not writer]
             writer.close()
 
-    async def _route(self, method: str, path: str, query: dict[str, str], body: Any, writer: asyncio.StreamWriter) -> None:
+    async def _route(self, method: str, path: str, query: dict[str, str], body: Any, writer: asyncio.StreamWriter, registry_auth: Optional[dict[str, Any]] = None) -> None:
         send, fail = (lambda status, payload=None: self._send(writer, status, payload)), (lambda status, text: self._fail(writer, status, text))
         if method == "GET" and path == "/version":
             return send(200, _json("version.json"))
@@ -525,6 +556,22 @@ class FakeEngine:
             if made:
                 made["hostConfig"].update(body or {})
             return send(200, {"Warnings": []})
+        m = re.match(r"^/networks/([^/]+)/disconnect$", path)
+        if m and method == "POST":
+            ref = unquote(m.group(1))
+            network = next((n for n in self._networks() if n["Name"] == ref or n["Id"] == ref), None)
+            if not network:
+                return fail(404, f"network {ref} not found")
+            given = body or {}
+            c = self._find_container(str(given.get("Container") or ""))
+            if not c:
+                return fail(404, f"No such container: {given.get('Container')}")
+            made = next((x for x in self._created if x["id"] == c["Id"]), None)
+            if made:
+                if network["Name"] not in made["networks"]:
+                    return fail(400, f"container {made['id']} is not connected to network {network['Name']}")
+                del made["networks"][network["Name"]]
+            return send(200)
         m = re.match(r"^/networks/([^/]+)/connect$", path)
         if m and method == "POST":
             ref = unquote(m.group(1))
@@ -564,8 +611,10 @@ class FakeEngine:
         # images
         if method == "GET" and path == "/images/json":
             return send(200, _json("images.json"))
+        if method == "POST" and path == "/auth":
+            return self._auth(body, writer)
         if method == "POST" and path == "/images/create":
-            return await self._pull(query, writer)
+            return await self._pull(query, writer, registry_auth)
         if method == "POST" and path == "/images/prune":
             return send(200, _json("images-prune.json"))
         m = re.match(r"^/images/(.+)$", path)
@@ -725,8 +774,35 @@ class FakeEngine:
         if action == "unpause":
             return self._send(writer, 204) if state == "paused" else self._fail(writer, 409, f"Container {c['Id']} is not paused")
 
-    async def _pull(self, query: dict[str, str], writer: asyncio.StreamWriter) -> None:
+    def _auth(self, body: Any, writer: asyncio.StreamWriter) -> None:
+        """``POST /auth``: one fixture user per registry (``registries.json``); any other login is the engine's 401 text."""
+        given = body or {}
+        server = _registry_host(str(given.get("serveraddress") or ""))
+        user = _json("registries.json").get(server)
+        if user and user["username"] == given.get("username") and user["password"] == given.get("password"):
+            return self._send(writer, 200, {"IdentityToken": "", "Status": "Login Succeeded"})
+        self._fail(writer, 401, f"Get \"https://{'registry-1.docker.io' if server == 'docker.io' else server}/v2/\": unauthorized: incorrect username or password")
+
+    @staticmethod
+    def _registry_of(repo: str) -> tuple[str, bool]:
+        """The registry of a repo and whether it needs a login: every image of a fixture registry, and the private repos of Docker Hub."""
+        first = repo.split("/")[0]
+        registries = _json("registries.json")
+        server = _registry_host(first) if "/" in repo and ("." in first or ":" in first or first == "localhost") else "docker.io"
+        private = repo in (registries.get("docker.io") or {}).get("privateRepos", []) if server == "docker.io" else server in registries
+        return server, private
+
+    async def _pull(self, query: dict[str, str], writer: asyncio.StreamWriter, registry_auth: Optional[dict[str, Any]] = None) -> None:
         repo = re.sub(r"@.*$", "", query.get("fromImage", ""))
+        server, private = self._registry_of(repo)
+        if private:
+            # the engine pulls with the login of the X-Registry-Auth header: without the right one the registry says no
+            user = _json("registries.json").get(server)
+            given = registry_auth or {}
+            if not user or given.get("username") != user["username"] or given.get("password") != user["password"]:
+                host = "registry-1.docker.io" if server == "docker.io" else server
+                name = repo if server == "docker.io" else repo[repo.index("/") + 1:]
+                return self._fail(writer, 401, f"Head \"https://{host}/v2/{name}/manifests/{query.get('tag') or 'latest'}\": unauthorized: authentication required")
         file = f"pull-{repo.replace('/', '_')}.json"
         if not _exists(file):
             return self._fail(writer, 404, f"pull access denied for {repo}, repository does not exist or may require 'docker login'")

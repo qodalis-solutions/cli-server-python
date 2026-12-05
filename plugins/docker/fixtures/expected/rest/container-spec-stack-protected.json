@@ -1,0 +1,31 @@
+{
+  "request": "GET /admin/containers/db/spec",
+  "status": 200,
+  "body": {
+    "host": "local",
+    "spec": {
+      "name": "db",
+      "image": "postgres:17",
+      "entrypoint": [
+        ""
+      ],
+      "env": [
+        "POSTGRES_USER=shop",
+        "POSTGRES_PASSWORD=••••••"
+      ],
+      "mounts": [
+        {
+          "type": "volume",
+          "source": "shop_pgdata",
+          "destination": "/var/lib/postgresql/data"
+        }
+      ],
+      "networkMode": "shop_default",
+      "restartPolicy": "always"
+    },
+    "stack": "shop",
+    "stackEditable": false,
+    "editable": false,
+    "reason": "container db is protected"
+  }
+}

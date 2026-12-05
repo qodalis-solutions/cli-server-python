@@ -1,0 +1,7 @@
+{
+  "request": "POST /admin/networks/host/disconnect {\"container\":\"web\"}",
+  "status": 409,
+  "body": {
+    "error": "host is a built-in network"
+  }
+}

@@ -1,0 +1,51 @@
+{
+  "request": "GET /stacks/shop/logs?since=2026-12-04T08:00:06Z",
+  "status": 200,
+  "body": {
+    "host": "local",
+    "lines": [
+      {
+        "container": "db",
+        "service": "db",
+        "stream": "stdout",
+        "time": "2026-12-04T08:00:06.000000000Z",
+        "text": "database system is ready to accept connections"
+      },
+      {
+        "container": "db",
+        "service": "db",
+        "stream": "stdout",
+        "time": "2026-12-04T09:00:00.000000000Z",
+        "text": "checkpoint complete: wrote 12 buffers (0.1%)"
+      },
+      {
+        "container": "web",
+        "service": "web",
+        "stream": "stdout",
+        "time": "2026-12-04T10:00:01.123456789Z",
+        "text": "/docker-entrypoint.sh: Configuration complete; ready for start up"
+      },
+      {
+        "container": "web",
+        "service": "web",
+        "stream": "stdout",
+        "time": "2026-12-04T10:05:12.000000001Z",
+        "text": "172.20.0.1 - - \"GET / HTTP/1.1\" 200 615"
+      },
+      {
+        "container": "web",
+        "service": "web",
+        "stream": "stderr",
+        "time": "2026-12-04T10:07:30.500000000Z",
+        "text": "2026/12/04 10:07:30 [warn] 29#29: upstream server temporarily disabled"
+      },
+      {
+        "container": "web",
+        "service": "web",
+        "stream": "stdout",
+        "time": "2026-12-04T10:10:45.250000000Z",
+        "text": "172.20.0.1 - - \"GET /health HTTP/1.1\" 200 2"
+      }
+    ]
+  }
+}

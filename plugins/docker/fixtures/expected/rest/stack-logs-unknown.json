@@ -1,0 +1,7 @@
+{
+  "request": "GET /stacks/nope/logs",
+  "status": 404,
+  "body": {
+    "error": "no such stack: nope"
+  }
+}

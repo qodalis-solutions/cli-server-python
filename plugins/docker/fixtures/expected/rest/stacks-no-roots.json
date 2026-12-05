@@ -1,0 +1,45 @@
+{
+  "request": "GET /stacks",
+  "status": 200,
+  "body": {
+    "host": "local",
+    "stacks": [
+      {
+        "name": "jobs",
+        "state": "partial",
+        "containers": 2,
+        "running": 1,
+        "services": [
+          "scheduler",
+          "worker"
+        ],
+        "workingDir": "/srv/jobs",
+        "configFiles": [
+          "/srv/jobs/compose.yaml",
+          "/srv/jobs/compose.override.yaml"
+        ],
+        "composeFile": null,
+        "editable": false,
+        "reason": "no composeRoots are set"
+      },
+      {
+        "name": "shop",
+        "state": "partial",
+        "containers": 3,
+        "running": 2,
+        "services": [
+          "cache",
+          "db",
+          "web"
+        ],
+        "workingDir": "/srv/shop",
+        "configFiles": [
+          "/srv/shop/docker-compose.yml"
+        ],
+        "composeFile": null,
+        "editable": false,
+        "reason": "no composeRoots are set"
+      }
+    ]
+  }
+}

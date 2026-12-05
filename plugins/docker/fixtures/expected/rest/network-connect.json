@@ -1,0 +1,7 @@
+{
+  "request": "POST /admin/networks/backnet/connect {\"container\":\"toolbox\"}",
+  "status": 200,
+  "body": {
+    "ok": true
+  }
+}

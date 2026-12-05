@@ -21,7 +21,8 @@ EXPECTED_TREE = {
     "rm": {}, "exec": {}, "run": {}, "create": {}, "update": {}, "images": {"prune": {}}, "pull": {}, "rmi": {},
     "stacks": {"show": {}, "up": {}, "start": {}, "stop": {}, "restart": {}, "pull": {}, "down": {}, "rm": {}},
     "volumes": {"inspect": {}, "create": {}, "rm": {}, "prune": {}},
-    "networks": {"inspect": {}, "create": {}, "rm": {}, "prune": {}},
+    "networks": {"inspect": {}, "create": {}, "connect": {}, "disconnect": {}, "rm": {}, "prune": {}},
+    "registries": {}, "login": {}, "logout": {},
     "system": {"info": {}, "df": {}, "events": {}},
 }
 

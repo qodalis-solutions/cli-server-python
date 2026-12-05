@@ -1,0 +1,7 @@
+{
+  "request": "PUT /admin/registries/registry.example.com {}",
+  "status": 400,
+  "body": {
+    "error": "username or password is required"
+  }
+}

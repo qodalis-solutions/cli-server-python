@@ -1,0 +1,13 @@
+{
+  "request": "POST /admin/registries {\"server\":\"https://index.docker.io/v1/\",\"username\":\"hubuser\",\"password\":\"***\"}",
+  "status": 201,
+  "body": {
+    "registry": {
+      "server": "docker.io",
+      "username": "hubuser",
+      "addedBy": "anonymous",
+      "addedAt": "2026-12-04T10:15:00Z",
+      "updatedAt": "2026-12-04T10:15:00Z"
+    }
+  }
+}

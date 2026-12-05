@@ -26,6 +26,8 @@ IN_PLACE_FIELDS = frozenset({"restartPolicy", "maxRetries", "memoryBytes", "memo
 MIN_MEMORY_BYTES = 6291456
 MAX_SAFE_INTEGER = 9007199254740991
 COMPOSE_LABEL_PREFIX = "com.docker.compose."
+#: Dropped when a stack's container is recreated by hand: the next ``docker compose up`` then recreates it from its file.
+COMPOSE_CONFIG_HASH = "com.docker.compose.config-hash"
 DEFAULT_SHM = 67108864
 _SPEC_NAME = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}")
 _NETWORK_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,254}")
@@ -939,6 +941,10 @@ def _drop(source: Optional[dict[str, Any]], keys: list[str]) -> dict[str, Any]:
 def recreate_body(inspect: Any, mapped: dict[str, Any]) -> dict[str, Any]:
     """The create body of a recreate: the container's own configuration with the fields the spec expresses replaced."""
     body: dict[str, Any] = {**_drop((inspect or {}).get("Config"), CONFIG_KEYS), **mapped["config"]}
+    # the compose labels of the old container stay (they are reserved in the spec, so the spec never carries them): a stack still knows its container; not the config hash
+    kept = {k: v for k, v in (((inspect or {}).get("Config") or {}).get("Labels") or {}).items() if k.startswith(COMPOSE_LABEL_PREFIX) and k != COMPOSE_CONFIG_HASH}
+    if kept:
+        body["Labels"] = {**(mapped["config"].get("Labels") or {}), **kept}
     body["HostConfig"] = {**_drop((inspect or {}).get("HostConfig"), HOST_CONFIG_KEYS), **mapped["hostConfig"]}
     if mapped["networking"]:
         body["NetworkingConfig"] = mapped["networking"]

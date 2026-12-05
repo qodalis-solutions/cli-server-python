@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import shutil
 import tempfile
@@ -27,6 +28,8 @@ class ComposeCall:
     cwd: str = ""
     args: list[str] = field(default_factory=list)
     env: dict[str, str] = field(default_factory=dict)
+    #: The other ``<key>=<value>`` lines of the call (``up-file-mode``, ``docker-config-content``, ...).
+    records: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass
@@ -64,6 +67,8 @@ class DockerHarness:
                     call.args.append(line[4:])
                 elif line.startswith("env."):
                     call.env[line[4:line.index("=")]] = line[line.index("=") + 1:]
+                elif "=" in line:
+                    call.records[line[:line.index("=")]] = line[line.index("=") + 1:]
             calls.append(call)
         return calls
 
@@ -93,6 +98,7 @@ class DockerHarness:
 def start_docker(
     *, settings: Optional[dict[str, Any]] = None, engine: Optional[dict[str, Any]] = None, unix: bool = False, no_mount: bool = False,
     mcp: bool = False, with_audit: bool = True, no_data_dir: bool = False, protect: Optional[Callable[[Any], Any]] = None, testing: Optional[dict[str, Any]] = None,
+    logs: Optional[list[str]] = None,
 ) -> DockerHarness:
     directory = tempfile.mkdtemp(prefix="qd-") if unix else None
     # The fixtures' /srv is a real folder here, so the compose file can be read (it must be under a composeRoot)
@@ -137,6 +143,14 @@ def start_docker(
         .set_console_dir(False)
         .set_testing(**{"stats_gap_seconds": 0, "now": lambda: FIXTURE_NOW, "new_id": new_id, "suffix": suffix, "progress_tick_seconds": 0, **(testing or {})})
     )
+    if logs is not None:
+        class _Collect(logging.Handler):
+            def emit(self, record: logging.LogRecord) -> None:
+                logs.append(record.getMessage())
+
+        collector = logging.Logger("qd-test-docker")
+        collector.addHandler(_Collect())
+        builder.set_logger(collector)
     if not no_data_dir:
         builder.set_data_dirs(plugin_data_dir, server_data_dir)
     if with_audit:

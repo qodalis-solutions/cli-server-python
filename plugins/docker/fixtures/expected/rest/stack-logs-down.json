@@ -1,0 +1,8 @@
+{
+  "request": "GET /stacks/analytics/logs",
+  "status": 200,
+  "body": {
+    "host": "local",
+    "lines": []
+  }
+}

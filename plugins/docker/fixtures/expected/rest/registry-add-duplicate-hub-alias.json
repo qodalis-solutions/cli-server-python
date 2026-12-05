@@ -1,0 +1,7 @@
+{
+  "request": "POST /admin/registries {\"server\":\"registry-1.docker.io\",\"username\":\"hubuser\",\"password\":\"***\"}",
+  "status": 409,
+  "body": {
+    "error": "registry docker.io already exists"
+  }
+}

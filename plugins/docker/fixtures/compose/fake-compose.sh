@@ -6,7 +6,8 @@
 #   cwd=<working directory>
 #   arg=<argument>          (one line per argument, in order)
 #   env.<NAME>=<value>      (NO_COLOR, COMPOSE_INTERACTIVE_NO_CLI, COMPOSE_MENU, DOCKER_HOST, DOCKER_CONTEXT,
-#                            COMPOSE_FILE, TEST_LISTED, TEST_SECRET, HOME, PATH)
+#                            COMPOSE_FILE, TEST_LISTED, TEST_SECRET, HOME, PATH), then `docker-config=<DOCKER_CONFIG>` when that
+#                           variable is set
 # then behaves by the sub-command and by the project name (the value of -p or --project-name=):
 #   version               prints v5.7.1
 #   config                exit 0, or exit 1 with a message on stderr when the file (-f) contains INVALID. With
@@ -16,8 +17,13 @@
 #                         copy the plugin resolves again) is printed as it is, as compose renders its own output; `--no-env-resolution`
 #                         and the other flags change nothing
 #   up                    records the mode and the content (one line) of the file it was given (-f / --file=) as
-#                         `up-file-mode=` and `up-file-content=` in the log, then behaves by the project:
+#                         `up-file-mode=` and `up-file-content=` in the log, and, when DOCKER_CONFIG is set and holds a
+#                         config.json, `docker-config-mode=`, `docker-config-folder-mode=` and `docker-config-content=`
+#                         (the config.json with every `auth` decoded and its password replaced by `***`: `user:***`), and
+#                         `docker-config-plugins=<link target>` when `$DOCKER_CONFIG/cli-plugins` is a symbolic link,
+#                         then behaves by the project:
 #                         project fail-*  : output, then "Error: boom" on stderr, exit 1
+#                         project leak-*  : prints the config.json of DOCKER_CONFIG and each auth decoded (user:password), exit 0
 #                         project slow-*  : sleeps 30 s (the plugin kills it at its time limit)
 #                         project ansi-*  : coloured output and a line of 3000 characters
 #                         project many-*  : 250 lines
@@ -35,6 +41,7 @@ LOG="${FAKE_COMPOSE_LOG:-/dev/null}"
   echo "env.COMPOSE_MENU=$COMPOSE_MENU"
   echo "env.DOCKER_HOST=$DOCKER_HOST"
   echo "env.DOCKER_CONTEXT=$DOCKER_CONTEXT"
+  [ -n "$DOCKER_CONFIG" ] && echo "docker-config=$DOCKER_CONFIG"
   echo "env.COMPOSE_FILE=$COMPOSE_FILE"
   echo "env.TEST_LISTED=$TEST_LISTED"
   echo "env.TEST_SECRET=$TEST_SECRET"
@@ -78,9 +85,33 @@ case "$sub" in
     if [ -n "$file" ]; then
       { echo "up-file-mode=$(ls -ln "$file" 2>/dev/null | cut -c1-10)"; printf 'up-file-content=%s\n' "$(tr '\n' ' ' < "$file" 2>/dev/null)"; } >> "$LOG"
     fi
+    if [ -n "$DOCKER_CONFIG" ] && [ -f "$DOCKER_CONFIG/config.json" ]; then
+      content=$(cat "$DOCKER_CONFIG/config.json")
+      for b in $(printf '%s' "$content" | grep -o '"auth":"[^"]*"' | sed 's/^"auth":"\(.*\)"$/\1/'); do
+        plain=$(printf '%s' "$b" | base64 -d 2>/dev/null || printf '%s' "$b" | base64 -D 2>/dev/null)
+        content=$(printf '%s' "$content" | sed "s#$b#${plain%%:*}:***#")
+      done
+      {
+        echo "docker-config-mode=$(ls -ln "$DOCKER_CONFIG/config.json" 2>/dev/null | cut -c1-10)"
+        echo "docker-config-folder-mode=$(ls -ldn "$DOCKER_CONFIG" 2>/dev/null | cut -c1-10)"
+        printf 'docker-config-content=%s\n' "$content"
+        [ -L "$DOCKER_CONFIG/cli-plugins" ] && echo "docker-config-plugins=$(readlink "$DOCKER_CONFIG/cli-plugins")"
+      } >> "$LOG"
+    fi
     case "$project" in
       slow-*) sleep 30 ;;
       fail-*) echo " Container $project-web  Creating"; echo "Error: boom" >&2; exit 1 ;;
+      leak-*)
+        # a CLI that echoes the logins it was given: the raw config.json and each auth decoded (the plugin must blank every password)
+        echo " Container $project-web  Creating"
+        if [ -n "$DOCKER_CONFIG" ] && [ -f "$DOCKER_CONFIG/config.json" ]; then
+          cat "$DOCKER_CONFIG/config.json"; echo
+          for b in $(grep -o '"auth":"[^"]*"' "$DOCKER_CONFIG/config.json" | sed 's/^"auth":"\(.*\)"$/\1/'); do
+            echo "login $b"
+            { printf '%s\n' "$b" | base64 -d 2>/dev/null || printf '%s\n' "$b" | base64 -D; }
+            echo
+          done
+        fi ;;
       ansi-*)
         printf '\033[32m Container %s-web  Created\033[0m\n' "$project"
         printf 'x%.0s' $(seq 1 3000); echo

@@ -1,0 +1,13 @@
+{
+  "request": "PUT /admin/registries/https%3A%2F%2FRegistry.Example.com%2Fv2%2F {\"username\":\"ci\"}",
+  "status": 200,
+  "body": {
+    "registry": {
+      "server": "registry.example.com",
+      "username": "ci",
+      "addedBy": "anonymous",
+      "addedAt": "2026-12-04T10:15:00Z",
+      "updatedAt": "2026-12-04T10:15:00Z"
+    }
+  }
+}

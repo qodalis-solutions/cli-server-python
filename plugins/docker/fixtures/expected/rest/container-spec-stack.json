@@ -25,7 +25,8 @@
       "restartPolicy": "unless-stopped"
     },
     "stack": "shop",
+    "stackEditable": true,
     "editable": false,
-    "reason": "container web belongs to stack shop; change the stack's compose file"
+    "reason": "container web belongs to stack shop; edit the stack"
   }
 }

@@ -1,0 +1,7 @@
+{
+  "request": "GET /stacks/holder",
+  "status": 404,
+  "body": {
+    "error": "no such stack: holder"
+  }
+}

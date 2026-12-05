@@ -1,0 +1,7 @@
+{
+  "request": "POST /admin/registries/registry.example.com/test?host=remote",
+  "status": 502,
+  "body": {
+    "error": "cannot reach Docker at remote: connection refused"
+  }
+}
