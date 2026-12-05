@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "qodalis-cli-server-plugin-docker"
-version = "1.0.0b40"
+version = "1.0.0b41"
 description = "Docker containers, images, stacks, volumes and networks plugin for Qodalis CLI servers: commands, API, MCP, exec socket and Console page"
 readme = "README.md"
 license = "MIT"
@@ -37,7 +37,7 @@ dependencies = [
 [project.optional-dependencies]
 # a protected server: the exec socket ends a session when its user signs out or loses docker:exec, which needs the
 # users plugin's socket_access_state (a session that cannot be supervised is refused)
-users = ["qodalis-cli-server-plugin-users>=1.0.0b40"]
+users = ["qodalis-cli-server-plugin-users>=1.0.0b41"]
 
 [project.entry-points."qodalis_cli.plugins"]
 docker = "qodalis_cli_docker.plugin:create_plugin"
