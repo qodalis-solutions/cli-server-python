@@ -748,3 +748,39 @@ def test_a_failed_write_leaves_no_temporary_file(monkeypatch: Any) -> None:
         assert "pw" not in repr(entry)
     finally:
         shutil.rmtree(folder, ignore_errors=True)
+
+
+def test_a_password_split_across_two_reads_with_the_cut_inside_it_leaves_no_prefix() -> None:
+    import asyncio
+
+    from qodalis_cli_docker import compose as cmp
+
+    secret = "Zk3x-fixture-secret-91"
+    script = (
+        "import sys,time\n"
+        f"sys.stdout.write('x' * ({cmp.MAX_LINE} - 5) + '{secret[:5]}'); sys.stdout.flush(); time.sleep(0.5)\n"
+        f"sys.stdout.write('{secret[5:]}' + 'y' * 5000 + '\\n')\n"
+    )
+    res = asyncio.run(cmp.run_compose([os.sys.executable, "-c", script], os.getcwd(), dict(os.environ), 20, secrets=[secret]))
+    shown = "\n".join(res.lines) + res.text
+    assert "***" in shown
+    for k in range(3, len(secret) + 1):
+        assert secret[:k] not in shown, secret[:k]
+
+
+def test_a_never_ending_line_cut_inside_a_password_leaves_no_prefix_of_3_or_more() -> None:
+    import asyncio
+
+    from qodalis_cli_docker import compose as cmp
+
+    secret = "Zk3x-fixture-secret-91"
+    script = (
+        "import sys,time\n"
+        f"sys.stdout.write('x' * ({cmp.MAX_LINE} - 5) + '{secret[:8]}'); sys.stdout.flush(); time.sleep(0.5)\n"
+        f"sys.stdout.write('{secret[8:]}' + 'y' * 5000 + '\\n')\n"
+    )
+    res = asyncio.run(cmp.run_compose([os.sys.executable, "-c", script], os.getcwd(), dict(os.environ), 20, secrets=[secret]))
+    shown = "\n".join(res.lines) + res.text
+    assert "***" in shown
+    for k in range(3, len(secret) + 1):
+        assert secret[:k] not in shown, secret[:k]
