@@ -1,0 +1,17 @@
+{
+  "request": "GET /api/v1/qcli/weather/current?location=35.68%2C%20139.69",
+  "status": 200,
+  "body": {
+    "query": "35.68, 139.69",
+    "location": "35.68, 139.69",
+    "condition": "Drizzle",
+    "temperatureC": 11,
+    "feelsLikeC": 11,
+    "humidity": 90,
+    "windKmh": 4,
+    "windDirection": "NNW",
+    "visibilityKm": 5.9,
+    "pressureHpa": 1016,
+    "observedAt": "2026-12-07T13:15:00Z"
+  }
+}

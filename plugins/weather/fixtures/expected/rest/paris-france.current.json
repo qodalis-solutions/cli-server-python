@@ -1,0 +1,17 @@
+{
+  "request": "GET /api/v1/qcli/weather/current?location=Paris%2C%20France",
+  "status": 200,
+  "body": {
+    "query": "Paris, France",
+    "location": "Paris, France",
+    "condition": "Overcast",
+    "temperatureC": 1,
+    "feelsLikeC": -1,
+    "humidity": 89,
+    "windKmh": 3,
+    "windDirection": "NE",
+    "visibilityKm": 11.2,
+    "pressureHpa": 1041,
+    "observedAt": "2026-12-07T13:15:00Z"
+  }
+}

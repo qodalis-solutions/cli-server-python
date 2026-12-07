@@ -1,0 +1,7 @@
+{
+  "request": "GET /api/v1/qcli/weather/current?location=Qzxqzxnowhere",
+  "status": 404,
+  "body": {
+    "error": "place not found: Qzxqzxnowhere"
+  }
+}

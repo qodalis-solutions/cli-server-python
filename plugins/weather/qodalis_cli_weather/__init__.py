@@ -5,7 +5,14 @@ __plugin_icon__ = "🌤️"
 
 from .weather_api import WEATHER_API_PREFIX, create_weather_router
 from .weather_builder import WEATHER_CONSOLE_PAGE, CliWeatherBuilder, CliWeatherPlugin
-from .weather_data import WeatherCache, fetch_weather_data, map_weather
+from .weather_data import (
+    PlaceNotFoundError,
+    WeatherCache,
+    fetch_json,
+    fetch_weather_answer,
+    map_current_weather,
+    map_weather_forecast,
+)
 from .weather_module import DEFAULT_WEATHER_LOCATION, WeatherModule
 
 __all__ = [
@@ -14,9 +21,12 @@ __all__ = [
     "WEATHER_CONSOLE_PAGE",
     "CliWeatherBuilder",
     "CliWeatherPlugin",
+    "PlaceNotFoundError",
     "WeatherCache",
     "WeatherModule",
     "create_weather_router",
-    "fetch_weather_data",
-    "map_weather",
+    "fetch_json",
+    "fetch_weather_answer",
+    "map_current_weather",
+    "map_weather_forecast",
 ]

@@ -1,0 +1,9 @@
+[
+  { "name": "london", "place": "London", "geocoding": "geocoding-london.json", "forecast": "forecast-london.json" },
+  { "name": "paris-france", "place": "Paris, France", "geocoding": "geocoding-paris.json", "forecast": "forecast-paris.json" },
+  { "name": "coordinates", "place": "35.68, 139.69", "geocoding": null, "forecast": "forecast-coordinates.json" },
+  { "name": "not-found", "place": "Qzxqzxnowhere", "geocoding": "geocoding-not-found.json", "forecast": null },
+  { "name": "missing-values", "place": "Nowhereville", "geocoding": "geocoding-missing.json", "forecast": "forecast-missing.json" },
+  { "name": "integer-coordinates", "place": "10, 20", "geocoding": null, "forecast": "forecast-integer-coordinates.json" },
+  { "name": "rounding-midpoints", "place": "-12.5, 130", "geocoding": null, "forecast": "forecast-midpoints.json" }
+]

@@ -28,7 +28,7 @@ def settings() -> list[CliConfigSettingDefinition]:
 
 
 async def create_plugin(context: Any) -> Any:
-    provider = await context.settings(title="Weather", description="The weather commands (wttr.in)", settings=settings())
+    provider = await context.settings(title="Weather", description="The weather commands (Open-Meteo)", settings=settings())
     return CliWeatherBuilder().set_default_location(
         lambda: str(provider.value("settings", "defaultLocation") or DEFAULT_WEATHER_LOCATION),
     ).build()

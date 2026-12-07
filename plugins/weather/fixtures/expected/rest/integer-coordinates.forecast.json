@@ -1,0 +1,31 @@
+{
+  "request": "GET /api/v1/qcli/weather/forecast?location=10%2C%2020",
+  "status": 200,
+  "body": {
+    "query": "10, 20",
+    "location": "10, 20",
+    "days": [
+      {
+        "date": "2026-12-07",
+        "condition": "Clear",
+        "minC": 19,
+        "maxC": 31,
+        "rain": 0
+      },
+      {
+        "date": "2026-12-08",
+        "condition": "Mainly clear",
+        "minC": 20,
+        "maxC": 32,
+        "rain": 0
+      },
+      {
+        "date": "2026-12-09",
+        "condition": "Partly cloudy",
+        "minC": 18,
+        "maxC": 30,
+        "rain": 5
+      }
+    ]
+  }
+}

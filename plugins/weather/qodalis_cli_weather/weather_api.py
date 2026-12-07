@@ -1,4 +1,5 @@
-"""The weather plugin's API (``/api/v1/qcli/weather``): ``GET /current`` and ``GET /forecast``, cached per place.
+"""The weather plugin's API (``/api/v1/qcli/weather``): ``GET /current`` and ``GET /forecast``, cached per place
+(400 for a place over 100 characters or ``days`` not 1-3, 404 for a place that is not found, 502 when Open-Meteo fails).
 Like the commands, the routes need a signed-in caller on a protected server and no specific permission (the users
 plugin protects every ``/api/`` path)."""
 
@@ -6,13 +7,20 @@ from __future__ import annotations
 
 import asyncio
 import re
-from datetime import datetime, timezone
 from typing import Any, Callable
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
-from .weather_data import WeatherCache, WeatherFetch, map_weather
+from .weather_data import (
+    PlaceNotFoundError,
+    WeatherAnswer,
+    WeatherCache,
+    WeatherFetch,
+    fetch_weather_answer,
+    map_current_weather,
+    map_weather_forecast,
+)
 
 #: Where the routes are mounted.
 WEATHER_API_PREFIX = "/api/v1/qcli/weather"
@@ -46,16 +54,15 @@ def create_weather_router(
         return location or default_location()
 
     #: Fetches running per place (the cache's key): requests for a place being fetched wait for that fetch.
-    pending: dict[str, asyncio.Task[tuple[Any, datetime]]] = {}
+    pending: dict[str, asyncio.Task[WeatherAnswer]] = {}
 
-    async def fetched(place: str) -> tuple[Any, datetime]:
-        data = await asyncio.to_thread(fetch, place)
-        fetched_at = datetime.now(timezone.utc)
-        map_weather(data, place, fetched_at)  # an unusable answer raises here and is not cached
-        cache.set(place, data, fetched_at)
-        return data, fetched_at
+    async def fetched(place: str) -> WeatherAnswer:
+        # an unusable answer raises in the lookup and is not cached
+        answer = await asyncio.to_thread(fetch_weather_answer, place, fetch)
+        cache.set(place, answer)
+        return answer
 
-    async def report(place: str) -> dict[str, dict[str, Any]] | JSONResponse:
+    async def lookup(place: str) -> WeatherAnswer | JSONResponse:
         try:
             answer = cache.get(place)
             if answer is None:
@@ -66,7 +73,9 @@ def create_weather_router(
                     pending[key] = task
                     task.add_done_callback(lambda _t, k=key: pending.pop(k, None))
                 answer = await asyncio.shield(task)
-            return map_weather(answer[0], place, answer[1])
+            return answer
+        except PlaceNotFoundError as exc:
+            return _error(404, str(exc))
         except Exception as exc:  # noqa: BLE001 - fetch failed, non-2xx, or an unusable answer
             return _error(502, FETCH_FAILED.format(exc))
 
@@ -75,8 +84,8 @@ def create_weather_router(
         place = place_of(request)
         if isinstance(place, JSONResponse):
             return place
-        result = await report(place)
-        return result if isinstance(result, JSONResponse) else result["current"]
+        answer = await lookup(place)
+        return answer if isinstance(answer, JSONResponse) else map_current_weather(answer, place)
 
     @router.get("/forecast")
     async def forecast(request: Request) -> Any:
@@ -91,10 +100,7 @@ def create_weather_router(
             days = int(given[0].strip())
         else:
             return _error(400, INVALID_DAYS)
-        result = await report(place)
-        if isinstance(result, JSONResponse):
-            return result
-        body = result["forecast"]
-        return {**body, "days": body["days"][:days]}
+        answer = await lookup(place)
+        return answer if isinstance(answer, JSONResponse) else map_weather_forecast(answer, place, days)
 
     return router

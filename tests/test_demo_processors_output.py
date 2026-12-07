@@ -147,32 +147,34 @@ async def test_system_typed_key_value():
 
 # -- weather ------------------------------------------------------------------
 
-WTTR = {
-    "current_condition": [{
-        "weatherDesc": [{"value": "Partly cloudy"}], "temp_C": "12", "FeelsLikeC": "10", "humidity": "81",
-        "windspeedKmph": "15", "winddir16Point": "WSW", "visibility": "10", "pressure": "1015",
-    }],
-    "nearest_area": [{"areaName": [{"value": "Paris"}], "country": [{"value": "France"}]}],
-    "weather": [
-        {"date": "2026-12-03", "mintempC": "4", "maxtempC": "9",
-         "hourly": [{}] * 4 + [{"weatherDesc": [{"value": "Sunny"}], "chanceofrain": "0"}]},
-        {"date": "2026-12-04", "mintempC": "x", "maxtempC": "8.5",
-         "hourly": [{}] * 4 + [{"weatherDesc": [{"value": "Rain"}], "chanceofrain": "80"}]},
-    ],
+GEO = {"results": [{"name": "Paris", "country": "France", "country_code": "FR", "latitude": 48.85341, "longitude": 2.3488}]}
+
+WX = {
+    "utc_offset_seconds": 3600,
+    "current": {
+        "time": "2026-12-03T11:15", "temperature_2m": 12.4, "apparent_temperature": 9.6, "relative_humidity_2m": 81,
+        "weather_code": 2, "wind_speed_10m": 15.2, "wind_direction_10m": 250, "pressure_msl": 1014.6,
+        "visibility": 10000,
+    },
+    "daily": {
+        "time": ["2026-12-03", "2026-12-04"], "weather_code": [0, 61], "temperature_2m_max": [8.6, 10.5],
+        "temperature_2m_min": [3.6, 5.4], "precipitation_probability_max": [0, 85],
+    },
 }
 
 
 @pytest.fixture
-def wttr(monkeypatch: pytest.MonkeyPatch):
+def meteo(monkeypatch: pytest.MonkeyPatch):
+    """Open-Meteo, faked: the URLs asked for (the geocoder answers an empty list for ``Nowhere``)."""
     calls: list[str] = []
 
-    def fetch(location: str) -> dict:
-        calls.append(location)
-        if location == "Nowhere":
-            raise RuntimeError("HTTP 404: Not Found")
-        return WTTR
+    def fetch(url: str) -> dict:
+        calls.append(url)
+        if "geocoding-api" in url:
+            return {"generationtime_ms": 0.1} if "name=Nowhere&" in url else GEO
+        return WX
 
-    monkeypatch.setattr(weather_module, "_fetch_weather_data", fetch)
+    monkeypatch.setattr(weather_module, "_fetch_json", fetch)
     return calls
 
 
@@ -181,9 +183,13 @@ def _weather() -> Any:
 
 
 @pytest.mark.asyncio
-async def test_weather_current_progress_heading_typed_key_value(wttr):
+async def test_weather_current_progress_heading_typed_key_value(meteo):
     code, blocks = await _run(_weather(), "Paris")
-    assert code == 0 and wttr == ["Paris"]
+    assert code == 0 and [u.split("?")[0] for u in meteo] == [
+        "https://geocoding-api.open-meteo.com/v1/search", "https://api.open-meteo.com/v1/forecast",
+    ]
+    assert meteo[0] == "https://geocoding-api.open-meteo.com/v1/search?name=Paris&count=10&language=en&format=json"
+    assert meteo[1].startswith("https://api.open-meteo.com/v1/forecast?latitude=48.85341&longitude=2.3488&")
     assert blocks[0] == {"type": "progress", "id": "progress-1", "label": "Fetching the weather for Paris", "done": True}
     assert blocks[1] == {"type": "heading", "text": "Weather for Paris, France", "level": 2}
     assert blocks[2]["entries"][:3] == [
@@ -200,7 +206,7 @@ async def test_weather_current_progress_heading_typed_key_value(wttr):
 
 
 @pytest.mark.asyncio
-async def test_weather_forecast_table(wttr):
+async def test_weather_forecast_table(meteo):
     code, blocks = await _run(_sub(_weather(), "forecast"), location="Paris")
     assert code == 0
     assert blocks[1] == {"type": "heading", "text": "3-day forecast for Paris, France", "level": 2}
@@ -208,21 +214,21 @@ async def test_weather_forecast_table(wttr):
     assert [(c["key"], c["type"]) for c in table["columns"]] == [
         ("date", "text"), ("condition", "text"), ("min", "number"), ("max", "number"), ("rain", "number"),
     ]
-    assert table["rows"] == [["2026-12-03", "Sunny", 4, 9, 0], ["2026-12-04", "Rain", None, 8.5, 80]]
+    assert table["rows"] == [["2026-12-03", "Clear", 4, 9, 0], ["2026-12-04", "Light rain", 5, 11, 85]]
 
 
 @pytest.mark.asyncio
-async def test_weather_failures_end_the_progress_as_failed_and_exit_1(wttr):
+async def test_weather_failures_end_the_progress_as_failed_and_exit_1(meteo):
     code, blocks = await _run(_weather(), "Nowhere")
     assert code == 1
     assert blocks == [
         {"type": "progress", "id": "progress-1", "label": "Fetching the weather for Nowhere", "done": True,
          "tone": "error"},
-        {"type": "text", "value": "Error: failed to fetch weather data: HTTP 404: Not Found", "style": "error"},
+        {"type": "text", "value": "Error: failed to fetch weather data: place not found: Nowhere", "style": "error"},
     ]
     code, blocks = await _run(_sub(_weather(), "forecast"), "Nowhere")
     assert code == 1
-    assert blocks[1]["value"] == "Error: failed to fetch forecast data: HTTP 404: Not Found"
+    assert blocks[1]["value"] == "Error: failed to fetch forecast data: place not found: Nowhere"
 
 
 # -- http ---------------------------------------------------------------------
