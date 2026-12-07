@@ -480,3 +480,43 @@ def test_the_entry_mounts_the_routes_with_the_default_location_setting(tmp_path,
         copied = os.path.isfile(os.path.join(os.path.dirname(weather_builder.__file__), "console", "extension.js"))
         assert c.get("/qcli/modules/weather/extension.js").status_code == (200 if copied else 404)
     assert fetch.places() == ["Paris"]
+
+
+def test_a_repeated_location_counts_as_none_on_both_routes_like_node():
+    fetch = FakeMeteo()
+    with TestClient(_server(fetch).app) as c:
+        for route in ("current", "forecast"):
+            res = c.get(f"{API}/{route}?location=Paris&location=London")
+            assert res.status_code == 200 and res.json()["query"] == "London"  # the default place
+        long = "x" * 101
+        assert c.get(f"{API}/current?location={long}&location=Rome").json()["query"] == "London"
+    assert fetch.places() == ["London"]
+
+
+async def _text_command(fetch: Any, line: str) -> tuple[Any, str]:
+    result = create_cli_server(CliServerOptions())
+    result.mount_plugin(CliWeatherBuilder().set_fetch(fetch).set_console_dir(False).build())
+    with TestClient(result.app) as c:
+        res = run_command(c, result, line)
+        return res.exit_code, res.plain
+
+
+@pytest.mark.parametrize("sub,what", [("current", "weather"), ("forecast", "forecast")])
+async def test_the_text_commands_catch_every_failure_and_print_like_node(sub, what):
+    import json
+
+    def bad_json(_url: str) -> Any:
+        raise json.JSONDecodeError("Expecting value", "<html>", 0)
+
+    cases = [
+        (FakeMeteo(body={"error": True}), "unexpected answer from Open-Meteo"),
+        (FakeMeteo(body=[]), "unexpected answer from Open-Meteo"),
+        (FakeMeteo(geo={"results": [{"name": "x"}]}), "unexpected answer from Open-Meteo"),
+        (bad_json, "Expecting value: line 1 column 1 (char 0)"),
+        (FakeMeteo(fail="HTTP 503: Service Unavailable"), "HTTP 503: Service Unavailable"),
+        (FakeMeteo(geo={}), "place not found: Paris"),
+    ]
+    for fetch, message in cases:
+        code, plain = await _text_command(fetch, f"weather {sub} Paris")
+        assert code == 1, message
+        assert plain.endswith(f"Error: failed to fetch {what} data: {message}"), (plain, message)

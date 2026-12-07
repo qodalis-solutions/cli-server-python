@@ -175,3 +175,22 @@ def test_a_change_publishes_config_changed_for_provider_console_section_navigati
     assert (event.data["provider"], event.data["section"], event.data["keys"], event.data["user"]) == (
         "console", "navigation", ["hiddenPages"], "admin",
     )
+
+
+def test_a_trailing_line_break_gets_the_general_validators_exact_message(host):
+    # the shared validator matches like JavaScript: `$` only at the very end, so the pattern itself rejects "billing\n"
+    res = host.patch(["billing\n"])
+    assert res.status_code == 400
+    assert res.json() == {
+        "error": "validation failed", "errors": {"hiddenPages": "'billing\n' must match ^[A-Za-z0-9._-]+$"},
+    }
+
+
+def test_the_shared_pattern_check_is_a_javascript_test():
+    from qodalis_cli_server_abstractions.config.config_validation import _matches
+
+    assert _matches("^[a-z]+$", "abc") and not _matches("^[a-z]+$", "abc\n") and not _matches("^[a-z]+$", "abc\r")
+    assert _matches("b", "abc")  # a search, not a full match
+    assert _matches("^[$a]+$", "a$") and _matches(r"^a\$$", "a$") and not _matches(r"^a\$$", "a$\n")
+    assert not _matches("^\\d+$", "٣")  # ASCII digits only, like JavaScript
+    assert not _matches("(", "x")  # an invalid pattern matches nothing
