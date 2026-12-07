@@ -1,0 +1,31 @@
+{
+  "request": "GET /api/v1/qcli/weather/forecast?location=London",
+  "status": 200,
+  "body": {
+    "query": "London",
+    "location": "London, United Kingdom",
+    "days": [
+      {
+        "date": "2026-12-07",
+        "condition": "Overcast",
+        "minC": 7,
+        "maxC": 9,
+        "rain": 0
+      },
+      {
+        "date": "2026-12-08",
+        "condition": "Heavy drizzle",
+        "minC": 7,
+        "maxC": 10,
+        "rain": 29
+      },
+      {
+        "date": "2026-12-09",
+        "condition": "Overcast",
+        "minC": 10,
+        "maxC": 12,
+        "rain": 11
+      }
+    ]
+  }
+}

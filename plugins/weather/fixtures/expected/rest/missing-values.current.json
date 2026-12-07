@@ -1,0 +1,17 @@
+{
+  "request": "GET /api/v1/qcli/weather/current?location=Nowhereville",
+  "status": 200,
+  "body": {
+    "query": "Nowhereville",
+    "location": "Nowhereville",
+    "condition": null,
+    "temperatureC": -1,
+    "feelsLikeC": null,
+    "humidity": null,
+    "windKmh": 3,
+    "windDirection": "N",
+    "visibilityKm": null,
+    "pressureHpa": 1014,
+    "observedAt": "2026-12-07T12:30:00Z"
+  }
+}

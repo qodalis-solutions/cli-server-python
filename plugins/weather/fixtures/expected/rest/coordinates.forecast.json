@@ -1,0 +1,31 @@
+{
+  "request": "GET /api/v1/qcli/weather/forecast?location=35.68%2C%20139.69",
+  "status": 200,
+  "body": {
+    "query": "35.68, 139.69",
+    "location": "35.68, 139.69",
+    "days": [
+      {
+        "date": "2026-12-07",
+        "condition": "Light rain",
+        "minC": 11,
+        "maxC": 12,
+        "rain": 100
+      },
+      {
+        "date": "2026-12-08",
+        "condition": "Rain",
+        "minC": 11,
+        "maxC": 20,
+        "rain": 100
+      },
+      {
+        "date": "2026-12-09",
+        "condition": "Light rain",
+        "minC": 9,
+        "maxC": 12,
+        "rain": 98
+      }
+    ]
+  }
+}

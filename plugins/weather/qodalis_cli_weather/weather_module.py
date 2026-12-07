@@ -17,7 +17,7 @@ from qodalis_cli import (
 )
 from qodalis_cli_server_abstractions import CliCommandExample, CliOutput, col
 
-from .weather_data import WeatherFetch, fetch_weather_data, map_weather
+from .weather_data import WeatherFetch, fetch_json, fetch_weather_answer, map_current_weather, map_weather_forecast
 
 
 #: The place when a command names none (``WeatherModule(default_location=...)``, the plugin's setting).
@@ -43,18 +43,18 @@ def _get_location(command: CliProcessCommand, default: WeatherLocation = DEFAULT
 
 
 #: The commands' fetch unless the module was given one (tests replace it).
-_fetch_weather_data = fetch_weather_data
+_fetch_json = fetch_json
 
 
-def _fetch(fetch: Optional[WeatherFetch], location: str) -> Any:
-    return (fetch or _fetch_weather_data)(location)
+def _lookup(fetch: Optional[WeatherFetch], location: str) -> Any:
+    return fetch_weather_answer(location, fetch or _fetch_json)
 
 
 async def _write_current(out: CliOutput, location: str, fetch: Optional[WeatherFetch] = None) -> int:
     """Output v2: a progress, a heading ``Weather for <area>, <country>`` and a typed key-value of the conditions."""
     progress = out.progress(f"Fetching the weather for {location}")
     try:
-        current = map_weather(await asyncio.to_thread(_fetch, fetch, location), location)["current"]
+        current = map_current_weather(await asyncio.to_thread(_lookup, fetch, location), location)
         heading = f"Weather for {current['location']}"
         entries = [
             {"key": "Condition", "value": current["condition"]},
@@ -81,7 +81,7 @@ async def _write_forecast(out: CliOutput, location: str, fetch: Optional[Weather
     (\u00b0C), Max (\u00b0C), Rain (%)."""
     progress = out.progress(f"Fetching the forecast for {location}")
     try:
-        forecast = map_weather(await asyncio.to_thread(_fetch, fetch, location), location)["forecast"]
+        forecast = map_weather_forecast(await asyncio.to_thread(_lookup, fetch, location), location)
         heading = f"3-day forecast for {forecast['location']}"
         rows = [[d["date"], d["condition"], d["minC"], d["maxC"], d["rain"]] for d in forecast["days"]]
     except Exception as exc:  # noqa: BLE001
@@ -206,7 +206,7 @@ class _CliWeatherCommandProcessor(CliCommandProcessor):
     @property
     def documentation(self) -> str:
         return (
-            "Weather from wttr.in, fetched by the server. Give the place as the value or with --location; the default is "
+            "Weather from Open-Meteo, fetched by the server. Give the place as the value or with --location; the default is "
             f"{_resolve(self._default)} (the plugin's setting defaultLocation)."
         )
 
@@ -224,8 +224,8 @@ class _CliWeatherCommandProcessor(CliCommandProcessor):
 
 class WeatherModule(CliModule):
     """CLI module that registers the weather command and its sub-commands.  ``default_location``: the place when a
-    command names none (a text, or a function read on every command; default London). ``fetch``: how wttr.in's JSON
-    is fetched (default: over HTTP)."""
+    command names none (a text, or a function read on every command; default London). ``fetch``: how Open-Meteo's JSON
+    is fetched for a URL (default: over HTTP)."""
 
     def __init__(
         self, default_location: WeatherLocation = DEFAULT_WEATHER_LOCATION, fetch: Optional[WeatherFetch] = None,

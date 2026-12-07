@@ -1,0 +1,31 @@
+{
+  "request": "GET /api/v1/qcli/weather/forecast?location=Paris%2C%20France",
+  "status": 200,
+  "body": {
+    "query": "Paris, France",
+    "location": "Paris, France",
+    "days": [
+      {
+        "date": "2026-12-07",
+        "condition": "Fog",
+        "minC": -1,
+        "maxC": 2,
+        "rain": 0
+      },
+      {
+        "date": "2026-12-08",
+        "condition": "Overcast",
+        "minC": -1,
+        "maxC": 5,
+        "rain": 0
+      },
+      {
+        "date": "2026-12-09",
+        "condition": "Light rain",
+        "minC": 5,
+        "maxC": 11,
+        "rain": 24
+      }
+    ]
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "results": [
+    {
+      "id": 1,
+      "name": "Nowhereville",
+      "latitude": -33.5,
+      "longitude": -70.25,
+      "timezone": "America/Santiago"
+    }
+  ],
+  "generationtime_ms": 0.1
+}

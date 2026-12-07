@@ -1,7 +1,7 @@
 # qodalis-cli-server-plugin-weather
 
 Weather plugin for [Qodalis CLI Server (Python)](https://github.com/qodalis-solutions/cli-server-python): current
-conditions and a 3-day forecast from wttr.in, as terminal commands, a REST API and a page of the Qodalis Console.
+conditions and a 3-day forecast from [Open-Meteo](https://open-meteo.com) (no key needed), as terminal commands, a REST API and a page of the Qodalis Console.
 
 ## Install
 
@@ -23,7 +23,7 @@ result.mount_plugin(CliWeatherBuilder().set_default_location("Paris").build())
 Only the commands: `builder.add_module(WeatherModule())` in `configure`.
 
 `CliWeatherBuilder`: `set_default_location(place or function)` (read on every command and request),
-`set_fetch(fetch)` (how wttr.in's JSON is fetched for a place, e.g. a fake in tests), `set_cache(WeatherCache(...))`,
+`set_fetch(fetch)` (how Open-Meteo's JSON is fetched for a URL, e.g. a fake in tests), `set_cache(WeatherCache(...))`,
 `set_console_dir(path | False)`.
 
 ## Commands
@@ -77,10 +77,13 @@ specific permission, like the commands.
   "pressureHpa": 1016, "observedAt": "2026-12-03T10:15:00Z" }
 ```
 
-`query` is the place asked for (the default applied, trimmed), `location` the place wttr.in found (`<area>, <country>`).
-Numbers and texts are `null` when wttr.in sent no usable value. `observedAt` is when the server received wttr.in's
-answer, in UTC (a cached answer keeps it), when wttr.in gives an observation time that parses (`localObsDateTime`
-carries no zone, so only its presence counts); `null` otherwise.
+`query` is the place asked for (the default applied, trimmed), `location` the place Open-Meteo's geocoder found
+(`<name>, <country>`; a `<lat>,<lon>` place is not geocoded and is named as asked). Numbers and texts are `null` when
+Open-Meteo sent no usable value; temperatures, humidity, wind and pressure are whole numbers (rounded half away from
+zero). `observedAt` is Open-Meteo's observation time (`current.time`, local) converted to UTC with
+`utc_offset_seconds`, whole seconds; `null` when it cannot be parsed. A place can be a name (`Paris`), a name with a
+country, region or country code (`Paris, France`: the first result matching it is used) or coordinates
+(`51.5,-0.12`).
 
 `GET /api/v1/qcli/weather/forecast?location=<place>&days=<1-3>`: `days` is optional (missing: 3; blank, not 1 to 3 in
 digits, or repeated: 400).
@@ -90,17 +93,20 @@ digits, or repeated: 400).
   "days": [ { "date": "2026-12-03", "condition": "Light rain", "minC": 6, "maxC": 11, "rain": 80 } ] }
 ```
 
-The values of `weather forecast` per day (`rain`: the chance of rain in percent).
+The values of `weather forecast` per day: the condition is the WMO weather code of the day as text; `rain` is the day's
+highest chance of rain (%).
 
 | Status | Body |
 |---|---|
 | 400 | `{ "error": "location is too long (100 characters at most)" }` |
 | 400 | `{ "error": "days must be a number from 1 to 3" }` |
-| 502 | `{ "error": "failed to fetch weather data: <message>" }` (wttr.in failed or answered something unusable) |
+| 404 | `{ "error": "place not found: <place>" }` (the geocoder knows no such place) |
+| 502 | `{ "error": "failed to fetch weather data: <message>" }` (Open-Meteo failed or answered something unusable) |
 
 Answers are cached in memory per place (lower-cased, trimmed) for 10 minutes, at most 100 places (the oldest dropped);
-one wttr.in call serves both routes, and requests for a place being fetched wait for that fetch. The commands always fetch live. The commands and the routes share one mapping of
-wttr.in's JSON (`map_weather`).
+one Open-Meteo lookup serves both routes, and requests for a place being fetched wait for that lookup. Failures are not
+cached. The commands always fetch live. The commands and the routes share one mapping
+(`map_current_weather`, `map_weather_forecast`).
 
 ## Console page
 
@@ -140,3 +146,7 @@ Entry point `weather = "qodalis_cli_weather.plugin:create_plugin"` (group `qodal
 ## License
 
 MIT
+
+## Attribution
+
+Weather data by Open-Meteo.com (CC BY 4.0)

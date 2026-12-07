@@ -1,0 +1,17 @@
+{
+  "request": "GET /api/v1/qcli/weather/current?location=-12.5%2C%20130",
+  "status": 200,
+  "body": {
+    "query": "-12.5, 130",
+    "location": "-12.5, 130",
+    "condition": "Overcast",
+    "temperatureC": 3,
+    "feelsLikeC": -3,
+    "humidity": 51,
+    "windKmh": 11,
+    "windDirection": "NNE",
+    "visibilityKm": 24.2,
+    "pressureHpa": 1001,
+    "observedAt": "2026-12-07T00:00:00Z"
+  }
+}

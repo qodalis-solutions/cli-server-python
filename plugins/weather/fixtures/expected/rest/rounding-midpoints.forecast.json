@@ -1,0 +1,31 @@
+{
+  "request": "GET /api/v1/qcli/weather/forecast?location=-12.5%2C%20130",
+  "status": 200,
+  "body": {
+    "query": "-12.5, 130",
+    "location": "-12.5, 130",
+    "days": [
+      {
+        "date": "2026-12-07",
+        "condition": "Overcast",
+        "minC": -3,
+        "maxC": 1,
+        "rain": 50
+      },
+      {
+        "date": "2026-12-08",
+        "condition": "Overcast",
+        "minC": -2,
+        "maxC": 2,
+        "rain": 0
+      },
+      {
+        "date": "2026-12-09",
+        "condition": "Overcast",
+        "minC": 4,
+        "maxC": -1,
+        "rain": 100
+      }
+    ]
+  }
+}

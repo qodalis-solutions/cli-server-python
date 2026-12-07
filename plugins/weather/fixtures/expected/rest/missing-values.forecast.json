@@ -1,0 +1,31 @@
+{
+  "request": "GET /api/v1/qcli/weather/forecast?location=Nowhereville",
+  "status": 200,
+  "body": {
+    "query": "Nowhereville",
+    "location": "Nowhereville",
+    "days": [
+      {
+        "date": "2026-12-07",
+        "condition": "Light rain",
+        "minC": -3,
+        "maxC": 2,
+        "rain": 100
+      },
+      {
+        "date": "2026-12-08",
+        "condition": null,
+        "minC": 0,
+        "maxC": null,
+        "rain": null
+      },
+      {
+        "date": "2026-12-09",
+        "condition": null,
+        "minC": null,
+        "maxC": null,
+        "rain": null
+      }
+    ]
+  }
+}

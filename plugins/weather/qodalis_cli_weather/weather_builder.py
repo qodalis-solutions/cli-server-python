@@ -12,7 +12,7 @@ from fastapi import APIRouter
 from qodalis_cli_server_abstractions.console_modules import CONSOLE_MODULES_PREFIX, module_page_of
 
 from .weather_api import WEATHER_API_PREFIX, create_weather_router
-from .weather_data import WeatherCache, WeatherFetch, fetch_weather_data
+from .weather_data import WeatherCache, WeatherFetch, fetch_json
 from .weather_module import DEFAULT_WEATHER_LOCATION, WeatherLocation, WeatherModule, _resolve
 
 #: The Console's Weather page: its registration (entry and styles are added when served), at
@@ -58,7 +58,7 @@ class CliWeatherBuilder:
         return self
 
     def set_fetch(self, fetch: WeatherFetch) -> CliWeatherBuilder:
-        """How wttr.in's JSON is fetched for a place (default: over HTTP); the commands and the routes use it."""
+        """How Open-Meteo's JSON is fetched for a URL (default: over HTTP); the commands and the routes use it."""
         self._fetch = fetch
         return self
 
@@ -76,7 +76,7 @@ class CliWeatherBuilder:
     def build(self) -> CliWeatherPlugin:
         default = self._default
         cache = self._cache if self._cache is not None else WeatherCache()
-        router = create_weather_router(lambda: _resolve(default), self._fetch or fetch_weather_data, cache)
+        router = create_weather_router(lambda: _resolve(default), self._fetch or fetch_json, cache)
         page = module_page_of(
             os.path.dirname(os.path.abspath(__file__)), self._console_dir,
             f"{CONSOLE_MODULES_PREFIX}/weather", WEATHER_CONSOLE_PAGE,

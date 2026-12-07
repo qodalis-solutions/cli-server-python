@@ -1,0 +1,17 @@
+{
+  "request": "GET /api/v1/qcli/weather/current?location=London",
+  "status": 200,
+  "body": {
+    "query": "London",
+    "location": "London, United Kingdom",
+    "condition": "Overcast",
+    "temperatureC": 8,
+    "feelsLikeC": 5,
+    "humidity": 73,
+    "windKmh": 5,
+    "windDirection": "SE",
+    "visibilityKm": 11.7,
+    "pressureHpa": 1040,
+    "observedAt": "2026-12-07T13:15:00Z"
+  }
+}
