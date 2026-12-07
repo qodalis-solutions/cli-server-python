@@ -31,7 +31,19 @@ LOCATION_TOO_LONG = f"location is too long ({MAX_LOCATION_LENGTH} characters at 
 INVALID_DAYS = "days must be a number from 1 to 3"
 FETCH_FAILED = "failed to fetch weather data: {}"
 
+#: What JavaScript's ``trim()`` removes.
+_JS_TRIM = "\t\n\x0b\x0c\r \xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff"
 _DAYS = re.compile(r"[0-9]+")
+
+
+def _parse_days(raw: str) -> int | None:
+    """``days`` like Node (``/^\\d+$/`` on the trimmed text, then ``Number``): 1 to 3, else ``None``; a huge number of
+    digits (Infinity in JavaScript) is out of range, not an error."""
+    text = raw.strip(_JS_TRIM)
+    if not _DAYS.fullmatch(text):
+        return None
+    digits = text.lstrip("0")  # leading zeros do not count: "0002" is 2
+    return int(digits) if 0 < len(digits) <= 1 and 1 <= int(digits) <= 3 else None
 
 
 def _error(status: int, message: str) -> JSONResponse:
@@ -48,8 +60,8 @@ def create_weather_router(
 
     def place_of(request: Request) -> str | JSONResponse:
         given = request.query_params.getlist("location")
-        location = given[0].strip() if len(given) == 1 else ""  # a repeated location counts as none
-        if len(location) > MAX_LOCATION_LENGTH:
+        location = given[0].strip(_JS_TRIM) if len(given) == 1 else ""  # a repeated location counts as none
+        if len(location.encode("utf-16-le", "surrogatepass")) // 2 > MAX_LOCATION_LENGTH:  # UTF-16 code units, like JS
             return _error(400, LOCATION_TOO_LONG)
         return location or default_location()
 
@@ -62,7 +74,8 @@ def create_weather_router(
         cache.set(place, answer)
         return answer
 
-    async def lookup(place: str) -> WeatherAnswer | JSONResponse:
+    async def lookup(place: str, mapper: Callable[[WeatherAnswer], Any]) -> Any:
+        """The mapped answer for a place, or the error response; a mapping failure is a 502 like a fetch failure."""
         try:
             answer = cache.get(place)
             if answer is None:
@@ -73,7 +86,7 @@ def create_weather_router(
                     pending[key] = task
                     task.add_done_callback(lambda _t, k=key: pending.pop(k, None))
                 answer = await asyncio.shield(task)
-            return answer
+            return mapper(answer)
         except PlaceNotFoundError as exc:
             return _error(404, str(exc))
         except Exception as exc:  # noqa: BLE001 - fetch failed, non-2xx, or an unusable answer
@@ -84,8 +97,7 @@ def create_weather_router(
         place = place_of(request)
         if isinstance(place, JSONResponse):
             return place
-        answer = await lookup(place)
-        return answer if isinstance(answer, JSONResponse) else map_current_weather(answer, place)
+        return await lookup(place, lambda answer: map_current_weather(answer, place))
 
     @router.get("/forecast")
     async def forecast(request: Request) -> Any:
@@ -96,11 +108,10 @@ def create_weather_router(
         given = request.query_params.getlist("days")
         if not given:
             days = 3
-        elif len(given) == 1 and _DAYS.fullmatch(given[0].strip()) and 1 <= int(given[0].strip()) <= 3:
-            days = int(given[0].strip())
         else:
-            return _error(400, INVALID_DAYS)
-        answer = await lookup(place)
-        return answer if isinstance(answer, JSONResponse) else map_weather_forecast(answer, place, days)
+            days = _parse_days(given[0]) if len(given) == 1 else None
+            if days is None:
+                return _error(400, INVALID_DAYS)
+        return await lookup(place, lambda answer: map_weather_forecast(answer, place, days))
 
     return router

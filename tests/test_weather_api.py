@@ -520,3 +520,35 @@ async def test_the_text_commands_catch_every_failure_and_print_like_node(sub, wh
         code, plain = await _text_command(fetch, f"weather {sub} Paris")
         assert code == 1, message
         assert plain.endswith(f"Error: failed to fetch {what} data: {message}"), (plain, message)
+
+
+def test_days_with_thousands_of_digits_is_400_not_a_500_and_leading_zeros_count_like_number():
+    with TestClient(_server(FakeMeteo()).app) as c:
+        for days in ("9" * 5000, "1" + "0" * 4400, "0" * 5000):
+            res = c.get(f"{API}/forecast", params={"days": days})
+            assert (res.status_code, res.json()) == (400, {"error": "days must be a number from 1 to 3"})
+        assert len(c.get(f"{API}/forecast", params={"days": "0" * 5000 + "2"}).json()["days"]) == 2
+
+
+def test_location_length_counts_utf16_code_units_like_javascript():
+    with TestClient(_server(FakeMeteo()).app) as c:
+        for route in ("current", "forecast"):
+            res = c.get(f"{API}/{route}", params={"location": "\U0001F30D" * 60})  # 120 code units
+            assert (res.status_code, res.json()) == (400, {"error": "location is too long (100 characters at most)"})
+        assert c.get(f"{API}/current", params={"location": "\U0001F30D" * 50}).status_code == 200  # exactly 100
+
+
+def test_a_mapping_failure_is_502_like_a_fetch_failure(monkeypatch):
+    from qodalis_cli_weather import weather_api
+
+    def boom(*_a: Any, **_k: Any) -> Any:
+        raise OverflowError("date value out of range")
+
+    monkeypatch.setattr(weather_api, "map_current_weather", boom)
+    monkeypatch.setattr(weather_api, "map_weather_forecast", boom)
+    with TestClient(_server(FakeMeteo()).app) as c:
+        for route in ("current", "forecast"):
+            res = c.get(f"{API}/{route}", params={"location": "Paris"})
+            assert (res.status_code, res.json()) == (
+                502, {"error": "failed to fetch weather data: date value out of range"},
+            )
