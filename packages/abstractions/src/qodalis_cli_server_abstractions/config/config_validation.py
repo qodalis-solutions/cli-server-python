@@ -61,9 +61,32 @@ def _is_json(value: Any, depth: int = 0) -> bool:
     return False
 
 
+def _js_pattern(pattern: str) -> str:
+    """``pattern`` with every ``$`` outside a character class as ``\\Z``: in JavaScript (no ``m`` flag) ``$`` matches only
+    at the very end, while Python's also matches before a trailing newline (``^a$`` would accept ``"a\\n"``)."""
+    out: list[str] = []
+    in_class = False
+    i = 0
+    while i < len(pattern):
+        c = pattern[i]
+        if c == "\\" and i + 1 < len(pattern):
+            out.append(pattern[i:i + 2])
+            i += 2
+            continue
+        if c == "[":
+            in_class = True
+        elif c == "]":
+            in_class = False
+        out.append("\\Z" if c == "$" and not in_class else c)
+        i += 1
+    return "".join(out)
+
+
 def _matches(pattern: str, value: str) -> bool:
+    """Whether ``pattern`` is found in ``value`` (JavaScript's ``RegExp.test``: a search, ``$`` only at the end, ``\\d`` and
+    ``\\w`` ASCII)."""
     try:
-        return re.search(pattern, value) is not None
+        return re.search(_js_pattern(pattern), value, re.ASCII) is not None
     except re.error:
         return False
 
