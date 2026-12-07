@@ -324,3 +324,33 @@ class TestHelpers:
         }
         assert not isinstance(Exception("x"), CliConfigError)
 
+
+
+# ---------------------------------------------------------------------------
+# patterns follow JavaScript's regular expressions (\s, \d, \w)
+# ---------------------------------------------------------------------------
+
+URL_OR_EMPTY = r"^(|https?://\S+)$"
+
+
+def test_pattern_s_is_javascripts_whitespace_not_ascii_only():
+    rules = {"pattern": URL_OR_EMPTY}
+    assert v("string", "https://a b", rules) == f"must match {URL_OR_EMPTY}"
+    assert v("string", "https://a\u00a0b", rules) is not None  # NBSP is whitespace in JavaScript
+    assert v("string", "https://a\u3000b", rules) is not None
+    assert v("string", "https://a\ufeffb", rules) is not None  # U+FEFF too (Python's \s lacks it)
+    assert v("string", "https://a\x1cb", rules) is None  # JavaScript's \s lacks U+001C (Python's has it)
+    assert v("string", "https://ab", rules) is None
+    assert v("string", "", rules) is None
+    assert v("string", "a\ufeffb", {"pattern": r"^a[\s]b$"}) is None
+    assert v("string", "a\u00a0b", {"pattern": r"^\S+$"}) is not None
+
+
+def test_pattern_d_and_w_are_ascii_like_javascript():
+    assert v("string", "\u0663\u0662", {"pattern": r"^\d+$"}) is not None  # Arabic-Indic digits
+    assert v("string", "12", {"pattern": r"^\d+$"}) is None
+    assert v("string", "\u00e9", {"pattern": r"^\w+$"}) is not None
+    assert v("string", "a_1.b", {"pattern": r"^[\w.]+$"}) is None
+    assert v("string", "\u0663", {"pattern": r"^[\d]+$"}) is not None
+    assert v("string", "\u0663", {"pattern": r"^\D+$"}) is None
+    assert v("string", "\u00e9", {"pattern": r"^\W+$"}) is None

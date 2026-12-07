@@ -61,16 +61,32 @@ def _is_json(value: Any, depth: int = 0) -> bool:
     return False
 
 
+#: JavaScript's ``\s`` (WhiteSpace and LineTerminator): Python's differs (it has \x1c-\x1f, lacks U+FEFF).
+_JS_SPACE = "\\t\\n\\x0b\\x0c\\r \\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff"
+_JS_DIGIT = "0-9"
+_JS_WORD = "A-Za-z0-9_"
+_OUTSIDE_CLASS = {
+    "d": f"[{_JS_DIGIT}]", "D": f"[^{_JS_DIGIT}]",
+    "w": f"[{_JS_WORD}]", "W": f"[^{_JS_WORD}]",
+    "s": f"[{_JS_SPACE}]", "S": f"[^{_JS_SPACE}]",
+}
+_INSIDE_CLASS = {"d": _JS_DIGIT, "w": _JS_WORD, "s": _JS_SPACE}
+
+
 def _js_pattern(pattern: str) -> str:
-    """``pattern`` with every ``$`` outside a character class as ``\\Z``: in JavaScript (no ``m`` flag) ``$`` matches only
-    at the very end, while Python's also matches before a trailing newline (``^a$`` would accept ``"a\\n"``)."""
+    """``pattern`` translated to JavaScript semantics (no ``m`` flag, no ``u`` flag): every ``$`` outside a character
+    class is ``\\Z`` (Python's ``$`` also matches before a trailing newline, so ``^a$`` would accept ``"a\\n"``), and
+    ``\\d``, ``\\w`` and ``\\s`` (and their negations outside a class) match JavaScript's sets: ASCII digits and word
+    characters, JavaScript's whitespace."""
     out: list[str] = []
     in_class = False
     i = 0
     while i < len(pattern):
         c = pattern[i]
         if c == "\\" and i + 1 < len(pattern):
-            out.append(pattern[i:i + 2])
+            n = pattern[i + 1]
+            table = _INSIDE_CLASS if in_class else _OUTSIDE_CLASS
+            out.append(table.get(n, pattern[i:i + 2]))
             i += 2
             continue
         if c == "[":
@@ -83,10 +99,10 @@ def _js_pattern(pattern: str) -> str:
 
 
 def _matches(pattern: str, value: str) -> bool:
-    """Whether ``pattern`` is found in ``value`` (JavaScript's ``RegExp.test``: a search, ``$`` only at the end, ``\\d`` and
-    ``\\w`` ASCII)."""
+    """Whether ``pattern`` is found in ``value`` (JavaScript's ``RegExp.test``: a search, ``$`` only at the end, ``\\d``,
+    ``\\w`` and ``\\s`` as in JavaScript)."""
     try:
-        return re.search(_js_pattern(pattern), value, re.ASCII) is not None
+        return re.search(_js_pattern(pattern), value) is not None
     except re.error:
         return False
 
