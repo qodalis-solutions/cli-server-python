@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Callable, Optional
 
 from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
@@ -23,6 +23,7 @@ def create_plugins_router(
     auth_dependency: Any,
     builder: Any = None,
     marketplace: Any = None,
+    hidden_pages: Optional[Callable[[], set[str]]] = None,
 ) -> APIRouter:
     """Create a router with ``GET /plugins``, ``GET /plugins/installed``,
     ``GET /plugins/dependencies``, ``GET /plugins/{id}`` and
@@ -64,11 +65,16 @@ def create_plugins_router(
             extensions = getattr(builder, "dashboard_extensions", None)
         extensions = extensions or []
 
+        hidden = hidden_pages() if hidden_pages is not None else set()
+
         def view(e: Any) -> dict[str, Any]:
             # Pages installed from the marketplace are marked as such
+            entry = e.to_dict()
             if marketplace is not None and marketplace.has_extension(e.id):
-                return {**e.to_dict(), "source": "marketplace"}
-            return e.to_dict()
+                entry = {**entry, "source": "marketplace"}
+            # No ``menu`` field unless the page is hidden (``console`` config provider), so the answer is unchanged
+            # when nothing is
+            return {**entry, "menu": False} if e.id in hidden else entry
 
         return JSONResponse(
             content={"extensions": [view(e) for e in extensions]},

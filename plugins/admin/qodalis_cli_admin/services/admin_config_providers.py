@@ -1,4 +1,4 @@
-"""The admin plugin's config providers: ``auth`` (read-only) and ``logs``."""
+"""The admin plugin's config providers: ``auth`` (read-only), ``logs`` and ``console``."""
 
 from __future__ import annotations
 
@@ -108,6 +108,55 @@ def create_logs_config_provider(buffer: LogRingBuffer) -> CliStoredConfigProvide
                 type="enum", default=initial_level,
                 validation=CliConfigValidation(options=list(LOG_LEVELS)),
                 apply=apply_level,
+            ),
+        ])],
+    )
+
+
+#: The most pages the ``console`` provider's ``hiddenPages`` holds.
+CONSOLE_HIDDEN_PAGES_MAX = 100
+
+
+class ConsoleConfigProvider(CliStoredConfigProvider):
+    """``console`` (see :func:`create_console_config_provider`): a stored provider that also says which pages are hidden."""
+
+    def hidden_pages(self) -> set[str]:
+        """The ids hidden now (duplicates removed; the stored array keeps them as sent)."""
+        value = self.value("navigation", "hiddenPages")
+        return {i for i in value if isinstance(i, str)} if isinstance(value, list) else set()
+
+
+def _validate_hidden_pages(value: Any) -> str | None:
+    if not isinstance(value, list):
+        return None
+    # Explicit: Python's ``$`` also matches before a trailing newline, so the pattern alone would let "billing\n" pass
+    if any(isinstance(i, str) and ("\n" in i or "\r" in i) for i in value):
+        return "ids must not contain line breaks"
+    if any(isinstance(i, str) and (len(i) < 1 or len(i) > 100) for i in value):
+        return "each id must be 1 to 100 characters"
+    return None
+
+
+def create_console_config_provider() -> ConsoleConfigProvider:
+    """``console``: settings of the Qodalis Console for every user.  One section, ``navigation``, with ``hiddenPages``: the
+    Console pages (plugin ids) left out of the left menu; they stay reachable from the Plugins page and by their
+    address.  At most 100 ids, each 1 to 100 characters of ``[A-Za-z0-9._-]``; duplicates stay in the stored value and
+    are removed when it is read (:meth:`ConsoleConfigProvider.hidden_pages`)."""
+    return ConsoleConfigProvider(
+        id="console",
+        title="Qodalis Console",
+        description="Settings of the Qodalis Console for every user",
+        order=85,
+        sections=[CliConfigSectionDefinition(id="navigation", title="Navigation", settings=[
+            CliConfigSettingDefinition(
+                key="hiddenPages", label="Pages hidden from the menu",
+                description=(
+                    "Console pages (plugin ids) left out of the left menu for every user; they stay reachable from "
+                    "the Plugins page and by their address"
+                ),
+                type="string[]", default=[],
+                validation=CliConfigValidation(max=CONSOLE_HIDDEN_PAGES_MAX, pattern="^[A-Za-z0-9._-]+$"),
+                validate=_validate_hidden_pages,
             ),
         ])],
     )

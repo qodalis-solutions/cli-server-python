@@ -539,7 +539,7 @@ def test_the_providers_store_the_hosts_store_for_dashboard_plugins_else_the_defa
     assert plain.get(f"{CONFIG}/console-plugins").json()["store"] == {
         "kind": "memory", "title": "In memory", "detail": "", "persistent": False,
     }
-    assert [p.id for p in plain.admin.config_providers] == ["auth", "logs", "console-plugins"]
+    assert [p.id for p in plain.admin.config_providers] == ["auth", "logs", "console", "console-plugins"]
 
 
 # --------------------------------------------------------------------------- through the config providers

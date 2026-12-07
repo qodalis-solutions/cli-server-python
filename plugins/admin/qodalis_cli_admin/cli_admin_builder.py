@@ -50,7 +50,11 @@ from .services.update_checker import UPDATES_FILE, UpdateChecker, UpdateCheckerD
 from .services.updates_mcp import UpdatesMcpToolProvider
 from .services.admin_config import AdminConfig
 from .services.plugins_folder import DATA_DIR_HINT, QCLI_DATA_DIR_ENV, unwritable_folders_warning
-from .services.admin_config_providers import AdminAuthConfigProvider, create_logs_config_provider
+from .services.admin_config_providers import (
+    AdminAuthConfigProvider,
+    create_console_config_provider,
+    create_logs_config_provider,
+)
 from .services.admin_branding import validate_admin_branding
 from .services.admin_theme import validate_admin_theme
 from .services.log_ring_buffer import LogRingBuffer
@@ -553,7 +557,13 @@ class CliAdminBuilder:
         if folder_warning:
             logger.warning(folder_warning)
 
-        plugins_router = create_plugins_router(module_registry, auth_dep, deps.builder, marketplace)
+        # The ``console`` config provider (settings of the Console for every user): ``navigation.hiddenPages`` marks
+        # pages ``menu: false`` in the extensions list
+        console_config = create_console_config_provider().set_store(self._config_store)
+
+        plugins_router = create_plugins_router(
+            module_registry, auth_dep, deps.builder, marketplace, hidden_pages=console_config.hidden_pages,
+        )
         router.include_router(plugins_router)
 
         # Config: the server's config providers (builder.config), with the plugin's own
@@ -565,6 +575,7 @@ class CliAdminBuilder:
         config_providers: list[Any] = [
             AdminAuthConfigProvider(config, auth_mode),
             create_logs_config_provider(log_buffer).set_store(self._config_store),
+            console_config,
         ]
         if marketplace is not None:
             # The Console plugins' settings: the host's store for ``console-plugins`` (or its old id
