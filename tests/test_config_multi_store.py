@@ -498,6 +498,7 @@ class TestAServerWithProvidersInSeveralStores:
             "cors": FILE_SECTION,
             "mcp": FILE_SECTION,
             "logs": {"kind": "custom", "title": "logs-store", "detail": "logs-store-detail", "persistent": True},
+            "console": {"kind": "custom", "title": "logs-store", "detail": "logs-store-detail", "persistent": True},
             # the Console plugins' settings: no store of their own, the default one
             "console-plugins": FILE_SECTION,
             "jobs": {
@@ -571,6 +572,7 @@ class TestAServerWithProvidersInSeveralStores:
             ("mcp", "MCP", "yes", "JSON file (app.json, section qcli)", ""),
             ("jobs", "Jobs", "yes", "Database (SQLite database qcli-demo.sqlite, table QcliConfig)", ""),
             ("logs", "Logs", "yes", "logs-store (logs-store-detail)", ""),
+            ("console", "Qodalis Console", "yes", "logs-store (logs-store-detail)", ""),
             ("console-plugins", "Console plugins", "yes", "JSON file (app.json, section qcli)", ""),
             ("billing", "Billing", "yes", "Redis (Redis-detail)", ""),
             ("custom", "Custom", "yes", "Redis (Redis-detail)", ""),
