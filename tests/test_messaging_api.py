@@ -79,20 +79,22 @@ async def test_send_answers_202_and_the_log_shows_it_masked_or_in_full(env):
 async def test_retry_and_cancel_follow_the_state_rules(env):
     queued = (await env.c.post(f"{ADMIN}/send", json=MAIL)).json()["id"]
     assert (await env.c.post(f"{ADMIN}/messages/{queued}/retry")).status_code == 409
-    assert (await env.c.post(f"{ADMIN}/messages/{queued}/cancel")).json() == {"id": queued, "status": "cancelled"}
+    cancelled = (await env.c.post(f"{ADMIN}/messages/{queued}/cancel")).json()
+    assert cancelled["id"] == queued and cancelled["status"] == "cancelled" and cancelled["to"] == ["jane@example.com"]  # the message
     assert (await env.c.post(f"{ADMIN}/messages/{queued}/cancel")).status_code == 409
     assert (await env.c.post(f"{ADMIN}/messages/NOPE/cancel")).status_code == 404
     env.provider.script.append(__import__("tests.messaging_helpers", fromlist=["permanent"]).permanent("no"))
     failed = (await env.c.post(f"{ADMIN}/send", json={**MAIL, "to": ["x@example.com"]})).json()["id"]
     await env.service.tick()
-    assert (await env.c.post(f"{ADMIN}/messages/{failed}/retry")).json()["status"] == "queued"
+    retried = (await env.c.post(f"{ADMIN}/messages/{failed}/retry")).json()
+    assert retried["id"] == failed and retried["status"] == "queued" and "subject" in retried
     await env.service.tick()
     assert (await env.c.get(f"{ADMIN}/messages/{failed}")).json()["status"] == "sent"
 
 
 async def test_templates_defaults_overrides_versions_fallback_and_reset(env):
     listed = (await env.c.get(f"{ADMIN}/templates")).json()["items"]
-    assert [(t["key"], t["channel"], t["language"], t["version"], t["isDefault"]) for t in listed] == [("welcome", "email", "en", 1, True)]
+    assert [(t["key"], t["channel"], t["language"], t["version"], t["isDefault"], t["updatedAt"]) for t in listed] == [("welcome", "email", "en", 1, True, None)]
     got = (await env.c.get(f"{ADMIN}/templates/welcome/email/en")).json()
     assert set(got) == {"key", "language", "channel", "subject", "text", "html", "version", "updatedAt", "updatedBy", "isDefault"}
     saved = await env.c.put(f"{ADMIN}/templates/welcome/email/en", json={"subject": "Override {{ name }}", "text": "Dear {{ name }}"})
@@ -136,7 +138,7 @@ async def test_preview_uses_the_stored_template_or_unsaved_source_and_test_send_
     assert (await env.c.post(f"{ADMIN}/templates/preview", json={"source": {"text": "{{#each"}})).status_code == 400
     assert (await env.c.post(f"{ADMIN}/templates/preview", json={"key": "missing", "channel": "email"})).status_code == 404
     sent = await env.c.post(f"{ADMIN}/templates/test", json={"key": "welcome", "channel": "email", "language": "en", "data": {"name": "Ana"}, "to": "t@e.com"})
-    assert sent.status_code == 202 and set(sent.json()) == {"id"}
+    assert sent.status_code == 202 and set(sent.json()) == {"id"}  # `ids` only when it was split
     await env.service.tick()
     m = (await env.c.get(f"{ADMIN}/messages/{sent.json()['id']}")).json()
     assert m["tags"] == ["test"] and m["priority"] == "high" and m["subject"] == "Welcome ANA" and m["status"] == "sent"

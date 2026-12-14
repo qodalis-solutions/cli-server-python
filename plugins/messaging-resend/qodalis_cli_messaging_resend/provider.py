@@ -3,6 +3,7 @@ and reads its delivery webhooks, signed with Svix headers."""
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import binascii
 import hashlib
@@ -29,6 +30,9 @@ from qodalis_cli_messaging.model import (
 
 DEFAULT_BASE_URL = "https://api.resend.com"
 TOLERANCE_SECONDS = 300
+#: A verified svix-id is remembered this long: a replay of the same signed request is answered with no events.
+REPLAY_SECONDS = 600
+REPLAY_MAX_IDS = 10_000
 
 
 class ResendProvider:
@@ -44,6 +48,7 @@ class ResendProvider:
         self._webhook_secret = webhook_secret
         self._base_url = base_url
         self._deps = deps
+        self._seen: dict[str, float] = {}
 
     async def _call(self, method: str, path: str, **kwargs: Any) -> httpx.Response:
         headers = {"Authorization": f"Bearer {self._api_key}", "Content-Type": "application/json", **kwargs.pop("headers", {})}
@@ -55,6 +60,12 @@ class ResendProvider:
             raise ProviderError("Resend is unreachable", False, "network") from None
 
     async def send(self, message: OutboundMessage) -> ProviderSendResult:
+        try:
+            return await asyncio.wait_for(self._send(message), timeout=self._deps.timeout)
+        except (asyncio.TimeoutError, TimeoutError):
+            raise ProviderError("Resend did not answer in time", False, "timeout") from None
+
+    async def _send(self, message: OutboundMessage) -> ProviderSendResult:
         body: dict[str, Any] = {"from": self._from, "to": list(message.to), "subject": message.subject, "text": message.text, "html": message.html}
         if message.headers:
             body["headers"] = dict(message.headers)
@@ -128,31 +139,53 @@ class ResendProvider:
                 valid = True
         if not valid:
             raise MessagingError("the webhook signature is not valid", 401)
+        now = self._deps.now().timestamp()
+        for seen_id in [k for k, until in self._seen.items() if until <= now]:
+            del self._seen[seen_id]
+        if msg_id in self._seen:
+            return []
+        events = self._events(request.body)
+        if len(self._seen) >= REPLAY_MAX_IDS:
+            del self._seen[next(iter(self._seen))]
+        self._seen[msg_id] = now + REPLAY_SECONDS
+        return events
+
+    @staticmethod
+    def _events(raw: str) -> list[ProviderWebhookEvent]:
         try:
-            event = json.loads(request.body)
+            event = json.loads(raw)
         except ValueError:
             raise MessagingError("the webhook body is not JSON", 400) from None
-        if not isinstance(event, dict):
-            raise MessagingError("the webhook body is not JSON", 400)
-        data = event.get("data") if isinstance(event.get("data"), dict) else {}
+        invalid = MessagingError("invalid webhook body", 400)
+        if not isinstance(event, dict) or not isinstance(event.get("type"), str):
+            raise invalid
+        data = event.get("data", {})
+        if not isinstance(data, dict):
+            raise invalid
         email_id = data.get("email_id")
+        to = data.get("to")
+        if (email_id is not None and not isinstance(email_id, str)) or (
+                to is not None and not (isinstance(to, list) and all(isinstance(a, str) for a in to))):
+            raise invalid
         if not email_id:
             return []
-        to = data.get("to")
-        address = to[0] if isinstance(to, list) and to else None
-        base = {"provider_message_id": str(email_id), "address": address}
-        kind = event.get("type")
+        address = to[0] if to else None
+        base = {"provider_message_id": email_id, "address": address}
+        kind = event["type"]
         if kind == "email.delivered":
             return [ProviderWebhookEvent(status="delivered", **base)]
         if kind == "email.bounced":
-            bounce = data.get("bounce") if isinstance(data.get("bounce"), dict) else {}
+            bounce = data.get("bounce")
+            if bounce is not None and not isinstance(bounce, dict):
+                raise invalid
+            bounce = bounce or {}
             return [ProviderWebhookEvent(status="bounced", detail=bounce.get("message") or "bounced", hard=str(bounce.get("type") or "Permanent").lower() == "permanent", **base)]
         if kind == "email.complained":
             return [ProviderWebhookEvent(status="complained", detail="the recipient marked it as spam", **base)]
         if kind == "email.delivery_delayed":
             return [ProviderWebhookEvent(status="event", detail="delivery delayed", **base)]
         if kind == "email.failed":
-            return [ProviderWebhookEvent(status="failed", detail=data.get("reason") or "failed", **base)]
+            return [ProviderWebhookEvent(status="failed", detail=data.get("reason") if isinstance(data.get("reason"), str) else "failed", **base)]
         return []
 
 

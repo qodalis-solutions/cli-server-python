@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import asyncio
 import copy
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Optional
 
+from .model import new_id
 from .store import NOT_COUNTED, MessageQuery, MessagingStore, Record
 
 
@@ -51,7 +52,8 @@ class MemoryMessagingStore(MessagingStore):
         due.sort(key=lambda m: (m["createdAt"], m["id"]))
         return [_c(m) for m in due[:limit]]
 
-    async def claim(self, message_id: str, now: datetime, ignore_due: bool = False) -> Optional[Record]:
+    async def claim(self, message_id: str, now: datetime, ignore_due: bool = False, token: Optional[str] = None,
+                    lease_until: Optional[datetime] = None) -> Optional[Record]:
         async with self._lock:
             m = self._messages.get(message_id)
             if m is None or m["status"] != "queued":
@@ -60,19 +62,33 @@ class MemoryMessagingStore(MessagingStore):
                 return None
             m["status"] = "sending"
             m["updatedAt"] = now
+            m["claimToken"] = token or new_id()
+            m["leaseUntil"] = lease_until or now + timedelta(minutes=5)
             return _c(m)
 
-    async def update_message(self, message: Record, event: Optional[Record] = None) -> None:
-        self._messages[message["id"]] = _c(message)
-        if event:
-            self._events.append(_c(event))
+    async def update_message(self, message: Record, event: Optional[Record] = None, *, expect_token: Optional[str] = None,
+                             expect_statuses: Optional[tuple[str, ...]] = None) -> bool:
+        async with self._lock:
+            current = self._messages.get(message["id"])
+            if current is None:
+                return False
+            if expect_token is not None and not (current["status"] == "sending" and current.get("claimToken") == expect_token):
+                return False
+            if expect_statuses and current["status"] not in expect_statuses:
+                return False
+            self._messages[message["id"]] = _c(message)
+            if event:
+                self._events.append(_c(event))
+            return True
 
     async def requeue_stuck(self, before: datetime, now: datetime) -> int:
         n = 0
         for m in self._messages.values():
-            if m["status"] == "sending" and m["updatedAt"] < before:
+            expired = m["leaseUntil"] < now if m.get("leaseUntil") else m["updatedAt"] < before
+            if m["status"] == "sending" and expired:
                 m["status"] = "queued"
                 m["updatedAt"] = now
+                m["claimToken"] = m["leaseUntil"] = None
                 n += 1
         return n
 

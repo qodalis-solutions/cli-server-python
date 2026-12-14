@@ -58,18 +58,24 @@ class MessagingStore(ABC):
         """Queued messages due at ``now`` (``sendAt`` and ``nextAttemptAt`` passed or absent), oldest first."""
 
     @abstractmethod
-    async def claim(self, message_id: str, now: datetime, ignore_due: bool = False) -> Optional[Record]:
+    async def claim(self, message_id: str, now: datetime, ignore_due: bool = False, token: Optional[str] = None,
+                    lease_until: Optional[datetime] = None) -> Optional[Record]:
         """Moves a message to ``sending`` when it is still ``queued`` and (unless ``ignore_due``) due, in one conditional
-        statement; returns the row as claimed (re-read), ``None`` when another worker, a cancel or a retry got there first."""
+        step, with a lease: ``claimToken`` (``token`` or a new ULID) and ``leaseUntil`` (``lease_until`` or now + 5 minutes);
+        returns the row as claimed (re-read), ``None`` when another worker, a cancel or a retry got there first."""
 
     @abstractmethod
-    async def update_message(self, message: Record, event: Optional[Record] = None) -> None:
+    async def update_message(self, message: Record, event: Optional[Record] = None, *, expect_token: Optional[str] = None,
+                             expect_statuses: Optional[tuple[str, ...]] = None) -> bool:
         """Replaces the mutable fields (status, provider, providerMessageId, attempts, providerAttempts, nextAttemptAt, error,
-        updatedAt) and appends the event, together."""
+        claimToken, leaseUntil, updatedAt) and appends the event, together — conditionally when asked: with ``expect_token`` only
+        while the row is ``sending`` with that claim token (a lost lease writes nothing), with ``expect_statuses`` only while the
+        row is in one of them.  ``False`` when the condition did not hold (nothing was written)."""
 
     @abstractmethod
     async def requeue_stuck(self, before: datetime, now: datetime) -> int:
-        """Puts messages in ``sending`` since before ``before`` back to ``queued`` (a crash); the count."""
+        """Puts messages whose lease ran out back to ``queued`` (a crash): ``sending`` with ``leaseUntil < now`` (or, without a
+        lease, ``updatedAt < before``); the count."""
 
     @abstractmethod
     async def list_messages(self, query: MessageQuery) -> tuple[list[Record], int]:

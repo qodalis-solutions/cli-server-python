@@ -232,3 +232,39 @@ def test_type_definition():
     assert PROVIDER_TYPE.type == "fcm" and tuple(PROVIDER_TYPE.channels) == ("push",)
     sa = PROVIDER_TYPE.settings[0]
     assert (sa.key, sa.type, sa.required, sa.secret) == ("serviceAccount", "text", True, True)
+
+
+async def test_configuration_errors_do_not_suppress_tokens():
+    h = Harness(sends=[
+        (404, '{"error":{"code":404,"status":"NOT_FOUND","message":"Requested entity was not found."}}', {}),
+        (404, fixture("fcm-error-unregistered.json"), {}),
+        (403, '{"error":{"code":403,"status":"PERMISSION_DENIED","details":[{"errorCode":"SENDER_ID_MISMATCH"}]}}', {}),
+        (400, fixture("fcm-error-invalid-payload.json"), {}),
+        (400, fixture("fcm-error-invalid-token.json"), {}),
+    ])
+    run = reject_with(h)
+    e = await run()
+    assert (e.permanent, e.invalid_addresses) == (False, None)
+    e = await run()
+    assert (e.permanent, e.code, e.invalid_addresses) == (True, "UNREGISTERED", ["tok-x"])
+    e = await run()
+    assert (e.permanent, e.code, e.invalid_addresses) == (False, "SENDER_ID_MISMATCH", None)
+    e = await run()
+    assert (e.permanent, e.invalid_addresses) == (True, [])
+    e = await run()
+    assert (e.permanent, e.invalid_addresses) == (True, ["tok-x"])
+
+
+async def test_overall_deadline_is_a_temporary_timeout():
+    import asyncio
+
+    h = Harness()
+    h.deps.timeout = 0.05
+
+    async def slow(request):
+        await asyncio.sleep(1)
+        return httpx.Response(200, json={})
+
+    h.provider._deps.http = httpx.AsyncClient(transport=httpx.MockTransport(slow))
+    e = await reject_with(h)()
+    assert (e.permanent, e.code) == (False, "timeout")

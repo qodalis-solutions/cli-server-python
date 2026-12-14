@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import hmac
@@ -24,6 +25,7 @@ from qodalis_cli_messaging_resend import PROVIDER_TYPE  # noqa: E402
 
 FIXTURES = Path(__file__).parent / "fixtures" / "messaging"
 NOW = datetime(2026, 12, 14, 10, 0, 0, tzinfo=timezone.utc)
+CLOCK = {"now": NOW}
 SETTINGS = {"apiKey": "re_key_123456", "from": "Qodalis <noreply@example.com>",
             "webhookSecret": "whsec_" + base64.b64encode(b"signing-key-bytes").decode()}
 MSG_ID = "49a3999c-0ce1-4ea6-ab68-afcd6dc2e794"
@@ -33,7 +35,7 @@ def fixture(name: str) -> str:
     return (FIXTURES / name).read_text("utf8")
 
 
-def make(answers, settings=None):
+def make(answers, settings=None, timeout=30.0):
     """answers: list of (status, body, headers) or Exception, consumed in order (the last repeats)."""
     calls: list[httpx.Request] = []
     state = {"n": 0}
@@ -48,7 +50,7 @@ def make(answers, settings=None):
         return httpx.Response(status, content=body or "", headers=headers or {})
 
     client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-    deps = ProviderDeps(http=client, now=lambda: NOW)
+    deps = ProviderDeps(http=client, now=lambda: CLOCK["now"], timeout=timeout)
     return PROVIDER_TYPE.create("resend", SETTINGS if settings is None else settings, deps), calls
 
 
@@ -127,6 +129,13 @@ async def test_test_checks_the_key():
     p, _ = make([(401, "", None)])
     with pytest.raises(ProviderError, match="API key is not valid"):
         await p.test()
+
+
+@pytest.fixture(autouse=True)
+def _reset_clock():
+    CLOCK["now"] = NOW
+    yield
+    CLOCK["now"] = NOW
 
 
 def sign(msg_id: str, ts: str, body: str, key: bytes = b"signing-key-bytes") -> str:
@@ -212,3 +221,49 @@ def test_settings_validation_and_definition():
     by_key = {s.key: s for s in PROVIDER_TYPE.settings}
     assert by_key["apiKey"].secret and by_key["apiKey"].required and by_key["webhookSecret"].secret and not by_key["webhookSecret"].required
     assert by_key["baseUrl"].default == "https://api.resend.com"
+
+
+def test_webhook_replay_ignored_then_processed_after_ten_minutes():
+    p, _ = make([(200, "", None)])
+    body = fixture("resend-webhook-delivered.json")
+    assert len(p.parse_webhook(req(body))) == 1
+    assert p.parse_webhook(req(body)) == []
+    CLOCK["now"] = datetime.fromtimestamp(NOW.timestamp() + 540, timezone.utc)
+    assert p.parse_webhook(req(body, **{"svix-timestamp": str(int(NOW.timestamp()) + 540), "svix-signature": sign("msg_1", str(int(NOW.timestamp()) + 540), body)})) == []
+    CLOCK["now"] = datetime.fromtimestamp(NOW.timestamp() + 601, timezone.utc)
+    ts = str(int(NOW.timestamp()) + 601)
+    assert len(p.parse_webhook(req(body, **{"svix-timestamp": ts, "svix-signature": sign("msg_1", ts, body)}))) == 1
+
+
+def test_webhook_bad_signature_or_body_is_not_remembered():
+    p, _ = make([(200, "", None)])
+    body = fixture("resend-webhook-delivered.json")
+    assert status_of(lambda: p.parse_webhook(req(body, **{"svix-signature": "v1,AAAA"}))) == 401
+    assert len(p.parse_webhook(req(body))) == 1
+    bad = '{"type": 5}'
+    assert status_of(lambda: p.parse_webhook(req(bad, **{"svix-id": "msg_2", "svix-signature": sign("msg_2", str(int(NOW.timestamp())), bad)}))) == 400
+    assert status_of(lambda: p.parse_webhook(req(bad, **{"svix-id": "msg_2", "svix-signature": sign("msg_2", str(int(NOW.timestamp())), bad)}))) == 400
+
+
+@pytest.mark.parametrize("body", [
+    "[]", '"x"', "null", "not json", '{"data": {}}', '{"type": 5, "data": {}}', '{"type": "email.delivered", "data": []}',
+    '{"type": "email.delivered", "data": {"email_id": 7}}', '{"type": "email.delivered", "data": {"email_id": "e", "to": "ana@example.com"}}',
+    '{"type": "email.delivered", "data": {"email_id": "e", "to": [1]}}',
+])
+def test_webhook_wrong_types_are_400(body):
+    assert status_of(lambda: parse(body)) == 400
+
+
+def test_webhook_unknown_type_ignored():
+    assert parse('{"type": "email.whatever", "data": {"email_id": "e", "to": ["a@example.com"]}}') == []
+
+
+async def test_send_bounded_by_timeout():
+    async def slow(request):
+        await asyncio.sleep(5)
+        return httpx.Response(200, json={"id": "x"})
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(slow))
+    p = PROVIDER_TYPE.create("resend", SETTINGS, ProviderDeps(http=client, now=lambda: NOW, timeout=0.05))
+    err = await rejection(p.send(msg()))
+    assert err.permanent is False and err.code == "timeout"

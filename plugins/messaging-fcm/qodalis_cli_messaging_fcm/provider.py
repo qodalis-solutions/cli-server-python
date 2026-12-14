@@ -160,12 +160,15 @@ class FcmProvider:
         text = error.get("message") if isinstance(error.get("message"), str) else ""
         message = f"FCM answered HTTP {res.status_code} {code}" + (f": {text}" if text else "")
         if res.status_code in (401, 403):
+            # 403 (wrong project, SENDER_ID_MISMATCH, permission denied) is a configuration error, never the token's fault
             self._token = None  # drop the cached token
             if res.status_code == 401 and not retried:
                 return await self._send_one(m, token, True)
             raise ProviderError(message, False, code or f"http_{res.status_code}")
-        if code == "UNREGISTERED" or res.status_code == 404:
+        if code == "UNREGISTERED":
             raise ProviderError(message, True, "UNREGISTERED", None, [token])
+        if res.status_code == 404:  # a 404 without UNREGISTERED (project not found, ...) is a configuration error
+            raise ProviderError(message, False, code or "http_404")
         if code == "INVALID_ARGUMENT" or res.status_code == 400:
             # Only a complaint about the token marks it invalid; a bad payload is the message's fault
             about_token = any(re.search("token", str(v.get("field", "")), re.I) for d in details for v in (d.get("fieldViolations") or []) if isinstance(v, dict)) \
@@ -176,6 +179,13 @@ class FcmProvider:
         raise ProviderError(message, True, code or f"http_{res.status_code}")
 
     async def send(self, message: OutboundMessage) -> ProviderSendResult:
+        # One overall deadline for the token fetch and every per-token call
+        try:
+            return await asyncio.wait_for(self._send_all(message), self._deps.timeout)
+        except asyncio.TimeoutError:
+            raise ProviderError("FCM did not answer in time", False, "timeout") from None
+
+    async def _send_all(self, message: OutboundMessage) -> ProviderSendResult:
         names: list[str] = []
         invalid: list[str] = []
         last: Optional[ProviderError] = None

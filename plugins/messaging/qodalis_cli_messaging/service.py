@@ -34,10 +34,12 @@ _LANGUAGE = re.compile(r"^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$")
 _PROVIDER_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 _TEMPLATE_KEY = re.compile(r"^[\w.:-]{1,200}$")
 #: Settings that say where a provider connects: changing one of a stored provider needs its secrets again.
-ENDPOINT_SETTINGS = frozenset({"host", "port", "security", "baseUrl", "url"})
+ENDPOINT_SETTINGS = frozenset({"host", "port", "security", "baseUrl", "url", "rejectUnauthorized"})
 DAY = timedelta(days=1)
-STUCK = timedelta(minutes=10)
+STUCK = timedelta(minutes=10)  # only for rows without a lease
+LEASE = timedelta(minutes=5)
 STUCK_CHECK = timedelta(minutes=1)
+DRAIN_SECONDS = 30.0
 
 
 @dataclass
@@ -75,6 +77,14 @@ class _Entry:
     record: Optional[Record] = None
 
 
+class SecretError(Exception):
+    """A stored secret that cannot be decrypted."""
+
+    def __init__(self, key: str) -> None:
+        super().__init__("secret cannot be decrypted; enter it again")
+        self.key = key
+
+
 class _WithChannels:
     """A provider whose channels the admin narrowed (the provider object itself is left alone)."""
 
@@ -98,7 +108,7 @@ class MessagingService:
         logger: Optional[logging.Logger] = None, http: Optional[httpx.AsyncClient] = None, per_recipient_per_hour: int = 20,
         retention_days: int = 90, recipient_resolver: Optional[Resolver] = None, secret: Optional[str] = None,
         public_url: Optional[str] = None, tick_seconds: float = 2.0, provider_timeout: float = 30.0,
-        allow_private_webhook_hosts: bool = False,
+        allow_private_webhook_hosts: bool = False, send_deadline: float = 120.0, concurrency: int = 4,
     ) -> None:
         self.store = store
         self._now = now
@@ -111,6 +121,12 @@ class MessagingService:
         self.public_url = (public_url or "").rstrip("/") or None
         self.tick_seconds = tick_seconds
         self.provider_timeout = provider_timeout
+        #: The overall time limit of one send (every protocol step included); below the 5-minute lease.
+        self.send_deadline = min(send_deadline, LEASE.total_seconds() - 30)
+        self.concurrency = max(1, concurrency)
+        self._stopping = False
+        self._inflight: set[asyncio.Task[Any]] = set()
+        self._key_locks: dict[str, asyncio.Lock] = {}
         self.event_bus: Any = None
         self._owns_http = http is None
         self._http = http or httpx.AsyncClient(timeout=provider_timeout, follow_redirects=False)
@@ -188,13 +204,17 @@ class MessagingService:
         keys = self._secret_keys(type_name)
         return {k: (self._encrypt(v) if k in keys and isinstance(v, str) and v and not v.startswith("enc1:") else v) for k, v in settings.items()}
 
-    def _open(self, type_name: str, settings: dict[str, Any]) -> dict[str, Any]:
+    def _open(self, type_name: str, settings: dict[str, Any], strict: bool = True) -> dict[str, Any]:
+        """The settings with their secrets decrypted.  A secret sealed with another key (the ``secret`` option changed or went away)
+        counts as missing: ``strict`` raises :class:`SecretError` (the provider is not started), else it is left empty."""
         keys = self._secret_keys(type_name)
         out = {}
         for k, v in settings.items():
             try:
                 out[k] = self._decrypt(v) if k in keys and isinstance(v, str) else v
-            except Exception:  # noqa: BLE001 - a secret sealed with another key: unusable, never a crash
+            except Exception:  # noqa: BLE001
+                if strict:
+                    raise SecretError(k) from None
                 out[k] = ""
         return out
 
@@ -237,6 +257,10 @@ class MessagingService:
             try:
                 self._instantiate(record)
                 self.provider_errors.pop(record["id"], None)
+            except SecretError as exc:
+                self.providers.pop(record["id"], None)
+                self.provider_errors[record["id"]] = str(exc)
+                self.log.warning("messaging: provider %s did not start: %s", record["id"], exc)
             except Exception as exc:  # noqa: BLE001
                 text = exc.args[0] if isinstance(exc, (ProviderSettingsError, KeyError)) or str(exc).startswith("unknown provider type") else "invalid settings"
                 self.provider_errors[record["id"]] = str(text)
@@ -268,7 +292,7 @@ class MessagingService:
     @staticmethod
     def template_json(t: Record) -> Record:
         return {"key": t["key"], "language": t["language"], "channel": t["channel"], "subject": t.get("subject"), "text": t["text"],
-                "html": t.get("html"), "version": t["version"], "updatedAt": iso(t.get("updatedAt")) or "", "updatedBy": t.get("updatedBy"),
+                "html": t.get("html"), "version": t["version"], "updatedAt": iso(t.get("updatedAt")), "updatedBy": t.get("updatedBy"),
                 "isDefault": bool(t.get("isDefault"))}
 
     async def find_template(self, key: str, channel: str, language: str) -> Optional[Record]:
@@ -389,7 +413,7 @@ class MessagingService:
         result = await self._enqueue({"channel": self.check_channel(b.get("channel")), "to": to, "template": str(b.get("key") or ""),
                                       "language": b.get("language") if isinstance(b.get("language"), str) else None,
                                       "data": b["data"] if _is_obj(b.get("data")) else {}, "tags": ["test"], "priority": "high"}, caller)
-        return {"id": result["id"]}
+        return {"id": result["id"], **({"ids": result["ids"]} if len(result["ids"]) > 1 else {})}
 
     # -- send -----------------------------------------------------------------------------------------------------
 
@@ -412,6 +436,19 @@ class MessagingService:
         return await self._enqueue(message, caller)
 
     async def _enqueue(self, inp: Any, caller: MessagingCaller) -> Record:
+        """Same idempotency key at once: one at a time per key, so a concurrent duplicate finds the first message and returns it."""
+        key = inp.get("idempotencyKey") if isinstance(inp, dict) else None
+        if not isinstance(key, str) or not key:
+            return await self._enqueue_once(inp, caller)
+        lock = self._key_locks.setdefault(key, asyncio.Lock())
+        try:
+            async with lock:
+                return await self._enqueue_once(inp, caller)
+        finally:
+            if not lock.locked() and self._key_locks.get(key) is lock and not getattr(lock, "_waiters", None):
+                self._key_locks.pop(key, None)
+
+    async def _enqueue_once(self, inp: Any, caller: MessagingCaller) -> Record:
         if not _is_obj(inp):
             raise MessagingError("the message must be an object", 400)
         channel = self.check_channel(inp.get("channel"))
@@ -426,8 +463,8 @@ class MessagingService:
             raise MessagingError("tags: up to 20 texts of up to 64 characters", 400, "tags")
         tags = list(dict.fromkeys(tags_in))
         key = inp.get("idempotencyKey")
-        if key is not None and (not isinstance(key, str) or not key or len(key) > 190):
-            raise MessagingError("idempotencyKey: a text of up to 190 characters", 400, "idempotencyKey")
+        if key is not None and (not isinstance(key, str) or not key or len(key) > 190 or "#" in key):
+            raise MessagingError("idempotencyKey: a text of up to 190 characters without #", 400, "idempotencyKey")
         forced = inp.get("provider")
         if forced is not None and (not isinstance(forced, str) or len(forced) > 64):
             raise MessagingError("provider: a provider id", 400, "provider")
@@ -547,6 +584,8 @@ class MessagingService:
         self._task = asyncio.get_running_loop().create_task(self._run_worker())
 
     async def stop_worker(self) -> None:
+        """Stops claiming and lets the sends in flight finish (up to 30 s); it does not cancel them."""
+        self._stopping = True
         task, self._task = self._task, None
         if task is not None:
             task.cancel()
@@ -554,6 +593,11 @@ class MessagingService:
                 await task
             except (asyncio.CancelledError, Exception):  # noqa: BLE001
                 pass
+        inflight = [t for t in self._inflight if not t.done()]
+        if inflight:
+            _, pending = await asyncio.wait(inflight, timeout=DRAIN_SECONDS)
+            if pending:
+                self.log.warning("messaging: %d send(s) still running after %s s; their leases expire and they are requeued", len(pending), DRAIN_SECONDS)
         for t in list(self._background):
             t.cancel()
 
@@ -580,25 +624,39 @@ class MessagingService:
                 self.log.warning("messaging: delivery tick failed: %s", exc)
 
     async def tick(self) -> int:
-        """One pass of the worker: delivers the queued messages that are due (a batch of 50, oldest first); the number handled."""
+        """One pass of the worker: claims the queued messages that are due (a batch of 50, oldest first) and delivers up to
+        ``concurrency`` of them at once; the number handled."""
         if self._tick_lock.locked():
             self._again = True
             return 0
         handled = 0
         async with self._tick_lock:
-            while True:
+            await self._requeue_stuck_sometimes()  # outside the delivery loop
+            while not self._stopping:
                 self._again = False
-                await self._requeue_stuck_sometimes()
+                claimed: list[Record] = []
                 for listed in await self.store.list_due(self.now(), 50):
-                    # One conditional statement: still queued and due now; the row delivered is the one claimed, never the listed snapshot
-                    message = await self.store.claim(listed["id"], self.now())
-                    if message is None:
-                        continue
-                    handled += 1
-                    try:
-                        await self._deliver(message)
-                    except Exception as exc:  # noqa: BLE001
-                        self.log.warning("messaging: delivering %s failed: %s", message["id"], exc)
+                    # One conditional step: still queued and due now; the row delivered is the one claimed, never the listed snapshot
+                    message = await self.store.claim(listed["id"], self.now(), lease_until=self.now() + LEASE)
+                    if message is not None:
+                        claimed.append(message)
+                handled += len(claimed)
+                gate = asyncio.Semaphore(self.concurrency)
+
+                async def one(message: Record) -> None:
+                    async with gate:
+                        try:
+                            await self._deliver(message)
+                        except Exception as exc:  # noqa: BLE001
+                            self.log.warning("messaging: delivering %s failed: %s", message["id"], exc)
+
+                tasks = [asyncio.ensure_future(one(m)) for m in claimed]
+                self._inflight.update(tasks)
+                try:
+                    if tasks:
+                        await asyncio.gather(*tasks)
+                finally:
+                    self._inflight.difference_update(tasks)
                 if not self._again:
                     break
         return handled
@@ -616,11 +674,27 @@ class MessagingService:
             return [e for e in enabled if e.provider.id == message["providerForced"]]
         return sorted(enabled, key=lambda e: (e.priority, e.provider.id))
 
-    async def _move(self, message: Record, status: str, detail: Optional[str]) -> None:
+    async def _move(self, message: Record, status: str, detail: Optional[str], *, token: Optional[str] = None,
+                    expect_statuses: Optional[tuple[str, ...]] = None) -> bool:
+        """Writes the new status (and the event).  With ``token`` (the sending lease) or ``expect_statuses`` the write is conditional:
+        a lost lease or a changed status writes nothing and the result is discarded with a warning."""
         at = self.now()
+        previous = dict(message)
         message["status"], message["updatedAt"] = status, at
-        await self.store.update_message(message, {"messageId": message["id"], "status": status, "at": at, "detail": detail})
+        if status != "sending":
+            message["claimToken"] = message["leaseUntil"] = None
+        if token is None and expect_statuses is None:
+            await self.store.update_message(message, {"messageId": message["id"], "status": status, "at": at, "detail": detail})
+            await self._publish(message)
+            return True
+        ok = await self.store.update_message(message, {"messageId": message["id"], "status": status, "at": at, "detail": detail},
+                                             expect_token=token, expect_statuses=expect_statuses)
+        if not ok:
+            message.update(previous)
+            self.log.warning("messaging: %s moved on meanwhile (lease lost or status changed): the %s result is discarded", message["id"], status)
+            return False
         await self._publish(message)
+        return True
 
     async def _deliver(self, message: Record) -> None:
         chain = self._chain_for(message)
@@ -632,9 +706,10 @@ class MessagingService:
         if index >= len(chain):
             forced = f" named {message['providerForced']}" if message.get("providerForced") else ""
             message["error"] = f"no provider for the {message['channel']} channel{forced}" if not chain else "every provider failed"
-            await self._move(message, "failed", message["error"])
+            await self._move(message, "failed", message["error"], token=message.get("claimToken"))
             return
         provider = chain[index].provider
+        token = message.get("claimToken")
         message["provider"] = provider.id
         message["attempts"] += 1
         message["providerAttempts"] += 1
@@ -643,40 +718,42 @@ class MessagingService:
                                    tags=list(message["tags"]), priority=message["priority"], headers=self._headers_for(message))
         try:
             try:
-                result = await asyncio.wait_for(provider.send(outbound), self.provider_timeout + 5)
+                result = await asyncio.wait_for(provider.send(outbound), self.send_deadline)  # every protocol step included
             except asyncio.TimeoutError as exc:
                 raise ProviderError("the provider timed out", False, "timeout") from exc
             for address in result.invalid_addresses or []:
                 await self._suppress(message["channel"], address, "invalid", "the provider refused the address")
-            message["providerMessageId"] = result.provider_message_id[:200]
+            message["providerMessageId"] = result.provider_message_id
             message["error"] = None
             message["nextAttemptAt"] = None
-            await self._move(message, result.status, f"{provider.id} accepted it (attempt {message['providerAttempts']})")
+            note = getattr(result, "note", None)
+            await self._move(message, result.status, f"{provider.id} accepted it (attempt {message['providerAttempts']})" + (f"; {note}" if note else ""),
+                             token=token)
         except Exception as exc:  # noqa: BLE001 - every failure of a provider is handled, never lost
-            await self._on_failure(message, chain, index, exc)
+            await self._on_failure(message, chain, index, exc, token)
 
-    async def _on_failure(self, message: Record, chain: list[_Entry], index: int, err: Exception) -> None:
+    async def _on_failure(self, message: Record, chain: list[_Entry], index: int, err: Exception, token: Optional[str]) -> None:
         provider_id = chain[index].provider.id
         pe = err if isinstance(err, ProviderError) else ProviderError(str(err) or type(err).__name__, False, "unexpected")
         message["error"] = str(pe)[:500]
         if pe.permanent:
             for address in pe.invalid_addresses or []:
                 await self._suppress(message["channel"], address, "invalid", str(pe))
-            await self._move(message, "failed", f"{provider_id}: {pe}")
+            await self._move(message, "failed", f"{provider_id}: {pe}", token=token)
             return
         now = self.now()
         if message["providerAttempts"] <= len(BACKOFF_SECONDS):  # the first try + 5 retries on one provider
             delay = pe.retry_after_seconds if pe.retry_after_seconds is not None else BACKOFF_SECONDS[message["providerAttempts"] - 1]
             message["nextAttemptAt"] = now + timedelta(seconds=delay)
-            await self._move(message, "queued", f"{provider_id}: {pe}; retry {message['providerAttempts']} in {int(delay)} s")
+            await self._move(message, "queued", f"{provider_id}: {pe}; retry {message['providerAttempts']} in {int(delay)} s", token=token)
             return
         if index + 1 < len(chain):  # this provider is out of attempts: the next one, from the start
             message["provider"] = chain[index + 1].provider.id
             message["providerAttempts"] = 0
             message["nextAttemptAt"] = now
-            await self._move(message, "queued", f"{provider_id}: {pe}; failing over to the next provider")
+            await self._move(message, "queued", f"{provider_id}: {pe}; failing over to the next provider", token=token)
             return
-        await self._move(message, "failed", f"{provider_id}: {pe}; no provider is left")
+        await self._move(message, "failed", f"{provider_id}: {pe}; no provider is left", token=token)
 
     def _headers_for(self, message: Record) -> dict[str, str]:
         if message["channel"] != "email" or message["category"] != "marketing" or not self.public_url or len(message["to"]) != 1:
@@ -768,10 +845,11 @@ class MessagingService:
         if m["status"] != "failed":
             raise MessagingError("only a failed message can be retried", 409)
         m["provider"], m["providerAttempts"], m["nextAttemptAt"], m["error"] = None, 0, None, None
-        await self._move(m, "queued", f"retried by {caller.name or 'system'}")
+        if not await self._move(m, "queued", f"retried by {caller.name or 'system'}", expect_statuses=("failed",)):
+            raise MessagingError("only a failed message can be retried", 409)
         await self.audit("messaging.retry", caller, f"messaging:message/{message_id}", "Message retried", {"id": message_id})
         self.wake()
-        return {"id": message_id, "status": "queued"}
+        return self.view(m, caller)
 
     async def cancel(self, caller: MessagingCaller, message_id: str) -> Record:
         self.require(caller, MESSAGING_MANAGE)
@@ -783,9 +861,10 @@ class MessagingService:
         claimed = await self.store.claim(message_id, self.now(), ignore_due=True)  # due or not: the worker cannot take it meanwhile
         if claimed is None:
             raise MessagingError("only a queued message can be cancelled", 409)
-        await self._move(claimed, "cancelled", f"cancelled by {caller.name or 'system'}")
+        if not await self._move(claimed, "cancelled", f"cancelled by {caller.name or 'system'}", token=claimed.get("claimToken")):
+            raise MessagingError("only a queued message can be cancelled", 409)
         await self.audit("messaging.cancel", caller, f"messaging:message/{message_id}", "Message cancelled", {"id": message_id})
-        return {"id": message_id, "status": "cancelled"}
+        return self.view(claimed, caller)
 
     async def stats(self, caller: MessagingCaller, since_raw: Any = None) -> Record:
         self.require(caller, MESSAGING_READ)
@@ -894,7 +973,7 @@ class MessagingService:
         record = entry.record if entry else None
         type_name = (record["type"] if record else (entry.provider.type if entry else "")) or ""
         secrets_ = self._secret_keys(type_name)
-        settings = {k: (mask_secret(v) if k in secrets_ else v) for k, v in (self._open(record["type"], record["settings"]) if record else {}).items()}
+        settings = {k: (mask_secret(v) if k in secrets_ else v) for k, v in (self._open(record["type"], record["settings"], strict=False) if record else {}).items()}
         out: Record = {"id": provider_id, "type": entry.provider.type if entry else (record or {}).get("type"),
                        "channels": list(entry.provider.channels) if entry else (record or {}).get("channels"), "settings": settings,
                        "priority": entry.priority if entry else (record or {}).get("priority", 100),
@@ -936,7 +1015,10 @@ class MessagingService:
             raise MessagingError(f"unknown provider type: {type_name or '(missing)'}. Known: {', '.join(self.provider_types)}", 400, "type")
         incoming = b["settings"] if _is_obj(b.get("settings")) else {}
         secrets_ = self._secret_keys(t.type)
-        previous = self._open(stored["type"], stored["settings"]) if stored else {}
+        for key_, value_ in incoming.items():  # a sealed value is ours to write, never the caller's
+            if isinstance(value_, str) and value_.startswith("enc1:"):
+                raise MessagingError("values starting with enc1: are not accepted", 400, key_)
+        previous = self._open(stored["type"], stored["settings"], strict=False) if stored else {}
         merged: dict[str, Any] = dict(previous) if stored and stored["type"] == t.type else {}
         # Pointing a stored provider at another endpoint would hand its secrets to whoever runs it: the secrets must be sent again
         if stored and stored["type"] == t.type:
@@ -1056,7 +1138,8 @@ class MessagingService:
                     await self.store.update_message(message, {"messageId": message["id"], "status": message["status"], "at": self.now(),
                                                               "detail": f"{provider_id}: {event.status} for {who} (one of {len(message['to'])})"})
                     continue
-            await self._move(message, event.status, f"{provider_id}: {detail or event.status}")
+            if not await self._move(message, event.status, f"{provider_id}: {detail or event.status}", expect_statuses=allowed[event.status]):
+                continue  # the message moved on meanwhile
             applied += 1
             if event.status == "complained" or (event.status == "bounced" and event.hard):
                 await self._suppress(message["channel"], message["to"][0], "complaint" if event.status == "complained" else "bounce", detail)
@@ -1079,3 +1162,4 @@ class MessagingService:
     async def clear_capture(self, caller: MessagingCaller) -> None:
         self.require(caller, MESSAGING_MANAGE)
         await self.store.clear_capture()
+        await self.audit("messaging.capture.clear", caller, "messaging:capture", "Capture inbox cleared")

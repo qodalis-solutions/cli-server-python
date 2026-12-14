@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import socket
 from datetime import datetime, timezone
 
@@ -22,9 +23,18 @@ def free_port() -> int:
 
 
 class Handler:
-    def __init__(self, reject: dict[str, int]) -> None:
+    def __init__(self, reject: dict[str, int], mail_from: int = 0, data: int = 0, stall: float = 0) -> None:
         self.reject = reject
+        self.mail_from = mail_from
+        self.data = data
+        self.stall = stall
         self.received: list[dict] = []
+
+    async def handle_MAIL(self, server, session, envelope, address, mail_options):
+        if self.mail_from:
+            return f"{self.mail_from} Sender refused"
+        envelope.mail_from = address
+        return "250 OK"
 
     async def handle_RCPT(self, server, session, envelope, address, rcpt_options):
         code = self.reject.get(address)
@@ -34,6 +44,10 @@ class Handler:
         return "250 OK"
 
     async def handle_DATA(self, server, session, envelope):
+        if self.stall:
+            await asyncio.sleep(self.stall)
+        if self.data:
+            return f"{self.data} Message refused"
         self.received.append({"from": envelope.mail_from, "to": list(envelope.rcpt_tos), "data": envelope.content.decode("utf8", "replace"),
                               "user": getattr(session, "auth_user", None)})
         return "250 OK"
@@ -50,8 +64,8 @@ def _authenticator(server, session, envelope, mechanism, auth_data):
 def fake_smtp():
     controllers: list[Controller] = []
 
-    def start(reject: dict[str, int] | None = None, auth_required: bool = False):
-        handler = Handler(reject or {})
+    def start(reject: dict[str, int] | None = None, auth_required: bool = False, **handler_options):
+        handler = Handler(reject or {}, **handler_options)
         kwargs = {"authenticator": _authenticator, "auth_required": auth_required, "auth_require_tls": False}
         port = free_port()
         controller = Controller(handler, hostname="127.0.0.1", port=port, **kwargs)
@@ -68,9 +82,9 @@ def deps(**kw) -> ProviderDeps:
     return ProviderDeps(http=None, now=lambda: datetime.now(timezone.utc), **kw)
 
 
-def make(port: int, **extra):
+def make(port: int, timeout: float = 30.0, **extra):
     settings = {"host": "127.0.0.1", "port": port, "from": "Qodalis <noreply@example.com>", "security": "none", "rejectUnauthorized": False, **extra}
-    return PROVIDER_TYPE.create("smtp", settings, deps())
+    return PROVIDER_TYPE.create("smtp", settings, deps(timeout=timeout))
 
 
 def msg(**extra) -> OutboundMessage:
@@ -156,10 +170,14 @@ async def test_partial_rejects(fake_smtp):
     # a 4xx or non-mailbox 5xx reject among accepted recipients is not reported as invalid
     other = await p.send(msg(to=["busy@example.com", "policy@example.com", "ana@example.com"]))
     assert other.status == "sent" and other.invalid_addresses is None
+    assert "busy@example.com" in other.note and "policy@example.com" in other.note and "ana@example.com" not in other.note
+    assert partial.note and "gone@example.com" in partial.note
     assert received[-1]["to"] == ["ana@example.com"]
     # every recipient rejected: temporary as soon as one is 4xx; invalid addresses only for 550/551/553
     mixed = await failure(p.send(msg(to=["gone@example.com", "busy@example.com"])))
     assert mixed.permanent is False
+    four = await failure(p.send(msg(to=["busy@example.com", "policy@example.com"])))
+    assert four.permanent is False and not four.invalid_addresses
     all_perm = await failure(p.send(msg(to=["gone@example.com", "policy@example.com"])))
     assert all_perm.permanent is True and all_perm.invalid_addresses == ["gone@example.com"]
 
@@ -200,3 +218,40 @@ def test_settings_are_validated():
     invalid({"host": "h", "from": "a@b.co", "security": "ssl"}, "security")
     assert [s.key for s in PROVIDER_TYPE.settings if s.secret] == ["password"]
     assert PROVIDER_TYPE.type == "smtp" and list(PROVIDER_TYPE.channels) == ["email"]
+
+
+async def test_refused_mail_from_is_a_temporary_configuration_error(fake_smtp):
+    for code in (550, 553, 451):
+        port, received = fake_smtp(mail_from=code)
+        err = await failure(make(port).send(msg()))
+        assert err.permanent is False and not err.invalid_addresses
+        assert received == []
+
+
+async def test_data_stage_5xx_is_permanent_without_suppression_and_4xx_is_temporary(fake_smtp):
+    port, _ = fake_smtp(data=554)
+    err = await failure(make(port).send(msg()))
+    assert err.permanent is True and err.code == "smtp_554" and not err.invalid_addresses
+    # even a 550 at DATA suppresses nobody
+    port, _ = fake_smtp(data=550)
+    err = await failure(make(port).send(msg(to=["ana@example.com"])))
+    assert err.permanent is True and not err.invalid_addresses
+    port, _ = fake_smtp(data=451)
+    err = await failure(make(port).send(msg()))
+    assert err.permanent is False
+
+
+async def test_a_stalled_server_hits_the_overall_deadline(fake_smtp):
+    port, received = fake_smtp(stall=5)
+    started = asyncio.get_running_loop().time()
+    err = await failure(make(port, timeout=0.5).send(msg()))
+    assert asyncio.get_running_loop().time() - started < 3
+    assert err.permanent is False and err.code == "timeout"
+    assert str(err) == "the SMTP server did not answer in time"
+    assert received == []
+
+
+async def test_message_id_uses_the_from_domain(fake_smtp):
+    port, _ = fake_smtp()
+    result = await make(port, **{"from": "Ana <ana@mail.acme.test>"}).send(msg())
+    assert result.provider_message_id.endswith("@mail.acme.test>")

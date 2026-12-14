@@ -301,6 +301,16 @@ class CliMessagingBuilder:
         self._options["allow_private_webhook_hosts"] = allow
         return self
 
+    def send_deadline(self, seconds: float) -> "CliMessagingBuilder":
+        """The overall time limit of one send, every protocol step included (default 120 s; kept below the 5-minute lease)."""
+        self._options["send_deadline"] = seconds
+        return self
+
+    def concurrency(self, n: int) -> "CliMessagingBuilder":
+        """Sends in parallel per process (default 4)."""
+        self._options["concurrency"] = n
+        return self
+
     def provider_timeout(self, seconds: float) -> "CliMessagingBuilder":
         self._options["provider_timeout"] = seconds
         return self
