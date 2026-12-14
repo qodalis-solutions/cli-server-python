@@ -111,6 +111,10 @@ class CliMessagingPlugin:
             return []
         return [MessagingMcpToolProvider(self.service)]
 
+    async def drain(self) -> None:
+        """Stops claiming and lets the sends in flight finish (up to 30 s); called on every shutdown (the host's lifespan)."""
+        await self.service.stop_worker()
+
     def on_mount(self, server: Any) -> None:
         """Hook of ``CliServerResult.mount_plugin``: connects the event bus and the jobs plugin's scheduler, publishes the
         service as ``messaging`` and starts in the background when an event loop is running."""

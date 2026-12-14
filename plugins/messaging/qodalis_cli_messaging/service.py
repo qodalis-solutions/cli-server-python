@@ -40,6 +40,7 @@ STUCK = timedelta(minutes=10)  # only for rows without a lease
 LEASE = timedelta(minutes=5)
 STUCK_CHECK = timedelta(minutes=1)
 DRAIN_SECONDS = 30.0
+PROVIDER_RELOAD = timedelta(seconds=60)
 
 
 @dataclass
@@ -147,6 +148,7 @@ class MessagingService:
         self._again = False
         self._rescan = asyncio.Event()  # set by wake() / a second tick: the running tick looks for new work
         self._last_stuck: Optional[datetime] = None
+        self._last_reload: Optional[datetime] = None
         self._background: set[asyncio.Task[Any]] = set()
         if not secret:
             self.log.warning("messaging: no secret is set: unsubscribe links stop working and stored provider secrets are not encrypted "
@@ -250,10 +252,22 @@ class MessagingService:
         await self.start_stored()
         await self.store.requeue_stuck(self.now() - STUCK, self.now())
 
-    async def start_stored(self) -> None:
-        for record in await self.store.list_providers():
+    async def reload_providers(self) -> None:
+        """Another process may have created, changed or removed a stored provider: picks up the differences (every 60 s)."""
+        records = await self.store.list_providers()
+        ids = {r["id"] for r in records}
+        for pid, entry in list(self.providers.items()):
+            if not entry.read_only and entry.record is not None and pid not in ids:
+                self.providers.pop(pid, None)
+                self.provider_errors.pop(pid, None)
+        await self.start_stored(records, only_changed=True)
+
+    async def start_stored(self, records: Optional[list[Record]] = None, only_changed: bool = False) -> None:
+        for record in records if records is not None else await self.store.list_providers():
             known = self.providers.get(record["id"])
             if known is not None and known.read_only:
+                continue
+            if only_changed and known is not None and known.record == record:
                 continue
             try:
                 self._instantiate(record)
@@ -605,6 +619,7 @@ class MessagingService:
         """Starts the delivery worker (a tick every ``tick_seconds``, plus a wake-up on send); 0 seconds: tests call ``tick()``."""
         if self._task is not None or self.tick_seconds <= 0:
             return
+        self._stopping = False
         self._wake_event = asyncio.Event()
         self._task = asyncio.get_running_loop().create_task(self._run_worker())
 
@@ -709,6 +724,13 @@ class MessagingService:
             return
         self._last_stuck = now
         await self.store.requeue_stuck(now - STUCK, now)
+        if self._last_reload is None or now - self._last_reload >= PROVIDER_RELOAD:
+            first, self._last_reload = self._last_reload is None, now
+            if not first:
+                try:
+                    await self.reload_providers()
+                except Exception as exc:  # noqa: BLE001
+                    self.log.warning("messaging: reloading the providers failed: %s", exc)
 
     def _chain_for(self, message: Record) -> list[_Entry]:
         enabled = [e for e in self.providers.values() if (e.record["enabled"] if e.record else True) and message["channel"] in e.provider.channels]

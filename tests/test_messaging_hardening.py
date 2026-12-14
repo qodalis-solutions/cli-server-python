@@ -324,3 +324,84 @@ async def test_cancel_and_retry_return_the_detail_and_tags_come_back_sorted(kind
     await service.tick()
     retried = await service.retry(SYSTEM_CALLER, failing["id"])
     assert retried["status"] == "queued" and retried["events"][-1]["status"] == "queued" and "rendered" in retried
+
+
+async def test_a_busy_process_claims_only_what_it_can_send_now(kind):
+    release, begun = asyncio.Event(), asyncio.Event()
+
+    class Held(FakeProvider):
+        async def send(self, message):
+            begun.set()
+            await release.wait()
+            return await super().send(message)
+
+    plugin = await started(kind, None, Held())
+    service = plugin.service
+    service.concurrency = 1
+    ids = [(await service.send({**MAIL, "to": [f"w{n}@example.com"]}))["id"] for n in range(5)]
+    worker = asyncio.ensure_future(service.tick())
+    await begun.wait()
+    await asyncio.sleep(0.05)
+    states = [(await service.store.get_message(i))["status"] for i in ids]
+    assert states.count("sending") == 1 and states.count("queued") == 4  # the waiting ones hold no lease
+    release.set()
+    await worker
+
+
+async def test_shutdown_lets_a_slow_send_finish_instead_of_cancelling_it(kind):
+    class Slow(FakeProvider):
+        async def send(self, message):
+            await asyncio.sleep(1.0)
+            return await super().send(message)
+
+    plugin = await started(kind, None, Slow())
+    service = plugin.service
+    service.tick_seconds = 0.05
+    service.start_worker()  # the real worker, as in production
+    res = await service.send(MAIL)
+    await asyncio.sleep(0.3)
+    assert (await service.store.get_message(res["id"]))["status"] == "sending"
+    await plugin.drain()  # what the host calls on every shutdown: stops claiming, waits for the send
+    assert (await service.get_message(SYSTEM_CALLER, res["id"]))["status"] == "sent"
+
+
+def test_a_plugin_drain_runs_on_every_shutdown_not_only_a_restart():
+    from fastapi.testclient import TestClient
+
+    from qodalis_cli import create_cli_server
+
+    drained = []
+
+    class Drains:
+        prefix = None
+        router = None
+
+        async def drain(self):
+            drained.append(1)
+
+    result = create_cli_server()
+    result.mount_plugin(Drains())
+    assert len(result.stop_hooks) == 1
+    with TestClient(result.app):
+        pass
+    assert drained == [1]
+
+
+async def test_stored_providers_are_reloaded_every_minute(kind):
+    clock = Clock()
+    plugin = await started(kind, clock, secret="s")
+    service = plugin.service
+    service.register_provider_type(secret_type())
+    other = build(kind, clock, secret="s")
+    other.service.store = service.store
+    other.service.register_provider_type(secret_type())
+    await other.service.create_provider(SYSTEM_CALLER, {"id": "later", "type": "fake-smtp", "settings": {"host": "h.example.com", "password": "averysecretvalue"}})
+    assert "later" not in service.providers
+    await service.tick()
+    clock.advance(seconds=61)
+    await service.tick()
+    assert "later" in service.providers
+    await other.service.delete_provider(SYSTEM_CALLER, "later")
+    clock.advance(seconds=61)
+    await service.tick()
+    assert "later" not in service.providers
