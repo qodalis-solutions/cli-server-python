@@ -30,8 +30,15 @@ def settings() -> list[CliConfigSettingDefinition]:
         CliConfigSettingDefinition(key="publicBaseUrl", label="Public base URL",
                                    description="Where the articles live on the site (https://example.com/blog): feed and sitemap links are <url>/<slug>",
                                    type="string", default="", validation=CliConfigValidation(pattern=r"^(|https?://\S+)$"), **restart),
-        CliConfigSettingDefinition(key="cacheMaxAge", label="Cache (seconds)", description="max-age of the public API's responses",
+        CliConfigSettingDefinition(key="publicApiBaseUrl", label="Public API base URL",
+                                   description="The server's address from outside (https://api.example.com): the feeds' self links; empty: taken from the request",
+                                   type="string", default="", validation=CliConfigValidation(pattern=r"^(|https?://\S+)$"), **restart),
+        CliConfigSettingDefinition(key="cacheSeconds", label="Cache (seconds)", description="max-age of the public API's responses",
                                    type="number", default=60, validation=CliConfigValidation(min=0, max=86400), **restart),
+        CliConfigSettingDefinition(key="feedTitle", label="Feed title", description="The title of the RSS and Atom feeds",
+                                   type="string", default="Articles", validation=CliConfigValidation(max=200), **restart),
+        CliConfigSettingDefinition(key="feedDescription", label="Feed description", description="The RSS channel description (default: the title)",
+                                   type="string", default="", validation=CliConfigValidation(max=500), **restart),
     ]
 
 

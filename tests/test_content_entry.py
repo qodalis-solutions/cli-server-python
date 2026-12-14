@@ -32,7 +32,7 @@ def states(result: Any) -> dict[str, dict[str, Any]]:
 def test_entry_in_memory_with_sources_jobs_and_a_public_base_url(tmp_path):
     def configure(b: Any) -> None:
         b.add_plugin(jobs)
-        b.add_plugin(content, {"publicBaseUrl": "https://example.com/blog", "cacheMaxAge": 5, "fetcher": Feeds({RSS: "rss.xml"}),
+        b.add_plugin(content, {"publicBaseUrl": "https://example.com/blog", "cacheSeconds": 5, "fetcher": Feeds({RSS: "rss.xml"}),
                                "sources": [{"id": "ecb", "name": "ECB", "feed_url": RSS, "require_approval": False}]})
 
     result = server(tmp_path, configure)
@@ -78,7 +78,7 @@ def test_entry_declares_its_settings_and_optional_dependencies():
     from qodalis_cli_content.plugin import plugin as info, settings
 
     assert info.id == "content" and info.package == "qodalis-cli-server-plugin-content" and info.optional == {"databases": "*"}
-    assert [s.key for s in settings()] == ["database", "publicBaseUrl", "cacheMaxAge"]
+    assert [s.key for s in settings()] == ["database", "publicBaseUrl", "publicApiBaseUrl", "cacheSeconds", "feedTitle", "feedDescription"]
 
 
 def test_the_demo_server_serves_the_public_api_without_sign_in():
