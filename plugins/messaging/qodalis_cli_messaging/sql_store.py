@@ -142,7 +142,7 @@ class SqlMessagingStore(MessagingStore):
             "id": str(r["Id"]), "channel": str(r["Channel"]), "to": _json(r.get("To"), []), "userId": _s(r.get("UserId")),
             "subject": _s(r.get("Subject")), "text": _s(r.get("Text")), "html": _s(r.get("Html")), "template": _s(r.get("Template")),
             "data": _json(r.get("Data"), None), "language": _s(r.get("Language")), "category": str(r["Category"]),
-            "tags": _json(r.get("Tags"), []), "priority": str(r["Priority"]), "sendAt": _dt(r.get("SendAt")),
+            "tags": sorted(_json(r.get("Tags"), [])), "priority": str(r["Priority"]), "sendAt": _dt(r.get("SendAt")),
             "idempotencyKey": _s(r.get("IdempotencyKey")), "providerForced": _s(r.get("ProviderForced")),
             "provider": _s(r.get("ProviderId")), "providerMessageId": _s(r.get("ProviderMessageId")), "status": str(r["Status"]),
             "attempts": int(r.get("Attempts") or 0), "providerAttempts": int(r.get("ProviderAttempts") or 0),

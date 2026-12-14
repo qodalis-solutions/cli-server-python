@@ -276,3 +276,51 @@ async def test_a_split_push_send_is_one_transaction_and_a_repeat_returns_every_i
     with pytest.raises(DuplicateIdempotencyKey):
         await service.store.insert_messages(batch)
     assert await service.store.get_message("A" * 26) is None  # none of the batch was saved
+
+
+async def test_a_fast_message_is_delivered_while_a_slow_send_is_in_flight(kind):
+    release, begun = asyncio.Event(), asyncio.Event()
+
+    class Mixed(FakeProvider):
+        async def send(self, message):
+            if message.to == ["slow@example.com"]:
+                begun.set()
+                await release.wait()
+            return await super().send(message)
+
+    provider = Mixed()
+    plugin = await started(kind, None, provider)
+    service = plugin.service
+    slow = await service.send({**MAIL, "to": ["slow@example.com"]})
+    worker = asyncio.ensure_future(service.tick())
+    await begun.wait()
+    # Sent after the tick began: the free slots pick it up without waiting for the slow one
+    await asyncio.sleep(0.01)
+    fast = await service.send({**MAIL, "to": ["fast@example.com"]})
+    for _ in range(100):
+        if (await service.store.get_message(fast["id"]))["status"] == "sent":
+            break
+        service.wake()
+        await asyncio.sleep(0.02)
+        if not worker.done() and (await service.store.get_message(fast["id"]))["status"] == "queued":
+            await service.tick()  # a second pass (the worker loop) while the first is held
+    assert (await service.store.get_message(fast["id"]))["status"] == "sent"
+    assert (await service.store.get_message(slow["id"]))["status"] == "sending"
+    release.set()
+    await worker
+
+
+async def test_cancel_and_retry_return_the_detail_and_tags_come_back_sorted(kind):
+    provider = FakeProvider(script=[permanent("no")])
+    plugin = await started(kind, None, provider)
+    service = plugin.service
+    sent = await service.send({**MAIL, "tags": ["b", "a", "c"], "sendAt": "2999-01-01T00:00:00Z"})
+    queued = await service.get_message(SYSTEM_CALLER, sent["id"])
+    assert queued["tags"] == ["a", "b", "c"]
+    cancelled = await service.cancel(SYSTEM_CALLER, sent["id"])
+    assert cancelled["status"] == "cancelled" and [e["status"] for e in cancelled["events"]] == ["queued", "cancelled"]
+    assert cancelled["rendered"]["subject"] == "Hi"
+    failing = await service.send({**MAIL, "to": ["f@example.com"]})
+    await service.tick()
+    retried = await service.retry(SYSTEM_CALLER, failing["id"])
+    assert retried["status"] == "queued" and retried["events"][-1]["status"] == "queued" and "rendered" in retried
