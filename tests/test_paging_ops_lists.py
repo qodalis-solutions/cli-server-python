@@ -133,7 +133,7 @@ async def test_execution_log_lines_paging():
     async with client as c:
         plain = (await c.get(base)).json()
         assert plain["id"] == "e1" and len(plain["logs"]) == 25
-        assert [l["message"] for l in plain["logs"]][0] == "m24"  # oldest first
+        assert [l["message"] for l in plain["logs"]][0] == "m00"  # as before: stored order
         first = (await c.get(base, params={"page": 1, "size": 10})).json()
         assert first["total"] == 25 and [l["message"] for l in first["items"]] == [f"m{i:02d}" for i in range(24, 14, -1)]
         last = (await c.get(base, params={"page": 3, "size": 10})).json()
@@ -141,7 +141,8 @@ async def test_execution_log_lines_paging():
         assert (await c.get(base, params={"page": 9})).json() == {"items": [], "total": 25}
         errors = (await c.get(base, params={"page": 1, "size": 3, "level": "ERROR"})).json()
         assert errors["total"] == 5 and len(errors["items"]) == 3 and all(l["level"] == "error" for l in errors["items"])
-        assert (await c.get(base, params={"level": "error"})).json()["logs"].__len__() == 5
+        assert len((await c.get(base, params={"level": "error"})).json()["logs"]) == 25  # without page: as before, unfiltered
+        assert (await c.get(base, params={"page": 1, "size": 1})).json()["items"][0]["message"] == "m24"  # paged: oldest first
         assert (await c.get(base, params={"page": 0})).json()["field"] == "page"
         assert (await c.get(base, params={"page": 1, "size": 101})).json()["field"] == "size"
     await built.scheduler.stop()
@@ -182,6 +183,29 @@ def test_audit_filters_with_paging_and_compatibility(audit_client):
     plain = audit_client.get(AUDIT).json()
     assert isinstance(plain, list) and len(plain) == 25
     assert [e["username"] for e in audit_client.get(AUDIT, params={"limit": 2, "offset": 1}).json()] == ["user23", "user22"]
+
+
+def test_audit_paging_reads_in_chunks_when_the_store_cannot_count():
+    from dataclasses import replace
+
+    from qodalis_cli_audit.in_memory_audit_store import InMemoryAuditStore
+
+    class NoCount(InMemoryAuditStore):
+        async def count(self, options=None):
+            return None
+
+        async def get_entries(self, options=None):  # also ignores ``q``: the controller filters
+            return await super().get_entries(replace(options, q=None) if options else options)
+
+    store = NoCount(max_entries=1000)
+    result = create_cli_server(CliServerOptions())
+    result.mount_plugin(CliAuditBuilder().set_store(store).build())
+    with TestClient(result.app) as client:
+        for i in range(600):
+            client.portal.call(store.log, AuditEntry(event="e", username=f"u{i}", actor="a", details="x" if i % 2 else "y", timestamp=i))
+        body = client.get(AUDIT, params={"page": 2, "size": 5, "q": "x"}).json()
+        assert body["total"] == 300 and len(body["items"]) == 5
+        assert client.get(AUDIT, params={"page": 61, "size": 5, "q": "x"}).json()["items"] == []
 
 
 # --- data explorer schema ---------------------------------------------------------------------------------------------

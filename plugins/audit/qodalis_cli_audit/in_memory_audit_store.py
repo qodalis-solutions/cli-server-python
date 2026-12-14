@@ -35,7 +35,7 @@ class InMemoryAuditStore(IAuditStore):
         target = self._failed if entry.event == FAILED_LOGIN_EVENT else self._entries
         target.append((next(self._seq), entry))
 
-    async def get_entries(self, options: AuditQueryOptions | None = None) -> list[AuditEntry]:
+    def _filtered(self, options: AuditQueryOptions | None) -> list[AuditEntry]:
         # Newest recorded first.
         merged = sorted([*self._entries, *self._failed], key=lambda item: item[0], reverse=True)
         result = [entry for _, entry in merged]
@@ -55,11 +55,25 @@ class InMemoryAuditStore(IAuditStore):
             end = getattr(options, "to", None)
             if end is not None:
                 result = [e for e in result if e.timestamp < end]
+            needle = (getattr(options, "q", None) or "").strip().lower()
+            if needle:
+                result = [
+                    e for e in result
+                    if any(needle in (text or "").lower() for text in (e.event, e.username, e.actor, e.details, e.target))
+                ]
+        return result
+
+    async def get_entries(self, options: AuditQueryOptions | None = None) -> list[AuditEntry]:
+        result = self._filtered(options)
+        if options:
             if options.offset is not None and options.offset > 0:
                 result = result[options.offset:]
             if options.limit is not None and options.limit >= 0:
                 result = result[: options.limit]
         return result
+
+    async def count(self, options: AuditQueryOptions | None = None) -> int | None:
+        return len(self._filtered(options))
 
     async def prune(self, before: int) -> int:
         removed = 0
