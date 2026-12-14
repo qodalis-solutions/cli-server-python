@@ -27,8 +27,9 @@ def _blocked(ip: Any) -> bool:
             or (isinstance(ip, ipaddress.IPv6Address) and ip in ipaddress.ip_network("fc00::/7")))
 
 
-async def check_public_target(url: str) -> None:
-    """Refuses a URL whose host resolves to a non-public address (the same rule as the content importer's feed guard); a permanent error."""
+async def check_public_target(url: str) -> str:
+    """Refuses a URL whose host resolves to a non-public address (the same rule as the content importer's feed guard; a temporary
+    error, so failover can deliver); returns the address that was checked: the connection goes to it, with no second DNS lookup."""
     parts = urllib.parse.urlsplit(url)
     host = parts.hostname or ""
     try:
@@ -37,6 +38,7 @@ async def check_public_target(url: str) -> None:
         raise ProviderError("the webhook host does not resolve", False, "network") from exc
     if not infos or any(_blocked(ipaddress.ip_address(i[4][0].split("%")[0])) for i in infos):
         raise ProviderError("the webhook target is not a public address", False, "blocked_target")
+    return infos[0][4][0].split("%")[0]
 
 
 class ConsoleProvider:
@@ -90,10 +92,20 @@ class WebhookProvider:
         headers = {"Content-Type": "application/json"}
         if self._secret:
             headers["X-Qcli-Signature"] = "sha256=" + hmac.new(self._secret.encode("utf-8"), body, hashlib.sha256).hexdigest()
+        url, extensions = self._url, {}
         if not self._deps.allow_private_hosts:
-            await check_public_target(self._url)
+            ip = await check_public_target(self._url)
+            parts = urllib.parse.urlsplit(self._url)
+            host = parts.hostname or ""
+            netloc = f"[{ip}]" if ":" in ip else ip
+            if parts.port:
+                netloc += f":{parts.port}"
+            # Connect to the address that was checked; the Host header and the TLS server name stay the original host
+            url = urllib.parse.urlunsplit((parts.scheme, netloc, parts.path, parts.query, ""))
+            headers["Host"] = host + (f":{parts.port}" if parts.port else "")
+            extensions = {"sni_hostname": host}
         try:
-            res = await self._deps.http.post(self._url, content=body, headers=headers)
+            res = await self._deps.http.post(url, content=body, headers=headers, extensions=extensions)
         except httpx.TimeoutException as exc:
             raise ProviderError("the webhook timed out", False, "timeout") from exc
         except httpx.HTTPError as exc:

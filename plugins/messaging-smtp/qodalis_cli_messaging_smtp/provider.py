@@ -6,6 +6,7 @@ import asyncio
 import ssl
 from dataclasses import dataclass
 from email.message import EmailMessage
+from email.policy import SMTP as SMTP_POLICY
 from email.utils import make_msgid, parseaddr
 from typing import Any, Optional
 
@@ -21,6 +22,8 @@ from qodalis_cli_messaging.model import (
     ProviderType,
 )
 
+#: Long headers (a List-Unsubscribe URL) must go out whole, as plain text: fold only at RFC 5322's hard limit.
+POLICY = SMTP_POLICY.clone(max_line_length=998)
 CONNECT_TIMEOUT = 15.0
 TIMEOUT_MESSAGE = "the SMTP server did not answer in time"
 
@@ -67,6 +70,11 @@ def smtp_settings_of(settings: dict[str, Any]) -> SmtpSettings:
         user=str(settings["user"]) if settings.get("user") else None,
         password=str(settings["password"]) if settings.get("password") else None,
     )
+
+
+def _clean(value: Any) -> str:
+    """A header value on one line: CR and LF become a space, so no value can add a header of its own."""
+    return str(value).replace("\r", " ").replace("\n", " ")
 
 
 def _warn(logger: Any, message: str) -> None:
@@ -118,12 +126,14 @@ class SmtpProvider:
         )
 
     def _build(self, m: OutboundMessage) -> EmailMessage:
-        msg = EmailMessage()
+        msg = EmailMessage(policy=POLICY)
         for name, value in (m.headers or {}).items():
-            msg[name] = value
-        msg["From"] = self._settings.from_address
-        msg["To"] = ", ".join(m.to)
-        msg["Subject"] = m.subject or ""
+            name = _clean(name).strip()
+            if name:
+                msg[name] = _clean(value)
+        msg["From"] = _clean(self._settings.from_address)
+        msg["To"] = _clean(", ".join(m.to))
+        msg["Subject"] = _clean(m.subject or "")
         domain = parseaddr(self._settings.from_address)[1].rpartition("@")[2] or None
         msg["Message-ID"] = make_msgid(domain=domain)
         if m.html:

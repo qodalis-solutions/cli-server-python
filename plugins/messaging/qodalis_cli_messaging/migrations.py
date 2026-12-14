@@ -47,8 +47,10 @@ def messaging_migrations(names: dict[str, str], schema: Optional[str] = None) ->
         def col(name: str, kind: str, null: bool = False, cs: bool = False) -> str:
             return f"{q(name)} {t[kind]}{binary if cs else ''} {'NULL' if null else 'NOT NULL'}"
 
-        def index(base: str, name: str, columns: list[str]) -> str:
-            return f"CREATE INDEX {q('IX_' + names[base] + '_' + name)} ON {tab(base)} ({', '.join(q(c) for c in columns)})"
+        def index(base: str, name: str, columns: list[str], unique: bool = False, where: Optional[str] = None) -> str:
+            clause = f" WHERE {where}" if where and d != "mysql" else ""  # MySQL's unique index already allows many NULLs
+            return (f"CREATE {'UNIQUE ' if unique else ''}INDEX {q('IX_' + names[base] + '_' + name)} ON {tab(base)} "
+                    f"({', '.join(q(c) for c in columns)}){clause}")
 
         async def create(base: str, columns: list[str], key: list[str], indexes: Optional[list[str]] = None) -> None:
             if await table_exists(db, names[base], schema):
@@ -69,7 +71,7 @@ def messaging_migrations(names: dict[str, str], schema: Optional[str] = None) ->
             col("CreatedAt", "time"), col("UpdatedAt", "time"), col("CreatedBy", "short", True),
         ], ["Id"], [
             index("Messages", "Status_CreatedAt", ["Status", "CreatedAt"]),
-            index("Messages", "IdempotencyKey", ["IdempotencyKey"]),
+            index("Messages", "IdempotencyKey", ["IdempotencyKey"], unique=True, where=f"{q('IdempotencyKey')} IS NOT NULL"),
             index("Messages", "ProviderId_ProviderMessageId", ["ProviderId", "ProviderMessageId"]),
             index("Messages", "CreatedAt", ["CreatedAt"]),
             index("Messages", "Template", ["Template"]),

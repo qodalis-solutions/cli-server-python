@@ -15,7 +15,7 @@ from qodalis_cli_databases.runner import CliMigrationDatabaseOptions, CliMigrati
 
 from .migrations import messaging_migrations, table_names
 from .model import iso, new_id, parse_time
-from .store import NOT_COUNTED, MessageQuery, MessagingStore, Record
+from .store import DuplicateIdempotencyKey, NOT_COUNTED, MessageQuery, MessagingStore, Record
 
 __all__ = ["SqlMessagingStore", "messaging_migrations", "table_names"]
 
@@ -157,6 +157,22 @@ class SqlMessagingStore(MessagingStore):
             [new_id(), e["messageId"], e["status"], iso(e["at"]), e.get("detail")],
         )
 
+    async def release_idempotency_keys(self, key: str, before: datetime) -> int:
+        async def run(db: CliSqlSession, t: Any, q: Any) -> int:
+            like = key.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "#%"
+            rows = await db.query(
+                f"SELECT {q('Id')}, {q('IdempotencyKey')} FROM {t('Messages')} WHERE ({q('IdempotencyKey')} = ? OR {q('IdempotencyKey')} LIKE ? ESCAPE '!') "
+                f"AND {q('CreatedAt')} < ?", [key, like, iso(before)])
+            n = 0
+            for r in rows:
+                k = str(r["IdempotencyKey"])
+                if k == key or (k.startswith(key + "#") and k[len(key) + 1:].isdigit()):  # the LIKE may be case-insensitive: exact check
+                    await db.query(f"UPDATE {t('Messages')} SET {q('IdempotencyKey')} = NULL WHERE {q('Id')} = ?", [r["Id"]])
+                    n += 1
+            return n
+
+        return await self._tx(run)
+
     async def insert_message(self, message: Record, event: Record) -> None:
         async def run(db: CliSqlSession, t: Any, q: Any) -> None:
             fields = self._fields(message)
@@ -171,7 +187,15 @@ class SqlMessagingStore(MessagingStore):
                 )
             await self._event(db, t, q, event)
 
-        await self._tx(run)
+        try:
+            await self._tx(run)
+        except DuplicateIdempotencyKey:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            text = str(exc).lower()
+            if message.get("idempotencyKey") and any(w in text for w in ("unique", "duplicate")):
+                raise DuplicateIdempotencyKey(message["idempotencyKey"]) from exc
+            raise
 
     async def get_message(self, message_id: str) -> Optional[Record]:
         async def run(db: CliSqlSession, t: Any, q: Any) -> Optional[Record]:
