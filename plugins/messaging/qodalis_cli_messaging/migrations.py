@@ -36,7 +36,7 @@ def messaging_migrations(names: dict[str, str], schema: Optional[str] = None) ->
         d = db.dialect
         t = _TYPES[d]
         # Template keys, addresses (device tokens, chat ids) and provider message ids compare case-sensitively
-        binary = {"mysql": " CHARACTER SET utf8mb4 COLLATE utf8mb4_bin", "mssql": " COLLATE Latin1_General_100_CS_AS"}.get(d, "")
+        binary = {"mysql": " CHARACTER SET utf8mb4 COLLATE utf8mb4_bin", "mssql": " COLLATE Latin1_General_100_BIN2"}.get(d, "")
 
         def q(name: str) -> str:
             return quote_ident(d, name)

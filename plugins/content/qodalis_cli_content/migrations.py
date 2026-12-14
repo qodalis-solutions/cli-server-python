@@ -60,8 +60,8 @@ def content_migrations(names: dict[str, str], schema: Optional[str] = None) -> C
             await db.exec(f"CREATE {'UNIQUE ' if unique else ''}INDEX {q(name + '_' + names[base])} ON {tab(base)} ({columns}){clause}")
 
         # Slugs and source URLs compare case-sensitively: a binary collation on MySQL and SQL Server (PostgreSQL and
-        # SQLite compare bytes already): utf8mb4_bin, Latin1_General_100_CS_AS
-        binary = {"mysql": " COLLATE utf8mb4_bin", "mssql": " COLLATE Latin1_General_100_CS_AS"}.get(d, "")
+        # SQLite compare bytes already): utf8mb4_bin, Latin1_General_100_BIN2
+        binary = {"mysql": " COLLATE utf8mb4_bin", "mssql": " COLLATE Latin1_General_100_BIN2"}.get(d, "")
 
         def col(name: str, kind: str, null: bool = False, cs: bool = False) -> str:
             return f"{q(name)} {t[kind]}{binary if cs else ''} {'NULL' if null else 'NOT NULL'}"

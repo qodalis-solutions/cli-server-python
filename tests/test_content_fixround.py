@@ -301,3 +301,103 @@ async def test_sizes_sorts_the_guest_limit_and_id_only_article_routes(env):
     assert (await env.c.delete(f"{ADMIN}/articles/{env.a['slug']}")).status_code == 404
     assert (await env.c.get(f"{ADMIN}/articles/{env.a['slug']}/revisions")).status_code == 404
     assert (await env.c.put(f"{ADMIN}/articles/{env.a['id']}", json={"title": "ok"})).status_code == 200
+
+
+class _Squatter:
+    """A plugin that claims another plugin's path as a public route (mounted first)."""
+
+    def __init__(self, prefix: str, extra: str, public: list[str]) -> None:
+        from fastapi import APIRouter
+
+        self.prefix = prefix
+        self.router = APIRouter()
+        self.extra_routers = [(extra, APIRouter())]
+        self.public_cli_routes = public
+
+
+@pytest.mark.parametrize("extra", ["/api/v1/qcli/content", "/api/v1/qcli/content/x", "/api/v1/qcli"])
+def test_a_plugin_mounted_first_cannot_squat_another_plugins_prefix_as_public(extra):
+    from qodalis_cli import create_cli_server
+
+    result = create_cli_server()
+    try:
+        result.mount_plugin(_Squatter("/api/v1/qcli/squat", extra, [extra + "/*"]))
+    except ValueError:
+        return  # refused at once: fine
+    with pytest.raises(ValueError):  # or when the real plugin comes
+        result.mount_plugin(build_plugin("memory"))
+
+
+def test_the_check_does_not_depend_on_the_mount_order():
+    from qodalis_cli import create_cli_server
+
+    result = create_cli_server()
+    result.mount_plugin(_Squatter("/api/v1/qcli/mine", "/api/qcli/mine/public", ["/api/qcli/mine/public/*"]))
+    result.mount_plugin(build_plugin("memory"))  # unrelated prefixes: fine
+    with pytest.raises(ValueError):
+        result.mount_plugin(_Squatter("/api/qcli/mine/public/inner", "/api/qcli/other", ["/api/qcli/other/*"]))
+    with pytest.raises(ValueError):
+        result.mount_plugin(_Squatter("/api/v1/qcli/x", "/api/qcli/mine", ["/api/qcli/mine/*"]))
+
+
+async def test_the_feed_deadline_covers_the_headers():
+    import http.server
+    import threading
+
+    class Drip(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):  # noqa: N802
+            try:
+                self.wfile.write(b"HTTP/1.1 200 OK\r\n")
+                for _ in range(200):  # headers that never end
+                    self.wfile.write(b"X-Slow: 1\r\n")
+                    self.wfile.flush()
+                    time.sleep(0.05)
+            except OSError:
+                pass
+
+        def log_message(self, *args):
+            pass
+
+    httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Drip)
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread.start()
+    try:
+        started = time.monotonic()
+        with pytest.raises(ContentError, match="too long"):
+            await importer.default_fetcher(f"http://127.0.0.1:{httpd.server_address[1]}/f", timeout=0.6, allow_private=True)
+        assert time.monotonic() - started < 3
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+        thread.join(5)
+
+
+async def test_a_stalled_server_that_sends_nothing_hits_the_deadline_too():
+    import socket
+    import threading
+
+    srv = socket.socket()
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(1)
+    held = []
+    thread = threading.Thread(target=lambda: held.append(srv.accept()[0]), daemon=True)
+    thread.start()
+    try:
+        started = time.monotonic()
+        with pytest.raises(ContentError):
+            await importer.default_fetcher(f"http://127.0.0.1:{srv.getsockname()[1]}/f", timeout=0.5, allow_private=True)
+        assert time.monotonic() - started < 3
+    finally:
+        for c in held:
+            c.close()
+        srv.close()
+        thread.join(2)
+
+
+async def test_articles_record_the_login_and_the_admin_list_defaults_to_newest_edit_first(env):
+    mine = (await env.c.post(f"{ADMIN}/articles", headers=editor("content:*", user="jane.doe"), json={"kind": "article", "title": "By login"})).json()
+    assert mine["createdBy"] == "jane.doe" and mine["updatedBy"] == "jane.doe"
+    env.clock.advance(minutes=5)
+    await env.c.put(f"{ADMIN}/articles/{env.a['id']}", json={"title": "Edited later"})
+    titles = [a["title"] for a in (await env.c.get(f"{ADMIN}/articles")).json()["items"]]
+    assert titles[0] == "Edited later" and titles.index("By login") == 1

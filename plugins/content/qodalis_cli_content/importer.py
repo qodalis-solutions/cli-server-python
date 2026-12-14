@@ -10,6 +10,7 @@ import http.client
 import ipaddress
 import re
 import socket
+import threading
 import time
 import ssl
 import urllib.parse
@@ -97,6 +98,19 @@ class _PinnedHTTPS(http.client.HTTPSConnection):
 MAX_REDIRECTS = 5
 
 
+def _kill(conn: Any) -> None:
+    """Closes a connection from another thread (the watchdog)."""
+    try:
+        if conn.sock is not None:
+            conn.sock.shutdown(socket.SHUT_RDWR)
+    except OSError:
+        pass
+    try:
+        conn.close()
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def _fetch_blocking(url: str, timeout: float, allow_private: bool) -> bytes:
     deadline = time.monotonic() + timeout  # the whole download, not each socket operation
     for _ in range(MAX_REDIRECTS + 1):
@@ -106,6 +120,10 @@ def _fetch_blocking(url: str, timeout: float, allow_private: bool) -> bytes:
         port = parts.port or (443 if https else 80)
         ip = resolve_public(host, port, allow_private)
         conn = (_PinnedHTTPS if https else _PinnedHTTP)(host, port, ip, max(0.1, min(timeout, deadline - time.monotonic())))
+        # A watchdog closes the socket at the deadline: a server that drips its headers or its body cannot hold the thread longer
+        watchdog = threading.Timer(max(0.05, deadline - time.monotonic()), _kill, [conn])
+        watchdog.daemon = True
+        watchdog.start()
         try:
             target = (parts.path or "/") + (f"?{parts.query}" if parts.query else "")
             conn.request("GET", target, headers={
@@ -133,7 +151,12 @@ def _fetch_blocking(url: str, timeout: float, allow_private: bool) -> bytes:
             data = FeedBytes(b"".join(chunks))
             data.status, data.content_type = status, ctype
             return data
+        except (OSError, http.client.HTTPException, ValueError) as exc:
+            if time.monotonic() >= deadline:
+                raise ContentError(400, "the feed took too long to download") from exc
+            raise
         finally:
+            watchdog.cancel()
             conn.close()
     raise ContentError(400, "too many redirects")
 

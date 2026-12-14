@@ -44,6 +44,12 @@ class Actor:
         return self.name or "system"
 
     @property
+    def login(self) -> Optional[str]:
+        """The login kept in an article's ``createdBy`` / ``updatedBy`` (cut to the column), else the user id."""
+        who = self.name or self.user_id
+        return who[:100] if who else None
+
+    @property
     def who(self) -> Optional[str]:
         """The user id (else the login) kept in ``CreatedBy`` / ``UpdatedBy`` and the revisions: at most 100 characters, the column's size."""
         who = self.user_id or self.name
@@ -441,7 +447,7 @@ class ContentService:
         now = self.now()
         article: Record = {
             **fields, "id": self.new_id(), "slug": slug, "sourceId": source_id, "createdAt": now, "updatedAt": now,
-            "createdBy": actor.who, "updatedBy": actor.who,
+            "createdBy": actor.login, "updatedBy": actor.login,
             "commentCount": 0, "revision": 1, "publishedAt": None,
         }
         if article["status"] == "published":
@@ -481,7 +487,7 @@ class ContentService:
             if other is not None and other["id"] != existing["id"]:
                 raise ContentError(409, "sourceUrl already exists", "sourceUrl")
         now = self.now()
-        article = {**existing, **fields, "slug": slug, "updatedAt": now, "updatedBy": actor.who or existing.get("updatedBy"),
+        article = {**existing, **fields, "slug": slug, "updatedAt": now, "updatedBy": actor.login or existing.get("updatedBy"),
                    "revision": existing["revision"] + 1}
         if article["status"] == "published" and article.get("publishedAt") is None:
             article["publishedAt"] = now
