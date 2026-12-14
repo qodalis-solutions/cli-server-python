@@ -144,6 +144,7 @@ def create_cli_router(
     *,
     enable_shell: bool = False,
     shell_auth: Callable[[], str | None] | None = None,
+    extra_capabilities: Callable[[], dict[str, Any]] | None = None,
     max_table_rows: int | None = None,
     prompt_streams: CliPromptStreams | None = None,
 ) -> APIRouter:
@@ -197,6 +198,8 @@ def create_cli_router(
         if enable_shell:
             # users | token | custom | anonymous | locked (Appendix C1)
             capabilities["shellAuth"] = (shell_auth() if shell_auth else None) or "locked"
+        if extra_capabilities:
+            capabilities.update(extra_capabilities())
         return capabilities
 
     @router.get("/commands")

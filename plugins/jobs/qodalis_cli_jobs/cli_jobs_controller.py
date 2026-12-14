@@ -23,7 +23,10 @@ from .cli_job_scheduler import (
     InvalidOperationError,
     InvalidValueError,
     NotSupportedError,
+    JOB_STATES,
     job_has_tags,
+    job_matches_search,
+    job_matches_state,
 )
 from .interval_parser import parse_interval
 from .job_stats import (
@@ -126,24 +129,29 @@ def create_cli_jobs_router(
 
     def _resolve_job_ids(
         job: list[str] | None, group: str | None, tag: list[str] | None = None,
+        search: str | None = None, state: str | None = None,
     ) -> list[str] | None:
-        """The jobs named in ``job`` (repeated or comma-separated) and/or in
-        ``group`` (case-insensitive) having every ``tag`` (repeated or
-        comma-separated, case-insensitive); ``None`` for every job, ``[]``
-        for none."""
+        """The jobs named in ``job`` (repeated or comma-separated) that match every filter given: ``group``
+        (case-insensitive), every ``tag`` (repeated or comma-separated, case-insensitive), ``search`` (a
+        case-insensitive substring of the id, name, description or group) and ``state`` (a job state, see
+        :func:`job_matches_state`); ``None`` for every job (no filter), ``[]`` for none."""
         job_ids: list[str] | None = None
         if job is not None:
             job_ids = [j.strip() for value in job for j in value.split(",") if j.strip()]
         tags = _query_tags(tag)
+        needle = (search or "").strip().lower()
         has_group = group is not None and bool(group.strip())
-        if has_group or tags:
+        has_state = bool(state) and state.strip().lower() in JOB_STATES
+        if has_group or tags or needle or has_state:
             matching = [
                 reg.id for reg in scheduler.registrations.values()
                 if (not has_group or (reg.options.group or "").lower() == group.strip().lower())
                 and job_has_tags(reg.options.tags, tags)
+                and (not needle or job_matches_search(reg, needle))
+                and (not has_state or job_matches_state(reg, state.strip().lower()))
             ]
             job_ids = [j for j in job_ids if j in matching] if job_ids else matching
-        return job_ids if job_ids or group is not None or tags else None
+        return job_ids if job_ids or group is not None or tags or needle or has_state else None
 
     @router.get("")
     async def list_jobs(tag: list[str] | None = Query(None)) -> list[dict[str, Any]]:
@@ -161,6 +169,7 @@ def create_cli_jobs_router(
         group: str | None = Query(None),
         tag: list[str] | None = Query(None),
         status: str | None = Query(None),
+        search: str | None = Query(None),
         since: datetime.datetime | None = Query(None),
         limit: int = Query(20),
         offset: int = Query(0),
@@ -168,10 +177,13 @@ def create_cli_jobs_router(
         """Executions across jobs, newest first: every job, the jobs named in
         ``job`` (repeat it or separate ids with commas), or the jobs of a
         ``group`` and/or with every ``tag``; optionally only those started ``since`` a time (ISO 8601)."""
-        job_ids = _resolve_job_ids(job, group, tag)
+        # ``status`` is a run status (``failed``, ...) as before; a job state (``active``, ``paused``, ``stopped``,
+        # ``failing``) filters the jobs instead
+        state = status if (status or "").strip().lower() in JOB_STATES else None
+        job_ids = _resolve_job_ids(job, group, tag, search, state)
         query = JobExecutionQuery(
             job_ids=job_ids,
-            status=status or None,
+            status=None if state or (status or "").strip().lower() == "all" else (status or None),
             since=since,
             limit=min(max(limit, 1), 100),
             offset=max(offset, 0),
@@ -193,20 +205,22 @@ def create_cli_jobs_router(
         job: list[str] | None = Query(None),
         group: str | None = Query(None),
         tag: list[str] | None = Query(None),
+        search: str | None = Query(None),
+        status: str | None = Query(None),
         since: str | None = Query(None),
         until: str | None = Query(None),
         buckets: str | None = Query(None),
     ) -> Any:
         """Run statistics for the Console's charts: runs started in
         ``[since, until)`` (default: the last 24 hours) per time column by
-        outcome, totals and per-job figures.  ``job``/``group``/``tag`` filter as in
-        ``GET /executions``.  Declared before ``/{job_id}``."""
+        outcome, totals and per-job figures.  ``job``/``group``/``tag``/``search``/``status`` (a
+        job state) filter as in ``GET /executions``.  Declared before ``/{job_id}``."""
         try:
             start, end = resolve_range(since, until)
             count = parse_buckets(buckets)
         except StatsRequestError as exc:
             return JSONResponse(status_code=400, content={"error": str(exc)})
-        job_ids = _resolve_job_ids(job, group, tag)
+        job_ids = _resolve_job_ids(job, group, tag, search, status)
         # A group (or job list) without jobs gives empty stats, not every job
         runs = [] if job_ids is not None and not job_ids else await collect_runs(
             scheduler.query_executions, job_ids, start, end,

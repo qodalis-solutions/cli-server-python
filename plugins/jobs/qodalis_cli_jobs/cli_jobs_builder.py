@@ -17,7 +17,7 @@ from qodalis_cli_server_abstractions.jobs import (
     JobHistoryRetention,
 )
 
-from .cli_job_scheduler import CliJobScheduler, BroadcastFn
+from .cli_job_scheduler import JOB_FILTERS, CliJobScheduler, BroadcastFn
 from .jobs_config_provider import create_jobs_config_provider
 from .cli_jobs_controller import create_cli_jobs_router
 from .in_memory_job_storage_provider import InMemoryJobStorageProvider
@@ -53,6 +53,8 @@ class CliJobsPlugin:
     console_pages: list[Any] = field(default_factory=list)
     #: The ``jobs`` config provider (history retention defaults), registered by ``mount_plugin``.
     config_providers: list[Any] = field(default_factory=list)
+    #: The filters of ``/stats`` and ``/executions``, announced in ``/capabilities`` as ``jobs.filters`` when mounted.
+    job_filters: list[str] = field(default_factory=lambda: list(JOB_FILTERS))
 
     @property
     def dashboard_pages(self) -> list[Any]:

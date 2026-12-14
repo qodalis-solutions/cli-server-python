@@ -13,6 +13,7 @@ def create_cli_version_router(
     *,
     enable_shell: bool = False,
     shell_auth: Callable[[], str | None] | None = None,
+    extra_capabilities: Callable[[], dict[str, Any]] | None = None,
 ) -> APIRouter:
     """Create a FastAPI router for version discovery and server capabilities.
 
@@ -54,6 +55,8 @@ def create_cli_version_router(
         if enable_shell:
             # users | token | custom | anonymous | locked (Appendix C1)
             capabilities["shellAuth"] = (shell_auth() if shell_auth else None) or "locked"
+        if extra_capabilities:
+            capabilities.update(extra_capabilities())
         return capabilities
 
     return router
