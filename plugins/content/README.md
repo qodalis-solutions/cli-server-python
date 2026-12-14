@@ -57,17 +57,24 @@ adds it to the database's runner so the databases plugin shows it. `SourceUrl` i
   `published` (`publishedAt` set to now when missing), `hidden` (a tombstone: never public, never re-imported), `archived`.
 - **Revisions**: every create and update stores a snapshot and bumps `revision` (the last 50 are kept); a restore is an update
   with the snapshot. `PUT` with a stale `revision` is `409`.
+- A restore brings back content, categories, tags and terms and keeps the current status and schedule. A write checks the
+  revision in the store (the row is locked): a stale `PUT` is `409`, and the scheduler skips an article edited meanwhile.
+- Slugs and source URLs compare case-sensitively (binary collation on MySQL and SQL Server); tag and term duplicates are
+  dropped ignoring case, keeping the first spelling.
 - `PUT /articles/{id}` is a patch: a field left out keeps its value, `null` clears it.
 
 ## Importer
 
 A source is the job `content-import:<sourceId>` (interval `intervalMinutes`, default 60; `POST /sources/{id}/fetch` runs it
 inline, also without the jobs plugin). RSS 2.0, RSS 1.0 and Atom 1.0 are read with the standard library's XML parser; a
-document with a DTD or entities is refused (no entity expansion), as is a non-http(s) URL. A request has a 20 s timeout, a
-5 MB limit and `User-Agent: QodalisCLI-Content/1.0`. Per item: the link is the `SourceUrl`; an article with that URL in any
+document with a DTD or entities is refused (no entity expansion), as is a non-http(s) URL. **SSRF guard**: the host is resolved and
+refused unless every answer is a public address (loopback, private, link-local, CGNAT, ULA, multicast, unspecified; IPv4-mapped
+included), the connection goes to the checked address, up to 5 redirects are followed by hand and each hop is checked again
+(`allow_private_feed_hosts()` turns the guard off for tests and intranets). A request has a 20 s timeout, an 8 MB limit (read as
+it streams) and error texts that say `not a valid RSS/Atom feed (HTTP <status>, <content-type>)` without echoing the body, and `User-Agent: QodalisCLI-Content/1.0`. Per item: the link is the `SourceUrl`; an article with that URL in any
 status (dedupe, tombstones) is skipped. A new item becomes a `link` article: excerpt = the summary without HTML, cut at a word
 boundary to `summaryLength` (default 300) with `…`, cover from an enclosure or media element only with `allowImages`,
-`language`, `terms` and `categories` of the source, `publishedAt` = the item's date, `draft` with `requireApproval`, else
+`language`, `terms` and `categories` of the source, `publishedAt` = the item's date, `draft` with `requireApproval` (a source made without it defaults to `true`), else
 `published`, `createdBy` `importer:<id>`. The run returns `{ fetched, added, skipped }` (`error` too when the fetch failed; the
 job fails and the source keeps `lastError`).
 
@@ -79,7 +86,9 @@ body has a `wordFilter` word or more than `maxLinks` links; a filled honeypot fi
 Guests are limited to `guestRateLimitPerHour` per hashed address (`429`; the address is the connection's: behind a proxy the
 host should set the client address). One level of replies (the parent is an approved top-level comment of the article). The
 author edits or deletes within `editWindowMinutes` (deleted comments are kept). `POST /comments/{id}/report` counts reports;
-at `reportThreshold` an approved comment goes back to `pending`. `commentCount` on the article is the approved comments. A new
+one report counts per reporter (the user, else the hashed address; a repeat answers 204 and changes nothing) and reports are rate
+limited per address like guest comments; at `reportThreshold` an approved comment goes back to `pending` (audit
+`content.comment.reported`). `GET /comments` sorts `newest` (default) or `reported`. `commentCount` on the article is the approved comments. A new
 pending comment notifies moderators (kind `content.comment.pending`, permission `comments:moderate`) when the server has
 notifications. Settings: `GET|PUT /settings` (`content:admin`).
 

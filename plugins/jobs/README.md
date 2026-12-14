@@ -207,11 +207,11 @@ runs' executions, oldest first; empty when idle), `currentExecutionId` (the newe
 `tags` the same way; `since` is an ISO 8601 time; `limit` is clamped to 1..100.
 
 **Job filters on the server** (`GET /stats` and `GET /executions`, for hosts with many jobs: no id list in the URL). Besides
-`job`: `search` (case-insensitive substring of the job's id, name, description or group), `status` (a job state: `active`,
-`running`, `paused`, `stopped` or `failing` (the last run failed); `all` is no filter), `tag` (repeatable, all must match) and
+`job`: `search` (case-insensitive substring of the job's id, name, description, group or a tag), `status` (a job state: `all`, `active`,
+`running`, `paused`, `stopped` or `failing` (the last run failed); anything else on `/stats` is 400 `INVALID_QUERY`), `tag` (repeatable, all must match) and
 `group`. They combine with AND and with `job`; a filter that matches no job answers empty results, not every job. On
-`/executions` a `status` that is a run status (`failed`, `completed`, ...) still filters the runs as before; only the job
-states above filter the jobs. The server announces the filters in `GET /api/qcli/capabilities` (and the versioned one) as
+`/executions` only `all`, `active`, `paused`, `stopped` and `failing` pick jobs; `running` and every other value (`failed`,
+`completed`, ...) is the run-status filter as before. The server announces the filters in `GET /api/qcli/capabilities` (and the versioned one) as
 `"jobs": { "filters": ["search", "status", "tag", "group"] }` when the jobs plugin is mounted (the plugin result's `job_filters`). Executions carry `properties`, the job's own
 values. `GET /stats` counts every run started in `[since, until)` (it pages through the storage's execution query, so
 any storage works) per time column by outcome (`succeeded`, `failed`, `cancelled`, `running`), with totals and per-job

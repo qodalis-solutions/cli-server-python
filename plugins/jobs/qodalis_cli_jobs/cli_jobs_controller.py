@@ -23,6 +23,7 @@ from .cli_job_scheduler import (
     InvalidOperationError,
     InvalidValueError,
     NotSupportedError,
+    EXECUTION_JOB_STATES,
     JOB_STATES,
     job_has_tags,
     job_matches_search,
@@ -141,7 +142,7 @@ def create_cli_jobs_router(
         tags = _query_tags(tag)
         needle = (search or "").strip().lower()
         has_group = group is not None and bool(group.strip())
-        has_state = bool(state) and state.strip().lower() in JOB_STATES
+        has_state = bool(state) and state.strip().lower() not in ("", "all")
         if has_group or tags or needle or has_state:
             matching = [
                 reg.id for reg in scheduler.registrations.values()
@@ -179,7 +180,7 @@ def create_cli_jobs_router(
         ``group`` and/or with every ``tag``; optionally only those started ``since`` a time (ISO 8601)."""
         # ``status`` is a run status (``failed``, ...) as before; a job state (``active``, ``paused``, ``stopped``,
         # ``failing``) filters the jobs instead
-        state = status if (status or "").strip().lower() in JOB_STATES else None
+        state = status if (status or "").strip().lower() in EXECUTION_JOB_STATES else None
         job_ids = _resolve_job_ids(job, group, tag, search, state)
         query = JobExecutionQuery(
             job_ids=job_ids,
@@ -220,6 +221,9 @@ def create_cli_jobs_router(
             count = parse_buckets(buckets)
         except StatsRequestError as exc:
             return JSONResponse(status_code=400, content={"error": str(exc)})
+        if status and status.strip().lower() not in JOB_STATES:
+            return JSONResponse(status_code=400, content={
+                "error": "status must be one of: all, active, running, paused, stopped, failing", "code": "INVALID_QUERY"})
         job_ids = _resolve_job_ids(job, group, tag, search, status)
         # A group (or job list) without jobs gives empty stats, not every job
         runs = [] if job_ids is not None and not job_ids else await collect_runs(

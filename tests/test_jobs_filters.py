@@ -131,3 +131,41 @@ def test_job_matches_state_unit():
 
     assert job_matches_state(Reg, "paused") and job_matches_state(Reg, "failing")
     assert not job_matches_state(Reg, "active") and not job_matches_state(Reg, "running")
+
+
+async def test_search_matches_tags_and_group_is_case_insensitive():
+    built, client = await _client([
+        (Quick(), CliJobOptions(name="alpha", group="Finance", tags=["Country:RO"])),
+        (Quick(), CliJobOptions(name="beta", group="ops", tags=["x"])),
+    ])
+    async with client as c:
+        for job_id in list(built.scheduler.registrations):
+            await built.scheduler.trigger(job_id)
+        await asyncio.sleep(0.2)
+        by_tag = (await c.get("/api/v1/qcli/jobs/executions", params={"search": "country:ro"})).json()
+        assert [i["jobName"] for i in by_tag["items"]] == ["alpha"]
+        by_group = (await c.get("/api/v1/qcli/jobs/executions", params={"group": "FINANCE"})).json()
+        assert [i["jobName"] for i in by_group["items"]] == ["alpha"]
+    await built.scheduler.stop()
+
+
+async def test_status_contract_on_stats_and_executions():
+    built, client = await _client([(Quick(fail=True), CliJobOptions(name="bad")), (Quick(), CliJobOptions(name="good"))])
+    async with client as c:
+        for job_id in list(built.scheduler.registrations):
+            await built.scheduler.trigger(job_id)
+        await asyncio.sleep(0.3)
+        # /stats: a job state, anything else is 400 INVALID_QUERY
+        for state in ("all", "active", "running", "paused", "stopped", "failing", "FAILING"):
+            assert (await c.get("/api/v1/qcli/jobs/stats", params={"status": state})).status_code == 200, state
+        bad = await c.get("/api/v1/qcli/jobs/stats", params={"status": "completed"})
+        assert bad.status_code == 400 and bad.json() == {
+            "error": "status must be one of: all, active, running, paused, stopped, failing", "code": "INVALID_QUERY"}
+        # /executions: all, active, paused, stopped, failing pick jobs; running and every other value is a run status
+        assert (await c.get("/api/v1/qcli/jobs/executions", params={"status": "all"})).json()["total"] == 2
+        assert (await c.get("/api/v1/qcli/jobs/executions", params={"status": "active"})).json()["total"] == 2
+        assert {i["jobName"] for i in (await c.get("/api/v1/qcli/jobs/executions", params={"status": "failing"})).json()["items"]} == {"bad"}
+        assert (await c.get("/api/v1/qcli/jobs/executions", params={"status": "running"})).json()["total"] == 0  # no run is running
+        assert {i["jobName"] for i in (await c.get("/api/v1/qcli/jobs/executions", params={"status": "failed"})).json()["items"]} == {"bad"}
+        assert (await c.get("/api/v1/qcli/jobs/executions", params={"status": "completed"})).json()["total"] == 1
+    await built.scheduler.stop()

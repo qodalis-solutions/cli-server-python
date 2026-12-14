@@ -64,7 +64,10 @@ class MemoryContentStore(ContentStore):
         owner = self._old_slugs.get(slug)
         return owner is not None and owner != except_id
 
-    async def save_article(self, article: Record, *, old_slug: Optional[str] = None) -> None:
+    async def save_article(self, article: Record, *, old_slug: Optional[str] = None, expected_revision: Optional[int] = None) -> None:
+        current = self._articles.get(article["id"])
+        if expected_revision is not None and (current is None or current["revision"] != expected_revision):
+            raise ContentError(409, "the article changed since it was loaded (stale revision)", "revision")
         for other in self._articles.values():
             if other["id"] == article["id"]:
                 continue
@@ -81,6 +84,10 @@ class MemoryContentStore(ContentStore):
         stored = _dup(article)
         stored.pop("oldSlugs", None)
         self._articles[article["id"]] = stored
+
+    async def set_comment_count(self, article_id: str, count: int) -> None:
+        if article_id in self._articles:
+            self._articles[article_id]["commentCount"] = count
 
     async def delete_article(self, article_id: str) -> bool:
         if self._articles.pop(article_id, None) is None:
@@ -240,7 +247,10 @@ class MemoryContentStore(ContentStore):
     async def query_comments(self, query: CommentQuery) -> tuple[list[Record], int]:
         items = [c for c in self._comments.values()
                  if (not query.status or c["status"] == query.status) and (not query.article_id or c["articleId"] == query.article_id)]
-        items.sort(key=lambda c: (c["status"] != "pending", -_time_key(c["createdAt"]), c["id"]))
+        if query.sort == "reported":
+            items.sort(key=lambda c: (-c.get("reportCount", 0), _time_key(c["createdAt"]), c["id"]))
+        else:
+            items.sort(key=lambda c: (-_time_key(c["createdAt"]), c["id"]), reverse=False)
         start = max(query.page - 1, 0) * query.size
         return [_dup(c) for c in items[start:start + query.size]], len(items)
 
@@ -258,8 +268,18 @@ class MemoryContentStore(ContentStore):
     async def count_recent_by_ip(self, ip_hash: str, since: datetime) -> int:
         return sum(1 for c in self._comments.values() if c.get("ip") == ip_hash and c["createdAt"] >= since)
 
-    async def add_report(self, report: Record) -> None:
+    async def add_report(self, report: Record) -> bool:
+        for other in self._reports.get(report["commentId"], []):
+            if report.get("reporterUserId") and other.get("reporterUserId") == report["reporterUserId"]:
+                return False
+            if not report.get("reporterUserId") and report.get("reporterIp") and other.get("reporterIp") == report["reporterIp"] \
+                    and not other.get("reporterUserId"):
+                return False
         self._reports.setdefault(report["commentId"], []).append(_dup(report))
+        return True
+
+    async def count_recent_reports_by_ip(self, ip_hash: str, since: datetime) -> int:
+        return sum(1 for rs in self._reports.values() for r in rs if r.get("reporterIp") == ip_hash and r["createdAt"] >= since)
 
     async def list_reports(self, comment_ids: list[str]) -> dict[str, list[Record]]:
         return {i: [_dup(r) for r in self._reports[i]] for i in comment_ids if i in self._reports}

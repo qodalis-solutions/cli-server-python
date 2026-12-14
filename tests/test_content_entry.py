@@ -33,7 +33,7 @@ def test_entry_in_memory_with_sources_jobs_and_a_public_base_url(tmp_path):
     def configure(b: Any) -> None:
         b.add_plugin(jobs)
         b.add_plugin(content, {"publicBaseUrl": "https://example.com/blog", "cacheMaxAge": 5, "fetcher": Feeds({RSS: "rss.xml"}),
-                               "sources": [{"id": "ecb", "name": "ECB", "feed_url": RSS}]})
+                               "sources": [{"id": "ecb", "name": "ECB", "feed_url": RSS, "require_approval": False}]})
 
     result = server(tmp_path, configure)
     with TestClient(result.app) as client:
