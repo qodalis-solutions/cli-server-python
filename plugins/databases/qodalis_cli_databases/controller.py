@@ -16,6 +16,8 @@ from typing import Any, Awaitable, Callable
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
+from qodalis_cli.paging import parse_page, slice_page
+
 from .databases import CliDatabases
 from .runner import CliMigrationError, CliMigrationRunOptions
 
@@ -83,9 +85,17 @@ def create_databases_router(databases: CliDatabases) -> APIRouter:
 
     @router.get("/{db}/migrations")
     @_guarded
-    async def database_migrations(db: str) -> Any:
+    async def database_migrations(db: str, request: Request) -> Any:
+        paging = parse_page(request.query_params)
         runner = databases.require(db)
         states = await runner.status()
+        if paging is not None:
+            wanted = (request.query_params.get("status") or "").strip().lower()
+            rows = [s for s in states if not wanted or str(s.status).lower() == wanted]
+            rows.sort(key=lambda s: (s.id.isdigit() is False, int(s.id) if s.id.isdigit() else 0, s.id))
+            page = slice_page(rows, *paging)
+            page["items"] = [s.to_dict() for s in page["items"]]
+            return page
         return {
             "name": runner.name,
             "dialect": runner.dialect,
