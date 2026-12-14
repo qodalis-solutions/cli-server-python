@@ -287,6 +287,11 @@ class CliServerResult:
     #: mounted plugins (portal, docs, the public-api plugin's document).  An
     #: entry ending in ``/*`` covers everything under it.  Never a CLI route.
     public_paths: list[str] = field(default_factory=list)
+    #: CLI-API paths served without sign-in, any method: the ``public_cli_routes`` of mounted plugins (the content
+    #: plugin's public API at ``/api/qcli/content/public``).  An entry ending in ``/*`` covers everything under it.
+    #: A caller who is signed in is still recognized (the route may use it); the plugin decides what anonymous
+    #: callers may do.
+    public_cli_routes: list[str] = field(default_factory=list)
     #: Permissions mounted plugins declared for their routes
     #: (``route_permissions``: :class:`CliRoutePermission`), enforced by the
     #: users plugin on a protected server: ``read`` for GET and HEAD,
@@ -409,6 +414,17 @@ class CliServerResult:
         for path in public_paths:
             if path not in self.public_paths:
                 self.public_paths.append(path)
+        # More routers of the plugin under other prefixes (``extra_routers``: ``(prefix, router)``), and the CLI paths
+        # among them that need no sign-in (``public_cli_routes``)
+        if serves_cli_routes and not routes_off:
+            for extra_prefix, extra_router in getattr(plugin, "extra_routers", None) or []:
+                self.app.include_router(extra_router, prefix=extra_prefix)
+                self.add_cli_route_prefix(extra_prefix)
+            for path in getattr(plugin, "public_cli_routes", None) or []:
+                if not isinstance(path, str) or not path.startswith("/api/") or ".." in path or "//" in path:
+                    raise ValueError(f"invalid public CLI route: {path}")
+                if path not in self.public_cli_routes:
+                    self.public_cli_routes.append(path)
 
         # What other plugins build on, however it was added: the sections of the portal (docs, public-api) and the
         # users plugin (public-api)
