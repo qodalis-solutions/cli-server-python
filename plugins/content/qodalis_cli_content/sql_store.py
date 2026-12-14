@@ -78,6 +78,24 @@ class SqlContentStore(ContentStore):
         return quote_table(d, self.names[base], self.schema)
 
     async def _tx(self, fn: Any) -> Any:
+        """Runs ``fn`` in a transaction; a deadlock is retried once (the transaction was rolled back, nothing was committed), a
+        lost race on a unique key is a 409."""
+        for attempt in (1, 2):
+            try:
+                return await self._tx_once(fn)
+            except ContentError:
+                raise
+            except Exception as exc:  # noqa: BLE001
+                message = str(exc).lower()
+                if attempt == 1 and any(w in message for w in _DEADLOCK_WORDS):
+                    continue
+                if any(w in message for w in _CONFLICT_WORDS):
+                    raise ContentError(409, "slug or sourceUrl already taken" if not any(w in message for w in _DEADLOCK_WORDS)
+                                       else "the data changed meanwhile, try again") from exc
+                raise
+        raise AssertionError("unreachable")  # pragma: no cover
+
+    async def _tx_once(self, fn: Any) -> Any:
         async with self.connection.session() as db:
             tx = TRANSACTION[db.dialect]
             await db.exec(tx["begin"])
@@ -85,15 +103,11 @@ class SqlContentStore(ContentStore):
                 result = await fn(db)
                 await db.exec(tx["commit"])
                 return result
-            except BaseException as exc:
+            except BaseException:
                 try:
                     await db.exec(tx["rollback"])
                 except Exception:  # noqa: BLE001 - the original error wins
                     pass
-                message = str(exc).lower()
-                if isinstance(exc, Exception) and not isinstance(exc, ContentError) and any(
-                        w in message for w in _CONFLICT_WORDS):
-                    raise ContentError(409, "slug or sourceUrl already taken") from exc
                 raise
 
     async def _q(self, sql: str, params: Sequence[Any] = ()) -> list[Record]:
@@ -703,7 +717,8 @@ class SqlContentStore(ContentStore):
         return {"articles": counts, "pendingComments": int(pending), "sources": int(sources)}
 
 
-_CONFLICT_WORDS = ("unique", "duplicate", "primary key", "deadlock", "could not serialize", "serialization failure", "lock wait timeout")
+_DEADLOCK_WORDS = ("deadlock", "could not serialize", "serialization failure", "lock wait timeout")
+_CONFLICT_WORDS = ("unique", "duplicate", "primary key") + _DEADLOCK_WORDS
 
 
 def _conflict_as_409(fn: Any) -> Any:
@@ -712,14 +727,18 @@ def _conflict_as_409(fn: Any) -> Any:
 
     @functools.wraps(fn)
     async def wrapper(*args: Any, **kwargs: Any) -> Any:
-        try:
-            return await fn(*args, **kwargs)
-        except ContentError:
-            raise
-        except Exception as exc:  # noqa: BLE001
-            if any(w in str(exc).lower() for w in _CONFLICT_WORDS):
-                raise ContentError(409, "the data changed meanwhile, try again") from exc
-            raise
+        for attempt in (1, 2):
+            try:
+                return await fn(*args, **kwargs)
+            except ContentError:
+                raise
+            except Exception as exc:  # noqa: BLE001
+                if attempt == 1 and any(w in str(exc).lower() for w in _DEADLOCK_WORDS):  # nothing was committed: once more
+                    continue
+                if any(w in str(exc).lower() for w in _CONFLICT_WORDS):
+                    raise ContentError(409, "the data changed meanwhile, try again") from exc
+                raise
+        raise AssertionError("unreachable")  # pragma: no cover
 
     return wrapper
 

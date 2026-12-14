@@ -228,8 +228,9 @@ class ContentService:
                 if not isinstance(value, bool):
                     raise bad(f"{key} must be true or false", key)
             else:
-                if isinstance(value, bool) or not isinstance(value, int) or value < 0 or value > 100000:
-                    raise bad(f"{key} must be a whole number of at least 0", key)
+                low = 1 if key == "guestRateLimitPerHour" else 0
+                if isinstance(value, bool) or not isinstance(value, int) or value < low or value > 100000:
+                    raise bad(f"{key} must be a whole number of at least {low}", key)
             current[key] = value
         await self.store.set_settings(current)
         await self.audit(actor, "content.settings.update", "content:settings", ", ".join(sorted(patch)))
@@ -845,7 +846,9 @@ class ContentService:
         article = await self.public_article(slug)
         if article is None or article["commentsMode"] == "hidden":
             raise not_found("article not found")
-        items, total = await self.store.article_comments(article["id"], max(page, 1), min(max(size, 1), 100), actor.user_id)
+        if not 1 <= size <= 100:
+            raise bad("size must be from 1 to 100", "size")
+        items, total = await self.store.article_comments(article["id"], max(page, 1), size, actor.user_id)
         return {"items": [self.comment_json(c) for c in items], "total": total}
 
     async def create_comment(self, slug: str, data: Any, actor: Actor) -> Record:
