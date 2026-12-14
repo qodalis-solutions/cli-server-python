@@ -154,6 +154,7 @@ class ServerProtectionMiddleware:
         cli_prefixes: Callable[[], list[str] | None] | None = None,
         enforce: bool = True,
         public_paths: Callable[[], list[str] | None] | None = None,
+        public_cli_routes: Callable[[], list[str] | None] | None = None,
         route_permissions: Callable[[], list[Any] | None] | None = None,
     ) -> None:
         self.app = app
@@ -175,6 +176,9 @@ class ServerProtectionMiddleware:
         #: the public API document): ``CliServerResult.public_paths``, read
         #: per request (``/*`` = everything under it).  Never a CLI path.
         self.public_paths = public_paths
+        #: CLI-API paths served without sign-in, any method (``CliServerResult.public_cli_routes``), read per request
+        #: (``/*`` = everything under it).  A valid sign-in is still recognized and handed to the route.
+        self.public_cli_routes = public_cli_routes
         #: Permissions mounted plugins declared for their routes
         #: (``CliServerResult.route_permissions``), read per request.
         self.route_permissions = route_permissions
@@ -193,6 +197,23 @@ class ServerProtectionMiddleware:
                 if path.rstrip("/") in (base + "/version", base + "/capabilities"):
                     return True
         return False
+
+    def _is_public_cli_route(self, path: str) -> bool:
+        for entry in list(self.public_cli_routes() or []) if self.public_cli_routes is not None else []:
+            if (path.startswith(entry[:-1]) if entry.endswith("/*") else path == entry):
+                return True
+        return False
+
+    async def _optional_auth(self, scope: dict) -> None:
+        """Hands a valid sign-in to a public route; anything else leaves the request anonymous."""
+        try:
+            if self.ensure_ready is not None:
+                await self.ensure_ready()
+            ctx = await authenticate_request(self.auth, Request(scope), touch_api_token=False)
+        except Exception:  # noqa: BLE001 - no (valid) sign-in: anonymous
+            return
+        if not ctx.is_host_token and not ctx.must_change_password:
+            set_scope_auth(scope, ctx)
 
     def _is_public_host_route(self, path: str) -> bool:
         entries = list(self.public_paths() or []) if self.public_paths is not None else []
@@ -246,6 +267,10 @@ class ServerProtectionMiddleware:
     async def _http(self, scope: dict, receive: Any, send: Any) -> None:
         path: str = scope["path"]
         method: str = scope["method"].upper()
+        if method != "OPTIONS" and self._is_public_cli_route(path):
+            await self._optional_auth(scope)
+            await self.app(scope, receive, send)
+            return
         if not self.enforce:
             if (
                 method != "OPTIONS"

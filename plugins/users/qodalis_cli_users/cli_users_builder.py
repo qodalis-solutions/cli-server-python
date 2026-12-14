@@ -207,6 +207,8 @@ class CliUsersPlugin:
     _server_cli_prefixes: Optional[list] = field(default=None, repr=False)
     #: The server's ``public_paths`` (live list), set when mounted.
     _server_public_paths: Optional[list] = field(default=None, repr=False)
+    #: The server's ``public_cli_routes`` (live list), set when mounted.
+    _server_public_cli_routes: Optional[list] = field(default=None, repr=False)
     #: The server's ``route_permissions`` (live list), set when mounted.
     _server_route_permissions: Optional[list] = field(default=None, repr=False)
     _protected_apps: list = field(default_factory=list, repr=False)
@@ -298,6 +300,7 @@ class CliUsersPlugin:
             cli_prefixes=lambda: self._server_cli_prefixes,
             enforce=enforce,
             public_paths=lambda: self._server_public_paths,
+            public_cli_routes=lambda: self._server_public_cli_routes,
             route_permissions=lambda: self._server_route_permissions,
         ))
         app.middleware_stack = None
@@ -351,6 +354,9 @@ class CliUsersPlugin:
         public = getattr(server, "public_paths", None)
         if isinstance(public, list):
             self._server_public_paths = public
+        public_cli = getattr(server, "public_cli_routes", None)
+        if isinstance(public_cli, list):
+            self._server_public_cli_routes = public_cli
         declared = getattr(server, "route_permissions", None)
         if isinstance(declared, list):
             self._server_route_permissions = declared
