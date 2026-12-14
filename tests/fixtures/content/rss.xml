@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/" xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <channel>
+    <title>ECB press</title>
+    <link>https://ecb.example/press</link>
+    <description>Press releases</description>
+    <item>
+      <title>ECB keeps rates unchanged</title>
+      <link>https://ecb.example/press/2026-12-10-rates</link>
+      <description><![CDATA[<p>The Governing Council <b>decided</b> to keep the key interest rates unchanged after a long meeting about inflation and growth in the euro area.</p>]]></description>
+      <pubDate>Thu, 10 Dec 2026 12:00:00 GMT</pubDate>
+      <enclosure url="https://ecb.example/img/rates.jpg" type="image/jpeg" length="1234"/>
+    </item>
+    <item>
+      <title>Țara &amp; Ägypten: euro notes</title>
+      <link>https://ecb.example/press/2026-12-11-notes</link>
+      <description>New banknotes.</description>
+      <pubDate>Fri, 11 Dec 2026 09:30:00 +0200</pubDate>
+      <media:thumbnail url="https://ecb.example/img/notes.png"/>
+    </item>
+    <item>
+      <title>No link here</title>
+      <description>skipped: no link</description>
+    </item>
+    <item>
+      <title>ECB keeps rates unchanged (again)</title>
+      <link>https://ecb.example/press/2026-12-10-rates</link>
+      <description>same link as the first: skipped as a duplicate</description>
+    </item>
+  </channel>
+</rss>

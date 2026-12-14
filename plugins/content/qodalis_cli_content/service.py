@@ -1,0 +1,989 @@
+"""The content service: articles, categories, taxonomies, revisions, sources, comments and moderation settings on a
+:class:`~.store.ContentStore`.  The routes, commands and MCP tools are thin layers over it; every rule of the spec lives
+here."""
+
+from __future__ import annotations
+
+import logging
+import re
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from typing import Any, Awaitable, Callable, Optional
+
+from .common import (
+    COMMENT_STATUSES, COMMENTS_MODES, COMMENTS_MODERATE, CONTENT_ADMIN, CONTENT_PUBLISH, CONTENT_READ, CONTENT_SOURCES,
+    CONTENT_WRITE, DEFAULT_SETTINGS, KINDS, MAX_REVISIONS, MAX_SOURCE_URL, STATUSES, ContentError, bad, count_links, hash_ip,
+    is_slug, iso, new_id, normalize_tags, not_found, parse_time, server_salt, slugify, utcnow,
+)
+from .store import ARTICLE_SORTS, ArticleQuery, CommentQuery, ContentStore, Record
+
+_LANGUAGE = re.compile(r"^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$")
+_TAXONOMY = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
+_EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+_URL = re.compile(r"^https?://\S+$", re.IGNORECASE)
+
+AuditFn = Callable[[dict[str, Any]], Awaitable[None]]
+
+
+@dataclass
+class Actor:
+    """Who does something: a name and id for the audit log and ownership, and ``can`` for permissions.  Without ``can_fn``
+    (an unprotected server, a command the executor already checked, the system) every permission is held."""
+
+    name: Optional[str] = None
+    user_id: Optional[str] = None
+    can_fn: Optional[Callable[[str], bool]] = None
+    #: The caller's address, for the guests' rate limit (comments only).
+    ip: Optional[str] = None
+
+    def can(self, permission: str) -> bool:
+        return True if self.can_fn is None else bool(self.can_fn(permission))
+
+    @property
+    def label(self) -> str:
+        return self.name or "system"
+
+
+SYSTEM = Actor(name="system")
+
+# Fields of an article a revision keeps (and an update may change)
+_SNAPSHOT_FIELDS = (
+    "kind", "slug", "title", "excerpt", "body", "sourceUrl", "coverUrl", "language", "authors", "status", "publishAt",
+    "metaTitle", "metaDescription", "canonicalUrl", "ogImageUrl", "commentsMode", "categories", "tags", "terms",
+)
+_TEXT_LIMITS = {"title": 500, "metaTitle": 500, "metaDescription": 1000, "coverUrl": 1000, "canonicalUrl": 1000, "ogImageUrl": 1000}
+
+
+def article_json(a: Record, *, summary: bool = False) -> Record:
+    """An article as the admin API returns it (camelCase JSON)."""
+    out = {
+        "id": a["id"], "kind": a["kind"], "slug": a["slug"], "title": a["title"], "excerpt": a.get("excerpt"), "status": a["status"],
+        "language": a.get("language"), "publishedAt": iso(a.get("publishedAt")), "publishAt": iso(a.get("publishAt")),
+        "updatedAt": iso(a.get("updatedAt")), "sourceId": a.get("sourceId"), "sourceUrl": a.get("sourceUrl"),
+        "coverUrl": a.get("coverUrl"), "commentCount": a.get("commentCount", 0), "categories": list(a.get("categories", [])),
+        "tags": list(a.get("tags", [])), "terms": {k: list(v) for k, v in (a.get("terms") or {}).items()},
+    }
+    if summary:
+        return out
+    out.update({
+        "body": a.get("body"), "authors": list(a.get("authors", [])), "metaTitle": a.get("metaTitle"),
+        "metaDescription": a.get("metaDescription"), "canonicalUrl": a.get("canonicalUrl"), "ogImageUrl": a.get("ogImageUrl"),
+        "commentsMode": a["commentsMode"], "revision": a["revision"], "createdAt": iso(a.get("createdAt")),
+        "createdBy": a.get("createdBy"), "updatedBy": a.get("updatedBy"), "oldSlugs": list(a.get("oldSlugs", [])),
+    })
+    return out
+
+
+def snapshot_of(a: Record) -> Record:
+    snap: Record = {}
+    for field in _SNAPSHOT_FIELDS:
+        value = a.get(field)
+        if field == "publishAt":
+            value = iso(value)
+        snap[field] = value
+    return snap
+
+
+def source_json(s: Record) -> Record:
+    return {
+        "id": s["id"], "name": s["name"], "feedUrl": s["feedUrl"], "enabled": bool(s.get("enabled", True)),
+        "requireApproval": bool(s.get("requireApproval")), "summaryLength": s.get("summaryLength", 300),
+        "allowImages": bool(s.get("allowImages")), "language": s.get("language"), "terms": s.get("terms") or {},
+        "categories": s.get("categories") or [], "intervalMinutes": s.get("intervalMinutes", 60),
+        "lastFetchedAt": iso(s.get("lastFetchedAt")), "lastError": s.get("lastError"),
+    }
+
+
+def _text(value: Any, field: str, maximum: int, *, required: bool = False) -> Optional[str]:
+    if value is None or (isinstance(value, str) and not value.strip() and not required):
+        if required:
+            raise bad(f"{field} is required", field)
+        return None
+    if not isinstance(value, str):
+        raise bad(f"{field} must be a text", field)
+    text = value.strip() if field in ("title", "slug", "language", "name") else value
+    if required and not text.strip():
+        raise bad(f"{field} is required", field)
+    if len(text) > maximum:
+        raise bad(f"{field} is at most {maximum} characters", field)
+    return text
+
+
+def _url_field(value: Any, field: str) -> Optional[str]:
+    text = _text(value, field, 1000)
+    if text is None:
+        return None
+    text = text.strip()
+    if not (_URL.match(text) or text.startswith("/")):
+        raise bad(f"{field} must be an http(s) URL", field)
+    return text
+
+
+class ContentService:
+    """See the module docstring.  ``audit`` records an entry, ``notify`` publishes a system notification (both optional)."""
+
+    def __init__(
+        self, store: ContentStore, *, audit: Optional[AuditFn] = None, notifications: Any = None,
+        now: Callable[[], datetime] = utcnow, new_id_fn: Callable[[], str] = new_id, log: Optional[logging.Logger] = None,
+        public_base_url: Optional[str] = None, cache_max_age: int = 60,
+    ) -> None:
+        self.store = store
+        self._audit_fn = audit
+        self.notifications = notifications
+        self.now = now
+        self.new_id = new_id_fn
+        self.log = log or logging.getLogger("qcli.content")
+        self.public_base_url = (public_base_url or "").rstrip("/") or None
+        self.cache_max_age = cache_max_age
+        #: Set by the plugin: runs a source's import (importer) and keeps its job.
+        self.importer: Any = None
+        #: ``async def startup()``: run once after the store is ready (code sources, import jobs).
+        self.startup: Optional[Callable[[], Awaitable[None]]] = None
+        self._ready = False
+        self._starting: Any = None
+
+    @property
+    def is_ready(self) -> bool:
+        return self._ready
+
+    async def ready(self) -> None:
+        """Prepares the store and runs the startup hook, once (concurrent callers wait for the same run)."""
+        if self._ready:
+            return
+        import asyncio
+
+        if self._starting is None:
+            async def start() -> None:
+                await self.store.ready()
+                if self.startup is not None:
+                    await self.startup()
+                self._ready = True
+
+            self._starting = asyncio.ensure_future(start())
+        try:
+            await asyncio.shield(self._starting)
+        except BaseException:
+            self._starting = None  # a failed start is tried again by the next caller
+            raise
+
+    # -- permissions, audit -----------------------------------------------------------------------------------------
+
+    @staticmethod
+    def require(actor: Actor, permission: str) -> None:
+        if not actor.can(permission):
+            raise ContentError(403, f"missing permission: {permission}")
+
+    async def audit(self, actor: Actor, event: str, target: str, details: Optional[str] = None, properties: Optional[Record] = None) -> None:
+        if self._audit_fn is None:
+            return
+        try:
+            entry: Record = {"event": event, "username": actor.label, "actor": actor.label, "target": target}
+            if actor.user_id:
+                entry["actor_id"] = actor.user_id
+            if details:
+                entry["details"] = details
+            if properties:
+                entry["properties"] = properties
+            await self._audit_fn(entry)
+        except Exception as exc:  # noqa: BLE001 - the audit log is best effort
+            self.log.warning("content: audit failed: %s", exc)
+
+    # -- settings ---------------------------------------------------------------------------------------------------
+
+    async def get_settings(self) -> Record:
+        stored = await self.store.get_settings()
+        out = dict(DEFAULT_SETTINGS)
+        out["wordFilter"] = []
+        out.update({k: v for k, v in stored.items() if k in DEFAULT_SETTINGS})
+        return out
+
+    async def update_settings(self, patch: Any, actor: Actor) -> Record:
+        if not isinstance(patch, dict):
+            raise bad("settings must be an object")
+        current = await self.get_settings()
+        for key, value in patch.items():
+            if key not in DEFAULT_SETTINGS:
+                raise bad(f"unknown setting: {key}", key)
+            default = DEFAULT_SETTINGS[key]
+            if key == "wordFilter":
+                if not isinstance(value, list) or not all(isinstance(w, str) for w in value) or len(value) > 500:
+                    raise bad("wordFilter must be a list of words", key)
+                value = [w.strip() for w in value if w.strip()]
+            elif key == "defaultCommentsMode":
+                if value not in COMMENTS_MODES:
+                    raise bad(f"defaultCommentsMode must be one of {', '.join(COMMENTS_MODES)}", key)
+            elif isinstance(default, bool):
+                if not isinstance(value, bool):
+                    raise bad(f"{key} must be true or false", key)
+            else:
+                if isinstance(value, bool) or not isinstance(value, int) or value < 0 or value > 100000:
+                    raise bad(f"{key} must be a whole number of at least 0", key)
+            current[key] = value
+        await self.store.set_settings(current)
+        await self.audit(actor, "content.settings.update", "content:settings", ", ".join(sorted(patch)))
+        return current
+
+    # -- articles ---------------------------------------------------------------------------------------------------
+
+    def _check_query(self, params: dict[str, Any]) -> ArticleQuery:
+        query = ArticleQuery()
+        for name in ("status", "kind", "language", "category", "tag", "source", "q"):
+            value = params.get(name)
+            if value:
+                setattr(query, name, str(value))
+        if query.status and query.status not in STATUSES:
+            raise bad(f"status must be one of {', '.join(STATUSES)}", "status")
+        if query.kind and query.kind not in KINDS:
+            raise bad(f"kind must be one of {', '.join(KINDS)}", "kind")
+        query.terms = {k: v for k, v in (params.get("terms") or {}).items() if v}
+        try:
+            query.page = max(int(params.get("page") or 1), 1)
+            query.size = min(max(int(params.get("size") or 20), 1), int(params.get("max_size") or 100))
+        except (TypeError, ValueError):
+            raise bad("page and size must be whole numbers") from None
+        sort = params.get("sort")
+        if sort:
+            if sort not in ARTICLE_SORTS:
+                raise bad(f"sort must be one of {', '.join(ARTICLE_SORTS)}", "sort")
+            query.sort = sort
+        for name, attr in (("from", "published_from"), ("to", "published_to")):
+            if params.get(name):
+                value = parse_time(params[name])
+                if value is None:
+                    raise bad(f"{name} must be an ISO 8601 date", name)
+                setattr(query, attr, value)
+        return query
+
+    async def list_articles(self, params: dict[str, Any]) -> Record:
+        items, total = await self.store.query_articles(self._check_query(params))
+        return {"items": [article_json(a, summary=True) for a in items], "total": total}
+
+    async def get_article(self, article_id: str) -> Record:
+        article = await self.store.get_article(article_id)
+        if article is None:
+            raise not_found("article not found")
+        return article
+
+    async def find_article(self, id_or_slug: str) -> Record:
+        """An article by id, or by slug (an old slug answers the article with ``redirectedFrom``)."""
+        article = await self.store.get_article(id_or_slug) or await self.store.get_article_by_slug(id_or_slug)
+        if article is not None:
+            return article
+        article = await self.store.find_by_old_slug(id_or_slug)
+        if article is None:
+            raise not_found("article not found")
+        article["redirectedFrom"] = id_or_slug
+        return article
+
+    async def _unique_slug(self, base: str, except_id: Optional[str] = None) -> str:
+        base = base or "article"
+        candidate, n = base, 1
+        while await self.store.slug_taken(candidate, except_id):
+            n += 1
+            suffix = f"-{n}"
+            candidate = base[:200 - len(suffix)].rstrip("-") + suffix
+        return candidate
+
+    async def _check_categories(self, ids: Any) -> list[str]:
+        if ids is None:
+            return []
+        if not isinstance(ids, list) or not all(isinstance(i, str) for i in ids):
+            raise bad("categories must be a list of category ids", "categories")
+        known = {c["id"] for c in await self.store.list_categories()}
+        for cid in ids:
+            if cid not in known:
+                raise bad(f"unknown category: {cid}", "categories")
+        return list(dict.fromkeys(ids))
+
+    @staticmethod
+    def _check_terms(value: Any) -> dict[str, list[str]]:
+        if value is None:
+            return {}
+        if not isinstance(value, dict):
+            raise bad("terms must be an object of taxonomy: [values]", "terms")
+        out: dict[str, list[str]] = {}
+        for taxonomy, values in value.items():
+            if not isinstance(taxonomy, str) or not _TAXONOMY.match(taxonomy):
+                raise bad(f"invalid taxonomy: {taxonomy}", "terms")
+            if not isinstance(values, list) or not all(isinstance(v, str) for v in values):
+                raise bad("the values of a taxonomy must be a list of texts", "terms")
+            cleaned = list(dict.fromkeys(v.strip() for v in values if v.strip()))
+            if any(len(v) > 200 for v in cleaned):
+                raise bad("a term is at most 200 characters", "terms")
+            if cleaned:
+                out[taxonomy] = cleaned
+        return out
+
+    @staticmethod
+    def _check_authors(value: Any) -> list[str]:
+        if value is None:
+            return []
+        if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+            raise bad("authors must be a list of names", "authors")
+        names = [v.strip() for v in value if v.strip()]
+        if len(names) > 20 or any(len(n) > 100 for n in names):
+            raise bad("at most 20 authors of at most 100 characters", "authors")
+        return names
+
+    async def _normalized(self, data: Any, existing: Optional[Record]) -> Record:
+        """The article's editable fields from an input (``None`` fields of an update keep the stored value, a present
+        field replaces it)."""
+        if not isinstance(data, dict):
+            raise bad("the body must be an object")
+        unknown = set(data) - {*_SNAPSHOT_FIELDS, "revision", "id"}
+        if unknown:
+            raise bad(f"unknown field: {sorted(unknown)[0]}", sorted(unknown)[0])
+        out: Record = {f: (existing or {}).get(f) for f in _SNAPSHOT_FIELDS}
+        if existing is None:
+            out.update({"kind": "article", "authors": [], "categories": [], "tags": [], "terms": {}, "status": "draft",
+                        "commentsMode": (await self.get_settings())["defaultCommentsMode"]})
+        else:
+            out["publishAt"] = existing.get("publishAt")
+
+        def has(name: str) -> bool:
+            return name in data
+
+        if has("kind"):
+            if data["kind"] not in KINDS:
+                raise bad(f"kind must be one of {', '.join(KINDS)}", "kind")
+            if existing is not None and data["kind"] != existing["kind"]:
+                raise bad("the kind of an article cannot change", "kind")
+            out["kind"] = data["kind"]
+        if has("title") or existing is None:
+            out["title"] = _text(data.get("title"), "title", 500, required=True)
+        for name in ("excerpt", "body", "metaTitle", "metaDescription"):
+            if has(name):
+                limit = 2_000_000 if name == "body" else _TEXT_LIMITS.get(name, 20000)
+                out[name] = _text(data[name], name, limit)
+        for name in ("coverUrl", "canonicalUrl", "ogImageUrl"):
+            if has(name):
+                out[name] = _url_field(data[name], name)
+        if has("sourceUrl"):
+            value = _text(data["sourceUrl"], "sourceUrl", MAX_SOURCE_URL + 1)
+            if value is not None:
+                value = value.strip()
+                if not _URL.match(value):
+                    raise bad("sourceUrl must be an http(s) URL", "sourceUrl")
+                if len(value) > MAX_SOURCE_URL:
+                    raise bad(f"sourceUrl is at most {MAX_SOURCE_URL} characters", "sourceUrl")
+            out["sourceUrl"] = value
+        if has("language"):
+            language = _text(data["language"], "language", 35)
+            if language is not None and not _LANGUAGE.match(language):
+                raise bad("language must be a BCP-47 tag such as en or pt-BR", "language")
+            out["language"] = language
+        if has("authors"):
+            out["authors"] = self._check_authors(data["authors"])
+        if has("status"):
+            if data["status"] not in STATUSES:
+                raise bad(f"status must be one of {', '.join(STATUSES)}", "status")
+            out["status"] = data["status"]
+        if has("publishAt"):
+            value = data["publishAt"]
+            parsed = parse_time(value) if value not in (None, "") else None
+            if value not in (None, "") and parsed is None:
+                raise bad("publishAt must be an ISO 8601 date and time", "publishAt")
+            out["publishAt"] = parsed
+        if has("commentsMode"):
+            if data["commentsMode"] not in COMMENTS_MODES:
+                raise bad(f"commentsMode must be one of {', '.join(COMMENTS_MODES)}", "commentsMode")
+            out["commentsMode"] = data["commentsMode"]
+        if has("categories"):
+            out["categories"] = await self._check_categories(data["categories"])
+        if has("tags"):
+            out["tags"] = normalize_tags(data["tags"])
+        if has("terms"):
+            out["terms"] = self._check_terms(data["terms"])
+        if out["kind"] == "link":
+            if not out.get("sourceUrl"):
+                raise bad("a link needs a sourceUrl", "sourceUrl")
+            out["body"] = None
+        else:
+            out["sourceUrl"] = None
+        if out["status"] == "scheduled" and out.get("publishAt") is None:
+            raise bad("a scheduled article needs publishAt", "publishAt")
+        return out
+
+    async def create_article(self, data: Any, actor: Actor, *, source_id: Optional[str] = None) -> Record:
+        self.require(actor, CONTENT_WRITE)
+        fields = await self._normalized(data, None)
+        if fields["status"] in ("published", "scheduled"):
+            self.require(actor, CONTENT_PUBLISH)
+        explicit = isinstance(data, dict) and data.get("slug") not in (None, "")
+        if explicit:
+            slug = _text(data["slug"], "slug", 200) or ""
+            if not is_slug(slug):
+                raise bad("slug must be 1-200 characters of a-z, 0-9 and -", "slug")
+            if await self.store.slug_taken(slug):
+                raise ContentError(409, "slug already taken", "slug")
+        else:
+            slug = await self._unique_slug(slugify(fields["title"]) or fields["kind"])
+        now = self.now()
+        article: Record = {
+            **fields, "id": self.new_id(), "slug": slug, "sourceId": source_id, "createdAt": now, "updatedAt": now,
+            "createdBy": actor.label if actor.name else None, "updatedBy": actor.label if actor.name else None,
+            "commentCount": 0, "revision": 1, "publishedAt": None,
+        }
+        if article["status"] == "published":
+            article["publishedAt"] = now
+        if article.get("sourceUrl") and await self.store.get_article_by_source_url(article["sourceUrl"]):
+            raise ContentError(409, "sourceUrl already exists", "sourceUrl")
+        await self._commit(article, actor, new=True)
+        await self.audit(actor, "content.article.create", f"article:{article['id']}", article["title"])
+        if article["status"] == "published":
+            await self.audit(actor, "content.article.publish", f"article:{article['id']}", article["title"])
+        return await self.get_article(article["id"])
+
+    async def _commit(self, article: Record, actor: Actor, *, new: bool, old_slug: Optional[str] = None) -> None:
+        await self.store.save_article(article, old_slug=old_slug)
+        await self.store.add_revision(article["id"], article["revision"], snapshot_of(article), article["updatedAt"], actor.name)
+        await self.store.prune_revisions(article["id"], MAX_REVISIONS)
+
+    async def update_article(self, article_id: str, data: Any, actor: Actor, *, event: Optional[str] = None) -> Record:
+        self.require(actor, CONTENT_WRITE)
+        existing = await self.get_article(article_id)
+        if isinstance(data, dict) and data.get("revision") is not None and data["revision"] != existing["revision"]:
+            raise ContentError(409, "the article changed since it was loaded (stale revision)", "revision")
+        fields = await self._normalized(data, existing)
+        before = existing["status"]
+        if fields["status"] != before and fields["status"] in ("published", "scheduled"):
+            self.require(actor, CONTENT_PUBLISH)
+        slug = existing["slug"]
+        if isinstance(data, dict) and data.get("slug") not in (None, "") and data["slug"] != slug:
+            slug = _text(data["slug"], "slug", 200) or ""
+            if not is_slug(slug):
+                raise bad("slug must be 1-200 characters of a-z, 0-9 and -", "slug")
+            if await self.store.slug_taken(slug, existing["id"]):
+                raise ContentError(409, "slug already taken", "slug")
+        if fields.get("sourceUrl") and fields["sourceUrl"] != existing.get("sourceUrl"):
+            other = await self.store.get_article_by_source_url(fields["sourceUrl"])
+            if other is not None and other["id"] != existing["id"]:
+                raise ContentError(409, "sourceUrl already exists", "sourceUrl")
+        now = self.now()
+        article = {**existing, **fields, "slug": slug, "updatedAt": now, "updatedBy": actor.name or existing.get("updatedBy"),
+                   "revision": existing["revision"] + 1}
+        if article["status"] == "published" and article.get("publishedAt") is None:
+            article["publishedAt"] = now
+        await self._commit(article, actor, new=False, old_slug=existing["slug"] if slug != existing["slug"] else None)
+        target = f"article:{article['id']}"
+        if event:
+            await self.audit(actor, event, target, article["title"])
+        elif article["status"] != before and article["status"] == "published":
+            await self.audit(actor, "content.article.publish", target, article["title"])
+        elif article["status"] != before and article["status"] == "hidden":
+            await self.audit(actor, "content.article.hide", target, article["title"])
+        else:
+            await self.audit(actor, "content.article.update", target, article["title"])
+        return await self.get_article(article_id)
+
+    async def delete_article(self, article_id: str, actor: Actor) -> None:
+        self.require(actor, CONTENT_ADMIN)
+        article = await self.get_article(article_id)
+        await self.store.delete_article(article_id)
+        await self.audit(actor, "content.article.delete", f"article:{article_id}", article["title"])
+
+    async def bulk_articles(self, ids: Any, action: Any, actor: Actor) -> Record:
+        if not isinstance(ids, list) or not all(isinstance(i, str) for i in ids) or not ids or len(ids) > 500:
+            raise bad("ids must be a list of 1 to 500 article ids", "ids")
+        statuses = {"publish": "published", "hide": "hidden", "archive": "archived", "draft": "draft"}
+        if action != "delete" and action not in statuses:
+            raise bad("action must be publish, hide, archive, draft or delete", "action")
+        if action == "delete":
+            self.require(actor, CONTENT_ADMIN)
+        elif action == "publish":
+            self.require(actor, CONTENT_PUBLISH)
+        else:
+            self.require(actor, CONTENT_WRITE)
+        updated = 0
+        for article_id in dict.fromkeys(ids):
+            article = await self.store.get_article(article_id)
+            if article is None:
+                continue
+            if action == "delete":
+                await self.delete_article(article_id, actor)
+            elif article["status"] != statuses[action]:
+                await self.update_article(article_id, {"status": statuses[action]}, actor)
+            else:
+                continue
+            updated += 1
+        return {"updated": updated}
+
+    # -- revisions --------------------------------------------------------------------------------------------------
+
+    async def list_revisions(self, article_id: str) -> Record:
+        await self.get_article(article_id)
+        return {"items": [{"revision": r["revision"], "createdAt": iso(r["createdAt"]), "createdBy": r.get("createdBy")}
+                          for r in await self.store.list_revisions(article_id)]}
+
+    async def get_revision(self, article_id: str, revision: int) -> Record:
+        await self.get_article(article_id)
+        found = await self.store.get_revision(article_id, revision)
+        if found is None:
+            raise not_found("revision not found")
+        return {"revision": found["revision"], "createdAt": iso(found["createdAt"]), "createdBy": found.get("createdBy"),
+                "snapshot": found["snapshot"]}
+
+    async def restore_revision(self, article_id: str, revision: int, actor: Actor) -> Record:
+        self.require(actor, CONTENT_PUBLISH)
+        found = await self.get_revision(article_id, revision)
+        snapshot = {k: v for k, v in found["snapshot"].items() if k in _SNAPSHOT_FIELDS}
+        # A category deleted since is dropped, the rest comes back as it was
+        known = {c["id"] for c in await self.store.list_categories()}
+        snapshot["categories"] = [c for c in snapshot.get("categories") or [] if c in known]
+        return await self.update_article(article_id, snapshot, actor, event="content.article.restore")
+
+    # -- scheduling -------------------------------------------------------------------------------------------------
+
+    async def publish_due(self) -> int:
+        """Moves the scheduled articles that are due to ``published`` (``PublishedAt`` = ``PublishAt``); how many."""
+        await self.ready()
+        count = 0
+        for article in await self.store.due_scheduled(self.now()):
+            now = self.now()
+            article.update({"status": "published", "publishedAt": article["publishAt"], "updatedAt": now, "updatedBy": "system",
+                            "revision": article["revision"] + 1})
+            await self._commit(article, SYSTEM, new=False)
+            await self.audit(SYSTEM, "content.article.publish", f"article:{article['id']}", article["title"])
+            count += 1
+        return count
+
+    # -- categories and taxonomies ----------------------------------------------------------------------------------
+
+    async def list_categories(self) -> Record:
+        return {"items": [{"id": c["id"], "parentId": c.get("parentId"), "slug": c["slug"], "name": c["name"],
+                           "position": c.get("position", 0), "articleCount": c.get("articleCount", 0)}
+                          for c in await self.store.list_categories()]}
+
+    async def _category_fields(self, data: Any, existing: Optional[Record]) -> Record:
+        if not isinstance(data, dict):
+            raise bad("the body must be an object")
+        out = dict(existing or {"parentId": None, "position": 0})
+        if "name" in data or existing is None:
+            out["name"] = _text(data.get("name"), "name", 500, required=True)
+        if "slug" in data and data["slug"] not in (None, ""):
+            slug = _text(data["slug"], "slug", 200) or ""
+            if not is_slug(slug):
+                raise bad("slug must be 1-200 characters of a-z, 0-9 and -", "slug")
+            out["slug"] = slug
+        elif existing is None:
+            out["slug"] = slugify(out["name"]) or "category"
+            candidate, n = out["slug"], 1
+            while await self.store.get_category_by_slug(candidate):
+                n += 1
+                candidate = f"{out['slug']}-{n}"
+            out["slug"] = candidate
+        if "parentId" in data:
+            parent = data["parentId"]
+            if parent is not None:
+                if not isinstance(parent, str) or await self.store.get_category(parent) is None:
+                    raise bad("unknown parent category", "parentId")
+                # No cycles: walk up from the parent
+                cursor: Optional[str] = parent
+                while cursor:
+                    if existing is not None and cursor == existing["id"]:
+                        raise bad("a category cannot be its own ancestor", "parentId")
+                    up = await self.store.get_category(cursor)
+                    cursor = up.get("parentId") if up else None
+            out["parentId"] = parent
+        if "position" in data:
+            if isinstance(data["position"], bool) or not isinstance(data["position"], int):
+                raise bad("position must be a whole number", "position")
+            out["position"] = data["position"]
+        return out
+
+    async def create_category(self, data: Any, actor: Actor) -> Record:
+        self.require(actor, CONTENT_WRITE)
+        category = await self._category_fields(data, None)
+        category["id"] = self.new_id()
+        if isinstance(data, dict) and data.get("slug") and await self.store.get_category_by_slug(category["slug"]):
+            raise ContentError(409, "slug already taken", "slug")
+        await self.store.save_category(category)
+        await self.audit(actor, "content.category.create", f"category:{category['id']}", category["name"])
+        return await self._category_json(category["id"])
+
+    async def update_category(self, category_id: str, data: Any, actor: Actor) -> Record:
+        self.require(actor, CONTENT_WRITE)
+        existing = await self.store.get_category(category_id)
+        if existing is None:
+            raise not_found("category not found")
+        category = await self._category_fields(data, existing)
+        await self.store.save_category(category)
+        await self.audit(actor, "content.category.update", f"category:{category_id}", category["name"])
+        return await self._category_json(category_id)
+
+    async def delete_category(self, category_id: str, actor: Actor) -> None:
+        self.require(actor, CONTENT_WRITE)
+        if not await self.store.delete_category(category_id):
+            raise not_found("category not found")
+        await self.audit(actor, "content.category.delete", f"category:{category_id}")
+
+    async def _category_json(self, category_id: str) -> Record:
+        for item in (await self.list_categories())["items"]:
+            if item["id"] == category_id:
+                return item
+        raise not_found("category not found")
+
+    async def list_taxonomies(self) -> Record:
+        return {"items": await self.store.list_taxonomies()}
+
+    # -- sources ----------------------------------------------------------------------------------------------------
+
+    async def _source_fields(self, data: Any, existing: Optional[Record]) -> Record:
+        if not isinstance(data, dict):
+            raise bad("the body must be an object")
+        out: Record = dict(existing or {
+            "enabled": True, "requireApproval": False, "summaryLength": 300, "allowImages": False, "language": None,
+            "terms": {}, "categories": [], "intervalMinutes": 60, "lastFetchedAt": None, "lastError": None,
+        })
+        if "name" in data or existing is None:
+            out["name"] = _text(data.get("name"), "name", 500, required=True)
+        if "feedUrl" in data or existing is None:
+            url = _text(data.get("feedUrl"), "feedUrl", 1000, required=True) or ""
+            if not _URL.match(url.strip()):
+                raise bad("feedUrl must be an http(s) URL", "feedUrl")
+            out["feedUrl"] = url.strip()
+        for name in ("enabled", "requireApproval", "allowImages"):
+            if name in data:
+                if not isinstance(data[name], bool):
+                    raise bad(f"{name} must be true or false", name)
+                out[name] = data[name]
+        for name, low, high in (("summaryLength", 20, 5000), ("intervalMinutes", 1, 10080)):
+            if name in data:
+                value = data[name]
+                if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
+                    raise bad(f"{name} must be a whole number from {low} to {high}", name)
+                out[name] = value
+        if "language" in data:
+            language = _text(data["language"], "language", 35)
+            if language is not None and not _LANGUAGE.match(language):
+                raise bad("language must be a BCP-47 tag such as en or pt-BR", "language")
+            out["language"] = language
+        if "terms" in data:
+            out["terms"] = self._check_terms(data["terms"])
+        if "categories" in data:
+            out["categories"] = await self._check_categories(data["categories"])
+        return out
+
+    async def list_sources(self) -> Record:
+        return {"items": [source_json(s) for s in await self.store.list_sources()]}
+
+    async def get_source(self, source_id: str) -> Record:
+        source = await self.store.get_source(source_id)
+        if source is None:
+            raise not_found("source not found")
+        return source
+
+    async def create_source(self, data: Any, actor: Actor) -> Record:
+        self.require(actor, CONTENT_SOURCES)
+        source = await self._source_fields(data, None)
+        wanted = data.get("id") if isinstance(data, dict) else None
+        if wanted is not None:
+            if not isinstance(wanted, str) or not re.match(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$", wanted):
+                raise bad("id must be 1-64 characters of letters, digits, . _ -", "id")
+            if await self.store.get_source(wanted):
+                raise ContentError(409, "source id already exists", "id")
+        source["id"] = wanted or self.new_id()
+        await self.store.save_source(source)
+        await self.audit(actor, "content.source.create", f"source:{source['id']}", source["name"])
+        if self.importer is not None:
+            await self.importer.sync_job(source)
+        return source_json(source)
+
+    async def update_source(self, source_id: str, data: Any, actor: Actor) -> Record:
+        self.require(actor, CONTENT_SOURCES)
+        existing = await self.get_source(source_id)
+        source = await self._source_fields(data, existing)
+        await self.store.save_source(source)
+        await self.audit(actor, "content.source.update", f"source:{source_id}", source["name"])
+        if self.importer is not None:
+            await self.importer.sync_job(source)
+        return source_json(source)
+
+    async def delete_source(self, source_id: str, actor: Actor) -> None:
+        self.require(actor, CONTENT_ADMIN)
+        if not await self.store.delete_source(source_id):
+            raise not_found("source not found")
+        await self.audit(actor, "content.source.delete", f"source:{source_id}")
+        if self.importer is not None:
+            await self.importer.remove_job(source_id)
+
+    async def fetch_source(self, source_id: str, actor: Actor) -> Record:
+        self.require(actor, CONTENT_SOURCES)
+        if self.importer is None:
+            raise ContentError(409, "the importer is not available")
+        await self.get_source(source_id)
+        result = await self.importer.run(source_id, actor=actor)
+        await self.audit(actor, "content.source.fetch", f"source:{source_id}", None, {k: v for k, v in result.items() if v is not None})
+        return result
+
+    # -- comments (admin) -------------------------------------------------------------------------------------------
+
+    async def _sync_count(self, article_id: str) -> None:
+        article = await self.store.get_article(article_id)
+        if article is None:
+            return
+        count = await self.store.count_approved(article_id)
+        if count != article.get("commentCount"):
+            article["commentCount"] = count
+            await self.store.save_article(article)
+
+    def _resolve_notification(self, comment_id: str) -> None:
+        if self.notifications is not None:
+            try:
+                self.notifications.resolve(f"content.comment.pending:{comment_id}")
+            except Exception:  # noqa: BLE001 - a notification is a courtesy
+                pass
+
+    async def list_comments(self, params: dict[str, Any]) -> Record:
+        status = params.get("status") or None
+        if status and status not in COMMENT_STATUSES:
+            raise bad(f"status must be one of {', '.join(COMMENT_STATUSES)}", "status")
+        try:
+            page = max(int(params.get("page") or 1), 1)
+            size = min(max(int(params.get("size") or 20), 1), 100)
+        except (TypeError, ValueError):
+            raise bad("page and size must be whole numbers") from None
+        items, total = await self.store.query_comments(CommentQuery(status, params.get("articleId") or None, page, size))
+        reports = await self.store.list_reports([c["id"] for c in items])
+        titles: dict[str, str] = {}
+        out = []
+        for c in items:
+            if c["articleId"] not in titles:
+                article = await self.store.get_article(c["articleId"])
+                titles[c["articleId"]] = article["title"] if article else ""
+            out.append({
+                "id": c["id"], "articleId": c["articleId"], "articleTitle": titles[c["articleId"]], "parentId": c.get("parentId"),
+                "authorUserId": c.get("authorUserId"), "authorName": c["authorName"], "authorEmail": c.get("authorEmail"),
+                "body": c["body"], "status": c["status"], "createdAt": iso(c["createdAt"]), "editedAt": iso(c.get("editedAt")),
+                "reportCount": c.get("reportCount", 0),
+                "reports": [{"reason": r["reason"], "createdAt": iso(r["createdAt"])} for r in reports.get(c["id"], [])],
+            })
+        return {"items": out, "total": total}
+
+    async def bulk_comments(self, ids: Any, action: Any, actor: Actor) -> Record:
+        self.require(actor, COMMENTS_MODERATE)
+        statuses = {"approve": "approved", "spam": "spam", "delete": "deleted", "pending": "pending"}
+        if not isinstance(ids, list) or not all(isinstance(i, str) for i in ids) or not ids or len(ids) > 500:
+            raise bad("ids must be a list of 1 to 500 comment ids", "ids")
+        if action not in statuses:
+            raise bad("action must be approve, spam, delete or pending", "action")
+        updated, articles = 0, set()
+        for comment_id in dict.fromkeys(ids):
+            comment = await self.store.get_comment(comment_id)
+            if comment is None or comment["status"] == statuses[action]:
+                continue
+            comment["status"] = statuses[action]
+            if action == "approve":
+                comment["reportCount"] = 0
+            await self.store.save_comment(comment)
+            articles.add(comment["articleId"])
+            updated += 1
+            if action != "pending":
+                self._resolve_notification(comment_id)
+            await self.audit(actor, f"content.comment.{action}", f"comment:{comment_id}", comment["body"][:200])
+        for article_id in articles:
+            await self._sync_count(article_id)
+        return {"updated": updated}
+
+    # -- stats ------------------------------------------------------------------------------------------------------
+
+    async def stats(self) -> Record:
+        stats = await self.store.stats()
+        stats["lastImport"] = None
+        stamps = [s["lastFetchedAt"] for s in await self.store.list_sources() if s.get("lastFetchedAt")]
+        if stamps:
+            stats["lastImport"] = iso(max(stamps))
+        return stats
+
+    # -- public comments --------------------------------------------------------------------------------------------
+
+    @staticmethod
+    def comment_json(c: Record) -> Record:
+        return {"id": c["id"], "parentId": c.get("parentId"), "authorName": c["authorName"], "body": c["body"],
+                "createdAt": iso(c["createdAt"]), "editedAt": iso(c.get("editedAt")), "status": c["status"]}
+
+    async def public_article(self, slug: str) -> Optional[Record]:
+        article = await self.store.get_article_by_slug(slug)
+        if article is None or article["status"] != "published" or article.get("publishedAt") is None or article["publishedAt"] > self.now():
+            return None
+        return article
+
+    async def list_public_comments(self, slug: str, page: int, size: int, actor: Actor) -> Record:
+        article = await self.public_article(slug)
+        if article is None or article["commentsMode"] == "hidden":
+            raise not_found("article not found")
+        items, total = await self.store.article_comments(article["id"], max(page, 1), min(max(size, 1), 100), actor.user_id)
+        return {"items": [self.comment_json(c) for c in items], "total": total}
+
+    async def create_comment(self, slug: str, data: Any, actor: Actor) -> Record:
+        if not isinstance(data, dict):
+            raise bad("the body must be an object")
+        article = await self.public_article(slug)
+        if article is None or article["commentsMode"] == "hidden":
+            raise not_found("article not found")
+        if article["commentsMode"] == "closed":
+            raise ContentError(403, "comments are closed for this article")
+        settings = await self.get_settings()
+        signed_in = actor.user_id is not None
+        if not signed_in and not settings["allowGuests"]:
+            raise ContentError(401, "sign in to comment")
+        body = data.get("body")
+        if not isinstance(body, str) or not body.strip():
+            raise bad("body is required", "body")
+        if len(body) > 5000:
+            raise bad("body is at most 5000 characters", "body")
+        author_name, author_email = actor.name or "", None
+        if not signed_in:
+            author_name = data.get("authorName")
+            if not isinstance(author_name, str) or not author_name.strip() or len(author_name.strip()) > 100:
+                raise bad("authorName is required (at most 100 characters)", "authorName")
+            author_name = author_name.strip()
+            email = data.get("authorEmail")
+            if email not in (None, ""):
+                if not isinstance(email, str) or len(email) > 300 or not _EMAIL.match(email.strip()):
+                    raise bad("authorEmail is not a valid address", "authorEmail")
+                author_email = email.strip()
+        parent_id = data.get("parentId")
+        if parent_id is not None:
+            parent = await self.store.get_comment(parent_id) if isinstance(parent_id, str) else None
+            if parent is None or parent["articleId"] != article["id"] or parent.get("parentId") or parent["status"] != "approved":
+                raise bad("parentId must be a top-level approved comment of this article", "parentId")
+        now = self.now()
+        ip_hash = None if signed_in else hash_ip(actor.ip, server_salt())
+        if not signed_in and ip_hash:
+            if await self.store.count_recent_by_ip(ip_hash, now - timedelta(hours=1)) >= settings["guestRateLimitPerHour"]:
+                raise ContentError(429, "too many comments, try again later")
+        status = "pending"
+        trusted = signed_in and (actor.can(COMMENTS_MODERATE) and actor.can_fn is not None or settings["autoApproveUsers"])
+        if trusted:
+            status = "approved"
+        lowered = body.lower()
+        if any(self._word_in(lowered, w) for w in settings["wordFilter"]) or count_links(body) > settings["maxLinks"]:
+            status = "pending"
+        honeypot = isinstance(data.get("website"), str) and data["website"].strip() != ""
+        if honeypot:
+            status = "spam"
+        comment: Record = {
+            "id": self.new_id(), "articleId": article["id"], "parentId": parent_id, "authorUserId": actor.user_id,
+            "authorName": author_name, "authorEmail": author_email, "body": body, "status": status, "createdAt": now,
+            "editedAt": None, "ip": ip_hash, "reportCount": 0,
+        }
+        await self.store.save_comment(comment)
+        if status == "approved":
+            await self._sync_count(article["id"])
+        elif status == "pending":
+            self._notify_pending(article, comment)
+        shown = dict(comment)
+        if honeypot:
+            shown["status"] = "pending"
+        return self.comment_json(shown)
+
+    @staticmethod
+    def _word_in(text: str, word: str) -> bool:
+        word = word.strip().lower()
+        if not word:
+            return False
+        if re.fullmatch(r"\w+", word):
+            return re.search(rf"\b{re.escape(word)}\b", text) is not None
+        return word in text
+
+    def _notify_pending(self, article: Record, comment: Record) -> None:
+        if self.notifications is None:
+            return
+        try:
+            self.notifications.notify({
+                "key": f"content.comment.pending:{comment['id']}", "kind": "content.comment.pending", "severity": "info",
+                "title": "Comment awaiting moderation", "message": f"{comment['authorName']} on {article['title']}"[:2000],
+                "link": "/qcli/content", "requiredPermission": COMMENTS_MODERATE,
+                "data": {"commentId": comment["id"], "articleId": article["id"]},
+            })
+        except Exception as exc:  # noqa: BLE001 - a notification is a courtesy
+            self.log.warning("content: notification failed: %s", exc)
+
+    async def _own_comment(self, comment_id: str, actor: Actor) -> Record:
+        comment = await self.store.get_comment(comment_id)
+        if comment is None or comment["status"] == "deleted":
+            raise not_found("comment not found")
+        if actor.user_id is None or comment.get("authorUserId") != actor.user_id:
+            raise ContentError(403, "only the author can change a comment")
+        window = (await self.get_settings())["editWindowMinutes"]
+        if self.now() - comment["createdAt"] > timedelta(minutes=window):
+            raise ContentError(403, "the edit window is over")
+        return comment
+
+    async def edit_comment(self, comment_id: str, data: Any, actor: Actor) -> Record:
+        comment = await self._own_comment(comment_id, actor)
+        body = data.get("body") if isinstance(data, dict) else None
+        if not isinstance(body, str) or not body.strip():
+            raise bad("body is required", "body")
+        if len(body) > 5000:
+            raise bad("body is at most 5000 characters", "body")
+        comment["body"], comment["editedAt"] = body, self.now()
+        await self.store.save_comment(comment)
+        return self.comment_json(comment)
+
+    async def delete_comment(self, comment_id: str, actor: Actor) -> None:
+        comment = await self._own_comment(comment_id, actor)
+        comment["status"] = "deleted"
+        await self.store.save_comment(comment)
+        self._resolve_notification(comment_id)
+        await self._sync_count(comment["articleId"])
+        await self.audit(actor, "content.comment.delete", f"comment:{comment_id}")
+
+    async def report_comment(self, comment_id: str, data: Any, actor: Actor) -> None:
+        comment = await self.store.get_comment(comment_id)
+        visible = comment is not None and (comment["status"] == "approved" or (
+            comment["status"] == "pending" and actor.user_id is not None and comment.get("authorUserId") == actor.user_id))
+        if comment is None or not visible:
+            raise not_found("comment not found")
+        reason = data.get("reason") if isinstance(data, dict) else None
+        if not isinstance(reason, str) or not reason.strip() or len(reason) > 500:
+            raise bad("reason is required (at most 500 characters)", "reason")
+        await self.store.add_report({"id": self.new_id(), "commentId": comment_id, "reason": reason.strip(),
+                                     "reporterUserId": actor.user_id, "createdAt": self.now()})
+        comment["reportCount"] = comment.get("reportCount", 0) + 1
+        threshold = (await self.get_settings())["reportThreshold"]
+        back = comment["status"] == "approved" and threshold > 0 and comment["reportCount"] >= threshold
+        if back:
+            comment["status"] = "pending"
+        await self.store.save_comment(comment)
+        if back:
+            await self._sync_count(comment["articleId"])
+            article = await self.store.get_article(comment["articleId"])
+            if article:
+                self._notify_pending(article, comment)
+
+    # -- public articles --------------------------------------------------------------------------------------------
+
+    async def list_public_articles(self, params: dict[str, Any]) -> Record:
+        query = self._check_query({**params, "status": None, "source": None, "max_size": 100})
+        query.status = "published"
+        query.published_before = self.now()
+        if params.get("sort") is None:
+            query.sort = "-publishedAt"
+        items, total = await self.store.query_articles(query)
+        return {"items": [self.public_json(a, summary=True) for a in items], "total": total}
+
+    @staticmethod
+    def public_json(a: Record, *, summary: bool = False) -> Record:
+        out = {
+            "id": a["id"], "kind": a["kind"], "slug": a["slug"], "title": a["title"], "excerpt": a.get("excerpt"),
+            "language": a.get("language"), "publishedAt": iso(a.get("publishedAt")), "sourceUrl": a.get("sourceUrl"),
+            "coverUrl": a.get("coverUrl"), "commentCount": a.get("commentCount", 0), "categories": list(a.get("categories", [])),
+            "tags": list(a.get("tags", [])), "terms": {k: list(v) for k, v in (a.get("terms") or {}).items()},
+            "authors": list(a.get("authors", [])),
+        }
+        if not summary:
+            out.update({"body": a.get("body"), "metaTitle": a.get("metaTitle"), "metaDescription": a.get("metaDescription"),
+                        "canonicalUrl": a.get("canonicalUrl"), "ogImageUrl": a.get("ogImageUrl"), "commentsMode": a["commentsMode"]})
+        return out
+
+    async def public_redirect_target(self, slug: str) -> Optional[str]:
+        """The current slug of a public article that once had ``slug``."""
+        article = await self.store.find_by_old_slug(slug)
+        if article is None or await self.public_article(article["slug"]) is None:
+            return None
+        return article["slug"]
+
+    async def feed_articles(self, language: Optional[str], category: Optional[str], limit: int) -> list[Record]:
+        return await self.store.all_published(self.now(), limit, language=language, category=category)

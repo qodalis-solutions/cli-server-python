@@ -1,0 +1,313 @@
+"""Fluent builder of the content plugin."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Any, Callable, Optional, Sequence
+
+from fastapi import APIRouter
+
+from qodalis_cli_server_abstractions import CliModule, CliRoutePermission, ICliCommandProcessor
+
+from .commands import CliContentCommandProcessor
+from .common import (
+    COMMENTS_MODERATE, CONTENT_ADMIN, CONTENT_PERMISSION_ENTRIES, CONTENT_PREFIX, CONTENT_PUBLIC_PREFIX, CONTENT_READ,
+    CONTENT_SOURCES, CONTENT_WRITE, bad, utcnow,
+)
+from .console_page import content_page
+from .controller import create_content_router
+from .importer import ContentImporter, Fetcher, register_publish_job
+from .memory_store import MemoryContentStore
+from .public import create_public_router
+from .service import ContentService
+from .store import ContentStore
+
+#: Source fields a host may give in code (camelCase or snake_case).
+_SOURCE_FIELDS = {
+    "id": "id", "name": "name", "feedUrl": "feedUrl", "feed_url": "feedUrl", "enabled": "enabled",
+    "requireApproval": "requireApproval", "require_approval": "requireApproval", "summaryLength": "summaryLength",
+    "summary_length": "summaryLength", "allowImages": "allowImages", "allow_images": "allowImages", "language": "language",
+    "terms": "terms", "categories": "categories", "intervalMinutes": "intervalMinutes", "interval_minutes": "intervalMinutes",
+}
+
+
+class _ContentModule(CliModule):
+    def __init__(self, processor: ICliCommandProcessor) -> None:
+        self._processors = [processor]
+
+    @property
+    def name(self) -> str:
+        return "content"
+
+    @property
+    def version(self) -> str:
+        return "1.0.0"
+
+    @property
+    def description(self) -> str:
+        return "Content: articles, feed sources, comment moderation"
+
+    @property
+    def icon(self) -> str:
+        return "📰"
+
+    @property
+    def processors(self) -> Sequence[ICliCommandProcessor]:
+        return self._processors
+
+
+@dataclass
+class CliContentPlugin:
+    """The built plugin: mount it with ``result.mount_plugin(plugin)``.  The admin API is at ``prefix``
+    (``/api/v1/qcli/content``); the public API at ``/api/qcli/content/public`` (``extra_routers``, anonymous)."""
+
+    prefix: str
+    router: APIRouter
+    service: ContentService
+    importer: ContentImporter
+    module: CliModule
+    #: Coarse permission per route (a protected server): the longest path wins; the service checks the finer ones.
+    route_permissions: list[CliRoutePermission] = field(default_factory=list)
+    permissions: list[dict[str, str]] = field(default_factory=list)
+    console_pages: list[Any] = field(default_factory=list)
+    #: ``(prefix, router)`` pairs mounted next to the admin API: the public API.
+    extra_routers: list[tuple[str, APIRouter]] = field(default_factory=list)
+    #: CLI paths served without sign-in (a signed-in reader is still recognized).
+    public_cli_routes: list[str] = field(default_factory=list)
+    _scheduler: Any = field(default=None, repr=False)
+
+    @property
+    def dashboard_pages(self) -> list[Any]:
+        """Deprecated: use ``console_pages``."""
+        return self.console_pages
+
+    @property
+    def mcp_providers(self) -> list[Any]:
+        """The ``content_*`` MCP tools, served when the server's MCP endpoint is on."""
+        try:
+            from .mcp_tools import ContentMcpToolProvider
+        except ImportError:  # without the server package
+            return []
+        return [ContentMcpToolProvider(self.service)]
+
+    @property
+    def scheduler(self) -> Any:
+        return None  # the jobs plugin's scheduler is not this plugin's to stop
+
+    def on_mount(self, server: Any) -> None:
+        """Hook called by ``CliServerResult.mount_plugin``: finds the jobs plugin's scheduler (mount it first) and
+        registers ``content-publish-scheduled`` and a ``content-import:<id>`` job per source."""
+        services = getattr(getattr(server, "builder", None), "plugin_services", None)
+        scheduler = self._scheduler or (services.get("jobs.scheduler") if services is not None and services.has("jobs.scheduler") else None)
+        if scheduler is not None:
+            self.bind_scheduler(scheduler)
+        if services is not None and not services.has("content"):
+            services.set("content", self)
+        self.start_in_background()
+
+    def bind_scheduler(self, scheduler: Any) -> None:
+        self._scheduler = scheduler
+        self.importer.bind(scheduler)
+        register_publish_job(scheduler, self.service)
+        if self.service.is_ready:
+            self._spawn(self.importer.sync_all())
+
+    def start_in_background(self) -> None:
+        """Prepares the store and registers the jobs now when an event loop is running; otherwise the first request (or
+        ``await plugin.start()``) does."""
+        self._spawn(self.service.ready())
+
+    @staticmethod
+    def _spawn(coro: Any) -> None:
+        try:
+            asyncio.get_running_loop().create_task(coro)
+        except RuntimeError:
+            coro.close()
+
+    async def start(self) -> None:
+        """Prepares the store (creates the schema), adds the sources given in code and registers the jobs.  Await it
+        before the server serves requests (e.g. in the app's lifespan) to fail early; otherwise the first request does."""
+        await self.service.ready()
+
+
+class CliContentBuilder:
+    """The content plugin: articles and news links, feed importers, comments and a public API.
+
+    Example::
+
+        plugin = (
+            CliContentBuilder()
+            .use_database(databases, "main")                      # or no database: in memory
+            .public_base_url("https://example.com/blog")
+            .add_source(id="ecb", name="ECB", feed_url="https://...", require_approval=True, terms={"currencies": ["EUR"]})
+            .build()
+        )
+        result.mount_plugin(jobs)      # first: the importer and the scheduled publishing are jobs
+        result.mount_plugin(plugin)
+    """
+
+    def __init__(self) -> None:
+        self._store: Optional[ContentStore] = None
+        self._public_base_url: Optional[str] = None
+        self._cache_max_age = 60
+        self._sources: list[dict[str, Any]] = []
+        self._audit: Any = None
+        self._notifications: Any = None
+        self._fetcher: Optional[Fetcher] = None
+        self._scheduler: Any = None
+        self._console_dir: str | bool | None = None
+        self._now: Callable[[], datetime] = utcnow
+        self._log: Optional[logging.Logger] = None
+
+    # -- store ------------------------------------------------------------------------------------------------------
+
+    def use_store(self, store: ContentStore) -> "CliContentBuilder":
+        """Keeps the content in ``store`` (a :class:`~.store.ContentStore`)."""
+        self._store = store
+        return self
+
+    def use_database(self, databases: Any, name: str = "main") -> "CliContentBuilder":
+        """Keeps the content in a database of the databases plugin (``databases``: its ``CliDatabases``, or the plugin
+        result); the tables are the migration source ``qcli-content`` of that database."""
+        from .sql_store import SqlContentStore
+
+        registry = getattr(databases, "databases", databases)
+        runner = registry.require(name)
+        store = SqlContentStore(runner.options.connection, table_prefix=runner.options.table_prefix,
+                                schema=runner.options.schema, tables=dict(runner.options.tables or {}))
+        if store.migration_source.name not in runner.source_names:
+            runner.add_source(store.migration_source)
+        self._store = store
+        return self
+
+    def use_connection(self, connection: Any, *, table_prefix: Optional[str] = None, schema: Optional[str] = None,
+                       tables: Optional[dict[str, str]] = None) -> "CliContentBuilder":
+        """Keeps the content in the database a ``CliSqlConnection`` (``sqlite_connection(...)``, ``postgres_connection(...)``)
+        opens, creating the tables itself."""
+        from .sql_store import SqlContentStore
+
+        self._store = SqlContentStore(connection, table_prefix=table_prefix, schema=schema, tables=tables)
+        return self
+
+    # -- options ----------------------------------------------------------------------------------------------------
+
+    def public_base_url(self, url: str) -> "CliContentBuilder":
+        """Where the articles live on the host's site (``https://ratebell.app/blog``): the links of the feeds and the sitemap
+        are ``<url>/<slug>``."""
+        self._public_base_url = url
+        return self
+
+    def cache_max_age(self, seconds: int) -> "CliContentBuilder":
+        """``max-age`` of the public API's ``Cache-Control`` (default 60)."""
+        self._cache_max_age = int(seconds)
+        return self
+
+    def add_source(self, **fields: Any) -> "CliContentBuilder":
+        """A feed source given in code (``id`` and ``feed_url`` required), upserted at startup: the fields set here win over
+        the stored ones, ``last_fetched_at`` is kept.  Sources made in the Console live only in the store."""
+        source: dict[str, Any] = {}
+        for key, value in fields.items():
+            if key not in _SOURCE_FIELDS:
+                raise ValueError(f"unknown source field: {key}")
+            source[_SOURCE_FIELDS[key]] = value
+        if not source.get("id") or not source.get("feedUrl"):
+            raise ValueError("a source needs an id and a feed_url")
+        source.setdefault("name", source["id"])
+        if any(s["id"] == source["id"] for s in self._sources):
+            raise ValueError(f"source already added: {source['id']}")
+        self._sources.append(source)
+        return self
+
+    def set_audit(self, audit: Any) -> "CliContentBuilder":
+        """Where changes are audited: ``async def audit(entry: dict)`` (``context.audit`` of the plugin entry), or an
+        ``IAuditStore`` (its ``log`` gets an ``AuditEntry``)."""
+        if hasattr(audit, "log") and not callable(audit):
+            store = audit
+
+            async def to_store(entry: dict[str, Any]) -> None:
+                from qodalis_cli_server_abstractions import AuditEntry
+
+                await store.log(AuditEntry(**entry))
+
+            audit = to_store
+        self._audit = audit
+        return self
+
+    def set_notifications(self, notifications: Any) -> "CliContentBuilder":
+        """The server's notifications (``context.notifications``): moderators are told of every pending comment."""
+        self._notifications = notifications
+        return self
+
+    def set_fetcher(self, fetcher: Fetcher) -> "CliContentBuilder":
+        """How feeds are read (``async def fetcher(url, timeout) -> bytes``); by default ``urllib``."""
+        self._fetcher = fetcher
+        return self
+
+    def set_scheduler(self, scheduler: Any) -> "CliContentBuilder":
+        """The jobs plugin's scheduler, when it is not mounted before this plugin."""
+        self._scheduler = scheduler
+        return self
+
+    def set_console_dir(self, directory: str | bool) -> "CliContentBuilder":
+        """Where the Console's Content page is (``@qodalis/console-module-content``'s build); by default the copy inside
+        the package (``console/``).  ``False`` leaves the page out."""
+        self._console_dir = directory
+        return self
+
+    def set_clock(self, now: Callable[[], datetime]) -> "CliContentBuilder":
+        """The clock (tests)."""
+        self._now = now
+        return self
+
+    def set_logger(self, log: logging.Logger) -> "CliContentBuilder":
+        self._log = log
+        return self
+
+    # -- build ------------------------------------------------------------------------------------------------------
+
+    def build(self) -> CliContentPlugin:
+        store = self._store or MemoryContentStore()
+        service = ContentService(
+            store, audit=self._audit, notifications=self._notifications, now=self._now, log=self._log,
+            public_base_url=self._public_base_url, cache_max_age=self._cache_max_age,
+        )
+        importer = ContentImporter(service, self._fetcher)
+        service.importer = importer
+        sources = [dict(s) for s in self._sources]
+
+        async def startup() -> None:
+            for given in sources:
+                existing = await store.get_source(given["id"])
+                merged: dict[str, Any] = {**(existing or {}), **given}
+                # Validated like a source made in the Console; code wins for the fields it sets
+                fields = {k: v for k, v in merged.items() if k not in ("lastFetchedAt", "lastError", "id")}
+                checked = await service._source_fields(fields, existing)
+                checked["id"] = given["id"]
+                checked["lastFetchedAt"] = (existing or {}).get("lastFetchedAt")
+                checked["lastError"] = (existing or {}).get("lastError")
+                await store.save_source(checked)
+            await importer.sync_all()
+
+        service.startup = startup
+        plugin = CliContentPlugin(
+            prefix=CONTENT_PREFIX,
+            router=create_content_router(service),
+            service=service,
+            importer=importer,
+            module=_ContentModule(CliContentCommandProcessor(service)),
+            route_permissions=[
+                CliRoutePermission(CONTENT_PREFIX, CONTENT_READ, CONTENT_WRITE),
+                CliRoutePermission(f"{CONTENT_PREFIX}/sources", CONTENT_SOURCES),
+                CliRoutePermission(f"{CONTENT_PREFIX}/comments", COMMENTS_MODERATE),
+                CliRoutePermission(f"{CONTENT_PREFIX}/settings", CONTENT_ADMIN),
+            ],
+            permissions=[dict(p) for p in CONTENT_PERMISSION_ENTRIES],
+            console_pages=[page] if (page := content_page(self._console_dir)) else [],
+            extra_routers=[(CONTENT_PUBLIC_PREFIX, create_public_router(service))],
+            public_cli_routes=[f"{CONTENT_PUBLIC_PREFIX}/*"],
+            _scheduler=self._scheduler,
+        )
+        return plugin

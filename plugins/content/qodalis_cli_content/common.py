@@ -1,0 +1,212 @@
+"""Shared pieces of the content plugin: constants, ids, times, slugs, text helpers and the error type."""
+
+from __future__ import annotations
+
+import os
+import re
+import secrets
+import time
+import unicodedata
+from datetime import datetime, timezone
+from typing import Any, Optional
+
+#: Permissions (registered in the server's catalog when mounted).
+CONTENT_READ = "content:read"
+CONTENT_WRITE = "content:write"
+CONTENT_PUBLISH = "content:publish"
+CONTENT_SOURCES = "content:sources"
+COMMENTS_MODERATE = "comments:moderate"
+CONTENT_ADMIN = "content:admin"
+
+CONTENT_PERMISSION_ENTRIES: list[dict[str, str]] = [
+    {"name": CONTENT_READ, "description": "See articles of every status, sources and settings", "group": "Content"},
+    {"name": CONTENT_WRITE, "description": "Create, edit and hide articles", "group": "Content"},
+    {"name": CONTENT_PUBLISH, "description": "Publish and schedule articles, restore revisions", "group": "Content"},
+    {"name": CONTENT_SOURCES, "description": "Manage feed sources and fetch them", "group": "Content"},
+    {"name": COMMENTS_MODERATE, "description": "Moderate comments (queue, approve, spam, delete, reports)", "group": "Content"},
+    {"name": CONTENT_ADMIN, "description": "Content settings, delete articles and sources", "group": "Content"},
+]
+
+CONTENT_PREFIX = "/api/v1/qcli/content"
+CONTENT_PUBLIC_PREFIX = "/api/qcli/content/public"
+
+KINDS = ("article", "link")
+STATUSES = ("draft", "scheduled", "published", "hidden", "archived")
+COMMENTS_MODES = ("open", "closed", "hidden")
+COMMENT_STATUSES = ("pending", "approved", "spam", "deleted")
+
+#: How many revisions an article keeps.
+MAX_REVISIONS = 50
+#: ``SourceUrl`` is indexed unique: the same limit in every dialect (SQL Server indexes keys of 900 bytes).
+MAX_SOURCE_URL = 450
+
+DEFAULT_SETTINGS: dict[str, Any] = {
+    "allowGuests": False,
+    "autoApproveUsers": False,
+    "wordFilter": [],
+    "maxLinks": 2,
+    "guestRateLimitPerHour": 5,
+    "editWindowMinutes": 15,
+    "reportThreshold": 3,
+    "defaultCommentsMode": "open",
+}
+
+#: The migration source id of the plugin's tables (a ``code`` source of the databases plugin).
+CONTENT_MIGRATION_SOURCE = "qcli-content"
+
+
+class ContentError(Exception):
+    """A refused request: ``status`` (400 invalid, 404 unknown, 409 conflict, 429 too many), ``message``, and the
+    ``field`` it is about.  Answered as ``{"error": message, "field": field}``."""
+
+    def __init__(self, status: int, message: str, field: Optional[str] = None) -> None:
+        super().__init__(message)
+        self.status = status
+        self.message = message
+        self.field = field
+
+    def body(self) -> dict[str, Any]:
+        out: dict[str, Any] = {"error": self.message}
+        if self.field:
+            out["field"] = self.field
+        return out
+
+
+def bad(message: str, field: Optional[str] = None) -> ContentError:
+    return ContentError(400, message, field)
+
+
+def not_found(message: str = "not found") -> ContentError:
+    return ContentError(404, message)
+
+
+# -- ids and times --------------------------------------------------------------------------------------------------
+
+_CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+
+
+def new_id() -> str:
+    """A ULID: 48 bits of milliseconds then 80 random bits, 26 characters of Crockford base32 (sorts by time)."""
+    value = (int(time.time() * 1000) << 80) | int.from_bytes(secrets.token_bytes(10), "big")
+    chars = []
+    for _ in range(26):
+        chars.append(_CROCKFORD[value & 31])
+        value >>= 5
+    return "".join(reversed(chars))
+
+
+def utcnow() -> datetime:
+    """Now, UTC, with millisecond precision (what every store keeps)."""
+    now = datetime.now(timezone.utc)
+    return now.replace(microsecond=now.microsecond // 1000 * 1000)
+
+
+def iso(value: Optional[datetime]) -> Optional[str]:
+    """``2026-12-14T10:00:00.000Z``; ``None`` stays ``None``."""
+    if value is None:
+        return None
+    value = value.astimezone(timezone.utc) if value.tzinfo else value.replace(tzinfo=timezone.utc)
+    return value.strftime("%Y-%m-%dT%H:%M:%S.") + f"{value.microsecond // 1000:03d}Z"
+
+
+def parse_time(value: Any) -> Optional[datetime]:
+    """A time as UTC from a ``datetime`` (naive: UTC), an ISO 8601 text (``Z`` or an offset) or ``None``."""
+    if value is None or value == "":
+        return None
+    if isinstance(value, datetime):
+        dt = value
+    elif isinstance(value, str):
+        text = value.strip()
+        if text.endswith(("Z", "z")):
+            text = text[:-1] + "+00:00"
+        try:
+            dt = datetime.fromisoformat(text.replace(" ", "T", 1) if " " in text and "T" not in text else text)
+        except ValueError:
+            return None
+    else:
+        return None
+    return dt.astimezone(timezone.utc) if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+
+# -- slugs ----------------------------------------------------------------------------------------------------------
+
+_SLUG_OK = re.compile(r"^[a-z0-9-]{1,200}$")
+_FOLD = str.maketrans({"ß": "ss", "æ": "ae", "Æ": "ae", "œ": "oe", "Œ": "oe", "ø": "o", "Ø": "o", "đ": "d", "Đ": "d",
+                       "ł": "l", "Ł": "l", "ð": "d", "þ": "th", "ı": "i"})
+
+
+def is_slug(value: Any) -> bool:
+    return isinstance(value, str) and _SLUG_OK.match(value) is not None
+
+
+def slugify(text: str) -> str:
+    """A slug from a title: ASCII-folded (``ț`` becomes ``t``, ``ä`` becomes ``a``), lowercase, ``[a-z0-9-]``, at most 200
+    characters.  Empty when the title has no letter or digit."""
+    folded = unicodedata.normalize("NFKD", (text or "").translate(_FOLD))
+    ascii_text = "".join(c for c in folded if not unicodedata.combining(c)).lower()
+    slug = re.sub(r"[^a-z0-9]+", "-", ascii_text).strip("-")
+    return slug[:200].strip("-")
+
+
+# -- text -----------------------------------------------------------------------------------------------------------
+
+_TAGS = re.compile(r"<[^>]*>")
+_SCRIPT = re.compile(r"<(script|style)\b[^>]*>.*?</\1\s*>", re.IGNORECASE | re.DOTALL)
+_SPACES = re.compile(r"\s+")
+_LINK = re.compile(r"(https?://|www\.)", re.IGNORECASE)
+
+
+def strip_html(text: str) -> str:
+    """Text without tags, entities decoded, whitespace collapsed."""
+    import html
+
+    without = _TAGS.sub(" ", _SCRIPT.sub(" ", text or ""))
+    return _SPACES.sub(" ", html.unescape(without)).strip()
+
+
+def cut_summary(text: str, length: int) -> str:
+    """``text`` cut to at most ``length`` characters at a word boundary, ending with ``…`` when cut."""
+    text = text.strip()
+    if length <= 0 or len(text) <= length:
+        return text
+    head = text[:length]
+    if not text[length].isspace():
+        space = head.rfind(" ")
+        if space > 0:
+            head = head[:space]
+    return head.rstrip(" ,.;:-–—") + "…"
+
+
+def count_links(text: str) -> int:
+    return len(_LINK.findall(text or ""))
+
+
+def normalize_tags(values: Any) -> list[str]:
+    """Tags trimmed and lowercased, without blanks and duplicates, sorted."""
+    if values is not None and not isinstance(values, list):
+        raise bad("tags must be a list of texts", "tags")
+    out: list[str] = []
+    for value in values or []:
+        if not isinstance(value, str):
+            raise bad("tags must be texts", "tags")
+        tag = value.strip().lower()
+        if not tag:
+            continue
+        if len(tag) > 100:
+            raise bad("a tag is at most 100 characters", "tags")
+        if tag not in out:
+            out.append(tag)
+    return sorted(out)
+
+
+def hash_ip(ip: Optional[str], salt: str) -> Optional[str]:
+    """A keyed hash of an address (rate limits only; never returned)."""
+    if not ip:
+        return None
+    import hashlib
+
+    return hashlib.sha256(f"{salt}|{ip}".encode("utf-8")).hexdigest()[:40]
+
+
+def server_salt() -> str:
+    return os.environ.get("QCLI_CONTENT_SALT", "qcli-content")
