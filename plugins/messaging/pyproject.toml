@@ -1,0 +1,57 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "qodalis-cli-server-plugin-messaging"
+version = "1.0.0b42"
+description = "Messaging for Qodalis CLI servers — email, push and chat through provider plugins: queued, retried delivery with failover, templates, suppression, a delivery log, webhooks, terminal, MCP and the Console"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.10"
+authors = [
+    { name = "Nicolae Lupei", email = "nicolae.lupei@qodalis.com" },
+]
+keywords = ["cli", "qodalis", "messaging", "email", "push", "chat", "templates", "plugin"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+]
+dependencies = [
+    "qodalis-cli-server-abstractions>=1.0.0b17",
+    "fastapi>=0.100.0",
+    # The providers' HTTP client (the webhook provider; injectable, tests use httpx.MockTransport)
+    "httpx>=0.24",
+    "cryptography>=41",
+    # See the databases plugin: FastAPI 0.165.x with opentelemetry-api>=1.46 raises TypeError on every request.
+    "opentelemetry-api<1.46",
+]
+
+[project.optional-dependencies]
+database = ["qodalis-cli-server-plugin-databases>=1.0.0b29"]
+
+[project.entry-points."qodalis_cli.plugins"]
+messaging = "qodalis_cli_messaging.plugin:create_plugin"
+
+# Provider packages declare their types here; the plugin registers every one it finds
+[project.entry-points."qodalis_cli.messaging.providers"]
+
+[project.urls]
+Homepage = "https://github.com/qodalis-solutions/cli-server-python"
+Repository = "https://github.com/qodalis-solutions/cli-server-python"
+Issues = "https://github.com/qodalis-solutions/cli-server-python/issues"
+
+[tool.hatch.build.targets.wheel]
+packages = ["qodalis_cli_messaging"]
+
+[tool.hatch.build.targets.sdist]
+include = ["qodalis_cli_messaging/**"]
+
+[tool.hatch.build]
+artifacts = ["qodalis_cli_messaging/console/**"]
