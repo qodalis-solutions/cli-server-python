@@ -17,7 +17,7 @@ from qodalis_cli_server_abstractions.jobs import (
     JobHistoryRetention,
 )
 
-from qodalis_cli.paging import parse_page, slice_page
+from qodalis_cli_server_abstractions.paging import parse_page, slice_page
 
 from .cli_job_scheduler import (
     CliJobScheduler,

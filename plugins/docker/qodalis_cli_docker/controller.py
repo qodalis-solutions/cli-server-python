@@ -12,7 +12,7 @@ from fastapi import APIRouter, Request, Response
 from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 
-from qodalis_cli.paging import PagingError, matches, parse_page, slice_page
+from qodalis_cli_server_abstractions.paging import PagingError, matches, parse_page, slice_page
 
 from .engine import DockerError
 from .service import CONTAINER_ACTIONS, DockerCaller, DockerService

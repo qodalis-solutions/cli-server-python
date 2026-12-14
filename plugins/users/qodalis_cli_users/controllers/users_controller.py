@@ -6,8 +6,11 @@ from typing import Callable
 
 from fastapi import APIRouter, Depends, Query, Request, Response
 
+from qodalis_cli_server_abstractions.paging import PagingError, matches, parse_page, slice_page
+
 from ..errors import bad_request, error_response, forbidden, not_found
 from ..models import (
+    now_ms,
     CreateUserRequest,
     PasswordChangeRequest,
     UpdateUserRequest,
@@ -52,13 +55,55 @@ def create_users_router(
 
     @collection(router, "GET")
     async def list_users(
+        request: Request,
         query: str | None = None,
         skip: int = Query(default=0, ge=0),
         take: int | None = Query(default=None, ge=0),
         ctx: AuthContext = Depends(require_permission(USERS_READ)),
     ):
-        users = await users_service.list_users(query, skip, take)
-        return [u.to_dict() for u in users]
+        paging = parse_page(request.query_params)
+        if paging is None:
+            users = await users_service.list_users(query, skip, take)
+            return [u.to_dict() for u in users]
+        params = request.query_params
+        disabled = params.get("disabled")
+        if disabled not in (None, "", "true", "false"):
+            raise PagingError("disabled must be true or false", "disabled")
+        group = (params.get("group") or "").strip().lower()
+        q = params.get("q") if params.get("q") is not None else query
+        rows = [
+            u for u in await users_service.users.get_users()
+            if matches(q, u.name, u.email, *(u.groups or []))
+            and (not group or group in [g.lower() for g in (u.groups or [])])
+            and (not disabled or bool(u.disabled) == (disabled == "true"))
+        ]
+        rows.sort(key=lambda u: (u.name.lower(), u.name))
+        page = slice_page(rows, *paging)
+        page["items"] = [u.to_dict() for u in page["items"]]
+        return page
+
+    @router.get("/stats")
+    async def users_stats(ctx: AuthContext = Depends(require_permission(USERS_READ))):
+        now = now_ms()
+        day = 24 * 60 * 60 * 1000
+        users = await user_store.get_users()
+        groups = await auth_service.group_store.get_groups()
+        live = []
+        for session in await auth_service.session_store.get_active_sessions():
+            if not auth_service.is_expired(session):
+                live.append(session)
+        return {
+            "users": len(users),
+            "disabled": sum(1 for u in users if u.disabled),
+            "activeLast7Days": sum(1 for u in users if u.last_login_at is not None and now - u.last_login_at <= 7 * day),
+            "neverSignedIn": sum(1 for u in users if u.last_login_at is None),
+            "newLast30Days": sum(1 for u in users if now - u.created_at <= 30 * day),
+            "mustChangePassword": sum(1 for u in users if u.must_change_password),
+            "groups": len(groups),
+            "customGroups": sum(1 for g in groups if not users_service._is_built_in(g)),
+            "sessions": len(live),
+            "usersWithSessions": len({s.user_id for s in live}),
+        }
 
     @collection(router, "POST", status_code=201, dependencies=user_write)
     async def create_user(

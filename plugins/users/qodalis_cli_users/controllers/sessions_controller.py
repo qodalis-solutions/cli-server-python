@@ -14,6 +14,8 @@ from typing import Callable
 
 from fastapi import APIRouter, Depends, Request, Response
 
+from qodalis_cli_server_abstractions.paging import matches, parse_page, slice_page
+
 from ..errors import error_response, forbidden, not_found
 from ..models import LoginRequest, SessionMetadata
 from ..permissions import SESSIONS_READ, SESSIONS_REVOKE
@@ -82,7 +84,10 @@ def create_sessions_router(
         return auth_service.session_payload(ctx.session, ctx.user, ctx.permissions)
 
     @collection(router, "GET")
-    async def list_sessions(ctx: AuthContext = Depends(require_permission(SESSIONS_READ))):
+    async def list_sessions(request: Request, ctx: AuthContext = Depends(require_permission(SESSIONS_READ))):
+        paging = parse_page(request.query_params)
+        user_filter = (request.query_params.get("user") or "").strip().lower()
+        q = request.query_params.get("q")
         result = []
         for session in await auth_service.session_store.get_active_sessions():
             if auth_service.is_expired(session):
@@ -90,13 +95,24 @@ def create_sessions_router(
                 await auth_service.publish_session_closed(session)
                 continue
             user = await auth_service.user_store.get_user(session.user_id)
-            result.append(session.to_listing_dict(
+            listing = session.to_listing_dict(
                 auth_service.session_timeout_ms,
                 auth_service.max_session_lifetime_ms,
                 user_name=user.name if user else None,
                 current=ctx.session is not None and session.id == ctx.session.id,
-            ))
-        return result
+            )
+            if paging is not None:
+                name = listing.get("userName") or ""
+                meta = listing.get("metadata") or {}
+                if user_filter and user_filter not in (name.lower(), str(listing.get("userId") or "").lower()):
+                    continue
+                if not matches(q, name, *[str(v) for v in meta.values() if isinstance(v, (str, int))]):
+                    continue
+            result.append(listing)
+        if paging is None:
+            return result
+        result.sort(key=lambda s: s["createdAt"], reverse=True)
+        return slice_page(result, *paging)
 
     @router.delete("/{session_id}", status_code=204)
     async def revoke_session(session_id: str, ctx: AuthContext = Depends(get_auth)):

@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from typing import Callable
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, Request, Response
+
+from qodalis_cli_server_abstractions.paging import matches, parse_page, slice_page
 
 from ..errors import bad_request, forbidden, not_found
 from ..models import CreateGroupRequest, Group, UpdateGroupRequest
@@ -39,9 +41,27 @@ def create_groups_router(
             raise not_found(f"user not found: {id_or_name}")
         return user
 
+    async def user_store_get_users():
+        return await auth_service.user_store.get_users()
+
     @collection(router, "GET")
-    async def list_groups(ctx: AuthContext = Depends(get_auth)):
-        return [g.to_dict() for g in await group_store.get_groups()]
+    async def list_groups(request: Request, ctx: AuthContext = Depends(get_auth)):
+        groups = await group_store.get_groups()
+        users = await user_store_get_users()
+
+        def view(g: Group) -> dict:
+            result = g.to_dict()
+            result["memberCount"] = sum(1 for u in users if auth_service.in_group(u, g.name))
+            return result
+
+        paging = parse_page(request.query_params)
+        if paging is None:
+            return [view(g) for g in groups]
+        q = request.query_params.get("q")
+        rows = sorted((g for g in groups if matches(q, g.name, g.description)), key=lambda g: (g.name.lower(), g.name))
+        page = slice_page(rows, *paging)
+        page["items"] = [view(g) for g in page["items"]]
+        return page
 
     @collection(router, "POST", status_code=201, dependencies=group_write)
     async def create_group(

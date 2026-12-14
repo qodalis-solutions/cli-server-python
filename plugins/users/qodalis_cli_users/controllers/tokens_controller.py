@@ -12,7 +12,9 @@ import re
 import uuid
 from typing import Any, Callable
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, Request, Response
+
+from qodalis_cli_server_abstractions.paging import matches, parse_page, slice_page
 
 from ..errors import UsersApiError, bad_request, conflict, forbidden, not_found
 from ..models import ApiToken, CreateApiTokenRequest, User, now_ms
@@ -217,15 +219,33 @@ def create_tokens_router(
     store = auth_service.api_token_store
 
     @collection(router, "GET")
-    async def list_tokens(all: str | None = None, ctx: AuthContext = Depends(get_auth)):  # noqa: A002
+    async def list_tokens(request: Request, all: str | None = None, ctx: AuthContext = Depends(get_auth)):  # noqa: A002
         if all not in (None, "true", "false"):
             raise bad_request("all must be true or false")
         all = all == "true"  # noqa: A001
         if all and not ctx.can(TOKENS_READ):
             raise forbidden(f"forbidden: missing permission {TOKENS_READ}")
         tokens = await store.get_tokens(None if all else ctx.user.id)
-        tokens.sort(key=lambda t: t.created_at)
-        return await auth_service.api_token_views(tokens)
+        paging = parse_page(request.query_params)
+        if paging is None:
+            tokens.sort(key=lambda t: t.created_at)
+            return await auth_service.api_token_views(tokens)
+        user_filter = (request.query_params.get("user") or "").strip().lower()
+        q = request.query_params.get("q")
+        names: dict[str, str] = {}
+        for t in tokens:
+            if t.user_id not in names:
+                owner = await auth_service.user_store.get_user(t.user_id)
+                names[t.user_id] = owner.name if owner else ""
+        rows = [
+            t for t in tokens
+            if (not user_filter or user_filter in (names[t.user_id].lower(), t.user_id.lower()))
+            and matches(q, t.name, names[t.user_id])
+        ]
+        rows.sort(key=lambda t: t.created_at, reverse=True)
+        page = slice_page(rows, *paging)
+        page["items"] = await auth_service.api_token_views(page["items"])
+        return page
 
     @collection(router, "POST", status_code=201)
     async def create_token(body: CreateApiTokenRequest, ctx: AuthContext = Depends(get_auth)):

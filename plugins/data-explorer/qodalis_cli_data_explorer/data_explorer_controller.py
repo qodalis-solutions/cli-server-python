@@ -9,7 +9,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
-from qodalis_cli.paging import matches, parse_page, slice_page
+from qodalis_cli_server_abstractions.paging import matches, parse_page, slice_page
 
 from .data_explorer_executor import DataExplorerExecutor, result_to_dict
 from .data_explorer_policy import filter_schema, missing_permissions
