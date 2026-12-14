@@ -125,7 +125,7 @@ Anonymous, published articles with `publishedAt <= now` only: `GET /articles`, `
 `POST /comments/{id}/report`, `GET /feed.xml` (RSS 2.0, newest 50; `language`, `category`), `GET /atom.xml`,
 `GET /sitemap.xml`. Responses carry `ETag` and `Cache-Control: public, max-age=60` (`cache_max_age`); `If-None-Match` gets
 `304`. On a server protected by the users plugin these paths are served without sign-in (the plugin declares them as
-`public_cli_routes`); a valid sign-in is still recognized, so a signed-in reader comments as themselves.
+`public_cli_routes`, which must lie under the plugin's own extra router and never on the CLI's own API or another plugin's mount); a valid sign-in is still recognized, so a signed-in reader comments as themselves.
 
 ## Terminal commands
 
@@ -152,6 +152,9 @@ served at `/qcli/modules/content` when mounted. `python scripts/copy_console.py`
 checkout or the npm package; without a build the plugin works and logs a warning.
 
 ## Tests
+
+`CONTENT_TEST_PG=postgresql://user:pw@host:port/db` and `CONTENT_TEST_MYSQL=mysql://user:pw@host:port/db` add PostgreSQL and MySQL
+(drivers `asyncpg`, `aiomysql` + `cryptography`) to the store matrix; every test gets tables of its own and drops them.
 
 `pytest tests/test_content_*.py` (from the repository root): every store (memory, SQLite, SQLite through the databases
 plugin), recorded RSS/Atom files (no network), permissions on every route, jobs, commands, MCP and a protected server.

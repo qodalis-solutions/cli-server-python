@@ -447,7 +447,7 @@ class ContentService:
     async def _commit(self, article: Record, actor: Actor, *, new: bool, old_slug: Optional[str] = None,
                       expected_revision: Optional[int] = None) -> None:
         await self.store.save_article(article, old_slug=old_slug, expected_revision=expected_revision)
-        await self.store.add_revision(article["id"], article["revision"], snapshot_of(article), article["updatedAt"], actor.name)
+        await self.store.add_revision(article["id"], article["revision"], snapshot_of(article), article["updatedAt"], actor.who)
         await self.store.prune_revisions(article["id"], MAX_REVISIONS)
 
     async def update_article(self, article_id: str, data: Any, actor: Actor, *, event: Optional[str] = None) -> Record:
@@ -924,7 +924,9 @@ class ContentService:
         comment = await self.store.get_comment(comment_id)
         if comment is None or comment["status"] == "deleted":
             raise not_found("comment not found")
-        if actor.user_id is None or comment.get("authorUserId") != actor.user_id:
+        if actor.user_id is None:
+            raise ContentError(401, "sign in to change a comment")
+        if comment.get("authorUserId") != actor.user_id:
             raise ContentError(403, "only the author can change a comment")
         window = (await self.get_settings())["editWindowMinutes"]
         if self.now() - comment["createdAt"] > timedelta(minutes=window):
@@ -948,7 +950,7 @@ class ContentService:
         await self.store.save_comment(comment)
         self._resolve_notification(comment_id)
         await self._sync_count(comment["articleId"])
-        await self.audit(actor, "content.comment.delete", f"comment:{comment_id}")
+        await self.audit(actor, "content.comment.delete", f"comment:{comment_id}", "byAuthor", {"byAuthor": True})
 
     async def report_comment(self, comment_id: str, data: Any, actor: Actor) -> None:
         comment = await self.store.get_comment(comment_id)
@@ -962,6 +964,8 @@ class ContentService:
         now = self.now()
         ip_hash = hash_ip(actor.ip, server_salt())
         settings = await self.get_settings()
+        if actor.user_id is None and not settings["allowGuests"]:
+            raise ContentError(401, "sign in to report a comment")
         if ip_hash and await self.store.count_recent_reports_by_ip(ip_hash, now - timedelta(hours=1)) >= settings["guestRateLimitPerHour"]:
             raise ContentError(429, "too many reports, try again later")
         added = await self.store.add_report({"id": self.new_id(), "commentId": comment_id, "reason": reason.strip(),

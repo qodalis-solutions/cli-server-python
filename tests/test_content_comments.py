@@ -191,7 +191,7 @@ async def test_author_can_edit_and_delete_within_the_window_only(env):
     assert edited.status_code == 200 and edited.json()["body"] == "fixed" and edited.json()["editedAt"] is not None
     assert (await env.c.patch(f"{PUBLIC}/comments/{c['id']}", headers=READER, json={"body": ""})).status_code == 400
     assert (await env.c.patch(f"{PUBLIC}/comments/{c['id']}", headers=OTHER, json={"body": "hijack"})).status_code == 403
-    assert (await env.c.patch(f"{PUBLIC}/comments/{c['id']}", json={"body": "anon"})).status_code == 403
+    assert (await env.c.patch(f"{PUBLIC}/comments/{c['id']}", json={"body": "anon"})).status_code == 401
     env.clock.advance(minutes=14)
     assert (await env.c.patch(f"{PUBLIC}/comments/{c['id']}", headers=READER, json={"body": "still ok"})).status_code == 200
     env.clock.advance(minutes=2)
@@ -225,7 +225,7 @@ async def test_reports_increment_and_send_a_comment_back_to_pending_at_the_thres
 
 
 async def test_a_reporter_counts_once_and_reports_are_rate_limited_per_address(env):
-    await settings(env, autoApproveUsers=True, reportThreshold=0, guestRateLimitPerHour=2)
+    await settings(env, autoApproveUsers=True, reportThreshold=0, guestRateLimitPerHour=2, allowGuests=True)
     first, second, third = [(await post(env, f"c{n}")).json() for n in range(3)]
 
     async def report(comment, headers=None, reason="rude"):
@@ -302,3 +302,41 @@ async def test_deleting_an_article_removes_its_comments(env):
     assert (await env.c.delete(f"{ADMIN}/articles/{env.article['id']}", headers=EDITOR)).status_code == 204
     assert (await queue(env))["total"] == 0
     assert c["id"]
+
+
+async def test_guests_cannot_edit_delete_or_report_without_allow_guests(env):
+    await settings(env, autoApproveUsers=True)
+    c = (await post(env, "mine")).json()
+    assert (await env.c.patch(f"{PUBLIC}/comments/{c['id']}", json={"body": "x"})).status_code == 401
+    assert (await env.c.delete(f"{PUBLIC}/comments/{c['id']}")).status_code == 401
+    assert (await env.c.post(f"{PUBLIC}/comments/{c['id']}/report", json={"reason": "r"})).status_code == 401
+    assert (await env.c.post(f"{PUBLIC}/comments/{c['id']}/report", headers=OTHER, json={"reason": "r"})).status_code == 204
+    await settings(env, allowGuests=True)
+    assert (await env.c.post(f"{PUBLIC}/comments/{c['id']}/report", json={"reason": "r"})).status_code == 204
+    # Editing and deleting stay for the signed-in author even with guests allowed
+    assert (await env.c.patch(f"{PUBLIC}/comments/{c['id']}", json={"body": "x"})).status_code == 401
+
+
+async def test_own_pending_comments_for_an_identified_caller_are_not_cached(env):
+    await post(env, "pending one")
+    mine = await env.c.get(url(env), headers=READER)
+    assert mine.json()["total"] == 1 and mine.headers["cache-control"] == "private, no-store" and "etag" not in mine.headers
+    anon = await env.c.get(url(env))
+    assert anon.json()["total"] == 0 and anon.headers["cache-control"] == "public, max-age=60"
+
+
+async def test_deleting_own_comment_is_audited_by_author():
+    entries: list = []
+
+    async def audit(entry):
+        entries.append(entry)
+
+    plugin = build_plugin("memory", Clock(), audit=audit)
+    async with client_of(plugin) as c:
+        a = (await c.post(f"{ADMIN}/articles", headers=EDITOR, json={"kind": "article", "title": "Aud2", "status": "published"})).json()
+        m = (await c.post(f"{PUBLIC}/articles/{a['slug']}/comments", headers=READER, json={"body": "x"})).json()
+        await c.delete(f"{PUBLIC}/comments/{m['id']}", headers=READER)
+        await c.post(f"{ADMIN}/comments/bulk", headers=EDITOR, json={"ids": [m["id"]], "action": "pending"})
+    deleted = next(e for e in entries if e["event"] == "content.comment.delete")
+    assert deleted["details"] == "byAuthor" and deleted["properties"] == {"byAuthor": True} and deleted["actor"] == "reader"
+    assert "content.comment.pending" in [e["event"] for e in entries]
