@@ -43,6 +43,11 @@ class Actor:
     def label(self) -> str:
         return self.name or "system"
 
+    @property
+    def who(self) -> Optional[str]:
+        """The name kept in ``CreatedBy`` / ``UpdatedBy`` (at most 100 characters, the column's size)."""
+        return self.name[:100] if self.name else None
+
 
 SYSTEM = Actor(name="system")
 
@@ -87,7 +92,7 @@ def snapshot_of(a: Record) -> Record:
 def source_json(s: Record) -> Record:
     return {
         "id": s["id"], "name": s["name"], "feedUrl": s["feedUrl"], "enabled": bool(s.get("enabled", True)),
-        "requireApproval": bool(s.get("requireApproval")), "summaryLength": s.get("summaryLength", 300),
+        "requireApproval": bool(s.get("requireApproval", True)), "summaryLength": s.get("summaryLength", 300),
         "allowImages": bool(s.get("allowImages")), "language": s.get("language"), "terms": s.get("terms") or {},
         "categories": s.get("categories") or [], "intervalMinutes": s.get("intervalMinutes", 60),
         "lastFetchedAt": iso(s.get("lastFetchedAt")), "lastError": s.get("lastError"),
@@ -307,7 +312,12 @@ class ContentService:
                 raise bad(f"invalid taxonomy: {taxonomy}", "terms")
             if not isinstance(values, list) or not all(isinstance(v, str) for v in values):
                 raise bad("the values of a taxonomy must be a list of texts", "terms")
-            cleaned = list(dict.fromkeys(v.strip() for v in values if v.strip()))
+            cleaned = []
+            seen: set[str] = set()
+            for v in (v.strip() for v in values):
+                if v and v.casefold() not in seen:  # case-insensitive, the first spelling stays
+                    seen.add(v.casefold())
+                    cleaned.append(v)
             if any(len(v) > 200 for v in cleaned):
                 raise bad("a term is at most 200 characters", "terms")
             if cleaned:
@@ -421,7 +431,7 @@ class ContentService:
         now = self.now()
         article: Record = {
             **fields, "id": self.new_id(), "slug": slug, "sourceId": source_id, "createdAt": now, "updatedAt": now,
-            "createdBy": actor.label if actor.name else None, "updatedBy": actor.label if actor.name else None,
+            "createdBy": actor.who, "updatedBy": actor.who,
             "commentCount": 0, "revision": 1, "publishedAt": None,
         }
         if article["status"] == "published":
@@ -434,8 +444,9 @@ class ContentService:
             await self.audit(actor, "content.article.publish", f"article:{article['id']}", article["title"])
         return await self.get_article(article["id"])
 
-    async def _commit(self, article: Record, actor: Actor, *, new: bool, old_slug: Optional[str] = None) -> None:
-        await self.store.save_article(article, old_slug=old_slug)
+    async def _commit(self, article: Record, actor: Actor, *, new: bool, old_slug: Optional[str] = None,
+                      expected_revision: Optional[int] = None) -> None:
+        await self.store.save_article(article, old_slug=old_slug, expected_revision=expected_revision)
         await self.store.add_revision(article["id"], article["revision"], snapshot_of(article), article["updatedAt"], actor.name)
         await self.store.prune_revisions(article["id"], MAX_REVISIONS)
 
@@ -460,11 +471,12 @@ class ContentService:
             if other is not None and other["id"] != existing["id"]:
                 raise ContentError(409, "sourceUrl already exists", "sourceUrl")
         now = self.now()
-        article = {**existing, **fields, "slug": slug, "updatedAt": now, "updatedBy": actor.name or existing.get("updatedBy"),
+        article = {**existing, **fields, "slug": slug, "updatedAt": now, "updatedBy": actor.who or existing.get("updatedBy"),
                    "revision": existing["revision"] + 1}
         if article["status"] == "published" and article.get("publishedAt") is None:
             article["publishedAt"] = now
-        await self._commit(article, actor, new=False, old_slug=existing["slug"] if slug != existing["slug"] else None)
+        await self._commit(article, actor, new=False, old_slug=existing["slug"] if slug != existing["slug"] else None,
+                           expected_revision=existing["revision"])
         target = f"article:{article['id']}"
         if event:
             await self.audit(actor, event, target, article["title"])
@@ -526,7 +538,8 @@ class ContentService:
     async def restore_revision(self, article_id: str, revision: int, actor: Actor) -> Record:
         self.require(actor, CONTENT_PUBLISH)
         found = await self.get_revision(article_id, revision)
-        snapshot = {k: v for k, v in found["snapshot"].items() if k in _SNAPSHOT_FIELDS}
+        # Content, categories, tags and terms come back; the article keeps its current status and schedule
+        snapshot = {k: v for k, v in found["snapshot"].items() if k in _SNAPSHOT_FIELDS and k not in ("status", "publishAt")}
         # A category deleted since is dropped, the rest comes back as it was
         known = {c["id"] for c in await self.store.list_categories()}
         snapshot["categories"] = [c for c in snapshot.get("categories") or [] if c in known]
@@ -542,7 +555,12 @@ class ContentService:
             now = self.now()
             article.update({"status": "published", "publishedAt": article["publishAt"], "updatedAt": now, "updatedBy": "system",
                             "revision": article["revision"] + 1})
-            await self._commit(article, SYSTEM, new=False)
+            try:
+                await self._commit(article, SYSTEM, new=False, expected_revision=article["revision"] - 1)
+            except ContentError as exc:
+                if exc.status == 409:  # edited meanwhile: the next run looks again
+                    continue
+                raise
             await self.audit(SYSTEM, "content.article.publish", f"article:{article['id']}", article["title"])
             count += 1
         return count
@@ -632,13 +650,13 @@ class ContentService:
         if not isinstance(data, dict):
             raise bad("the body must be an object")
         out: Record = dict(existing or {
-            "enabled": True, "requireApproval": False, "summaryLength": 300, "allowImages": False, "language": None,
+            "enabled": True, "requireApproval": True, "summaryLength": 300, "allowImages": False, "language": None,
             "terms": {}, "categories": [], "intervalMinutes": 60, "lastFetchedAt": None, "lastError": None,
         })
         if "name" in data or existing is None:
             out["name"] = _text(data.get("name"), "name", 500, required=True)
         if "feedUrl" in data or existing is None:
-            url = _text(data.get("feedUrl"), "feedUrl", 1000, required=True) or ""
+            url = _text(data.get("feedUrl"), "feedUrl", 2000, required=True) or ""
             if not _URL.match(url.strip()):
                 raise bad("feedUrl must be an http(s) URL", "feedUrl")
             out["feedUrl"] = url.strip()
@@ -724,8 +742,7 @@ class ContentService:
             return
         count = await self.store.count_approved(article_id)
         if count != article.get("commentCount"):
-            article["commentCount"] = count
-            await self.store.save_article(article)
+            await self.store.set_comment_count(article_id, count)
 
     def _resolve_notification(self, comment_id: str) -> None:
         if self.notifications is not None:
@@ -743,7 +760,10 @@ class ContentService:
             size = min(max(int(params.get("size") or 20), 1), 100)
         except (TypeError, ValueError):
             raise bad("page and size must be whole numbers") from None
-        items, total = await self.store.query_comments(CommentQuery(status, params.get("articleId") or None, page, size))
+        sort = params.get("sort") or "newest"
+        if sort not in ("newest", "reported"):
+            raise bad("sort must be newest or reported", "sort")
+        items, total = await self.store.query_comments(CommentQuery(status, params.get("articleId") or None, page, size, sort))
         reports = await self.store.list_reports([c["id"] for c in items])
         titles: dict[str, str] = {}
         out = []
@@ -840,7 +860,7 @@ class ContentService:
             author_name = author_name.strip()
             email = data.get("authorEmail")
             if email not in (None, ""):
-                if not isinstance(email, str) or len(email) > 300 or not _EMAIL.match(email.strip()):
+                if not isinstance(email, str) or len(email) > 320 or not _EMAIL.match(email.strip()):
                     raise bad("authorEmail is not a valid address", "authorEmail")
                 author_email = email.strip()
         parent_id = data.get("parentId")
@@ -939,10 +959,18 @@ class ContentService:
         reason = data.get("reason") if isinstance(data, dict) else None
         if not isinstance(reason, str) or not reason.strip() or len(reason) > 500:
             raise bad("reason is required (at most 500 characters)", "reason")
-        await self.store.add_report({"id": self.new_id(), "commentId": comment_id, "reason": reason.strip(),
-                                     "reporterUserId": actor.user_id, "createdAt": self.now()})
+        now = self.now()
+        ip_hash = hash_ip(actor.ip, server_salt())
+        settings = await self.get_settings()
+        if ip_hash and await self.store.count_recent_reports_by_ip(ip_hash, now - timedelta(hours=1)) >= settings["guestRateLimitPerHour"]:
+            raise ContentError(429, "too many reports, try again later")
+        added = await self.store.add_report({"id": self.new_id(), "commentId": comment_id, "reason": reason.strip(),
+                                             "reporterUserId": actor.user_id, "reporterIp": None if actor.user_id else ip_hash,
+                                             "createdAt": now})
+        if not added:  # the same reporter again: nothing changes
+            return
         comment["reportCount"] = comment.get("reportCount", 0) + 1
-        threshold = (await self.get_settings())["reportThreshold"]
+        threshold = settings["reportThreshold"]
         back = comment["status"] == "approved" and threshold > 0 and comment["reportCount"] >= threshold
         if back:
             comment["status"] = "pending"
@@ -952,6 +980,7 @@ class ContentService:
             article = await self.store.get_article(comment["articleId"])
             if article:
                 self._notify_pending(article, comment)
+            await self.audit(actor, "content.comment.reported", f"comment:{comment_id}", "back to pending")
 
     # -- public articles --------------------------------------------------------------------------------------------
 

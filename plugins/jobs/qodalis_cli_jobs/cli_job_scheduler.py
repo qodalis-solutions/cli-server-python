@@ -1067,21 +1067,25 @@ def job_has_tags(job_tags: list[str] | None, tags: list[str]) -> bool:
 #: ``jobs.filters`` in ``/capabilities``.
 JOB_FILTERS = ["search", "status", "tag", "group"]
 
-#: The job states of the ``status`` filter (what the Console's status filter uses; ``all`` is no filter).
-JOB_STATES = ("active", "running", "paused", "stopped", "failing")
+#: The job states of the ``status`` filter on ``/stats`` (what the Console's status filter uses; ``all`` is no filter).
+JOB_STATES = ("all", "active", "running", "paused", "stopped", "failing")
+#: On ``/executions`` ``running`` stays a run status: only these pick jobs.
+EXECUTION_JOB_STATES = ("all", "active", "paused", "stopped", "failing")
 
 _FAILED_RUN_STATUSES = ("failed", "error", "timed_out", "timedout")
 
 
 def job_matches_search(reg: Any, needle: str) -> bool:
-    """Whether the lower-case ``needle`` is in the job's id, name, description or group (ignoring case)."""
+    """Whether the lower-case ``needle`` is in the job's id, name, description, group or a tag (ignoring case)."""
     opts = reg.options
-    return any(needle in (v or "").lower() for v in (reg.id, opts.name, opts.description, opts.group))
+    return any(needle in (v or "").lower() for v in (reg.id, opts.name, opts.description, opts.group, *(opts.tags or [])))
 
 
 def job_matches_state(reg: Any, state: str) -> bool:
     """Whether the job is in ``state``: ``active`` (active, scheduled or running), ``running`` (running or has a
     run in progress), ``paused``, ``stopped``, or ``failing`` (its last run failed)."""
+    if state == "all":
+        return True
     if state == "active":
         return reg.status in ("active", "scheduled", "running")
     if state == "running":

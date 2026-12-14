@@ -5,8 +5,13 @@ refused: no entity expansion), turns new items into ``link`` articles and keeps 
 from __future__ import annotations
 
 import asyncio
+import functools
+import http.client
+import ipaddress
 import re
-import urllib.request
+import socket
+import ssl
+import urllib.parse
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from typing import Any, Awaitable, Callable, Optional
@@ -19,7 +24,7 @@ from .store import Record
 #: Version in the ``User-Agent`` of a fetch.
 USER_AGENT_VERSION = "1.0"
 FETCH_TIMEOUT_SECONDS = 20
-MAX_FEED_BYTES = 5 * 1024 * 1024
+MAX_FEED_BYTES = 8 * 1024 * 1024
 
 #: ``async def fetcher(url, timeout) -> bytes``: how a feed is read (tests give recorded files).
 Fetcher = Callable[[str, float], Awaitable[bytes]]
@@ -35,20 +40,102 @@ def _check_url(url: str) -> None:
         raise ContentError(400, "the feed URL must be http or https", "feedUrl")
 
 
-async def default_fetcher(url: str, timeout: float = FETCH_TIMEOUT_SECONDS) -> bytes:
-    """Reads a feed with ``urllib`` on a thread: http(s) only, 20 seconds, at most 5 MB."""
+class FeedBytes(bytes):
+    """A fetched feed with where it came from (for error texts): ``status`` and ``content_type``."""
+
+    status: int = 200
+    content_type: str = ""
+
+
+def _blocked_address(ip: Any) -> bool:
+    """Loopback, private, link-local, CGNAT, ULA, multicast, unspecified, reserved (IPv4 and IPv6, IPv4-mapped included)."""
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    if isinstance(ip, ipaddress.IPv4Address) and ip in ipaddress.ip_network("100.64.0.0/10"):
+        return True
+    return (ip.is_loopback or ip.is_private or ip.is_link_local or ip.is_multicast or ip.is_unspecified or ip.is_reserved
+            or (isinstance(ip, ipaddress.IPv6Address) and ip in ipaddress.ip_network("fc00::/7")))
+
+
+def resolve_public(host: str, port: int, allow_private: bool) -> str:
+    """The address to connect to: the host resolved once, refused when any answer is not a public address."""
+    infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    addresses = [ipaddress.ip_address(i[4][0].split("%")[0]) for i in infos]
+    if not addresses:
+        raise ContentError(400, "the feed host does not resolve", "feedUrl")
+    if not allow_private and any(_blocked_address(a) for a in addresses):
+        raise ContentError(400, "the feed host is not a public address", "feedUrl")
+    return str(addresses[0])
+
+
+class _PinnedHTTP(http.client.HTTPConnection):
+    """Connects to the address that was checked, not to a second DNS answer."""
+
+    def __init__(self, host: str, port: int, ip: str, timeout: float) -> None:
+        super().__init__(host, port, timeout=timeout)
+        self._ip = ip
+
+    def connect(self) -> None:
+        self.sock = socket.create_connection((self._ip, self.port), self.timeout)
+
+
+class _PinnedHTTPS(http.client.HTTPSConnection):
+    def __init__(self, host: str, port: int, ip: str, timeout: float) -> None:
+        super().__init__(host, port, timeout=timeout, context=ssl.create_default_context())
+        self._ip = ip
+
+    def connect(self) -> None:
+        sock = socket.create_connection((self._ip, self.port), self.timeout)
+        self.sock = self._context.wrap_socket(sock, server_hostname=self.host)
+
+
+MAX_REDIRECTS = 5
+
+
+def _fetch_blocking(url: str, timeout: float, allow_private: bool) -> bytes:
+    for _ in range(MAX_REDIRECTS + 1):
+        _check_url(url)
+        parts = urllib.parse.urlsplit(url)
+        host, https = parts.hostname or "", parts.scheme.lower() == "https"
+        port = parts.port or (443 if https else 80)
+        ip = resolve_public(host, port, allow_private)
+        conn = (_PinnedHTTPS if https else _PinnedHTTP)(host, port, ip, timeout)
+        try:
+            target = (parts.path or "/") + (f"?{parts.query}" if parts.query else "")
+            conn.request("GET", target, headers={
+                "User-Agent": f"QodalisCLI-Content/{USER_AGENT_VERSION}",
+                "Accept": "application/rss+xml, application/atom+xml, application/xml, text/xml, */*",
+            })
+            response = conn.getresponse()
+            status, ctype = response.status, response.getheader("Content-Type") or ""
+            if status in (301, 302, 303, 307, 308) and response.getheader("Location"):
+                url = urllib.parse.urljoin(url, response.getheader("Location"))  # checked again at the top
+                continue
+            if not 200 <= status < 300:
+                raise ContentError(400, f"not a valid RSS/Atom feed (HTTP {status}, {ctype.split(';')[0].strip() or 'unknown'})")
+            chunks, size = [], 0
+            while True:  # streamed: a feed over the limit is cut off, never held
+                chunk = response.read(65536)
+                if not chunk:
+                    break
+                size += len(chunk)
+                if size > MAX_FEED_BYTES:
+                    raise ContentError(400, "the feed is larger than 8 MB")
+                chunks.append(chunk)
+            data = FeedBytes(b"".join(chunks))
+            data.status, data.content_type = status, ctype
+            return data
+        finally:
+            conn.close()
+    raise ContentError(400, "too many redirects")
+
+
+async def default_fetcher(url: str, timeout: float = FETCH_TIMEOUT_SECONDS, *, allow_private: bool = False) -> bytes:
+    """Reads a feed on a thread: http(s) only, 20 seconds, at most 8 MB read as it streams; the host is resolved and refused
+    unless every answer is a public address (loopback, private, link-local, CGNAT, ULA, multicast and unspecified ones are
+    not), the connection goes to the checked address, and up to 5 redirects are followed, each one checked again."""
     _check_url(url)
-
-    def read() -> bytes:
-        request = urllib.request.Request(url, headers={"User-Agent": f"QodalisCLI-Content/{USER_AGENT_VERSION}",
-                                                       "Accept": "application/rss+xml, application/atom+xml, application/xml, text/xml, */*"})
-        with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310 - scheme checked above
-            data = response.read(MAX_FEED_BYTES + 1)
-        if len(data) > MAX_FEED_BYTES:
-            raise ValueError("the feed is larger than 5 MB")
-        return data
-
-    return await asyncio.to_thread(read)
+    return await asyncio.to_thread(_fetch_blocking, url, timeout, allow_private)
 
 
 def _local(tag: str) -> str:
@@ -113,7 +200,7 @@ def parse_feed(data: bytes) -> list[Record]:
     try:
         root = ET.fromstring(data)
     except ET.ParseError as exc:
-        raise ContentError(400, f"the feed is not valid XML: {exc}") from exc
+        raise ContentError(400, "not a valid RSS/Atom feed") from exc
     kind = _local(root.tag).lower()
     if kind == "rss":
         elements = [i for channel in root if _local(channel.tag) == "channel" for i in channel if _local(i.tag) == "item"]
@@ -122,7 +209,7 @@ def parse_feed(data: bytes) -> list[Record]:
     elif kind == "rdf":  # RSS 1.0
         elements = [e for e in root if _local(e.tag) == "item"]
     else:
-        raise ContentError(400, "the document is neither RSS nor Atom")
+        raise ContentError(400, "not a valid RSS/Atom feed")
     items: list[Record] = []
     for element in elements:
         items.append({
@@ -138,9 +225,9 @@ def parse_feed(data: bytes) -> list[Record]:
 class ContentImporter:
     """Runs sources: :meth:`run` fetches one, :meth:`sync_job` keeps its job with the jobs plugin's scheduler."""
 
-    def __init__(self, service: ContentService, fetcher: Optional[Fetcher] = None) -> None:
+    def __init__(self, service: ContentService, fetcher: Optional[Fetcher] = None, allow_private_hosts: bool = False) -> None:
         self.service = service
-        self.fetcher: Fetcher = fetcher or default_fetcher
+        self.fetcher: Fetcher = fetcher or functools.partial(default_fetcher, allow_private=allow_private_hosts)
         self.scheduler: Any = None
 
     # -- running ----------------------------------------------------------------------------------------------------
@@ -157,7 +244,13 @@ class ContentImporter:
         try:
             _check_url(source["feedUrl"])
             data = await self.fetcher(source["feedUrl"], FETCH_TIMEOUT_SECONDS)
-            items = parse_feed(data)
+            try:
+                items = parse_feed(data)
+            except ContentError as exc:
+                if exc.message == "not a valid RSS/Atom feed":  # where it came from, never what it said
+                    ctype = (getattr(data, "content_type", "") or "unknown").split(";")[0].strip() or "unknown"
+                    raise ContentError(400, f"not a valid RSS/Atom feed (HTTP {getattr(data, 'status', 200)}, {ctype})") from exc
+                raise
             fetched = len(items)
             categories = await self._known_categories(source.get("categories") or [])
             for item in items:
@@ -234,11 +327,20 @@ class ContentImporter:
                 await scheduler.update_options(job_id, interval=interval)
             except Exception as exc:  # noqa: BLE001 - the job keeps its old rhythm
                 self.service.log.warning("content: cannot update %s: %s", job_id, exc)
-            return
-        scheduler.register(_ImportJob(self, source["id"]), CliJobOptions(
-            id=job_id, name=job_id, description=f"Imports the feed of {source['name']}", group="content",
-            tags=["content", "import"], interval=interval, max_retries=0, run_on_start=False,
-        ))
+        else:
+            scheduler.register(_ImportJob(self, source["id"]), CliJobOptions(
+                id=job_id, name=job_id, description=f"Imports the feed of {source['name']}", group="content",
+                tags=["content", "import"], interval=interval, max_retries=0, run_on_start=False,
+            ))
+        # A disabled source's job is paused (not scheduled), resumed when it is enabled again
+        status = scheduler.registrations[job_id].status
+        try:
+            if not source.get("enabled", True) and status != "paused":
+                await scheduler.pause(job_id)
+            elif source.get("enabled", True) and status in ("paused", "stopped"):
+                await scheduler.resume(job_id)
+        except Exception as exc:  # noqa: BLE001
+            self.service.log.warning("content: cannot pause or resume %s: %s", job_id, exc)
 
     async def remove_job(self, source_id: str) -> None:
         scheduler = self.scheduler

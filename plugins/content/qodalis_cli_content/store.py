@@ -45,6 +45,8 @@ class CommentQuery:
     article_id: Optional[str] = None
     page: int = 1
     size: int = 20
+    #: ``newest`` (``createdAt`` descending) or ``reported`` (``reportCount`` descending, then ``createdAt`` ascending).
+    sort: str = "newest"
 
 
 class ContentStore(ABC):
@@ -76,9 +78,15 @@ class ContentStore(ABC):
         """Whether ``slug`` is an article's current or old slug (the article ``except_id`` aside)."""
 
     @abstractmethod
-    async def save_article(self, article: Record, *, old_slug: Optional[str] = None) -> None:
+    async def save_article(self, article: Record, *, old_slug: Optional[str] = None, expected_revision: Optional[int] = None) -> None:
         """Inserts or replaces the article with its categories, tags and terms; ``old_slug`` (a slug the article
-        gave up) is kept for redirects.  Raises ``ContentError`` 409 for a ``slug`` or ``sourceUrl`` already taken."""
+        gave up) is kept for redirects.  Raises ``ContentError`` 409 for a ``slug`` or ``sourceUrl`` already taken, and
+        for a stale write: with ``expected_revision`` the stored revision must still be it (the row is locked and
+        checked in the same transaction as the write)."""
+
+    @abstractmethod
+    async def set_comment_count(self, article_id: str, count: int) -> None:
+        """Sets only ``CommentCount`` (never touches the rest of the article, so it cannot undo a concurrent edit)."""
 
     @abstractmethod
     async def delete_article(self, article_id: str) -> bool:
@@ -173,7 +181,12 @@ class ContentStore(ABC):
     async def count_recent_by_ip(self, ip_hash: str, since: datetime) -> int: ...
 
     @abstractmethod
-    async def add_report(self, report: Record) -> None: ...
+    async def add_report(self, report: Record) -> bool:
+        """Stores a report; ``False`` (nothing changes) when the same reporter (``reporterUserId``, else ``reporterIp``)
+        already reported the comment."""
+
+    @abstractmethod
+    async def count_recent_reports_by_ip(self, ip_hash: str, since: datetime) -> int: ...
 
     @abstractmethod
     async def list_reports(self, comment_ids: list[str]) -> dict[str, list[Record]]:

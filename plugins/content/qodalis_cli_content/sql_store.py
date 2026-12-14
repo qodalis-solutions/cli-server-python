@@ -180,12 +180,19 @@ class SqlContentStore(ContentStore):
             old = await db.query(f"SELECT {q('ArticleId')} FROM {self._t(d, 'ContentSlugs')} WHERE {q('Slug')} = ?", [slug])
             return any(r["ArticleId"] != except_id for r in old)
 
-    async def save_article(self, article: Record, *, old_slug: Optional[str] = None) -> None:
+    async def save_article(self, article: Record, *, old_slug: Optional[str] = None, expected_revision: Optional[int] = None) -> None:
         async def run(db: CliSqlSession) -> None:
             d = db.dialect
             q = lambda n: quote_ident(d, n)  # noqa: E731
             t = lambda b: self._t(d, b)  # noqa: E731
             aid = article["id"]
+            if expected_revision is not None:
+                # The row is locked until the commit: the revision checked is the one replaced
+                lock = " FOR UPDATE" if d in ("postgres", "mysql") else ""
+                hint = " WITH (UPDLOCK, HOLDLOCK)" if d == "mssql" else ""
+                rows = await db.query(f"SELECT {q('Revision')} FROM {t('ContentArticles')}{hint} WHERE {q('Id')} = ?{lock}", [aid])
+                if not rows or int(rows[0]["Revision"]) != expected_revision:
+                    raise ContentError(409, "the article changed since it was loaded (stale revision)", "revision")
             clash = await db.query(f"SELECT {q('Id')} FROM {t('ContentArticles')} WHERE {q('Slug')} = ? AND {q('Id')} <> ?", [article["slug"], aid])
             if clash:
                 raise ContentError(409, "slug already taken", "slug")
@@ -227,6 +234,12 @@ class SqlContentStore(ContentStore):
                     await db.query(f"INSERT INTO {t('ContentTerms')} ({q('ArticleId')}, {q('Taxonomy')}, {q('Value')}) VALUES (?, ?, ?)", [aid, taxonomy, value])
 
         await self._tx(run)
+
+    async def set_comment_count(self, article_id: str, count: int) -> None:
+        async with self.connection.session() as db:
+            d = db.dialect
+            q = lambda n: quote_ident(d, n)  # noqa: E731
+            await db.query(f"UPDATE {self._t(d, 'ContentArticles')} SET {q('CommentCount')} = ? WHERE {q('Id')} = ?", [count, article_id])
 
     async def delete_article(self, article_id: str) -> bool:
         async def run(db: CliSqlSession) -> bool:
@@ -545,7 +558,10 @@ class SqlContentStore(ContentStore):
             clause = (" WHERE " + " AND ".join(where)) if where else ""
             t = self._t(d, "ContentComments")
             total = (await db.query(f"SELECT COUNT(*) AS n FROM {t}{clause}", params))[0]["n"]
-            order = f"(CASE WHEN {q('Status')} = 'pending' THEN 0 ELSE 1 END) ASC, {q('CreatedAt')} DESC, {q('Id')} DESC"
+            if query.sort == "reported":
+                order = f"{q('ReportCount')} DESC, {q('CreatedAt')} ASC, {q('Id')} ASC"
+            else:
+                order = f"{q('CreatedAt')} DESC, {q('Id')} DESC"
             tail, tail_params = self._page(d, order, query.page, query.size)
             rows = await db.query(f"SELECT * FROM {t}{clause}{tail}", params + tail_params)
         return [self._comment(r) for r in rows], int(total)
@@ -580,13 +596,34 @@ class SqlContentStore(ContentStore):
             rows = await db.query(f"SELECT COUNT(*) AS n FROM {self._t(d, 'ContentComments')} WHERE {q('Ip')} = ? AND {q('CreatedAt')} >= ?", [ip_hash, since])
         return int(rows[0]["n"])
 
-    async def add_report(self, report: Record) -> None:
+    async def add_report(self, report: Record) -> bool:
+        async def run(db: CliSqlSession) -> bool:
+            d = db.dialect
+            q = lambda n: quote_ident(d, n)  # noqa: E731
+            t = self._t(d, "ContentReports")
+            if report.get("reporterUserId"):
+                dup = await db.query(f"SELECT {q('Id')} FROM {t} WHERE {q('CommentId')} = ? AND {q('ReporterUserId')} = ?",
+                                     [report["commentId"], report["reporterUserId"]])
+            elif report.get("reporterIp"):
+                dup = await db.query(f"SELECT {q('Id')} FROM {t} WHERE {q('CommentId')} = ? AND {q('ReporterUserId')} IS NULL AND {q('ReporterIp')} = ?",
+                                     [report["commentId"], report["reporterIp"]])
+            else:
+                dup = []
+            if dup:
+                return False
+            await db.query(
+                f"INSERT INTO {t} ({q('Id')}, {q('CommentId')}, {q('Reason')}, {q('ReporterUserId')}, {q('ReporterIp')}, {q('CreatedAt')}) VALUES (?, ?, ?, ?, ?, ?)",
+                [report["id"], report["commentId"], report["reason"], report.get("reporterUserId"), report.get("reporterIp"), report["createdAt"]])
+            return True
+
+        return await self._tx(run)
+
+    async def count_recent_reports_by_ip(self, ip_hash: str, since: datetime) -> int:
         async with self.connection.session() as db:
             d = db.dialect
             q = lambda n: quote_ident(d, n)  # noqa: E731
-            await db.query(
-                f"INSERT INTO {self._t(d, 'ContentReports')} ({q('Id')}, {q('CommentId')}, {q('Reason')}, {q('ReporterUserId')}, {q('CreatedAt')}) VALUES (?, ?, ?, ?, ?)",
-                [report["id"], report["commentId"], report["reason"], report.get("reporterUserId"), report["createdAt"]])
+            rows = await db.query(f"SELECT COUNT(*) AS n FROM {self._t(d, 'ContentReports')} WHERE {q('ReporterIp')} = ? AND {q('CreatedAt')} >= ?", [ip_hash, since])
+        return int(rows[0]["n"])
 
     async def list_reports(self, comment_ids: list[str]) -> dict[str, list[Record]]:
         out: dict[str, list[Record]] = {}
@@ -598,7 +635,7 @@ class SqlContentStore(ContentStore):
                     f"SELECT * FROM {self._t(d, 'ContentReports')} WHERE {q('CommentId')} IN ({self._in(chunk)}) ORDER BY {q('CreatedAt')}", chunk)
                 for r in rows:
                     out.setdefault(r["CommentId"], []).append({
-                        "id": r["Id"], "commentId": r["CommentId"], "reason": r["Reason"], "reporterUserId": r.get("ReporterUserId"),
+                        "id": r["Id"], "commentId": r["CommentId"], "reason": r["Reason"], "reporterUserId": r.get("ReporterUserId"), "reporterIp": r.get("ReporterIp"),
                         "createdAt": _dt(r["CreatedAt"])})
         return out
 

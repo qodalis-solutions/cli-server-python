@@ -168,6 +168,7 @@ class CliContentBuilder:
         self._audit: Any = None
         self._notifications: Any = None
         self._fetcher: Optional[Fetcher] = None
+        self._allow_private_feed_hosts = False
         self._scheduler: Any = None
         self._console_dir: str | bool | None = None
         self._now: Callable[[], datetime] = utcnow
@@ -257,6 +258,12 @@ class CliContentBuilder:
         self._fetcher = fetcher
         return self
 
+    def allow_private_feed_hosts(self, allow: bool = True) -> "CliContentBuilder":
+        """Lets the default fetcher read feeds on loopback and private addresses (off by default: a feed URL is a
+        request the server makes; meant for tests and intranets)."""
+        self._allow_private_feed_hosts = allow
+        return self
+
     def set_scheduler(self, scheduler: Any) -> "CliContentBuilder":
         """The jobs plugin's scheduler, when it is not mounted before this plugin."""
         self._scheduler = scheduler
@@ -285,7 +292,7 @@ class CliContentBuilder:
             store, audit=self._audit, notifications=self._notifications, now=self._now, log=self._log,
             public_base_url=self._public_base_url, cache_max_age=self._cache_max_age,
         )
-        importer = ContentImporter(service, self._fetcher)
+        importer = ContentImporter(service, self._fetcher, self._allow_private_feed_hosts)
         service.importer = importer
         sources = [dict(s) for s in self._sources]
 

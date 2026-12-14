@@ -210,19 +210,77 @@ async def test_reports_increment_and_send_a_comment_back_to_pending_at_the_thres
     await settings(env, autoApproveUsers=True, reportThreshold=3)
     c = (await post(env, "borderline")).json()
     assert await count(env) == 1
-    for n, reason in enumerate(["rude", "spam", "off topic"], 1):
-        res = await env.c.post(f"{PUBLIC}/comments/{c['id']}/report", json={"reason": reason})
+    for n, (who, reason) in enumerate([("r1", "rude"), ("r2", "spam"), ("r3", "off topic")], 1):
+        res = await env.c.post(f"{PUBLIC}/comments/{c['id']}/report", headers=editor("x:y", user=who), json={"reason": reason})
         assert res.status_code == 204
         item = (await queue(env, articleId=env.article["id"]))["items"][0]
         assert item["reportCount"] == n and len(item["reports"]) == n
     assert item["status"] == "pending" and await count(env) == 0
     assert [r["reason"] for r in item["reports"]] == ["rude", "spam", "off topic"]
     assert (await env.c.post(f"{PUBLIC}/comments/{c['id']}/report", json={"reason": "x"})).status_code == 404  # no longer visible
-    assert (await env.c.post(f"{PUBLIC}/comments/{c['id']}/report", json={})).status_code in (400, 404)
     assert any(n["kind"] == "content.comment.pending" for n in env.notes.sent)
     # Approving clears the reports' weight
     await env.c.post(f"{ADMIN}/comments/bulk", headers=EDITOR, json={"ids": [c["id"]], "action": "approve"})
     assert (await queue(env, articleId=env.article["id"]))["items"][0]["reportCount"] == 0
+
+
+async def test_a_reporter_counts_once_and_reports_are_rate_limited_per_address(env):
+    await settings(env, autoApproveUsers=True, reportThreshold=0, guestRateLimitPerHour=2)
+    first, second, third = [(await post(env, f"c{n}")).json() for n in range(3)]
+
+    async def report(comment, headers=None, reason="rude"):
+        return await env.c.post(f"{PUBLIC}/comments/{comment['id']}/report", headers=headers, json={"reason": reason})
+
+    async def reports_of(comment):
+        items = (await queue(env, articleId=env.article["id"]))["items"]
+        return next(i for i in items if i["id"] == comment["id"])["reportCount"]
+
+    # The same signed-in user again: 204, nothing changes
+    assert (await report(first, editor("x:y", user="r1"))).status_code == 204
+    assert (await report(first, editor("x:y", user="r1"), "again")).status_code == 204
+    assert await reports_of(first) == 1
+    # An anonymous reporter is the hashed address: once per comment
+    assert (await report(first)).status_code == 204 and (await report(first)).status_code == 204
+    assert await reports_of(first) == 2
+    # The address is limited like guest comments (2 per hour here)
+    assert (await report(second)).status_code == 204
+    assert (await report(third)).status_code == 429
+    assert await reports_of(third) == 0
+    env.clock.advance(minutes=61)
+    assert (await report(third)).status_code == 204
+    assert (await report(first, headers=None, reason="x")).status_code == 204 and await reports_of(first) == 2
+
+
+async def test_comment_report_back_to_pending_is_audited():
+    entries: list = []
+
+    async def audit(entry):
+        entries.append(entry["event"])
+
+    plugin = build_plugin("memory", Clock(), audit=audit)
+    async with client_of(plugin) as c:
+        a = (await c.post(f"{ADMIN}/articles", headers=EDITOR, json={"kind": "article", "title": "Aud", "status": "published"})).json()
+        await c.put(f"{ADMIN}/settings", headers=EDITOR, json={"autoApproveUsers": True, "reportThreshold": 1})
+        m = (await c.post(f"{PUBLIC}/articles/{a['slug']}/comments", headers=READER, json={"body": "x"})).json()
+        await c.post(f"{PUBLIC}/comments/{m['id']}/report", headers=OTHER, json={"reason": "bad"})
+        await c.delete(f"{PUBLIC}/comments/{m['id']}", headers=READER)
+    assert "content.comment.reported" in entries and "content.comment.delete" in entries
+
+
+async def test_admin_comment_sort_newest_or_reported(env):
+    await settings(env, autoApproveUsers=True, reportThreshold=0)
+    one = (await post(env, "one")).json()
+    env.clock.advance(minutes=1)
+    two = (await post(env, "two")).json()
+    env.clock.advance(minutes=1)
+    three = (await post(env, "three")).json()
+    for who in ("a", "b"):
+        await env.c.post(f"{PUBLIC}/comments/{two['id']}/report", headers=editor("x:y", user=who), json={"reason": "r"})
+    await env.c.post(f"{PUBLIC}/comments/{one['id']}/report", headers=editor("x:y", user="a"), json={"reason": "r"})
+    newest = [c["id"] for c in (await queue(env))["items"]]
+    assert newest == [three["id"], two["id"], one["id"]] == [c["id"] for c in (await queue(env, sort="newest"))["items"]]
+    assert [c["id"] for c in (await queue(env, sort="reported"))["items"]] == [two["id"], one["id"], three["id"]]
+    assert (await env.c.get(f"{ADMIN}/comments", headers=EDITOR, params={"sort": "oldest"})).status_code == 400
 
 
 async def test_moderation_queue_orders_pending_first_and_pages(env):

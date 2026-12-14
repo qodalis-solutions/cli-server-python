@@ -20,12 +20,12 @@ TABLE_BASES = (
 
 _TYPES = {
     "postgres": {"id": "varchar(40)", "s": "varchar(100)", "title": "varchar(500)", "slug": "varchar(200)", "url": "varchar(450)",
-                 "link": "varchar(1000)", "long": "text", "time": "timestamptz", "int": "integer"},
+                 "link": "varchar(1000)", "url2": "varchar(2000)", "email": "varchar(320)", "long": "text", "time": "timestamptz", "int": "integer"},
     "mysql": {"id": "varchar(40)", "s": "varchar(100)", "title": "varchar(500)", "slug": "varchar(200)", "url": "varchar(450)",
-              "link": "varchar(1000)", "long": "longtext", "time": "datetime(3)", "int": "int"},
+              "link": "varchar(1000)", "url2": "varchar(2000)", "email": "varchar(320)", "long": "longtext", "time": "datetime(3)", "int": "int"},
     "mssql": {"id": "nvarchar(40)", "s": "nvarchar(100)", "title": "nvarchar(500)", "slug": "nvarchar(200)", "url": "nvarchar(450)",
-              "link": "nvarchar(1000)", "long": "nvarchar(max)", "time": "datetime2", "int": "int"},
-    "sqlite": {"id": "TEXT", "s": "TEXT", "title": "TEXT", "slug": "TEXT", "url": "TEXT", "link": "TEXT", "long": "TEXT",
+              "link": "nvarchar(1000)", "url2": "nvarchar(2000)", "email": "nvarchar(320)", "long": "nvarchar(max)", "time": "datetime2", "int": "int"},
+    "sqlite": {"id": "TEXT", "s": "TEXT", "title": "TEXT", "slug": "TEXT", "url": "TEXT", "link": "TEXT", "url2": "TEXT", "email": "TEXT", "long": "TEXT",
                "time": "TEXT", "int": "INTEGER"},
 }
 
@@ -59,12 +59,16 @@ def content_migrations(names: dict[str, str], schema: Optional[str] = None) -> C
             clause = f" WHERE {where}" if where and d != "mysql" else ""
             await db.exec(f"CREATE {'UNIQUE ' if unique else ''}INDEX {q(name + '_' + names[base])} ON {tab(base)} ({columns}){clause}")
 
-        def col(name: str, kind: str, null: bool = False) -> str:
-            return f"{q(name)} {t[kind]} {'NULL' if null else 'NOT NULL'}"
+        # Slugs and source URLs compare case-sensitively: a binary collation on MySQL and SQL Server (PostgreSQL and
+        # SQLite compare bytes already)
+        binary = {"mysql": " COLLATE utf8mb4_bin", "mssql": " COLLATE Latin1_General_100_BIN2"}.get(d, "")
+
+        def col(name: str, kind: str, null: bool = False, cs: bool = False) -> str:
+            return f"{q(name)} {t[kind]}{binary if cs else ''} {'NULL' if null else 'NOT NULL'}"
 
         await create("ContentArticles", [
-            col("Id", "id"), col("Kind", "s"), col("Slug", "slug"), col("Title", "title"), col("Excerpt", "long", True),
-            col("Body", "long", True), col("SourceUrl", "url", True), col("SourceId", "s", True), col("CoverUrl", "link", True),
+            col("Id", "id"), col("Kind", "s"), col("Slug", "slug", cs=True), col("Title", "title"), col("Excerpt", "long", True),
+            col("Body", "long", True), col("SourceUrl", "url", True, cs=True), col("SourceId", "s", True), col("CoverUrl", "link", True),
             col("Language", "s", True), col("Authors", "long"), col("Status", "s"), col("PublishAt", "time", True),
             col("PublishedAt", "time", True), col("CreatedAt", "time"), col("UpdatedAt", "time"), col("CreatedBy", "s", True),
             col("UpdatedBy", "s", True), col("MetaTitle", "title", True), col("MetaDescription", "link", True),
@@ -76,9 +80,9 @@ def content_migrations(names: dict[str, str], schema: Optional[str] = None) -> C
         await index("ContentArticles", "IX_Status_PublishedAt", f"{q('Status')}, {q('PublishedAt')} DESC")
         await index("ContentArticles", "IX_Language", q("Language"))
         await index("ContentArticles", "IX_SourceId", q("SourceId"))
-        await create("ContentSlugs", [col("Slug", "slug"), col("ArticleId", "id")], ["Slug"])
+        await create("ContentSlugs", [col("Slug", "slug", cs=True), col("ArticleId", "id")], ["Slug"])
         await create("ContentCategories", [
-            col("Id", "id"), col("ParentId", "id", True), col("Slug", "slug"), col("Name", "title"), col("Position", "int"),
+            col("Id", "id"), col("ParentId", "id", True), col("Slug", "slug", cs=True), col("Name", "title"), col("Position", "int"),
         ], ["Id"])
         await index("ContentCategories", "UX_Slug", q("Slug"), unique=True)
         await create("ContentArticleCategories", [col("ArticleId", "id"), col("CategoryId", "id")], ["ArticleId", "CategoryId"])
@@ -90,19 +94,20 @@ def content_migrations(names: dict[str, str], schema: Optional[str] = None) -> C
             col("ArticleId", "id"), col("Revision", "int"), col("Snapshot", "long"), col("CreatedAt", "time"), col("CreatedBy", "s", True),
         ], ["ArticleId", "Revision"])
         await create("ContentSources", [
-            col("Id", "id"), col("Name", "title"), col("FeedUrl", "link"), col("Enabled", "int"), col("RequireApproval", "int"),
+            col("Id", "id"), col("Name", "title"), col("FeedUrl", "url2"), col("Enabled", "int"), col("RequireApproval", "int"),
             col("SummaryLength", "int"), col("AllowImages", "int"), col("Language", "s", True), col("Terms", "long"),
             col("Categories", "long"), col("IntervalMinutes", "int"), col("LastFetchedAt", "time", True), col("LastError", "long", True),
         ], ["Id"])
         await create("ContentComments", [
             col("Id", "id"), col("ArticleId", "id"), col("ParentId", "id", True), col("AuthorUserId", "s", True),
-            col("AuthorName", "title"), col("AuthorEmail", "link", True), col("Body", "long"), col("Status", "s"),
+            col("AuthorName", "title"), col("AuthorEmail", "email", True), col("Body", "long"), col("Status", "s"),
             col("CreatedAt", "time"), col("EditedAt", "time", True), col("Ip", "s", True), col("ReportCount", "int"),
         ], ["Id"])
         await index("ContentComments", "IX_ArticleId_Status_CreatedAt", f"{q('ArticleId')}, {q('Status')}, {q('CreatedAt')}")
         await index("ContentComments", "IX_Status_CreatedAt", f"{q('Status')}, {q('CreatedAt')}")
         await create("ContentReports", [
-            col("Id", "id"), col("CommentId", "id"), col("Reason", "link"), col("ReporterUserId", "s", True), col("CreatedAt", "time"),
+            col("Id", "id"), col("CommentId", "id"), col("Reason", "link"), col("ReporterUserId", "s", True), col("ReporterIp", "s", True),
+            col("CreatedAt", "time"),
         ], ["Id"])
         await index("ContentReports", "IX_CommentId", q("CommentId"))
         await create("ContentSettings", [col("Key", "s"), col("Value", "long")], ["Key"])

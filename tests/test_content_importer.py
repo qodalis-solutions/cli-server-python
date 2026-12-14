@@ -22,7 +22,7 @@ async def env(request):
 
 
 async def add_source(env, **fields):
-    body = {"name": "ECB", "feedUrl": RSS, **fields}
+    body = {"name": "ECB", "feedUrl": RSS, "requireApproval": False, **fields}
     res = await env.c.post(f"{ADMIN}/sources", json=body)
     assert res.status_code == 201, res.text
     return res.json()
@@ -53,9 +53,9 @@ def test_parse_rss_and_atom_fixtures():
 def test_feeds_with_a_dtd_or_entities_are_refused():
     with pytest.raises(ContentError, match="DTD"):
         parse_feed(fixture_bytes("rss-dtd.xml"))
-    with pytest.raises(ContentError, match="not valid XML"):
+    with pytest.raises(ContentError, match="not a valid RSS/Atom feed"):
         parse_feed(b"<rss><channel>")
-    with pytest.raises(ContentError, match="neither RSS nor Atom"):
+    with pytest.raises(ContentError, match="not a valid RSS/Atom feed"):
         parse_feed(b"<html><body/></html>")
 
 
@@ -165,3 +165,18 @@ async def test_source_crud_validation(env):
     assert (await env.c.delete(f"{ADMIN}/sources/ecb")).status_code == 204
     assert (await env.c.get(f"{ADMIN}/sources/ecb")).status_code == 404
     assert (await env.c.post(f"{ADMIN}/sources/ecb/fetch")).status_code == 404
+
+
+async def test_a_source_without_require_approval_defaults_to_true(env):
+    res = await env.c.post(f"{ADMIN}/sources", json={"name": "Default", "feedUrl": RSS})
+    assert res.json()["requireApproval"] is True
+    assert (await env.c.post(f"{ADMIN}/sources/{res.json()['id']}/fetch")).json()["added"] == 2
+    assert {a["status"] for a in await articles(env)} == {"draft"}
+
+
+async def test_feed_url_up_to_2000_characters_and_terms_dedupe_ignoring_case(env):
+    long_url = "https://example.com/feed?" + "q" * 1900
+    assert (await env.c.post(f"{ADMIN}/sources", json={"name": "Long", "feedUrl": long_url})).status_code == 201
+    assert (await env.c.post(f"{ADMIN}/sources", json={"name": "Too long", "feedUrl": "https://e.com/" + "q" * 2000})).status_code == 400
+    src = (await env.c.post(f"{ADMIN}/sources", json={"name": "T", "feedUrl": RSS, "terms": {"countries": ["md", "MD", "Md", "RO"]}})).json()
+    assert src["terms"] == {"countries": ["md", "RO"]}
