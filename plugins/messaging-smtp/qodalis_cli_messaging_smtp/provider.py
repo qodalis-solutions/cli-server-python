@@ -22,8 +22,18 @@ from qodalis_cli_messaging.model import (
     ProviderType,
 )
 
-#: Long headers (a List-Unsubscribe URL) must go out whole, as plain text: fold only at RFC 5322's hard limit.
-POLICY = SMTP_POLICY.clone(max_line_length=998)
+class _PlainHeadersPolicy(type(SMTP_POLICY)):  # type: ignore[misc]
+    """Headers that are plain ASCII and fit RFC 5322's 998-character line go out as written on one line: never RFC 2047
+    encoded-words and never folded (a long ``List-Unsubscribe`` URL stays whole).  Others use the standard folding."""
+
+    def fold(self, name: str, value: str) -> str:
+        text = str(value)
+        if text.isascii() and "\r" not in text and "\n" not in text and len(name) + 2 + len(text) <= 998:
+            return f"{name}: {text}{self.linesep}"
+        return super().fold(name, value)
+
+
+POLICY = _PlainHeadersPolicy(**{k: getattr(SMTP_POLICY, k) for k in ("linesep", "cte_type", "raise_on_defect", "mangle_from_")}, max_line_length=998)
 CONNECT_TIMEOUT = 15.0
 TIMEOUT_MESSAGE = "the SMTP server did not answer in time"
 
@@ -159,7 +169,8 @@ class SmtpProvider:
         client = self._client()
         await client.connect()
         try:
-            errors, _ = await client.send_message(msg, sender=sender, recipients=to)
+            # aiosmtplib's own flattening would replace the message's policy; ours keeps plain headers whole
+            errors, _ = await client.sendmail(sender, to, msg.as_bytes())
         except BaseException:
             client.close()  # no QUIT: the server may be stalled, and the deadline must hold
             raise
