@@ -36,7 +36,7 @@ async def check_public_target(url: str) -> None:
     except OSError as exc:
         raise ProviderError("the webhook host does not resolve", False, "network") from exc
     if not infos or any(_blocked(ipaddress.ip_address(i[4][0].split("%")[0])) for i in infos):
-        raise ProviderError("the webhook target is not a public address", True, "blocked_target")
+        raise ProviderError("the webhook target is not a public address", False, "blocked_target")
 
 
 class ConsoleProvider:
