@@ -72,8 +72,8 @@ def create_content_router(service: ContentService) -> APIRouter:
 
     @router.get("/articles/{article_id}/revisions")
     @guarded
-    async def list_revisions(article_id: str) -> Any:
-        return ok(await service.list_revisions(article_id))
+    async def list_revisions(article_id: str, request: Request) -> Any:
+        return ok(await service.list_revisions(article_id, dict(request.query_params)))
 
     @router.get("/articles/{article_id}/revisions/{revision}")
     @guarded
@@ -89,8 +89,8 @@ def create_content_router(service: ContentService) -> APIRouter:
 
     @router.get("/categories")
     @guarded
-    async def list_categories() -> Any:
-        return ok(await service.list_categories())
+    async def list_categories(request: Request) -> Any:
+        return ok(await service.list_categories(dict(request.query_params)))
 
     @router.post("/categories")
     @guarded
@@ -110,15 +110,20 @@ def create_content_router(service: ContentService) -> APIRouter:
 
     @router.get("/taxonomies")
     @guarded
-    async def list_taxonomies() -> Any:
-        return ok(await service.list_taxonomies())
+    async def list_taxonomies(request: Request) -> Any:
+        return ok(await service.list_taxonomies(dict(request.query_params)))
+
+    @router.get("/taxonomies/{key}/values")
+    @guarded
+    async def list_taxonomy_values(key: str, request: Request) -> Any:
+        return ok(await service.list_taxonomy_values(key, dict(request.query_params)))
 
     # -- sources ----------------------------------------------------------------------------------------------------
 
     @router.get("/sources")
     @guarded
-    async def list_sources() -> Any:
-        return ok(await service.list_sources())
+    async def list_sources(request: Request) -> Any:
+        return ok(await service.list_sources(dict(request.query_params)))
 
     @router.post("/sources")
     @guarded

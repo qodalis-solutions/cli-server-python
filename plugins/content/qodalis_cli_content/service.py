@@ -255,13 +255,7 @@ class ContentService:
         if query.kind and query.kind not in KINDS:
             raise bad(f"kind must be one of {', '.join(KINDS)}", "kind")
         query.terms = {k: v for k, v in (params.get("terms") or {}).items() if v}
-        try:
-            query.page = max(int(params.get("page") or 1), 1)
-            query.size = int(params.get("size") or 20)
-        except (TypeError, ValueError):
-            raise bad("page and size must be whole numbers") from None
-        if not 1 <= query.size <= int(params.get("max_size") or 100):
-            raise bad(f"size must be from 1 to {int(params.get('max_size') or 100)}", "size")
+        query.page, query.size = self.page_and_size(params)
         sort = params.get("sort")
         if sort:
             if sort not in ARTICLE_SORTS:
@@ -274,6 +268,30 @@ class ContentService:
                     raise bad(f"{name} must be an ISO 8601 date", name)
                 setattr(query, attr, value)
         return query
+
+    @staticmethod
+    def page_and_size(params: dict[str, Any]) -> tuple[int, int]:
+        """``page`` (>= 1, default 1) and ``size`` (1..100, default 20) of a list request; anything else is a 400 (no clamping)."""
+        def whole(v: Any, name: str, low: int, high: Optional[int], default: int) -> int:
+            if v in (None, ""):
+                return default
+            try:
+                n = int(v)
+            except (TypeError, ValueError, OverflowError):
+                raise bad(f"{name} must be a whole number", name) from None
+            if isinstance(v, bool) or n < low or (high is not None and n > high):
+                raise bad(f"{name} must be from {low}" + (f" to {high}" if high else ""), name)
+            return n
+
+        return whole(params.get("page"), "page", 1, None, 1), whole(params.get("size"), "size", 1, 100, 20)
+
+    @classmethod
+    def paging(cls, params: dict[str, Any]) -> tuple[int, int]:
+        """``(skip, take)``; the terminal commands pass ``skip`` / ``take`` themselves."""
+        if params.get("take") not in (None, ""):
+            return max(int(params.get("skip") or 0), 0), min(max(int(params["take"]), 1), 100)
+        page, size = cls.page_and_size(params)
+        return (page - 1) * size, size
 
     async def list_articles(self, params: dict[str, Any]) -> Record:
         items, total = await self.store.query_articles(self._check_query(params))
@@ -538,10 +556,12 @@ class ContentService:
 
     # -- revisions --------------------------------------------------------------------------------------------------
 
-    async def list_revisions(self, article_id: str) -> Record:
+    async def list_revisions(self, article_id: str, params: Optional[dict[str, Any]] = None) -> Record:
         await self.get_article(article_id)
+        skip, take = self.paging(params or {})
+        rows = await self.store.list_revisions(article_id)
         return {"items": [{"revision": r["revision"], "createdAt": iso(r["createdAt"]), "createdBy": r.get("createdBy")}
-                          for r in await self.store.list_revisions(article_id)]}
+                          for r in rows[skip:skip + take]], "total": len(rows)}
 
     async def get_revision(self, article_id: str, revision: int) -> Record:
         await self.get_article(article_id)
@@ -583,10 +603,12 @@ class ContentService:
 
     # -- categories and taxonomies ----------------------------------------------------------------------------------
 
-    async def list_categories(self) -> Record:
+    async def list_categories(self, params: Optional[dict[str, Any]] = None) -> Record:
+        skip, take = self.paging(params or {})
+        rows = sorted(await self.store.list_categories(), key=lambda c: (c.get("position", 0), c["name"].lower(), c["id"]))
         return {"items": [{"id": c["id"], "parentId": c.get("parentId"), "slug": c["slug"], "name": c["name"],
                            "position": c.get("position", 0), "articleCount": c.get("articleCount", 0)}
-                          for c in await self.store.list_categories()]}
+                          for c in rows[skip:skip + take]], "total": len(rows)}
 
     async def _category_fields(self, data: Any, existing: Optional[Record]) -> Record:
         if not isinstance(data, dict):
@@ -654,13 +676,26 @@ class ContentService:
         await self.audit(actor, "content.category.delete", f"category:{category_id}")
 
     async def _category_json(self, category_id: str) -> Record:
-        for item in (await self.list_categories())["items"]:
-            if item["id"] == category_id:
-                return item
+        for c in await self.store.list_categories():
+            if c["id"] == category_id:
+                return {"id": c["id"], "parentId": c.get("parentId"), "slug": c["slug"], "name": c["name"],
+                        "position": c.get("position", 0), "articleCount": c.get("articleCount", 0)}
         raise not_found("category not found")
 
-    async def list_taxonomies(self) -> Record:
-        return {"items": await self.store.list_taxonomies()}
+    async def list_taxonomies(self, params: Optional[dict[str, Any]] = None) -> Record:
+        """A page of taxonomies; each carries its first 20 values (``values``) and the number of values (``valueCount``): the rest
+        come from :meth:`list_taxonomy_values`."""
+        skip, take = self.paging(params or {})
+        rows = await self.store.list_taxonomies()
+        return {"items": [{"key": t["key"], "values": t["values"][:20], "valueCount": len(t["values"])} for t in rows[skip:skip + take]],
+                "total": len(rows)}
+
+    async def list_taxonomy_values(self, key: str, params: Optional[dict[str, Any]] = None) -> Record:
+        skip, take = self.paging(params or {})
+        found = next((t for t in await self.store.list_taxonomies() if t["key"] == key), None)
+        if found is None:
+            raise not_found("taxonomy not found")
+        return {"items": found["values"][skip:skip + take], "total": len(found["values"])}
 
     # -- sources ----------------------------------------------------------------------------------------------------
 
@@ -700,8 +735,10 @@ class ContentService:
             out["categories"] = await self._check_categories(data["categories"])
         return out
 
-    async def list_sources(self) -> Record:
-        return {"items": [source_json(s) for s in await self.store.list_sources()]}
+    async def list_sources(self, params: Optional[dict[str, Any]] = None) -> Record:
+        skip, take = self.paging(params or {})
+        rows = await self.store.list_sources()
+        return {"items": [source_json(s) for s in rows[skip:skip + take]], "total": len(rows)}
 
     async def get_source(self, source_id: str) -> Record:
         source = await self.store.get_source(source_id)
@@ -773,13 +810,7 @@ class ContentService:
         status = params.get("status") or None
         if status and status not in COMMENT_STATUSES:
             raise bad(f"status must be one of {', '.join(COMMENT_STATUSES)}", "status")
-        try:
-            page = max(int(params.get("page") or 1), 1)
-            size = int(params.get("size") or 20)
-        except (TypeError, ValueError):
-            raise bad("page and size must be whole numbers") from None
-        if not 1 <= size <= 100:
-            raise bad("size must be from 1 to 100", "size")
+        page, size = self.page_and_size(params)
         sort = params.get("sort") or "newest"
         if sort not in ("newest", "reported"):
             raise bad("sort must be newest or reported", "sort")
@@ -852,9 +883,11 @@ class ContentService:
         article = await self.public_article(slug)
         if article is None or article["commentsMode"] == "hidden":
             raise not_found("article not found")
-        if not 1 <= size <= 100:
+        if size is None or not 1 <= size <= 100:
             raise bad("size must be from 1 to 100", "size")
-        items, total = await self.store.article_comments(article["id"], max(page, 1), size, actor.user_id)
+        if page < 1:
+            raise bad("page must be from 1", "page")
+        items, total = await self.store.article_comments(article["id"], page, size, actor.user_id)
         return {"items": [self.comment_json(c) for c in items], "total": total}
 
     async def create_comment(self, slug: str, data: Any, actor: Actor) -> Record:

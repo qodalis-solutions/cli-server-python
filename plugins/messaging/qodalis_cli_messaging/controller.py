@@ -52,7 +52,7 @@ def create_messaging_router(service: MessagingService, ready: Any) -> APIRouter:
     @router.get("/templates")
     @guarded
     async def list_templates(request: Request) -> Any:
-        return ok(await service.list_templates(caller_of(request)))
+        return ok(await service.list_templates(caller_of(request), dict(request.query_params)))
 
     # Declared before the three-segment template routes
     @router.post("/templates/preview")
@@ -84,7 +84,7 @@ def create_messaging_router(service: MessagingService, ready: Any) -> APIRouter:
     @router.get("/providers")
     @guarded
     async def list_providers(request: Request) -> Any:
-        return ok(await service.list_providers(caller_of(request)))
+        return ok(await service.list_providers(caller_of(request), dict(request.query_params)))
 
     @router.post("/providers")
     @guarded
@@ -126,7 +126,7 @@ def create_messaging_router(service: MessagingService, ready: Any) -> APIRouter:
     @router.get("/capture")
     @guarded
     async def list_capture(request: Request) -> Any:
-        return ok(await service.list_capture(caller_of(request)))
+        return ok(await service.list_capture(caller_of(request), dict(request.query_params)))
 
     @router.delete("/capture")
     @guarded

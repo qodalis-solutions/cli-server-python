@@ -548,6 +548,17 @@ class SqlMessagingStore(MessagingStore):
 
         return await self._run(run)
 
+    async def list_capture_page(self, skip: int, take: int) -> tuple[list[Record], int]:
+        async def run(db: CliSqlSession, t: Any, q: Any) -> tuple[list[Record], int]:
+            total = int((await db.query(f"SELECT COUNT(*) AS n FROM {t('MessageCapture')}"))[0]["n"])
+            sql, extra = self._page(db.dialect, skip, take)
+            rows = await db.query(f"SELECT * FROM {t('MessageCapture')} ORDER BY {q('CreatedAt')} DESC, {q('Id')} DESC{sql}", extra)
+            return [{"id": str(r["Id"]), "messageId": str(r["MessageId"]), "channel": str(r["Channel"]), "to": _json(r.get("To"), []),
+                     "subject": _s(r.get("Subject")), "text": _s(r.get("Text")), "html": _s(r.get("Html")), "data": _json(r.get("Data"), None),
+                     "createdAt": _dt(r["CreatedAt"])} for r in rows], total
+
+        return await self._run(run)
+
     async def clear_capture(self) -> None:
         async def run(db: CliSqlSession, t: Any, q: Any) -> None:
             await db.query(f"DELETE FROM {t('MessageCapture')}")

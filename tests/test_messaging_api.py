@@ -188,7 +188,7 @@ async def test_capture_inbox(env):
     full = (await env.c.get(f"{ADMIN}/capture")).json()["items"]
     assert set(full[0]) == {"id", "channel", "to", "subject", "text", "html", "data", "createdAt"} and full[0]["text"] == "hello"
     assert (await env.c.delete(f"{ADMIN}/capture", headers=READER)).status_code == 403
-    assert (await env.c.delete(f"{ADMIN}/capture")).status_code == 204 and (await env.c.get(f"{ADMIN}/capture")).json() == {"items": []}
+    assert (await env.c.delete(f"{ADMIN}/capture")).status_code == 204 and (await env.c.get(f"{ADMIN}/capture")).json() == {"items": [], "total": 0}
 
 
 async def test_the_anonymous_routes_webhook_and_unsubscribe(env):
@@ -241,3 +241,37 @@ async def test_webhook_bodies_are_capped_while_streaming(env):
     streamed = await env.c.post(f"{PUBLIC}/webhooks/fake", content=chunks(), headers={"x-sig": "ok"})
     assert streamed.status_code == 413
     assert (await env.c.post(f"{PUBLIC}/webhooks/fake", content=b"x" * 1024, headers={"x-sig": "ok"})).status_code == 200
+
+
+async def test_every_list_pages_with_a_total_a_last_page_and_size_bounds(env):
+    s = env.service
+    for n in range(7):
+        await env.c.post(f"{ADMIN}/send", json={**MAIL, "to": [f"u{n}@example.com"]})
+    for n in range(7):
+        await env.c.post(f"{ADMIN}/suppressions", json={"channel": "email", "address": f"s{n}@example.com", "reason": "manual"})
+    for n in range(7):
+        await env.c.put(f"{ADMIN}/templates/t{n}/email/en", json={"text": "t", "subject": "s"})
+    for n in range(7):
+        await env.c.post(f"{ADMIN}/providers", json={"id": f"cap{n}", "type": "console", "priority": 100 + n})
+    for n in range(7):
+        await s.store.add_capture({"id": f"{n:026d}", "messageId": f"{n:026d}", "channel": "email", "to": ["a@e.com"], "subject": "s", "text": "t",
+                                   "html": None, "data": None, "createdAt": s.now()}) if hasattr(s.store, "add_capture") else None
+    for path in ("/messages", "/suppressions", "/templates", "/providers", "/capture"):
+        full = (await env.c.get(f"{ADMIN}{path}", params={"size": 100})).json()
+        total = full["total"]
+        assert total >= len(full["items"]) and "items" in full, path
+        if total < 5:
+            continue
+        first = (await env.c.get(f"{ADMIN}{path}", params={"page": 1, "size": 3})).json()
+        assert len(first["items"]) == 3 and first["total"] == total, path
+        last_page = -(-total // 3)
+        last = (await env.c.get(f"{ADMIN}{path}", params={"page": last_page, "size": 3})).json()
+        assert len(last["items"]) == total - 3 * (last_page - 1) and last["total"] == total, path
+        beyond = (await env.c.get(f"{ADMIN}{path}", params={"page": last_page + 1, "size": 3})).json()
+        assert beyond["items"] == [] and beyond["total"] == total, path
+        assert [i for i in first["items"]] != [i for i in last["items"]], path
+        for bad in ({"size": 0}, {"size": 101}, {"size": -1}, {"size": "x"}, {"page": 0}, {"page": "x"}):
+            res = await env.c.get(f"{ADMIN}{path}", params=bad)
+            assert res.status_code == 400 and res.json()["field"] in ("size", "page"), (path, bad)
+        default = (await env.c.get(f"{ADMIN}{path}")).json()
+        assert len(default["items"]) == min(20, total), path

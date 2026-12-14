@@ -244,6 +244,10 @@ class MemoryMessagingStore(MessagingStore):
     async def list_capture(self, limit: int) -> list[Record]:
         return [_c(c) for c in reversed(self._capture[-limit:])] if limit > 0 else []
 
+    async def list_capture_page(self, skip: int, take: int) -> tuple[list[Record], int]:
+        newest = list(reversed(self._capture))
+        return [_c(c) for c in newest[skip:skip + take]], len(newest)
+
     async def clear_capture(self) -> None:
         self._capture = []
 

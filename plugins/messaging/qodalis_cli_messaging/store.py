@@ -165,6 +165,10 @@ class MessagingStore(ABC):
     async def list_capture(self, limit: int) -> list[Record]:
         """Newest first."""
 
+    async def list_capture_page(self, skip: int, take: int) -> tuple[list[Record], int]:
+        """A page of the capture inbox, newest first, and the total."""
+        raise NotImplementedError
+
     @abstractmethod
     async def clear_capture(self) -> None: ...
 
