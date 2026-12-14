@@ -292,6 +292,9 @@ class CliServerResult:
     #: A caller who is signed in is still recognized (the route may use it); the plugin decides what anonymous
     #: callers may do.
     public_cli_routes: list[str] = field(default_factory=list)
+    #: The paths other plugins' extra routers and public CLI routes occupy: a plugin mounted later may not take them (the check
+    #: must not depend on the mount order).
+    _extra_claims: list[str] = field(default_factory=list, repr=False)
     #: Permissions mounted plugins declared for their routes
     #: (``route_permissions``: :class:`CliRoutePermission`), enforced by the
     #: users plugin on a protected server: ``read`` for GET and HEAD,
@@ -395,6 +398,7 @@ class CliServerResult:
         router = getattr(plugin, "router", None)
         serves_cli_routes = getattr(plugin, "cli_routes", True) is not False
         if serves_cli_routes:
+            _check_prefix_against_claims(prefix, self._extra_claims)
             self.add_cli_route_prefix(prefix)
             self.add_cli_route_prefix(_new_or_old(plugin, "console_prefix", "dashboard_prefix"))
         public_paths = [] if serves_cli_routes else _checked_public_paths(plugin, prefix, self.cli_route_prefixes)
@@ -420,6 +424,7 @@ class CliServerResult:
             extras = list(getattr(plugin, "extra_routers", None) or [])
             for extra_prefix, _ in extras:
                 _check_extra_prefix(extra_prefix, self.cli_route_prefixes)
+                _check_prefix_against_claims(extra_prefix, self._extra_claims)
             for path in getattr(plugin, "public_cli_routes", None) or []:
                 _check_public_cli_route(path, [p for p, _ in extras])
             for extra_prefix, extra_router in extras:
@@ -430,6 +435,8 @@ class CliServerResult:
                     raise ValueError(f"invalid public CLI route: {path}")
                 if path not in self.public_cli_routes:
                     self.public_cli_routes.append(path)
+            self._extra_claims.extend(["/" + p.strip("/") for p, _ in extras])
+            self._extra_claims.extend(p[:-2] if p.endswith("/*") else p for p in (getattr(plugin, "public_cli_routes", None) or []))
 
         # What other plugins build on, however it was added: the sections of the portal (docs, public-api) and the
         # users plugin (public-api)
@@ -590,6 +597,16 @@ def _check_extra_prefix(prefix: object, existing: list[str]) -> None:
             continue
         if base == other or base.startswith(other + "/") or other.startswith(base + "/"):
             raise ValueError(f"extra router prefix overlaps {other}: {prefix}")
+
+
+def _check_prefix_against_claims(prefix: object, claims: list[str]) -> None:
+    """A mount may not sit on (equal, under or above) a path another plugin's extra router or public route occupies."""
+    if not isinstance(prefix, str) or not prefix.startswith("/api/"):
+        return
+    base = "/" + prefix.strip("/")
+    for claim in claims:
+        if base == claim or base.startswith(claim + "/") or claim.startswith(base + "/"):
+            raise ValueError(f"{prefix} overlaps {claim}, which another plugin's public routes occupy")
 
 
 def _check_public_cli_route(path: object, prefixes: list[str]) -> None:
