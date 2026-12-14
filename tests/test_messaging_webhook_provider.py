@@ -92,3 +92,23 @@ def test_settings_are_validated():
     for settings in ({}, {"url": "ftp://x"}, {"url": "nonsense"}):
         with pytest.raises(ProviderSettingsError):
             WEBHOOK_PROVIDER_TYPE.create("h", settings, deps)
+
+
+async def test_the_connection_goes_to_the_checked_address_with_the_original_host_and_sni(monkeypatch):
+    public_dns(monkeypatch, "93.184.216.34")
+    seen = {}
+
+    def handler(request):
+        seen["url"], seen["host"], seen["sni"] = str(request.url), request.headers["host"], request.extensions.get("sni_hostname")
+        return httpx.Response(200)
+
+    await provider(handler, url="https://hooks.example.com:8443/x?y=1").send(MSG)
+    assert seen["url"] == "https://93.184.216.34:8443/x?y=1" and seen["host"] == "hooks.example.com:8443" and seen["sni"] == "hooks.example.com"
+    # A second DNS answer (rebinding) changes nothing: the lookup happens once, before the connection
+    answers = iter(["93.184.216.34", "10.0.0.1"])
+    monkeypatch.setattr(socket, "getaddrinfo", lambda host, port, **kw: [(2, 1, 6, "", (next(answers), port))])
+    await provider(handler).send(MSG)
+    assert seen["url"].startswith("https://93.184.216.34/")
+    # With private hosts allowed the URL is used as given
+    await provider(handler, allow_private=True, url="http://localhost:9/x").send(MSG)
+    assert seen["url"] == "http://localhost:9/x"

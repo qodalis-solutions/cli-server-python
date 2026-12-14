@@ -255,3 +255,26 @@ async def test_message_id_uses_the_from_domain(fake_smtp):
     port, _ = fake_smtp()
     result = await make(port, **{"from": "Ana <ana@mail.acme.test>"}).send(msg())
     assert result.provider_message_id.endswith("@mail.acme.test>")
+
+
+async def test_long_list_unsubscribe_goes_out_plain_and_whole(fake_smtp):
+    port, received = fake_smtp()
+    url = "https://api.example.com/api/qcli/messaging/unsubscribe?t=" + "a1B2c3D4e5" * 30
+    assert len(url) > 300
+    await make(port).send(msg(html="<p>x</p>", headers={"List-Unsubscribe": f"<{url}>", "List-Unsubscribe-Post": "List-Unsubscribe=One-Click"}))
+    raw = received[0]["data"]
+    assert f"List-Unsubscribe: <{url}>\r\n" in raw or f"List-Unsubscribe: <{url}>\n" in raw
+    assert "List-Unsubscribe-Post: List-Unsubscribe=One-Click" in raw
+    header_block = raw.split("\n\n", 1)[0].split("\r\n\r\n", 1)[0]
+    assert "List-Unsubscribe" in header_block and "=?utf-8?" not in "\n".join(l for l in header_block.splitlines() if l.lower().startswith("list-"))
+
+
+async def test_crlf_in_header_values_cannot_inject_headers(fake_smtp):
+    port, received = fake_smtp()
+    await make(port).send(msg(subject="Hi\r\nBcc: x@y.com", headers={"X-Note": "a\nBcc: z@y.com", "X-Other": "b\r\nCc: q@y.com"}))
+    raw = received[0]["data"]
+    header_block = raw.replace("\r\n", "\n").split("\n\n", 1)[0]
+    names = [line.split(":", 1)[0].lower() for line in header_block.split("\n") if line and line[0] not in " \t"]
+    assert "bcc" not in names and "cc" not in names
+    assert "Subject: Hi Bcc: x@y.com" in raw
+    assert "X-Note: a Bcc: z@y.com" in raw

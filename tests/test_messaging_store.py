@@ -149,13 +149,31 @@ async def test_list_filters_and_paging(store):
     assert (await ids(to="100%_"))[0] == []
 
 
-async def test_idempotency_window(store):
+async def test_idempotency_key_is_unique_and_a_key_older_than_the_window_is_released(store):
+    from qodalis_cli_messaging.store import DuplicateIdempotencyKey
+
     old = await add(store, 0, idempotencyKey="k1", createdAt=T0 - timedelta(days=2))
-    first = await add(store, 1, idempotencyKey="k1")
-    await add(store, 2, idempotencyKey="k1")
-    assert (await store.find_by_idempotency_key("k1", T0 - timedelta(hours=24)))["id"] == first["id"]
+    old2 = await add(store, 6, idempotencyKey="k1#2", createdAt=T0 - timedelta(days=2))
+    recent = await add(store, 7, idempotencyKey="k1#3", createdAt=T0)
+    with pytest.raises(DuplicateIdempotencyKey):
+        await add(store, 1, idempotencyKey="k1")
     assert (await store.find_by_idempotency_key("k1", T0 - timedelta(days=3)))["id"] == old["id"]
-    assert await store.find_by_idempotency_key("k1", T0 + timedelta(hours=1)) is None
+    assert await store.find_by_idempotency_key("k1", T0 - timedelta(hours=24)) is None  # outside the window
+    # The old message gives its key up (it, and the split ones), a recent one keeps its own
+    assert await store.release_idempotency_keys("k1", T0 - timedelta(hours=24)) == 2
+    assert (await store.get_message(old["id"]))["idempotencyKey"] is None and (await store.get_message(old2["id"]))["idempotencyKey"] is None
+    assert (await store.get_message(recent["id"]))["idempotencyKey"] == "k1#3"
+    first = await add(store, 2, idempotencyKey="k1")
+    assert (await store.find_by_idempotency_key("k1", T0 - timedelta(hours=24)))["id"] == first["id"]
+    with pytest.raises(DuplicateIdempotencyKey):
+        await add(store, 3, idempotencyKey="k1")
+    assert await store.find_by_idempotency_key("K1", T0 - timedelta(days=3)) is None  # case-sensitive
+    await add(store, 4, idempotencyKey="K1")
+    # Many messages without a key are fine, and a race of equal keys: exactly one wins
+    for n in range(3):
+        await add(store, 10 + n)
+    results = await asyncio.gather(*[add(store, 20 + n, idempotencyKey="race") for n in range(6)], return_exceptions=True)
+    assert len([r for r in results if isinstance(r, dict)]) == 1 and len([r for r in results if isinstance(r, DuplicateIdempotencyKey)]) == 5
     assert await store.find_by_idempotency_key("other", T0 - timedelta(days=3)) is None
 
 

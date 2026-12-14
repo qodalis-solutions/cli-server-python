@@ -23,7 +23,7 @@ from .model import (BACKOFF_SECONDS, CATEGORIES, CHANNELS, MESSAGE_STATUSES, MES
                     MESSAGING_SEND, MESSAGING_STATUS_EVENT, PRIORITIES, SECRET_MASK_PREFIX, SUPPRESSION_REASONS, MessagingError,
                     OutboundMessage, ProviderDeps, ProviderError, ProviderSettingsError, ProviderType, ProviderWebhookRequest,
                     iso, mask_address, mask_secret, new_id, parse_time, utcnow)
-from .store import MessageQuery, MessagingStore, Record
+from .store import DuplicateIdempotencyKey, MessageQuery, MessagingStore, Record
 from .template import TemplateSyntaxError, check_template, compile_template, render_template
 
 Resolver = Callable[[str, str], Any]
@@ -448,6 +448,20 @@ class MessagingService:
             if not lock.locked() and self._key_locks.get(key) is lock and not getattr(lock, "_waiters", None):
                 self._key_locks.pop(key, None)
 
+    async def _first_with_key(self, key: str, since: datetime) -> Optional[Record]:
+        first = await self.store.find_by_idempotency_key(key, since)
+        if first is None:
+            return None
+        ids = [first["id"]]  # push and chat made one message per recipient: the others carry the key with #2, #3, ...
+        n = 2
+        while True:
+            nxt = await self.store.find_by_idempotency_key(f"{key}#{n}", since)
+            if not nxt:
+                break
+            ids.append(nxt["id"])
+            n += 1
+        return {"id": first["id"], "status": first["status"], "ids": ids}
+
     async def _enqueue_once(self, inp: Any, caller: MessagingCaller) -> Record:
         if not _is_obj(inp):
             raise MessagingError("the message must be an object", 400)
@@ -479,17 +493,10 @@ class MessagingService:
         now = self.now()
         if key:
             since = now - DAY
-            first = await self.store.find_by_idempotency_key(key, since)
-            if first:  # push and chat made one message per recipient: the others carry the key with #2, #3, ...
-                ids = [first["id"]]
-                n = 2
-                while True:
-                    nxt = await self.store.find_by_idempotency_key(f"{key}#{n}", since)
-                    if not nxt:
-                        break
-                    ids.append(nxt["id"])
-                    n += 1
-                return {"id": first["id"], "status": first["status"], "ids": ids}
+            existing = await self._first_with_key(key, since)
+            if existing is not None:
+                return existing
+            await self.store.release_idempotency_keys(key, since)  # a key older than 24 hours is free again
 
         to_in = inp.get("to")
         if to_in is not None and not isinstance(to_in, list):
@@ -520,6 +527,8 @@ class MessagingService:
                 raise MessagingError(f"unknown template: {template} ({channel}, {language})", 400, "template")
             rendered = self._render_parts(t, data or {})
             subject, text, html = rendered["subject"], rendered["text"], rendered["html"]
+        if isinstance(subject, str):
+            subject = re.sub(r"[\r\n]+", " ", subject)  # a header never carries a line break
         if not text and not html:
             raise MessagingError("text or html is required (or a template)", 400, "text")
         if channel == "email" and not subject:
@@ -555,7 +564,13 @@ class MessagingService:
         if not kept:  # nothing is sent: the final status is the answer
             status = "suppressed" if suppressed_any else "rate_limited"
             message = {**base, "status": status}
-            await self.store.insert_message(message, {"messageId": message["id"], "status": status, "at": now, "detail": "; ".join(dropped)})
+            try:
+                await self.store.insert_message(message, {"messageId": message["id"], "status": status, "at": now, "detail": "; ".join(dropped)})
+            except DuplicateIdempotencyKey:
+                existing = await self._first_with_key(key or "", now - DAY)
+                if existing is None:
+                    raise
+                return existing
             await self.audit("messaging.send", caller, f"messaging:message/{message['id']}", f"Message {status}", {"id": message["id"]})
             await self._publish(message)
             return {"id": message["id"], "status": status, "ids": [message["id"]]}
@@ -567,7 +582,13 @@ class MessagingService:
             message = {**base, "id": base["id"] if n == 0 else new_id(), "to": to,
                        "idempotencyKey": f"{key}#{n + 1}" if key and n > 0 else key}
             detail = f"dropped: {'; '.join(dropped)}" if n == 0 and dropped else None
-            await self.store.insert_message(message, {"messageId": message["id"], "status": "queued", "at": now, "detail": detail})
+            try:
+                await self.store.insert_message(message, {"messageId": message["id"], "status": "queued", "at": now, "detail": detail})
+            except DuplicateIdempotencyKey:  # two sends of one key raced (another process): the first message wins
+                existing = await self._first_with_key(key or "", now - DAY)
+                if existing is None:
+                    raise
+                return existing
             await self.audit("messaging.send", caller, f"messaging:message/{message['id']}", "Message queued", {"id": message["id"]})
             await self._publish(message)
             ids.append(message["id"])
@@ -683,6 +704,8 @@ class MessagingService:
         message["status"], message["updatedAt"] = status, at
         if status != "sending":
             message["claimToken"] = message["leaseUntil"] = None
+        if status in ("failed", "sent", "delivered", "bounced", "complained", "cancelled"):
+            message["nextAttemptAt"] = None
         if token is None and expect_statuses is None:
             await self.store.update_message(message, {"messageId": message["id"], "status": status, "at": at, "detail": detail})
             await self._publish(message)
@@ -708,8 +731,19 @@ class MessagingService:
             message["error"] = f"no provider for the {message['channel']} channel{forced}" if not chain else "every provider failed"
             await self._move(message, "failed", message["error"], token=message.get("claimToken"))
             return
-        provider = chain[index].provider
         token = message.get("claimToken")
+        # Suppression is checked again now (a sendAt or retried message may have waited for hours): suppressed recipients are dropped
+        live = []
+        for address in message["to"]:
+            s = await self.store.get_suppression(message["channel"], address)
+            if not s or (s["reason"] == "unsubscribe" and message["category"] != "marketing"):
+                live.append(address)
+        if len(live) != len(message["to"]):
+            if not live:
+                await self._move(message, "suppressed", "every recipient was suppressed before delivery", token=token)
+                return
+            message["to"] = live
+        provider = chain[index].provider
         message["provider"] = provider.id
         message["attempts"] += 1
         message["providerAttempts"] += 1
@@ -743,7 +777,7 @@ class MessagingService:
             return
         now = self.now()
         if message["providerAttempts"] <= len(BACKOFF_SECONDS):  # the first try + 5 retries on one provider
-            delay = pe.retry_after_seconds if pe.retry_after_seconds is not None else BACKOFF_SECONDS[message["providerAttempts"] - 1]
+            delay = min(pe.retry_after_seconds, BACKOFF_SECONDS[-1]) if pe.retry_after_seconds is not None else BACKOFF_SECONDS[message["providerAttempts"] - 1]
             message["nextAttemptAt"] = now + timedelta(seconds=delay)
             await self._move(message, "queued", f"{provider_id}: {pe}; retry {message['providerAttempts']} in {int(delay)} s", token=token)
             return

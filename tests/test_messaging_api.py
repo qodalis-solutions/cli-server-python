@@ -227,3 +227,17 @@ async def test_a_provider_that_does_not_verify_its_certificate_says_so(env):
     env.provider.certificate_verified = True
     item = next(p for p in (await env.c.get(f"{ADMIN}/providers")).json()["items"] if p["id"] == "fake")
     assert "certificateVerified" not in item
+
+
+async def test_webhook_bodies_are_capped_while_streaming(env):
+    big = 1024 * 1024 + 1
+    declared = await env.c.post(f"{PUBLIC}/webhooks/fake", content=b"x" * big, headers={"x-sig": "ok"})
+    assert declared.status_code == 413
+
+    async def chunks():
+        for _ in range(3):
+            yield b"y" * (512 * 1024)  # no Content-Length: chunked
+
+    streamed = await env.c.post(f"{PUBLIC}/webhooks/fake", content=chunks(), headers={"x-sig": "ok"})
+    assert streamed.status_code == 413
+    assert (await env.c.post(f"{PUBLIC}/webhooks/fake", content=b"x" * 1024, headers={"x-sig": "ok"})).status_code == 200

@@ -33,6 +33,10 @@ class MessageQuery:
     take: int = 20
 
 
+class DuplicateIdempotencyKey(Exception):
+    """A message with this idempotency key exists already (two sends of one key raced)."""
+
+
 class MessagingStore(ABC):
     #: ``memory`` or ``database``.
     kind = "memory"
@@ -44,7 +48,13 @@ class MessagingStore(ABC):
 
     @abstractmethod
     async def insert_message(self, message: Record, event: Record) -> None:
-        """Saves a new message with its first event and its recipients (rate limit and the ``to`` filter), together."""
+        """Saves a new message with its first event and its recipients (rate limit and the ``to`` filter), together.  Raises
+        :class:`DuplicateIdempotencyKey` when its key is taken (the index is unique where not null)."""
+
+    @abstractmethod
+    async def release_idempotency_keys(self, key: str, before: datetime) -> int:
+        """Frees ``key`` (and its split ``key#2``, ``key#3`` ...) of messages created before ``before``: their key is set to null,
+        so the key can be used again (the index is unique where not null).  The count."""
 
     @abstractmethod
     async def get_message(self, message_id: str) -> Optional[Record]: ...

@@ -11,7 +11,7 @@ import pytest
 from qodalis_cli_messaging import MessagingError, ProviderWebhookEvent, ProviderWebhookRequest, SYSTEM_CALLER
 from qodalis_cli_messaging.model import ProviderSendResult
 
-from .messaging_helpers import KINDS, Clock, FakeProvider, build, secret_type, started
+from .messaging_helpers import KINDS, Clock, FakeProvider, build, permanent, secret_type, started, temporary
 
 MAIL = {"channel": "email", "to": ["ana@example.com"], "subject": "Hi", "text": "hello"}
 
@@ -165,7 +165,7 @@ async def test_webhook_retry_and_cancel_are_conditional(kind):
     assert await service.store.update_message({**stale, "status": "delivered"}, None, expect_statuses=("sent",)) is False
     assert (await service.store.get_message(res["id"]))["status"] == "bounced"
     # Retry only from failed, even when two retries race
-    provider.script.append(__import__("tests.messaging_helpers", fromlist=["permanent"]).permanent("no"))
+    provider.script.append(permanent("no"))
     failed = await service.send({**MAIL, "to": ["f@example.com"]})
     await service.tick()
     outcomes = await asyncio.gather(service.retry(SYSTEM_CALLER, failed["id"]), service.retry(SYSTEM_CALLER, failed["id"]), return_exceptions=True)
@@ -205,3 +205,52 @@ async def test_a_test_send_is_audited_with_the_real_caller_and_clearing_the_capt
     await service.clear_capture(caller)
     events = {e["event"]: e for e in entries}
     assert events["messaging.send"]["actor"] == "manager" and "messaging.capture.clear" in events
+
+
+async def test_a_key_older_than_24_hours_is_released_and_two_processes_racing_on_a_key_make_one_message(kind):
+    clock = Clock()
+    plugin = await started(kind, clock, FakeProvider())
+    service = plugin.service
+    first = await service.send({**MAIL, "idempotencyKey": "order"})
+    clock.advance(hours=25)
+    again = await service.send({**MAIL, "idempotencyKey": "order"})
+    assert again["id"] != first["id"] and (await service.store.get_message(first["id"]))["idempotencyKey"] is None
+    # Two services (processes) over one store: no in-process lock between them, the unique index decides
+    other = build(kind, clock, FakeProvider("b"))
+    other.service.store = service.store
+    results = await asyncio.gather(*[s.send({**MAIL, "to": ["race@example.com"], "idempotencyKey": "race"}) for s in (service, other.service) * 3])
+    assert len({r["id"] for r in results}) == 1
+    assert (await service.list_messages(SYSTEM_CALLER, service.parse_query({"to": "race@"})))["total"] == 1
+
+
+async def test_subject_line_breaks_become_spaces_retry_after_is_capped_and_a_failed_message_has_no_next_attempt(kind):
+    clock = Clock()
+    provider = FakeProvider(script=[temporary("slow", retry_after=86_400), permanent("no")])
+    plugin = await started(kind, clock, provider)
+    service = plugin.service
+    res = await service.send({**MAIL, "subject": "Hello\r\nBcc: evil@example.com\nmore"})
+    m = await service.get_message(SYSTEM_CALLER, res["id"])
+    assert m["subject"] == "Hello Bcc: evil@example.com more"
+    await service.tick()
+    queued = await service.get_message(SYSTEM_CALLER, res["id"])
+    assert queued["nextAttemptAt"] == (clock.now() + timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    clock.advance(hours=2)
+    await service.tick()
+    failed = await service.get_message(SYSTEM_CALLER, res["id"])
+    assert failed["status"] == "failed" and failed["nextAttemptAt"] is None
+
+
+async def test_suppression_is_checked_again_at_delivery(kind):
+    clock = Clock()
+    provider = FakeProvider()
+    plugin = await started(kind, clock, provider)
+    service = plugin.service
+    scheduled = await service.send({**MAIL, "to": ["a@e.com", "b@e.com"], "sendAt": (clock.now() + timedelta(hours=1)).isoformat()})
+    whole = await service.send({**MAIL, "to": ["c@e.com"], "sendAt": (clock.now() + timedelta(hours=1)).isoformat()})
+    await service.add_suppression(SYSTEM_CALLER, {"channel": "email", "address": "a@e.com", "reason": "bounce"})
+    await service.add_suppression(SYSTEM_CALLER, {"channel": "email", "address": "c@e.com", "reason": "complaint"})
+    clock.advance(hours=2)
+    await service.tick()
+    assert [m.to for m in provider.sent] == [["b@e.com"]]
+    assert (await service.get_message(SYSTEM_CALLER, scheduled["id"]))["to"] == ["b@e.com"]
+    assert (await service.get_message(SYSTEM_CALLER, whole["id"]))["status"] == "suppressed"

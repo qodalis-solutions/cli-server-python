@@ -31,9 +31,21 @@ def create_public_messaging_router(service: MessagingService, ready: Any) -> API
     @router.post("/webhooks/{provider_id}")
     @guarded
     async def webhook(provider_id: str, request: Request) -> Any:
-        raw = await request.body()
-        if len(raw) > MAX_WEBHOOK_BYTES:
-            return JSONResponse({"error": "the body is too large"}, status_code=413)
+        too_large = JSONResponse({"error": "the body is too large"}, status_code=413)
+        try:
+            declared = int(request.headers.get("content-length", "0") or 0)
+        except ValueError:
+            declared = 0
+        if declared > MAX_WEBHOOK_BYTES:  # refused before a byte is read
+            return too_large
+        chunks: list[bytes] = []
+        size = 0
+        async for chunk in request.stream():  # streamed with a cap: a body without a Content-Length cannot fill the memory
+            size += len(chunk)
+            if size > MAX_WEBHOOK_BYTES:
+                return too_large
+            chunks.append(chunk)
+        raw = b"".join(chunks)
         headers = {k.lower(): v for k, v in request.headers.items()}
         await service.handle_webhook(provider_id, ProviderWebhookRequest(headers=headers, body=raw.decode("utf-8", "replace")))
         return JSONResponse({"ok": True})

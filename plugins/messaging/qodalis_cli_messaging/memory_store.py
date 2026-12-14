@@ -8,7 +8,7 @@ from datetime import datetime, timedelta
 from typing import Optional
 
 from .model import new_id
-from .store import NOT_COUNTED, MessageQuery, MessagingStore, Record
+from .store import DuplicateIdempotencyKey, NOT_COUNTED, MessageQuery, MessagingStore, Record
 
 
 
@@ -31,8 +31,22 @@ class MemoryMessagingStore(MessagingStore):
     # -- messages -----------------------------------------------------------------------------------------------
 
     async def insert_message(self, message: Record, event: Record) -> None:
-        self._messages[message["id"]] = _c(message)
-        self._events.append(_c(event))
+        async with self._lock:
+            key = message.get("idempotencyKey")
+            if key and any(m.get("idempotencyKey") == key for m in self._messages.values()):
+                raise DuplicateIdempotencyKey(key)
+            self._messages[message["id"]] = _c(message)
+            self._events.append(_c(event))
+
+    async def release_idempotency_keys(self, key: str, before: datetime) -> int:
+        n = 0
+        async with self._lock:
+            for m in self._messages.values():
+                k = m.get("idempotencyKey")
+                if k and (k == key or (k.startswith(key + "#") and k[len(key) + 1:].isdigit())) and m["createdAt"] < before:
+                    m["idempotencyKey"] = None
+                    n += 1
+        return n
 
     async def get_message(self, message_id: str) -> Optional[Record]:
         m = self._messages.get(message_id)
