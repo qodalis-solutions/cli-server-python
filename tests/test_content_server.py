@@ -89,14 +89,14 @@ def test_jobs_scheduled_publishing_and_one_import_job_per_source():
                 break
             client.portal.call(asyncio.sleep, 0.05)
         assert client.get(f"{ADMIN}/articles/{a['id']}").json()["status"] == "published"
-        # A source made later gets its job, a deleted one is stopped
+        # A source made later gets its job, a deleted one is removed
         client.post(f"{ADMIN}/sources", json={"id": "late", "name": "Late", "feedUrl": RSS, "intervalMinutes": 30})
         ids = {j["id"]: j for j in client.get("/api/v1/qcli/jobs").json()}
         assert ids["content-import:late"]["interval"] == "30m"
         client.put(f"{ADMIN}/sources/late", json={"intervalMinutes": 45})
         assert {j["id"]: j for j in client.get("/api/v1/qcli/jobs").json()}["content-import:late"]["interval"] == "45m"
         client.delete(f"{ADMIN}/sources/late")
-        assert {j["id"]: j for j in client.get("/api/v1/qcli/jobs").json()}["content-import:late"]["status"] == "stopped"
+        assert "content-import:late" not in {j["id"] for j in client.get("/api/v1/qcli/jobs").json()}
 
 
 def test_the_jobs_plugin_mounted_after_the_content_plugin_gets_the_jobs_too():

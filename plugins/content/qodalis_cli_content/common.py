@@ -37,8 +37,8 @@ COMMENT_STATUSES = ("pending", "approved", "spam", "deleted")
 
 #: How many revisions an article keeps.
 MAX_REVISIONS = 50
-#: ``SourceUrl`` is indexed unique: the same limit in every dialect (SQL Server indexes keys of 900 bytes).
-MAX_SOURCE_URL = 450
+#: ``SourceUrl`` is indexed unique: the same limit in every dialect (SQL Server nonclustered keys: 1700 bytes).
+MAX_SOURCE_URL = 700
 
 DEFAULT_SETTINGS: dict[str, Any] = {
     "allowGuests": False,

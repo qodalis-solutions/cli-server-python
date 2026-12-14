@@ -27,7 +27,7 @@ from qodalis_cli_users.services.auth_service import has_permission
 FIXTURES = os.path.join(os.path.dirname(__file__), "fixtures", "content")
 #: Real dialects, when a database is given: ``CONTENT_TEST_PG=postgresql://user:pw@host:port/db`` and
 #: ``CONTENT_TEST_MYSQL=mysql://user:pw@host:port/db`` (every test gets tables of its own and drops them).
-REAL_DIALECTS = {"postgres": "CONTENT_TEST_PG", "mysql": "CONTENT_TEST_MYSQL"}
+REAL_DIALECTS = {"postgres": "CONTENT_TEST_PG", "mysql": "CONTENT_TEST_MYSQL", "mssql": "CONTENT_TEST_MSSQL"}
 STORE_KINDS = ["memory", "sqlite", "databases-plugin"] + [k for k, var in REAL_DIALECTS.items() if os.environ.get(var)]
 _PENDING: list[Any] = []
 
@@ -137,6 +137,10 @@ def build_plugin(kind: str = "memory", clock: Optional[Clock] = None, feeds: Opt
             getattr(builder, f"set_{key}")(options.pop(key))
     if "public_base_url" in options:
         builder.public_base_url(options.pop("public_base_url"))
+    if "public_api_base_url" in options:
+        builder.public_api_base_url(options.pop("public_api_base_url"))
+    if "feed_title" in options:
+        builder.feed_title(options.pop("feed_title"), options.pop("feed_description", None))
     for source in options.pop("sources", []):
         builder.add_source(**source)
     plugin = builder.build()

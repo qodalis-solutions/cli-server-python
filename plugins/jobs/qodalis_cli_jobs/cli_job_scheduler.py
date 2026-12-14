@@ -137,6 +137,11 @@ class ICliJobScheduler(Protocol):
         """Stops the job: cancels a running execution and disables its schedule."""
         ...
 
+    async def unregister(self, job_id: str) -> bool:
+        """Removes the job: its timer and running executions are cancelled and it leaves the list (its history stays).
+        ``False`` when no such job is registered."""
+        ...
+
     async def cancel_current(self, job_id: str) -> None:
         """Cancels every running run of the job and drops a queued one."""
         ...
@@ -463,6 +468,17 @@ class CliJobScheduler:
         self._cancel_runs(reg)
         await self._persist_state(reg)
         await self._broadcast({"type": "job:stopped", "jobId": job_id, "status": "stopped"})
+
+    async def unregister(self, job_id: str) -> bool:
+        """Remove a job: cancel its timer and runs and drop it from the registrations (its history stays); False when unknown."""
+        reg = self._registrations.pop(job_id, None)
+        if reg is None:
+            return False
+        reg.status = "stopped"
+        self._cancel_timer(reg)
+        self._cancel_runs(reg)
+        await self._broadcast({"type": "job:stopped", "jobId": job_id, "status": "stopped"})
+        return True
 
     async def cancel_current(self, job_id: str) -> None:
         """Cancel every running run of the job (retries to come included) and

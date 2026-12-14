@@ -51,8 +51,21 @@ def test_parse_rss_and_atom_fixtures():
 
 
 def test_feeds_with_a_dtd_or_entities_are_refused():
-    with pytest.raises(ContentError, match="DTD"):
+    with pytest.raises(ContentError, match="entities"):
         parse_feed(fixture_bytes("rss-dtd.xml"))
+    # Whatever the encoding: a UTF-16 bomb is refused as well (a byte search would not see it)
+    bomb = ('<?xml version="1.0" encoding="UTF-16"?><!DOCTYPE rss [<!ENTITY a "aaaaaaaaaa"><!ENTITY b "&a;&a;&a;&a;&a;&a;&a;&a;">]>'
+            '<rss><channel><item><title>&b;</title></item></channel></rss>').encode("utf-16")
+    with pytest.raises(ContentError, match="entities"):
+        parse_feed(bomb)
+    # A DOCTYPE alone (RSS 0.91 has one) is read past, never fetched
+    ok = b'<?xml version="1.0"?><!DOCTYPE rss PUBLIC "-//Netscape Communications//DTD RSS 0.91//EN" "http://my.netscape.com/publish/formats/rss-0.91.dtd"><rss version="0.91"><channel><item><title>T</title><link>https://e.com/a</link></item></channel></rss>'
+    assert parse_feed(ok)[0]["title"] == "T"
+    # XML-invalid control characters are dropped, not fatal
+    assert parse_feed(b'<rss><channel><item><title>A\x01B</title></item></channel></rss>')[0]["title"] == "AB"
+    # Image URLs: http(s) only and at most 700 characters
+    img = lambda u: parse_feed(f'<rss><channel><item><title>T</title><enclosure url="{u}" type="image/png"/></item></channel></rss>'.encode())[0]["image"]  # noqa: E731
+    assert img("https://e.com/a.png") == "https://e.com/a.png" and img("javascript:alert(1)") is None and img("https://e.com/" + "a" * 700) is None
     with pytest.raises(ContentError, match="not a valid RSS/Atom feed"):
         parse_feed(b"<rss><channel>")
     with pytest.raises(ContentError, match="not a valid RSS/Atom feed"):
@@ -67,7 +80,7 @@ async def test_rss_import_creates_published_links_with_source_fields(env):
     assert result == {"fetched": 4, "added": 2, "skipped": 2}
     items = await articles(env, source=source["id"], sort="title")
     assert len(items) == 2
-    rates, notes = items
+    rates, notes = sorted(items, key=lambda i: i["sourceUrl"])  # not by title: collations order differently
     assert rates["kind"] == "link" and rates["status"] == "published" and rates["language"] == "en"
     assert rates["terms"] == {"currencies": ["EUR"]} and rates["categories"] == [cats["id"]]
     assert rates["sourceUrl"] == "https://ecb.example/press/2026-12-10-rates" and rates["publishedAt"].startswith("2026-12-10T12:00:00")
@@ -132,7 +145,7 @@ async def test_failures_are_recorded_and_returned(env):
     assert result["fetched"] == 0 and "no recorded feed" in result["error"]
     assert (await env.c.get(f"{ADMIN}/sources/{source['id']}")).json()["lastError"] == result["error"]
     dtd = await add_source(env, name="Evil", feedUrl="https://dtd.example/feed.xml")
-    assert "DTD" in (await fetch(env, dtd))["error"]
+    assert "entities" in (await fetch(env, dtd))["error"]
     # A later good fetch clears the error
     await env.c.put(f"{ADMIN}/sources/{source['id']}", json={"feedUrl": RSS})
     assert (await fetch(env, source)).get("error") is None

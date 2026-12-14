@@ -181,9 +181,15 @@ class ContentStore(ABC):
     async def count_recent_by_ip(self, ip_hash: str, since: datetime) -> int: ...
 
     @abstractmethod
-    async def add_report(self, report: Record) -> bool:
-        """Stores a report; ``False`` (nothing changes) when the same reporter (``reporterUserId``, else ``reporterIp``)
-        already reported the comment."""
+    async def add_report(self, report: Record) -> Optional[int]:
+        """Stores a report and adds one to the comment's ``reportCount`` in the same step; returns the new count, or
+        ``None`` (nothing changes) when the same reporter (``reporterUserId``, else ``reporterIp``) already reported
+        the comment, also when two requests race."""
+
+    @abstractmethod
+    async def update_comment(self, comment_id: str, fields: Record) -> bool:
+        """Changes only the given fields (``status``, ``body``, ``editedAt``, ``reportCount``) of a comment: a targeted
+        update that never rewrites the rest of the row.  ``False`` when the comment does not exist."""
 
     @abstractmethod
     async def count_recent_reports_by_ip(self, ip_hash: str, since: datetime) -> int: ...

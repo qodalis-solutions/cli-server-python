@@ -158,3 +158,12 @@ checkout or the npm package; without a build the plugin works and logs a warning
 
 `pytest tests/test_content_*.py` (from the repository root): every store (memory, SQLite, SQLite through the databases
 plugin), recorded RSS/Atom files (no network), permissions on every route, jobs, commands, MCP and a protected server.
+
+## Review round (parity rules)
+
+- Settings of the plugin entry: `publicBaseUrl`, `publicApiBaseUrl`, `cacheSeconds`, `feedTitle`, `feedDescription` (builder: `public_base_url`, `public_api_base_url`, `cache_seconds`, `feed_title(title, description)`).
+- Reports are unique per reporter (index on `CommentId, ReporterKey`), the counter goes up in the same transaction and moderation changes update only the status columns (no whole-row rewrites). An author's edit is screened again (word filter, link limit).
+- `PUT`/`POST` bodies ignore unknown fields; `size` outside 1..100 is 400; `language` defaults to `en`; NUL characters are dropped; value limits: URLs 700, excerpt 2000, `summaryLength` 20..2000; source ids up to 64.
+- Public routes answer `HEAD`, writes and errors carry `Cache-Control: no-store`, a 301 for an old slug is cacheable.
+- Feeds are parsed with expat directly (a DOCTYPE is read past, declared entities are refused, any encoding), the whole download is bounded by 20 s, a deleted source's job is removed (`scheduler.unregister`).
+- Tests on real databases: `CONTENT_TEST_PG`, `CONTENT_TEST_MYSQL`, `CONTENT_TEST_MSSQL` (connection strings).

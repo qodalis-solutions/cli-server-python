@@ -116,7 +116,7 @@ class MemoryContentStore(ContentStore):
             if cat is None or cat["id"] not in a.get("categories", []):
                 return False
         for taxonomy, value in q.terms.items():
-            if value not in (a.get("terms") or {}).get(taxonomy, []):
+            if not any(k.lower() == taxonomy.lower() and value.lower() in [v.lower() for v in vs] for k, vs in (a.get("terms") or {}).items()):
                 return False
         if q.q:
             needle = q.q.lower()
@@ -268,14 +268,25 @@ class MemoryContentStore(ContentStore):
     async def count_recent_by_ip(self, ip_hash: str, since: datetime) -> int:
         return sum(1 for c in self._comments.values() if c.get("ip") == ip_hash and c["createdAt"] >= since)
 
-    async def add_report(self, report: Record) -> bool:
+    async def add_report(self, report: Record) -> Optional[int]:
+        comment = self._comments.get(report["commentId"])
+        if comment is None:
+            return None
         for other in self._reports.get(report["commentId"], []):
             if report.get("reporterUserId") and other.get("reporterUserId") == report["reporterUserId"]:
-                return False
+                return None
             if not report.get("reporterUserId") and report.get("reporterIp") and other.get("reporterIp") == report["reporterIp"] \
                     and not other.get("reporterUserId"):
-                return False
+                return None
         self._reports.setdefault(report["commentId"], []).append(_dup(report))
+        comment["reportCount"] = int(comment.get("reportCount") or 0) + 1
+        return comment["reportCount"]
+
+    async def update_comment(self, comment_id: str, fields: Record) -> bool:
+        comment = self._comments.get(comment_id)
+        if comment is None:
+            return False
+        comment.update({k: v for k, v in fields.items() if k in ("status", "body", "editedAt", "reportCount")})
         return True
 
     async def count_recent_reports_by_ip(self, ip_hash: str, since: datetime) -> int:

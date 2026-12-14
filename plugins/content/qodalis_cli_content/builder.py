@@ -164,6 +164,9 @@ class CliContentBuilder:
         self._store: Optional[ContentStore] = None
         self._public_base_url: Optional[str] = None
         self._cache_max_age = 60
+        self._public_api_base_url: Optional[str] = None
+        self._feed_title = "Articles"
+        self._feed_description: Optional[str] = None
         self._sources: list[dict[str, Any]] = []
         self._audit: Any = None
         self._notifications: Any = None
@@ -211,6 +214,21 @@ class CliContentBuilder:
         are ``<url>/<slug>``."""
         self._public_base_url = url
         return self
+
+    def public_api_base_url(self, url: str) -> "CliContentBuilder":
+        """The public API's address from outside (``https://api.example.com/api/qcli/content/public``'s origin): the feeds' self links."""
+        self._public_api_base_url = url
+        return self
+
+    def feed_title(self, title: str, description: Optional[str] = None) -> "CliContentBuilder":
+        """The feeds' title (default ``Articles``) and the RSS channel description (default the title)."""
+        self._feed_title = title
+        self._feed_description = description
+        return self
+
+    def cache_seconds(self, seconds: int) -> "CliContentBuilder":
+        """``max-age`` of the public API's ``Cache-Control`` (default 60); same as :meth:`cache_max_age`."""
+        return self.cache_max_age(seconds)
 
     def cache_max_age(self, seconds: int) -> "CliContentBuilder":
         """``max-age`` of the public API's ``Cache-Control`` (default 60)."""
@@ -291,6 +309,7 @@ class CliContentBuilder:
         service = ContentService(
             store, audit=self._audit, notifications=self._notifications, now=self._now, log=self._log,
             public_base_url=self._public_base_url, cache_max_age=self._cache_max_age,
+            public_api_base_url=self._public_api_base_url, feed_title=self._feed_title, feed_description=self._feed_description,
         )
         importer = ContentImporter(service, self._fetcher, self._allow_private_feed_hosts)
         service.importer = importer

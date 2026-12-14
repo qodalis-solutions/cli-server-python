@@ -19,13 +19,13 @@ TABLE_BASES = (
 )
 
 _TYPES = {
-    "postgres": {"id": "varchar(40)", "s": "varchar(100)", "title": "varchar(500)", "slug": "varchar(200)", "url": "varchar(450)",
+    "postgres": {"id": "varchar(40)", "s": "varchar(100)", "title": "varchar(500)", "slug": "varchar(200)", "url": "varchar(700)", "u700": "varchar(700)", "id64": "varchar(64)",
                  "link": "varchar(1000)", "url2": "varchar(2000)", "email": "varchar(320)", "long": "text", "time": "timestamptz", "int": "integer"},
-    "mysql": {"id": "varchar(40)", "s": "varchar(100)", "title": "varchar(500)", "slug": "varchar(200)", "url": "varchar(450)",
+    "mysql": {"id": "varchar(40)", "s": "varchar(100)", "title": "varchar(500)", "slug": "varchar(200)", "url": "varchar(700)", "u700": "varchar(700)", "id64": "varchar(64)",
               "link": "varchar(1000)", "url2": "varchar(2000)", "email": "varchar(320)", "long": "longtext", "time": "datetime(3)", "int": "int"},
-    "mssql": {"id": "nvarchar(40)", "s": "nvarchar(100)", "title": "nvarchar(500)", "slug": "nvarchar(200)", "url": "nvarchar(450)",
+    "mssql": {"id": "nvarchar(40)", "s": "nvarchar(100)", "title": "nvarchar(500)", "slug": "nvarchar(200)", "url": "nvarchar(700)", "u700": "nvarchar(700)", "id64": "nvarchar(64)",
               "link": "nvarchar(1000)", "url2": "nvarchar(2000)", "email": "nvarchar(320)", "long": "nvarchar(max)", "time": "datetime2", "int": "int"},
-    "sqlite": {"id": "TEXT", "s": "TEXT", "title": "TEXT", "slug": "TEXT", "url": "TEXT", "link": "TEXT", "url2": "TEXT", "email": "TEXT", "long": "TEXT",
+    "sqlite": {"id": "TEXT", "s": "TEXT", "title": "TEXT", "slug": "TEXT", "url": "TEXT", "u700": "TEXT", "id64": "TEXT", "link": "TEXT", "url2": "TEXT", "email": "TEXT", "long": "TEXT",
                "time": "TEXT", "int": "INTEGER"},
 }
 
@@ -68,11 +68,11 @@ def content_migrations(names: dict[str, str], schema: Optional[str] = None) -> C
 
         await create("ContentArticles", [
             col("Id", "id"), col("Kind", "s"), col("Slug", "slug", cs=True), col("Title", "title"), col("Excerpt", "long", True),
-            col("Body", "long", True), col("SourceUrl", "url", True, cs=True), col("SourceId", "s", True), col("CoverUrl", "link", True),
+            col("Body", "long", True), col("SourceUrl", "url", True, cs=True), col("SourceId", "id64", True), col("CoverUrl", "u700", True),
             col("Language", "s", True), col("Authors", "long"), col("Status", "s"), col("PublishAt", "time", True),
             col("PublishedAt", "time", True), col("CreatedAt", "time"), col("UpdatedAt", "time"), col("CreatedBy", "s", True),
             col("UpdatedBy", "s", True), col("MetaTitle", "title", True), col("MetaDescription", "link", True),
-            col("CanonicalUrl", "link", True), col("OgImageUrl", "link", True), col("CommentsMode", "s"),
+            col("CanonicalUrl", "u700", True), col("OgImageUrl", "u700", True), col("CommentsMode", "s"),
             col("CommentCount", "int"), col("Revision", "int"),
         ], ["Id"])
         await index("ContentArticles", "UX_Slug", q("Slug"), unique=True)
@@ -94,7 +94,7 @@ def content_migrations(names: dict[str, str], schema: Optional[str] = None) -> C
             col("ArticleId", "id"), col("Revision", "int"), col("Snapshot", "long"), col("CreatedAt", "time"), col("CreatedBy", "s", True),
         ], ["ArticleId", "Revision"])
         await create("ContentSources", [
-            col("Id", "id"), col("Name", "title"), col("FeedUrl", "url2"), col("Enabled", "int"), col("RequireApproval", "int"),
+            col("Id", "id64"), col("Name", "title"), col("FeedUrl", "url2"), col("Enabled", "int"), col("RequireApproval", "int"),
             col("SummaryLength", "int"), col("AllowImages", "int"), col("Language", "s", True), col("Terms", "long"),
             col("Categories", "long"), col("IntervalMinutes", "int"), col("LastFetchedAt", "time", True), col("LastError", "long", True),
         ], ["Id"])
@@ -107,9 +107,10 @@ def content_migrations(names: dict[str, str], schema: Optional[str] = None) -> C
         await index("ContentComments", "IX_Status_CreatedAt", f"{q('Status')}, {q('CreatedAt')}")
         await create("ContentReports", [
             col("Id", "id"), col("CommentId", "id"), col("Reason", "link"), col("ReporterUserId", "s", True), col("ReporterIp", "s", True),
-            col("CreatedAt", "time"),
+            col("ReporterKey", "s"), col("CreatedAt", "time"),
         ], ["Id"])
         await index("ContentReports", "IX_CommentId", q("CommentId"))
+        await index("ContentReports", "UX_Comment_Reporter", f"{q('CommentId')}, {q('ReporterKey')}", unique=True)
         await create("ContentSettings", [col("Key", "s"), col("Value", "long")], ["Key"])
 
     async def down(db: CliSqlSession) -> None:

@@ -18,7 +18,7 @@ from .common import (
 from .store import ARTICLE_SORTS, ArticleQuery, CommentQuery, ContentStore, Record
 
 _LANGUAGE = re.compile(r"^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$")
-_TAXONOMY = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
+_TAXONOMY = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
 _EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 _URL = re.compile(r"^https?://\S+$", re.IGNORECASE)
 
@@ -45,8 +45,9 @@ class Actor:
 
     @property
     def who(self) -> Optional[str]:
-        """The name kept in ``CreatedBy`` / ``UpdatedBy`` (at most 100 characters, the column's size)."""
-        return self.name[:100] if self.name else None
+        """The user id (else the login) kept in ``CreatedBy`` / ``UpdatedBy`` and the revisions: at most 100 characters, the column's size."""
+        who = self.user_id or self.name
+        return who[:100] if who else None
 
 
 SYSTEM = Actor(name="system")
@@ -56,7 +57,7 @@ _SNAPSHOT_FIELDS = (
     "kind", "slug", "title", "excerpt", "body", "sourceUrl", "coverUrl", "language", "authors", "status", "publishAt",
     "metaTitle", "metaDescription", "canonicalUrl", "ogImageUrl", "commentsMode", "categories", "tags", "terms",
 )
-_TEXT_LIMITS = {"title": 500, "metaTitle": 500, "metaDescription": 1000, "coverUrl": 1000, "canonicalUrl": 1000, "ogImageUrl": 1000}
+_TEXT_LIMITS = {"title": 500, "metaTitle": 500, "metaDescription": 1000, "excerpt": 2000, "coverUrl": 700, "canonicalUrl": 700, "ogImageUrl": 700}
 
 
 def article_json(a: Record, *, summary: bool = False) -> Record:
@@ -106,6 +107,7 @@ def _text(value: Any, field: str, maximum: int, *, required: bool = False) -> Op
         return None
     if not isinstance(value, str):
         raise bad(f"{field} must be a text", field)
+    value = value.replace("\x00", "")  # NUL never reaches a store
     text = value.strip() if field in ("title", "slug", "language", "name") else value
     if required and not text.strip():
         raise bad(f"{field} is required", field)
@@ -115,7 +117,7 @@ def _text(value: Any, field: str, maximum: int, *, required: bool = False) -> Op
 
 
 def _url_field(value: Any, field: str) -> Optional[str]:
-    text = _text(value, field, 1000)
+    text = _text(value, field, _TEXT_LIMITS.get(field, 700))
     if text is None:
         return None
     text = text.strip()
@@ -131,6 +133,7 @@ class ContentService:
         self, store: ContentStore, *, audit: Optional[AuditFn] = None, notifications: Any = None,
         now: Callable[[], datetime] = utcnow, new_id_fn: Callable[[], str] = new_id, log: Optional[logging.Logger] = None,
         public_base_url: Optional[str] = None, cache_max_age: int = 60,
+        public_api_base_url: Optional[str] = None, feed_title: str = "Articles", feed_description: Optional[str] = None,
     ) -> None:
         self.store = store
         self._audit_fn = audit
@@ -140,6 +143,10 @@ class ContentService:
         self.log = log or logging.getLogger("qcli.content")
         self.public_base_url = (public_base_url or "").rstrip("/") or None
         self.cache_max_age = cache_max_age
+        #: Where the public API is reached from outside (the feeds' self links); else taken from the request.
+        self.public_api_base_url = (public_api_base_url or "").rstrip("/") or None
+        self.feed_title = feed_title or "Articles"
+        self.feed_description = feed_description
         #: Set by the plugin: runs a source's import (importer) and keeps its job.
         self.importer: Any = None
         #: ``async def startup()``: run once after the store is ready (code sources, import jobs).
@@ -208,7 +215,7 @@ class ContentService:
         current = await self.get_settings()
         for key, value in patch.items():
             if key not in DEFAULT_SETTINGS:
-                raise bad(f"unknown setting: {key}", key)
+                continue  # unknown fields are ignored
             default = DEFAULT_SETTINGS[key]
             if key == "wordFilter":
                 if not isinstance(value, list) or not all(isinstance(w, str) for w in value) or len(value) > 500:
@@ -243,9 +250,11 @@ class ContentService:
         query.terms = {k: v for k, v in (params.get("terms") or {}).items() if v}
         try:
             query.page = max(int(params.get("page") or 1), 1)
-            query.size = min(max(int(params.get("size") or 20), 1), int(params.get("max_size") or 100))
+            query.size = int(params.get("size") or 20)
         except (TypeError, ValueError):
             raise bad("page and size must be whole numbers") from None
+        if not 1 <= query.size <= int(params.get("max_size") or 100):
+            raise bad(f"size must be from 1 to {int(params.get('max_size') or 100)}", "size")
         sort = params.get("sort")
         if sort:
             if sort not in ARTICLE_SORTS:
@@ -340,9 +349,7 @@ class ContentService:
         field replaces it)."""
         if not isinstance(data, dict):
             raise bad("the body must be an object")
-        unknown = set(data) - {*_SNAPSHOT_FIELDS, "revision", "id"}
-        if unknown:
-            raise bad(f"unknown field: {sorted(unknown)[0]}", sorted(unknown)[0])
+        # Unknown fields are ignored
         out: Record = {f: (existing or {}).get(f) for f in _SNAPSHOT_FIELDS}
         if existing is None:
             out.update({"kind": "article", "authors": [], "categories": [], "tags": [], "terms": {}, "status": "draft",
@@ -363,7 +370,7 @@ class ContentService:
             out["title"] = _text(data.get("title"), "title", 500, required=True)
         for name in ("excerpt", "body", "metaTitle", "metaDescription"):
             if has(name):
-                limit = 2_000_000 if name == "body" else _TEXT_LIMITS.get(name, 20000)
+                limit = 2_000_000 if name == "body" else _TEXT_LIMITS.get(name, 2000)
                 out[name] = _text(data[name], name, limit)
         for name in ("coverUrl", "canonicalUrl", "ogImageUrl"):
             if has(name):
@@ -382,6 +389,8 @@ class ContentService:
             if language is not None and not _LANGUAGE.match(language):
                 raise bad("language must be a BCP-47 tag such as en or pt-BR", "language")
             out["language"] = language
+        if existing is None and not out.get("language"):
+            out["language"] = "en"
         if has("authors"):
             out["authors"] = self._check_authors(data["authors"])
         if has("status"):
@@ -607,6 +616,8 @@ class ContentService:
             if isinstance(data["position"], bool) or not isinstance(data["position"], int):
                 raise bad("position must be a whole number", "position")
             out["position"] = data["position"]
+        elif existing is None:  # a new category goes last
+            out["position"] = max((c.get("position", 0) for c in await self.store.list_categories()), default=-1) + 1
         return out
 
     async def create_category(self, data: Any, actor: Actor) -> Record:
@@ -665,7 +676,7 @@ class ContentService:
                 if not isinstance(data[name], bool):
                     raise bad(f"{name} must be true or false", name)
                 out[name] = data[name]
-        for name, low, high in (("summaryLength", 20, 5000), ("intervalMinutes", 1, 10080)):
+        for name, low, high in (("summaryLength", 20, 2000), ("intervalMinutes", 1, 10080)):
             if name in data:
                 value = data[name]
                 if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
@@ -757,9 +768,11 @@ class ContentService:
             raise bad(f"status must be one of {', '.join(COMMENT_STATUSES)}", "status")
         try:
             page = max(int(params.get("page") or 1), 1)
-            size = min(max(int(params.get("size") or 20), 1), 100)
+            size = int(params.get("size") or 20)
         except (TypeError, ValueError):
             raise bad("page and size must be whole numbers") from None
+        if not 1 <= size <= 100:
+            raise bad("size must be from 1 to 100", "size")
         sort = params.get("sort") or "newest"
         if sort not in ("newest", "reported"):
             raise bad("sort must be newest or reported", "sort")
@@ -792,10 +805,10 @@ class ContentService:
             comment = await self.store.get_comment(comment_id)
             if comment is None or comment["status"] == statuses[action]:
                 continue
-            comment["status"] = statuses[action]
+            fields: Record = {"status": statuses[action]}
             if action == "approve":
-                comment["reportCount"] = 0
-            await self.store.save_comment(comment)
+                fields["reportCount"] = 0
+            await self.store.update_comment(comment_id, fields)
             articles.add(comment["articleId"])
             updated += 1
             if action != "pending":
@@ -877,8 +890,7 @@ class ContentService:
         trusted = signed_in and (actor.can(COMMENTS_MODERATE) and actor.can_fn is not None or settings["autoApproveUsers"])
         if trusted:
             status = "approved"
-        lowered = body.lower()
-        if any(self._word_in(lowered, w) for w in settings["wordFilter"]) or count_links(body) > settings["maxLinks"]:
+        if self._screened(body, settings):
             status = "pending"
         honeypot = isinstance(data.get("website"), str) and data["website"].strip() != ""
         if honeypot:
@@ -897,6 +909,11 @@ class ContentService:
         if honeypot:
             shown["status"] = "pending"
         return self.comment_json(shown)
+
+    def _screened(self, body: str, settings: Record) -> bool:
+        """Whether the word filter or the link limit sends a body to moderation."""
+        lowered = body.lower()
+        return any(self._word_in(lowered, w) for w in settings["wordFilter"]) or count_links(body) > settings["maxLinks"]
 
     @staticmethod
     def _word_in(text: str, word: str) -> bool:
@@ -941,22 +958,31 @@ class ContentService:
         if len(body) > 5000:
             raise bad("body is at most 5000 characters", "body")
         comment["body"], comment["editedAt"] = body, self.now()
-        await self.store.save_comment(comment)
+        fields: Record = {"body": body, "editedAt": comment["editedAt"]}
+        back = comment["status"] == "approved" and self._screened(body, await self.get_settings())
+        if back:  # an edit is screened like a new comment: the filter and the link limit apply again
+            comment["status"] = fields["status"] = "pending"
+        await self.store.update_comment(comment_id, fields)
+        if back:
+            await self._sync_count(comment["articleId"])
+            article = await self.store.get_article(comment["articleId"])
+            if article:
+                self._notify_pending(article, comment)
         return self.comment_json(comment)
 
     async def delete_comment(self, comment_id: str, actor: Actor) -> None:
         comment = await self._own_comment(comment_id, actor)
-        comment["status"] = "deleted"
-        await self.store.save_comment(comment)
+        await self.store.update_comment(comment_id, {"status": "deleted"})
         self._resolve_notification(comment_id)
         await self._sync_count(comment["articleId"])
         await self.audit(actor, "content.comment.delete", f"comment:{comment_id}", "byAuthor", {"byAuthor": True})
 
     async def report_comment(self, comment_id: str, data: Any, actor: Actor) -> None:
         comment = await self.store.get_comment(comment_id)
-        visible = comment is not None and (comment["status"] == "approved" or (
-            comment["status"] == "pending" and actor.user_id is not None and comment.get("authorUserId") == actor.user_id))
-        if comment is None or not visible:
+        if comment is None or comment["status"] != "approved":  # only a comment the public can see is reported
+            raise not_found("comment not found")
+        article = await self.store.get_article(comment["articleId"])
+        if article is None or article["status"] != "published" or article.get("commentsMode") == "hidden":
             raise not_found("comment not found")
         reason = data.get("reason") if isinstance(data, dict) else None
         if not isinstance(reason, str) or not reason.strip() or len(reason) > 500:
@@ -968,22 +994,18 @@ class ContentService:
             raise ContentError(401, "sign in to report a comment")
         if ip_hash and await self.store.count_recent_reports_by_ip(ip_hash, now - timedelta(hours=1)) >= settings["guestRateLimitPerHour"]:
             raise ContentError(429, "too many reports, try again later")
-        added = await self.store.add_report({"id": self.new_id(), "commentId": comment_id, "reason": reason.strip(),
+        count = await self.store.add_report({"id": self.new_id(), "commentId": comment_id, "reason": reason.strip(),
                                              "reporterUserId": actor.user_id, "reporterIp": None if actor.user_id else ip_hash,
                                              "createdAt": now})
-        if not added:  # the same reporter again: nothing changes
+        if count is None:  # the same reporter again: nothing changes
             return
-        comment["reportCount"] = comment.get("reportCount", 0) + 1
         threshold = settings["reportThreshold"]
-        back = comment["status"] == "approved" and threshold > 0 and comment["reportCount"] >= threshold
-        if back:
-            comment["status"] = "pending"
-        await self.store.save_comment(comment)
-        if back:
+        if threshold > 0 and count >= threshold:
+            await self.store.update_comment(comment_id, {"status": "pending"})
             await self._sync_count(comment["articleId"])
-            article = await self.store.get_article(comment["articleId"])
-            if article:
-                self._notify_pending(article, comment)
+            comment["status"] = "pending"
+            comment["reportCount"] = count
+            self._notify_pending(article, comment)
             await self.audit(actor, "content.comment.reported", f"comment:{comment_id}", "back to pending")
 
     # -- public articles --------------------------------------------------------------------------------------------

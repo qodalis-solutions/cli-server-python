@@ -67,7 +67,9 @@ async def test_settings_defaults_validation_and_update(env):
     changed = await settings(env, wordFilter=[" casino ", "", "spam"], maxLinks=1)
     assert changed["wordFilter"] == ["casino", "spam"] and changed["maxLinks"] == 1 and changed["editWindowMinutes"] == 15
     assert (await env.c.get(f"{ADMIN}/settings", headers=EDITOR)).json() == changed
-    for bad_patch in ({"bogus": 1}, {"maxLinks": -1}, {"allowGuests": "yes"}, {"defaultCommentsMode": "x"}, {"wordFilter": "a"}):
+    # Unknown settings are ignored, not an error
+    assert (await env.c.put(f"{ADMIN}/settings", headers=EDITOR, json={"bogus": 1})).status_code == 200
+    for bad_patch in ({"maxLinks": -1}, {"allowGuests": "yes"}, {"defaultCommentsMode": "x"}, {"wordFilter": "a"}):
         assert (await env.c.put(f"{ADMIN}/settings", headers=EDITOR, json=bad_patch)).status_code == 400, bad_patch
     # The default comments mode is the one new articles get
     await settings(env, defaultCommentsMode="closed")
