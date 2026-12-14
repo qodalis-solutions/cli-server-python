@@ -38,6 +38,17 @@ class MemoryMessagingStore(MessagingStore):
             self._messages[message["id"]] = _c(message)
             self._events.append(_c(event))
 
+    async def insert_messages(self, items: list[tuple[Record, Record]]) -> None:
+        async with self._lock:
+            keys = [m.get("idempotencyKey") for m, _ in items if m.get("idempotencyKey")]
+            taken = {m.get("idempotencyKey") for m in self._messages.values()}
+            for k in keys:
+                if k in taken:
+                    raise DuplicateIdempotencyKey(k)
+            for message, event in items:
+                self._messages[message["id"]] = _c(message)
+                self._events.append(_c(event))
+
     async def release_idempotency_keys(self, key: str, before: datetime) -> int:
         n = 0
         async with self._lock:

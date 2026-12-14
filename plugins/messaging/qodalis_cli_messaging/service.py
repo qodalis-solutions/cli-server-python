@@ -577,18 +577,21 @@ class MessagingService:
         # Push and chat: one message per recipient (a retry never repeats a delivery that worked for another device or chat);
         # email keeps one message for all its recipients
         groups = [kept] if channel == "email" else [[a] for a in kept]
-        ids: list[str] = []
+        batch: list[tuple[Record, Record]] = []
         for n, to in enumerate(groups):
             message = {**base, "id": base["id"] if n == 0 else new_id(), "to": to,
                        "idempotencyKey": f"{key}#{n + 1}" if key and n > 0 else key}
             detail = f"dropped: {'; '.join(dropped)}" if n == 0 and dropped else None
-            try:
-                await self.store.insert_message(message, {"messageId": message["id"], "status": "queued", "at": now, "detail": detail})
-            except DuplicateIdempotencyKey:  # two sends of one key raced (another process): the first message wins
-                existing = await self._first_with_key(key or "", now - DAY)
-                if existing is None:
-                    raise
-                return existing
+            batch.append((message, {"messageId": message["id"], "status": "queued", "at": now, "detail": detail}))
+        try:
+            await self.store.insert_messages(batch)  # one transaction: a repeat of the key finds every id
+        except DuplicateIdempotencyKey:  # two sends of one key raced (another process): the first message wins
+            existing = await self._first_with_key(key or "", now - DAY)
+            if existing is None:
+                raise
+            return existing
+        ids: list[str] = []
+        for message, _ in batch:
             await self.audit("messaging.send", caller, f"messaging:message/{message['id']}", "Message queued", {"id": message["id"]})
             await self._publish(message)
             ids.append(message["id"])
