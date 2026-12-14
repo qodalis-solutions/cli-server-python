@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 
-from qodalis_cli.paging import PagingError, matches, parse_page, slice_page
+from qodalis_cli_server_abstractions.paging import PagingError, matches, parse_page, slice_page
 from qodalis_cli_server_abstractions.audit import AuditEntry, AuditQueryOptions
 
 if TYPE_CHECKING:
