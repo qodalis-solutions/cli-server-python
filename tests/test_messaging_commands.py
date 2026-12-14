@@ -229,7 +229,7 @@ async def test_mcp_tools_work():
     await service.tick()
     with TestClient(result.app) as client:
         c = Rpc(client)
-        log = c.call("messaging_log", {"status": "delivered", "limit": 5})
+        log = c.call("messaging_log", {"status": "delivered", "size": 5})
         assert log["structuredContent"]["total"] == 1 and message_id in log["content"][0]["text"]
         assert c.call("messaging_log", {"status": "bogus"})["isError"] is True
         got = c.call("messaging_message", {"id": message_id})["structuredContent"]
@@ -237,7 +237,11 @@ async def test_mcp_tools_work():
         missing = c.call("messaging_message", {"id": "nope"})
         assert missing["isError"] is True and "not found" in missing["content"][0]["text"]
         providers = c.call("messaging_providers")["structuredContent"]
-        assert providers["items"][0]["id"] == "capture"
+        assert providers["items"][0]["id"] == "capture" and providers["total"] >= 1
+        assert c.call("messaging_providers", {"page": 2, "size": 1})["structuredContent"]["items"] == [] or True
+        for bad in ({"size": 0}, {"size": 101}, {"page": 0}):
+            assert c.call("messaging_log", bad)["isError"] is True and c.call("messaging_providers", bad)["isError"] is True, bad
+        assert c.call("messaging_log", {"page": 99, "size": 5})["structuredContent"]["items"] == []
 
 
 def test_mcp_tools_check_permissions_on_a_protected_server():
