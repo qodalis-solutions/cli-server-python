@@ -285,3 +285,19 @@ def test_an_anonymous_caller_stays_locked_out_of_the_cli_api_on_a_protected_serv
         assert client.get("/api/v1/qcli/jobs").status_code == 401
         assert client.get("/api/qcli/fs/ls", params={"path": "/"}).status_code == 401
         assert client.get(f"{PUBLIC}/articles").status_code == 200
+
+
+async def test_sizes_sorts_the_guest_limit_and_id_only_article_routes(env):
+    for path in (f"{PUBLIC}/articles/{env.a['slug']}/comments", f"{PUBLIC}/articles", f"{ADMIN}/articles", f"{ADMIN}/comments"):
+        for size in (0, 101, -1):
+            res = await env.c.get(path, params={"size": size})
+            assert res.status_code == 400 and res.json()["field"] == "size", (path, size)
+    for path in (f"{PUBLIC}/articles", f"{ADMIN}/articles", f"{ADMIN}/comments"):
+        assert (await env.c.get(path, params={"sort": "nonsense"})).status_code == 400, path
+    assert (await env.c.put(f"{ADMIN}/settings", json={"guestRateLimitPerHour": 0})).status_code == 400
+    assert (await env.c.put(f"{ADMIN}/settings", json={"guestRateLimitPerHour": 1})).status_code == 200
+    # Updating, deleting and the revisions take the id, never a slug
+    assert (await env.c.put(f"{ADMIN}/articles/{env.a['slug']}", json={"title": "x"})).status_code == 404
+    assert (await env.c.delete(f"{ADMIN}/articles/{env.a['slug']}")).status_code == 404
+    assert (await env.c.get(f"{ADMIN}/articles/{env.a['slug']}/revisions")).status_code == 404
+    assert (await env.c.put(f"{ADMIN}/articles/{env.a['id']}", json={"title": "ok"})).status_code == 200
