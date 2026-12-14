@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
+
+from qodalis_cli.paging import matches, parse_page, slice_page
 
 
 def create_ws_clients_router(
@@ -16,8 +18,19 @@ def create_ws_clients_router(
 
     @router.get("/ws/clients")
     async def get_ws_clients(
+        request: Request,
         _user: dict[str, Any] = Depends(auth_dependency),
-    ) -> list[dict[str, Any]]:
-        return event_socket_manager.get_clients()
+    ) -> Any:
+        clients = event_socket_manager.get_clients()
+        paging = parse_page(request.query_params)
+        if paging is None:
+            return clients
+        q = request.query_params.get("q")
+        rows = [
+            c for c in clients
+            if matches(q, *(str(c.get(k) or "") for k in ("id", "userName", "userId", "remoteAddress", "type", "sessionId")))
+        ]
+        rows.sort(key=lambda c: str(c.get("connectedAt") or ""), reverse=True)
+        return slice_page(rows, *paging)
 
     return router

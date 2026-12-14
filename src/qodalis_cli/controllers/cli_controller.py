@@ -33,6 +33,7 @@ from ..services.cli_command_executor_service import (
 from ..services.cli_command_registry import ICliCommandRegistry
 from ..services.cli_output_limits import DEFAULT_MAX_TABLE_ROWS, apply_output_limits
 from ..services.cli_prompt_streams import CliPromptStreams
+from ..paging import matches, parse_page, slice_page
 from ..security import get_auth_context, missing_processor_permissions
 
 logger = logging.getLogger(__name__)
@@ -203,7 +204,7 @@ def create_cli_router(
         return capabilities
 
     @router.get("/commands")
-    async def get_commands() -> list[dict[str, Any]]:
+    async def get_commands(request: Request) -> Any:
         # A command added by a module is listed under the module's name unless it names a module itself
         module_of = getattr(registry, "module_of", None)
         descriptors = []
@@ -213,7 +214,16 @@ def create_cli_router(
             if module:
                 descriptor["module"] = module
             descriptors.append(descriptor)
-        return descriptors
+        paging = parse_page(request.query_params)
+        if paging is None:
+            return descriptors
+        q = request.query_params.get("q")
+        rows = [
+            d for d in descriptors
+            if matches(q, d.get("command"), d.get("description"), *(d.get("aliases") or []))
+        ]
+        rows.sort(key=lambda d: (str(d.get("command", "")).lower(), str(d.get("command", ""))))
+        return slice_page(rows, *paging)
 
     @router.get("/commands/stats")
     async def get_command_stats() -> dict[str, Any]:
