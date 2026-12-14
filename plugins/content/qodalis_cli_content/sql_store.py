@@ -92,7 +92,7 @@ class SqlContentStore(ContentStore):
                     pass
                 message = str(exc).lower()
                 if isinstance(exc, Exception) and not isinstance(exc, ContentError) and any(
-                        w in message for w in ("unique", "duplicate", "primary key")):
+                        w in message for w in _CONFLICT_WORDS):
                     raise ContentError(409, "slug or sourceUrl already taken") from exc
                 raise
 
@@ -701,3 +701,30 @@ class SqlContentStore(ContentStore):
             pending = (await db.query(f"SELECT COUNT(*) AS n FROM {self._t(d, 'ContentComments')} WHERE {q('Status')} = 'pending'"))[0]["n"]
             sources = (await db.query(f"SELECT COUNT(*) AS n FROM {self._t(d, 'ContentSources')}"))[0]["n"]
         return {"articles": counts, "pendingComments": int(pending), "sources": int(sources)}
+
+
+_CONFLICT_WORDS = ("unique", "duplicate", "primary key", "deadlock", "could not serialize", "serialization failure", "lock wait timeout")
+
+
+def _conflict_as_409(fn: Any) -> Any:
+    """A race lost on a write outside a transaction (unique or primary key violation, deadlock, serialization failure) is a 409."""
+    import functools
+
+    @functools.wraps(fn)
+    async def wrapper(*args: Any, **kwargs: Any) -> Any:
+        try:
+            return await fn(*args, **kwargs)
+        except ContentError:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            if any(w in str(exc).lower() for w in _CONFLICT_WORDS):
+                raise ContentError(409, "the data changed meanwhile, try again") from exc
+            raise
+
+    return wrapper
+
+
+for _name in ("set_comment_count", "delete_source", "save_source", "add_revision", "prune_revisions", "save_comment", "update_comment",
+              "set_settings", "delete_article", "save_category", "delete_category", "bulk_set_status"):
+    if hasattr(SqlContentStore, _name):
+        setattr(SqlContentStore, _name, _conflict_as_409(getattr(SqlContentStore, _name)))

@@ -2,16 +2,41 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
+import ipaddress
 import hmac
 import json
 import re
+import socket
+import urllib.parse
 from typing import Any
 
 import httpx
 
 from .model import (CHANNELS, ICliMessageProvider, OutboundMessage, ProviderDeps, ProviderError, ProviderSendResult,
                     ProviderSettingDefinition, ProviderSettingsError, ProviderType)
+
+
+def _blocked(ip: Any) -> bool:
+    """Loopback, private, link-local, CGNAT, ULA, multicast, unspecified, reserved (IPv4-mapped IPv6 judged by the IPv4)."""
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    return (ip.is_loopback or ip.is_private or ip.is_link_local or ip.is_multicast or ip.is_unspecified or ip.is_reserved
+            or (isinstance(ip, ipaddress.IPv4Address) and ip in ipaddress.ip_network("100.64.0.0/10"))
+            or (isinstance(ip, ipaddress.IPv6Address) and ip in ipaddress.ip_network("fc00::/7")))
+
+
+async def check_public_target(url: str) -> None:
+    """Refuses a URL whose host resolves to a non-public address (the same rule as the content importer's feed guard); a permanent error."""
+    parts = urllib.parse.urlsplit(url)
+    host = parts.hostname or ""
+    try:
+        infos = await asyncio.to_thread(socket.getaddrinfo, host, parts.port or (443 if parts.scheme == "https" else 80), type=socket.SOCK_STREAM)
+    except OSError as exc:
+        raise ProviderError("the webhook host does not resolve", False, "network") from exc
+    if not infos or any(_blocked(ipaddress.ip_address(i[4][0].split("%")[0])) for i in infos):
+        raise ProviderError("the webhook target is not a public address", True, "blocked_target")
 
 
 class ConsoleProvider:
@@ -65,6 +90,8 @@ class WebhookProvider:
         headers = {"Content-Type": "application/json"}
         if self._secret:
             headers["X-Qcli-Signature"] = "sha256=" + hmac.new(self._secret.encode("utf-8"), body, hashlib.sha256).hexdigest()
+        if not self._deps.allow_private_hosts:
+            await check_public_target(self._url)
         try:
             res = await self._deps.http.post(self._url, content=body, headers=headers)
         except httpx.TimeoutException as exc:

@@ -25,6 +25,8 @@
     { "name": "date filter", "mode": "text", "template": "{{ d | date:'yyyy-MM-dd' }}", "data": { "d": "2026-12-14T21:05:00Z" }, "expected": "2026-12-14" },
     { "name": "date filter time", "mode": "text", "template": "{{ d | date:'dd.MM.yyyy HH:mm' }}", "data": { "d": "2026-12-14T21:05:00Z" }, "expected": "14.12.2026 21:05" },
     { "name": "upper lower", "mode": "text", "template": "{{ a | upper }} {{ b | lower }}", "data": { "a": "eur", "b": "USD" }, "expected": "EUR usd" },
+    { "name": "number filter decimal half up", "mode": "text", "template": "{{ v | number:2 }}", "data": { "v": 1.005 }, "expected": "1.01" },
+    { "name": "number filter negative half away", "mode": "text", "template": "{{ v | number:1 }}", "data": { "v": -2.25 }, "expected": "-2.3" },
     { "name": "filter on missing", "mode": "text", "template": "[{{ v | number:2 }}]", "data": {}, "expected": "[]" },
     { "name": "literal braces untouched", "mode": "text", "template": "{ single } and }}", "data": {}, "expected": "{ single } and }}" },
     { "name": "error unclosed tag", "mode": "text", "template": "Hi {{ name", "data": {}, "error": true, "position": 3 },

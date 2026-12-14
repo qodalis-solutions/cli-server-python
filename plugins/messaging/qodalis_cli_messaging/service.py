@@ -98,6 +98,7 @@ class MessagingService:
         logger: Optional[logging.Logger] = None, http: Optional[httpx.AsyncClient] = None, per_recipient_per_hour: int = 20,
         retention_days: int = 90, recipient_resolver: Optional[Resolver] = None, secret: Optional[str] = None,
         public_url: Optional[str] = None, tick_seconds: float = 2.0, provider_timeout: float = 30.0,
+        allow_private_webhook_hosts: bool = False,
     ) -> None:
         self.store = store
         self._now = now
@@ -120,9 +121,10 @@ class MessagingService:
         self.defaults: dict[tuple[str, str, str], TemplateDefault] = {}
         #: Stored providers that failed to start (type unknown, settings invalid): shown in the list.
         self.provider_errors: dict[str, str] = {}
-        self._deps = ProviderDeps(http=self._http, now=self._now, logger=self.log, allow_files=True, capture=self._capture, timeout=provider_timeout)
+        self._deps = ProviderDeps(http=self._http, now=self._now, logger=self.log, allow_files=True, capture=self._capture, timeout=provider_timeout,
+                                 allow_private_hosts=allow_private_webhook_hosts)
         self._stored_deps = ProviderDeps(http=self._http, now=self._now, logger=self.log, allow_files=False, capture=self._capture,
-                                         timeout=provider_timeout)
+                                         timeout=provider_timeout, allow_private_hosts=allow_private_webhook_hosts)
         self._task: Optional[asyncio.Task[None]] = None
         self._wake_event: Optional[asyncio.Event] = None
         self._tick_lock = asyncio.Lock()
