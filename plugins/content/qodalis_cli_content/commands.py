@@ -230,12 +230,14 @@ class _SourcesList(_Sub):
     command = "list"
     description = "Lists the feed sources: id, name, enabled, interval, last fetch, last error"
     required_permissions = [CONTENT_SOURCES]
-    parameters = [_JSON]
+    parameters = [_JSON, *CliPaging.parameters(20)]
 
     async def run(self, command: CliProcessCommand, out: CliOutput) -> int | None:
-        items = (await self.service.list_sources())["items"]
+        page = _page(command)
+        result = await self.service.list_sources({"skip": page.skip, "take": page.take})
+        items = result["items"]
         if _flag(command, "json"):
-            out.text(json.dumps({"items": items}, indent=2, ensure_ascii=False))
+            out.text(json.dumps(result, indent=2, ensure_ascii=False))
             return 0
         if not items:
             out.info("No sources")
@@ -243,6 +245,7 @@ class _SourcesList(_Sub):
         out.table(
             [[s["id"], s["name"], s["enabled"], s["intervalMinutes"], s["lastFetchedAt"] or "", s["lastError"] or ""] for s in items],
             [col.code("Id"), col.text("Name"), col.bool("Enabled"), col.number("Every (min)"), col.datetime("Last fetch"), col.text("Last error")],
+            page=page, total=result["total"],
         )
         return 0
 

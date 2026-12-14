@@ -211,12 +211,15 @@ class _ProvidersList(_Sub):
     command = "list"
     description = "Lists the providers: type, channels, order, state"
     required_permissions = [MESSAGING_ADMIN]
-    parameters = [_JSON]
+    parameters = [_JSON, *CliPaging.parameters(20)]
 
     async def run(self, command: CliProcessCommand, out: CliOutput) -> int | None:
-        items = (await self.service.list_providers(terminal_caller()))["items"]
+        paging = CliPaging.from_command(command, 20)
+        size = min(paging.take, 100)
+        result = await self.service.list_providers(terminal_caller(), {"skip": paging.skip, "take": size})
+        items = result["items"]
         if _flag(command, "json"):
-            out.text(json.dumps({"items": items}, indent=2, ensure_ascii=False))
+            out.text(json.dumps(result, indent=2, ensure_ascii=False))
             return 0
         if not items:
             out.info("No providers.")
@@ -226,6 +229,7 @@ class _ProvidersList(_Sub):
               ("enabled" if p["enabled"] else "disabled") + (" (certificate not verified)" if p.get("certificateVerified") is False else ""),
               "code" if p.get("readOnly") else "stored"] for p in items],
             [col.code("Id"), col.text("Type"), col.text("Channels"), col.number("Order"), col.text("State"), col.text("Source")],
+            page=CliPageRequest(paging.skip, size), total=result["total"],
         )
         return 0
 
@@ -256,16 +260,20 @@ class _TemplatesList(_Sub):
     command = "list"
     description = "Lists the templates (defaults and overrides)"
     required_permissions = [MESSAGING_MANAGE]
-    parameters = [_JSON]
+    parameters = [_JSON, *CliPaging.parameters(20)]
 
     async def run(self, command: CliProcessCommand, out: CliOutput) -> int | None:
-        items = (await self.service.list_templates(terminal_caller()))["items"]
+        paging = CliPaging.from_command(command, 20)
+        size = min(paging.take, 100)
+        result = await self.service.list_templates(terminal_caller(), {"skip": paging.skip, "take": size})
+        items = result["items"]
         if _flag(command, "json"):
-            out.text(json.dumps({"items": items}, indent=2, ensure_ascii=False))
+            out.text(json.dumps(result, indent=2, ensure_ascii=False))
             return 0
         out.table(
             [[t["key"], t["channel"], t["language"], t["version"], "default" if t["isDefault"] else "override"] for t in items],
             [col.code("Key"), col.text("Channel"), col.text("Language"), col.number("Version"), col.text("Source")],
+            page=CliPageRequest(paging.skip, size), total=result["total"],
         )
         return 0
 
@@ -313,9 +321,9 @@ class _SuppressList(_Sub):
 
     async def run(self, command: CliProcessCommand, out: CliOutput) -> int | None:
         paging = CliPaging.from_command(command, 20)
-        size = min(paging.take, 200)
+        size = min(paging.take, 100)
         result = await self.service.list_suppressions(terminal_caller(), {
-            "channel": _arg(command, "channel"), "q": _arg(command, "q"), "size": size, "page": paging.skip // size + 1,
+            "channel": _arg(command, "channel"), "q": _arg(command, "q"), "skip": paging.skip, "take": size,
         })
         if _flag(command, "json"):
             out.text(json.dumps(result, indent=2, ensure_ascii=False))

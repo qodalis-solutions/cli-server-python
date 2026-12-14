@@ -325,12 +325,14 @@ class MessagingService:
                 return self._default_record(d)
         return None
 
-    async def list_templates(self, caller: MessagingCaller) -> Record:
+    async def list_templates(self, caller: MessagingCaller, q: Optional[dict[str, Any]] = None) -> Record:
         self.require(caller, MESSAGING_MANAGE)
+        skip, take = self.paging(q or {})
         out: dict[tuple[str, str, str], Record] = {k: self._default_record(d) for k, d in self.defaults.items()}
         for o in await self.store.list_templates():
             out[(o["key"], o["channel"], o["language"])] = o
-        return {"items": [self.template_json(v) for _, v in sorted(out.items())]}
+        ordered = [self.template_json(v) for _, v in sorted(out.items())]
+        return {"items": ordered[skip:skip + take], "total": len(ordered)}
 
     @staticmethod
     def check_channel(channel: Any) -> str:
@@ -885,18 +887,31 @@ class MessagingService:
                 raise MessagingError(f"{name} must be a date", 400, name)
             return d
 
-        def number(v: Any, default: int) -> int:
-            try:
-                return int(v) if v not in (None, "") else default
-            except (TypeError, ValueError):
-                return default
-
-        size = min(max(number(q.get("size"), 20), 1), 100)
-        page = max(number(q.get("page"), 1), 1)
+        skip, size = self.paging(q)
         to = one(q.get("to"))
         return MessageQuery(status=status, channel=channel, to=to.lower() if to else None, template=one(q.get("template")),
                             tag=one(q.get("tag")), since=date(q.get("since"), "since"), until=date(q.get("until"), "until"),
-                            skip=(page - 1) * size, take=size)
+                            skip=skip, take=size)
+
+    @staticmethod
+    def paging(q: dict[str, Any]) -> tuple[int, int]:
+        """``(skip, take)`` of a list request: ``page`` (>= 1, default 1) and ``size`` (1..100, default 20), else a 400 (no clamping).
+        The terminal commands pass ``skip`` / ``take`` themselves."""
+        def whole(v: Any, name: str, low: int, high: Optional[int], default: int) -> int:
+            if v in (None, ""):
+                return default
+            try:
+                n = int(v)
+            except (TypeError, ValueError, OverflowError):
+                n = low - 1
+            if isinstance(v, bool) or n < low or (high is not None and n > high):
+                raise MessagingError(f"{name} must be a whole number from {low}" + (f" to {high}" if high else ""), 400, name)
+            return n
+
+        if q.get("take") not in (None, ""):
+            return whole(q.get("skip"), "skip", 0, None, 0), whole(q.get("take"), "take", 1, 100, 20)
+        size = whole(q.get("size"), "size", 1, 100, 20)
+        return (whole(q.get("page"), "page", 1, None, 1) - 1) * size, size
 
     async def list_messages(self, caller: MessagingCaller, query: MessageQuery) -> Record:
         self.require(caller, MESSAGING_READ)
@@ -974,16 +989,9 @@ class MessagingService:
     async def list_suppressions(self, caller: MessagingCaller, q: dict[str, Any]) -> Record:
         self.require(caller, MESSAGING_ADMIN)
 
-        def number(v: Any, default: int) -> int:
-            try:
-                return int(v) if v not in (None, "") else default
-            except (TypeError, ValueError):
-                return default
-
-        size = min(max(number(q.get("size"), 50), 1), 200)
-        page = max(number(q.get("page"), 1), 1)
+        skip, size = self.paging(q)
         channel = self.check_channel(q["channel"]) if isinstance(q.get("channel"), str) and q["channel"] else None
-        items, total = await self.store.list_suppressions(channel, q["q"] if isinstance(q.get("q"), str) and q["q"] else None, (page - 1) * size, size)
+        items, total = await self.store.list_suppressions(channel, q["q"] if isinstance(q.get("q"), str) and q["q"] else None, skip, size)
         return {"items": [self.suppression_json(s) for s in items], "total": total}
 
     async def add_suppression(self, caller: MessagingCaller, body: Any) -> Record:
@@ -1064,8 +1072,9 @@ class MessagingService:
             out["error"] = self.provider_errors[provider_id]
         return out
 
-    async def list_providers(self, caller: MessagingCaller) -> Record:
+    async def list_providers(self, caller: MessagingCaller, q: Optional[dict[str, Any]] = None) -> Record:
         self.require(caller, MESSAGING_ADMIN)
+        skip, take = self.paging(q or {})
         stored = {p["id"]: p for p in await self.store.list_providers()}
         items = []
         for pid in dict.fromkeys([*self.providers.keys(), *stored.keys()]):
@@ -1074,7 +1083,7 @@ class MessagingService:
                 j.update(type=stored[pid]["type"], channels=stored[pid]["channels"], priority=stored[pid]["priority"], enabled=stored[pid]["enabled"])
             items.append(j)
         items.sort(key=lambda p: (p["priority"], p["id"]))
-        return {"items": items}
+        return {"items": items[skip:skip + take], "total": len(items)}
 
     async def _save_provider(self, caller: MessagingCaller, provider_id: str, body: Any, creating: bool) -> Record:
         self.require(caller, MESSAGING_ADMIN)
@@ -1231,13 +1240,15 @@ class MessagingService:
         await self.store.add_capture({"id": new_id(), "messageId": m.id, "channel": m.channel, "to": list(m.to), "subject": m.subject, "text": m.text,
                                       "html": m.html, "data": m.data, "createdAt": self.now()})
 
-    async def list_capture(self, caller: MessagingCaller) -> Record:
+    async def list_capture(self, caller: MessagingCaller, q: Optional[dict[str, Any]] = None) -> Record:
         self.require(caller, MESSAGING_READ)
+        skip, take = self.paging(q or {})
+        captured, total = await self.store.list_capture_page(skip, take)
         full = caller.can(MESSAGING_MANAGE)
         return {"items": [{"id": c["id"], "channel": c["channel"], "to": list(c["to"]) if full else [mask_address(a) for a in c["to"]],
                            "subject": c.get("subject") if full else None, "text": c.get("text") if full else None,
                            "html": c.get("html") if full else None, "data": c.get("data") if full else None, "createdAt": iso(c["createdAt"])}
-                          for c in await self.store.list_capture(200)]}
+                          for c in captured], "total": total}
 
     async def clear_capture(self, caller: MessagingCaller) -> None:
         self.require(caller, MESSAGING_MANAGE)

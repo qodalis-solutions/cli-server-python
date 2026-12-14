@@ -64,20 +64,16 @@ class MessagingMcpToolProvider:
             return _json(result, f"Message {result['id']}: {result['status']}")
 
         async def log(args: dict[str, Any], caller: MessagingCaller) -> McpToolResult:
-            try:
-                size = min(max(int(args.get("limit") or 20), 1), 100)
-            except (TypeError, ValueError):
-                size = 20
-            query = s.parse_query({k: args.get(k) for k in ("status", "channel", "to", "template")})
-            result = await s.list_messages(caller, replace(query, skip=0, take=size))
+            query = s.parse_query({k: args.get(k) for k in ("status", "channel", "to", "template", "page", "size")})
+            result = await s.list_messages(caller, query)
             text = "\n".join(f"{m['id']} {m['status']:<10} {m['channel']} {','.join(m['to'])}" for m in result["items"])
             return _json(result, text or "No messages")
 
         async def message(args: dict[str, Any], caller: MessagingCaller) -> McpToolResult:
             return _json(await s.get_message(caller, str(args.get("id") or "")))
 
-        async def providers(_: dict[str, Any], caller: MessagingCaller) -> McpToolResult:
-            return _json(await s.list_providers(caller))
+        async def providers(args: dict[str, Any], caller: MessagingCaller) -> McpToolResult:
+            return _json(await s.list_providers(caller, {k: args.get(k) for k in ("page", "size")}))
 
         return [
             McpTool(
@@ -101,7 +97,8 @@ class MessagingMcpToolProvider:
                 object_schema({
                     "status": {"type": "string", "description": f"One of: {', '.join(MESSAGE_STATUSES)}"},
                     "channel": {"type": "string"}, "to": {"type": "string"}, "template": {"type": "string"},
-                    "limit": {"type": "integer", "description": "Maximum messages (1-100)", "default": 20},
+                    "page": {"type": "integer", "description": "Page, from 1", "default": 1},
+                    "size": {"type": "integer", "description": "Messages per page (1-100)", "default": 20},
                 }),
                 _guarded(log), [MESSAGING_READ], dict(READ_ONLY),
             ),
@@ -114,7 +111,7 @@ class MessagingMcpToolProvider:
             McpTool(
                 "messaging_providers",
                 "The providers: type, channels, failover order, state (secrets masked)",
-                object_schema({}),
+                object_schema({"page": {"type": "integer", "default": 1}, "size": {"type": "integer", "description": "1-100", "default": 20}}),
                 _guarded(providers), [MESSAGING_ADMIN], dict(READ_ONLY),
             ),
         ]

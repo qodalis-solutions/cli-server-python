@@ -137,7 +137,7 @@ async def test_only_the_last_50_revisions_are_kept(env):
     for n in range(55):
         res = await env.c.put(f"{ADMIN}/articles/{a['id']}", json={"body": f"v{n}"})
         assert res.status_code == 200
-    items = (await env.c.get(f"{ADMIN}/articles/{a['id']}/revisions")).json()["items"]
+    items = (await env.c.get(f"{ADMIN}/articles/{a['id']}/revisions", params={"size": 100})).json()["items"]
     assert len(items) == 50 and items[0]["revision"] == 56 and items[-1]["revision"] == 7
 
 

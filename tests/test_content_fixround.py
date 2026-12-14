@@ -401,3 +401,45 @@ async def test_articles_record_the_login_and_the_admin_list_defaults_to_newest_e
     await env.c.put(f"{ADMIN}/articles/{env.a['id']}", json={"title": "Edited later"})
     titles = [a["title"] for a in (await env.c.get(f"{ADMIN}/articles")).json()["items"]]
     assert titles[0] == "Edited later" and titles.index("By login") == 1
+
+
+async def test_every_content_list_pages_with_a_total_a_last_page_and_size_bounds(env):
+    for n in range(7):
+        await env.c.post(f"{ADMIN}/categories", json={"name": f"Cat {n}", "position": 10 - n})
+        await env.c.post(f"{ADMIN}/sources", json={"name": f"Src {n}", "feedUrl": f"https://example.com/{n}.xml"})
+    for n in range(7):
+        await env.c.post(f"{ADMIN}/articles", json={"kind": "article", "title": f"Extra {n}", "terms": {"countries": [f"V{k}" for k in range(25)]}})
+    for n in range(6):
+        await env.c.put(f"{ADMIN}/articles/{env.a['id']}", json={"title": f"Rev {n}"})
+    for path in (f"{ADMIN}/articles", f"{ADMIN}/categories", f"{ADMIN}/sources", f"{ADMIN}/taxonomies", f"{ADMIN}/comments",
+                 f"{ADMIN}/articles/{env.a['id']}/revisions", f"{ADMIN}/taxonomies/countries/values", f"{PUBLIC}/articles"):
+        full = (await env.c.get(path, params={"size": 100})).json()
+        total = full["total"]
+        assert "items" in full and total >= len(full["items"]), path
+        for bad in ({"size": 0}, {"size": 101}, {"size": "x"}, {"page": 0}, {"page": -2}, {"page": "x"}):
+            res = await env.c.get(path, params=bad)
+            assert res.status_code == 400 and res.json()["field"] in ("size", "page"), (path, bad)
+        if total < 4:
+            continue
+        first = (await env.c.get(path, params={"page": 1, "size": 3})).json()
+        assert len(first["items"]) == 3 and first["total"] == total, path
+        pages = -(-total // 3)
+        last = (await env.c.get(path, params={"page": pages, "size": 3})).json()
+        assert len(last["items"]) == total - 3 * (pages - 1) and last["total"] == total, path
+        beyond = (await env.c.get(path, params={"page": pages + 1, "size": 3})).json()
+        assert beyond["items"] == [] and beyond["total"] == total, path
+        assert first["items"] != last["items"], path
+        assert len((await env.c.get(path)).json()["items"]) == min(20, total), path
+    cats = (await env.c.get(f"{ADMIN}/categories", params={"size": 100})).json()["items"]
+    assert [c["position"] for c in cats] == sorted(c["position"] for c in cats)  # position, then name
+    taxonomies = (await env.c.get(f"{ADMIN}/taxonomies")).json()["items"]
+    countries = next(t for t in taxonomies if t["key"] == "countries")
+    assert countries["valueCount"] == 25 and len(countries["values"]) == 20
+    assert (await env.c.get(f"{ADMIN}/taxonomies/nope/values")).status_code == 404
+
+
+async def test_public_comments_page_bounds(env):
+    path = f"{PUBLIC}/articles/{env.a['slug']}/comments"
+    for bad in ({"page": 0}, {"page": "x"}, {"size": 0}, {"size": 101}):
+        assert (await env.c.get(path, params=bad)).status_code == 400, bad
+    assert (await env.c.get(path, params={"page": 1, "size": 100})).json()["total"] >= 0
