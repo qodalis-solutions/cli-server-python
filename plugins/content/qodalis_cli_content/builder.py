@@ -78,6 +78,7 @@ class CliContentPlugin:
     #: CLI paths served without sign-in (a signed-in reader is still recognized).
     public_cli_routes: list[str] = field(default_factory=list)
     _scheduler: Any = field(default=None, repr=False)
+    _server: Any = field(default=None, repr=False)
 
     @property
     def dashboard_pages(self) -> list[Any]:
@@ -100,13 +101,23 @@ class CliContentPlugin:
     def on_mount(self, server: Any) -> None:
         """Hook called by ``CliServerResult.mount_plugin``: finds the jobs plugin's scheduler (mount it first) and
         registers ``content-publish-scheduled`` and a ``content-import:<id>`` job per source."""
+        self._server = server
         services = getattr(getattr(server, "builder", None), "plugin_services", None)
-        scheduler = self._scheduler or (services.get("jobs.scheduler") if services is not None and services.has("jobs.scheduler") else None)
-        if scheduler is not None:
-            self.bind_scheduler(scheduler)
         if services is not None and not services.has("content"):
             services.set("content", self)
+        self.find_scheduler()
         self.start_in_background()
+
+    def find_scheduler(self) -> bool:
+        """Binds the jobs plugin's scheduler when there is one (it may be mounted after this plugin: the startup looks again)."""
+        if self.importer.scheduler is not None:
+            return True
+        services = getattr(getattr(self._server, "builder", None), "plugin_services", None)
+        scheduler = self._scheduler or (services.get("jobs.scheduler") if services is not None and services.has("jobs.scheduler") else None)
+        if scheduler is None:
+            return False
+        self.bind_scheduler(scheduler)
+        return True
 
     def bind_scheduler(self, scheduler: Any) -> None:
         self._scheduler = scheduler
@@ -174,7 +185,7 @@ class CliContentBuilder:
         result); the tables are the migration source ``qcli-content`` of that database."""
         from .sql_store import SqlContentStore
 
-        registry = getattr(databases, "databases", databases)
+        registry = databases if hasattr(databases, "require") else databases.databases
         runner = registry.require(name)
         store = SqlContentStore(runner.options.connection, table_prefix=runner.options.table_prefix,
                                 schema=runner.options.schema, tables=dict(runner.options.tables or {}))
@@ -292,6 +303,7 @@ class CliContentBuilder:
             await importer.sync_all()
 
         service.startup = startup
+        plugin: CliContentPlugin
         plugin = CliContentPlugin(
             prefix=CONTENT_PREFIX,
             router=create_content_router(service),
@@ -310,4 +322,10 @@ class CliContentBuilder:
             public_cli_routes=[f"{CONTENT_PUBLIC_PREFIX}/*"],
             _scheduler=self._scheduler,
         )
+
+        async def start_with_jobs() -> None:
+            plugin.find_scheduler()  # the jobs plugin may have been mounted after this one
+            await startup()
+
+        service.startup = start_with_jobs
         return plugin

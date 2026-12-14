@@ -28,6 +28,7 @@ jobs:
           pip install ./plugins/weather
           pip install ./plugins/docker
           pip install ./plugins/jobs
+          pip install ./plugins/content
           pip install ./plugins/audit
           pip install ./plugins/users
           pip install ./plugins/admin
@@ -124,6 +125,24 @@ jobs:
         with:
           password: ${{ secrets.PYPI_TOKEN }}
           packages-dir: dist-plugin-databases/
+          skip-existing: true
+          verbose: true
+          attestations: false
+
+      # The wheel embeds the Console's Content page from the npm package @qodalis/console-module-content
+      - name: Build content plugin
+        run: |
+          npm install --no-save --no-package-lock --ignore-scripts --prefix plugins/content @qodalis/console-module-content
+          python plugins/content/scripts/copy_console.py
+          test -f plugins/content/qodalis_cli_content/console/extension.js
+          python -m build plugins/content/ --outdir dist-plugin-content/
+          python -m zipfile -l dist-plugin-content/*.whl | grep -q "qodalis_cli_content/console/extension.js"
+
+      - name: Publish content plugin to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          password: ${{ secrets.PYPI_TOKEN }}
+          packages-dir: dist-plugin-content/
           skip-existing: true
           verbose: true
           attestations: false

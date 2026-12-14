@@ -1399,6 +1399,7 @@ Each plugin is a separate package under [`plugins/`](plugins) with its own READM
 | [`qodalis-cli-server-plugin-jobs`](plugins/jobs/README.md) | `qodalis_cli_jobs` | Scheduled background jobs with history and logs; per-job `max_concurrent_runs` and overlap policy (skip, queue, cancel), retries holding their slot ([Concurrency](plugins/jobs/README.md#concurrency)) |
 | [`qodalis-cli-server-plugin-config-redis`](plugins/config-redis/README.md) | `qodalis_cli_config_redis` | `CliRedisConfigStore`: a [config provider](#config-providers)'s settings in Redis, one hash per section, versioned writes checked atomically |
 | [`qodalis-cli-server-plugin-databases`](plugins/databases/README.md) | `qodalis_cli_databases` | The server's PostgreSQL, MySQL, SQL Server and SQLite databases: stats (size, connections, load, largest tables) and versioned schema migrations under a lock with history and runs; the API (`/api/v1/qcli/databases`), terminal `databases`, MCP tools and the Console's Databases page |
+| [`qodalis-cli-server-plugin-content`](plugins/content/README.md) | `qodalis_cli_content` | Articles and news links (slugs with redirects, scheduling, categories, tags, taxonomies, revisions), RSS/Atom feed importers as jobs, moderated comments and a public API with feeds and a sitemap; in memory or in a database of the databases plugin; the API (`/api/v1/qcli/content`, public `/api/qcli/content/public`), terminal `content`, MCP tools and the Console's Content page |
 | [`qodalis-cli-server-plugin-filesystem`](plugins/filesystem/README.md) | `qodalis_cli_filesystem` | `IFileStorageProvider` with in-memory and OS providers (installed with the server) |
 | [`...-filesystem-json`](plugins/filesystem-json/README.md), [`-sqlite`](plugins/filesystem-sqlite/README.md), [`-s3`](plugins/filesystem-s3/README.md) | `qodalis_cli_filesystem_json`, `_sqlite`, `_s3` | Persistent file storage |
 | [`qodalis-cli-server-plugin-data-explorer`](plugins/data-explorer/README.md) | `qodalis_cli_data_explorer` | Data explorer routes and executor |
@@ -1605,6 +1606,7 @@ from a plugin's `module`, or by `add_module`; permissions enforced on a protecte
 |---|---|---|
 | [admin](plugins/admin/README.md#terminal-commands) | `admin status [--history]`, `admin plugins [list\|show\|enable\|disable <id>\|deps\|search\|info\|installed\|install\|update\|remove]` (plan with `--dry-run`; disable and remove ask first), `admin updates [check]`, `admin console [list\|search\|info\|config\|install\|update\|remove]` (remove asks first), `admin clients`, `admin logs [--level] [--search] [--service] [--since] [-n]`, `admin restart [--yes]` (asks first) | `admin:access`; `logs` also `logs:read`; `restart` also `server:restart`; plugin changes `plugins:install`, Console plugin changes `console:install`; `updates` `updates:read` or `plugins:install` |
 | [databases](plugins/databases/README.md#terminal-commands) | `databases list\|stats\|migrations\|runs\|up\|down` | `databases:read`; `up`/`down` `databases:migrate` |
+| [content](plugins/content/README.md#terminal-commands) | `content articles list\|show\|publish\|hide\|rm`, `content sources list\|fetch`, `content comments queue\|approve\|spam\|rm`, `content stats` | `content:read`; `publish` `content:publish`; `hide` `content:write`; `rm` `content:admin`; sources `content:sources`; comments `comments:moderate` |
 | [docs](plugins/docs/README.md#terminal-commands) | `docs list [--group]`, `docs read <slug>` | none |
 | [public-api](plugins/public-api/README.md#terminal-commands) | `api usage [--user <name\|id>] [--days N]` | none for your own; `tokens:read` for another account |
 | [aws](plugins/aws/README.md#terminal-commands) | `aws configure\|status\|s3\|ec2\|lambda\|cloudwatch\|sns\|sqs\|iam\|ecs\|dynamodb ...` | `aws:read`; changes also `aws:write` |
@@ -1698,7 +1700,7 @@ Every package in this repository (`qodalis-cli-server`, `qodalis-cli-server-abst
 python -m venv .venv && source .venv/bin/activate
 pip install -e packages/abstractions/ -e plugins/filesystem/ -e plugins/filesystem-json/ \
     -e plugins/databases/ -e plugins/filesystem-sqlite/ -e plugins/filesystem-s3/ -e plugins/weather/ -e plugins/docker/ \
-    -e plugins/jobs/ -e plugins/audit/ -e plugins/users/ -e plugins/admin/ -e plugins/config-redis/
+    -e plugins/jobs/ -e plugins/content/ -e plugins/audit/ -e plugins/users/ -e plugins/admin/ -e plugins/config-redis/
 pip install -e ".[test]"
 pytest tests/ plugins/aws/tests/ plugins/config-redis/tests/   # the suite CI runs (QCLI_TEST_REDIS adds a real Redis)
 ```

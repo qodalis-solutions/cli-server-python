@@ -195,8 +195,8 @@ All endpoints are mounted at the plugin's built-in prefix (`/api/v1/qcli/jobs`).
 | GET | `/{id}/history/{exec_id}` | Execution detail with logs |
 | DELETE | `/{id}/history/{exec_id}` | Delete one finished run and its logs |
 | DELETE | `/{id}/history` | Delete every finished run of the job: `?status=` deletes only the runs with that status (e.g. `failed`) |
-| GET | `/executions` | Executions across jobs, newest first: `?job=a,b&group=&tag=&status=&since=&limit=&offset=` |
-| GET | `/stats` | Run statistics for charts: `?since=&until=&buckets=&job=&group=&tag=` (default the last 24 h in 24 columns) |
+| GET | `/executions` | Executions across jobs, newest first: `?job=a,b&group=&tag=&search=&status=&since=&limit=&offset=` |
+| GET | `/stats` | Run statistics for charts: `?since=&until=&buckets=&job=&group=&tag=&search=&status=` (default the last 24 h in 24 columns) |
 
 A job (`GET /`, `GET /{id}`, MCP `jobs_get`/`jobs_list`) has `tags`, `maxConcurrentRuns`, `runningExecutionIds` (the running
 runs' executions, oldest first; empty when idle), `currentExecutionId` (the newest of them, or `null`) and `queued`
@@ -204,7 +204,15 @@ runs' executions, oldest first; empty when idle), `currentExecutionId` (the newe
 
 `job` may be repeated or comma separated; `group` selects the jobs of that group (case-insensitive, intersected with
 `job`); `tag` (repeated or comma separated) keeps the jobs that have every tag (case-insensitive); MCP `jobs_list` takes
-`tags` the same way; `since` is an ISO 8601 time; `limit` is clamped to 1..100. Executions carry `properties`, the job's own
+`tags` the same way; `since` is an ISO 8601 time; `limit` is clamped to 1..100.
+
+**Job filters on the server** (`GET /stats` and `GET /executions`, for hosts with many jobs: no id list in the URL). Besides
+`job`: `search` (case-insensitive substring of the job's id, name, description or group), `status` (a job state: `active`,
+`running`, `paused`, `stopped` or `failing` (the last run failed); `all` is no filter), `tag` (repeatable, all must match) and
+`group`. They combine with AND and with `job`; a filter that matches no job answers empty results, not every job. On
+`/executions` a `status` that is a run status (`failed`, `completed`, ...) still filters the runs as before; only the job
+states above filter the jobs. The server announces the filters in `GET /api/qcli/capabilities` (and the versioned one) as
+`"jobs": { "filters": ["search", "status", "tag", "group"] }` when the jobs plugin is mounted (the plugin result's `job_filters`). Executions carry `properties`, the job's own
 values. `GET /stats` counts every run started in `[since, until)` (it pages through the storage's execution query, so
 any storage works) per time column by outcome (`succeeded`, `failed`, `cancelled`, `running`), with totals and per-job
 figures (`successRate`, `avgDuration`, `p95Duration`, `maxDuration`, `lastFailureAt`, the 12 newest runs as `recent`: `{ id, status, startedAt, duration }`, `id` being the execution id for `GET /{jobId}/history/{id}`); `buckets` is

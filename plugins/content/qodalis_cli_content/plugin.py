@@ -12,11 +12,11 @@ from qodalis_cli_server_abstractions.config import CliConfigSettingDefinition, C
 
 from .builder import CliContentBuilder
 
-#: The plugin, for ``builder.add_plugin`` (the marketplace's record says it for an installed copy).  The databases and jobs
-#: plugins are optional: loaded first when present.
+#: The plugin, for ``builder.add_plugin`` (the marketplace's record says it for an installed copy).  The databases plugin is
+#: optional: loaded first when present (the jobs plugin is found when the server starts, whatever its order).
 plugin = CliPluginEntryInfo(
     id="content", package="qodalis-cli-server-plugin-content", title="Content", icon="📰",
-    optional={"databases": "*", "jobs": "*"},
+    optional={"databases": "*"},
 )
 
 
