@@ -28,6 +28,7 @@ jobs:
           pip install -e plugins/weather/
           pip install -e plugins/docker/
           pip install -e plugins/jobs/
+          pip install -e plugins/content/
           pip install -e plugins/audit/
           pip install -e plugins/users/
           pip install -e plugins/admin/

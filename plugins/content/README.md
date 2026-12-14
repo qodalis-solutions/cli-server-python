@@ -1,1 +1,148 @@
 # qodalis-cli-server-plugin-content
+
+Articles and news links for Qodalis CLI servers: slugs with redirects, statuses with scheduling, categories, tags and custom
+taxonomies, SEO fields, revisions, **feed importers** (RSS and Atom, as jobs), **moderated comments**, a **public API** with
+RSS/Atom feeds and a sitemap, and the admin API, terminal commands, MCP tools and Console page to manage it all. The same
+plugin, API and JSON exist on the Node and .NET servers (design:
+`web-cli/docs/superpowers/specs/2026-12-14-content-plugin-design.md`).
+
+```bash
+pip install qodalis-cli-server-plugin-content            # in memory
+pip install "qodalis-cli-server-plugin-content[database]"  # + the databases plugin for a database store
+```
+
+## Use
+
+```python
+from qodalis_cli_content import CliContentBuilder
+
+content = (
+    CliContentBuilder()
+    .use_database(databases, "main")                    # a database of the databases plugin; no call: in memory
+    .public_base_url("https://example.com/blog")        # feed and sitemap links are <url>/<slug>
+    .add_source(id="ecb", name="ECB", feed_url="https://example.com/feed.xml",
+                require_approval=True, terms={"currencies": ["EUR"]})
+    .build()
+)
+result.mount_plugin(jobs_plugin)     # the importer and the scheduled publishing are jobs (any order: found at startup)
+result.mount_plugin(content)
+await content.start()                # optional: creates the schema and registers the jobs before the first request
+```
+
+Added as a plugin (`builder.add_plugin(entry, options)`, or installed from the marketplace) its settings are `database`
+(the databases plugin's database name; empty: in memory), `publicBaseUrl` and `cacheMaxAge`; code options are `store`,
+`sources` (list of `add_source` fields) and `fetcher`.
+
+`use_connection(sqlite_connection(...))` keeps the content in a database without the databases plugin (the tables are
+created by the store itself). `use_store(MemoryContentStore())` / any `ContentStore` is also possible. Other builder
+methods: `set_audit` (an `async def audit(entry)` or an `IAuditStore`), `set_notifications`, `set_fetcher`, `set_scheduler`,
+`set_console_dir`, `cache_max_age`.
+
+Sources given in code are upserted at startup: the fields set in code win over the stored ones, `last_fetched_at` and
+`last_error` are kept. Sources made in the Console live only in the store.
+
+## Data
+
+Tables follow the plugin table rule (`Qcli` + PascalCase; `table_prefix`, `schema` and per-table `tables` come from the
+databases runner): `QcliContentArticles`, `QcliContentSlugs`, `QcliContentCategories`, `QcliContentArticleCategories`,
+`QcliContentTags`, `QcliContentTerms`, `QcliContentRevisions`, `QcliContentSources`, `QcliContentComments`,
+`QcliContentReports`, `QcliContentSettings`. They are the migration source **`qcli-content`** (a `code` source of the
+databases plugin) on PostgreSQL, MySQL, SQL Server and SQLite; the store applies it before its first use, and `use_database`
+adds it to the database's runner so the databases plugin shows it. `SourceUrl` is unique (at most 450 characters).
+
+- **Slugs**: `[a-z0-9-]`, 1-200, generated from the title (`ț` becomes `t`, `ä` becomes `a`), `-2`, `-3` on collision. A changed
+  slug keeps the old one: `GET /articles/{old}` answers `301` on the public API and the article with `redirectedFrom` on the
+  admin API; an old slug can only be taken by its own article.
+- **Statuses**: `draft`, `scheduled` (needs `publishAt`; the job `content-publish-scheduled` runs every minute),
+  `published` (`publishedAt` set to now when missing), `hidden` (a tombstone: never public, never re-imported), `archived`.
+- **Revisions**: every create and update stores a snapshot and bumps `revision` (the last 50 are kept); a restore is an update
+  with the snapshot. `PUT` with a stale `revision` is `409`.
+- `PUT /articles/{id}` is a patch: a field left out keeps its value, `null` clears it.
+
+## Importer
+
+A source is the job `content-import:<sourceId>` (interval `intervalMinutes`, default 60; `POST /sources/{id}/fetch` runs it
+inline, also without the jobs plugin). RSS 2.0, RSS 1.0 and Atom 1.0 are read with the standard library's XML parser; a
+document with a DTD or entities is refused (no entity expansion), as is a non-http(s) URL. A request has a 20 s timeout, a
+5 MB limit and `User-Agent: QodalisCLI-Content/1.0`. Per item: the link is the `SourceUrl`; an article with that URL in any
+status (dedupe, tombstones) is skipped. A new item becomes a `link` article: excerpt = the summary without HTML, cut at a word
+boundary to `summaryLength` (default 300) with `…`, cover from an enclosure or media element only with `allowImages`,
+`language`, `terms` and `categories` of the source, `publishedAt` = the item's date, `draft` with `requireApproval`, else
+`published`, `createdBy` `importer:<id>`. The run returns `{ fetched, added, skipped }` (`error` too when the fetch failed; the
+job fails and the source keeps `lastError`).
+
+## Comments
+
+Signed-in readers comment on `open` articles; guests only with the setting `allowGuests` (then `authorName` is required).
+Status: `approved` for a user holding `comments:moderate` or with `autoApproveUsers`; `pending` otherwise and always when the
+body has a `wordFilter` word or more than `maxLinks` links; a filled honeypot field `website` answers `201` but stores `spam`.
+Guests are limited to `guestRateLimitPerHour` per hashed address (`429`; the address is the connection's: behind a proxy the
+host should set the client address). One level of replies (the parent is an approved top-level comment of the article). The
+author edits or deletes within `editWindowMinutes` (deleted comments are kept). `POST /comments/{id}/report` counts reports;
+at `reportThreshold` an approved comment goes back to `pending`. `commentCount` on the article is the approved comments. A new
+pending comment notifies moderators (kind `content.comment.pending`, permission `comments:moderate`) when the server has
+notifications. Settings: `GET|PUT /settings` (`content:admin`).
+
+## Permissions
+
+| Permission | Allows |
+|---|---|
+| `content:read` | Articles of every status, categories, taxonomies, revisions, stats |
+| `content:write` | Create, edit and hide articles, categories |
+| `content:publish` | Set `published` or `scheduled`, restore revisions |
+| `content:sources` | Sources and fetching them |
+| `comments:moderate` | The queue, status changes, reports |
+| `content:admin` | Settings, delete articles and sources |
+
+Route rules (on a protected server): the admin API needs `content:read` (GET) / `content:write` (other); `/sources` needs
+`content:sources`, `/comments` `comments:moderate`, `/settings` `content:admin`; the finer rules above are checked by the plugin.
+Every change is audited: `content.article.create|update|publish|hide|delete|restore`, `content.category.*`,
+`content.source.create|update|delete|fetch`, `content.comment.approve|spam|delete|pending`, `content.settings.update`.
+
+## Admin API — `/api/v1/qcli/content`
+
+`GET|POST /articles`, `GET|PUT|DELETE /articles/{id}` (the slug works for a read), `POST /articles/bulk`,
+`GET /articles/{id}/revisions`, `GET /articles/{id}/revisions/{rev}`, `POST /articles/{id}/revisions/{rev}/restore`,
+`GET|POST /categories`, `PUT|DELETE /categories/{id}`, `GET /taxonomies`, `GET|POST /sources`, `GET|PUT|DELETE /sources/{id}`,
+`POST /sources/{id}/fetch`, `GET /comments`, `POST /comments/bulk`, `GET|PUT /settings`, `GET /stats`. JSON is camelCase;
+errors are `{ "error", "field"? }` (400 invalid, 404, 409 slug taken or stale revision, 403 missing permission).
+List filters: `status`, `kind`, `language`, `category` (id or slug), `tag`, `source`, `q` (title, excerpt, body),
+`taxonomy.<key>=<value>`, `page`, `size` (at most 100), `sort` (`publishedAt`, `-publishedAt`, `updatedAt`, `-updatedAt`, `title`).
+
+## Public API — `/api/qcli/content/public`
+
+Anonymous, published articles with `publishedAt <= now` only: `GET /articles`, `GET /articles/{slug}`,
+`GET /articles/{slug}/comments`, `POST /articles/{slug}/comments`, `PATCH|DELETE /comments/{id}`,
+`POST /comments/{id}/report`, `GET /feed.xml` (RSS 2.0, newest 50; `language`, `category`), `GET /atom.xml`,
+`GET /sitemap.xml`. Responses carry `ETag` and `Cache-Control: public, max-age=60` (`cache_max_age`); `If-None-Match` gets
+`304`. On a server protected by the users plugin these paths are served without sign-in (the plugin declares them as
+`public_cli_routes`); a valid sign-in is still recognized, so a signed-in reader comments as themselves.
+
+## Terminal commands
+
+| Command | Permission |
+|---|---|
+| `content articles list [--status] [--source] [--q] [--json] [--skip] [--take]` | `content:read` |
+| `content articles show <id\|slug> [--json]` | `content:read` |
+| `content articles publish <id>...` | `content:publish` |
+| `content articles hide <id>...` | `content:write` |
+| `content articles rm <id>... [--yes]` (asks first) | `content:admin` |
+| `content sources list [--json]`, `content sources fetch <id>...` | `content:sources` |
+| `content comments queue [--json] [--skip] [--take]`, `content comments approve\|spam\|rm <id>...` | `comments:moderate` |
+| `content stats [--json]` | `content:read` |
+
+## MCP tools
+
+`content_articles_list`, `content_article_get`, `content_comments_queue` (read only), `content_articles_update_status`,
+`content_comments_moderate`, `content_sources_fetch` (left out in read-only mode). Each needs the permission of its command.
+
+## Console page
+
+`@qodalis/console-module-content` (group `content`, permission `content:read`) is embedded in the package (`console/`) and
+served at `/qcli/modules/content` when mounted. `python scripts/copy_console.py` copies it from the sibling `qodalis-console`
+checkout or the npm package; without a build the plugin works and logs a warning.
+
+## Tests
+
+`pytest tests/test_content_*.py` (from the repository root): every store (memory, SQLite, SQLite through the databases
+plugin), recorded RSS/Atom files (no network), permissions on every route, jobs, commands, MCP and a protected server.

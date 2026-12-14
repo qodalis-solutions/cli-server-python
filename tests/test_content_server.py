@@ -24,7 +24,7 @@ RSS = "https://ecb.example/feed.xml"
 MCP = "/api/qcli/mcp"
 
 
-def server(*, jobs: bool = True, protected: bool = False, mcp: Any = True, sources: bool = True, db: bool = False, clock: Clock | None = None):
+def server(*, jobs: bool = True, jobs_first: bool = True, protected: bool = False, mcp: Any = True, sources: bool = True, db: bool = False, clock: Clock | None = None):
     result = create_cli_server(CliServerOptions(mcp=mcp))
     users = protect(result) if protected else None
     feeds = Feeds({RSS: "rss.xml"})
@@ -37,9 +37,11 @@ def server(*, jobs: bool = True, protected: bool = False, mcp: Any = True, sourc
     if sources:
         builder.add_source(id="ecb", name="ECB", feed_url=RSS, interval_minutes=15, require_approval=True, terms={"currencies": ["EUR"]})
     plugin = builder.build()
-    if jobs:
+    if jobs and jobs_first:
         result.mount_plugin(CliJobsBuilder().build())
     result.mount_plugin(plugin)
+    if jobs and not jobs_first:
+        result.mount_plugin(CliJobsBuilder().build())
     return result, plugin, users, feeds
 
 
@@ -95,6 +97,14 @@ def test_jobs_scheduled_publishing_and_one_import_job_per_source():
         assert {j["id"]: j for j in client.get("/api/v1/qcli/jobs").json()}["content-import:late"]["interval"] == "45m"
         client.delete(f"{ADMIN}/sources/late")
         assert {j["id"]: j for j in client.get("/api/v1/qcli/jobs").json()}["content-import:late"]["status"] == "stopped"
+
+
+def test_the_jobs_plugin_mounted_after_the_content_plugin_gets_the_jobs_too():
+    result, _, _, _ = server(jobs_first=False)
+    with TestClient(result.app) as client:
+        client.get(f"{ADMIN}/stats")
+        ids = {j["id"] for j in client.get("/api/v1/qcli/jobs").json()}
+        assert {"content-publish-scheduled", "content-import:ecb"} <= ids
 
 
 def test_sources_in_code_win_for_the_fields_they_set_and_keep_the_last_fetch():

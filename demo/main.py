@@ -374,6 +374,21 @@ def create_demo_server():  # noqa: ANN201
 
     result.mount_plugin(jobs_plugin)
 
+    # Content plugin: articles and news links, a feed source (off until enabled in the Console), moderated comments
+    # and the public API (/api/qcli/content/public: anonymous, with RSS/Atom feeds and a sitemap).  In memory here: with
+    # a database use `.use_database(databases_plugin, "main")`.  Mounted after the jobs plugin: the import and the
+    # scheduled publishing are jobs.
+    from qodalis_cli_content import CliContentBuilder
+
+    content_plugin = (
+        CliContentBuilder()
+        .public_base_url(os.environ.get("QCLI_DEMO_BLOG_URL", "http://localhost:8048/blog"))
+        .add_source(id="demo-news", name="Hacker News front page", feed_url="https://hnrss.org/frontpage", enabled=False,
+                    require_approval=True, interval_minutes=60, terms={"topics": ["tech"]})
+        .build()
+    )
+    result.mount_plugin(content_plugin)
+
     # Build the admin plugin — the Console logs in through the users plugin
     # (requires the admin:access permission; root has '*').
     admin_plugin = (
@@ -402,6 +417,7 @@ def create_demo_server():  # noqa: ANN201
     async def lifespan_with_plugins(app: object) -> AsyncIterator[None]:
         await jobs_plugin.scheduler.start()
         await users_plugin.startup()
+        await content_plugin.start()
         try:
             async with original_lifespan(app) as state:  # type: ignore[arg-type]
                 yield state
