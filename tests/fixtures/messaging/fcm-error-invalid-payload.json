@@ -1,0 +1,1 @@
+{ "error": { "code": 400, "message": "Invalid value at 'message.data[0].value' (TYPE_STRING)", "status": "INVALID_ARGUMENT", "details": [ { "@type": "type.googleapis.com/google.rpc.BadRequest", "fieldViolations": [ { "field": "message.data[0].value", "description": "Invalid value" } ] } ] } }

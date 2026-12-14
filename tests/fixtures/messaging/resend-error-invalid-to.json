@@ -1,0 +1,1 @@
+{ "statusCode": 422, "name": "invalid_to_address", "message": "Invalid `to` field. The email address needs to follow the `email@example.com` or `Name <email@example.com>` format." }

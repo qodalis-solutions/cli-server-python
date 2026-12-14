@@ -1,0 +1,1 @@
+{ "type": "email.bounced", "created_at": "2026-12-14T10:00:06.000Z", "data": { "email_id": "49a3999c-0ce1-4ea6-ab68-afcd6dc2e794", "to": ["ana@example.com"], "bounce": { "type": "Transient", "subType": "MailboxFull", "message": "Mailbox full." } } }

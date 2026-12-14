@@ -1,0 +1,1 @@
+{ "ok": true, "result": { "message_id": 4711, "chat": { "id": 123456, "type": "private" }, "date": 1734170000, "text": "hello" } }
