@@ -276,5 +276,5 @@ async def test_crlf_in_header_values_cannot_inject_headers(fake_smtp):
     header_block = raw.replace("\r\n", "\n").split("\n\n", 1)[0]
     names = [line.split(":", 1)[0].lower() for line in header_block.split("\n") if line and line[0] not in " \t"]
     assert "bcc" not in names and "cc" not in names
-    assert "Subject: Hi Bcc: x@y.com" in raw
+    assert "Subject: Hi  Bcc: x@y.com" in raw
     assert "X-Note: a Bcc: z@y.com" in raw
