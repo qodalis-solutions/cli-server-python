@@ -123,22 +123,30 @@ def create_audit_router(plugin: CliAuditPlugin) -> APIRouter:
             return JSONResponse(exc.body(), status_code=400)
         if paging is not None:
             # Filters (and ``q``) run before the slice, so ``total`` counts every match
-            rows = await plugin.store.get_entries(AuditQueryOptions(
-                event=query.get("event") or None,
-                username=query.get("username") or None,
-                actor=query.get("actor") or None,
-                from_=start,
-                to=end,
-            ))
-            needle = query.get("q")
-            if needle and needle.strip():
-                rows = [
-                    e for e in rows
-                    if matches(needle, e.event, e.username, e.actor, e.details, e.target)
-                ]
-            result = slice_page(rows, *paging)
-            result["items"] = [entry.to_dict() for entry in result["items"]]
-            return result
+            page, size = paging
+            filters = dict(
+                event=query.get("event") or None, username=query.get("username") or None, actor=query.get("actor") or None,
+                from_=start, to=end, q=(query.get("q") or "").strip() or None,
+            )
+            total = await plugin.store.count(AuditQueryOptions(**filters))
+            if total is not None:  # a store that counts pages with offset/limit itself
+                rows = await plugin.store.get_entries(AuditQueryOptions(**filters, limit=size, offset=(page - 1) * size or None))
+                return {"items": [entry.to_dict() for entry in rows], "total": total}
+            # A store that cannot count: read in chunks, filter with ``q`` here, keep only the page
+            needle, first, matched, offset, chunk = filters["q"], (page - 1) * size, 0, 0, 500
+            items: list[Any] = []
+            while True:
+                part = await plugin.store.get_entries(AuditQueryOptions(**{**filters, "q": None}, limit=chunk, offset=offset or None))
+                for e in part:
+                    if needle and not matches(needle, e.event, e.username, e.actor, e.details, e.target):
+                        continue
+                    if first <= matched < first + size:
+                        items.append(e.to_dict())
+                    matched += 1
+                if len(part) < chunk:
+                    break
+                offset += chunk
+            return {"items": items, "total": matched}
         entries = await plugin.store.get_entries(AuditQueryOptions(
             event=query.get("event") or None,
             username=query.get("username") or None,

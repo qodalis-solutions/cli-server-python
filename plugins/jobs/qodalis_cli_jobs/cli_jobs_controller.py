@@ -407,17 +407,14 @@ def create_cli_jobs_router(
                 status_code=404,
                 content={"error": "Execution not found", "code": "EXECUTION_NOT_FOUND"},
             )
-        logs = [
-            {
-                "timestamp": _serialize_dt(log.timestamp),
-                "level": log.level,
-                "message": log.message,
-            }
-            for log in sorted(execution.logs, key=lambda log: log.timestamp)
-            if not (level or "").strip() or (log.level or "").lower() == level.strip().lower()
-        ]
-        if paging is not None:
-            return slice_page(logs, *paging)
+        def line(log: Any) -> dict[str, Any]:
+            return {"timestamp": _serialize_dt(log.timestamp), "level": log.level, "message": log.message}
+
+        if paging is not None:  # the paged answer: oldest first, ``level`` filter
+            wanted = (level or "").strip().lower()
+            lines = [line(log) for log in sorted(execution.logs, key=lambda log: log.timestamp)
+                     if not wanted or (log.level or "").lower() == wanted]
+            return slice_page(lines, *paging)
         return {
             "id": execution.id,
             "jobId": execution.job_id,
@@ -429,7 +426,7 @@ def create_cli_jobs_router(
             "error": execution.error,
             "retryAttempt": execution.retry_attempt,
             "properties": execution.properties,
-            "logs": logs,
+            "logs": [line(log) for log in execution.logs],  # as before: stored order, unfiltered
         }
 
     @router.delete("/{job_id}/history/{exec_id}")

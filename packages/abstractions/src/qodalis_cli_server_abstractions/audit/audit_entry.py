@@ -92,3 +92,5 @@ class AuditQueryOptions:
     from_: int | None = None
     #: Only entries recorded before this time (Unix time in ms).
     to: int | None = None
+    #: Text search (case-insensitive substring) over the event, user, actor, details and target.
+    q: str | None = None

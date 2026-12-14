@@ -21,6 +21,11 @@ class IAuditStore(ABC):
     async def get_entries(self, options: AuditQueryOptions | None = None) -> list[AuditEntry]:
         """Entries newest first, filtered and paged by ``options``."""
 
+    async def count(self, options: AuditQueryOptions | None = None) -> int | None:
+        """How many entries match the filters of ``options`` (ignoring ``limit`` and ``offset``), for a paged answer; ``None``
+        when the store cannot count (the plugin then reads in chunks).  A store that counts also honours ``options.q``."""
+        return None
+
     @abstractmethod
     async def clear(self) -> None:
         """Deletes every entry."""
