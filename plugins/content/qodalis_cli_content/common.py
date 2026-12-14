@@ -85,9 +85,19 @@ def not_found(message: str = "not found") -> ContentError:
 _CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 
 
+_last_ulid = [0, 0]  # milliseconds and random part of the last id: ids made in one millisecond keep increasing
+
+
 def new_id() -> str:
-    """A ULID: 48 bits of milliseconds then 80 random bits, 26 characters of Crockford base32 (sorts by time)."""
-    value = (int(time.time() * 1000) << 80) | int.from_bytes(secrets.token_bytes(10), "big")
+    """A ULID: 48 bits of milliseconds then 80 random bits, 26 characters of Crockford base32.  Ids sort by creation, also
+    within one millisecond (the random part then counts up)."""
+    millis = int(time.time() * 1000)
+    if millis <= _last_ulid[0]:
+        millis, rand = _last_ulid[0], _last_ulid[1] + 1
+    else:
+        rand = int.from_bytes(secrets.token_bytes(10), "big") >> 1  # leaves room to count up
+    _last_ulid[0], _last_ulid[1] = millis, rand
+    value = (millis << 80) | rand
     chars = []
     for _ in range(26):
         chars.append(_CROCKFORD[value & 31])
