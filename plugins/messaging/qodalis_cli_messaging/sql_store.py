@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Optional, Sequence
 
 from qodalis_cli_databases import quote_ident, quote_table
@@ -132,7 +132,7 @@ class SqlMessagingStore(MessagingStore):
             ("SendAt", iso(m.get("sendAt"))), ("IdempotencyKey", m.get("idempotencyKey")), ("ProviderForced", m.get("providerForced")),
             ("ProviderId", m.get("provider")), ("ProviderMessageId", m.get("providerMessageId")), ("Status", m["status"]),
             ("Attempts", int(m.get("attempts") or 0)), ("ProviderAttempts", int(m.get("providerAttempts") or 0)),
-            ("NextAttemptAt", iso(m.get("nextAttemptAt"))), ("Error", str(error)[:500] if error else None),
+            ("NextAttemptAt", iso(m.get("nextAttemptAt"))), ("ClaimToken", m.get("claimToken")), ("LeaseUntil", iso(m.get("leaseUntil"))), ("Error", str(error)[:500] if error else None),
             ("CreatedAt", iso(m["createdAt"])), ("UpdatedAt", iso(m["updatedAt"])), ("CreatedBy", m.get("createdBy")),
         ]
 
@@ -146,7 +146,7 @@ class SqlMessagingStore(MessagingStore):
             "idempotencyKey": _s(r.get("IdempotencyKey")), "providerForced": _s(r.get("ProviderForced")),
             "provider": _s(r.get("ProviderId")), "providerMessageId": _s(r.get("ProviderMessageId")), "status": str(r["Status"]),
             "attempts": int(r.get("Attempts") or 0), "providerAttempts": int(r.get("ProviderAttempts") or 0),
-            "nextAttemptAt": _dt(r.get("NextAttemptAt")), "error": _s(r.get("Error")), "createdAt": _dt(r["CreatedAt"]),
+            "nextAttemptAt": _dt(r.get("NextAttemptAt")), "claimToken": _s(r.get("ClaimToken")), "leaseUntil": _dt(r.get("LeaseUntil")), "error": _s(r.get("Error")), "createdAt": _dt(r["CreatedAt"]),
             "updatedAt": _dt(r["UpdatedAt"]), "createdBy": _s(r.get("CreatedBy")),
         }
 
@@ -202,7 +202,8 @@ class SqlMessagingStore(MessagingStore):
 
         return await self._run(run)
 
-    async def claim(self, message_id: str, now: datetime, ignore_due: bool = False) -> Optional[Record]:
+    async def claim(self, message_id: str, now: datetime, ignore_due: bool = False, token: Optional[str] = None,
+                    lease_until: Optional[datetime] = None) -> Optional[Record]:
         async def run(db: CliSqlSession, t: Any, q: Any) -> Optional[Record]:
             lock = " FOR UPDATE" if db.dialect in ("postgres", "mysql") else ""
             hint = " WITH (UPDLOCK, HOLDLOCK)" if db.dialect == "mssql" else ""
@@ -215,29 +216,49 @@ class SqlMessagingStore(MessagingStore):
             if not rows:
                 return None
             await db.query(
-                f"UPDATE {t('Messages')} SET {q('Status')} = 'sending', {q('UpdatedAt')} = ? WHERE {q('Id')} = ? AND {q('Status')} = 'queued'",
-                [iso(now), message_id],
+                f"UPDATE {t('Messages')} SET {q('Status')} = 'sending', {q('UpdatedAt')} = ?, {q('ClaimToken')} = ?, {q('LeaseUntil')} = ? "
+                f"WHERE {q('Id')} = ? AND {q('Status')} = 'queued'",
+                [iso(now), token or new_id(), iso(lease_until or now + timedelta(minutes=5)), message_id],
             )
             return self._message((await db.query(f"SELECT * FROM {t('Messages')} WHERE {q('Id')} = ?", [message_id]))[0])
 
         return await self._tx(run)
 
-    async def update_message(self, message: Record, event: Optional[Record] = None) -> None:
-        async def run(db: CliSqlSession, t: Any, q: Any) -> None:
+    async def update_message(self, message: Record, event: Optional[Record] = None, *, expect_token: Optional[str] = None,
+                             expect_statuses: Optional[tuple[str, ...]] = None) -> bool:
+        async def run(db: CliSqlSession, t: Any, q: Any) -> bool:
+            conditions, cparams = [], []
+            if expect_token is not None:
+                conditions.append(f"{q('Status')} = 'sending' AND {q('ClaimToken')} = ?")
+                cparams.append(expect_token)
+            if expect_statuses:
+                conditions.append(f"{q('Status')} IN ({', '.join('?' for _ in expect_statuses)})")
+                cparams.extend(expect_statuses)
+            if conditions:  # read under a lock with the conditions (the session API reports no affected row count)
+                lock = " FOR UPDATE" if db.dialect in ("postgres", "mysql") else ""
+                hint = " WITH (UPDLOCK, HOLDLOCK)" if db.dialect == "mssql" else ""
+                held = await db.query(f"SELECT {q('Id')} FROM {t('Messages')}{hint} WHERE {q('Id')} = ? AND " + " AND ".join(conditions) + lock,
+                                      [message["id"], *cparams])
+                if not held:
+                    return False
             fields = self._fields(message)
             await db.query(f"UPDATE {t('Messages')} SET {', '.join(q(n) + ' = ?' for n, _ in fields)} WHERE {q('Id')} = ?", [*[v for _, v in fields], message["id"]])
             if event:
                 await self._event(db, t, q, event)
+            return True
 
-        await self._tx(run)
+        return await self._tx(run)
 
     async def requeue_stuck(self, before: datetime, now: datetime) -> int:
         async def run(db: CliSqlSession, t: Any, q: Any) -> int:
-            rows = await db.query(f"SELECT {q('Id')} FROM {t('Messages')} WHERE {q('Status')} = 'sending' AND {q('UpdatedAt')} < ?", [iso(before)])
+            rows = await db.query(
+                f"SELECT {q('Id')} FROM {t('Messages')} WHERE {q('Status')} = 'sending' AND (({q('LeaseUntil')} IS NOT NULL AND {q('LeaseUntil')} < ?) "
+                f"OR ({q('LeaseUntil')} IS NULL AND {q('UpdatedAt')} < ?))", [iso(now), iso(before)])
             n = 0
             for r in rows:
                 await db.query(
-                    f"UPDATE {t('Messages')} SET {q('Status')} = 'queued', {q('UpdatedAt')} = ? WHERE {q('Id')} = ? AND {q('Status')} = 'sending'",
+                    f"UPDATE {t('Messages')} SET {q('Status')} = 'queued', {q('UpdatedAt')} = ?, {q('ClaimToken')} = NULL, {q('LeaseUntil')} = NULL "
+                    f"WHERE {q('Id')} = ? AND {q('Status')} = 'sending'",
                     [iso(now), r["Id"]],
                 )
                 n += 1

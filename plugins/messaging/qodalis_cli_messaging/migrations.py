@@ -62,9 +62,10 @@ def messaging_migrations(names: dict[str, str], schema: Optional[str] = None) ->
             col("Id", "key"), col("Channel", "key"), col("To", "long"), col("UserId", "short", True), col("Subject", "title", True),
             col("Text", "long", True), col("Html", "long", True), col("Template", "short", True), col("Data", "long", True),
             col("Language", "key", True), col("Category", "key"), col("Tags", "long"), col("Priority", "key"),
-            col("SendAt", "time", True), col("IdempotencyKey", "short", True), col("ProviderForced", "key", True),
-            col("ProviderId", "key", True), col("ProviderMessageId", "short", True, cs=True), col("Status", "key"),
-            col("Attempts", "int"), col("ProviderAttempts", "int"), col("NextAttemptAt", "time", True), col("Error", "title", True),
+            col("SendAt", "time", True), col("IdempotencyKey", "short", True, cs=True), col("ProviderForced", "key", True),
+            col("ProviderId", "key", True), col("ProviderMessageId", "title", True, cs=True), col("Status", "key"),
+            col("Attempts", "int"), col("ProviderAttempts", "int"), col("NextAttemptAt", "time", True),
+            col("ClaimToken", "key", True), col("LeaseUntil", "time", True), col("Error", "title", True),
             col("CreatedAt", "time"), col("UpdatedAt", "time"), col("CreatedBy", "short", True),
         ], ["Id"], [
             index("Messages", "Status_CreatedAt", ["Status", "CreatedAt"]),

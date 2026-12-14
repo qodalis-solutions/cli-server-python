@@ -241,7 +241,7 @@ async def test_a_provider_that_hangs_times_out_as_a_temporary_error(kind):
 
     plugin = await started(kind, None, Hang(), provider_timeout=0.05)
     res = await plugin.service.send(MAIL)
-    plugin.service.provider_timeout = -4.95  # wait_for(send, timeout + 5) = 0.05 s
+    plugin.service.send_deadline = 0.05
     await plugin.service.tick()
     m = await log(plugin, res["id"])
     assert m["status"] == "queued" and "timed out" in m["error"]
@@ -324,8 +324,8 @@ async def test_a_message_stuck_in_sending_is_requeued_every_minute(kind):
     res = await service.send(MAIL)
     claimed = await service.store.claim(res["id"], clock.now())  # a worker that died after claiming
     assert claimed["status"] == "sending"
-    clock.advance(minutes=9)
-    assert await service.tick() == 0
+    clock.advance(minutes=4)
+    assert await service.tick() == 0  # the 5-minute lease is still running
     clock.advance(minutes=2)
     assert await service.tick() == 1
     assert (await log(plugin, res["id"]))["status"] == "sent"

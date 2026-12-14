@@ -15,7 +15,7 @@ from typing import Any
 import httpx
 
 from .model import (CHANNELS, ICliMessageProvider, OutboundMessage, ProviderDeps, ProviderError, ProviderSendResult,
-                    ProviderSettingDefinition, ProviderSettingsError, ProviderType)
+                    ProviderSettingDefinition, ProviderSettingsError, ProviderType, mask_address)
 
 
 def _blocked(ip: Any) -> bool:
@@ -52,7 +52,7 @@ class ConsoleProvider:
     async def send(self, m: OutboundMessage) -> ProviderSendResult:
         logger = self._deps.logger
         if logger is not None:
-            logger.info(f"messaging[{self.id}]: {m.channel} to {', '.join(m.to)}: {m.subject or ''} {(m.text or '')[:200]}".strip())
+            logger.info(f"messaging[{self.id}]: {m.channel} to {', '.join(mask_address(a) for a in m.to)}: {m.subject or ''} {(m.text or '')[:200]}".strip())
         return ProviderSendResult(f"console-{m.id}", "delivered")
 
 

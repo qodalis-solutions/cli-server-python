@@ -106,6 +106,8 @@ class ProviderSendResult:
     status: str = "sent"
     #: Recipients the provider refused as invalid while it sent to the others: suppressed with the reason ``invalid``.
     invalid_addresses: Optional[list[str]] = None
+    #: Recorded as an event detail (SMTP: the recipients the server did not accept while it sent to the others).
+    note: Optional[str] = None
 
 
 @dataclass

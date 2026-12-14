@@ -22,6 +22,7 @@ from qodalis_cli_messaging.model import (
 )
 
 CONNECT_TIMEOUT = 15.0
+TIMEOUT_MESSAGE = "the SMTP server did not answer in time"
 
 
 @dataclass
@@ -141,12 +142,22 @@ class SmtpProvider:
             raise to_provider_error(err, m.to) from err
         # Some accepted: the message is sent; only 550/551/553 rejects are invalid addresses (a 4xx reject is that address's temporary trouble)
         invalid = [a for a, r in errors.items() if _is_invalid_mailbox(int(r.code))]
-        return ProviderSendResult(provider_message_id=str(msg["Message-ID"]), status="sent", invalid_addresses=invalid or None)
+        note = f"not accepted by the server: {', '.join(f'{a} ({int(r.code)})' for a, r in errors.items())}" if errors else None
+        return ProviderSendResult(provider_message_id=str(msg["Message-ID"]), status="sent", invalid_addresses=invalid or None, note=note)
 
     async def _deliver(self, msg: EmailMessage, sender: str, to: list[str]) -> dict[str, Any]:
-        async with self._client() as client:
+        client = self._client()
+        await client.connect()
+        try:
             errors, _ = await client.send_message(msg, sender=sender, recipients=to)
-            return dict(errors)
+        except BaseException:
+            client.close()  # no QUIT: the server may be stalled, and the deadline must hold
+            raise
+        try:
+            await client.quit()
+        except Exception:  # noqa: BLE001 - the message is already accepted
+            client.close()
+        return dict(errors)
 
     async def test(self) -> None:
         try:
@@ -192,12 +203,16 @@ def to_provider_error(err: BaseException, to: list[str]) -> ProviderError:
         invalid = [a for a, c in rejected if _is_invalid_mailbox(c)]
         return ProviderError(message, True, f"smtp_{rejected[0][1]}", None, invalid)
     code = int(getattr(err, "code", 0) or 0) if isinstance(err, aiosmtplib.SMTPResponseException) else 0
+    # A refused MAIL FROM (any code) is a configuration error: temporary, so the next provider is tried; nobody is suppressed
+    if isinstance(err, aiosmtplib.SMTPSenderRefused):
+        return ProviderError(message, False, f"smtp_{code}" if code else "sender_refused")
+    # A DATA-stage (or other transaction) 5xx fails the message for good, but no address is at fault
     if 500 <= code < 600:
-        return ProviderError(message, True, f"smtp_{code}", None, list(to) if _is_invalid_mailbox(code) and len(to) == 1 else [])
+        return ProviderError(message, True, f"smtp_{code}")
     if isinstance(err, aiosmtplib.SMTPNotSupported) or "STARTTLS" in message:
         return ProviderError(message, False, "EREQUIRETLS")
     if isinstance(err, (asyncio.TimeoutError, TimeoutError, aiosmtplib.SMTPTimeoutError)):
-        return ProviderError(message or "timeout", False, "timeout")
+        return ProviderError(TIMEOUT_MESSAGE, False, "timeout")
     return ProviderError(message, False, f"smtp_{code}" if code else "network")
 
 
