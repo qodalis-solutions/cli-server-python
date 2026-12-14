@@ -682,20 +682,33 @@ class ContentService:
                         "position": c.get("position", 0), "articleCount": c.get("articleCount", 0)}
         raise not_found("category not found")
 
+    @staticmethod
+    def _search(rows: list[Record], q: Any, text: Any) -> list[Record]:
+        """Case-insensitive ``q``: the rows whose text starts with it first, then those that contain it (each in the given order)."""
+        needle = q.strip().lower() if isinstance(q, str) else ""
+        if not needle:
+            return rows
+        starts = [r for r in rows if text(r).lower().startswith(needle)]
+        contains = [r for r in rows if not text(r).lower().startswith(needle) and needle in text(r).lower()]
+        return starts + contains
+
     async def list_taxonomies(self, params: Optional[dict[str, Any]] = None) -> Record:
-        """A page of taxonomies; each carries its first 20 values (``values``) and the number of values (``valueCount``): the rest
-        come from :meth:`list_taxonomy_values`."""
-        skip, take = self.paging(params or {})
-        rows = await self.store.list_taxonomies()
-        return {"items": [{"key": t["key"], "values": t["values"][:20], "valueCount": len(t["values"])} for t in rows[skip:skip + take]],
+        """A page of taxonomies (``q`` on the key); each carries its first 100 values (``values``) and the number of values
+        (``valueCount``): the rest come from :meth:`list_taxonomy_values`."""
+        params = params or {}
+        skip, take = self.paging(params)
+        rows = self._search(await self.store.list_taxonomies(), params.get("q"), lambda t: t["key"])
+        return {"items": [{"key": t["key"], "valueCount": len(t["values"]), "values": t["values"][:100]} for t in rows[skip:skip + take]],
                 "total": len(rows)}
 
     async def list_taxonomy_values(self, key: str, params: Optional[dict[str, Any]] = None) -> Record:
-        skip, take = self.paging(params or {})
+        params = params or {}
+        skip, take = self.paging(params)
         found = next((t for t in await self.store.list_taxonomies() if t["key"] == key), None)
         if found is None:
             raise not_found("taxonomy not found")
-        return {"items": found["values"][skip:skip + take], "total": len(found["values"])}
+        values = self._search(sorted(found["values"], key=lambda v: (v["value"].lower(), v["value"])), params.get("q"), lambda v: v["value"])
+        return {"key": key, "items": values[skip:skip + take], "total": len(values)}
 
     # -- sources ----------------------------------------------------------------------------------------------------
 

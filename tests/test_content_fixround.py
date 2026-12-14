@@ -434,7 +434,7 @@ async def test_every_content_list_pages_with_a_total_a_last_page_and_size_bounds
     assert [c["position"] for c in cats] == sorted(c["position"] for c in cats)  # position, then name
     taxonomies = (await env.c.get(f"{ADMIN}/taxonomies")).json()["items"]
     countries = next(t for t in taxonomies if t["key"] == "countries")
-    assert countries["valueCount"] == 25 and len(countries["values"]) == 20
+    assert countries["valueCount"] == 25 and len(countries["values"]) == 25
     assert (await env.c.get(f"{ADMIN}/taxonomies/nope/values")).status_code == 404
 
 
@@ -443,3 +443,14 @@ async def test_public_comments_page_bounds(env):
     for bad in ({"page": 0}, {"page": "x"}, {"size": 0}, {"size": 101}):
         assert (await env.c.get(path, params=bad)).status_code == 400, bad
     assert (await env.c.get(path, params={"page": 1, "size": 100})).json()["total"] >= 0
+
+
+async def test_taxonomy_search_puts_prefix_matches_first_then_contains(env):
+    await env.c.post(f"{ADMIN}/articles", json={"kind": "article", "title": "T", "terms": {"countries": ["Moldova", "Romania", "Mali", "Macedonia", "Armenia"], "cities": ["Madrid"]}})
+    values = (await env.c.get(f"{ADMIN}/taxonomies/countries/values", params={"q": "MA"})).json()
+    assert values["key"] == "countries" and [v["value"] for v in values["items"]] == ["Macedonia", "Mali", "Romania"] and values["total"] == 3
+    paged = (await env.c.get(f"{ADMIN}/taxonomies/countries/values", params={"q": "ma", "page": 2, "size": 2})).json()
+    assert [v["value"] for v in paged["items"]] == ["Romania"] and paged["total"] == 3
+    keys = (await env.c.get(f"{ADMIN}/taxonomies", params={"q": "IT"})).json()
+    assert [t["key"] for t in keys["items"]] == ["cities"] and keys["total"] == 1
+    assert [t["key"] for t in (await env.c.get(f"{ADMIN}/taxonomies", params={"q": "ou"})).json()["items"]] == ["countries"]
