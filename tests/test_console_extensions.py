@@ -188,7 +188,8 @@ class TestEndpoint:
                 headers={"Authorization": f"Bearer {login.json()['token']}"},
             )
             assert res.status_code == 200
-            assert [e["id"] for e in res.json()["extensions"]] == ["marketplace"]
+            ids = [e["id"] for e in res.json()["extensions"]]  # the users/audit builds add their own when copy_console has put them in place
+            assert "marketplace" in ids and set(ids) <= {"marketplace", "users", "account", "audit"}
 
 
 class TestAssetRoutes:

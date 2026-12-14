@@ -295,6 +295,9 @@ class CliServerResult:
     #: The paths other plugins' extra routers and public CLI routes occupy: a plugin mounted later may not take them (the check
     #: must not depend on the mount order).
     _extra_claims: list[str] = field(default_factory=list, repr=False)
+    #: Plugin ``drain`` hooks: run on EVERY shutdown (a restart or a plain stop / SIGTERM), before the sockets close, so in-flight
+    #: work (the messaging plugin's sends) can finish.
+    stop_hooks: list = field(default_factory=list, repr=False)
     #: Permissions mounted plugins declared for their routes
     #: (``route_permissions``: :class:`CliRoutePermission`), enforced by the
     #: users plugin on a protected server: ``read`` for GET and HEAD,
@@ -502,6 +505,9 @@ class CliServerResult:
         # Other plugins schedule their own jobs on it (the admin plugin's update check)
         if callable(getattr(scheduler, "register", None)) and not services.has("jobs.scheduler"):
             services.set("jobs.scheduler", scheduler)
+        drain = getattr(plugin, "drain", None)
+        if callable(drain):
+            self.stop_hooks.append(drain)
         dispose = getattr(plugin, "dispose", None)
         if callable(dispose):
             self.restart.on_shutdown(f"plugin {prefix or type(plugin).__name__}", dispose)
@@ -679,6 +685,14 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
             # Apply the stored settings before serving (a store that cannot be read fails startup)
             await server_ref[0].builder.config.ready()
         yield
+        if server_ref:
+            for hook in reversed(server_ref[0].stop_hooks):  # every shutdown: let in-flight work finish
+                try:
+                    result = hook()
+                    if hasattr(result, "__await__"):
+                        await result
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("A plugin's shutdown drain failed: %s", exc)
         if server_ref:
             # A restart: the sockets closed with 1012, the shutdown hooks, then the mode's action
             await server_ref[0].builder.restart.server_stopped()

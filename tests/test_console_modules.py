@@ -225,7 +225,7 @@ class TestPluginPages:
 
         result = create_cli_server(CliServerOptions())
         result.mount_plugin(plugin)
-        assert [e.id for e in result.builder.console_extensions] == ["users", "account"]
+        assert [e.id for e in result.builder.console_extensions if e.id in ("users", "account")] == ["users", "account"]
         with TestClient(result.app) as c:
             for prefix in ("/qcli/modules/users", "/qcli/modules/account"):
                 assert c.get(f"{prefix}/extension.js").text == "export const users = 1;", prefix
