@@ -251,3 +251,24 @@ def test_mcp_tools_check_permissions_on_a_protected_server():
         sender = Rpc(client, tokens["sender"])
         assert sender.call("messaging_send", {"channel": "email", "to": ["a@b.co"], "subject": "x", "text": "y"})["isError"] is False
         assert sender.call("messaging_log")["isError"] is True
+
+
+async def test_providers_list_flags_a_provider_that_does_not_verify_its_certificate():
+    class Unverified:
+        type = "smtp"
+        id = "mail"
+        channels = ("email",)
+        certificate_verified = False
+
+        async def send(self, m: Any) -> Any:
+            raise ProviderError("x", True)
+
+    result, service = server()
+    service.add_provider(Unverified(), 5)
+    with TestClient(result.app) as client:
+        listing = run_command(client, result, "messaging providers list")
+        row = next(line for line in listing.plain.splitlines() if "mail" in line)
+        assert "(certificate not verified)" in row
+        assert "(certificate not verified)" not in next(line for line in listing.plain.splitlines() if "capture" in line)
+        items = json.loads(run_command(client, result, "messaging providers list --json").text)["items"]
+        assert {p["id"]: p.get("certificateVerified") for p in items} == {"mail": False, "capture": None}

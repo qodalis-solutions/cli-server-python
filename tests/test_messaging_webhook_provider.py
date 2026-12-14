@@ -51,7 +51,7 @@ async def test_private_targets_are_refused_unless_allowed(monkeypatch, address):
 
     with pytest.raises(ProviderError) as err:
         await provider(handler).send(MSG)
-    assert err.value.permanent and err.value.code == "blocked_target" and calls == []
+    assert not err.value.permanent and err.value.code == "blocked_target" and calls == []
     assert (await provider(handler, allow_private=True).send(MSG)).status == "sent" and len(calls) == 1
 
 
