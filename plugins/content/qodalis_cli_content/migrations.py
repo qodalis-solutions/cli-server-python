@@ -1,0 +1,115 @@
+"""The content plugin's schema as migrations (source ``qcli-content``), the same tables in every dialect:
+``QcliContentArticles``, ``...Slugs``, ``...Categories``, ``...ArticleCategories``, ``...Tags``, ``...Terms``,
+``...Revisions``, ``...Sources``, ``...Comments``, ``...Reports`` and ``...Settings`` (prefix and names are options)."""
+
+from __future__ import annotations
+
+from typing import Optional
+
+from qodalis_cli_databases import CliMigration, CodeSource, code_source, quote_ident, quote_table, table_exists
+from qodalis_cli_databases.connection import CliSqlSession
+from qodalis_cli_server_abstractions import CliTableNameOptions, qcli_table_name
+
+from .common import CONTENT_MIGRATION_SOURCE
+
+#: The base name of every table (``Qcli`` + base is the default name).
+TABLE_BASES = (
+    "ContentArticles", "ContentSlugs", "ContentCategories", "ContentArticleCategories", "ContentTags", "ContentTerms",
+    "ContentRevisions", "ContentSources", "ContentComments", "ContentReports", "ContentSettings",
+)
+
+_TYPES = {
+    "postgres": {"id": "varchar(40)", "s": "varchar(100)", "title": "varchar(500)", "slug": "varchar(200)", "url": "varchar(450)",
+                 "link": "varchar(1000)", "long": "text", "time": "timestamptz", "int": "integer"},
+    "mysql": {"id": "varchar(40)", "s": "varchar(100)", "title": "varchar(500)", "slug": "varchar(200)", "url": "varchar(450)",
+              "link": "varchar(1000)", "long": "longtext", "time": "datetime(3)", "int": "int"},
+    "mssql": {"id": "nvarchar(40)", "s": "nvarchar(100)", "title": "nvarchar(500)", "slug": "nvarchar(200)", "url": "nvarchar(450)",
+              "link": "nvarchar(1000)", "long": "nvarchar(max)", "time": "datetime2", "int": "int"},
+    "sqlite": {"id": "TEXT", "s": "TEXT", "title": "TEXT", "slug": "TEXT", "url": "TEXT", "link": "TEXT", "long": "TEXT",
+               "time": "TEXT", "int": "INTEGER"},
+}
+
+
+def table_names(table_prefix: Optional[str] = None, schema: Optional[str] = None, tables: Optional[dict[str, str]] = None) -> dict[str, str]:
+    """``{base: table name}`` for every table of the plugin."""
+    options = CliTableNameOptions(table_prefix=table_prefix, tables=dict(tables or {}), schema=schema)
+    return {base: qcli_table_name(base, options) for base in TABLE_BASES}
+
+
+def content_migrations(names: dict[str, str], schema: Optional[str] = None) -> CodeSource:
+    """The plugin's tables as migrations (source ``qcli-content``)."""
+
+    async def up(db: CliSqlSession) -> None:
+        d = db.dialect
+        t = _TYPES[d]
+
+        def q(name: str) -> str:
+            return quote_ident(d, name)
+
+        def tab(base: str) -> str:
+            return quote_table(d, names[base], schema)
+
+        async def create(base: str, columns: list[str], key: list[str]) -> None:
+            if await table_exists(db, names[base], schema):
+                return
+            pk = f"CONSTRAINT {q('PK_' + names[base])} PRIMARY KEY ({', '.join(q(k) for k in key)})"
+            await db.exec(f"CREATE TABLE {tab(base)} ({', '.join(columns + [pk])})")
+
+        async def index(base: str, name: str, columns: str, unique: bool = False, where: Optional[str] = None) -> None:
+            clause = f" WHERE {where}" if where and d != "mysql" else ""
+            await db.exec(f"CREATE {'UNIQUE ' if unique else ''}INDEX {q(name + '_' + names[base])} ON {tab(base)} ({columns}){clause}")
+
+        def col(name: str, kind: str, null: bool = False) -> str:
+            return f"{q(name)} {t[kind]} {'NULL' if null else 'NOT NULL'}"
+
+        await create("ContentArticles", [
+            col("Id", "id"), col("Kind", "s"), col("Slug", "slug"), col("Title", "title"), col("Excerpt", "long", True),
+            col("Body", "long", True), col("SourceUrl", "url", True), col("SourceId", "s", True), col("CoverUrl", "link", True),
+            col("Language", "s", True), col("Authors", "long"), col("Status", "s"), col("PublishAt", "time", True),
+            col("PublishedAt", "time", True), col("CreatedAt", "time"), col("UpdatedAt", "time"), col("CreatedBy", "s", True),
+            col("UpdatedBy", "s", True), col("MetaTitle", "title", True), col("MetaDescription", "link", True),
+            col("CanonicalUrl", "link", True), col("OgImageUrl", "link", True), col("CommentsMode", "s"),
+            col("CommentCount", "int"), col("Revision", "int"),
+        ], ["Id"])
+        await index("ContentArticles", "UX_Slug", q("Slug"), unique=True)
+        await index("ContentArticles", "UX_SourceUrl", q("SourceUrl"), unique=True, where=f"{q('SourceUrl')} IS NOT NULL")
+        await index("ContentArticles", "IX_Status_PublishedAt", f"{q('Status')}, {q('PublishedAt')} DESC")
+        await index("ContentArticles", "IX_Language", q("Language"))
+        await index("ContentArticles", "IX_SourceId", q("SourceId"))
+        await create("ContentSlugs", [col("Slug", "slug"), col("ArticleId", "id")], ["Slug"])
+        await create("ContentCategories", [
+            col("Id", "id"), col("ParentId", "id", True), col("Slug", "slug"), col("Name", "title"), col("Position", "int"),
+        ], ["Id"])
+        await index("ContentCategories", "UX_Slug", q("Slug"), unique=True)
+        await create("ContentArticleCategories", [col("ArticleId", "id"), col("CategoryId", "id")], ["ArticleId", "CategoryId"])
+        await create("ContentTags", [col("ArticleId", "id"), col("Tag", "s")], ["ArticleId", "Tag"])
+        await index("ContentTags", "IX_Tag", q("Tag"))
+        await create("ContentTerms", [col("ArticleId", "id"), col("Taxonomy", "s"), col("Value", "slug")], ["ArticleId", "Taxonomy", "Value"])
+        await index("ContentTerms", "IX_Taxonomy_Value", f"{q('Taxonomy')}, {q('Value')}")
+        await create("ContentRevisions", [
+            col("ArticleId", "id"), col("Revision", "int"), col("Snapshot", "long"), col("CreatedAt", "time"), col("CreatedBy", "s", True),
+        ], ["ArticleId", "Revision"])
+        await create("ContentSources", [
+            col("Id", "id"), col("Name", "title"), col("FeedUrl", "link"), col("Enabled", "int"), col("RequireApproval", "int"),
+            col("SummaryLength", "int"), col("AllowImages", "int"), col("Language", "s", True), col("Terms", "long"),
+            col("Categories", "long"), col("IntervalMinutes", "int"), col("LastFetchedAt", "time", True), col("LastError", "long", True),
+        ], ["Id"])
+        await create("ContentComments", [
+            col("Id", "id"), col("ArticleId", "id"), col("ParentId", "id", True), col("AuthorUserId", "s", True),
+            col("AuthorName", "title"), col("AuthorEmail", "link", True), col("Body", "long"), col("Status", "s"),
+            col("CreatedAt", "time"), col("EditedAt", "time", True), col("Ip", "s", True), col("ReportCount", "int"),
+        ], ["Id"])
+        await index("ContentComments", "IX_ArticleId_Status_CreatedAt", f"{q('ArticleId')}, {q('Status')}, {q('CreatedAt')}")
+        await index("ContentComments", "IX_Status_CreatedAt", f"{q('Status')}, {q('CreatedAt')}")
+        await create("ContentReports", [
+            col("Id", "id"), col("CommentId", "id"), col("Reason", "link"), col("ReporterUserId", "s", True), col("CreatedAt", "time"),
+        ], ["Id"])
+        await index("ContentReports", "IX_CommentId", q("CommentId"))
+        await create("ContentSettings", [col("Key", "s"), col("Value", "long")], ["Key"])
+
+    async def down(db: CliSqlSession) -> None:
+        for base in reversed(TABLE_BASES):
+            if await table_exists(db, names[base], schema):
+                await db.exec(f"DROP TABLE {quote_table(db.dialect, names[base], schema)}")
+
+    return code_source(CONTENT_MIGRATION_SOURCE, [CliMigration("1", "content tables", up, down)])

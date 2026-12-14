@@ -1,0 +1,69 @@
+"""The content plugin's entry point (``qodalis_cli.plugins``, ``builder.add_plugin``): articles and news links, feed importers
+and comments, kept in memory or in a database of the databases plugin, managed from the Console, the terminal (``content``)
+and MCP, and served to the host's site through the public API (``/api/qcli/content/public``).  The importer and the
+scheduled publishing are jobs of the jobs plugin when it is loaded."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from qodalis_cli_server_abstractions import CliPluginEntryInfo
+from qodalis_cli_server_abstractions.config import CliConfigSettingDefinition, CliConfigValidation
+
+from .builder import CliContentBuilder
+
+#: The plugin, for ``builder.add_plugin`` (the marketplace's record says it for an installed copy).  The databases and jobs
+#: plugins are optional: loaded first when present.
+plugin = CliPluginEntryInfo(
+    id="content", package="qodalis-cli-server-plugin-content", title="Content", icon="📰",
+    optional={"databases": "*", "jobs": "*"},
+)
+
+
+def settings() -> list[CliConfigSettingDefinition]:
+    """Its settings (code options of the same keys are their defaults; ``store``, ``sources``, ``fetcher`` from code)."""
+    restart = {"requires_restart": True}
+    return [
+        CliConfigSettingDefinition(key="database", label="Database",
+                                   description="The databases plugin's database to keep the content in (its name); empty: in memory, lost on restart",
+                                   type="string", default="", validation=CliConfigValidation(max=64), **restart),
+        CliConfigSettingDefinition(key="publicBaseUrl", label="Public base URL",
+                                   description="Where the articles live on the site (https://example.com/blog): feed and sitemap links are <url>/<slug>",
+                                   type="string", default="", validation=CliConfigValidation(pattern=r"^(|https?://\S+)$"), **restart),
+        CliConfigSettingDefinition(key="cacheMaxAge", label="Cache (seconds)", description="max-age of the public API's responses",
+                                   type="number", default=60, validation=CliConfigValidation(min=0, max=86400), **restart),
+    ]
+
+
+async def create_plugin(context: Any) -> Any:
+    provider = await context.settings(title="Content", description="Articles, feed importers and comments", settings=settings())
+
+    def text(key: str) -> str:
+        return str(provider.value("settings", key) or "").strip()
+
+    builder = CliContentBuilder().set_audit(context.audit).set_logger(context.logger)
+    if context.notifications is not None:
+        builder.set_notifications(context.notifications)
+    store = context.options.get("store")
+    database = text("database")
+    if store is not None:
+        builder.use_store(store)
+    elif database:
+        databases = context.options.get("databases") or context.services.get("databases")
+        if databases is None:
+            return context.needs_configuration("the databases plugin (install databases, or add it before content)")
+        builder.use_database(databases, database)
+    if text("publicBaseUrl"):
+        builder.public_base_url(text("publicBaseUrl"))
+    max_age = provider.value("settings", "cacheMaxAge")
+    if isinstance(max_age, (int, float)) and not isinstance(max_age, bool):
+        builder.cache_max_age(int(max_age))
+    for source in context.options.get("sources") or []:
+        builder.add_source(**source)
+    fetcher = context.options.get("fetcher")
+    if fetcher is not None:
+        builder.set_fetcher(fetcher)
+    result = builder.build()
+    context.services.set("content", result)
+    await result.start()
+    return result
