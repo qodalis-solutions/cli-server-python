@@ -258,3 +258,13 @@ def pytest_unconfigure(config: pytest.Config) -> None:
         out.flush()
     # Still alive a minute from now: every thread's stack, every minute, until the process exits
     faulthandler.dump_traceback_later(60, repeat=True, file=sys.__stderr__)
+
+
+@pytest.fixture(autouse=True)
+async def _drop_content_test_tables():
+    """Tests of the content plugin on a real database (``CONTENT_TEST_PG`` / ``CONTENT_TEST_MYSQL``) drop their tables."""
+    yield
+    if "content_helpers" in sys.modules or "tests.content_helpers" in sys.modules:
+        module = sys.modules.get("tests.content_helpers") or sys.modules.get("content_helpers")
+        if module is not None and module._PENDING:
+            await module.drop_pending()

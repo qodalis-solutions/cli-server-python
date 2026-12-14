@@ -25,7 +25,49 @@ from qodalis_cli_users.server_protection import declared_permission
 from qodalis_cli_users.services.auth_service import has_permission
 
 FIXTURES = os.path.join(os.path.dirname(__file__), "fixtures", "content")
-STORE_KINDS = ["memory", "sqlite", "databases-plugin"]
+#: Real dialects, when a database is given: ``CONTENT_TEST_PG=postgresql://user:pw@host:port/db`` and
+#: ``CONTENT_TEST_MYSQL=mysql://user:pw@host:port/db`` (every test gets tables of its own and drops them).
+REAL_DIALECTS = {"postgres": "CONTENT_TEST_PG", "mysql": "CONTENT_TEST_MYSQL"}
+STORE_KINDS = ["memory", "sqlite", "databases-plugin"] + [k for k, var in REAL_DIALECTS.items() if os.environ.get(var)]
+_PENDING: list[Any] = []
+
+
+class LazyConnection:
+    """A ``CliSqlConnection`` that opens its pool in the running loop (a test's own) on first use."""
+
+    def __init__(self, dialect: str, url: str) -> None:
+        self.dialect = dialect
+        self.url = url
+        self.opened: Any = None
+        self.close: Any = None
+
+    def session(self) -> Any:
+        from contextlib import asynccontextmanager
+
+        @asynccontextmanager
+        async def run():
+            if self.opened is None:
+                from qodalis_cli_databases.plugin import open_connection
+
+                self.opened, self.close = await open_connection(self.dialect, self.url, "")
+            async with self.opened.session() as db:
+                yield db
+
+        return run()
+
+
+async def drop_pending() -> None:
+    """Drops the tables of the real-database tests that ran and closes their pools."""
+    while _PENDING:
+        connection, tables = _PENDING.pop()
+        if connection.opened is not None:
+            async with connection.opened.session() as db:
+                for table in tables:
+                    quoted = f"`{table}`" if db.dialect == "mysql" else f'"{table}"'
+                    await db.exec(f"DROP TABLE IF EXISTS {quoted}")
+            result = connection.close()
+            if hasattr(result, "__await__"):
+                await result
 ADMIN = CONTENT_PREFIX
 PUBLIC = CONTENT_PUBLIC_PREFIX
 
@@ -66,6 +108,14 @@ def make_store(kind: str) -> tuple[Any, Optional[Any]]:
     """``(store or None, databases plugin or None)`` of a kind: memory, sqlite (own connection) or sqlite through the databases plugin."""
     if kind == "memory":
         return MemoryContentStore(), None
+    if kind in REAL_DIALECTS:
+        import secrets
+
+        prefix = "T" + secrets.token_hex(4)
+        connection = LazyConnection(kind, os.environ[REAL_DIALECTS[kind]])
+        store = SqlContentStore(connection, table_prefix=prefix)
+        _PENDING.append((connection, [*store.names.values(), f"{prefix}Migrations", f"{prefix}MigrationRuns"]))
+        return store, None
     connection = sqlite_connection(sqlite3.connect(":memory:", check_same_thread=False))
     if kind == "sqlite":
         return SqlContentStore(connection), None

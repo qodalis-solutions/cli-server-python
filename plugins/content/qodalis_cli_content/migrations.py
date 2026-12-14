@@ -60,8 +60,8 @@ def content_migrations(names: dict[str, str], schema: Optional[str] = None) -> C
             await db.exec(f"CREATE {'UNIQUE ' if unique else ''}INDEX {q(name + '_' + names[base])} ON {tab(base)} ({columns}){clause}")
 
         # Slugs and source URLs compare case-sensitively: a binary collation on MySQL and SQL Server (PostgreSQL and
-        # SQLite compare bytes already)
-        binary = {"mysql": " COLLATE utf8mb4_bin", "mssql": " COLLATE Latin1_General_100_BIN2"}.get(d, "")
+        # SQLite compare bytes already): utf8mb4_bin, Latin1_General_100_CS_AS
+        binary = {"mysql": " COLLATE utf8mb4_bin", "mssql": " COLLATE Latin1_General_100_CS_AS"}.get(d, "")
 
         def col(name: str, kind: str, null: bool = False, cs: bool = False) -> str:
             return f"{q(name)} {t[kind]}{binary if cs else ''} {'NULL' if null else 'NOT NULL'}"
@@ -86,9 +86,9 @@ def content_migrations(names: dict[str, str], schema: Optional[str] = None) -> C
         ], ["Id"])
         await index("ContentCategories", "UX_Slug", q("Slug"), unique=True)
         await create("ContentArticleCategories", [col("ArticleId", "id"), col("CategoryId", "id")], ["ArticleId", "CategoryId"])
-        await create("ContentTags", [col("ArticleId", "id"), col("Tag", "s")], ["ArticleId", "Tag"])
+        await create("ContentTags", [col("ArticleId", "id"), col("Tag", "s", cs=True)], ["ArticleId", "Tag"])
         await index("ContentTags", "IX_Tag", q("Tag"))
-        await create("ContentTerms", [col("ArticleId", "id"), col("Taxonomy", "s"), col("Value", "slug")], ["ArticleId", "Taxonomy", "Value"])
+        await create("ContentTerms", [col("ArticleId", "id"), col("Taxonomy", "s", cs=True), col("Value", "slug", cs=True)], ["ArticleId", "Taxonomy", "Value"])
         await index("ContentTerms", "IX_Taxonomy_Value", f"{q('Taxonomy')}, {q('Value')}")
         await create("ContentRevisions", [
             col("ArticleId", "id"), col("Revision", "int"), col("Snapshot", "long"), col("CreatedAt", "time"), col("CreatedBy", "s", True),

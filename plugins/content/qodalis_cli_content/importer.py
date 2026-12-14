@@ -112,7 +112,7 @@ def _fetch_blocking(url: str, timeout: float, allow_private: bool) -> bytes:
                 url = urllib.parse.urljoin(url, response.getheader("Location"))  # checked again at the top
                 continue
             if not 200 <= status < 300:
-                raise ContentError(400, f"not a valid RSS/Atom feed (HTTP {status}, {ctype.split(';')[0].strip() or 'unknown'})")
+                raise ContentError(400, f"not a valid RSS/Atom feed (HTTP {status}, content-type {ctype.split(';')[0].strip() or 'unknown'})")
             chunks, size = [], 0
             while True:  # streamed: a feed over the limit is cut off, never held
                 chunk = response.read(65536)
@@ -249,7 +249,7 @@ class ContentImporter:
             except ContentError as exc:
                 if exc.message == "not a valid RSS/Atom feed":  # where it came from, never what it said
                     ctype = (getattr(data, "content_type", "") or "unknown").split(";")[0].strip() or "unknown"
-                    raise ContentError(400, f"not a valid RSS/Atom feed (HTTP {getattr(data, 'status', 200)}, {ctype})") from exc
+                    raise ContentError(400, f"not a valid RSS/Atom feed (HTTP {getattr(data, 'status', 200)}, content-type {ctype})") from exc
                 raise
             fetched = len(items)
             categories = await self._known_categories(source.get("categories") or [])

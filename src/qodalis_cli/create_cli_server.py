@@ -417,7 +417,12 @@ class CliServerResult:
         # More routers of the plugin under other prefixes (``extra_routers``: ``(prefix, router)``), and the CLI paths
         # among them that need no sign-in (``public_cli_routes``)
         if serves_cli_routes and not routes_off:
-            for extra_prefix, extra_router in getattr(plugin, "extra_routers", None) or []:
+            extras = list(getattr(plugin, "extra_routers", None) or [])
+            for extra_prefix, _ in extras:
+                _check_extra_prefix(extra_prefix, self.cli_route_prefixes)
+            for path in getattr(plugin, "public_cli_routes", None) or []:
+                _check_public_cli_route(path, [p for p, _ in extras])
+            for extra_prefix, extra_router in extras:
                 self.app.include_router(extra_router, prefix=extra_prefix)
                 self.add_cli_route_prefix(extra_prefix)
             for path in getattr(plugin, "public_cli_routes", None) or []:
@@ -559,6 +564,41 @@ def _checked_route_permission(rule: Any, prefix: Any) -> Any:
 
 
 _CLI_PATH = re.compile(r"^/(api|ws)/(v\d+/)?(qcli|cli)(/|$)")
+
+
+#: First segments after a core prefix that belong to the CLI's own API: no plugin may mount or open a path there.
+_RESERVED_API_SEGMENTS = frozenset({
+    "fs", "data-explorer", "mcp", "execute", "jobs", "users", "groups", "sessions", "tokens", "permissions", "audit", "config",
+    "admin", "notifications", "server", "updates", "link", "versions", "version", "capabilities", "commands", "console",
+    "dashboard", "databases", "docker", "marketplace", "logs", "health", "auth", "events", "shell", "weather", "docs",
+})
+
+
+def _check_extra_prefix(prefix: object, existing: list[str]) -> None:
+    """An extra router's prefix: under ``/api/`` and not on the CLI's own API (a reserved area after a core prefix) or on
+    another mounted plugin's prefix (equal, under it or above it)."""
+    if not isinstance(prefix, str) or not prefix.startswith("/api/") or ".." in prefix or "//" in prefix:
+        raise ValueError(f"invalid extra router prefix: {prefix}")
+    base = "/" + prefix.strip("/")
+    for core in CORE_CLI_ROUTE_PREFIXES:
+        if base == core or base.startswith(core + "/"):
+            first = base[len(core):].strip("/").split("/")[0]
+            if not first or first in _RESERVED_API_SEGMENTS:
+                raise ValueError(f"extra router prefix on the CLI's own API: {prefix}")
+    for other in existing:
+        if other in CORE_CLI_ROUTE_PREFIXES:
+            continue
+        if base == other or base.startswith(other + "/") or other.startswith(base + "/"):
+            raise ValueError(f"extra router prefix overlaps {other}: {prefix}")
+
+
+def _check_public_cli_route(path: object, prefixes: list[str]) -> None:
+    """A public CLI route must lie under one of the plugin's own extra router prefixes."""
+    if not isinstance(path, str) or not path.startswith("/api/") or ".." in path or "//" in path:
+        raise ValueError(f"invalid public CLI route: {path}")
+    base = path[:-2] if path.endswith("/*") else path
+    if "*" in base or not any(base == "/" + p.strip("/") or base.startswith("/" + p.strip("/") + "/") for p in prefixes):
+        raise ValueError(f"public CLI route outside the plugin's own routes: {path}")
 
 
 def _checked_public_paths(plugin: object, prefix: object, cli_prefixes: list[str]) -> list[str]:

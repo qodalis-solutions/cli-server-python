@@ -125,7 +125,7 @@ async def test_error_texts_do_not_echo_the_body_and_the_size_is_capped(monkeypat
     with FeedServer(routes) as srv:
         with pytest.raises(ContentError) as err:
             await default_fetcher(srv.url("/404"), allow_private=True)
-        assert err.value.message == "not a valid RSS/Atom feed (HTTP 404, text/html)" and "hunter2" not in err.value.message
+        assert err.value.message == "not a valid RSS/Atom feed (HTTP 404, content-type text/html)" and "hunter2" not in err.value.message
         monkeypatch.setattr(importer, "MAX_FEED_BYTES", 1000)
         with pytest.raises(ContentError, match="larger than 8 MB"):
             await default_fetcher(srv.url("/big"), allow_private=True)
@@ -136,9 +136,9 @@ async def test_error_texts_do_not_echo_the_body_and_the_size_is_capped(monkeypat
         async with client_of(plugin, headers=EDITOR) as c:
             s = (await c.post(f"{ADMIN}/sources", json={"name": "x", "feedUrl": srv.url("/html")})).json()
             result = (await c.post(f"{ADMIN}/sources/{s['id']}/fetch")).json()
-            assert result["error"] == "not a valid RSS/Atom feed (HTTP 200, text/html)" and "hunter2" not in str(result)
+            assert result["error"] == "not a valid RSS/Atom feed (HTTP 200, content-type text/html)" and "hunter2" not in str(result)
             s2 = (await c.post(f"{ADMIN}/sources", json={"name": "y", "feedUrl": srv.url("/404")})).json()
-            assert (await c.post(f"{ADMIN}/sources/{s2['id']}/fetch")).json()["error"] == "not a valid RSS/Atom feed (HTTP 404, text/html)"
+            assert (await c.post(f"{ADMIN}/sources/{s2['id']}/fetch")).json()["error"] == "not a valid RSS/Atom feed (HTTP 404, content-type text/html)"
 
 
 async def test_the_builder_default_refuses_private_feed_hosts_and_the_option_allows_them():
@@ -275,3 +275,49 @@ def test_the_import_job_of_a_disabled_source_is_paused_resumed_when_enabled_and_
 async def test_ids_are_uppercase_ulids_that_sort_by_creation(env):
     ids = [(await env.c.post(f"{ADMIN}/articles", json={"kind": "article", "title": f"n{n}"})).json()["id"] for n in range(5)]
     assert all(len(i) == 26 and i == i.upper() for i in ids) and ids == sorted(ids)
+
+
+# -- a plugin cannot open paths that are not its own --------------------------------------------------------------------
+
+
+class _Plugin:
+    def __init__(self, prefix: str, public: list[str], extra_prefix: str | None = None) -> None:
+        from fastapi import APIRouter
+
+        self.prefix = prefix
+        self.router = APIRouter()
+        self.extra_routers = [(extra_prefix or prefix + "/pub", APIRouter())]
+        self.public_cli_routes = public
+
+
+@pytest.mark.parametrize("extra,public", [
+    ("/api/v1/qcli/fs", ["/api/v1/qcli/fs/*"]),
+    ("/api/qcli/mcp", ["/api/qcli/mcp"]),
+    ("/api/qcli/fs/evil", ["/api/qcli/fs/evil/*"]),
+    ("/api/qcli/data-explorer/x", ["/api/qcli/data-explorer/x/*"]),
+    ("/api/v1/qcli", ["/api/v1/qcli/*"]),
+    ("/api/qcli", ["/api/qcli/*"]),
+    ("/api/qcli/content/public/inner", ["/api/qcli/content/public/inner/*"]),  # inside another plugin's mount
+    ("/api/qcli/content", ["/api/qcli/content/*"]),  # above another plugin's mount
+    ("/api/v1/qcli/content/sub", ["/api/v1/qcli/content/sub/*"]),  # under the content admin API
+    ("/api/qcli/other/public", ["/api/qcli/other/other-area/*"]),  # outside its own routes
+    ("/api/qcli/other/public", ["/api/v1/qcli/execute"]),
+    ("/api/qcli/other/public", ["/api/qcli/other/public/../../mcp"]),
+    ("/other", ["/other/*"]),  # not under /api
+])
+def test_a_plugin_cannot_open_paths_under_the_cli_api_or_another_plugins_mount(extra, public):
+    from qodalis_cli import create_cli_server
+
+    result = create_cli_server()
+    result.mount_plugin(build_plugin("memory"))
+    with pytest.raises(ValueError):
+        result.mount_plugin(_Plugin("/api/v1/qcli/other", public, extra))
+
+
+def test_a_plugin_may_open_its_own_extra_router_paths():
+    from qodalis_cli import create_cli_server
+
+    result = create_cli_server()
+    result.mount_plugin(build_plugin("memory"))
+    result.mount_plugin(_Plugin("/api/v1/qcli/other", ["/api/qcli/other/public/*", "/api/qcli/other/public/health"], "/api/qcli/other/public"))
+    assert "/api/qcli/other/public/*" in result.public_cli_routes
