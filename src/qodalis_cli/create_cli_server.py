@@ -709,6 +709,10 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
             docs_url=None, redoc_url=None, openapi_url=None,
         )
 
+    from .paging import install_paging_error_handler
+
+    install_paging_error_handler(app)  # a PagingError raised in any list route answers 400 { error, field }
+
     # The live list of allowed origins (CORS, sockets, MCP, CSRF): the ``cors`` config provider changes its items
     allowed_origins: list[str] = list(opts.allowed_origins or [])
     origins_configured = opts.allowed_origins is not None
