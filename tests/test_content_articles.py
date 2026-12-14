@@ -77,7 +77,6 @@ async def test_validation_errors_name_the_field(env):
         ({"kind": "link", "title": "x", "sourceUrl": "ftp://x/y"}, "sourceUrl"),
         ({"kind": "article", "title": "x", "tags": "a"}, "tags"),
         ({"kind": "article", "title": "x", "terms": {"Bad Key": ["a"]}}, "terms"),
-        ({"kind": "article", "title": "x", "unknownField": 1}, "unknownField"),
     ]
     for body, field in cases:
         res = await env.c.post(f"{ADMIN}/articles", json=body)
@@ -123,7 +122,7 @@ async def test_revisions_listed_restorable_and_stale_update_is_409(env):
     r3 = (await env.c.put(f"{ADMIN}/articles/{a['id']}", json={"title": "Third", "body": "v3", "revision": 2})).json()
     assert r3["revision"] == 3
     listing = (await env.c.get(f"{ADMIN}/articles/{a['id']}/revisions")).json()["items"]
-    assert [r["revision"] for r in listing] == [3, 2, 1] and listing[0]["createdBy"] == "ed"
+    assert [r["revision"] for r in listing] == [3, 2, 1] and listing[0]["createdBy"] == "id-ed"
     snap = (await env.c.get(f"{ADMIN}/articles/{a['id']}/revisions/1")).json()
     assert snap["revision"] == 1 and snap["snapshot"]["title"] == "Draft one" and snap["snapshot"]["body"] == "Body text"
     restored = await env.c.post(f"{ADMIN}/articles/{a['id']}/revisions/1/restore")

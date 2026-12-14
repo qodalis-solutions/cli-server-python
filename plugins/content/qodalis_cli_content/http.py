@@ -54,7 +54,7 @@ def guarded(fn: Callable[..., Awaitable[Any]]) -> Callable[..., Awaitable[Any]]:
         try:
             return await fn(*args, **kwargs)
         except ContentError as exc:
-            return JSONResponse(exc.body(), status_code=exc.status)
+            return JSONResponse(exc.body(), status_code=exc.status, headers={"Cache-Control": "no-store"})
 
     return wrapper
 

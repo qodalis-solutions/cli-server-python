@@ -288,8 +288,8 @@ class SqlContentStore(ContentStore):
                 f"WHERE x.{q('ArticleId')} = a.{q('Id')} AND (c.{q('Id')} = ? OR c.{q('Slug')} = ?))")
             params += [query.category, query.category]
         for taxonomy, value in query.terms.items():
-            where.append(f"EXISTS (SELECT 1 FROM {t('ContentTerms')} x WHERE x.{q('ArticleId')} = a.{q('Id')} AND x.{q('Taxonomy')} = ? AND x.{q('Value')} = ?)")
-            params += [taxonomy, value]
+            where.append(f"EXISTS (SELECT 1 FROM {t('ContentTerms')} x WHERE x.{q('ArticleId')} = a.{q('Id')} AND LOWER(x.{q('Taxonomy')}) = ? AND LOWER(x.{q('Value')}) = ?)")
+            params += [taxonomy.lower(), value.lower()]
         if query.q:
             pattern = _like(query.q)
             where.append("(" + " OR ".join(f"LOWER(a.{q(c)}) LIKE ? ESCAPE '!'" for c in ("Title", "Excerpt", "Body")) + ")")
@@ -351,10 +351,14 @@ class SqlContentStore(ContentStore):
         async with self.connection.session() as db:
             d = db.dialect
             q = lambda n: quote_ident(d, n)  # noqa: E731
-            await db.query(f"DELETE FROM {self._t(d, 'ContentRevisions')} WHERE {q('ArticleId')} = ? AND {q('Revision')} = ?", [article_id, revision])
-            await db.query(
-                f"INSERT INTO {self._t(d, 'ContentRevisions')} ({q('ArticleId')}, {q('Revision')}, {q('Snapshot')}, {q('CreatedAt')}, {q('CreatedBy')}) VALUES (?, ?, ?, ?, ?)",
-                [article_id, revision, json.dumps(snapshot, ensure_ascii=False, default=str), created_at, created_by])
+            try:
+                await db.query(
+                    f"INSERT INTO {self._t(d, 'ContentRevisions')} ({q('ArticleId')}, {q('Revision')}, {q('Snapshot')}, {q('CreatedAt')}, {q('CreatedBy')}) VALUES (?, ?, ?, ?, ?)",
+                    [article_id, revision, json.dumps(snapshot, ensure_ascii=False, default=str), created_at, created_by])
+            except Exception as exc:  # noqa: BLE001
+                if any(w in str(exc).lower() for w in ("unique", "duplicate", "primary key")):  # a concurrent writer took the revision
+                    raise ContentError(409, "the article changed since it was loaded (stale revision)", "revision") from exc
+                raise
 
     async def list_revisions(self, article_id: str) -> list[Record]:
         async with self.connection.session() as db:
@@ -596,24 +600,46 @@ class SqlContentStore(ContentStore):
             rows = await db.query(f"SELECT COUNT(*) AS n FROM {self._t(d, 'ContentComments')} WHERE {q('Ip')} = ? AND {q('CreatedAt')} >= ?", [ip_hash, since])
         return int(rows[0]["n"])
 
-    async def add_report(self, report: Record) -> bool:
-        async def run(db: CliSqlSession) -> bool:
+    async def add_report(self, report: Record) -> Optional[int]:
+        # One report per reporter (the signed-in user, else the hashed address): a unique index on (CommentId, ReporterKey)
+        # decides, also between two requests at once; the counter goes up in the same transaction.
+        key = f"u:{report['reporterUserId']}" if report.get("reporterUserId") else (f"i:{report['reporterIp']}" if report.get("reporterIp") else f"r:{report['id']}")
+
+        async def run(db: CliSqlSession) -> Optional[int]:
             d = db.dialect
             q = lambda n: quote_ident(d, n)  # noqa: E731
             t = self._t(d, "ContentReports")
-            if report.get("reporterUserId"):
-                dup = await db.query(f"SELECT {q('Id')} FROM {t} WHERE {q('CommentId')} = ? AND {q('ReporterUserId')} = ?",
-                                     [report["commentId"], report["reporterUserId"]])
-            elif report.get("reporterIp"):
-                dup = await db.query(f"SELECT {q('Id')} FROM {t} WHERE {q('CommentId')} = ? AND {q('ReporterUserId')} IS NULL AND {q('ReporterIp')} = ?",
-                                     [report["commentId"], report["reporterIp"]])
-            else:
-                dup = []
-            if dup:
-                return False
+            c = self._t(d, "ContentComments")
+            if await db.query(f"SELECT {q('Id')} FROM {t} WHERE {q('CommentId')} = ? AND {q('ReporterKey')} = ?", [report["commentId"], key]):
+                return None
             await db.query(
-                f"INSERT INTO {t} ({q('Id')}, {q('CommentId')}, {q('Reason')}, {q('ReporterUserId')}, {q('ReporterIp')}, {q('CreatedAt')}) VALUES (?, ?, ?, ?, ?, ?)",
-                [report["id"], report["commentId"], report["reason"], report.get("reporterUserId"), report.get("reporterIp"), report["createdAt"]])
+                f"INSERT INTO {t} ({q('Id')}, {q('CommentId')}, {q('Reason')}, {q('ReporterUserId')}, {q('ReporterIp')}, {q('ReporterKey')}, {q('CreatedAt')}) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                [report["id"], report["commentId"], report["reason"], report.get("reporterUserId"), report.get("reporterIp"), key, report["createdAt"]])
+            await db.query(f"UPDATE {c} SET {q('ReportCount')} = {q('ReportCount')} + 1 WHERE {q('Id')} = ?", [report["commentId"]])
+            rows = await db.query(f"SELECT {q('ReportCount')} AS n FROM {c} WHERE {q('Id')} = ?", [report["commentId"]])
+            return int(rows[0]["n"]) if rows else None
+
+        try:
+            return await self._tx(run)
+        except ContentError as exc:
+            if exc.status == 409:  # lost the race to the same reporter
+                return None
+            raise
+
+    async def update_comment(self, comment_id: str, fields: Record) -> bool:
+        columns = {"status": "Status", "body": "Body", "editedAt": "EditedAt", "reportCount": "ReportCount"}
+        chosen = [(columns[k], v) for k, v in fields.items() if k in columns]
+        if not chosen:
+            return False
+
+        async def run(db: CliSqlSession) -> bool:
+            d = db.dialect
+            q = lambda n: quote_ident(d, n)  # noqa: E731
+            t = self._t(d, "ContentComments")
+            rows = await db.query(f"SELECT {q('Id')} FROM {t} WHERE {q('Id')} = ?", [comment_id])
+            if not rows:
+                return False
+            await db.query(f"UPDATE {t} SET {', '.join(q(c) + ' = ?' for c, _ in chosen)} WHERE {q('Id')} = ?", [v for _, v in chosen] + [comment_id])
             return True
 
         return await self._tx(run)

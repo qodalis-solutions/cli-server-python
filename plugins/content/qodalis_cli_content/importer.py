@@ -10,12 +10,14 @@ import http.client
 import ipaddress
 import re
 import socket
+import time
 import ssl
 import urllib.parse
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from typing import Any, Awaitable, Callable, Optional
 from xml.etree import ElementTree as ET
+from xml.parsers import expat
 
 from .common import ContentError, MAX_SOURCE_URL, cut_summary, parse_time, slugify, strip_html
 from .service import Actor, ContentService, SYSTEM, snapshot_of
@@ -32,7 +34,10 @@ Fetcher = Callable[[str, float], Awaitable[bytes]]
 _ATOM = "{http://www.w3.org/2005/Atom}"
 _MEDIA = "{http://search.yahoo.com/mrss/}"
 _DC = "{http://purl.org/dc/elements/1.1/}"
-_DTD = re.compile(rb"<!\s*(DOCTYPE|ENTITY)", re.IGNORECASE)
+#: Control characters XML does not allow (they would fail the parser): dropped from UTF-8 feeds.
+_XML_INVALID = bytes(b for b in range(0x20) if b not in (0x09, 0x0A, 0x0D))
+_WIDE_BOMS = (b"\xff\xfe", b"\xfe\xff", b"\x3c\x00", b"\x00\x3c")
+MAX_IMAGE_URL = 700
 
 
 def _check_url(url: str) -> None:
@@ -93,13 +98,14 @@ MAX_REDIRECTS = 5
 
 
 def _fetch_blocking(url: str, timeout: float, allow_private: bool) -> bytes:
+    deadline = time.monotonic() + timeout  # the whole download, not each socket operation
     for _ in range(MAX_REDIRECTS + 1):
         _check_url(url)
         parts = urllib.parse.urlsplit(url)
         host, https = parts.hostname or "", parts.scheme.lower() == "https"
         port = parts.port or (443 if https else 80)
         ip = resolve_public(host, port, allow_private)
-        conn = (_PinnedHTTPS if https else _PinnedHTTP)(host, port, ip, timeout)
+        conn = (_PinnedHTTPS if https else _PinnedHTTP)(host, port, ip, max(0.1, min(timeout, deadline - time.monotonic())))
         try:
             target = (parts.path or "/") + (f"?{parts.query}" if parts.query else "")
             conn.request("GET", target, headers={
@@ -115,7 +121,9 @@ def _fetch_blocking(url: str, timeout: float, allow_private: bool) -> bytes:
                 raise ContentError(400, f"not a valid RSS/Atom feed (HTTP {status}, content-type {ctype.split(';')[0].strip() or 'unknown'})")
             chunks, size = [], 0
             while True:  # streamed: a feed over the limit is cut off, never held
-                chunk = response.read(65536)
+                if time.monotonic() > deadline:
+                    raise ContentError(400, "the feed took too long to download")
+                chunk = response.read1(65536)
                 if not chunk:
                     break
                 size += len(chunk)
@@ -193,14 +201,67 @@ def _item_image(element: ET.Element) -> Optional[str]:
     return None
 
 
+def _parse_xml(data: bytes) -> Optional[ET.Element]:
+    """Builds the tree with expat directly (the encoding comes from the BOM or the XML declaration, UTF-16 included): a
+    DOCTYPE is read past and never processed (no external DTD or entity is fetched), and any declared entity is refused,
+    so nothing can expand (no billion laughs, whatever the encoding)."""
+    parser = expat.ParserCreate(namespace_separator="}")
+    parser.buffer_text = True
+    parser.SetParamEntityParsing(expat.XML_PARAM_ENTITY_PARSING_NEVER)
+    stack: list[ET.Element] = []
+    roots: list[ET.Element] = []
+
+    def name(n: str) -> str:
+        return "{" + n if "}" in n else n
+
+    def refuse_entity(*_args: Any) -> None:
+        raise ContentError(400, "the feed declares entities, which are not accepted")
+
+    def start(tag: str, attrs: dict[str, str]) -> None:
+        element = ET.Element(name(tag), {name(k): v for k, v in attrs.items()})
+        if stack:
+            stack[-1].append(element)
+        else:
+            roots.append(element)
+        stack.append(element)
+
+    def text(chunk: str) -> None:
+        if not stack:
+            return
+        element = stack[-1]
+        if len(element):
+            element[-1].tail = (element[-1].tail or "") + chunk
+        else:
+            element.text = (element.text or "") + chunk
+
+    parser.EntityDeclHandler = refuse_entity
+    parser.StartDoctypeDeclHandler = lambda *_a: None
+    parser.ExternalEntityRefHandler = lambda *_a: 0
+    parser.StartElementHandler = start
+    parser.EndElementHandler = lambda _n: stack.pop()
+    parser.CharacterDataHandler = text
+    parser.Parse(data, True)
+    return roots[0] if roots else None
+
+
+def _safe_image(url: Optional[str]) -> Optional[str]:
+    """An image URL is kept only when it is http(s) and at most 700 characters."""
+    url = (url or "").strip()
+    return url if url and len(url) <= MAX_IMAGE_URL and re.match(r"^https?://\S+$", url, re.IGNORECASE) else None
+
+
 def parse_feed(data: bytes) -> list[Record]:
     """The items of an RSS 2.0 or Atom 1.0 document: ``title``, ``link``, ``summary`` (raw), ``date``, ``image``."""
-    if _DTD.search(data):
-        raise ContentError(400, "the feed has a DTD or entities, which are not accepted")
+    if not data[:2] in _WIDE_BOMS and data[:4] not in (b"\x3c\x00\x00\x00", b"\x00\x00\x00\x3c"):
+        data = bytes(data).translate(None, _XML_INVALID)
     try:
-        root = ET.fromstring(data)
-    except ET.ParseError as exc:
+        root = _parse_xml(bytes(data))
+    except ContentError:
+        raise
+    except (expat.ExpatError, ValueError, LookupError) as exc:
         raise ContentError(400, "not a valid RSS/Atom feed") from exc
+    if root is None:
+        raise ContentError(400, "not a valid RSS/Atom feed")
     kind = _local(root.tag).lower()
     if kind == "rss":
         elements = [i for channel in root if _local(channel.tag) == "channel" for i in channel if _local(i.tag) == "item"]
@@ -217,7 +278,7 @@ def parse_feed(data: bytes) -> list[Record]:
             "link": _item_link(element),
             "summary": _child_text(element, "description", "summary") or _child_text(element, "content", "encoded"),
             "date": _item_date(element),
-            "image": _item_image(element),
+            "image": _safe_image(_item_image(element)),
         })
     return items
 
@@ -245,7 +306,7 @@ class ContentImporter:
             _check_url(source["feedUrl"])
             data = await self.fetcher(source["feedUrl"], FETCH_TIMEOUT_SECONDS)
             try:
-                items = parse_feed(data)
+                items = await asyncio.to_thread(parse_feed, data)
             except ContentError as exc:
                 if exc.message == "not a valid RSS/Atom feed":  # where it came from, never what it said
                     ctype = (getattr(data, "content_type", "") or "unknown").split(";")[0].strip() or "unknown"
@@ -254,18 +315,23 @@ class ContentImporter:
             fetched = len(items)
             categories = await self._known_categories(source.get("categories") or [])
             for item in items:
-                if await self._import_item(source, item, categories):
-                    added += 1
-                else:
+                try:
+                    if await self._import_item(source, item, categories):
+                        added += 1
+                    else:
+                        skipped += 1
+                except Exception as exc:  # noqa: BLE001 - one bad item never stops the run
                     skipped += 1
+                    self.service.log.warning("content: item of %s skipped: %s", source_id, exc)
         except ContentError as exc:
             error = exc.message
         except Exception as exc:  # noqa: BLE001 - recorded on the source
             error = str(exc) or type(exc).__name__
-        source = await store.get_source(source_id) or source
-        source["lastFetchedAt"] = self.service.now()
-        source["lastError"] = error
-        await store.save_source(source)
+        current = await store.get_source(source_id)
+        if current is not None:  # a source deleted meanwhile stays deleted
+            current["lastFetchedAt"] = self.service.now()
+            current["lastError"] = error
+            await store.save_source(current)
         result: Record = {"fetched": fetched, "added": added, "skipped": skipped}
         if error:
             result["error"] = error
@@ -289,7 +355,7 @@ class ContentImporter:
             "id": service.new_id(), "kind": "link", "slug": await service._unique_slug(slugify(title) or "link"), "title": title,
             "excerpt": cut_summary(strip_html(item["summary"]), length) or None, "body": None, "sourceUrl": link,
             "sourceId": source["id"], "coverUrl": item["image"] if source.get("allowImages") else None,
-            "language": source.get("language"), "authors": [],
+            "language": source.get("language") or "en", "authors": [],
             "status": "draft" if source.get("requireApproval") else "published", "publishAt": None,
             "publishedAt": item["date"] or now, "createdAt": now, "updatedAt": now,
             "createdBy": f"importer:{source['id']}", "updatedBy": f"importer:{source['id']}", "metaTitle": None,
@@ -329,7 +395,7 @@ class ContentImporter:
                 self.service.log.warning("content: cannot update %s: %s", job_id, exc)
         else:
             scheduler.register(_ImportJob(self, source["id"]), CliJobOptions(
-                id=job_id, name=job_id, description=f"Imports the feed of {source['name']}", group="content",
+                id=job_id, name=f"Content: import {source['name']}", description=f"Imports the feed of {source['name']}", group="content",
                 tags=["content", "import"], interval=interval, max_retries=0, run_on_start=False,
             ))
         # A disabled source's job is paused (not scheduled), resumed when it is enabled again
@@ -346,9 +412,9 @@ class ContentImporter:
         scheduler = self.scheduler
         if scheduler is not None and self.job_id(source_id) in scheduler.registrations:
             try:
-                await scheduler.stop_job(self.job_id(source_id))
-            except Exception:  # noqa: BLE001
-                pass
+                await scheduler.unregister(self.job_id(source_id))
+            except Exception as exc:  # noqa: BLE001
+                self.service.log.warning("content: cannot remove the job of %s: %s", source_id, exc)
 
     async def sync_all(self) -> None:
         for source in await self.service.store.list_sources():
@@ -404,6 +470,6 @@ def register_publish_job(scheduler: Any, service: ContentService) -> None:
     from qodalis_cli_server_abstractions.jobs import CliJobOptions
 
     scheduler.register(_PublishScheduledJob(service), CliJobOptions(
-        id=PUBLISH_SCHEDULED_JOB_ID, name=PUBLISH_SCHEDULED_JOB_ID, description="Publishes the scheduled articles that are due",
-        group="content", tags=["content", "system"], interval="1m", max_retries=0,
+        id=PUBLISH_SCHEDULED_JOB_ID, name="Content: publish scheduled articles", description="Publishes the scheduled articles that are due",
+        group="content", tags=["content"], interval="1m", max_retries=0,
     ))

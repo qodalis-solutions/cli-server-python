@@ -30,11 +30,15 @@ def create_public_router(service: ContentService) -> APIRouter:
 
     router = APIRouter(dependencies=[Depends(ready)])
 
+    def get(path: str) -> Any:
+        """A public GET route (HEAD works too)."""
+        return router.api_route(path, methods=["GET", "HEAD"])
+
     def reply(request: Request, value: Any, status: int = 200) -> Response:
         return cached(request, json_bytes(value), "application/json", service.cache_max_age, status)
 
     def origin(request: Request) -> str:
-        return str(request.base_url).rstrip("/")
+        return service.public_api_base_url or str(request.base_url).rstrip("/")
 
     def link_of(request: Request) -> Any:
         base = service.public_base_url
@@ -42,7 +46,7 @@ def create_public_router(service: ContentService) -> APIRouter:
             return lambda a: f"{base}/{a['slug']}"
         return lambda a: f"{origin(request)}{CONTENT_PUBLIC_PREFIX}/articles/{a['slug']}"
 
-    @router.get("/articles")
+    @get("/articles")
     @guarded
     async def list_articles(request: Request) -> Any:
         params: dict[str, Any] = {k: v for k, v in request.query_params.items() if not k.startswith("taxonomy.")}
@@ -51,18 +55,19 @@ def create_public_router(service: ContentService) -> APIRouter:
             params.pop(private, None)
         return reply(request, await service.list_public_articles(params))
 
-    @router.get("/articles/{slug}")
+    @get("/articles/{slug}")
     @guarded
     async def get_article(slug: str, request: Request) -> Any:
         article = await service.public_article(slug)
         if article is None:
             current = await service.public_redirect_target(slug)
             if current is not None:
-                return RedirectResponse(f"{CONTENT_PUBLIC_PREFIX}/articles/{current}", status_code=301)
-            return JSONResponse({"error": "article not found"}, status_code=404)
+                return RedirectResponse(f"{CONTENT_PUBLIC_PREFIX}/articles/{current}", status_code=301,
+                                        headers={"Cache-Control": f"public, max-age={service.cache_max_age}"})
+            return JSONResponse({"error": "article not found"}, status_code=404, headers={"Cache-Control": "no-store"})
         return reply(request, service.public_json(article))
 
-    @router.get("/articles/{slug}/comments")
+    @get("/articles/{slug}/comments")
     @guarded
     async def list_comments(slug: str, request: Request) -> Any:
         page = _int(request.query_params.get("page"), 1, "page")
@@ -83,19 +88,19 @@ def create_public_router(service: ContentService) -> APIRouter:
     @router.patch("/comments/{comment_id}")
     @guarded
     async def edit_comment(comment_id: str, request: Request) -> Any:
-        return JSONResponse(await service.edit_comment(comment_id, await json_body(request), actor_of(request)))
+        return JSONResponse(await service.edit_comment(comment_id, await json_body(request), actor_of(request)), headers={"Cache-Control": "no-store"})
 
     @router.delete("/comments/{comment_id}")
     @guarded
     async def delete_comment(comment_id: str, request: Request) -> Any:
         await service.delete_comment(comment_id, actor_of(request))
-        return Response(status_code=204)
+        return Response(status_code=204, headers={"Cache-Control": "no-store"})
 
     @router.post("/comments/{comment_id}/report")
     @guarded
     async def report_comment(comment_id: str, request: Request) -> Any:
         await service.report_comment(comment_id, await json_body(request), actor_of(request))
-        return Response(status_code=204)
+        return Response(status_code=204, headers={"Cache-Control": "no-store"})
 
     async def feed_parts(request: Request) -> tuple[list[dict[str, Any]], dict[str, str], Optional[str], Optional[str]]:
         language = request.query_params.get("language") or None
@@ -104,25 +109,25 @@ def create_public_router(service: ContentService) -> APIRouter:
         names = {c["id"]: c["name"] for c in await service.store.list_categories()}
         return articles, names, language, category
 
-    @router.get("/feed.xml")
+    @get("/feed.xml")
     @guarded
     async def feed(request: Request) -> Any:
         articles, names, language, _ = await feed_parts(request)
         home = service.public_base_url or origin(request)
-        body = rss("Articles", home, f"{origin(request)}{CONTENT_PUBLIC_PREFIX}/feed.xml", articles, link_of(request), names,
-                   language, service.now())
+        body = rss(service.feed_title, home, f"{origin(request)}{CONTENT_PUBLIC_PREFIX}/feed.xml", articles, link_of(request), names,
+                   language, service.now(), service.feed_description)
         return cached(request, body, "application/rss+xml", service.cache_max_age)
 
-    @router.get("/atom.xml")
+    @get("/atom.xml")
     @guarded
     async def atom_feed(request: Request) -> Any:
         articles, names, language, _ = await feed_parts(request)
         home = service.public_base_url or origin(request)
-        body = atom("Articles", home, f"{origin(request)}{CONTENT_PUBLIC_PREFIX}/atom.xml", articles, link_of(request), names,
+        body = atom(service.feed_title, home, f"{origin(request)}{CONTENT_PUBLIC_PREFIX}/atom.xml", articles, link_of(request), names,
                     language, service.now())
         return cached(request, body, "application/atom+xml", service.cache_max_age)
 
-    @router.get("/sitemap.xml")
+    @get("/sitemap.xml")
     @guarded
     async def sitemap_xml(request: Request) -> Any:
         articles = await service.feed_articles(None, None, SITEMAP_LIMIT)

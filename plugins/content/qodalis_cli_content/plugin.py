@@ -55,7 +55,13 @@ async def create_plugin(context: Any) -> Any:
         builder.use_database(databases, database)
     if text("publicBaseUrl"):
         builder.public_base_url(text("publicBaseUrl"))
-    max_age = provider.value("settings", "cacheMaxAge")
+    if text("publicApiBaseUrl"):
+        builder.public_api_base_url(text("publicApiBaseUrl"))
+    if text("feedTitle") or text("feedDescription"):
+        builder.feed_title(text("feedTitle") or "Articles", text("feedDescription") or None)
+    max_age = provider.value("settings", "cacheSeconds")
+    if max_age is None:
+        max_age = provider.value("settings", "cacheMaxAge")
     if isinstance(max_age, (int, float)) and not isinstance(max_age, bool):
         builder.cache_max_age(int(max_age))
     for source in context.options.get("sources") or []:

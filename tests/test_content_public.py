@@ -85,9 +85,11 @@ async def test_filters_paging_and_search(env):
     assert (await env.c.get(f"{PUBLIC}/articles", params={"from": "yesterday"})).status_code == 400
     # Admin-only filters are ignored: the public list never shows other statuses
     assert await titles(status="draft") == ["Zeta article", "Public one"]
-    assert len((await env.c.get(f"{PUBLIC}/articles", params={"size": 5000})).json()["items"]) == 2
-    big = await env.c.get(f"{PUBLIC}/articles", params={"size": 5000})
-    assert big.status_code == 200
+    # A size outside 1..100 is a 400, never clamped
+    for size in (0, 101, 5000, -1):
+        res = await env.c.get(f"{PUBLIC}/articles", params={"size": size})
+        assert res.status_code == 400 and res.json()["field"] == "size", size
+    assert (await env.c.get(f"{ADMIN}/articles", headers=EDITOR, params={"size": 101})).status_code == 400
 
 
 async def test_etag_and_conditional_requests(env):

@@ -217,7 +217,7 @@ async def test_restore_brings_back_content_but_keeps_status_and_schedule(env):
     assert restored["title"] == "Old title" and restored["body"] == "old" and restored["tags"] == ["a"] and restored["terms"] == {"t": ["x"]}
     assert restored["status"] == "published" and restored["publishedAt"] == published["publishedAt"] and restored["revision"] == 3
     snap = (await env.c.get(f"{ADMIN}/articles/{a['id']}/revisions/3")).json()
-    assert set(snap) == {"revision", "createdAt", "createdBy", "snapshot"} and snap["createdBy"] == "ed"
+    assert set(snap) == {"revision", "createdAt", "createdBy", "snapshot"} and snap["createdBy"] == "id-ed"
 
 
 async def test_slugs_and_source_urls_compare_case_sensitively_and_values_that_fit_the_columns(env):
@@ -269,7 +269,7 @@ def test_the_import_job_of_a_disabled_source_is_paused_resumed_when_enabled_and_
         assert job("content-import:off")["status"] == "paused"
         client.put(f"{ADMIN}/sources/off", json={"enabled": True})
         client.delete(f"{ADMIN}/sources/off")
-        assert job("content-import:off")["status"] == "stopped"
+        assert "content-import:off" not in {j["id"] for j in client.get("/api/v1/qcli/jobs").json()}  # removed with its source
 
 
 async def test_ids_are_uppercase_ulids_that_sort_by_creation(env):

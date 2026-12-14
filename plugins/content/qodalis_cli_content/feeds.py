@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import datetime
 from email.utils import format_datetime
 from typing import Callable, Optional
@@ -22,20 +23,23 @@ def _xml(root: ET.Element) -> bytes:
     return ET.tostring(root, encoding="utf-8", xml_declaration=True)
 
 
+_INVALID_XML = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]")
+
+
 def _sub(parent: ET.Element, tag: str, text: Optional[str] = None, **attrs: str) -> ET.Element:
     element = ET.SubElement(parent, tag, attrs)
     if text is not None:
-        element.text = text
+        element.text = _INVALID_XML.sub("", text)
     return element
 
 
 def rss(title: str, home: str, self_url: str, articles: list[Record], link_of: Callable[[Record], str],
-        category_names: dict[str, str], language: Optional[str], now: datetime) -> bytes:
+        category_names: dict[str, str], language: Optional[str], now: datetime, description: Optional[str] = None) -> bytes:
     root = ET.Element("rss", {"version": "2.0", "xmlns:atom": ATOM_NS})
     channel = _sub(root, "channel")
     _sub(channel, "title", title)
     _sub(channel, "link", home)
-    _sub(channel, "description", title)
+    _sub(channel, "description", description or title)
     if language:
         _sub(channel, "language", language)
     _sub(channel, "lastBuildDate", format_datetime(articles[0]["publishedAt"] if articles else now, usegmt=True))
