@@ -268,3 +268,12 @@ async def _drop_content_test_tables():
         module = sys.modules.get("tests.content_helpers") or sys.modules.get("content_helpers")
         if module is not None and module._PENDING:
             await module.drop_pending()
+
+
+@pytest.fixture(autouse=True)
+async def _drop_messaging_test_tables():
+    """Tests of the messaging store on a real database (``MESSAGING_TEST_PG`` / ``_MYSQL`` / ``_MSSQL``) drop their tables."""
+    yield
+    module = sys.modules.get("tests.test_messaging_store") or sys.modules.get("test_messaging_store")
+    if module is not None and module._PENDING:
+        await module.drop_pending()

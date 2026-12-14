@@ -389,6 +389,14 @@ def create_demo_server():  # noqa: ANN201
     )
     result.mount_plugin(content_plugin)
 
+    # Messaging plugin: email, push and chat through providers (smtp, resend, fcm, telegram are separate packages, found by
+    # themselves); here the development provider keeps every message in the capture inbox (Console: Messaging).  In memory:
+    # with a database use `.use_database(databases_plugin, "main")`.
+    from qodalis_cli_messaging import CliMessagingBuilder
+
+    messaging_plugin = CliMessagingBuilder().dev_provider("capture").secret(os.environ.get("QCLI_DEMO_MESSAGING_SECRET", "demo-secret")).build()
+    result.mount_plugin(messaging_plugin)
+
     # Build the admin plugin — the Console logs in through the users plugin
     # (requires the admin:access permission; root has '*').
     admin_plugin = (
@@ -418,10 +426,12 @@ def create_demo_server():  # noqa: ANN201
         await jobs_plugin.scheduler.start()
         await users_plugin.startup()
         await content_plugin.start()
+        await messaging_plugin.start()
         try:
             async with original_lifespan(app) as state:  # type: ignore[arg-type]
                 yield state
         finally:
+            await messaging_plugin.dispose()
             await users_plugin.shutdown()
             await jobs_plugin.scheduler.stop()
             if redis_config_store is not None:

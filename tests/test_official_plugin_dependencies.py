@@ -94,6 +94,7 @@ def test_declare_only_what_was_verified_in_their_code():
         "data-explorer-mysql": source,
         "data-explorer-postgres": source,
         "data-explorer-redis": source,
+        "messaging": {"optional": {"databases": "*"}},
         "data-explorer-sql": source,
         "portal": {"optional": {"docs": "*", "public-api": "*"}},
         "public-api": {"optional": {"users": "*"}},

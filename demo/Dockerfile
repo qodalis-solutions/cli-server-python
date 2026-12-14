@@ -30,6 +30,7 @@ RUN pip install --no-cache-dir ./plugins/filesystem \
     && pip install --no-cache-dir ./plugins/docker \
     && pip install --no-cache-dir ./plugins/jobs \
     && pip install --no-cache-dir ./plugins/content \
+    && pip install --no-cache-dir ./plugins/messaging ./plugins/messaging-smtp ./plugins/messaging-resend ./plugins/messaging-fcm ./plugins/messaging-telegram \
     && pip install --no-cache-dir ./plugins/audit \
     && pip install --no-cache-dir ./plugins/users \
     && pip install --no-cache-dir ./plugins/data-explorer \

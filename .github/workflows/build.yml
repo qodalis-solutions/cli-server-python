@@ -29,6 +29,11 @@ jobs:
           pip install -e plugins/docker/
           pip install -e plugins/jobs/
           pip install -e plugins/content/
+          pip install -e plugins/messaging/
+          pip install -e "plugins/messaging-smtp/[test]" || pip install -e plugins/messaging-smtp/
+          pip install -e plugins/messaging-resend/
+          pip install -e plugins/messaging-fcm/
+          pip install -e plugins/messaging-telegram/
           pip install -e plugins/audit/
           pip install -e plugins/users/
           pip install -e plugins/admin/
