@@ -187,6 +187,46 @@ def create_cli_jobs_router(
         page["items"] = [_job_dto(reg, scheduler.history_retention) for reg in page["items"]]
         return page
 
+    @router.get("/facets")
+    async def job_facets(
+        tag: list[str] | None = Query(None), q: str | None = Query(None), status: str | None = Query(None),
+        group: str | None = Query(None),
+    ) -> Any:
+        """Counts for the jobs page's filters, over the jobs the list would show: ``total``, ``byStatus`` (every job state),
+        ``tags`` and ``groups``.  Each count honours every filter except the one it counts (the status counts ignore
+        ``status``, the tag counts ignore ``tag``, the group counts ignore ``group``)."""
+        tags = _query_tags(tag)
+        needle = (q or "").strip().lower()
+        state = (status or "").strip().lower()
+        wanted_group = (group or "").strip().lower()
+        regs = list(scheduler.registrations.values())
+
+        def keep(reg: Any, *, skip_status: bool = False, skip_tag: bool = False, skip_group: bool = False) -> bool:
+            return (
+                (not needle or job_matches_search(reg, needle))
+                and (skip_status or not state or job_matches_state(reg, state))
+                and (skip_tag or job_has_tags(reg.options.tags, tags))
+                and (skip_group or not wanted_group or (reg.options.group or "").lower() == wanted_group)
+            )
+
+        by_status = {s: sum(1 for r in regs if keep(r, skip_status=True) and job_matches_state(r, s))
+                     for s in ("active", "running", "paused", "stopped", "failing")}
+        tag_counts: dict[str, int] = {}
+        for r in regs:
+            if keep(r, skip_tag=True):
+                for t in dict.fromkeys(r.options.tags or []):
+                    tag_counts[t] = tag_counts.get(t, 0) + 1
+        group_counts: dict[str, int] = {}
+        for r in regs:
+            if keep(r, skip_group=True) and r.options.group:
+                group_counts[r.options.group] = group_counts.get(r.options.group, 0) + 1
+        return {
+            "total": sum(1 for r in regs if keep(r)),
+            "byStatus": by_status,
+            "tags": [{"tag": t, "count": n} for t, n in sorted(tag_counts.items(), key=lambda kv: (kv[0].lower(), kv[0]))],
+            "groups": [{"group": g, "count": n} for g, n in sorted(group_counts.items(), key=lambda kv: (kv[0].lower(), kv[0]))],
+        }
+
     @router.get("/executions")
     async def list_executions(
         job: list[str] | None = Query(None),

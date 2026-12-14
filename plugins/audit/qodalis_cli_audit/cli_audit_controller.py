@@ -9,6 +9,7 @@ the users API.
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import time
 from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, HTTPException, Request, Response
@@ -179,6 +180,61 @@ def create_audit_router(plugin: CliAuditPlugin) -> APIRouter:
         ))
         return Response(status_code=204)
 
+    async def stats(request: Request) -> Any:
+        """``GET /stats?from&to&buckets&event&username&actor&q`` (``audit:read``): ``{ total, buckets: [{start, end, count}],
+        byEvent: [{event, count}] }`` over the whole range (``to`` defaults to now, ``from`` to 24 hours before it; ``buckets``
+        1..200, default 24), counted in the store."""
+        try:
+            await caller_of(request, AUDIT_READ)
+        except HTTPException as exc:
+            return _error(exc.status_code, exc.detail)
+        query = request.query_params
+        try:
+            start, end = _time(request, "from"), _time(request, "to")
+        except ValueError as exc:
+            return _error(400, exc)
+        raw = query.get("buckets")
+        try:
+            buckets = 24 if raw in (None, "") else int(raw)
+        except ValueError:
+            buckets = 0
+        if not 1 <= buckets <= 200:
+            return JSONResponse({"error": "buckets must be a whole number from 1 to 200", "field": "buckets"}, status_code=400)
+        end = int(time.time() * 1000) if end is None else end
+        start = end - 24 * 3600 * 1000 if start is None else start
+        if start >= end:
+            return _error(400, "'from' must be before 'to'")
+        width = -(-(end - start) // buckets)
+        edges = [min(start + i * width, end) for i in range(buckets)] + [end]
+        filters = dict(event=query.get("event") or None, username=query.get("username") or None, actor=query.get("actor") or None,
+                       from_=start, to=end, q=(query.get("q") or "").strip() or None)
+        result = await plugin.store.stats(AuditQueryOptions(**filters), edges)
+        if result is None:  # a store that cannot count: read in chunks, filter with ``q`` here
+            needle = filters["q"]
+            total, counts, by_event, offset, chunk = 0, [0] * buckets, {}, 0, 500
+            while True:
+                part = await plugin.store.get_entries(AuditQueryOptions(**{**filters, "q": None}, limit=chunk, offset=offset or None))
+                for e in part:
+                    if needle and not matches(needle, e.event, e.username, e.actor, e.details, e.target):
+                        continue
+                    total += 1
+                    by_event[e.event] = by_event.get(e.event, 0) + 1
+                    for i in range(buckets):
+                        if edges[i] <= e.timestamp < edges[i + 1]:
+                            counts[i] += 1
+                            break
+                if len(part) < chunk:
+                    break
+                offset += chunk
+            result = {"total": total, "counts": counts, "byEvent": by_event}
+        return {
+            "total": result["total"],
+            "buckets": [{"start": edges[i], "end": edges[i + 1], "count": n} for i, n in enumerate(result["counts"])],
+            "byEvent": [{"event": ev, "count": n} for ev, n in sorted(result["byEvent"].items(), key=lambda kv: (-kv[1], kv[0]))],
+        }
+
+    # Declared before the list routes' "/" form so "/stats" is its own path.
+    router.add_api_route("/stats", stats, methods=["GET"])
     # Both "" and "/" so neither form redirects.
     for path, in_schema in (("", True), ("/", False)):
         router.add_api_route(path, list_entries, methods=["GET"], include_in_schema=in_schema)

@@ -286,3 +286,57 @@ def test_migrations_filter_with_paging_and_compatibility(migrations_client):
     assert migrations_client.get(DB, params={"page": 1, "status": "pending"}).json()["total"] == 22
     plain = migrations_client.get(DB).json()
     assert plain["name"] == "main" and len(plain["migrations"]) == 25
+
+
+# --- jobs facets and audit stats --------------------------------------------------------------------------------------
+
+
+def test_audit_stats_count_the_whole_range_in_buckets(audit_client):
+    body = audit_client.get(f"{AUDIT}/stats", params={"from": 0, "to": 25, "buckets": 5}).json()
+    assert body["total"] == 25 and [b["count"] for b in body["buckets"]] == [5, 5, 5, 5, 5]
+    assert body["buckets"][0] == {"start": 0, "end": 5, "count": 5} and body["buckets"][-1]["end"] == 25
+    assert {e["event"]: e["count"] for e in body["byEvent"]} == {"save": 13, "note": 12}
+    narrowed = audit_client.get(f"{AUDIT}/stats", params={"from": 0, "to": 25, "buckets": 5, "event": "note", "q": "detail 1"}).json()
+    assert narrowed["total"] == 6 and sum(b["count"] for b in narrowed["buckets"]) == 6 and narrowed["byEvent"] == [{"event": "note", "count": 6}]
+    assert audit_client.get(f"{AUDIT}/stats", params={"from": 5, "to": 10, "buckets": 1}).json()["total"] == 5
+    for bad in ({"buckets": 0}, {"buckets": 201}, {"buckets": "x"}, {"from": 10, "to": 5}, {"from": "nope"}):
+        assert audit_client.get(f"{AUDIT}/stats", params=bad).status_code == 400, bad
+
+
+def test_audit_stats_in_chunks_when_the_store_cannot_count():
+    from qodalis_cli_audit.in_memory_audit_store import InMemoryAuditStore
+
+    class Plain(InMemoryAuditStore):
+        async def stats(self, options, edges):
+            return None
+
+        async def count(self, options=None):
+            return None
+
+    store = Plain()
+    result = create_cli_server(CliServerOptions())
+    result.mount_plugin(CliAuditBuilder().set_store(store).build())
+    with TestClient(result.app) as client:
+        for i in range(700):
+            client.portal.call(store.log, AuditEntry(event="a" if i % 2 else "b", username="u", actor="x", details="d", timestamp=i))
+        body = client.get(f"{AUDIT}/stats", params={"from": 0, "to": 700, "buckets": 7}).json()
+        assert body["total"] == 700 and [b["count"] for b in body["buckets"]] == [100] * 7
+        assert {e["event"]: e["count"] for e in body["byEvent"]} == {"a": 350, "b": 350}
+
+
+async def test_jobs_facets_count_by_status_tag_and_group_honouring_the_other_filters():
+    built, client = await _jobs_app()
+    async with client as c:
+        base = (await c.get(f"{JOBS}/facets")).json()
+        assert base["total"] == 25 and set(base["byStatus"]) == {"active", "running", "paused", "stopped", "failing"}
+        assert base["tags"] == [{"tag": "t", "count": 5}]
+        assert base["groups"] == [{"group": "g1", "count": 15}, {"group": "g2", "count": 10}]
+        scoped = (await c.get(f"{JOBS}/facets", params={"group": "g1", "q": "odd"})).json()
+        assert scoped["total"] == 7  # odd one, g1: job01..job13 odd -> 7
+        assert scoped["groups"] == [{"group": "g1", "count": 7}, {"group": "g2", "count": 5}]  # the group counts ignore `group`
+        assert scoped["tags"] == [{"tag": "t", "count": 2}]  # (odd and g1) with tag t: job01, job03
+        tagged = (await c.get(f"{JOBS}/facets", params={"tag": "t"})).json()
+        assert tagged["total"] == 5 and tagged["tags"] == [{"tag": "t", "count": 5}]  # tag counts ignore `tag`
+        stopped = (await c.get(f"{JOBS}/facets", params={"status": "paused"})).json()
+        assert stopped["total"] == 0 and sum(stopped["byStatus"].values()) > 0  # status counts ignore `status`
+    await built.scheduler.stop()
