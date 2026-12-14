@@ -29,6 +29,7 @@ jobs:
           pip install ./plugins/docker
           pip install ./plugins/jobs
           pip install ./plugins/content
+          pip install ./plugins/messaging ./plugins/messaging-smtp ./plugins/messaging-resend ./plugins/messaging-fcm ./plugins/messaging-telegram
           pip install ./plugins/audit
           pip install ./plugins/users
           pip install ./plugins/admin
@@ -143,6 +144,72 @@ jobs:
         with:
           password: ${{ secrets.PYPI_TOKEN }}
           packages-dir: dist-plugin-content/
+          skip-existing: true
+          verbose: true
+          attestations: false
+
+      # The wheel embeds the Console's Messaging page from the npm package @qodalis/console-module-messaging
+      - name: Build messaging plugin
+        run: |
+          npm install --no-save --no-package-lock --ignore-scripts --prefix plugins/messaging @qodalis/console-module-messaging
+          python plugins/messaging/scripts/copy_console.py
+          test -f plugins/messaging/qodalis_cli_messaging/console/extension.js
+          python -m build plugins/messaging/ --outdir dist-plugin-messaging/
+          python -m zipfile -l dist-plugin-messaging/*.whl | grep -q "qodalis_cli_messaging/console/extension.js"
+
+      - name: Publish messaging plugin to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          password: ${{ secrets.PYPI_TOKEN }}
+          packages-dir: dist-plugin-messaging/
+          skip-existing: true
+          verbose: true
+          attestations: false
+
+      - name: Build messaging-smtp plugin
+        run: python -m build plugins/messaging-smtp/ --outdir dist-plugin-messaging-smtp/
+
+      - name: Publish messaging-smtp plugin to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          password: ${{ secrets.PYPI_TOKEN }}
+          packages-dir: dist-plugin-messaging-smtp/
+          skip-existing: true
+          verbose: true
+          attestations: false
+
+      - name: Build messaging-resend plugin
+        run: python -m build plugins/messaging-resend/ --outdir dist-plugin-messaging-resend/
+
+      - name: Publish messaging-resend plugin to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          password: ${{ secrets.PYPI_TOKEN }}
+          packages-dir: dist-plugin-messaging-resend/
+          skip-existing: true
+          verbose: true
+          attestations: false
+
+      - name: Build messaging-fcm plugin
+        run: python -m build plugins/messaging-fcm/ --outdir dist-plugin-messaging-fcm/
+
+      - name: Publish messaging-fcm plugin to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          password: ${{ secrets.PYPI_TOKEN }}
+          packages-dir: dist-plugin-messaging-fcm/
+          skip-existing: true
+          verbose: true
+          attestations: false
+
+      - name: Build messaging-telegram plugin
+        run: python -m build plugins/messaging-telegram/ --outdir dist-plugin-messaging-telegram/
+
+      - name: Publish messaging-telegram plugin to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          password: ${{ secrets.PYPI_TOKEN }}
+          packages-dir: dist-plugin-messaging-telegram/
           skip-existing: true
           verbose: true
           attestations: false
