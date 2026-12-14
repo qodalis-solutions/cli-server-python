@@ -26,6 +26,12 @@ class IAuditStore(ABC):
         when the store cannot count (the plugin then reads in chunks).  A store that counts also honours ``options.q``."""
         return None
 
+    async def stats(self, options: AuditQueryOptions | None, edges: list[int]) -> dict | None:
+        """Counts over every entry matching ``options`` (its ``from_``/``to``/``q`` and the other filters; ``limit`` and ``offset``
+        ignored): ``{"total": n, "counts": [...], "byEvent": {event: n}}``, where ``counts[i]`` is the number of entries recorded in
+        ``[edges[i], edges[i + 1])``.  ``None`` when the store cannot count (the plugin then reads in chunks)."""
+        return None
+
     @abstractmethod
     async def clear(self) -> None:
         """Deletes every entry."""
