@@ -1063,6 +1063,34 @@ def job_has_tags(job_tags: list[str] | None, tags: list[str]) -> bool:
     return all(t.lower() in own for t in tags)
 
 
+#: The filters ``GET /jobs/stats`` and ``GET /jobs/executions`` accept besides ``job``, announced as
+#: ``jobs.filters`` in ``/capabilities``.
+JOB_FILTERS = ["search", "status", "tag", "group"]
+
+#: The job states of the ``status`` filter (what the Console's status filter uses; ``all`` is no filter).
+JOB_STATES = ("active", "running", "paused", "stopped", "failing")
+
+_FAILED_RUN_STATUSES = ("failed", "error", "timed_out", "timedout")
+
+
+def job_matches_search(reg: Any, needle: str) -> bool:
+    """Whether the lower-case ``needle`` is in the job's id, name, description or group (ignoring case)."""
+    opts = reg.options
+    return any(needle in (v or "").lower() for v in (reg.id, opts.name, opts.description, opts.group))
+
+
+def job_matches_state(reg: Any, state: str) -> bool:
+    """Whether the job is in ``state``: ``active`` (active, scheduled or running), ``running`` (running or has a
+    run in progress), ``paused``, ``stopped``, or ``failing`` (its last run failed)."""
+    if state == "active":
+        return reg.status in ("active", "scheduled", "running")
+    if state == "running":
+        return reg.status == "running" or bool(reg.current_execution_id)
+    if state == "failing":
+        return (reg.last_run_status or "").lower() in _FAILED_RUN_STATUSES
+    return reg.status == state
+
+
 def _validate_max_concurrent_runs(value: Any) -> None:
     if isinstance(value, bool) or not isinstance(value, int) or value < 1:
         raise InvalidValueError("maxConcurrentRuns must be an integer >= 1")

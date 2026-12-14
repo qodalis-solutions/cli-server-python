@@ -246,6 +246,16 @@ class _ConsolePagesAlias:
 CliServerOptions.dashboard_pages = _ConsolePagesAlias()  # type: ignore[assignment]
 
 
+#: The plugin service holding the filters of the jobs API (set when the jobs plugin is mounted).
+JOB_FILTERS_SERVICE = "jobs.filters"
+
+
+def _plugin_capabilities(builder: Any) -> dict[str, Any]:
+    """Fields plugins add to ``/capabilities``: ``jobs: {filters: [...]}`` when the jobs plugin is mounted."""
+    filters = builder.plugin_services.get(JOB_FILTERS_SERVICE)
+    return {"jobs": {"filters": list(filters)}} if filters else {}
+
+
 @dataclass
 class CliServerResult:
     """Return value from ``create_cli_server`` containing the app and services."""
@@ -408,6 +418,9 @@ class CliServerResult:
             services.set(f"portal.section.{section['kind']}", plugin)
         if callable(getattr(plugin, "require_host_token", None)) and not services.has("users"):
             services.set("users", plugin)
+        job_filters = getattr(plugin, "job_filters", None)
+        if isinstance(job_filters, list) and job_filters:
+            services.set(JOB_FILTERS_SERVICE, list(job_filters))
 
         # Permissions of the plugin's routes, under its own prefix
         for rule in getattr(plugin, "route_permissions", None) or []:
@@ -696,11 +709,13 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
     executor = CliCommandExecutorService(registry, max_table_rows=opts.max_table_rows)
     executor.event_bus = event_bus
     shell_auth = lambda: shell_session_manager.access_mode  # noqa: E731
+    # Read per request: plugins are mounted after the routes are created (``jobs`` when the jobs plugin is)
+    extra_capabilities = lambda: _plugin_capabilities(builder)  # noqa: E731
     router = create_cli_router(
-        registry, executor, enable_shell=opts.enable_shell, shell_auth=shell_auth,
+        registry, executor, enable_shell=opts.enable_shell, shell_auth=shell_auth, extra_capabilities=extra_capabilities,
         prompt_streams=CliPromptStreams(opts.prompt_timeout_seconds),
     )
-    version_router = create_cli_version_router(enable_shell=opts.enable_shell, shell_auth=shell_auth)
+    version_router = create_cli_version_router(enable_shell=opts.enable_shell, shell_auth=shell_auth, extra_capabilities=extra_capabilities)
 
     if opts.cli_routes:
         app.include_router(router, prefix="/api/v1/qcli")
