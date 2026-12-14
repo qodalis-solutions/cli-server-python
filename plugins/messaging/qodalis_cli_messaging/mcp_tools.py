@@ -64,7 +64,7 @@ class MessagingMcpToolProvider:
             return _json(result, f"Message {result['id']}: {result['status']}")
 
         async def log(args: dict[str, Any], caller: MessagingCaller) -> McpToolResult:
-            query = s.parse_query({k: args.get(k) for k in ("status", "channel", "to", "template", "page", "size")})
+            query = s.parse_query({k: (args or {}).get(k) for k in ("status", "channel", "to", "template", "page", "size")})
             result = await s.list_messages(caller, query)
             text = "\n".join(f"{m['id']} {m['status']:<10} {m['channel']} {','.join(m['to'])}" for m in result["items"])
             return _json(result, text or "No messages")
@@ -73,7 +73,7 @@ class MessagingMcpToolProvider:
             return _json(await s.get_message(caller, str(args.get("id") or "")))
 
         async def providers(args: dict[str, Any], caller: MessagingCaller) -> McpToolResult:
-            return _json(await s.list_providers(caller, {k: args.get(k) for k in ("page", "size")}))
+            return _json(await s.list_providers(caller, {k: (args or {}).get(k) for k in ("page", "size")}))
 
         return [
             McpTool(
