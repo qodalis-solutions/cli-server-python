@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 
+from qodalis_cli.paging import PagingError, matches, parse_page, slice_page
 from qodalis_cli_server_abstractions.audit import AuditEntry, AuditQueryOptions
 
 if TYPE_CHECKING:
@@ -116,6 +117,28 @@ def create_audit_router(plugin: CliAuditPlugin) -> APIRouter:
         except ValueError as exc:
             return _error(400, exc)
         query = request.query_params
+        try:
+            paging = parse_page(query)
+        except PagingError as exc:
+            return JSONResponse(exc.body(), status_code=400)
+        if paging is not None:
+            # Filters (and ``q``) run before the slice, so ``total`` counts every match
+            rows = await plugin.store.get_entries(AuditQueryOptions(
+                event=query.get("event") or None,
+                username=query.get("username") or None,
+                actor=query.get("actor") or None,
+                from_=start,
+                to=end,
+            ))
+            needle = query.get("q")
+            if needle and needle.strip():
+                rows = [
+                    e for e in rows
+                    if matches(needle, e.event, e.username, e.actor, e.details, e.target)
+                ]
+            result = slice_page(rows, *paging)
+            result["items"] = [entry.to_dict() for entry in result["items"]]
+            return result
         entries = await plugin.store.get_entries(AuditQueryOptions(
             event=query.get("event") or None,
             username=query.get("username") or None,

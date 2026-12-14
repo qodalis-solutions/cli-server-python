@@ -5,7 +5,7 @@ from __future__ import annotations
 import datetime
 from typing import Any
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
@@ -16,6 +16,8 @@ from qodalis_cli_server_abstractions.jobs import (
     JobHistoryLimits,
     JobHistoryRetention,
 )
+
+from qodalis_cli.paging import parse_page, slice_page
 
 from .cli_job_scheduler import (
     CliJobScheduler,
@@ -155,14 +157,35 @@ def create_cli_jobs_router(
         return job_ids if job_ids or group is not None or tags or needle or has_state else None
 
     @router.get("")
-    async def list_jobs(tag: list[str] | None = Query(None)) -> list[dict[str, Any]]:
+    async def list_jobs(
+        request: Request,
+        tag: list[str] | None = Query(None),
+        q: str | None = Query(None),
+        status: str | None = Query(None),
+        group: str | None = Query(None),
+    ) -> Any:
         """The jobs; with ``tag`` (repeated or comma-separated) only those
-        that have every tag, ignoring case."""
+        that have every tag, ignoring case.  With ``page``/``size`` the jobs are filtered by ``q`` (as the job
+        filters' ``search``), ``status`` (a job state) and ``group``, ordered by name and answered as
+        ``{items, total}``."""
+        paging = parse_page(request.query_params)
         tags = _query_tags(tag)
-        return [
-            _job_dto(reg, scheduler.history_retention) for reg in scheduler.registrations.values()
-            if job_has_tags(reg.options.tags, tags)
+        regs = [reg for reg in scheduler.registrations.values() if job_has_tags(reg.options.tags, tags)]
+        if paging is None:
+            return [_job_dto(reg, scheduler.history_retention) for reg in regs]
+        needle = (q or "").strip().lower()
+        state = (status or "").strip().lower()
+        wanted_group = (group or "").strip().lower()
+        regs = [
+            reg for reg in regs
+            if (not needle or job_matches_search(reg, needle))
+            and (not state or job_matches_state(reg, state))
+            and (not wanted_group or (reg.options.group or "").lower() == wanted_group)
         ]
+        regs.sort(key=lambda reg: ((reg.options.name or "").lower(), reg.id))
+        page = slice_page(regs, *paging)
+        page["items"] = [_job_dto(reg, scheduler.history_retention) for reg in page["items"]]
+        return page
 
     @router.get("/executions")
     async def list_executions(
@@ -376,13 +399,25 @@ def create_cli_jobs_router(
         }
 
     @router.get("/{job_id}/history/{exec_id}")
-    async def get_execution(job_id: str, exec_id: str) -> Any:
+    async def get_execution(job_id: str, exec_id: str, request: Request, level: str | None = Query(None)) -> Any:
+        paging = parse_page(request.query_params)
         execution = await storage.get_execution(exec_id)
         if execution is None or execution.job_id != job_id:
             return JSONResponse(
                 status_code=404,
                 content={"error": "Execution not found", "code": "EXECUTION_NOT_FOUND"},
             )
+        logs = [
+            {
+                "timestamp": _serialize_dt(log.timestamp),
+                "level": log.level,
+                "message": log.message,
+            }
+            for log in sorted(execution.logs, key=lambda log: log.timestamp)
+            if not (level or "").strip() or (log.level or "").lower() == level.strip().lower()
+        ]
+        if paging is not None:
+            return slice_page(logs, *paging)
         return {
             "id": execution.id,
             "jobId": execution.job_id,
@@ -394,14 +429,7 @@ def create_cli_jobs_router(
             "error": execution.error,
             "retryAttempt": execution.retry_attempt,
             "properties": execution.properties,
-            "logs": [
-                {
-                    "timestamp": _serialize_dt(log.timestamp),
-                    "level": log.level,
-                    "message": log.message,
-                }
-                for log in execution.logs
-            ],
+            "logs": logs,
         }
 
     @router.delete("/{job_id}/history/{exec_id}")

@@ -9,6 +9,8 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
+from qodalis_cli.paging import matches, parse_page, slice_page
+
 from .data_explorer_executor import DataExplorerExecutor, result_to_dict
 from .data_explorer_policy import filter_schema, missing_permissions
 from .data_explorer_registry import DataExplorerRegistry
@@ -84,7 +86,8 @@ def create_data_explorer_router(
         return _camel_keys(result_to_dict(result))
 
     @router.get("/schema")
-    async def get_schema(source: str, http_request: Request) -> Any:
+    async def get_schema(source: str, http_request: Request, q: str | None = None) -> Any:
+        paging = parse_page(http_request.query_params)
         entry = registry.get(source)
         if entry is None:
             raise HTTPException(status_code=404, detail=f"Unknown data source: '{source}'")
@@ -98,6 +101,12 @@ def create_data_explorer_router(
             raise HTTPException(status_code=404, detail="Schema introspection is not supported by this data source.")
 
         # Three levels: schema → tables → columns (``primaryKey``)
-        return _camel_keys(asdict(filter_schema(schema, options)), max_depth=3)
+        filtered = filter_schema(schema, options)
+        if paging is None:
+            return _camel_keys(asdict(filtered), max_depth=3)
+        tables = sorted((t for t in filtered.tables if matches(q, t.name)), key=lambda t: t.name.lower())
+        result = slice_page(tables, *paging)
+        result["items"] = [_camel_keys(asdict(t), max_depth=3) for t in result["items"]]
+        return result
 
     return router

@@ -1,0 +1,264 @@
+"""Pagination of the ops lists (spec 2026-12-15 "Pagination on every list"): jobs, a run's log lines, audit, the data
+explorer schema and database migrations.  Without ``page`` every answer is unchanged."""
+
+from __future__ import annotations
+
+import asyncio
+import datetime
+import os
+import sqlite3
+import sys
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from httpx import ASGITransport, AsyncClient
+
+from qodalis_cli import CliServerOptions, create_cli_server
+from qodalis_cli.paging import install_paging_error_handler
+from qodalis_cli_audit import CliAuditBuilder
+from qodalis_cli_databases import CliDatabasesBuilder, CliMigration, CliMigrationDatabaseOptions, sqlite_connection
+from qodalis_cli_jobs import CliJobsBuilder
+from qodalis_cli_server_abstractions.audit import AuditEntry
+from qodalis_cli_server_abstractions.jobs import CliJobOptions, ICliJob, JobExecution, JobLogEntry
+
+_path = os.path.join(os.path.dirname(__file__), "..", "plugins", "data-explorer")
+if _path not in sys.path:
+    sys.path.insert(0, _path)
+
+from qodalis_cli_data_explorer import DataExplorerExecutor, DataExplorerRegistry, create_data_explorer_router  # noqa: E402
+from qodalis_cli_server_abstractions import (  # noqa: E402
+    DataExplorerProviderOptions,
+    DataExplorerSchemaColumn,
+    DataExplorerSchemaResult,
+    DataExplorerSchemaTable,
+    IDataExplorerProvider,
+)
+
+def assert_bounds(get, url: str) -> None:
+    sep = "&" if "?" in url else "?"
+    for query, field in [("page=1&size=0", "size"), ("page=1&size=101", "size"), ("page=1&size=abc", "size"),
+                         ("page=0", "page"), ("page=abc", "page")]:
+        res = get(url + sep + query)
+        assert res.status_code == 400, query
+        assert res.json()["field"] == field, query
+
+
+def assert_paging(get, url: str, key: str, ids: list[str], extract) -> None:
+    """``ids`` are the ordered values of ``extract(item)`` over the whole list (25 rows)."""
+    sep = "&" if "?" in url else "?"
+    first = get(f"{url}{sep}page=1&size=10").json()
+    assert first["total"] == len(ids) and [extract(i) for i in first["items"]] == ids[:10]
+    last = get(f"{url}{sep}page=3&size=10").json()
+    assert last["total"] == len(ids) and [extract(i) for i in last["items"]] == ids[20:]
+    past = get(f"{url}{sep}page=9&size=10").json()
+    assert past == {"items": [], "total": len(ids)}
+    assert_bounds(get, url)
+
+
+# --- jobs -------------------------------------------------------------------------------------------------------------
+
+
+class Quick(ICliJob):
+    async def execute_async(self, context, cancellation_event: asyncio.Event) -> None:
+        return None
+
+
+async def _jobs_app(count: int = 25):
+    plugin = CliJobsBuilder()
+    for i in range(count):
+        plugin.add_job(Quick(), CliJobOptions(
+            name=f"job{i:02d}", description="odd one" if i % 2 else "even one",
+            group="g1" if i < 15 else "g2", tags=["t"] if i < 5 else [],
+        ))
+    built = plugin.build()
+    app = FastAPI()
+    install_paging_error_handler(app)
+    app.include_router(built.router, prefix=built.prefix)
+    await built.scheduler.start()
+    return built, AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
+
+
+JOBS = "/api/v1/qcli/jobs"
+
+
+async def test_jobs_paging_total_pages_and_bounds():
+    built, client = await _jobs_app()
+    async with client as c:
+        names = [f"job{i:02d}" for i in range(25)]
+        first = (await c.get(JOBS, params={"page": 1, "size": 10})).json()
+        assert first["total"] == 25 and [j["name"] for j in first["items"]] == names[:10]
+        last = (await c.get(JOBS, params={"page": 3, "size": 10})).json()
+        assert [j["name"] for j in last["items"]] == names[20:]
+        assert (await c.get(JOBS, params={"page": 9, "size": 10})).json() == {"items": [], "total": 25}
+        for params, field in [({"page": 1, "size": 0}, "size"), ({"page": 1, "size": 101}, "size"),
+                              ({"page": 1, "size": "abc"}, "size"), ({"page": 0}, "page"), ({"page": "abc"}, "page")]:
+            res = await c.get(JOBS, params=params)
+            assert res.status_code == 400 and res.json()["field"] == field
+    await built.scheduler.stop()
+
+
+async def test_jobs_filters_with_paging_and_compatibility():
+    built, client = await _jobs_app()
+    async with client as c:
+        res = (await c.get(JOBS, params={"page": 1, "size": 5, "q": "ODD"})).json()
+        assert res["total"] == 12 and len(res["items"]) == 5
+        res = (await c.get(JOBS, params={"page": 2, "size": 5, "group": "G1", "q": "even"})).json()
+        assert res["total"] == 8 and [j["name"] for j in res["items"]] == ["job10", "job12", "job14"]
+        res = (await c.get(JOBS, params={"page": 1, "tag": "t"})).json()
+        assert res["total"] == 5
+        res = (await c.get(JOBS, params={"page": 1, "status": "paused"})).json()
+        assert res == {"items": [], "total": 0}
+        res = (await c.get(JOBS, params={"page": 1, "size": 100, "status": "active"})).json()
+        assert res["total"] == 25
+        # Without page: the plain list, ignoring the new filters
+        plain = (await c.get(JOBS)).json()
+        assert isinstance(plain, list) and len(plain) == 25
+        assert len((await c.get(JOBS, params={"tag": "t"})).json()) == 5
+    await built.scheduler.stop()
+
+
+# --- run log lines ----------------------------------------------------------------------------------------------------
+
+
+async def test_execution_log_lines_paging():
+    built, client = await _jobs_app(1)
+    job_id = next(iter(built.scheduler.registrations))
+    t0 = datetime.datetime(2026, 1, 1, tzinfo=datetime.UTC)
+    logs = [JobLogEntry(timestamp=t0 + datetime.timedelta(seconds=24 - i), level="error" if i % 5 == 0 else "info",
+                        message=f"m{i:02d}") for i in range(25)]  # stored newest first on purpose
+    execution = JobExecution(id="e1", job_id=job_id, job_name="job00", status="completed", started_at=t0, logs=logs)
+    await built.scheduler._storage.save_execution(execution)
+    base = f"{JOBS}/{job_id}/history/e1"
+    async with client as c:
+        plain = (await c.get(base)).json()
+        assert plain["id"] == "e1" and len(plain["logs"]) == 25
+        assert [l["message"] for l in plain["logs"]][0] == "m24"  # oldest first
+        first = (await c.get(base, params={"page": 1, "size": 10})).json()
+        assert first["total"] == 25 and [l["message"] for l in first["items"]] == [f"m{i:02d}" for i in range(24, 14, -1)]
+        last = (await c.get(base, params={"page": 3, "size": 10})).json()
+        assert len(last["items"]) == 5
+        assert (await c.get(base, params={"page": 9})).json() == {"items": [], "total": 25}
+        errors = (await c.get(base, params={"page": 1, "size": 3, "level": "ERROR"})).json()
+        assert errors["total"] == 5 and len(errors["items"]) == 3 and all(l["level"] == "error" for l in errors["items"])
+        assert (await c.get(base, params={"level": "error"})).json()["logs"].__len__() == 5
+        assert (await c.get(base, params={"page": 0})).json()["field"] == "page"
+        assert (await c.get(base, params={"page": 1, "size": 101})).json()["field"] == "size"
+    await built.scheduler.stop()
+
+
+# --- audit ------------------------------------------------------------------------------------------------------------
+
+AUDIT = "/api/v1/qcli/audit"
+
+
+@pytest.fixture()
+def audit_client():
+    result = create_cli_server(CliServerOptions())
+    audit = CliAuditBuilder().build()
+    result.mount_plugin(audit)
+    with TestClient(result.app) as client:
+        for i in range(25):
+            client.portal.call(audit.store.log, AuditEntry(
+                event="note" if i % 2 else "save", username=f"user{i:02d}", actor="ann" if i < 10 else "bob",
+                details=f"detail {i}", timestamp=i))
+        yield client
+
+
+def test_audit_paging(audit_client):
+    get = audit_client.get
+    users = [f"user{i:02d}" for i in range(24, -1, -1)]  # newest first
+    assert_paging(get, AUDIT, "items", users, lambda e: e["username"])
+    assert audit_client.get(AUDIT, params={"page": 1}).json()["total"] == 25
+
+
+def test_audit_filters_with_paging_and_compatibility(audit_client):
+    res = audit_client.get(AUDIT, params={"page": 1, "size": 5, "q": "DETAIL 1"}).json()
+    assert res["total"] == 11 and len(res["items"]) == 5
+    res = audit_client.get(AUDIT, params={"page": 2, "size": 5, "actor": "ann", "event": "save"}).json()
+    assert res["total"] == 5 and res["items"] == []
+    res = audit_client.get(AUDIT, params={"page": 1, "event": "note", "q": "user1"}).json()
+    assert res["total"] == 5 and res["items"][0]["username"] == "user19"
+    plain = audit_client.get(AUDIT).json()
+    assert isinstance(plain, list) and len(plain) == 25
+    assert [e["username"] for e in audit_client.get(AUDIT, params={"limit": 2, "offset": 1}).json()] == ["user23", "user22"]
+
+
+# --- data explorer schema ---------------------------------------------------------------------------------------------
+
+
+class SchemaProvider(IDataExplorerProvider):
+    async def execute_async(self, context):  # pragma: no cover
+        raise NotImplementedError
+
+    async def get_schema_async(self, options):
+        return DataExplorerSchemaResult(source=options.name, tables=[
+            DataExplorerSchemaTable(f"t{i:02d}" if i % 5 else f"Order{i:02d}", "table",
+                                    [DataExplorerSchemaColumn("id", "int", False, True), DataExplorerSchemaColumn("v", "text")])
+            for i in reversed(range(25))
+        ])
+
+
+@pytest.fixture()
+def explorer_client():
+    registry = DataExplorerRegistry()
+    registry.register(SchemaProvider(), DataExplorerProviderOptions(name="main", description="d"))
+    app = FastAPI()
+    install_paging_error_handler(app)
+    app.include_router(create_data_explorer_router(registry, DataExplorerExecutor(registry)), prefix="/api/qcli/data-explorer")
+    return TestClient(app)
+
+
+SCHEMA = "/api/qcli/data-explorer/schema?source=main"
+
+
+def test_schema_paging(explorer_client):
+    names = sorted((f"t{i:02d}" if i % 5 else f"Order{i:02d}" for i in range(25)), key=str.lower)
+    assert_paging(explorer_client.get, SCHEMA, "items", names, lambda t: t["name"])
+    first = explorer_client.get(SCHEMA + "&page=1&size=1").json()["items"][0]
+    assert first["columns"][0] == {"name": "id", "type": "int", "nullable": False, "primaryKey": True}
+
+
+def test_schema_filter_with_paging_and_compatibility(explorer_client):
+    res = explorer_client.get(SCHEMA + "&page=1&size=3&q=ORDER").json()
+    assert res["total"] == 5 and [t["name"] for t in res["items"]] == ["Order00", "Order05", "Order10"]
+    assert explorer_client.get(SCHEMA + "&page=2&size=3&q=ORDER").json()["total"] == 5
+    assert explorer_client.get(SCHEMA + "&page=1&q=zzz").json() == {"items": [], "total": 0}
+    plain = explorer_client.get(SCHEMA).json()
+    assert plain["source"] == "main" and len(plain["tables"]) == 25 and plain["tables"][0]["name"] == "t24"
+
+
+# --- migrations -------------------------------------------------------------------------------------------------------
+
+DB = "/api/v1/qcli/databases/main/migrations"
+
+
+@pytest.fixture()
+def migrations_client():
+    db = sqlite3.connect(":memory:", check_same_thread=False)
+    migrations = [CliMigration(str(i), f"m{i}", f'CREATE TABLE "T{i}" ("Id" INTEGER)', f'DROP TABLE "T{i}"') for i in range(1, 26)]
+    result = create_cli_server(CliServerOptions())
+    result.mount_plugin(
+        CliDatabasesBuilder()
+        .add_database("main", CliMigrationDatabaseOptions(sqlite_connection(db)))
+        .add_migrations("main", "app", migrations).build()
+    )
+    with TestClient(result.app) as client:
+        yield client
+
+
+def test_migrations_paging(migrations_client):
+    ids = [str(i) for i in range(1, 26)]
+    assert_paging(migrations_client.get, DB, "items", ids, lambda m: m["id"])
+
+
+def test_migrations_filter_with_paging_and_compatibility(migrations_client):
+    res = migrations_client.get(DB, params={"page": 1, "size": 5, "status": "pending"}).json()
+    assert res["total"] == 25 and len(res["items"]) == 5
+    assert migrations_client.get(DB, params={"page": 1, "status": "applied"}).json() == {"items": [], "total": 0}
+    assert migrations_client.post(DB + "/up", json={"to": "3"}).status_code == 200
+    applied = migrations_client.get(DB, params={"page": 1, "size": 2, "status": "applied"}).json()
+    assert applied["total"] == 3 and [m["id"] for m in applied["items"]] == ["1", "2"]
+    assert migrations_client.get(DB, params={"page": 1, "status": "pending"}).json()["total"] == 22
+    plain = migrations_client.get(DB).json()
+    assert plain["name"] == "main" and len(plain["migrations"]) == 25
