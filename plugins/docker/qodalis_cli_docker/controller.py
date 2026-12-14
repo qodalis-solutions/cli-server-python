@@ -12,6 +12,8 @@ from fastapi import APIRouter, Request, Response
 from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 
+from qodalis_cli.paging import PagingError, matches, parse_page, slice_page
+
 from .engine import DockerError
 from .service import CONTAINER_ACTIONS, DockerCaller, DockerService
 
@@ -84,6 +86,19 @@ def _whole(value: Any, name: str) -> Optional[int]:
     return int(value)
 
 
+def _by_name(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return sorted(rows, key=lambda r: (str(r.get("name") or "").lower(), str(r.get("name") or "")))
+
+
+def _paged(request: Request, answer: dict[str, Any], key: str, keep: Callable[[dict[str, Any]], bool], order: Optional[Callable[[list[dict[str, Any]]], list[dict[str, Any]]]] = None) -> Any:
+    """With ``page``: ``{items, total}`` of ``answer[key]`` filtered by ``keep`` and ordered; without it the answer as it is."""
+    paging = parse_page(request.query_params)
+    if paging is None:
+        return answer
+    rows = [r for r in answer[key] if keep(r)]
+    return slice_page(order(rows) if order else rows, *paging)
+
+
 def _route_class(service: DockerService) -> type[APIRoute]:
     class _DockerRoute(APIRoute):
         """Applies the sign-in rule to every route, answers a refused request (:class:`DockerError`) with its status and
@@ -103,6 +118,8 @@ def _route_class(service: DockerService) -> type[APIRoute]:
                     return await original(request)
                 except DockerError as err:
                     return JSONResponse({"error": err.message}, status_code=err.status)
+                except PagingError as err:
+                    return JSONResponse(err.body(), status_code=400)
                 except Exception as err:  # noqa: BLE001 - an unexpected failure answers like the other errors
                     return JSONResponse({"error": str(err) or type(err).__name__}, status_code=500)
 
@@ -156,11 +173,20 @@ def create_docker_router(service: DockerService) -> APIRouter:
 
     @router.get("/events")
     async def events(request: Request) -> Any:
-        return await service.events(host(request), since=_whole(query(request, "since"), "since"), limit=_whole(query(request, "limit"), "limit"))
+        paging = parse_page(request.query_params)
+        limit = _whole(query(request, "limit"), "limit")
+        # a page reads the whole window (the engine's most), so the total is not cut by the default limit of 200
+        answer = await service.events(host(request), since=_whole(query(request, "since"), "since"), limit=limit if limit is not None or paging is None else 1000)
+        if paging is None:
+            return answer
+        kind = _str(query(request, "type"))
+        return slice_page([e for e in answer["events"] if not kind or e["type"] == kind], *paging)
 
     @router.get("/containers")
     async def containers(request: Request) -> Any:
-        return await service.list_containers(host(request), all=_flag(query(request, "all"), "all"), stack=_str(query(request, "stack")))
+        answer = await service.list_containers(host(request), all=_flag(query(request, "all"), "all"), stack=_str(query(request, "stack")))
+        q, state = query(request, "q"), _str(query(request, "state"))
+        return _paged(request, answer, "containers", lambda c: (not state or c["state"] == state) and matches(q, c["name"], c["image"], c["id"], c["stack"]), _by_name)
 
     @router.get("/containers/{ref}")
     async def container(request: Request, ref: str) -> Any:
@@ -181,7 +207,12 @@ def create_docker_router(service: DockerService) -> APIRouter:
 
     @router.get("/images")
     async def images(request: Request) -> Any:
-        return await service.images(host(request))
+        answer = await service.images(host(request))
+        q = query(request, "q")
+        return _paged(
+            request, answer, "images", lambda i: matches(q, i["id"], i["shortId"], *i["tags"]),
+            lambda rows: sorted(rows, key=lambda i: (not i["tags"], (i["tags"][0] if i["tags"] else "").lower(), i["id"])),
+        )
 
     @router.get("/compose")
     async def compose(request: Request) -> Any:
@@ -189,7 +220,8 @@ def create_docker_router(service: DockerService) -> APIRouter:
 
     @router.get("/stacks")
     async def stacks(request: Request) -> Any:
-        return await service.stacks(host(request))
+        q = query(request, "q")
+        return _paged(request, await service.stacks(host(request)), "stacks", lambda s: matches(q, s["name"], *s["services"]), _by_name)
 
     @router.get("/stacks/{name}")
     async def stack(request: Request, name: str) -> Any:
@@ -201,7 +233,8 @@ def create_docker_router(service: DockerService) -> APIRouter:
 
     @router.get("/volumes")
     async def volumes(request: Request) -> Any:
-        return await service.volumes(host(request))
+        q = query(request, "q")
+        return _paged(request, await service.volumes(host(request)), "volumes", lambda v: matches(q, v["name"], v["driver"], v["stack"]), _by_name)
 
     @router.get("/volumes/{name}")
     async def volume(request: Request, name: str) -> Any:
@@ -209,7 +242,8 @@ def create_docker_router(service: DockerService) -> APIRouter:
 
     @router.get("/networks")
     async def networks(request: Request) -> Any:
-        return await service.networks(host(request))
+        q = query(request, "q")
+        return _paged(request, await service.networks(host(request)), "networks", lambda n: matches(q, n["name"], n["id"], n["driver"], n["stack"], *n["subnets"]), _by_name)
 
     @router.get("/networks/{network_id}")
     async def network(request: Request, network_id: str) -> Any:
