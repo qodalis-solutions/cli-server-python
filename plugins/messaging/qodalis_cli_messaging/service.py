@@ -145,6 +145,7 @@ class MessagingService:
         self._wake_event: Optional[asyncio.Event] = None
         self._tick_lock = asyncio.Lock()
         self._again = False
+        self._rescan = asyncio.Event()  # set by wake() / a second tick: the running tick looks for new work
         self._last_stuck: Optional[datetime] = None
         self._background: set[asyncio.Task[Any]] = set()
         if not secret:
@@ -475,7 +476,7 @@ class MessagingService:
         tags_in = inp.get("tags", [])
         if not isinstance(tags_in, list) or len(tags_in) > 20 or any(not isinstance(t, str) or not t or len(t) > 64 for t in tags_in):
             raise MessagingError("tags: up to 20 texts of up to 64 characters", 400, "tags")
-        tags = list(dict.fromkeys(tags_in))
+        tags = sorted(dict.fromkeys(tags_in))
         key = inp.get("idempotencyKey")
         if key is not None and (not isinstance(key, str) or not key or len(key) > 190 or "#" in key):
             raise MessagingError("idempotencyKey: a text of up to 190 characters without #", 400, "idempotencyKey")
@@ -631,6 +632,7 @@ class MessagingService:
             await self._http.aclose()
 
     def wake(self) -> None:
+        self._rescan.set()
         if self._wake_event is not None:
             self._wake_event.set()
 
@@ -652,37 +654,53 @@ class MessagingService:
         ``concurrency`` of them at once; the number handled."""
         if self._tick_lock.locked():
             self._again = True
+            self._rescan.set()
             return 0
         handled = 0
         async with self._tick_lock:
             await self._requeue_stuck_sometimes()  # outside the delivery loop
-            while not self._stopping:
-                self._again = False
-                claimed: list[Record] = []
-                for listed in await self.store.list_due(self.now(), 50):
-                    # One conditional step: still queued and due now; the row delivered is the one claimed, never the listed snapshot
-                    message = await self.store.claim(listed["id"], self.now(), lease_until=self.now() + LEASE)
-                    if message is not None:
-                        claimed.append(message)
-                handled += len(claimed)
-                gate = asyncio.Semaphore(self.concurrency)
+            running: set[asyncio.Task[Any]] = set()
 
-                async def one(message: Record) -> None:
-                    async with gate:
-                        try:
-                            await self._deliver(message)
-                        except Exception as exc:  # noqa: BLE001
-                            self.log.warning("messaging: delivering %s failed: %s", message["id"], exc)
-
-                tasks = [asyncio.ensure_future(one(m)) for m in claimed]
-                self._inflight.update(tasks)
+            async def one(message: Record) -> None:
                 try:
-                    if tasks:
-                        await asyncio.gather(*tasks)
+                    await self._deliver(message)
+                except Exception as exc:  # noqa: BLE001
+                    self.log.warning("messaging: delivering %s failed: %s", message["id"], exc)
+
+            seen: set[str] = set()
+            while True:
+                self._again = False
+                self._rescan.clear()
+                # Claim whenever a slot is free (a fast message does not wait for a slow send of the same batch)
+                while not self._stopping and len(running) < self.concurrency:
+                    fresh = [m for m in await self.store.list_due(self.now(), 50) if m["id"] not in seen]
+                    started = False
+                    for listed in fresh:
+                        if len(running) >= self.concurrency:
+                            break
+                        seen.add(listed["id"])
+                        # One conditional step: still queued and due now; the row delivered is the one claimed
+                        message = await self.store.claim(listed["id"], self.now(), lease_until=self.now() + LEASE)
+                        if message is not None:
+                            handled += 1
+                            started = True
+                            task = asyncio.ensure_future(one(message))
+                            running.add(task)
+                            self._inflight.add(task)
+                    if not started:
+                        break
+                if not running:
+                    if self._stopping or not self._again:
+                        break
+                    continue
+                waiter = asyncio.ensure_future(self._rescan.wait())
+                try:
+                    done, _ = await asyncio.wait({*running, waiter}, timeout=self.tick_seconds, return_when=asyncio.FIRST_COMPLETED)
                 finally:
-                    self._inflight.difference_update(tasks)
-                if not self._again:
-                    break
+                    waiter.cancel()
+                done = {t for t in done if t is not waiter}
+                running -= done
+                self._inflight.difference_update(done)
         return handled
 
     async def _requeue_stuck_sometimes(self) -> None:
@@ -819,7 +837,7 @@ class MessagingService:
             "id": m["id"], "channel": m["channel"], "to": list(m["to"]) if full else [mask_address(a) for a in m["to"]], "userId": m.get("userId"),
             "subject": m.get("subject") if full else None, "text": m.get("text") if full else None, "html": m.get("html") if full else None,
             "template": m.get("template"), "data": m.get("data") if full else None, "language": m.get("language"), "category": m["category"],
-            "tags": list(m["tags"]), "priority": m["priority"], "sendAt": iso(m.get("sendAt")), "idempotencyKey": m.get("idempotencyKey"),
+            "tags": sorted(m["tags"]), "priority": m["priority"], "sendAt": iso(m.get("sendAt")), "idempotencyKey": m.get("idempotencyKey"),
             "provider": m.get("provider"), "providerMessageId": m.get("providerMessageId"), "status": m["status"], "attempts": m["attempts"],
             "nextAttemptAt": iso(m.get("nextAttemptAt")), "error": m.get("error") if full else None, "createdAt": iso(m["createdAt"]),
             "updatedAt": iso(m["updatedAt"]), "createdBy": m.get("createdBy"),
@@ -865,6 +883,9 @@ class MessagingService:
 
     async def get_message(self, caller: MessagingCaller, message_id: str) -> Record:
         self.require(caller, MESSAGING_READ)
+        return await self._detail(caller, message_id)
+
+    async def _detail(self, caller: MessagingCaller, message_id: str) -> Record:
         m = await self.store.get_message(message_id)
         if m is None:
             raise MessagingError("message not found", 404)
@@ -886,7 +907,7 @@ class MessagingService:
             raise MessagingError("only a failed message can be retried", 409)
         await self.audit("messaging.retry", caller, f"messaging:message/{message_id}", "Message retried", {"id": message_id})
         self.wake()
-        return self.view(m, caller)
+        return await self._detail(caller, message_id)
 
     async def cancel(self, caller: MessagingCaller, message_id: str) -> Record:
         self.require(caller, MESSAGING_MANAGE)
@@ -901,7 +922,7 @@ class MessagingService:
         if not await self._move(claimed, "cancelled", f"cancelled by {caller.name or 'system'}", token=claimed.get("claimToken")):
             raise MessagingError("only a queued message can be cancelled", 409)
         await self.audit("messaging.cancel", caller, f"messaging:message/{message_id}", "Message cancelled", {"id": message_id})
-        return self.view(claimed, caller)
+        return await self._detail(caller, message_id)
 
     async def stats(self, caller: MessagingCaller, since_raw: Any = None) -> Record:
         self.require(caller, MESSAGING_READ)

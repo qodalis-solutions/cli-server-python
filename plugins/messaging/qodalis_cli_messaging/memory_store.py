@@ -13,7 +13,10 @@ from .store import DuplicateIdempotencyKey, NOT_COUNTED, MessageQuery, Messaging
 
 
 def _c(value):
-    return copy.deepcopy(value)
+    copied = copy.deepcopy(value)
+    if isinstance(copied, dict) and isinstance(copied.get("tags"), list):
+        copied["tags"] = sorted(copied["tags"])  # tags come back sorted from every store
+    return copied
 
 
 class MemoryMessagingStore(MessagingStore):
