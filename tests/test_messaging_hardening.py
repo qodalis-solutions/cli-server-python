@@ -254,3 +254,25 @@ async def test_suppression_is_checked_again_at_delivery(kind):
     assert [m.to for m in provider.sent] == [["b@e.com"]]
     assert (await service.get_message(SYSTEM_CALLER, scheduled["id"]))["to"] == ["b@e.com"]
     assert (await service.get_message(SYSTEM_CALLER, whole["id"]))["status"] == "suppressed"
+
+
+async def test_a_split_push_send_is_one_transaction_and_a_repeat_returns_every_id(kind):
+    plugin = await started(kind, None, FakeProvider())
+    service = plugin.service
+    body = {"channel": "push", "to": ["t1", "t2", "t3"], "subject": "s", "text": "x", "idempotencyKey": "split"}
+    first = await service.send(body)
+    assert len(first["ids"]) == 3
+    again = await service.send(body)
+    assert again["ids"] == first["ids"]
+    # A failing insert of the batch leaves none of them behind
+    from qodalis_cli_messaging.store import DuplicateIdempotencyKey
+
+    base = await service.store.get_message(first["ids"][0])
+    now = Clock().now()
+    taken = {**base, "id": "C" * 26, "idempotencyKey": "other#3"}
+    await service.store.insert_message(taken, {"messageId": taken["id"], "status": "queued", "at": now, "detail": None})
+    batch = [({**base, "id": c * 26, "idempotencyKey": k}, {"messageId": c * 26, "status": "queued", "at": now, "detail": None})
+             for c, k in (("A", "other"), ("B", "other#3"))]
+    with pytest.raises(DuplicateIdempotencyKey):
+        await service.store.insert_messages(batch)
+    assert await service.store.get_message("A" * 26) is None  # none of the batch was saved

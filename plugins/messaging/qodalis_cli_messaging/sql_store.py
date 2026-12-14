@@ -174,27 +174,32 @@ class SqlMessagingStore(MessagingStore):
         return await self._tx(run)
 
     async def insert_message(self, message: Record, event: Record) -> None:
-        async def run(db: CliSqlSession, t: Any, q: Any) -> None:
-            fields = self._fields(message)
-            await db.query(
-                f"INSERT INTO {t('Messages')} ({q('Id')}, {', '.join(q(n) for n, _ in fields)}) VALUES (?, {_marks(len(fields))})",
-                [message["id"], *[v for _, v in fields]],
-            )
-            for address in dict.fromkeys(a.lower() for a in message.get("to") or []):
-                await db.query(
-                    f"INSERT INTO {t('MessageRecipients')} ({q('MessageId')}, {q('Address')}, {q('Channel')}, {q('CreatedAt')}) VALUES (?, ?, ?, ?)",
-                    [message["id"], address, message["channel"], iso(message["createdAt"])],
-                )
-            await self._event(db, t, q, event)
+        await self.insert_messages([(message, event)])
 
+    async def insert_messages(self, items: list[tuple[Record, Record]]) -> None:
+        async def run(db: CliSqlSession, t: Any, q: Any) -> None:
+            for message, event in items:
+                fields = self._fields(message)
+                await db.query(
+                    f"INSERT INTO {t('Messages')} ({q('Id')}, {', '.join(q(n) for n, _ in fields)}) VALUES (?, {_marks(len(fields))})",
+                    [message["id"], *[v for _, v in fields]],
+                )
+                for address in dict.fromkeys(a.lower() for a in message.get("to") or []):
+                    await db.query(
+                        f"INSERT INTO {t('MessageRecipients')} ({q('MessageId')}, {q('Address')}, {q('Channel')}, {q('CreatedAt')}) VALUES (?, ?, ?, ?)",
+                        [message["id"], address, message["channel"], iso(message["createdAt"])],
+                    )
+                await self._event(db, t, q, event)
+
+        keyed = next((m["idempotencyKey"] for m, _ in items if m.get("idempotencyKey")), None)
         try:
             await self._tx(run)
         except DuplicateIdempotencyKey:
             raise
         except Exception as exc:  # noqa: BLE001
             text = str(exc).lower()
-            if message.get("idempotencyKey") and any(w in text for w in ("unique", "duplicate")):
-                raise DuplicateIdempotencyKey(message["idempotencyKey"]) from exc
+            if keyed and any(w in text for w in ("unique", "duplicate")):
+                raise DuplicateIdempotencyKey(keyed) from exc
             raise
 
     async def get_message(self, message_id: str) -> Optional[Record]:

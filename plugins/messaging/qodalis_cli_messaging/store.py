@@ -51,6 +51,10 @@ class MessagingStore(ABC):
         """Saves a new message with its first event and its recipients (rate limit and the ``to`` filter), together.  Raises
         :class:`DuplicateIdempotencyKey` when its key is taken (the index is unique where not null)."""
 
+    async def insert_messages(self, items: list[tuple[Record, Record]]) -> None:
+        """Saves several new messages (each with its first event) in ONE transaction: all or none (a split push/chat send)."""
+        raise NotImplementedError
+
     @abstractmethod
     async def release_idempotency_keys(self, key: str, before: datetime) -> int:
         """Frees ``key`` (and its split ``key#2``, ``key#3`` ...) of messages created before ``before``: their key is set to null,

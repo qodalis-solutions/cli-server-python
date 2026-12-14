@@ -278,3 +278,13 @@ async def test_crlf_in_header_values_cannot_inject_headers(fake_smtp):
     assert "bcc" not in names and "cc" not in names
     assert "Subject: Hi  Bcc: x@y.com" in raw
     assert "X-Note: a Bcc: z@y.com" in raw
+
+
+async def test_a_send_past_the_deadline_is_aborted_so_a_late_accept_cannot_duplicate_it(fake_smtp):
+    port, received = fake_smtp(stall=1)  # the server would accept after 1 s
+    err = await failure(make(port, timeout=0.3).send(msg()))
+    assert err.code == "timeout" and err.permanent is False
+    await asyncio.sleep(1.5)  # past the moment the server would have answered the final "."
+    assert received == []  # the connection was closed: it never completed
+    await make(port, timeout=5).send(msg())  # the retry
+    assert len(received) == 1
