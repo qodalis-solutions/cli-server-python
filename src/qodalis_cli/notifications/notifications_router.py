@@ -1,7 +1,8 @@
 """``/api/v1/qcli/notifications`` (any signed-in user on a protected server; each sees the notifications whose
 permission they hold):
 
-- ``GET /?unread=true&severity=&limit=`` → ``{ items, unreadCount }``, newest first;
+- ``GET /?unread=true&severity=&limit=`` → ``{ items, unreadCount }``, newest first; with ``page``/``size`` →
+  ``{ items, total, unreadCount }``;
 - ``POST /{id}/read`` → ``{ item, unreadCount }``; ``POST /read-all`` → ``{ marked, unreadCount }``;
 - ``DELETE /{id}`` dismisses it for the caller; ``DELETE /{id}?scope=all`` clears it for everyone
   (``notifications:manage``)."""
@@ -15,6 +16,7 @@ from fastapi.responses import JSONResponse
 
 from qodalis_cli_server_abstractions import CLI_NOTIFICATION_SEVERITIES, CLI_NOTIFICATIONS_MANAGE_PERMISSION
 
+from ..paging import parse_page, slice_page
 from .cli_notification_service import CliNotificationService, CliNotificationViewer
 
 MAX_LIMIT = 500
@@ -41,6 +43,12 @@ def create_notifications_router(
             if not raw_limit.isdigit() or not 1 <= int(raw_limit) <= MAX_LIMIT:
                 return JSONResponse({"error": f"limit must be an integer from 1 to {MAX_LIMIT}"}, status_code=400)
             limit = int(raw_limit)
+        paging = parse_page(q)
+        if paging is not None:
+            # With ``page``: the filtered list, newest first, sliced; ``unreadCount`` stays (it ignores the filters)
+            full = service.list(viewer_of(request), unread=unread, severity=severity)
+            result = {**slice_page(full["items"], *paging), "unreadCount": full["unreadCount"]}
+            return JSONResponse(result, headers=_NO_STORE)
         result = service.list(viewer_of(request), unread=unread, severity=severity, limit=limit)
         return JSONResponse(result, headers=_NO_STORE)
 

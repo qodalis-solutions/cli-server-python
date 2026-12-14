@@ -21,6 +21,7 @@ from qodalis_cli_filesystem import (
     IFileStorageProvider,
 )
 
+from ..paging import matches, parse_page, slice_page
 from ..filesystem.filesystem_options import DEFAULT_MAX_UPLOAD_BYTES
 from ..filesystem.filesystem_path_validator import FileSystemPathValidator
 
@@ -127,6 +128,18 @@ def create_filesystem_router(
     return _create_provider_router(provider_or_validator, max_upload_bytes)
 
 
+def _paged_entries(entries: list[dict[str, Any]], request: Request) -> dict[str, Any]:
+    """The ``/ls`` answer: ``{ entries }`` as before, or with ``page`` the entries filtered by ``q`` (name), directories
+    first then by name, as ``{ items, total }``."""
+    paging = parse_page(request.query_params)
+    if paging is None:
+        return {"entries": entries}
+    q = request.query_params.get("q")
+    rows = [e for e in entries if matches(q, e.get("name"))]
+    rows.sort(key=lambda e: (e.get("type") != "directory", str(e.get("name", "")).lower(), str(e.get("name", ""))))
+    return slice_page(rows, *paging)
+
+
 def _create_provider_router(
     provider: IFileStorageProvider, max_upload_bytes: int | Callable[[], int] = DEFAULT_MAX_UPLOAD_BYTES,
 ) -> APIRouter:
@@ -135,11 +148,11 @@ def _create_provider_router(
     router = APIRouter()
 
     @router.get("/ls")
-    async def list_directory(path: str) -> dict[str, Any]:
+    async def list_directory(path: str, request: Request) -> dict[str, Any]:
         logger.debug("Listing directory: %s", path)
         try:
             entries = await provider.list(path)
-            return {"entries": [asdict(e) for e in entries]}
+            return _paged_entries([asdict(e) for e in entries], request)
         except FileStoragePermissionError as exc:
             logger.warning("Permission denied: %s", path)
             raise _map_provider_error(exc) from exc
@@ -284,7 +297,7 @@ def _create_legacy_router(
     router = APIRouter()
 
     @router.get("/ls")
-    async def list_directory(path: str) -> dict[str, Any]:
+    async def list_directory(path: str, request: Request) -> dict[str, Any]:
         logger.debug("Listing directory: %s", path)
         resolved = _safe_validate(validator, path)
 
@@ -317,7 +330,7 @@ def _create_legacy_router(
             logger.error("Failed to list directory %s: %s", path, str(exc))
             raise HTTPException(status_code=500, detail=str(exc)) from exc
 
-        return {"entries": entries}
+        return _paged_entries(entries, request)
 
     @router.get("/cat")
     async def read_file(path: str) -> dict[str, str]:
