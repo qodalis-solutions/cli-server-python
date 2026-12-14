@@ -216,3 +216,12 @@ async def test_the_anonymous_routes_webhook_and_unsubscribe(env):
         assert res_.status_code == 400 and "error" in res_.json(), bad
     html_bad = await env.c.post(f"{PUBLIC}/unsubscribe", params={"t": "bad"}, headers={"accept": "text/html"})
     assert html_bad.status_code == 400 and "text/html" in html_bad.headers["content-type"]
+
+
+async def test_a_provider_that_does_not_verify_its_certificate_says_so(env):
+    env.provider.certificate_verified = False
+    item = next(p for p in (await env.c.get(f"{ADMIN}/providers")).json()["items"] if p["id"] == "fake")
+    assert item["certificateVerified"] is False
+    env.provider.certificate_verified = True
+    item = next(p for p in (await env.c.get(f"{ADMIN}/providers")).json()["items"] if p["id"] == "fake")
+    assert "certificateVerified" not in item

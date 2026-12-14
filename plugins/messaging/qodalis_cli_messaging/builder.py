@@ -296,6 +296,11 @@ class CliMessagingBuilder:
         self._options["secret"] = secret
         return self
 
+    def allow_private_webhook_hosts(self, allow: bool = True) -> "CliMessagingBuilder":
+        """Lets the ``webhook`` provider call loopback and private addresses (off by default; for tests and intranets)."""
+        self._options["allow_private_webhook_hosts"] = allow
+        return self
+
     def provider_timeout(self, seconds: float) -> "CliMessagingBuilder":
         self._options["provider_timeout"] = seconds
         return self

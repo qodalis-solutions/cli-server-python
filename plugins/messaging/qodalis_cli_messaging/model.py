@@ -183,6 +183,8 @@ class ProviderDeps:
     capture: Optional[Callable[[OutboundMessage], Awaitable[None]]] = None
     #: Seconds a provider call may take (default 30).
     timeout: float = 30.0
+    #: Lets a provider that calls a configured URL (``webhook``) reach loopback and private addresses (off by default).
+    allow_private_hosts: bool = False
 
 
 @dataclass

@@ -331,3 +331,19 @@ async def test_capture(store):
     assert [c["subject"] for c in await store.list_capture(10)] == ["s4", "s3", "s2"]
     await store.clear_capture()
     assert await store.list_capture(10) == []
+
+
+async def test_eight_concurrent_workers_claim_one_message_exactly_once_and_never_a_message_that_is_not_due(store):
+    due = await add(store, 1)
+    later = await add(store, 2, sendAt=T0 + timedelta(hours=1))
+    retry_later = await add(store, 3, nextAttemptAt=T0 + timedelta(minutes=5))
+    now = T0 + timedelta(minutes=1)
+    results = await asyncio.gather(*[store.claim(due["id"], now) for _ in range(8)])
+    assert [r["id"] for r in results if r is not None] == [due["id"]]
+    assert (await store.get_message(due["id"]))["status"] == "sending"
+    for m in (later, retry_later):
+        assert all(r is None for r in await asyncio.gather(*[store.claim(m["id"], now) for _ in range(8)]))
+        assert (await store.get_message(m["id"]))["status"] == "queued"
+    # A cancel ignores the due time, and still only one of the racers wins
+    wins = await asyncio.gather(*[store.claim(later["id"], now, ignore_due=True) for _ in range(8)])
+    assert len([w for w in wins if w is not None]) == 1
