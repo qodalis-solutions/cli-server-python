@@ -136,3 +136,18 @@ def test_entry_point_with_a_dev_provider_a_resolver_and_the_service_in_the_regis
         assert client.get(f"{ADMIN}/messages").json()["items"][0]["to"] == ["ana@example.com"]
         assert [p["id"] for p in client.get(f"{ADMIN}/providers").json()["items"]] == ["capture"]
         assert service is not None
+
+
+def test_status_changes_reach_the_servers_event_bus():
+    result, plugin, _, _ = server()
+    seen: list = []
+
+    async def handler(*args: Any) -> None:
+        seen.append(args)
+
+    result.event_bus.subscribe("messaging:*", handler)
+    with TestClient(result.app) as client:
+        res = client.post(f"{ADMIN}/send", json=MAIL)
+        assert res.status_code == 202
+    assert seen, "no status event was published"
+    assert "messaging:status" in str(seen[0]) and res.json()["id"] in str(seen[0])
