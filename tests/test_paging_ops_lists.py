@@ -294,7 +294,7 @@ def test_migrations_filter_with_paging_and_compatibility(migrations_client):
 def test_audit_stats_count_the_whole_range_in_buckets(audit_client):
     body = audit_client.get(f"{AUDIT}/stats", params={"from": 0, "to": 25, "buckets": 5}).json()
     assert body["total"] == 25 and [b["count"] for b in body["buckets"]] == [5, 5, 5, 5, 5]
-    assert {k: body["buckets"][0][k] for k in ("start", "end", "count")} == {"start": 0, "end": 5, "count": 5} and body["buckets"][-1]["end"] == 25
+    assert {k: body["buckets"][0][k] for k in ("start", "end", "count")} == {"start": "1970-01-01T00:00:00.000Z", "end": "1970-01-01T00:00:00.005Z", "count": 5} and body["buckets"][-1]["end"] == "1970-01-01T00:00:00.025Z"
     assert {e["event"]: e["count"] for e in body["byEvent"]} == {"save": 13, "note": 12}
     assert body["oldest"] == 0 and body["newest"] == 24
     assert body["buckets"][0]["byEvent"] == [{"event": "save", "count": 3}, {"event": "note", "count": 2}]  # i = 0..4: save at 0, 2, 4
