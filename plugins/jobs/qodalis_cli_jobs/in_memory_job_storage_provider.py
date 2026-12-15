@@ -63,6 +63,13 @@ class InMemoryJobStorageProvider(ICliJobStorageProvider):
         matches.sort(key=lambda e: as_utc(e.started_at), reverse=True)
         return matches[query.offset: query.offset + query.limit], len(matches)
 
+    async def count_executions_by_status(self, query: JobExecutionQuery) -> dict[str, int]:
+        counts: dict[str, int] = {}
+        for e in self._executions_by_id.values():
+            if query.matches(e):
+                counts[e.status] = counts.get(e.status, 0) + 1
+        return counts
+
     async def summarize_executions(
         self, since: datetime.datetime, job_ids: list[str] | None = None
     ) -> list[JobExecutionSummary]:

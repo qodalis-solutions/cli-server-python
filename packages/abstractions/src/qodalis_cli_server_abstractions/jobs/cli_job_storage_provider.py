@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import abc
+import dataclasses
 import datetime
 from collections.abc import Mapping
 
@@ -57,6 +58,19 @@ class ICliJobStorageProvider(abc.ABC):
             return await self.get_executions(job_id, limit=limit, offset=0, status=status)
 
         return await query.merge(query.job_ids, list_job)
+
+    async def count_executions_by_status(self, query: JobExecutionQuery) -> dict[str, int]:
+        """How many executions match ``query`` (its ``limit`` and ``offset`` ignored) per execution status.  The default pages
+        through :meth:`query_executions`; database stores override it with a ``GROUP BY``."""
+        counts: dict[str, int] = {}
+        offset = 0
+        while True:
+            items, total = await self.query_executions(dataclasses.replace(query, limit=500, offset=offset, include_logs=False))
+            for e in items:
+                counts[e.status] = counts.get(e.status, 0) + 1
+            offset += len(items)
+            if len(items) < 500 or offset >= total:
+                return counts
 
     async def summarize_executions(
         self, since: datetime.datetime, job_ids: list[str] | None = None

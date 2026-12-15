@@ -28,7 +28,8 @@ class IAuditStore(ABC):
 
     async def stats(self, options: AuditQueryOptions | None, edges: list[int]) -> dict | None:
         """Counts over every entry matching ``options`` (its ``from_``/``to``/``q`` and the other filters; ``limit`` and ``offset``
-        ignored): ``{"total": n, "counts": [...], "byEvent": {event: n}, "byActor": {actor: n}}`` (entries without an actor are not in ``byActor``), where ``counts[i]`` is the number of entries recorded in
+        ignored): ``{"total": n, "counts": [...], "byEvent": {event: n}, "byActor": {actor: n}}`` (entries without an actor are not in ``byActor``), ``"bucketEvents": [{event: n}, ...]`` (one per bucket) and ``"oldest"`` /
+        ``"newest"`` (the timestamps of the first and last matching entry, ``None`` when none), where ``counts[i]`` is the number of entries recorded in
         ``[edges[i], edges[i + 1])``.  ``None`` when the store cannot count (the plugin then reads in chunks)."""
         return None
 

@@ -75,16 +75,22 @@ class InMemoryAuditStore(IAuditStore):
     async def stats(self, options: AuditQueryOptions | None, edges: list[int]) -> dict | None:
         total, by_event, by_actor = 0, {}, {}
         counts = [0] * (len(edges) - 1)
+        bucket_events: list[dict] = [{} for _ in counts]
+        oldest = newest = None
         for e in self._filtered(options):
             total += 1
+            oldest = e.timestamp if oldest is None or e.timestamp < oldest else oldest
+            newest = e.timestamp if newest is None or e.timestamp > newest else newest
             by_event[e.event] = by_event.get(e.event, 0) + 1
             if e.actor:
                 by_actor[e.actor] = by_actor.get(e.actor, 0) + 1
             for i in range(len(counts)):
                 if edges[i] <= e.timestamp < edges[i + 1]:
                     counts[i] += 1
+                    bucket_events[i][e.event] = bucket_events[i].get(e.event, 0) + 1
                     break
-        return {"total": total, "counts": counts, "byEvent": by_event, "byActor": by_actor}
+        return {"total": total, "counts": counts, "byEvent": by_event, "byActor": by_actor,
+                "bucketEvents": bucket_events, "oldest": oldest, "newest": newest}
 
     async def count(self, options: AuditQueryOptions | None = None) -> int | None:
         return len(self._filtered(options))

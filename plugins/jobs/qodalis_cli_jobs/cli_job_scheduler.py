@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import datetime
 import json
 import logging
@@ -576,6 +577,23 @@ class CliJobScheduler:
 
         return await query.merge(list(self._registrations), list_job)
 
+    async def count_executions_by_status(self, query: JobExecutionQuery) -> dict[str, int]:
+        """Executions matching ``query`` per execution status (``limit`` and ``offset`` ignored)."""
+        try:
+            return await self._storage.count_executions_by_status(query)
+        except NotImplementedError:
+            if query.job_ids is not None:
+                raise
+
+        async def list_job(job_id: str, limit: int, status: str | None):
+            return await self._storage.get_executions(job_id, limit=limit, offset=0, status=status)
+
+        items, _ = await dataclasses.replace(query, limit=2**31 - 1, offset=0).merge(list(self._registrations), list_job)
+        counts: dict[str, int] = {}
+        for e in items:
+            counts[e.status] = counts.get(e.status, 0) + 1
+        return counts
+
     async def delete_execution(self, job_id: str, execution_id: str) -> None:
         """Deletes one finished run of the job and its logs.
 
@@ -1081,12 +1099,15 @@ def job_has_tags(job_tags: list[str] | None, tags: list[str]) -> bool:
 
 #: The filters ``GET /jobs/stats`` and ``GET /jobs/executions`` accept besides ``job``, announced as
 #: ``jobs.filters`` in ``/capabilities``.
-JOB_FILTERS = ["search", "status", "tag", "group"]
+JOB_FILTERS = ["search", "status", "tag", "group", "runStatus", "jobState"]
 
 #: The job states of the ``status`` filter on ``/stats`` (what the Console's status filter uses; ``all`` is no filter).
 JOB_STATES = ("all", "active", "running", "paused", "stopped", "failing")
 #: On ``/executions`` ``running`` stays a run status: only these pick jobs.
 EXECUTION_JOB_STATES = ("all", "active", "paused", "stopped", "failing")
+
+#: The execution statuses of the ``runStatus`` filter.
+RUN_STATUSES = ("running", "completed", "failed", "cancelled", "timed_out")
 
 _FAILED_RUN_STATUSES = ("failed", "error", "timed_out", "timedout")
 

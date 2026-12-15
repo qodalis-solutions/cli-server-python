@@ -294,8 +294,11 @@ def test_migrations_filter_with_paging_and_compatibility(migrations_client):
 def test_audit_stats_count_the_whole_range_in_buckets(audit_client):
     body = audit_client.get(f"{AUDIT}/stats", params={"from": 0, "to": 25, "buckets": 5}).json()
     assert body["total"] == 25 and [b["count"] for b in body["buckets"]] == [5, 5, 5, 5, 5]
-    assert body["buckets"][0] == {"start": 0, "end": 5, "count": 5} and body["buckets"][-1]["end"] == 25
+    assert {k: body["buckets"][0][k] for k in ("start", "end", "count")} == {"start": 0, "end": 5, "count": 5} and body["buckets"][-1]["end"] == 25
     assert {e["event"]: e["count"] for e in body["byEvent"]} == {"save": 13, "note": 12}
+    assert body["oldest"] == 0 and body["newest"] == 24
+    assert body["buckets"][0]["byEvent"] == [{"event": "save", "count": 3}, {"event": "note", "count": 2}]  # i = 0..4: save at 0, 2, 4
+    assert audit_client.get(f"{AUDIT}/stats", params={"from": 100, "to": 200}).json()["oldest"] is None
     assert body["actors"] == 2 and body["byActor"] == [{"actor": "bob", "count": 15}, {"actor": "ann", "count": 10}]
     narrowed = audit_client.get(f"{AUDIT}/stats", params={"from": 0, "to": 25, "buckets": 5, "event": "note", "q": "detail 1"}).json()
     assert narrowed["total"] == 6 and sum(b["count"] for b in narrowed["buckets"]) == 6 and narrowed["byEvent"] == [{"event": "note", "count": 6}]
@@ -324,6 +327,7 @@ def test_audit_stats_in_chunks_when_the_store_cannot_count():
         assert body["total"] == 700 and [b["count"] for b in body["buckets"]] == [100] * 7
         assert {e["event"]: e["count"] for e in body["byEvent"]} == {"a": 350, "b": 350}
         assert body["byActor"] == [{"actor": "x", "count": 700}] and body["actors"] == 1
+        assert body["oldest"] == 0 and body["newest"] == 699 and body["buckets"][0]["byEvent"] == [{"event": "a", "count": 50}, {"event": "b", "count": 50}]
 
 
 async def test_jobs_facets_count_by_status_tag_and_group_honouring_the_other_filters():
@@ -342,3 +346,56 @@ async def test_jobs_facets_count_by_status_tag_and_group_honouring_the_other_fil
         stopped = (await c.get(f"{JOBS}/facets", params={"status": "paused"})).json()
         assert stopped["total"] == 0 and sum(stopped["byStatus"].values()) > 0  # status counts ignore `status`
     await built.scheduler.stop()
+
+
+# --- jobs executions: paged, filters, byStatus -------------------------------------------------------------------------
+
+
+async def _executions_app():
+    import datetime as dt
+
+    from qodalis_cli_server_abstractions.jobs import JobExecution
+
+    built, client = await _jobs_app(6)
+    t0 = dt.datetime(2026, 12, 1, tzinfo=dt.UTC)
+    statuses = ["completed", "failed", "completed", "cancelled", "failed", "completed", "timed_out", "completed"]
+    for i, st in enumerate(statuses):
+        job = f"job{(i % 6):02d}"
+        reg = next(r for r in built.scheduler.registrations.values() if r.options.name == job)
+        await built.scheduler._storage.save_execution(JobExecution(
+            id=f"x{i}", job_id=reg.id, job_name=job, status=st, started_at=t0 + dt.timedelta(hours=i)))
+    return built, client
+
+
+async def test_job_executions_paging_filters_and_by_status():
+    built, client = await _executions_app()
+    EX = f"{JOBS}/executions"
+    async with client as c:
+        full = (await c.get(EX, params={"page": 1, "size": 100})).json()
+        assert full["total"] == 8 and [e["id"] for e in full["items"]] == [f"x{i}" for i in range(7, -1, -1)]  # newest first
+        assert full["byStatus"] == {"completed": 4, "failed": 2, "cancelled": 1, "timed_out": 1}
+        assert {"jobId", "jobName"} <= set(full["items"][0])
+        last = (await c.get(EX, params={"page": 3, "size": 3})).json()
+        assert [e["id"] for e in last["items"]] == ["x1", "x0"] and last["total"] == 8
+        assert (await c.get(EX, params={"page": 9, "size": 3})).json()["items"] == []
+        failed = (await c.get(EX, params={"page": 1, "runStatus": ["failed", "timed_out"]})).json()
+        assert failed["total"] == 3 and failed["byStatus"]["completed"] == 4  # byStatus ignores runStatus
+        window = (await c.get(EX, params={"page": 1, "since": "2026-12-01T02:00:00Z", "until": "2026-12-01T05:00:00Z"})).json()
+        assert [e["id"] for e in window["items"]] == ["x4", "x3", "x2"]
+        by_job = (await c.get(EX, params={"page": 1, "q": "job01"})).json()
+        assert {e["jobName"] for e in by_job["items"]} == {"job01"} and by_job["total"] == 2
+        by_state = (await c.get(EX, params={"page": 1, "jobState": "active", "status": "failed"})).json()
+        assert by_state["total"] == 2 and all(e["status"] == "failed" for e in by_state["items"])
+        # `status` keeps its mixed meaning without jobState: `running` is a run status, `failed` too
+        assert (await c.get(EX, params={"page": 1, "status": "failed"})).json()["total"] == 2
+        for bad in ({"runStatus": "nope"}, {"jobState": "nope"}, {"page": 1, "runStatus": "nope"}, {"page": 0}, {"page": 1, "size": 101}):
+            assert (await c.get(EX, params=bad)).status_code == 400, bad
+        old = (await c.get(EX, params={"limit": 3})).json()  # without page: the earlier answer
+        assert set(old) == {"items", "total", "limit", "offset"} and len(old["items"]) == 3
+    await built.scheduler.stop()
+
+
+async def test_capabilities_list_the_new_job_filters():
+    from qodalis_cli_jobs import JOB_FILTERS
+
+    assert "runStatus" in JOB_FILTERS and "jobState" in JOB_FILTERS

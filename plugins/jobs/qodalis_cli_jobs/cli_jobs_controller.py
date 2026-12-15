@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import datetime
 from typing import Any
 
@@ -30,6 +31,7 @@ from .cli_job_scheduler import (
     job_has_tags,
     job_matches_search,
     job_matches_state,
+    RUN_STATUSES,
 )
 from .interval_parser import parse_interval
 from .job_stats import (
@@ -229,34 +231,66 @@ def create_cli_jobs_router(
 
     @router.get("/executions")
     async def list_executions(
+        request: Request,
         job: list[str] | None = Query(None),
         group: str | None = Query(None),
         tag: list[str] | None = Query(None),
         status: str | None = Query(None),
         search: str | None = Query(None),
         since: datetime.datetime | None = Query(None),
+        until: datetime.datetime | None = Query(None),
+        q: str | None = Query(None),
+        runStatus: list[str] | None = Query(None),  # noqa: N803
+        jobState: str | None = Query(None),  # noqa: N803
         limit: int = Query(20),
         offset: int = Query(0),
     ) -> Any:
         """Executions across jobs, newest first: every job, the jobs named in
         ``job`` (repeat it or separate ids with commas), or the jobs of a
         ``group`` and/or with every ``tag``; optionally only those started ``since`` a time (ISO 8601)."""
-        # ``status`` is a run status (``failed``, ...) as before; a job state (``active``, ``paused``, ``stopped``,
-        # ``failing``) filters the jobs instead
-        state = status if (status or "").strip().lower() in EXECUTION_JOB_STATES else None
-        job_ids = _resolve_job_ids(job, group, tag, search, state)
+        # With ``jobState`` the job's state is explicit and ``status`` is only a run status.  Without it ``status`` keeps its
+        # mixed meaning: a job state (``active``, ``paused``, ``stopped``, ``failing``) filters the jobs, anything else is a
+        # run status (``running`` stays a run status).
+        paging = parse_page(request.query_params)
+        run_statuses: list[str] | None = None
+        if runStatus:
+            run_statuses = [s.strip().lower() for v in runStatus for s in v.split(",") if s.strip()]
+            unknown = [s for s in run_statuses if s not in RUN_STATUSES]
+            if unknown:
+                return JSONResponse(status_code=400, content={
+                    "error": f"runStatus must be one of: {', '.join(RUN_STATUSES)}", "field": "runStatus", "code": "INVALID_QUERY"})
+        if jobState is not None and jobState.strip():
+            if jobState.strip().lower() not in JOB_STATES:
+                return JSONResponse(status_code=400, content={
+                    "error": "jobState must be one of: all, active, running, paused, stopped, failing", "field": "jobState",
+                    "code": "INVALID_QUERY"})
+            state, run_status = jobState.strip().lower(), status
+        else:
+            state = status if (status or "").strip().lower() in EXECUTION_JOB_STATES else None
+            run_status = None if state else status
+        job_ids = _resolve_job_ids(job, group, tag, search or q, state)
         query = JobExecutionQuery(
             job_ids=job_ids,
-            status=None if state or (status or "").strip().lower() == "all" else (status or None),
+            status=None if (run_status or "").strip().lower() in ("", "all") else run_status,
             since=since,
+            until=until,
+            statuses=run_statuses,
             limit=min(max(limit, 1), 100),
             offset=max(offset, 0),
         )
+        if paging is not None:
+            page, size = paging
+            query = dataclasses.replace(query, limit=size, offset=(page - 1) * size)
         # A group (or job list) without jobs lists nothing, not every job
         if query.job_ids is not None and not query.job_ids:
             items, total = [], 0
         else:
             items, total = await scheduler.query_executions(query)
+        if paging is not None:
+            # ``byStatus`` counts the same filters without ``runStatus`` (and without the single-status filter)
+            counted = dataclasses.replace(query, statuses=None, status=None)
+            by_status = {} if query.job_ids is not None and not query.job_ids else await scheduler.count_executions_by_status(counted)
+            return {"items": [_execution_item(e) for e in items], "total": total, "byStatus": by_status}
         return {
             "items": [_execution_item(e) for e in items],
             "total": total,

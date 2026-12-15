@@ -30,6 +30,10 @@ class JobExecutionQuery:
     status: str | None = None
     #: Only executions started at or after this time.
     since: datetime.datetime | None = None
+    #: Only executions started before this time (exclusive).
+    until: datetime.datetime | None = None
+    #: Only executions with one of these statuses (case-insensitive); combined with ``status`` (both must hold).
+    statuses: list[str] | None = None
     #: Maximum number of executions to return.
     limit: int = 20
     #: Number of executions to skip.
@@ -47,6 +51,10 @@ class JobExecutionQuery:
             return False
         if self.since is not None and as_utc(execution.started_at) < as_utc(self.since):
             return False
+        if self.until is not None and as_utc(execution.started_at) >= as_utc(self.until):
+            return False
+        if self.statuses is not None and execution.status.lower() not in {s.lower() for s in self.statuses}:
+            return False
         return True
 
     async def merge(
@@ -58,16 +66,16 @@ class JobExecutionQuery:
         without a query of their own."""
         merged: list[JobExecution] = []
         total = 0
-        size = self.offset + self.limit if self.since is None else 2**31 - 1
+        filtered = self.since is not None or self.until is not None or self.statuses is not None
+        size = self.offset + self.limit if not filtered else 2**31 - 1
         status = self.status.lower() if self.status else None
         for job_id in dict.fromkeys(job_ids):
             items, count = await list_job(job_id, size, status)
-            if self.since is None:
+            if not filtered:
                 merged.extend(items)
                 total += count
             else:
-                since = as_utc(self.since)
-                matching = [e for e in items if as_utc(e.started_at) >= since]
+                matching = [e for e in items if self.matches(e)]
                 merged.extend(matching)
                 total += len(matching)
         merged.sort(key=lambda e: as_utc(e.started_at), reverse=True)
