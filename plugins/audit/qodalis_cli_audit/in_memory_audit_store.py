@@ -73,16 +73,18 @@ class InMemoryAuditStore(IAuditStore):
         return result
 
     async def stats(self, options: AuditQueryOptions | None, edges: list[int]) -> dict | None:
-        total, by_event = 0, {}
+        total, by_event, by_actor = 0, {}, {}
         counts = [0] * (len(edges) - 1)
         for e in self._filtered(options):
             total += 1
             by_event[e.event] = by_event.get(e.event, 0) + 1
+            if e.actor:
+                by_actor[e.actor] = by_actor.get(e.actor, 0) + 1
             for i in range(len(counts)):
                 if edges[i] <= e.timestamp < edges[i + 1]:
                     counts[i] += 1
                     break
-        return {"total": total, "counts": counts, "byEvent": by_event}
+        return {"total": total, "counts": counts, "byEvent": by_event, "byActor": by_actor}
 
     async def count(self, options: AuditQueryOptions | None = None) -> int | None:
         return len(self._filtered(options))

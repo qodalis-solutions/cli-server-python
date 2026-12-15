@@ -211,7 +211,7 @@ def create_audit_router(plugin: CliAuditPlugin) -> APIRouter:
         result = await plugin.store.stats(AuditQueryOptions(**filters), edges)
         if result is None:  # a store that cannot count: read in chunks, filter with ``q`` here
             needle = filters["q"]
-            total, counts, by_event, offset, chunk = 0, [0] * buckets, {}, 0, 500
+            total, counts, by_event, by_actor, offset, chunk = 0, [0] * buckets, {}, {}, 0, 500
             while True:
                 part = await plugin.store.get_entries(AuditQueryOptions(**{**filters, "q": None}, limit=chunk, offset=offset or None))
                 for e in part:
@@ -219,6 +219,8 @@ def create_audit_router(plugin: CliAuditPlugin) -> APIRouter:
                         continue
                     total += 1
                     by_event[e.event] = by_event.get(e.event, 0) + 1
+                    if e.actor:
+                        by_actor[e.actor] = by_actor.get(e.actor, 0) + 1
                     for i in range(buckets):
                         if edges[i] <= e.timestamp < edges[i + 1]:
                             counts[i] += 1
@@ -226,11 +228,13 @@ def create_audit_router(plugin: CliAuditPlugin) -> APIRouter:
                 if len(part) < chunk:
                     break
                 offset += chunk
-            result = {"total": total, "counts": counts, "byEvent": by_event}
+            result = {"total": total, "counts": counts, "byEvent": by_event, "byActor": by_actor}
         return {
             "total": result["total"],
             "buckets": [{"start": edges[i], "end": edges[i + 1], "count": n} for i, n in enumerate(result["counts"])],
             "byEvent": [{"event": ev, "count": n} for ev, n in sorted(result["byEvent"].items(), key=lambda kv: (-kv[1], kv[0]))],
+            "byActor": [{"actor": a, "count": n} for a, n in sorted(result.get("byActor", {}).items(), key=lambda kv: (-kv[1], kv[0]))[:20]],
+            "actors": len(result.get("byActor", {})),
         }
 
     # Declared before the list routes' "/" form so "/stats" is its own path.

@@ -296,6 +296,7 @@ def test_audit_stats_count_the_whole_range_in_buckets(audit_client):
     assert body["total"] == 25 and [b["count"] for b in body["buckets"]] == [5, 5, 5, 5, 5]
     assert body["buckets"][0] == {"start": 0, "end": 5, "count": 5} and body["buckets"][-1]["end"] == 25
     assert {e["event"]: e["count"] for e in body["byEvent"]} == {"save": 13, "note": 12}
+    assert body["actors"] == 2 and body["byActor"] == [{"actor": "bob", "count": 15}, {"actor": "ann", "count": 10}]
     narrowed = audit_client.get(f"{AUDIT}/stats", params={"from": 0, "to": 25, "buckets": 5, "event": "note", "q": "detail 1"}).json()
     assert narrowed["total"] == 6 and sum(b["count"] for b in narrowed["buckets"]) == 6 and narrowed["byEvent"] == [{"event": "note", "count": 6}]
     assert audit_client.get(f"{AUDIT}/stats", params={"from": 5, "to": 10, "buckets": 1}).json()["total"] == 5
@@ -322,6 +323,7 @@ def test_audit_stats_in_chunks_when_the_store_cannot_count():
         body = client.get(f"{AUDIT}/stats", params={"from": 0, "to": 700, "buckets": 7}).json()
         assert body["total"] == 700 and [b["count"] for b in body["buckets"]] == [100] * 7
         assert {e["event"]: e["count"] for e in body["byEvent"]} == {"a": 350, "b": 350}
+        assert body["byActor"] == [{"actor": "x", "count": 700}] and body["actors"] == 1
 
 
 async def test_jobs_facets_count_by_status_tag_and_group_honouring_the_other_filters():
