@@ -947,7 +947,7 @@ class MessagingService:
         if q.get("take") not in (None, ""):
             return whole(q.get("skip"), "skip", 0, None, 0), whole(q.get("take"), "take", 1, 100, 20)
         size = whole(q.get("size"), "size", 1, 100, 20)
-        return (whole(q.get("page"), "page", 1, None, 1) - 1) * size, size
+        return (whole(q.get("page"), "page", 1, 1_000_000, 1) - 1) * size, size
 
     async def list_messages(self, caller: MessagingCaller, query: MessageQuery) -> Record:
         self.require(caller, MESSAGING_READ)

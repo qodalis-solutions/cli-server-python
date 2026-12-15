@@ -19,6 +19,12 @@ def _int(value: str, name: str) -> int:
         raise bad(f"{name} must be a whole number", name) from None
 
 
+def _http_params(request: Request) -> dict[str, str]:
+    """The query of a list request without ``skip`` / ``take``: over HTTP a list pages with ``page`` and ``size`` only (the terminal
+    commands pass ``skip`` / ``take`` themselves)."""
+    return {k: v for k, v in request.query_params.items() if k not in ("skip", "take")}
+
+
 def create_content_router(service: ContentService) -> APIRouter:
     async def ready() -> None:
         await service.ready()
@@ -33,7 +39,7 @@ def create_content_router(service: ContentService) -> APIRouter:
     @router.get("/articles")
     @guarded
     async def list_articles(request: Request) -> Any:
-        params: dict[str, Any] = {k: v for k, v in request.query_params.items() if not k.startswith("taxonomy.")}
+        params: dict[str, Any] = {k: v for k, v in _http_params(request).items() if not k.startswith("taxonomy.")}
         params["terms"] = {k[len("taxonomy."):]: v for k, v in request.query_params.items() if k.startswith("taxonomy.") and v}
         return ok(await service.list_articles(params))
 
@@ -73,7 +79,7 @@ def create_content_router(service: ContentService) -> APIRouter:
     @router.get("/articles/{article_id}/revisions")
     @guarded
     async def list_revisions(article_id: str, request: Request) -> Any:
-        return ok(await service.list_revisions(article_id, dict(request.query_params)))
+        return ok(await service.list_revisions(article_id, _http_params(request)))
 
     @router.get("/articles/{article_id}/revisions/{revision}")
     @guarded
@@ -90,7 +96,7 @@ def create_content_router(service: ContentService) -> APIRouter:
     @router.get("/categories")
     @guarded
     async def list_categories(request: Request) -> Any:
-        return ok(await service.list_categories(dict(request.query_params)))
+        return ok(await service.list_categories(_http_params(request)))
 
     @router.post("/categories")
     @guarded
@@ -111,19 +117,19 @@ def create_content_router(service: ContentService) -> APIRouter:
     @router.get("/taxonomies")
     @guarded
     async def list_taxonomies(request: Request) -> Any:
-        return ok(await service.list_taxonomies(dict(request.query_params)))
+        return ok(await service.list_taxonomies(_http_params(request)))
 
     @router.get("/taxonomies/{key}/values")
     @guarded
     async def list_taxonomy_values(key: str, request: Request) -> Any:
-        return ok(await service.list_taxonomy_values(key, dict(request.query_params)))
+        return ok(await service.list_taxonomy_values(key, _http_params(request)))
 
     # -- sources ----------------------------------------------------------------------------------------------------
 
     @router.get("/sources")
     @guarded
     async def list_sources(request: Request) -> Any:
-        return ok(await service.list_sources(dict(request.query_params)))
+        return ok(await service.list_sources(_http_params(request)))
 
     @router.post("/sources")
     @guarded
@@ -158,7 +164,7 @@ def create_content_router(service: ContentService) -> APIRouter:
     @router.get("/comments")
     @guarded
     async def list_comments(request: Request) -> Any:
-        return ok(await service.list_comments(dict(request.query_params)))
+        return ok(await service.list_comments(_http_params(request)))
 
     @router.post("/comments/bulk")
     @guarded
