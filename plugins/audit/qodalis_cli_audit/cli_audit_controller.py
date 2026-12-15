@@ -10,12 +10,13 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 import time
+import dataclasses
 from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 
-from qodalis_cli_server_abstractions.paging import PagingError, matches, parse_page, slice_page
+from ._paging import PagingError, matches, parse_page, slice_page
 from qodalis_cli_server_abstractions.audit import AuditEntry, AuditQueryOptions
 
 if TYPE_CHECKING:
@@ -38,6 +39,30 @@ AUDIT_CLEAR = "audit:clear"
 AUTH_STATE_KEY = "qcli_auth"
 
 BAD_PAGING = "limit and offset must be integers >= 0"
+
+
+#: The fields the installed abstractions package's ``AuditQueryOptions`` has (an older one has no ``q``).
+_OPTION_FIELDS = {f.name for f in dataclasses.fields(AuditQueryOptions)}
+
+
+def _options(**kwargs: Any) -> AuditQueryOptions:
+    """``AuditQueryOptions`` of the given fields, leaving out those an older abstractions package does not know (``q``)."""
+    return AuditQueryOptions(**{k: v for k, v in kwargs.items() if k in _OPTION_FIELDS})
+
+
+async def _count(store: Any, options: AuditQueryOptions, q: str | None) -> int | None:
+    """The store's count, or ``None`` when it cannot count (an older store, or ``q`` that the options cannot carry)."""
+    count = getattr(store, "count", None)
+    if not callable(count) or (q and "q" not in _OPTION_FIELDS):
+        return None
+    return await count(options)
+
+
+async def _stats(store: Any, options: AuditQueryOptions, edges: list[int], q: str | None) -> dict | None:
+    stats = getattr(store, "stats", None)
+    if not callable(stats) or (q and "q" not in _OPTION_FIELDS):
+        return None
+    return await stats(options, edges)
 
 
 def _error(status: int, message: Any) -> JSONResponse:
@@ -129,15 +154,15 @@ def create_audit_router(plugin: CliAuditPlugin) -> APIRouter:
                 event=query.get("event") or None, username=query.get("username") or None, actor=query.get("actor") or None,
                 from_=start, to=end, q=(query.get("q") or "").strip() or None,
             )
-            total = await plugin.store.count(AuditQueryOptions(**filters))
+            total = await _count(plugin.store, _options(**filters), filters["q"])
             if total is not None:  # a store that counts pages with offset/limit itself
-                rows = await plugin.store.get_entries(AuditQueryOptions(**filters, limit=size, offset=(page - 1) * size or None))
+                rows = await plugin.store.get_entries(_options(**filters, limit=size, offset=(page - 1) * size or None))
                 return {"items": [entry.to_dict() for entry in rows], "total": total}
             # A store that cannot count: read in chunks, filter with ``q`` here, keep only the page
             needle, first, matched, offset, chunk = filters["q"], (page - 1) * size, 0, 0, 500
             items: list[Any] = []
             while True:
-                part = await plugin.store.get_entries(AuditQueryOptions(**{**filters, "q": None}, limit=chunk, offset=offset or None))
+                part = await plugin.store.get_entries(_options(**{**filters, "q": None}, limit=chunk, offset=offset or None))
                 for e in part:
                     if needle and not matches(needle, e.event, e.username, e.actor, e.details, e.target):
                         continue
@@ -208,14 +233,14 @@ def create_audit_router(plugin: CliAuditPlugin) -> APIRouter:
         edges = [min(start + i * width, end) for i in range(buckets)] + [end]
         filters = dict(event=query.get("event") or None, username=query.get("username") or None, actor=query.get("actor") or None,
                        from_=start, to=end, q=(query.get("q") or "").strip() or None)
-        result = await plugin.store.stats(AuditQueryOptions(**filters), edges)
+        result = await _stats(plugin.store, _options(**filters), edges, filters["q"])
         if result is None:  # a store that cannot count: read in chunks, filter with ``q`` here
             needle = filters["q"]
             total, counts, by_event, by_actor, offset, chunk = 0, [0] * buckets, {}, {}, 0, 500
             bucket_events: list[dict] = [{} for _ in range(buckets)]
             oldest = newest = None
             while True:
-                part = await plugin.store.get_entries(AuditQueryOptions(**{**filters, "q": None}, limit=chunk, offset=offset or None))
+                part = await plugin.store.get_entries(_options(**{**filters, "q": None}, limit=chunk, offset=offset or None))
                 for e in part:
                     if needle and not matches(needle, e.event, e.username, e.actor, e.details, e.target):
                         continue

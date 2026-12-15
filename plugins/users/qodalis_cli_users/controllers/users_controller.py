@@ -6,7 +6,7 @@ from typing import Callable
 
 from fastapi import APIRouter, Depends, Query, Request, Response
 
-from qodalis_cli_server_abstractions.paging import PagingError, matches, parse_page, slice_page
+from .._paging import PagingError, matches, parse_page, slice_page
 
 from ..errors import bad_request, error_response, forbidden, not_found
 from ..models import (

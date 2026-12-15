@@ -6,7 +6,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Request
 
-from qodalis_cli_server_abstractions.paging import matches, parse_page, slice_page
+from .._paging import matches, parse_page, slice_page
 
 
 def create_ws_clients_router(
