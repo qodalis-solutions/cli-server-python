@@ -766,6 +766,14 @@ class MessagingService:
 
     async def _deliver(self, message: Record) -> None:
         chain = self._chain_for(message)
+        if not chain and message.get("providerForced"):
+            # Forced to a provider this process does not know: another process may have created it, so the stored providers are
+            # reloaded once before the message fails permanently
+            try:
+                await self.reload_providers()
+            except Exception as exc:  # noqa: BLE001
+                self.log.warning("messaging: reloading the providers failed: %s", exc)
+            chain = self._chain_for(message)
         # The position in the failover chain follows the provider's id, so reordering the providers never moves a message in flight
         index = next((i for i, c in enumerate(chain) if c.provider.id == message["provider"]), -1) if message.get("provider") else 0
         if index < 0:  # the provider it was on is gone or disabled: from the start of the chain

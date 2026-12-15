@@ -405,3 +405,23 @@ async def test_stored_providers_are_reloaded_every_minute(kind):
     clock.advance(seconds=61)
     await service.tick()
     assert "later" not in service.providers
+
+
+async def test_a_send_forced_to_an_unknown_provider_reloads_the_stored_providers_once_before_failing(kind):
+    plugin = await started(kind, None, secret="s")
+    service = plugin.service
+    service.register_provider_type(secret_type())
+    other = build(kind, None, secret="s")
+    other.service.store = service.store
+    other.service.register_provider_type(secret_type())
+    await other.service.create_provider(SYSTEM_CALLER, {"id": "elsewhere", "type": "fake-smtp", "settings": {"host": "h.example.com", "password": "averysecretvalue"}})
+    assert "elsewhere" not in service.providers  # created by another process
+    found = await service.send({**MAIL, "provider": "elsewhere"})
+    await service.tick()
+    assert "elsewhere" in service.providers  # reloaded: the message went to it (the fake type's send is a no-op success or its own failure)
+    assert (await service.store.get_message(found["id"]))["providerForced"] == "elsewhere"
+    assert (await service.store.get_message(found["id"]))["error"] != "no provider for the email channel named elsewhere"
+    missing = await service.send({**MAIL, "to": ["m@example.com"], "provider": "nowhere"})
+    await service.tick()
+    failed = await service.store.get_message(missing["id"])
+    assert failed["status"] == "failed" and "named nowhere" in failed["error"]
