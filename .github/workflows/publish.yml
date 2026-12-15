@@ -29,7 +29,7 @@ jobs:
           pip install ./plugins/docker
           pip install ./plugins/jobs
           pip install ./plugins/content
-          pip install ./plugins/messaging ./plugins/messaging-smtp ./plugins/messaging-resend ./plugins/messaging-fcm ./plugins/messaging-telegram
+          pip install ./plugins/messaging "./plugins/messaging-smtp[test]" ./plugins/messaging-resend ./plugins/messaging-fcm ./plugins/messaging-telegram
           pip install ./plugins/audit
           pip install ./plugins/users
           pip install ./plugins/admin
