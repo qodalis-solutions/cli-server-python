@@ -11,10 +11,11 @@ import hmac
 import logging
 import os
 import re
+from contextlib import contextmanager
 import secrets as _secrets
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
-from typing import Any, Awaitable, Callable, Optional
+from typing import Any, Awaitable, Callable, Iterator, Optional
 
 import httpx
 
@@ -150,6 +151,8 @@ class MessagingService:
         self._last_stuck: Optional[datetime] = None
         self._last_reload: Optional[datetime] = None
         self._reload_lock = asyncio.Lock()
+        self._writes_in_flight = 0
+        self._write_epoch = 0
         self._background: set[asyncio.Task[Any]] = set()
         if not secret:
             self.log.warning("messaging: no secret is set: unsubscribe links stop working and stored provider secrets are not encrypted "
@@ -253,22 +256,39 @@ class MessagingService:
         await self.start_stored()
         await self.store.requeue_stuck(self.now() - STUCK, self.now())
 
+    @contextmanager
+    def _provider_write(self) -> Iterator[None]:
+        """Brackets a local provider write (create, update, delete): a reload that overlaps it gives way (see :meth:`reload_providers`)."""
+        self._writes_in_flight += 1
+        self._write_epoch += 1
+        try:
+            yield
+        finally:
+            self._writes_in_flight -= 1
+            self._write_epoch += 1
+
     async def reload_providers(self) -> None:
         """Another process may have created, changed or removed a stored provider: picks up the differences (every 60 s, and once
-        for a send forced to an unknown provider).  One reload runs at a time (a concurrent caller waits for it, then looks again), and
-        a provider created or changed locally while the stored list was being read is left as it is."""
+        for a send forced to an unknown provider).  One reload runs at a time (a concurrent caller waits for it).  A local provider
+        write that overlaps the read (before, during or just after it) makes the reload read again, up to 3 times, and then give
+        way (the next reload retries): a list read around a write could drop the new provider or put the old settings back.  The list
+        is applied in one synchronous step."""
         async with self._reload_lock:
-            before = {pid: entry.record for pid, entry in self.providers.items() if not entry.read_only}
-            records = await self.store.list_providers()
-            ids = {r["id"] for r in records}
-            for pid, record in before.items():
-                current = self.providers.get(pid)
-                if pid not in ids and current is not None and current.record is record:  # gone from the store, not touched since
-                    self.providers.pop(pid, None)
-                    self.provider_errors.pop(pid, None)
-            fresh = [r for r in records if r["id"] not in before or (self.providers.get(r["id"]) is not None
-                                                                     and self.providers[r["id"]].record is before[r["id"]])]
-            await self.start_stored(fresh, only_changed=True)
+            for _ in range(3):
+                if self._writes_in_flight:
+                    await asyncio.sleep(0.01)
+                    continue
+                epoch = self._write_epoch
+                records = await self.store.list_providers()
+                if self._writes_in_flight or epoch != self._write_epoch:
+                    continue
+                ids = {r["id"] for r in records}
+                for pid, entry in list(self.providers.items()):
+                    if not entry.read_only and entry.record is not None and pid not in ids:
+                        self.providers.pop(pid, None)
+                        self.provider_errors.pop(pid, None)
+                await self.start_stored(records, only_changed=True)  # no await inside: one step
+                return
 
     async def start_stored(self, records: Optional[list[Record]] = None, only_changed: bool = False) -> None:
         for record in records if records is not None else await self.store.list_providers():
@@ -1163,15 +1183,16 @@ class MessagingService:
             priority = stored["priority"] if stored else 100
         enabled = (stored["enabled"] if stored else True) if b.get("enabled") is None else b["enabled"] is True
         record = {"id": provider_id, "type": t.type, "channels": channels, "settings": self._seal(t.type, merged), "priority": priority, "enabled": enabled}
-        try:  # it must start with these settings
-            provider = t.create(provider_id, merged, self._stored_deps)
-            self.providers[provider_id] = _Entry(_WithChannels(provider, channels), priority, False, record)
-        except ProviderSettingsError as exc:
-            raise MessagingError(str(exc), 400, exc.field) from exc  # never the provider's own words: a file it read, a library's message
-        except Exception as exc:  # noqa: BLE001
-            raise MessagingError("invalid settings", 400, "settings") from exc
-        await self.store.save_provider(record)
-        self.provider_errors.pop(provider_id, None)
+        with self._provider_write():
+            try:  # it must start with these settings
+                provider = t.create(provider_id, merged, self._stored_deps)
+                self.providers[provider_id] = _Entry(_WithChannels(provider, channels), priority, False, record)
+            except ProviderSettingsError as exc:
+                raise MessagingError(str(exc), 400, exc.field) from exc  # never the provider's own words: a file it read, a library's message
+            except Exception as exc:  # noqa: BLE001
+                raise MessagingError("invalid settings", 400, "settings") from exc
+            await self.store.save_provider(record)
+            self.provider_errors.pop(provider_id, None)
         await self.audit("messaging.provider.create" if creating else "messaging.provider.update", caller, f"messaging:provider/{provider_id}",
                          f"Provider {'created' if creating else 'updated'}: {provider_id} ({t.type})",
                          {"id": provider_id, "type": t.type, "channels": channels, "enabled": enabled})
@@ -1188,10 +1209,11 @@ class MessagingService:
         entry = self.providers.get(provider_id)
         if entry is not None and entry.read_only:
             raise MessagingError("this provider is registered in code and cannot be deleted here", 409)
-        if not await self.store.delete_provider(provider_id):
-            raise MessagingError("provider not found", 404)
-        self.providers.pop(provider_id, None)
-        self.provider_errors.pop(provider_id, None)
+        with self._provider_write():
+            if not await self.store.delete_provider(provider_id):
+                raise MessagingError("provider not found", 404)
+            self.providers.pop(provider_id, None)
+            self.provider_errors.pop(provider_id, None)
         await self.audit("messaging.provider.delete", caller, f"messaging:provider/{provider_id}", f"Provider deleted: {provider_id}", {"id": provider_id})
 
     async def test_provider(self, caller: MessagingCaller, provider_id: str) -> Record:
