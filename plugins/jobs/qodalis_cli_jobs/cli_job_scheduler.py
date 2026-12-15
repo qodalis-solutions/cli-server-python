@@ -581,6 +581,16 @@ class CliJobScheduler:
         """Executions matching ``query`` per execution status (``limit`` and ``offset`` ignored)."""
         try:
             return await self._storage.count_executions_by_status(query)
+        except AttributeError:  # a storage built on an older abstractions package: count from the listing
+            counts: dict[str, int] = {}
+            offset = 0
+            while True:
+                items, total = await self._storage.query_executions(dataclasses.replace(query, limit=500, offset=offset))
+                for e in items:
+                    counts[e.status] = counts.get(e.status, 0) + 1
+                offset += len(items)
+                if len(items) < 500 or offset >= total:
+                    return counts
         except NotImplementedError:
             if query.job_ids is not None:
                 raise

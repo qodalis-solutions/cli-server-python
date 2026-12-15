@@ -16,7 +16,7 @@ from typing import Any, Awaitable, Callable
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
-from qodalis_cli_server_abstractions.paging import parse_page, slice_page
+from ._paging import parse_page, slice_page
 
 from .databases import CliDatabases
 from .runner import CliMigrationError, CliMigrationRunOptions

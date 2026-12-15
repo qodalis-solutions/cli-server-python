@@ -14,7 +14,7 @@ from typing import Callable
 
 from fastapi import APIRouter, Depends, Request, Response
 
-from qodalis_cli_server_abstractions.paging import matches, parse_page, slice_page
+from .._paging import matches, parse_page, slice_page
 
 from ..errors import error_response, forbidden, not_found
 from ..models import LoginRequest, SessionMetadata

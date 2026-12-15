@@ -18,7 +18,12 @@ from qodalis_cli_server_abstractions.jobs import (
     JobHistoryRetention,
 )
 
-from qodalis_cli_server_abstractions.paging import parse_page, slice_page
+from qodalis_cli_server_abstractions.jobs.job_execution_query import as_utc
+
+from ._paging import parse_page, slice_page
+
+#: Whether the installed abstractions package's ``JobExecutionQuery`` has ``until`` and ``statuses`` (an older one has not).
+_QUERY_EXT = {"until", "statuses"} <= {f.name for f in dataclasses.fields(JobExecutionQuery)}
 
 from .cli_job_scheduler import (
     CliJobScheduler,
@@ -229,6 +234,35 @@ def create_cli_jobs_router(
             "groups": [{"group": g, "count": n} for g, n in sorted(group_counts.items(), key=lambda kv: (kv[0].lower(), kv[0]))],
         }
 
+    async def _paged_executions(
+        base: dict[str, Any], status: str | None, until: Any, statuses: list[str] | None, skip: int, take: int,
+    ) -> tuple[list[Any], int, dict[str, int]]:
+        """One page of executions, its total and ``byStatus`` (counted with every filter but ``statuses`` and ``status``).  Paged in
+        the store; with an older abstractions package (no ``until``/``statuses`` on the query) the filtering happens here."""
+        if _QUERY_EXT:
+            query = JobExecutionQuery(**base, status=status, until=until, statuses=statuses, limit=take, offset=skip)
+            items, total = await scheduler.query_executions(query)
+            by_status = await scheduler.count_executions_by_status(dataclasses.replace(query, statuses=None, status=None))
+            return items, total, by_status
+        rows: list[Any] = []
+        offset = 0
+        while True:
+            part, count = await scheduler.query_executions(JobExecutionQuery(**base, limit=100, offset=offset))
+            rows.extend(part)
+            offset += len(part)
+            if len(part) < 100 or offset >= count:
+                break
+        if until is not None:
+            rows = [e for e in rows if as_utc(e.started_at) < as_utc(until)]
+        by_status: dict[str, int] = {}
+        for e in rows:
+            by_status[e.status] = by_status.get(e.status, 0) + 1
+        if status:
+            rows = [e for e in rows if e.status.lower() == status.lower()]
+        if statuses is not None:
+            rows = [e for e in rows if e.status.lower() in statuses]
+        return rows[skip:skip + take], len(rows), by_status
+
     @router.get("/executions")
     async def list_executions(
         request: Request,
@@ -269,28 +303,23 @@ def create_cli_jobs_router(
             state = status if (status or "").strip().lower() in EXECUTION_JOB_STATES else None
             run_status = None if state else status
         job_ids = _resolve_job_ids(job, group, tag, search or q, state)
-        query = JobExecutionQuery(
-            job_ids=job_ids,
-            status=None if (run_status or "").strip().lower() in ("", "all") else run_status,
-            since=since,
-            until=until,
-            statuses=run_statuses,
-            limit=min(max(limit, 1), 100),
-            offset=max(offset, 0),
-        )
+        empty = job_ids is not None and not job_ids  # a group (or job list) without jobs lists nothing, not every job
+        base = dict(job_ids=job_ids, since=since)
+        run_status = None if (run_status or "").strip().lower() in ("", "all") else run_status
         if paging is not None:
             page, size = paging
-            query = dataclasses.replace(query, limit=size, offset=(page - 1) * size)
-        # A group (or job list) without jobs lists nothing, not every job
-        if query.job_ids is not None and not query.job_ids:
+            if empty:
+                items, total, by_status = [], 0, {}
+            else:
+                items, total, by_status = await _paged_executions(base, run_status, until, run_statuses, (page - 1) * size, size)
+            return {"items": [_execution_item(e) for e in items], "total": total, "byStatus": by_status}
+        query = JobExecutionQuery(**base, status=run_status, until=until, statuses=run_statuses,
+                                  limit=min(max(limit, 1), 100), offset=max(offset, 0)) if _QUERY_EXT else JobExecutionQuery(
+            **base, status=run_status, limit=min(max(limit, 1), 100), offset=max(offset, 0))
+        if empty:
             items, total = [], 0
         else:
             items, total = await scheduler.query_executions(query)
-        if paging is not None:
-            # ``byStatus`` counts the same filters without ``runStatus`` (and without the single-status filter)
-            counted = dataclasses.replace(query, statuses=None, status=None)
-            by_status = {} if query.job_ids is not None and not query.job_ids else await scheduler.count_executions_by_status(counted)
-            return {"items": [_execution_item(e) for e in items], "total": total, "byStatus": by_status}
         return {
             "items": [_execution_item(e) for e in items],
             "total": total,
