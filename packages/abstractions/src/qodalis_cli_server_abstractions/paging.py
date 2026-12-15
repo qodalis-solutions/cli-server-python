@@ -12,6 +12,8 @@ T = TypeVar("T")
 
 DEFAULT_SIZE = 20
 MAX_SIZE = 100
+#: The highest ``page`` (a larger one would overflow a database offset): 400 above it.
+MAX_PAGE = 1_000_000
 
 
 class PagingError(Exception):
@@ -44,14 +46,14 @@ def parse_page(query: Mapping[str, Any]) -> Optional[tuple[int, int]]:
     """``(page, size)`` when the request has ``page``; ``None`` when it has not (the endpoint's earlier answer).  Raises
     :class:`PagingError` for a ``page`` below 1 or a ``size`` outside 1..100 (``size`` alone is validated too)."""
     size = _whole(query.get("size"), "size", 1, MAX_SIZE, DEFAULT_SIZE)
-    if query.get("page") is None:
+    if query.get("page") in (None, ""):  # an empty ``page=`` counts as absent
         return None
-    return _whole(query.get("page"), "page", 1, None, 1), size
+    return _whole(query.get("page"), "page", 1, MAX_PAGE, 1), size
 
 
 def parse_page_required(query: Mapping[str, Any]) -> tuple[int, int]:
     """``(page, size)`` for an endpoint that always pages (page defaults to 1)."""
-    return _whole(query.get("page"), "page", 1, None, 1), _whole(query.get("size"), "size", 1, MAX_SIZE, DEFAULT_SIZE)
+    return _whole(query.get("page"), "page", 1, MAX_PAGE, 1), _whole(query.get("size"), "size", 1, MAX_SIZE, DEFAULT_SIZE)
 
 
 def slice_page(rows: Sequence[T], page: int, size: int) -> dict[str, Any]:

@@ -13,6 +13,12 @@ from .http import caller_of, guarded, json_body
 from .service import MessagingService
 
 
+def _http_params(request: Request) -> dict[str, str]:
+    """The query of a list request without ``skip`` / ``take``: over HTTP a list pages with ``page`` and ``size`` only (the terminal
+    commands pass ``skip`` / ``take`` themselves)."""
+    return {k: v for k, v in request.query_params.items() if k not in ("skip", "take")}
+
+
 def create_messaging_router(service: MessagingService, ready: Any) -> APIRouter:
     router = APIRouter(dependencies=[Depends(ready)])
 
@@ -27,7 +33,7 @@ def create_messaging_router(service: MessagingService, ready: Any) -> APIRouter:
     @router.get("/messages")
     @guarded
     async def list_messages(request: Request) -> Any:
-        return ok(await service.list_messages(caller_of(request), service.parse_query(dict(request.query_params))))
+        return ok(await service.list_messages(caller_of(request), service.parse_query(_http_params(request))))
 
     @router.get("/messages/{message_id}")
     @guarded
@@ -52,7 +58,7 @@ def create_messaging_router(service: MessagingService, ready: Any) -> APIRouter:
     @router.get("/templates")
     @guarded
     async def list_templates(request: Request) -> Any:
-        return ok(await service.list_templates(caller_of(request), dict(request.query_params)))
+        return ok(await service.list_templates(caller_of(request), _http_params(request)))
 
     # Declared before the three-segment template routes
     @router.post("/templates/preview")
@@ -84,7 +90,7 @@ def create_messaging_router(service: MessagingService, ready: Any) -> APIRouter:
     @router.get("/providers")
     @guarded
     async def list_providers(request: Request) -> Any:
-        return ok(await service.list_providers(caller_of(request), dict(request.query_params)))
+        return ok(await service.list_providers(caller_of(request), _http_params(request)))
 
     @router.post("/providers")
     @guarded
@@ -110,7 +116,7 @@ def create_messaging_router(service: MessagingService, ready: Any) -> APIRouter:
     @router.get("/suppressions")
     @guarded
     async def list_suppressions(request: Request) -> Any:
-        return ok(await service.list_suppressions(caller_of(request), dict(request.query_params)))
+        return ok(await service.list_suppressions(caller_of(request), _http_params(request)))
 
     @router.post("/suppressions")
     @guarded
@@ -126,7 +132,7 @@ def create_messaging_router(service: MessagingService, ready: Any) -> APIRouter:
     @router.get("/capture")
     @guarded
     async def list_capture(request: Request) -> Any:
-        return ok(await service.list_capture(caller_of(request), dict(request.query_params)))
+        return ok(await service.list_capture(caller_of(request), _http_params(request)))
 
     @router.delete("/capture")
     @guarded

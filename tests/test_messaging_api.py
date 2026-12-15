@@ -275,3 +275,15 @@ async def test_every_list_pages_with_a_total_a_last_page_and_size_bounds(env):
             assert res.status_code == 400 and res.json()["field"] in ("size", "page"), (path, bad)
         default = (await env.c.get(f"{ADMIN}{path}")).json()
         assert len(default["items"]) == min(20, total), path
+
+
+async def test_messaging_lists_ignore_skip_and_take_and_cap_the_page(env):
+    await env.c.post(f"{ADMIN}/send", json=MAIL)
+    for path in ("/messages", "/templates", "/providers", "/suppressions", "/capture"):
+        plain = (await env.c.get(f"{ADMIN}{path}", params={"page": 1, "size": 2})).json()
+        assert (await env.c.get(f"{ADMIN}{path}", params={"page": 1, "size": 2, "skip": 5, "take": 1})).json() == plain, path
+        assert (await env.c.get(f"{ADMIN}{path}", params={"page": 1_000_000})).status_code == 200, path
+        for bad in (1_000_001, 10 ** 30):
+            res = await env.c.get(f"{ADMIN}{path}", params={"page": bad})
+            assert res.status_code == 400 and res.json()["field"] == "page", (path, bad)
+        assert "items" in (await env.c.get(f"{ADMIN}{path}", params={"page": ""})).json(), path  # an empty page: page 1

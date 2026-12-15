@@ -454,3 +454,16 @@ async def test_taxonomy_search_puts_prefix_matches_first_then_contains(env):
     keys = (await env.c.get(f"{ADMIN}/taxonomies", params={"q": "IT"})).json()
     assert [t["key"] for t in keys["items"]] == ["cities"] and keys["total"] == 1
     assert [t["key"] for t in (await env.c.get(f"{ADMIN}/taxonomies", params={"q": "ou"})).json()["items"]] == ["countries"]
+
+
+async def test_content_lists_ignore_skip_and_take_and_cap_the_page(env):
+    for path in (f"{ADMIN}/categories", f"{ADMIN}/sources", f"{ADMIN}/taxonomies", f"{ADMIN}/articles", f"{ADMIN}/comments"):
+        plain = (await env.c.get(path, params={"page": 1, "size": 2})).json()
+        with_skip = (await env.c.get(path, params={"page": 1, "size": 2, "skip": 5, "take": 1})).json()
+        assert with_skip == plain, path  # over HTTP only page and size count
+        assert (await env.c.get(path, params={"page": 1_000_000})).status_code == 200, path
+        for bad in (1_000_001, 10 ** 30):
+            res = await env.c.get(path, params={"page": bad})
+            assert res.status_code == 400 and res.json()["field"] == "page", (path, bad)  # never a 500
+    assert (await env.c.get(f"{PUBLIC}/articles/{env.a['slug']}/comments", params={"page": 1_000_001})).status_code == 400
+    assert (await env.c.get(f"{PUBLIC}/articles", params={"page": 10 ** 30})).status_code == 400

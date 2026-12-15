@@ -28,3 +28,14 @@ def test_slice_matches_and_handler():
 
     res = TestClient(app).get("/x?page=0")
     assert res.status_code == 400 and res.json()["field"] == "page"
+
+
+def test_page_is_capped_at_a_million_and_an_empty_page_counts_as_absent():
+    assert parse_page({"page": "1000000"}) == (1000000, 20)
+    for bad in ("1000001", str(10 ** 30)):
+        with pytest.raises(PagingError) as err:
+            parse_page({"page": bad})
+        assert err.value.field == "page"
+        with pytest.raises(PagingError):
+            parse_page_required({"page": bad})
+    assert parse_page({"page": ""}) is None and parse_page({"page": "", "size": "5"}) is None

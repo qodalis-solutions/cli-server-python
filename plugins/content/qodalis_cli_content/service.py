@@ -283,7 +283,7 @@ class ContentService:
                 raise bad(f"{name} must be from {low}" + (f" to {high}" if high else ""), name)
             return n
 
-        return whole(params.get("page"), "page", 1, None, 1), whole(params.get("size"), "size", 1, 100, 20)
+        return whole(params.get("page"), "page", 1, 1_000_000, 1), whole(params.get("size"), "size", 1, 100, 20)
 
     @classmethod
     def paging(cls, params: dict[str, Any]) -> tuple[int, int]:
@@ -898,8 +898,8 @@ class ContentService:
             raise not_found("article not found")
         if size is None or not 1 <= size <= 100:
             raise bad("size must be from 1 to 100", "size")
-        if page < 1:
-            raise bad("page must be from 1", "page")
+        if not 1 <= page <= 1_000_000:
+            raise bad("page must be from 1 to 1000000", "page")
         items, total = await self.store.article_comments(article["id"], page, size, actor.user_id)
         return {"items": [self.comment_json(c) for c in items], "total": total}
 

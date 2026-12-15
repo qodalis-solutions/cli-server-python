@@ -449,3 +449,12 @@ async def test_job_facets_order_tags_and_groups_by_name_ignoring_case():
 def test_audit_stats_takes_actor(audit_client):
     body = audit_client.get(f"{AUDIT}/stats", params={"from": 0, "to": 25, "buckets": 1, "actor": "ann"}).json()
     assert body["total"] == 10 and body["actors"] == 1 and body["byActor"] == [{"actor": "ann", "count": 10}]
+
+
+async def test_job_executions_cap_the_page():
+    built, client = await _executions_app()
+    async with client as c:
+        assert (await c.get(f"{JOBS}/executions", params={"page": 1_000_000})).status_code == 200
+        assert (await c.get(f"{JOBS}/executions", params={"page": 1_000_001})).status_code == 400
+        assert (await c.get(f"{JOBS}/executions", params={"page": ""})).json().keys() >= {"items", "total", "limit", "offset"}  # absent: old answer
+    await built.scheduler.stop()
