@@ -96,7 +96,7 @@ def _paged(request: Request, answer: dict[str, Any], key: str, keep: Callable[[d
     if paging is None:
         return answer
     rows = [r for r in answer[key] if keep(r)]
-    return slice_page(order(rows) if order else rows, *paging)
+    return {"host": answer.get("host"), **slice_page(order(rows) if order else rows, *paging)}
 
 
 def _route_class(service: DockerService) -> type[APIRoute]:
@@ -175,12 +175,12 @@ def create_docker_router(service: DockerService) -> APIRouter:
     async def events(request: Request) -> Any:
         paging = parse_page(request.query_params)
         limit = _whole(query(request, "limit"), "limit")
-        # a page reads the whole window (the engine's most), so the total is not cut by the default limit of 200
-        answer = await service.events(host(request), since=_whole(query(request, "since"), "since"), limit=limit if limit is not None or paging is None else 1000)
+        # a page ignores ``limit`` and reads the whole window (the engine's most), so the total is not cut by it
+        answer = await service.events(host(request), since=_whole(query(request, "since"), "since"), limit=limit if paging is None else 1000)
         if paging is None:
             return answer
         kind = _str(query(request, "type"))
-        return slice_page([e for e in answer["events"] if not kind or e["type"] == kind], *paging)
+        return {"host": answer.get("host"), **slice_page([e for e in answer["events"] if not kind or e["type"] == kind], *paging)}
 
     @router.get("/containers")
     async def containers(request: Request) -> Any:

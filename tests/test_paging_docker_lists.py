@@ -35,12 +35,12 @@ def names(res: Any, key: str = "name") -> list[str]:
 def test_total_first_page_last_short_page_and_past_the_end(api: Api, path: str) -> None:
     total = LISTS[path][1]
     first = api.get(f"/{path}?page=1&size=3").json()
-    assert set(first) == {"items", "total"} and first["total"] == total and len(first["items"]) == 3
+    assert set(first) == {"host", "items", "total"} and first["total"] == total and len(first["items"]) == 3
     last_page = (total + 2) // 3
     last = api.get(f"/{path}?page={last_page}&size=3").json()
     assert last["total"] == total and len(last["items"]) == total - 3 * (last_page - 1)
     past = api.get(f"/{path}?page={last_page + 1}&size=3").json()
-    assert past == {"items": [], "total": total}
+    assert past["items"] == [] and past["total"] == total and "host" in past
     assert api.get(f"/{path}?page=1").json()["total"] == total  # default size 20
 
 
@@ -114,7 +114,7 @@ def test_images_by_name_and_q_fields(api: Api) -> None:
     assert api.get("/images?page=1&q=musl").json()["total"] == 1
     assert api.get("/images?page=1&q=sha256:471b").json()["total"] == 1  # id
     res = api.get("/images?page=2&size=1&q=postgres")
-    assert res.json() == {"items": [], "total": 1}
+    assert res.json()["items"] == [] and res.json()["total"] == 1 and "host" in res.json()
 
 
 # -- volumes ------------------------------------------------------------------------------------------------------------
@@ -152,7 +152,7 @@ def test_stacks_q_fields_and_paging(api: Api) -> None:
     assert names(api.get("/stacks?page=1&q=ANALY")) == ["analytics"]   # name
     assert names(api.get("/stacks?page=1&q=scheduler")) == ["jobs"]    # service
     assert names(api.get("/stacks?page=1&q=cache")) == ["shop"]
-    assert api.get("/stacks?page=1&q=zzz").json() == {"items": [], "total": 0}
+    assert api.get("/stacks?page=1&q=zzz").json()["items"] == [] and api.get("/stacks?page=1&q=zzz").json()["total"] == 0
 
 
 # -- events -------------------------------------------------------------------------------------------------------------
@@ -167,4 +167,13 @@ def test_events_newest_first_type_since_and_pages(api: Api) -> None:
     assert api.get("/events?page=1&type=image").json()["total"] == 1
     assert api.get("/events?page=1&since=86400").json()["total"] == 8
     assert api.get("/events?page=1&since=0").status_code == 400
-    assert api.get("/events?page=1&limit=2").json()["total"] == 2  # an explicit limit still applies
+    assert api.get("/events?page=1&limit=2").json()["total"] == 7  # a page ignores `limit`
+    assert len(api.get("/events?limit=2").json()["events"]) == 2  # without a page it still applies
+
+
+def test_events_page_ignores_limit_and_an_empty_page_is_the_old_answer(api: Api) -> None:
+    plain = api.get("/events").json()
+    assert "events" in plain  # no `page`: the earlier answer
+    assert "events" in api.get("/events?page=").json()  # an empty page counts as absent
+    paged = api.get("/events?page=1&size=100&limit=1").json()
+    assert len(paged["items"]) == paged["total"] and paged["total"] >= 4 and "host" in paged  # `limit` ignored on a page
