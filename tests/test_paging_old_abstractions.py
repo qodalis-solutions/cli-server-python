@@ -42,6 +42,7 @@ def test_every_plugin_has_the_paging_rules_without_the_abstractions_module(name,
         assert TestClient(app).get("/x?page=0").status_code == 400
         assert TestClient(app).get("/x?page=1").status_code == 200
     finally:
+        monkeypatch.undo()  # the abstractions module is importable again
         sys.modules.pop(name, None)
         importlib.import_module(name)  # back to the real one for the other tests
 
