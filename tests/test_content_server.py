@@ -50,7 +50,7 @@ def test_mounting_registers_routes_module_permissions_and_the_capabilities_filte
     with TestClient(result.app) as client:
         assert client.get(f"{ADMIN}/stats").status_code == 200
         assert client.get(f"{PUBLIC}/articles").json() == {"items": [], "total": 0}
-        assert client.get("/api/qcli/capabilities").json()["jobs"]["filters"] == ["search", "status", "tag", "group"]
+        assert client.get("/api/qcli/capabilities").json()["jobs"]["filters"] == ["search", "status", "tag", "group", "runStatus", "jobState"]
     assert result.registry.find_processor("content") is not None
     names = {p.name for p in result.builder.permissions.all()}
     assert {"content:read", "content:write", "content:publish", "content:sources", "comments:moderate", "content:admin"} <= names
