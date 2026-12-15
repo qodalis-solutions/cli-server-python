@@ -220,7 +220,7 @@ def create_cli_router(
         q = request.query_params.get("q")
         rows = [
             d for d in descriptors
-            if matches(q, d.get("command"), d.get("description"), *(d.get("aliases") or []))
+            if matches(q, d.get("command"), d.get("description"), d.get("module"), *(d.get("aliases") or []), *(d.get("requiredPermissions") or []))
         ]
         rows.sort(key=lambda d: (str(d.get("command", "")).lower(), str(d.get("command", ""))))
         return slice_page(rows, *paging)

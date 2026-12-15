@@ -141,6 +141,27 @@ class TestCommands:
         none = commands_client.get(CMDS, params={"page": 1, "q": "zzz-no-such-command"}).json()
         assert none == {"items": [], "total": 0}
 
+    def test_q_also_matches_the_module_and_the_required_permissions(self) -> None:
+        from qodalis_cli.create_cli_server import CliServerOptions, create_cli_server
+
+        class Guarded(EchoProcessor):
+            command = "guarded-thing"
+            description = "Does a thing"
+            required_permissions = ["widgets:operate"]
+
+        def configure(builder):
+            builder.add_processor(Guarded())
+            builder.add_processor(EchoProcessor())
+
+        client = TestClient(create_cli_server(CliServerOptions(configure=configure)).app)
+        by_permission = client.get(CMDS, params={"page": 1, "q": "WIDGETS:op"}).json()
+        assert [c["command"] for c in by_permission["items"]] == ["guarded-thing"] and by_permission["total"] == 1
+        everything = client.get(CMDS).json()
+        with_module = next((c for c in everything if c.get("module")), None)
+        if with_module is not None:
+            found = client.get(CMDS, params={"page": 1, "size": 100, "q": with_module["module"]}).json()
+            assert with_module["command"] in [c["command"] for c in found["items"]]
+
     def test_bounds(self, commands_client: TestClient) -> None:
         assert_bounds(commands_client, CMDS)
 
