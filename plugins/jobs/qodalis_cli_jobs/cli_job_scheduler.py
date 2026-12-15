@@ -628,8 +628,13 @@ class CliJobScheduler:
         """Deletes every finished run of the job, or only those with ``status``
         (matched like the history's status filter); returns how many.  Running
         runs are kept.  Raises :class:`KeyError` for an unknown job and
-        :class:`NotSupportedError` when the storage cannot delete runs."""
+        :class:`NotSupportedError` when the storage cannot delete runs, and
+        :class:`InvalidValueError` for a ``status`` that is not an execution status."""
         self._get_registration(job_id)
+        status = (status or "").strip().lower() or None  # execution statuses are lower case
+        if status is not None and status not in RUN_STATUSES:
+            # An unknown status must never turn into "delete every run"
+            raise InvalidValueError(f"status must be one of: {', '.join(RUN_STATUSES)}")
         self._ensure_storage_deletes()
         page_size = 100
         to_delete: list[str] = []

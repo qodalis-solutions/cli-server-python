@@ -149,6 +149,7 @@ class MessagingService:
         self._rescan = asyncio.Event()  # set by wake() / a second tick: the running tick looks for new work
         self._last_stuck: Optional[datetime] = None
         self._last_reload: Optional[datetime] = None
+        self._reload_lock = asyncio.Lock()
         self._background: set[asyncio.Task[Any]] = set()
         if not secret:
             self.log.warning("messaging: no secret is set: unsubscribe links stop working and stored provider secrets are not encrypted "
@@ -253,14 +254,21 @@ class MessagingService:
         await self.store.requeue_stuck(self.now() - STUCK, self.now())
 
     async def reload_providers(self) -> None:
-        """Another process may have created, changed or removed a stored provider: picks up the differences (every 60 s)."""
-        records = await self.store.list_providers()
-        ids = {r["id"] for r in records}
-        for pid, entry in list(self.providers.items()):
-            if not entry.read_only and entry.record is not None and pid not in ids:
-                self.providers.pop(pid, None)
-                self.provider_errors.pop(pid, None)
-        await self.start_stored(records, only_changed=True)
+        """Another process may have created, changed or removed a stored provider: picks up the differences (every 60 s, and once
+        for a send forced to an unknown provider).  One reload runs at a time (a concurrent caller waits for it, then looks again), and
+        a provider created or changed locally while the stored list was being read is left as it is."""
+        async with self._reload_lock:
+            before = {pid: entry.record for pid, entry in self.providers.items() if not entry.read_only}
+            records = await self.store.list_providers()
+            ids = {r["id"] for r in records}
+            for pid, record in before.items():
+                current = self.providers.get(pid)
+                if pid not in ids and current is not None and current.record is record:  # gone from the store, not touched since
+                    self.providers.pop(pid, None)
+                    self.provider_errors.pop(pid, None)
+            fresh = [r for r in records if r["id"] not in before or (self.providers.get(r["id"]) is not None
+                                                                     and self.providers[r["id"]].record is before[r["id"]])]
+            await self.start_stored(fresh, only_changed=True)
 
     async def start_stored(self, records: Optional[list[Record]] = None, only_changed: bool = False) -> None:
         for record in records if records is not None else await self.store.list_providers():

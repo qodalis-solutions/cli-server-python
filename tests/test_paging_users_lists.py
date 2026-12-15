@@ -192,3 +192,16 @@ def test_users_stats_needs_permission(srv):
     res = srv.c.get(BASE + "/users/stats", headers={"Authorization": f"Bearer {token}"})
     assert res.status_code == 403
     assert srv.c.get(BASE + "/users/stats").status_code in (401, 403)
+
+
+def test_member_count_is_only_for_callers_who_can_read_users(srv):
+    seed_users(srv)
+    srv.alice(["groups:read"])  # may list groups, not users
+    token = srv.login("alice", "pass1234")
+    for query in ("", "?page=1&size=20"):
+        res = srv.c.get(BASE + "/groups" + query, headers={"Authorization": f"Bearer {token}"})
+        assert res.status_code == 200, res.text
+        items = res.json()["items"] if query else res.json()
+        assert items and all("memberCount" not in g for g in items)
+    srv.alice  # root keeps the counts
+    assert all("memberCount" in g for g in get(srv, "/groups").json())

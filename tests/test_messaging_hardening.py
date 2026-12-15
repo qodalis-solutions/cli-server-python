@@ -425,3 +425,33 @@ async def test_a_send_forced_to_an_unknown_provider_reloads_the_stored_providers
     await service.tick()
     failed = await service.store.get_message(missing["id"])
     assert failed["status"] == "failed" and "named nowhere" in failed["error"]
+
+
+async def test_a_reload_does_not_drop_a_provider_created_locally_while_it_reads_and_reloads_do_not_overlap(kind):
+    plugin = await started(kind, None, secret="s")
+    await plugin.ready()  # the start-up load has finished
+    service = plugin.service
+    service.register_provider_type(secret_type())
+    await asyncio.sleep(0.05)  # registering a type reloads the stored providers of that type in the background
+    real = service.store.list_providers
+    gate, entered = asyncio.Event(), asyncio.Event()
+    calls = []
+
+    async def slow_list():
+        calls.append(1)
+        snapshot = await real()  # the list as it was before the local create below
+        entered.set()
+        await gate.wait()
+        return snapshot
+
+    service.store.list_providers = slow_list
+    first = asyncio.ensure_future(service.reload_providers())
+    await entered.wait()
+    second = asyncio.ensure_future(service.reload_providers())  # waits for the first
+    await asyncio.sleep(0.05)
+    assert len(calls) == 1
+    service.store.list_providers = real
+    await service.create_provider(SYSTEM_CALLER, {"id": "mine", "type": "fake-smtp", "settings": {"host": "h.example.com", "password": "averysecretvalue"}})
+    gate.set()
+    await asyncio.gather(first, second)
+    assert "mine" in service.providers  # created after the snapshot: not dropped
