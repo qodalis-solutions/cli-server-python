@@ -65,6 +65,11 @@ async def _stats(store: Any, options: AuditQueryOptions, edges: list[int], q: st
     return await stats(options, edges)
 
 
+def _iso(ms: int) -> str:
+    """Epoch milliseconds as an ISO 8601 UTC string (``2026-12-01T00:00:00.000Z``)."""
+    return datetime.fromtimestamp(ms / 1000, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.") + f"{int(ms) % 1000:03d}Z"
+
+
 def _error(status: int, message: Any) -> JSONResponse:
     return JSONResponse({"error": str(message)}, status_code=status)
 
@@ -263,7 +268,7 @@ def create_audit_router(plugin: CliAuditPlugin) -> APIRouter:
         return {
             "total": result["total"],
             "buckets": [
-                {"start": edges[i], "end": edges[i + 1], "count": n,
+                {"start": _iso(edges[i]), "end": _iso(edges[i + 1]), "count": n,
                  "byEvent": [{"event": ev, "count": c} for ev, c in sorted((result.get("bucketEvents") or [{}] * len(result["counts"]))[i].items(),
                                                                              key=lambda kv: (-kv[1], kv[0]))]}
                 for i, n in enumerate(result["counts"])
