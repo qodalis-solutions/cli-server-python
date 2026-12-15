@@ -455,3 +455,41 @@ async def test_a_reload_does_not_drop_a_provider_created_locally_while_it_reads_
     gate.set()
     await asyncio.gather(first, second)
     assert "mine" in service.providers  # created after the snapshot: not dropped
+
+
+async def test_a_reload_read_during_a_gated_provider_save_neither_drops_the_create_nor_reverts_the_update(kind):
+    plugin = await started(kind, None, secret="s")
+    await plugin.ready()
+    service = plugin.service
+    service.register_provider_type(secret_type())
+    await asyncio.sleep(0.05)
+    real_save = service.store.save_provider
+    gate, entered = asyncio.Event(), asyncio.Event()
+
+    async def gated_save(record):
+        entered.set()
+        await gate.wait()
+        await real_save(record)
+
+    async def during(coro_factory, check):
+        service.store.save_provider = gated_save
+        entered.clear()
+        gate.clear()
+        write = asyncio.ensure_future(coro_factory())
+        await entered.wait()  # the provider is in memory, the store has not saved it yet
+        await service.reload_providers()  # the reviewer's repro: a reload during the await
+        gate.set()
+        await write
+        service.store.save_provider = real_save
+        await service.reload_providers()
+        check()
+
+    new = {"id": "gated", "type": "fake-smtp", "settings": {"host": "h.example.com", "password": "averysecretvalue"}}
+    await during(lambda: service.create_provider(SYSTEM_CALLER, new), lambda: None)
+    assert "gated" in service.providers and "gated" in [p["id"] for p in (await service.list_providers(SYSTEM_CALLER, {"size": "100"}))["items"]]
+    assert (await service.store.list_providers())[-1]["id"] == "gated" or any(r["id"] == "gated" for r in await service.store.list_providers())
+
+    await during(lambda: service.update_provider(SYSTEM_CALLER, "gated", {"priority": 7}), lambda: None)
+    assert service.providers["gated"].priority == 7  # the update was not reverted to the stored priority
+    stored = next(r for r in await service.store.list_providers() if r["id"] == "gated")
+    assert stored["priority"] == 7
