@@ -271,8 +271,8 @@ def create_cli_jobs_router(
         tag: list[str] | None = Query(None),
         status: str | None = Query(None),
         search: str | None = Query(None),
-        since: datetime.datetime | None = Query(None),
-        until: datetime.datetime | None = Query(None),
+        since: str | None = Query(None),
+        until: str | None = Query(None),
         q: str | None = Query(None),
         runStatus: list[str] | None = Query(None),  # noqa: N803
         jobState: str | None = Query(None),  # noqa: N803
@@ -286,6 +286,12 @@ def create_cli_jobs_router(
         # mixed meaning: a job state (``active``, ``paused``, ``stopped``, ``failing``) filters the jobs, anything else is a
         # run status (``running`` stays a run status).
         paging = parse_page(request.query_params)
+        try:
+            since_at, until_at = _time_param(since, "since"), _time_param(until, "until")
+        except ValueError as exc:
+            return JSONResponse(status_code=400, content={"error": str(exc), "field": str(exc.args[1]) if len(exc.args) > 1 else None,
+                                                          "code": "INVALID_QUERY"})
+        since, until = since_at, until_at
         run_statuses: list[str] | None = None
         if runStatus:
             run_statuses = [s.strip().lower() for v in runStatus for s in v.split(",") if s.strip()]
@@ -561,10 +567,25 @@ def create_cli_jobs_router(
             return {"deleted": deleted}
         except KeyError:
             return _job_not_found()
+        except InvalidValueError as exc:
+            return JSONResponse(status_code=400, content={"error": str(exc), "field": "status", "code": "INVALID_VALUE"})
         except NotSupportedError as exc:
             return _not_supported(exc)
 
     return router
+
+
+def _time_param(value: str | None, field: str) -> datetime.datetime | None:
+    """An ISO 8601 time (``Z`` or an offset; none: UTC) or ``None``; ``ValueError(message, field)`` when it is not one."""
+    if value is None or not value.strip():
+        return None
+    text = value.strip()
+    text = text[:-1] + "+00:00" if text.endswith(("Z", "z")) else text
+    try:
+        parsed = datetime.datetime.fromisoformat(text)
+    except ValueError:
+        raise ValueError(f"{field} must be an ISO 8601 time", field) from None
+    return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=datetime.timezone.utc)
 
 
 def _job_not_found() -> JSONResponse:

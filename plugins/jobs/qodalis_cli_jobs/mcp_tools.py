@@ -16,6 +16,7 @@ from .cli_job_scheduler import (
     CliJobScheduler,
     ExecutionNotFoundError,
     InvalidOperationError,
+    InvalidValueError,
     NotSupportedError,
     job_has_tags,
 )
@@ -142,7 +143,7 @@ class JobsMcpToolProvider:
                 return McpToolResult.error(JOB_NOT_FOUND)
             except ExecutionNotFoundError:
                 return McpToolResult.error("Execution not found")
-            except (InvalidOperationError, NotSupportedError) as exc:
+            except (InvalidOperationError, InvalidValueError, NotSupportedError) as exc:
                 return McpToolResult.error(str(exc))
             return McpToolResult(
                 text=f"Deleted {deleted} run(s)",

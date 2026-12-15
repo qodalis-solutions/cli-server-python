@@ -399,3 +399,49 @@ async def test_capabilities_list_the_new_job_filters():
     from qodalis_cli_jobs import JOB_FILTERS
 
     assert "runStatus" in JOB_FILTERS and "jobState" in JOB_FILTERS
+
+
+async def test_deleting_runs_with_an_unknown_status_is_a_400_never_delete_all():
+    built, client = await _executions_app()
+    async with client as c:
+        bad = await c.delete(f"{JOBS}/{next(iter(built.scheduler.registrations))}/history", params={"status": "bogus"})
+        assert bad.status_code == 400 and bad.json()["field"] == "status"
+        assert (await c.get(f"{JOBS}/executions", params={"page": 1})).json()["total"] == 8  # nothing was deleted
+        job = next(r for r in built.scheduler.registrations.values() if r.options.name == "job01")
+        ok = await c.delete(f"{JOBS}/{job.id}/history", params={"status": "FAILED"})
+        assert ok.status_code == 200 and ok.json()["deleted"] == 1
+    await built.scheduler.stop()
+
+
+async def test_job_executions_invalid_since_and_until_are_400_with_the_field():
+    built, client = await _executions_app()
+    async with client as c:
+        for field in ("since", "until"):
+            res = await c.get(f"{JOBS}/executions", params={field: "yesterday"})
+            assert res.status_code == 400 and res.json()["field"] == field, field
+            assert (await c.get(f"{JOBS}/executions", params={"page": 1, field: "nope"})).status_code == 400
+        assert (await c.get(f"{JOBS}/executions", params={"page": 1, "since": "2026-12-01T00:00:00+02:00"})).status_code == 200
+    await built.scheduler.stop()
+
+
+async def test_job_facets_order_tags_and_groups_by_name_ignoring_case():
+    from qodalis_cli_server_abstractions.jobs import CliJobOptions as Options
+
+    plugin = CliJobsBuilder()
+    for i, (group, tags) in enumerate([("beta", ["zeta", "Alpha"]), ("Alpha", ["beta"]), ("gamma", ["alpha"]), ("Beta2", [])]):
+        plugin.add_job(Quick(), Options(name=f"f{i}", group=group, tags=tags))
+    built = plugin.build()
+    app = FastAPI()
+    install_paging_error_handler(app)
+    app.include_router(built.router, prefix=built.prefix)
+    await built.scheduler.start()
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+        facets = (await c.get(f"{JOBS}/facets")).json()
+        assert [g["group"] for g in facets["groups"]] == ["Alpha", "beta", "Beta2", "gamma"]
+        assert [t["tag"] for t in facets["tags"]] == ["Alpha", "alpha", "beta", "zeta"]
+    await built.scheduler.stop()
+
+
+def test_audit_stats_takes_actor(audit_client):
+    body = audit_client.get(f"{AUDIT}/stats", params={"from": 0, "to": 25, "buckets": 1, "actor": "ann"}).json()
+    assert body["total"] == 10 and body["actors"] == 1 and body["byActor"] == [{"actor": "ann", "count": 10}]

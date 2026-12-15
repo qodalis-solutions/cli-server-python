@@ -693,6 +693,10 @@ class TestJobsTools:
             assert failed["structuredContent"] == {"jobId": job_id, "deleted": 2}
             assert c.call("jobs_delete_runs", {"id": "missing"})["result"]["isError"] is True
             assert c.call("jobs_delete_runs", {"id": job_id, "execution": "a"})["result"]["isError"] is True
+            # an unknown status is a tool error, never "delete every run"
+            unknown = c.call("jobs_delete_runs", {"id": job_id, "status": "bogus"})["result"]
+            assert unknown["isError"] is True and "status must be one of" in unknown["content"][0]["text"]
+            assert asyncio.run(storage.get_executions(job_id, limit=10))[1] >= 1  # the running run is still there
 
     def test_no_jobs_tools_without_plugin(self, open_srv):
         c, _, _ = open_srv

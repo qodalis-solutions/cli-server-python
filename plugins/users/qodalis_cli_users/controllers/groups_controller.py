@@ -10,7 +10,7 @@ from .._paging import matches, parse_page, slice_page
 
 from ..errors import bad_request, forbidden, not_found
 from ..models import CreateGroupRequest, Group, UpdateGroupRequest
-from ..permissions import GROUPS_CREATE, GROUPS_DELETE, GROUPS_READ, GROUPS_UPDATE
+from ..permissions import GROUPS_CREATE, GROUPS_DELETE, GROUPS_READ, GROUPS_UPDATE, USERS_READ
 from ..services.auth_service import AuthContext, AuthService
 from ..services.users_service import UsersService
 from ._routing import collection, new_router, store_write
@@ -47,11 +47,13 @@ def create_groups_router(
     @collection(router, "GET")
     async def list_groups(request: Request, ctx: AuthContext = Depends(get_auth)):
         groups = await group_store.get_groups()
-        users = await user_store_get_users()
+        counting = ctx.can(USERS_READ)  # member counts are for callers who may see users
+        users = await user_store_get_users() if counting else []
 
         def view(g: Group) -> dict:
             result = g.to_dict()
-            result["memberCount"] = sum(1 for u in users if auth_service.in_group(u, g.name))
+            if counting:
+                result["memberCount"] = sum(1 for u in users if auth_service.in_group(u, g.name))
             return result
 
         paging = parse_page(request.query_params)

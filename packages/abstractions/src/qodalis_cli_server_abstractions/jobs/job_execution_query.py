@@ -30,9 +30,11 @@ class JobExecutionQuery:
     status: str | None = None
     #: Only executions started at or after this time.
     since: datetime.datetime | None = None
-    #: Only executions started before this time (exclusive).
+    #: Only executions started before this time (exclusive).  A custom store that implements ``query_executions`` (and
+    #: ``count_executions_by_status``) must honour it, as :meth:`matches` does.
     until: datetime.datetime | None = None
-    #: Only executions with one of these statuses (case-insensitive); combined with ``status`` (both must hold).
+    #: Only executions with one of these statuses (case-insensitive); combined with ``status`` (both must hold).  A custom store
+    #: that implements ``query_executions`` must honour it, as :meth:`matches` does; the cross-job listing pages and counts with it.
     statuses: list[str] | None = None
     #: Maximum number of executions to return.
     limit: int = 20
