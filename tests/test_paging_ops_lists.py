@@ -406,6 +406,10 @@ async def test_deleting_runs_with_an_unknown_status_is_a_400_never_delete_all():
     async with client as c:
         bad = await c.delete(f"{JOBS}/{next(iter(built.scheduler.registrations))}/history", params={"status": "bogus"})
         assert bad.status_code == 400 and bad.json()["field"] == "status"
+        job_id = next(iter(built.scheduler.registrations))
+        for params in ({"status": ["failed", "completed"]}, {"status": "failed,completed"}):  # repeated, comma-separated
+            res = await c.delete(f"{JOBS}/{job_id}/history", params=params)
+            assert res.status_code == 400 and res.json()["field"] == "status", params
         assert (await c.get(f"{JOBS}/executions", params={"page": 1})).json()["total"] == 8  # nothing was deleted
         job = next(r for r in built.scheduler.registrations.values() if r.options.name == "job01")
         ok = await c.delete(f"{JOBS}/{job.id}/history", params={"status": "FAILED"})

@@ -560,8 +560,12 @@ def create_cli_jobs_router(
             return _not_supported(exc)
 
     @router.delete("/{job_id}/history")
-    async def delete_executions(job_id: str, status: str | None = Query(None)) -> Any:
-        """Deletes every finished run of the job, or only those with ``status``."""
+    async def delete_executions(job_id: str, request: Request, status: str | None = Query(None)) -> Any:
+        """Deletes every finished run of the job, or only those with ``status`` (one execution status: a repeated or
+        comma-separated value is a 400, never "delete every run")."""
+        if len(request.query_params.getlist("status")) > 1:
+            return JSONResponse(status_code=400, content={"error": "status takes one execution status", "field": "status",
+                                                          "code": "INVALID_VALUE"})
         try:
             deleted = await scheduler.delete_executions(job_id, status=status or None)
             return {"deleted": deleted}
