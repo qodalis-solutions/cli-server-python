@@ -373,7 +373,7 @@ async def test_job_executions_paging_filters_and_by_status():
     async with client as c:
         full = (await c.get(EX, params={"page": 1, "size": 100})).json()
         assert full["total"] == 8 and [e["id"] for e in full["items"]] == [f"x{i}" for i in range(7, -1, -1)]  # newest first
-        assert full["byStatus"] == {"completed": 4, "failed": 2, "cancelled": 1, "timed_out": 1}
+        assert full["byStatus"] == {"running": 0, "completed": 4, "failed": 2, "cancelled": 1, "timed_out": 1}  # all five statuses, zeros included
         assert {"jobId", "jobName"} <= set(full["items"][0])
         last = (await c.get(EX, params={"page": 3, "size": 3})).json()
         assert [e["id"] for e in last["items"]] == ["x1", "x0"] and last["total"] == 8
@@ -457,4 +457,21 @@ async def test_job_executions_cap_the_page():
         assert (await c.get(f"{JOBS}/executions", params={"page": 1_000_000})).status_code == 200
         assert (await c.get(f"{JOBS}/executions", params={"page": 1_000_001})).status_code == 400
         assert (await c.get(f"{JOBS}/executions", params={"page": ""})).json().keys() >= {"items", "total", "limit", "offset"}  # absent: old answer
+    await built.scheduler.stop()
+
+
+async def test_job_executions_time_errors_carry_the_message_and_paged_jobs_validate_status_and_read_search():
+    built, client = await _executions_app()
+    async with client as c:
+        res = await c.get(f"{JOBS}/executions", params={"since": "yesterday"})
+        assert res.json()["error"] == "since must be an ISO 8601 time" and res.json()["field"] == "since"
+        for path in (JOBS, f"{JOBS}/facets"):
+            bad = await c.get(path, params={"page": 1, "status": "bogus"})
+            assert bad.status_code == 400 and bad.json()["field"] == "status", path
+        assert (await c.get(f"{JOBS}/facets", params={"status": "bogus"})).status_code == 400
+        by_search = (await c.get(JOBS, params={"page": 1, "search": "job03"})).json()
+        assert [j["name"] for j in by_search["items"]] == ["job03"]
+        # `q` wins over `search` when both are given
+        both = (await c.get(JOBS, params={"page": 1, "q": "job04", "search": "job03"})).json()
+        assert [j["name"] for j in both["items"]] == ["job04"]
     await built.scheduler.stop()

@@ -168,6 +168,7 @@ def create_cli_jobs_router(
         request: Request,
         tag: list[str] | None = Query(None),
         q: str | None = Query(None),
+        search: str | None = Query(None),
         status: str | None = Query(None),
         group: str | None = Query(None),
     ) -> Any:
@@ -180,7 +181,10 @@ def create_cli_jobs_router(
         regs = [reg for reg in scheduler.registrations.values() if job_has_tags(reg.options.tags, tags)]
         if paging is None:
             return [_job_dto(reg, scheduler.history_retention) for reg in regs]
-        needle = (q or "").strip().lower()
+        if status and status.strip().lower() not in JOB_STATES:
+            return JSONResponse(status_code=400, content={
+                "error": "status must be one of: all, active, running, paused, stopped, failing", "field": "status", "code": "INVALID_QUERY"})
+        needle = ((q if q is not None and q.strip() else search) or "").strip().lower()
         state = (status or "").strip().lower()
         wanted_group = (group or "").strip().lower()
         regs = [
@@ -203,6 +207,9 @@ def create_cli_jobs_router(
         ``tags`` and ``groups``.  Each count honours every filter except the one it counts (the status counts ignore
         ``status``, the tag counts ignore ``tag``, the group counts ignore ``group``)."""
         tags = _query_tags(tag)
+        if status and status.strip().lower() not in JOB_STATES:
+            return JSONResponse(status_code=400, content={
+                "error": "status must be one of: all, active, running, paused, stopped, failing", "field": "status", "code": "INVALID_QUERY"})
         needle = (q or "").strip().lower()
         state = (status or "").strip().lower()
         wanted_group = (group or "").strip().lower()
@@ -289,8 +296,7 @@ def create_cli_jobs_router(
         try:
             since_at, until_at = _time_param(since, "since"), _time_param(until, "until")
         except ValueError as exc:
-            return JSONResponse(status_code=400, content={"error": str(exc), "field": str(exc.args[1]) if len(exc.args) > 1 else None,
-                                                          "code": "INVALID_QUERY"})
+            return JSONResponse(status_code=400, content={"error": exc.args[0], "field": exc.args[1], "code": "INVALID_QUERY"})
         since, until = since_at, until_at
         run_statuses: list[str] | None = None
         if runStatus:
@@ -318,6 +324,7 @@ def create_cli_jobs_router(
                 items, total, by_status = [], 0, {}
             else:
                 items, total, by_status = await _paged_executions(base, run_status, until, run_statuses, (page - 1) * size, size)
+            by_status = {**{s: 0 for s in RUN_STATUSES}, **by_status}  # every execution status, zeros included
             return {"items": [_execution_item(e) for e in items], "total": total, "byStatus": by_status}
         query = JobExecutionQuery(**base, status=run_status, until=until, statuses=run_statuses,
                                   limit=min(max(limit, 1), 100), offset=max(offset, 0)) if _QUERY_EXT else JobExecutionQuery(

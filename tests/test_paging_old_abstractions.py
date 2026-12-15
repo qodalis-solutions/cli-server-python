@@ -84,6 +84,6 @@ async def test_job_executions_without_until_and_statuses_on_the_query(monkeypatc
     async with client as c:
         body = (await c.get(f"{JOBS}/executions", params={"page": 1, "runStatus": ["failed", "timed_out"], "until": "2026-12-01T06:00:00Z"})).json()
         assert body["total"] == 2 and {e["status"] for e in body["items"]} == {"failed"}  # x1, x4 (x6 is after `until`)
-        assert body["byStatus"] == {"completed": 3, "failed": 2, "cancelled": 1}
+        assert body["byStatus"] == {"running": 0, "completed": 3, "failed": 2, "cancelled": 1, "timed_out": 0}
         assert (await c.get(f"{JOBS}/executions", params={"page": 2, "size": 3})).json()["total"] == 8
     await built.scheduler.stop()
