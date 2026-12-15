@@ -212,29 +212,42 @@ def create_audit_router(plugin: CliAuditPlugin) -> APIRouter:
         if result is None:  # a store that cannot count: read in chunks, filter with ``q`` here
             needle = filters["q"]
             total, counts, by_event, by_actor, offset, chunk = 0, [0] * buckets, {}, {}, 0, 500
+            bucket_events: list[dict] = [{} for _ in range(buckets)]
+            oldest = newest = None
             while True:
                 part = await plugin.store.get_entries(AuditQueryOptions(**{**filters, "q": None}, limit=chunk, offset=offset or None))
                 for e in part:
                     if needle and not matches(needle, e.event, e.username, e.actor, e.details, e.target):
                         continue
                     total += 1
+                    oldest = e.timestamp if oldest is None or e.timestamp < oldest else oldest
+                    newest = e.timestamp if newest is None or e.timestamp > newest else newest
                     by_event[e.event] = by_event.get(e.event, 0) + 1
                     if e.actor:
                         by_actor[e.actor] = by_actor.get(e.actor, 0) + 1
                     for i in range(buckets):
                         if edges[i] <= e.timestamp < edges[i + 1]:
                             counts[i] += 1
+                            bucket_events[i][e.event] = bucket_events[i].get(e.event, 0) + 1
                             break
                 if len(part) < chunk:
                     break
                 offset += chunk
-            result = {"total": total, "counts": counts, "byEvent": by_event, "byActor": by_actor}
+            result = {"total": total, "counts": counts, "byEvent": by_event, "byActor": by_actor, "bucketEvents": bucket_events,
+                      "oldest": oldest, "newest": newest}
         return {
             "total": result["total"],
-            "buckets": [{"start": edges[i], "end": edges[i + 1], "count": n} for i, n in enumerate(result["counts"])],
+            "buckets": [
+                {"start": edges[i], "end": edges[i + 1], "count": n,
+                 "byEvent": [{"event": ev, "count": c} for ev, c in sorted((result.get("bucketEvents") or [{}] * len(result["counts"]))[i].items(),
+                                                                             key=lambda kv: (-kv[1], kv[0]))]}
+                for i, n in enumerate(result["counts"])
+            ],
             "byEvent": [{"event": ev, "count": n} for ev, n in sorted(result["byEvent"].items(), key=lambda kv: (-kv[1], kv[0]))],
             "byActor": [{"actor": a, "count": n} for a, n in sorted(result.get("byActor", {}).items(), key=lambda kv: (-kv[1], kv[0]))[:20]],
             "actors": len(result.get("byActor", {})),
+            "oldest": result.get("oldest"),
+            "newest": result.get("newest"),
         }
 
     # Declared before the list routes' "/" form so "/stats" is its own path.
