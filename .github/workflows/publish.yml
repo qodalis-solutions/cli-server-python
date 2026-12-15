@@ -193,7 +193,11 @@ jobs:
       - name: Build messaging-fcm plugin
         run: python -m build plugins/messaging-fcm/ --outdir dist-plugin-messaging-fcm/
 
+      # PyPI limits how many new projects an account creates a day: a refusal must not
+      # stop the packages that already exist (the last step fails the run instead)
       - name: Publish messaging-fcm plugin to PyPI
+        id: publish-fcm
+        continue-on-error: true
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           password: ${{ secrets.PYPI_TOKEN }}
@@ -205,7 +209,11 @@ jobs:
       - name: Build messaging-telegram plugin
         run: python -m build plugins/messaging-telegram/ --outdir dist-plugin-messaging-telegram/
 
+      # PyPI limits how many new projects an account creates a day: a refusal must not
+      # stop the packages that already exist (the last step fails the run instead)
       - name: Publish messaging-telegram plugin to PyPI
+        id: publish-telegram
+        continue-on-error: true
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           password: ${{ secrets.PYPI_TOKEN }}
@@ -373,6 +381,12 @@ jobs:
           skip-existing: true
           verbose: true
           attestations: false
+
+      - name: Fail if PyPI refused a new package
+        if: steps.publish-fcm.outcome == 'failure' || steps.publish-telegram.outcome == 'failure'
+        run: |
+          echo "::error::PyPI refused messaging-fcm or messaging-telegram (often 429: too many new projects); re-run the failed job later"
+          exit 1
 
   docker:
     needs: publish
