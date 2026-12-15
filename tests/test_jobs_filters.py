@@ -119,8 +119,8 @@ def test_capabilities_announce_filters_when_jobs_plugin_is_mounted():
     result.mount_plugin(CliJobsBuilder().build())
     with TestClient(result.app) as client:
         for path in ("/api/qcli/capabilities", "/api/v1/qcli/capabilities"):
-            assert client.get(path).json()["jobs"] == {"filters": ["search", "status", "tag", "group"]}
-    assert JOB_FILTERS == ["search", "status", "tag", "group"]
+            assert client.get(path).json()["jobs"] == {"filters": ["search", "status", "tag", "group", "runStatus", "jobState"]}
+    assert JOB_FILTERS == ["search", "status", "tag", "group", "runStatus", "jobState"]
 
 
 def test_job_matches_state_unit():
