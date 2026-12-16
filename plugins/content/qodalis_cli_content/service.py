@@ -22,6 +22,7 @@ _TAXONOMY = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
 _EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 _URL = re.compile(r"^https?://\S+$", re.IGNORECASE)
 _SOURCE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
+_GROUP = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 _COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
 
 AuditFn = Callable[[dict[str, Any]], Awaitable[None]]
@@ -68,8 +69,15 @@ _SNAPSHOT_FIELDS = (
 _TEXT_LIMITS = {"title": 500, "metaTitle": 500, "metaDescription": 1000, "excerpt": 2000, "coverUrl": 700, "canonicalUrl": 700, "ogImageUrl": 700}
 
 
-def article_json(a: Record, *, summary: bool = False) -> Record:
-    """An article as the admin API returns it (camelCase JSON)."""
+def source_block(src: Optional[Record]) -> Optional[Record]:
+    """The ``source`` block of an article (``null`` without a source or when it was deleted)."""
+    if src is None:
+        return None
+    return {"id": src["id"], "name": src["name"], "shortName": src.get("shortName"), "color": src.get("color"), "website": src.get("website")}
+
+
+def article_json(a: Record, *, summary: bool = False, sources: Optional[dict[str, Record]] = None) -> Record:
+    """An article as the admin API returns it (camelCase JSON); ``sources`` (by id) adds the ``source`` block."""
     out = {
         "id": a["id"], "kind": a["kind"], "slug": a["slug"], "title": a["title"], "excerpt": a.get("excerpt"), "status": a["status"],
         "language": a.get("language"), "publishedAt": iso(a.get("publishedAt")), "publishAt": iso(a.get("publishAt")),
@@ -77,6 +85,8 @@ def article_json(a: Record, *, summary: bool = False) -> Record:
         "coverUrl": a.get("coverUrl"), "commentCount": a.get("commentCount", 0), "categories": list(a.get("categories", [])),
         "tags": list(a.get("tags", [])), "terms": {k: list(v) for k, v in (a.get("terms") or {}).items()},
     }
+    if sources is not None:
+        out["source"] = source_block(sources.get(a.get("sourceId") or ""))
     if summary:
         return out
     out.update({
@@ -307,7 +317,12 @@ class ContentService:
 
     async def list_articles(self, params: dict[str, Any]) -> Record:
         items, total = await self.store.query_articles(self._check_query(params))
-        return {"items": [article_json(a, summary=True) for a in items], "total": total}
+        sources = await self._source_map()
+        return {"items": [article_json(a, summary=True, sources=sources) for a in items], "total": total}
+
+    async def article_view(self, article: Record, *, summary: bool = False) -> Record:
+        """The admin JSON of one article, with its ``source`` block."""
+        return article_json(article, summary=summary, sources=await self._source_map())
 
     async def get_article(self, article_id: str) -> Record:
         article = await self.store.get_article(article_id)
@@ -791,8 +806,8 @@ class ContentService:
                 raise bad("color must look like #rrggbb", "color")
             if name == "website" and not _URL.match(value):
                 raise bad("website must be an absolute http(s) URL", "website")
-            if name == "group" and not _SOURCE_ID.match(value):
-                raise bad("group must be 1-64 characters of letters, digits, . _ -", "group")
+            if name == "group" and not _GROUP.match(value):
+                raise bad("group must be 1-64 characters of letters, digits, _ -", "group")
             out[name] = value
         return out
 
@@ -1155,12 +1170,8 @@ class ContentService:
 
     @staticmethod
     def public_json(a: Record, *, summary: bool = False, sources: Optional[dict[str, Record]] = None) -> Record:
-        src = (sources or {}).get(a.get("sourceId") or "")
         out = {
-            "source": None if src is None else {
-                "id": src["id"], "name": src["name"], "shortName": src.get("shortName"), "color": src.get("color"),
-                "website": src.get("website"),
-            },
+            "source": source_block((sources or {}).get(a.get("sourceId") or "")),
             "id": a["id"], "kind": a["kind"], "slug": a["slug"], "title": a["title"], "excerpt": a.get("excerpt"),
             "language": a.get("language"), "publishedAt": iso(a.get("publishedAt")), "sourceUrl": a.get("sourceUrl"),
             "coverUrl": a.get("coverUrl"), "commentCount": a.get("commentCount", 0), "categories": list(a.get("categories", [])),

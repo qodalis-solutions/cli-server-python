@@ -46,7 +46,7 @@ def create_content_router(service: ContentService) -> APIRouter:
     @router.post("/articles")
     @guarded
     async def create_article(request: Request) -> Any:
-        return ok(article_json(await service.create_article(await json_body(request), actor_of(request))), 201)
+        return ok(await service.article_view(await service.create_article(await json_body(request), actor_of(request))), 201)
 
     # Declared before ``/articles/{id}``
     @router.post("/articles/bulk")
@@ -60,7 +60,7 @@ def create_content_router(service: ContentService) -> APIRouter:
     @guarded
     async def get_article(article_id: str) -> Any:
         article = await service.find_article(article_id)
-        body = article_json(article)
+        body = await service.article_view(article)
         if article.get("redirectedFrom"):
             body["redirectedFrom"] = article["redirectedFrom"]
         return ok(body)
@@ -68,7 +68,7 @@ def create_content_router(service: ContentService) -> APIRouter:
     @router.put("/articles/{article_id}")
     @guarded
     async def update_article(article_id: str, request: Request) -> Any:
-        return ok(article_json(await service.update_article(article_id, await json_body(request), actor_of(request))))
+        return ok(await service.article_view(await service.update_article(article_id, await json_body(request), actor_of(request))))
 
     @router.delete("/articles/{article_id}")
     @guarded
@@ -89,7 +89,7 @@ def create_content_router(service: ContentService) -> APIRouter:
     @router.post("/articles/{article_id}/revisions/{revision}/restore")
     @guarded
     async def restore_revision(article_id: str, revision: str, request: Request) -> Any:
-        return ok(article_json(await service.restore_revision(article_id, _int(revision, "revision"), actor_of(request))))
+        return ok(await service.article_view(await service.restore_revision(article_id, _int(revision, "revision"), actor_of(request))))
 
     # -- categories and taxonomies ----------------------------------------------------------------------------------
 

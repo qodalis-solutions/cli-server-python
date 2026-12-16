@@ -68,7 +68,7 @@ async def test_source_fields_round_trip_and_defaults(env):
     ("excludeUrlPatterns", "x"), ("excludeUrlPatterns", [""]), ("excludeUrlPatterns", ["a" * 201]), ("excludeUrlPatterns", ["a"] * 21),
     ("excludeUrlPatterns", [1]), ("maxAgeDays", 0), ("maxAgeDays", 3651), ("maxAgeDays", "5"), ("maxAgeDays", True),
     ("shortName", "x" * 33), ("color", "red"), ("color", "#12345"), ("color", "#12345g"), ("website", "ftp://x"), ("website", "/relative"),
-    ("website", "https://x.com/" + "a" * 300), ("group", "bad group"), ("group", "x" * 65), ("group", "-a"),
+    ("website", "https://x.com/" + "a" * 300), ("group", "bad group"), ("group", "x" * 65), ("group", "a.b"),
 ])
 async def test_source_field_validation(env, field, value):
     res = await env.c.post(f"{ADMIN}/sources", json={"name": "F", "feedUrl": URL, field: value})
@@ -152,8 +152,8 @@ async def test_import_hook_adds_terms_skips_and_fails_one_item_only(kind):
         items = (await c.get(f"{ADMIN}/articles", params={"size": 100})).json()["items"]
         assert sorted(i["title"] for i in items) == ["also good", "good"]
         assert all(i["terms"] == {"currencies": ["EUR", "USD"]} for i in items)
-        assert result["added"] == 2 and result["skipped"] == 2 and "hook exploded" in result["error"]
-        assert (await c.get(f"{ADMIN}/sources/{src['id']}")).json()["lastError"] == result["error"]
+        assert result["added"] == 2 and result["skipped"] == 2 and "error" not in result
+        assert (await c.get(f"{ADMIN}/sources/{src['id']}")).json()["lastError"] == "1 item(s) failed in the import hook: hook exploded"
     first = seen[0]
     assert first.source["id"] == src["id"] and first.language == "ro" and first.source_url == "https://f.example/1"
     assert first.excerpt == "d" and first.categories == []
@@ -224,6 +224,10 @@ async def test_public_source_block(env):
     await make_article(env, "Own")
     items = {i["title"]: i for i in (await public(env)).json()["items"]}
     assert items["Own"]["source"] is None
+    adm = {i["title"]: i for i in (await env.c.get(f"{ADMIN}/articles", params={"size": 100})).json()["items"]}
+    assert adm["Imported"]["source"]["shortName"] == "ECB" and adm["Own"]["source"] is None
+    one = (await env.c.get(f"{ADMIN}/articles/{adm['Imported']['id']}")).json()
+    assert one["source"]["id"] == src["id"]
     assert items["Imported"]["source"] == {"id": src["id"], "name": "F", "shortName": "ECB", "color": "#112233", "website": "https://ecb.example"}
     detail = (await env.c.get(f"{PUBLIC}/articles/{items['Imported']['slug']}")).json()
     assert detail["source"]["shortName"] == "ECB"
