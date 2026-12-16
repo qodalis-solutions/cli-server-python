@@ -60,6 +60,15 @@ class Actor:
 
 SYSTEM = Actor(name="system")
 
+
+@dataclass(frozen=True)
+class ContentCommenter:
+    """Who a host's site user is for the public comment routes (the result of the ``commenter`` hook): the author id and the
+    name shown with a comment (trimmed, cut to 80 characters)."""
+
+    user_id: str
+    name: str
+
 # Fields of an article a revision keeps (and an update may change)
 _SNAPSHOT_FIELDS = (
     "kind", "slug", "title", "excerpt", "body", "sourceUrl", "coverUrl", "language", "authors", "status", "publishAt",
@@ -153,6 +162,7 @@ class ContentService:
         now: Callable[[], datetime] = utcnow, new_id_fn: Callable[[], str] = new_id, log: Optional[logging.Logger] = None,
         public_base_url: Optional[str] = None, cache_max_age: int = 60,
         public_api_base_url: Optional[str] = None, feed_title: str = "Articles", feed_description: Optional[str] = None,
+        commenter: Any = None,
     ) -> None:
         self.store = store
         self._audit_fn = audit
@@ -166,6 +176,9 @@ class ContentService:
         self.public_api_base_url = (public_api_base_url or "").rstrip("/") or None
         self.feed_title = feed_title or "Articles"
         self.feed_description = feed_description
+        #: The host's ``commenter`` hook (``Callable[[Request], ContentCommenter | None | Awaitable[...]]``); when set, the public
+        #: comment routes identify the caller only through it.
+        self.commenter = commenter
         #: Set by the plugin: runs a source's import (importer) and keeps its job.
         self.importer: Any = None
         #: ``async def startup()``: run once after the store is ready (code sources, import jobs).

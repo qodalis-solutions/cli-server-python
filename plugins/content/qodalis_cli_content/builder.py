@@ -180,6 +180,7 @@ class CliContentBuilder:
         self._scheduler: Any = None
         self._on_import: Optional[ImportHook] = None
         self._background = True
+        self._commenter: Any = None
         self._console_dir: str | bool | None = None
         self._now: Callable[[], datetime] = utcnow
         self._log: Optional[logging.Logger] = None
@@ -301,6 +302,13 @@ class CliContentBuilder:
         self._background = bool(enabled)
         return self
 
+    def commenter(self, hook: Callable[[Any], Any]) -> "CliContentBuilder":
+        """Who comments on the public routes, for a host whose site users are not CLI users: ``def hook(request) ->
+        ContentCommenter | None`` (sync or async; ``None`` means signed out).  When set, the public comment routes use only
+        this (the CLI principal is not consulted); an exception answers 500."""
+        self._commenter = hook
+        return self
+
     def set_scheduler(self, scheduler: Any) -> "CliContentBuilder":
         """The jobs plugin's scheduler, when it is not mounted before this plugin."""
         self._scheduler = scheduler
@@ -329,6 +337,7 @@ class CliContentBuilder:
             store, audit=self._audit, notifications=self._notifications, now=self._now, log=self._log,
             public_base_url=self._public_base_url, cache_max_age=self._cache_max_age,
             public_api_base_url=self._public_api_base_url, feed_title=self._feed_title, feed_description=self._feed_description,
+            commenter=self._commenter,
         )
         importer = ContentImporter(service, self._fetcher, self._allow_private_feed_hosts, self._on_import, self._background)
         service.importer = importer
