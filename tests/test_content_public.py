@@ -47,7 +47,7 @@ async def test_list_shows_published_only_newest_first_with_the_public_shape(env)
     assert body["total"] == 2 and [i["title"] for i in body["items"]] == ["Zeta article", "Public one"]
     item = body["items"][1]
     assert set(item) == {"id", "kind", "slug", "title", "excerpt", "language", "publishedAt", "sourceUrl", "coverUrl", "commentCount",
-                         "categories", "tags", "terms", "authors"}
+                         "categories", "tags", "terms", "authors", "source"}
     assert item["authors"] == ["Ann"] and item["terms"] == {"currencies": ["EUR"]} and item["categories"] == [env.cat["id"]]
     for private in ("status", "publishAt", "sourceId", "updatedAt", "body"):
         assert private not in item

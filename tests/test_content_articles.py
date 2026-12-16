@@ -220,7 +220,7 @@ async def test_database_store_tables_and_migration_source():
         runner = plugin.databases.databases.require("main")  # type: ignore[attr-defined]
         assert "qcli-content" in runner.source_names
         states = await runner.status()
-        assert [(s.source, s.id, s.status) for s in states] == [("qcli-content", "1", "applied")]
+        assert [(s.source, s.id, s.status) for s in states] == [("qcli-content", "1", "applied"), ("qcli-content", "2", "applied")]
         names = plugin.service.store.names  # type: ignore[attr-defined]
         assert names["ContentArticles"] == "QcliContentArticles" and names["ContentComments"] == "QcliContentComments"
         down = await runner.down(__import__("qodalis_cli_databases").CliMigrationRunOptions(to="base"))

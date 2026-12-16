@@ -76,6 +76,10 @@ async def create_plugin(context: Any) -> Any:
     fetcher = context.options.get("fetcher")
     if fetcher is not None:
         builder.set_fetcher(fetcher)
+    if context.options.get("on_import") is not None:
+        builder.on_import(context.options["on_import"])
+    if context.options.get("background") is False:
+        builder.background(False)
     result = builder.build()
     context.services.set("content", result)
     await result.start()

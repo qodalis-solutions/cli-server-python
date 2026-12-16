@@ -289,8 +289,24 @@ class SqlContentStore(ContentStore):
             eq("Status", query.status)
         if query.kind:
             eq("Kind", query.kind)
-        if query.language:
+        if query.language and query.language_sources is None:
             eq("Language", query.language, True)
+        elif query.language:
+            sid = f"a.{q('SourceId')}"
+            chosen = list(query.language_sources or [])
+            known = list(query.language_known_sources)
+            plain = f"LOWER(a.{q('Language')}) = ?"
+            plain_params: list[Any] = [query.language.lower()]
+            unsourced = f"{sid} IS NULL"
+            if known:
+                unsourced = f"({sid} IS NULL OR {sid} NOT IN ({', '.join('?' for _ in known)}))"
+            clause = f"({unsourced} AND {plain})"
+            clause_params: list[Any] = (known if known else []) + plain_params
+            if chosen:
+                clause = f"({clause} OR {sid} IN ({', '.join('?' for _ in chosen)}))"
+                clause_params += chosen
+            where.append(clause)
+            params.extend(clause_params)
         if query.source:
             eq("SourceId", query.source)
         if query.tag:
@@ -301,9 +317,15 @@ class SqlContentStore(ContentStore):
                 f"EXISTS (SELECT 1 FROM {t('ContentArticleCategories')} x JOIN {t('ContentCategories')} c ON c.{q('Id')} = x.{q('CategoryId')} "
                 f"WHERE x.{q('ArticleId')} = a.{q('Id')} AND (c.{q('Id')} = ? OR c.{q('Slug')} = ?))")
             params += [query.category, query.category]
-        for taxonomy, value in query.terms.items():
-            where.append(f"EXISTS (SELECT 1 FROM {t('ContentTerms')} x WHERE x.{q('ArticleId')} = a.{q('Id')} AND LOWER(x.{q('Taxonomy')}) = ? AND LOWER(x.{q('Value')}) = ?)")
-            params += [taxonomy.lower(), value.lower()]
+        term_clauses: list[str] = []
+        term_params: list[Any] = []
+        for taxonomy, values in query.terms.items():
+            wanted = [v.lower() for v in values]
+            term_clauses.append(f"EXISTS (SELECT 1 FROM {t('ContentTerms')} x WHERE x.{q('ArticleId')} = a.{q('Id')} AND LOWER(x.{q('Taxonomy')}) = ? AND LOWER(x.{q('Value')}) IN ({', '.join('?' for _ in wanted)}))")
+            term_params += [taxonomy.lower()] + wanted
+        if term_clauses:
+            where.append("(" + (" OR " if query.match_any else " AND ").join(term_clauses) + ")")
+            params += term_params
         if query.q:
             pattern = _like(query.q)
             where.append("(" + " OR ".join(f"LOWER(a.{q(c)}) LIKE ? ESCAPE '!'" for c in ("Title", "Excerpt", "Body")) + ")")
@@ -488,6 +510,9 @@ class SqlContentStore(ContentStore):
             "allowImages": bool(row["AllowImages"]), "language": row.get("Language"), "terms": loads(row.get("Terms"), {}),
             "categories": loads(row.get("Categories"), []), "intervalMinutes": int(row["IntervalMinutes"]),
             "lastFetchedAt": _dt(row.get("LastFetchedAt")), "lastError": row.get("LastError"),
+            "excludeUrlPatterns": loads(row.get("ExcludeUrlPatterns"), []),
+            "maxAgeDays": int(row["MaxAgeDays"]) if row.get("MaxAgeDays") is not None else None,
+            "shortName": row.get("ShortName"), "color": row.get("Color"), "website": row.get("Website"), "group": row.get("Group"),
         }
 
     async def list_sources(self) -> list[Record]:
@@ -507,11 +532,14 @@ class SqlContentStore(ContentStore):
             q = lambda n: quote_ident(d, n)  # noqa: E731
             t = self._t(d, "ContentSources")
             columns = ["Name", "FeedUrl", "Enabled", "RequireApproval", "SummaryLength", "AllowImages", "Language", "Terms", "Categories",
-                       "IntervalMinutes", "LastFetchedAt", "LastError"]
+                       "IntervalMinutes", "LastFetchedAt", "LastError",
+                       "ExcludeUrlPatterns", "MaxAgeDays", "ShortName", "Color", "Website", "Group"]
             values = [source["name"], source["feedUrl"], int(bool(source.get("enabled", True))), int(bool(source.get("requireApproval"))),
                       int(source.get("summaryLength") or 300), int(bool(source.get("allowImages"))), source.get("language"),
                       json.dumps(source.get("terms") or {}, ensure_ascii=False), json.dumps(source.get("categories") or [], ensure_ascii=False),
-                      int(source.get("intervalMinutes") or 60), source.get("lastFetchedAt"), source.get("lastError")]
+                      int(source.get("intervalMinutes") or 60), source.get("lastFetchedAt"), source.get("lastError"),
+                      json.dumps(source.get("excludeUrlPatterns") or [], ensure_ascii=False), source.get("maxAgeDays"),
+                      source.get("shortName"), source.get("color"), source.get("website"), source.get("group")]
             if await db.query(f"SELECT {q('Id')} FROM {t} WHERE {q('Id')} = ?", [source["id"]]):
                 await db.query(f"UPDATE {t} SET {', '.join(q(c) + ' = ?' for c in columns)} WHERE {q('Id')} = ?", values + [source["id"]])
             else:

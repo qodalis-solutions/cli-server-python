@@ -21,6 +21,8 @@ _LANGUAGE = re.compile(r"^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$")
 _TAXONOMY = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
 _EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 _URL = re.compile(r"^https?://\S+$", re.IGNORECASE)
+_SOURCE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
+_COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
 
 AuditFn = Callable[[dict[str, Any]], Awaitable[None]]
 
@@ -103,6 +105,8 @@ def source_json(s: Record) -> Record:
         "allowImages": bool(s.get("allowImages")), "language": s.get("language"), "terms": s.get("terms") or {},
         "categories": s.get("categories") or [], "intervalMinutes": s.get("intervalMinutes", 60),
         "lastFetchedAt": iso(s.get("lastFetchedAt")), "lastError": s.get("lastError"),
+        "excludeUrlPatterns": list(s.get("excludeUrlPatterns") or []), "maxAgeDays": s.get("maxAgeDays"),
+        "shortName": s.get("shortName"), "color": s.get("color"), "website": s.get("website"), "group": s.get("group"),
     }
 
 
@@ -254,7 +258,15 @@ class ContentService:
             raise bad(f"status must be one of {', '.join(STATUSES)}", "status")
         if query.kind and query.kind not in KINDS:
             raise bad(f"kind must be one of {', '.join(KINDS)}", "kind")
-        query.terms = {k: v for k, v in (params.get("terms") or {}).items() if v}
+        for key, raw in (params.get("terms") or {}).items():
+            values = [v.strip() for v in (raw if isinstance(raw, list) else str(raw).split(",")) if v and v.strip()]
+            if values:
+                query.terms[key] = values
+        match = params.get("match")
+        if match not in (None, ""):
+            if match not in ("any", "all"):
+                raise bad("match must be any or all", "match")
+            query.match_any = match == "any"
         query.page, query.size = self.page_and_size(params)
         sort = params.get("sort")
         if sort:
@@ -718,6 +730,7 @@ class ContentService:
         out: Record = dict(existing or {
             "enabled": True, "requireApproval": True, "summaryLength": 300, "allowImages": False, "language": None,
             "terms": {}, "categories": [], "intervalMinutes": 60, "lastFetchedAt": None, "lastError": None,
+            "excludeUrlPatterns": [], "maxAgeDays": None, "shortName": None, "color": None, "website": None, "group": None,
         })
         if "name" in data or existing is None:
             out["name"] = _text(data.get("name"), "name", 500, required=True)
@@ -746,6 +759,41 @@ class ContentService:
             out["terms"] = self._check_terms(data["terms"])
         if "categories" in data:
             out["categories"] = await self._check_categories(data["categories"])
+        if "excludeUrlPatterns" in data:
+            patterns = data["excludeUrlPatterns"]
+            if patterns is None:
+                patterns = []
+            if not isinstance(patterns, list) or not all(isinstance(p, str) for p in patterns):
+                raise bad("excludeUrlPatterns must be a list of texts", "excludeUrlPatterns")
+            if len(patterns) > 20:
+                raise bad("excludeUrlPatterns has at most 20 entries", "excludeUrlPatterns")
+            if any(not 1 <= len(p) <= 200 for p in patterns):
+                raise bad("each excludeUrlPatterns entry is 1 to 200 characters", "excludeUrlPatterns")
+            out["excludeUrlPatterns"] = list(patterns)
+        if "maxAgeDays" in data:
+            days = data["maxAgeDays"]
+            if days is not None and (isinstance(days, bool) or not isinstance(days, int) or not 1 <= days <= 3650):
+                raise bad("maxAgeDays must be a whole number from 1 to 3650, or null", "maxAgeDays")
+            out["maxAgeDays"] = days
+        for name, limit in (("shortName", 32), ("color", 7), ("website", 300), ("group", 64)):
+            if name not in data:
+                continue
+            value = data[name]
+            if value is None or (isinstance(value, str) and not value.strip()):
+                out[name] = None
+                continue
+            if not isinstance(value, str):
+                raise bad(f"{name} must be a text", name)
+            value = value.strip()
+            if len(value) > limit:
+                raise bad(f"{name} is at most {limit} characters", name)
+            if name == "color" and not _COLOR.match(value):
+                raise bad("color must look like #rrggbb", "color")
+            if name == "website" and not _URL.match(value):
+                raise bad("website must be an absolute http(s) URL", "website")
+            if name == "group" and not _SOURCE_ID.match(value):
+                raise bad("group must be 1-64 characters of letters, digits, . _ -", "group")
+            out[name] = value
         return out
 
     async def list_sources(self, params: Optional[dict[str, Any]] = None) -> Record:
@@ -764,7 +812,7 @@ class ContentService:
         source = await self._source_fields(data, None)
         wanted = data.get("id") if isinstance(data, dict) else None
         if wanted is not None:
-            if not isinstance(wanted, str) or not re.match(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$", wanted):
+            if not isinstance(wanted, str) or not _SOURCE_ID.match(wanted):
                 raise bad("id must be 1-64 characters of letters, digits, . _ -", "id")
             if await self.store.get_source(wanted):
                 raise ContentError(409, "source id already exists", "id")
@@ -1071,12 +1119,48 @@ class ContentService:
         query.published_before = self.now()
         if params.get("sort") is None:
             query.sort = "-publishedAt"
+        fallback = params.get("languageFallback")
+        if fallback and query.language:
+            if not isinstance(fallback, str) or not _LANGUAGE.match(fallback):
+                raise bad("languageFallback must be a BCP-47 tag such as en", "languageFallback")
+            await self._apply_language_fallback(query, fallback)
         items, total = await self.store.query_articles(query)
-        return {"items": [self.public_json(a, summary=True) for a in items], "total": total}
+        sources = await self._source_map()
+        return {"items": [self.public_json(a, summary=True, sources=sources) for a in items], "total": total}
+
+    async def _source_map(self) -> dict[str, Record]:
+        return {s["id"]: s for s in await self.store.list_sources()}
+
+    async def public_view(self, article: Record) -> Record:
+        return self.public_json(article, sources=await self._source_map())
+
+    async def _apply_language_fallback(self, query: ArticleQuery, fallback: str) -> None:
+        """Per group of sources (a source without a group is its own group) only the sources in the requested language, else
+        those in the fallback language, else the group's first source by id."""
+        language = (query.language or "").lower()
+        groups: dict[str, list[Record]] = {}
+        sources = sorted(await self.store.list_sources(), key=lambda s: s["id"])
+        for source in sources:
+            groups.setdefault(source.get("group") or f"\0{source['id']}", []).append(source)
+        chosen: list[str] = []
+        for members in groups.values():
+            picked = [m for m in members if (m.get("language") or "").lower() == language]
+            if not picked:
+                picked = [m for m in members if (m.get("language") or "").lower() == fallback.lower()]
+            if not picked:
+                picked = members[:1]
+            chosen += [m["id"] for m in picked]
+        query.language_sources = chosen
+        query.language_known_sources = [s["id"] for s in sources]
 
     @staticmethod
-    def public_json(a: Record, *, summary: bool = False) -> Record:
+    def public_json(a: Record, *, summary: bool = False, sources: Optional[dict[str, Record]] = None) -> Record:
+        src = (sources or {}).get(a.get("sourceId") or "")
         out = {
+            "source": None if src is None else {
+                "id": src["id"], "name": src["name"], "shortName": src.get("shortName"), "color": src.get("color"),
+                "website": src.get("website"),
+            },
             "id": a["id"], "kind": a["kind"], "slug": a["slug"], "title": a["title"], "excerpt": a.get("excerpt"),
             "language": a.get("language"), "publishedAt": iso(a.get("publishedAt")), "sourceUrl": a.get("sourceUrl"),
             "coverUrl": a.get("coverUrl"), "commentCount": a.get("commentCount", 0), "categories": list(a.get("categories", [])),

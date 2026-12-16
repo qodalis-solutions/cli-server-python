@@ -19,7 +19,7 @@ from .common import (
 )
 from .console_page import content_page
 from .controller import create_content_router
-from .importer import ContentImporter, Fetcher, register_publish_job
+from .importer import ContentImporter, Fetcher, ImportHook, register_publish_job
 from .memory_store import MemoryContentStore
 from .public import create_public_router
 from .service import ContentService
@@ -31,6 +31,9 @@ _SOURCE_FIELDS = {
     "requireApproval": "requireApproval", "require_approval": "requireApproval", "summaryLength": "summaryLength",
     "summary_length": "summaryLength", "allowImages": "allowImages", "allow_images": "allowImages", "language": "language",
     "terms": "terms", "categories": "categories", "intervalMinutes": "intervalMinutes", "interval_minutes": "intervalMinutes",
+    "excludeUrlPatterns": "excludeUrlPatterns", "exclude_url_patterns": "excludeUrlPatterns", "maxAgeDays": "maxAgeDays",
+    "max_age_days": "maxAgeDays", "shortName": "shortName", "short_name": "shortName", "color": "color", "website": "website",
+    "group": "group",
 }
 
 
@@ -122,6 +125,8 @@ class CliContentPlugin:
     def bind_scheduler(self, scheduler: Any) -> None:
         self._scheduler = scheduler
         self.importer.bind(scheduler)
+        if not self.importer.background:
+            return
         register_publish_job(scheduler, self.service)
         if self.service.is_ready:
             self._spawn(self.importer.sync_all())
@@ -173,6 +178,8 @@ class CliContentBuilder:
         self._fetcher: Optional[Fetcher] = None
         self._allow_private_feed_hosts = False
         self._scheduler: Any = None
+        self._on_import: Optional[ImportHook] = None
+        self._background = True
         self._console_dir: str | bool | None = None
         self._now: Callable[[], datetime] = utcnow
         self._log: Optional[logging.Logger] = None
@@ -282,6 +289,18 @@ class CliContentBuilder:
         self._allow_private_feed_hosts = allow
         return self
 
+    def on_import(self, hook: ImportHook) -> "CliContentBuilder":
+        """One callback for every new imported item, before it is saved: ``def hook(ctx: ContentImportContext)`` (sync or
+        async).  Change ``ctx.terms`` / ``ctx.categories`` or set ``ctx.skip = True``; an exception fails that item only."""
+        self._on_import = hook
+        return self
+
+    def background(self, enabled: bool = True) -> "CliContentBuilder":
+        """``False``: this process registers no ``content-import:*`` / ``content-publish-scheduled`` jobs (another process
+        with the same store runs them).  "Fetch now" still imports inline; code sources are still upserted at startup."""
+        self._background = bool(enabled)
+        return self
+
     def set_scheduler(self, scheduler: Any) -> "CliContentBuilder":
         """The jobs plugin's scheduler, when it is not mounted before this plugin."""
         self._scheduler = scheduler
@@ -311,7 +330,7 @@ class CliContentBuilder:
             public_base_url=self._public_base_url, cache_max_age=self._cache_max_age,
             public_api_base_url=self._public_api_base_url, feed_title=self._feed_title, feed_description=self._feed_description,
         )
-        importer = ContentImporter(service, self._fetcher, self._allow_private_feed_hosts)
+        importer = ContentImporter(service, self._fetcher, self._allow_private_feed_hosts, self._on_import, self._background)
         service.importer = importer
         sources = [dict(s) for s in self._sources]
 

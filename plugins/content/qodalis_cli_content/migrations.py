@@ -118,4 +118,20 @@ def content_migrations(names: dict[str, str], schema: Optional[str] = None) -> C
             if await table_exists(db, names[base], schema):
                 await db.exec(f"DROP TABLE {quote_table(db.dialect, names[base], schema)}")
 
-    return code_source(CONTENT_MIGRATION_SOURCE, [CliMigration("1", "content tables", up, down)])
+    async def up_import_options(db: CliSqlSession) -> None:
+        """Version 2: the import options and display fields of a source (all nullable: existing rows read as defaults)."""
+        d = db.dialect
+        t = _TYPES[d]
+        keyword = "ADD" if d == "mssql" else "ADD COLUMN"
+        for column, kind in (("ExcludeUrlPatterns", "long"), ("MaxAgeDays", "int"), ("ShortName", "s"), ("Color", "s"),
+                             ("Website", "u700"), ("Group", "id64")):
+            await db.exec(f"ALTER TABLE {quote_table(d, names['ContentSources'], schema)} {keyword} {quote_ident(d, column)} {t[kind]} NULL")
+
+    async def down_import_options(db: CliSqlSession) -> None:
+        return None  # the columns stay (dropping them is not portable); version 1's down drops the table
+
+    return code_source(CONTENT_MIGRATION_SOURCE, [
+        CliMigration("1", "content tables", up, down),
+        CliMigration("2", "source import options", up_import_options, down_import_options),
+    ])
+
