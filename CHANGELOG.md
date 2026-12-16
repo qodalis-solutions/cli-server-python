@@ -4,6 +4,13 @@ Notable changes to the Python CLI server packages (`qodalis-cli-server`, `qodali
 `qodalis-cli-server-plugin-*`). Every package shares one version with the .NET and Node servers (`1.0.0b19` is
 PEP 440 for `1.0.0-beta.19`).
 
+## 1.0.0b44
+
+- **Console 1.0.0-beta.41**: the admin plugin serves it (the content Sources form edits the new import options; source badges on the article lists).
+- **Content: source import options** (spec web-cli `docs/superpowers/specs/2026-12-16-content-import-options-design.md`): a source takes `excludeUrlPatterns` (links containing an entry are skipped, max 20), `maxAgeDays` (older items are skipped), and the display fields `shortName`, `color` (`#rrggbb`), `website` and `group` (sources with one group are language variants of one publication); code sources (`add_source`) take the same fields. `published_at` is never later than the import time; skipped items are not stored. With `allowImages` an item without an enclosure image takes the first absolute `<img>` of its description or content.
+- **Content: import hook and background option**: `on_import(ctx)` (sync or async) runs for every new item before it is saved (`ctx.terms`, `ctx.categories` and `ctx.skip` are mutable; an exception fails that item only and is reported in the source's last error). `background=False` registers no import or scheduled-publish jobs in a process, so another process on the same store runs them; "fetch now" still imports inline.
+- **Content: public API**: articles carry a `source` block (`id`, `name`, `shortName`, `color`, `website`; also on the admin article list); `GET articles` takes several comma-separated values per taxonomy key (`taxonomy.currency=MDL,EUR`), `match=any|all` (400 otherwise) and `languageFallback=<lang>` together with `language` (per source group: the sources in `language`, else in `languageFallback`, else the first by id; a source without a language never matches either). The storage column of `group` is `GroupKey`.
+
 ## 1.0.0b43
 
 - **Console 1.0.0-beta.40**: the admin plugin serves it (Content and Messaging pages, paging on every list, Save disabled while a form is invalid).
