@@ -4,6 +4,10 @@ Notable changes to the Python CLI server packages (`qodalis-cli-server`, `qodali
 `qodalis-cli-server-plugin-*`). Every package shares one version with the .NET and Node servers (`1.0.0b19` is
 PEP 440 for `1.0.0-beta.19`).
 
+## 1.0.0b45
+
+- **Content, public comments**: each comment carries `mine` (the signed-in caller wrote it) and `editableUntil` (when the author's edit window ends, null when not theirs or editing is off); every error answer carries a stable `code` to translate by (`sign_in_required`, `comment_body_invalid`, `edit_window_over`, ...; spec web-cli `docs/superpowers/specs/2026-12-16-content-public-comments-design.md`). Reporting a comment needs sign-in unless guests are allowed.
+
 ## 1.0.0b44
 
 - **Console 1.0.0-beta.41**: the admin plugin serves it (the content Sources form edits the new import options; source badges on the article lists).
