@@ -339,6 +339,10 @@ def parse_feed(data: bytes) -> list[Record]:
     return items
 
 
+class _HookError(Exception):
+    """The ``on_import`` hook failed for one item."""
+
+
 class ContentImporter:
     """Runs sources: :meth:`run` fetches one, :meth:`sync_job` keeps its job with the jobs plugin's scheduler."""
 
@@ -384,18 +388,18 @@ class ContentImporter:
                         skipped += 1
                 except Exception as exc:  # noqa: BLE001 - one bad item never stops the run
                     skipped += 1
-                    item_errors.append(str(exc) or type(exc).__name__)
+                    if isinstance(exc, _HookError):
+                        item_errors.append(str(exc))
                     self.service.log.warning("content: item of %s skipped: %s", source_id, exc)
         except ContentError as exc:
             error = exc.message
         except Exception as exc:  # noqa: BLE001 - recorded on the source
             error = str(exc) or type(exc).__name__
-        if error is None and item_errors:
-            error = f"{len(item_errors)} item(s) failed: {item_errors[0]}"
+        hook_error = f"{len(item_errors)} item(s) failed in the import hook: {item_errors[0]}" if item_errors else None
         current = await store.get_source(source_id)
         if current is not None:  # a source deleted meanwhile stays deleted
             current["lastFetchedAt"] = self.service.now()
-            current["lastError"] = error
+            current["lastError"] = error or hook_error
             await store.save_source(current)
         result: Record = {"fetched": fetched, "added": added, "skipped": skipped}
         if error:
@@ -439,9 +443,12 @@ class ContentImporter:
         if self.on_import is not None:
             ctx = ContentImportContext(source=source, title=title, excerpt=article["excerpt"], source_url=link, language=article["language"],
                                        terms={k: list(v) for k, v in article["terms"].items()}, categories=list(article["categories"]))
-            result = self.on_import(ctx)
-            if inspect.isawaitable(result):
-                await result
+            try:
+                result = self.on_import(ctx)
+                if inspect.isawaitable(result):
+                    await result
+            except Exception as exc:  # noqa: BLE001 - fails this item only
+                raise _HookError(str(exc) or type(exc).__name__) from exc
             if ctx.skip:
                 return False
             article["terms"] = service._check_terms(

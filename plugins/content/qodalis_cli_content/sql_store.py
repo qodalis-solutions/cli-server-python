@@ -512,7 +512,7 @@ class SqlContentStore(ContentStore):
             "lastFetchedAt": _dt(row.get("LastFetchedAt")), "lastError": row.get("LastError"),
             "excludeUrlPatterns": loads(row.get("ExcludeUrlPatterns"), []),
             "maxAgeDays": int(row["MaxAgeDays"]) if row.get("MaxAgeDays") is not None else None,
-            "shortName": row.get("ShortName"), "color": row.get("Color"), "website": row.get("Website"), "group": row.get("Group"),
+            "shortName": row.get("ShortName"), "color": row.get("Color"), "website": row.get("Website"), "group": row.get("GroupKey"),
         }
 
     async def list_sources(self) -> list[Record]:
@@ -533,7 +533,7 @@ class SqlContentStore(ContentStore):
             t = self._t(d, "ContentSources")
             columns = ["Name", "FeedUrl", "Enabled", "RequireApproval", "SummaryLength", "AllowImages", "Language", "Terms", "Categories",
                        "IntervalMinutes", "LastFetchedAt", "LastError",
-                       "ExcludeUrlPatterns", "MaxAgeDays", "ShortName", "Color", "Website", "Group"]
+                       "ExcludeUrlPatterns", "MaxAgeDays", "ShortName", "Color", "Website", "GroupKey"]
             values = [source["name"], source["feedUrl"], int(bool(source.get("enabled", True))), int(bool(source.get("requireApproval"))),
                       int(source.get("summaryLength") or 300), int(bool(source.get("allowImages"))), source.get("language"),
                       json.dumps(source.get("terms") or {}, ensure_ascii=False), json.dumps(source.get("categories") or [], ensure_ascii=False),

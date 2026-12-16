@@ -124,7 +124,7 @@ def content_migrations(names: dict[str, str], schema: Optional[str] = None) -> C
         t = _TYPES[d]
         keyword = "ADD" if d == "mssql" else "ADD COLUMN"
         for column, kind in (("ExcludeUrlPatterns", "long"), ("MaxAgeDays", "int"), ("ShortName", "s"), ("Color", "s"),
-                             ("Website", "u700"), ("Group", "id64")):
+                             ("Website", "u700"), ("GroupKey", "id64")):
             await db.exec(f"ALTER TABLE {quote_table(d, names['ContentSources'], schema)} {keyword} {quote_ident(d, column)} {t[kind]} NULL")
 
     async def down_import_options(db: CliSqlSession) -> None:
