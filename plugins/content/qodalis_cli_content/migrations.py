@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from typing import Optional
 
-from qodalis_cli_databases import CliMigration, CodeSource, code_source, quote_ident, quote_table, table_exists
+from qodalis_cli_databases import CliMigration, CodeSource, code_source, column_exists, quote_ident, quote_table, table_exists
 from qodalis_cli_databases.connection import CliSqlSession
 from qodalis_cli_server_abstractions import CliTableNameOptions, qcli_table_name
 
@@ -125,6 +125,9 @@ def content_migrations(names: dict[str, str], schema: Optional[str] = None) -> C
         keyword = "ADD" if d == "mssql" else "ADD COLUMN"
         for column, kind in (("ExcludeUrlPatterns", "long"), ("MaxAgeDays", "int"), ("ShortName", "s"), ("Color", "s"),
                              ("Website", "u700"), ("GroupKey", "id64")):
+            # Each column is checked first: a run cut short on a dialect without transactional DDL (MySQL) can run again
+            if await column_exists(db, names["ContentSources"], column, schema):
+                continue
             await db.exec(f"ALTER TABLE {quote_table(d, names['ContentSources'], schema)} {keyword} {quote_ident(d, column)} {t[kind]} NULL")
 
     async def down_import_options(db: CliSqlSession) -> None:
