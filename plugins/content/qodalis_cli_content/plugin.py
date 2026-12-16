@@ -80,6 +80,8 @@ async def create_plugin(context: Any) -> Any:
         builder.on_import(context.options["on_import"])
     if context.options.get("background") is False:
         builder.background(False)
+    if context.options.get("import_on_start") is True or context.options.get("importOnStart") is True:
+        builder.import_on_start(True)
     result = builder.build()
     context.services.set("content", result)
     await result.start()

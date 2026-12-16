@@ -347,12 +347,14 @@ class ContentImporter:
     """Runs sources: :meth:`run` fetches one, :meth:`sync_job` keeps its job with the jobs plugin's scheduler."""
 
     def __init__(self, service: ContentService, fetcher: Optional[Fetcher] = None, allow_private_hosts: bool = False,
-                 on_import: Optional[ImportHook] = None, background: bool = True) -> None:
+                 on_import: Optional[ImportHook] = None, background: bool = True, import_on_start: bool = False) -> None:
         self.service = service
         #: Runs for every new item before it is saved (see :class:`ContentImportContext`).
         self.on_import = on_import
         #: False: this process registers no import or publishing jobs (another process with the same store runs them).
         self.background = background
+        #: True: each enabled source's job also runs once right after it is registered (not only after a full interval).
+        self.import_on_start = import_on_start
         self.fetcher: Fetcher = fetcher or functools.partial(default_fetcher, allow_private=allow_private_hosts)
         self.scheduler: Any = None
 
@@ -487,7 +489,7 @@ class ContentImporter:
         else:
             scheduler.register(_ImportJob(self, source["id"]), CliJobOptions(
                 id=job_id, name=f"Content: import {source['name']}", description=f"Imports the feed of {source['name']}", group="content",
-                tags=["content", "import"], interval=interval, max_retries=0, run_on_start=False,
+                tags=["content", "import"], interval=interval, max_retries=0, run_on_start=bool(self.import_on_start and source.get("enabled", True)),
             ))
         # A disabled source's job is paused (not scheduled), resumed when it is enabled again
         status = scheduler.registrations[job_id].status
