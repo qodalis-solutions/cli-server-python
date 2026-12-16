@@ -97,9 +97,12 @@ def create_public_router(service: ContentService) -> APIRouter:
         actor = await caller(request)
         result = await service.list_public_comments(slug, page, size, actor)
         # A signed-in reader also sees their own pending comments: not shared by caches
+        # Vary on every answer (signed out too): a cache never reuses an anonymous answer for a signed-in caller
         if actor.user_id:
-            return JSONResponse(result, headers={"Cache-Control": "private, no-store"})
-        return reply(request, result)
+            return JSONResponse(result, headers={"Cache-Control": "private, no-store", "Vary": "Authorization, Cookie"})
+        response = reply(request, result)
+        response.headers["Vary"] = "Authorization, Cookie"
+        return response
 
     @router.post("/articles/{slug}/comments")
     @guarded

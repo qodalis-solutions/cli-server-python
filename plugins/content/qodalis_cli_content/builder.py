@@ -180,6 +180,7 @@ class CliContentBuilder:
         self._scheduler: Any = None
         self._on_import: Optional[ImportHook] = None
         self._background = True
+        self._import_on_start = False
         self._commenter: Any = None
         self._console_dir: str | bool | None = None
         self._now: Callable[[], datetime] = utcnow
@@ -302,6 +303,13 @@ class CliContentBuilder:
         self._background = bool(enabled)
         return self
 
+    def import_on_start(self, enabled: bool = True) -> "CliContentBuilder":
+        """``True``: the background process runs each enabled source's import once shortly after start (the
+        ``content-import:<id>`` jobs are registered with run-on-start) instead of waiting a full interval.  Default ``False``;
+        only where :meth:`background` is on.  Dedupe by URL makes a repeated run harmless."""
+        self._import_on_start = bool(enabled)
+        return self
+
     def commenter(self, hook: Callable[[Any], Any]) -> "CliContentBuilder":
         """Who comments on the public routes, for a host whose site users are not CLI users: ``def hook(request) ->
         ContentCommenter | None`` (sync or async; ``None`` means signed out).  When set, the public comment routes use only
@@ -339,7 +347,7 @@ class CliContentBuilder:
             public_api_base_url=self._public_api_base_url, feed_title=self._feed_title, feed_description=self._feed_description,
             commenter=self._commenter,
         )
-        importer = ContentImporter(service, self._fetcher, self._allow_private_feed_hosts, self._on_import, self._background)
+        importer = ContentImporter(service, self._fetcher, self._allow_private_feed_hosts, self._on_import, self._background, self._import_on_start)
         service.importer = importer
         sources = [dict(s) for s in self._sources]
 

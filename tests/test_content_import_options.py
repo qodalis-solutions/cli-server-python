@@ -174,8 +174,10 @@ class FakeScheduler:
     def __init__(self):
         self.registrations: dict = {}
         self.registered: list = []
+        self.options: dict = {}
 
     def register(self, job, options):
+        self.options[options.id] = options
         self.registrations[options.id] = type("R", (), {"status": "scheduled"})()
         self.registered.append(options.id)
 
@@ -196,6 +198,29 @@ async def test_background_false_registers_no_jobs_but_fetch_now_works(background
         assert "content-publish-scheduled" in scheduler.registered and f"content-import:{src['id']}" in scheduler.registered
     else:
         assert scheduler.registered == []
+
+
+@pytest.mark.parametrize("import_on_start", [True, False])
+async def test_import_on_start_registers_import_jobs_with_run_on_start(import_on_start):
+    scheduler = FakeScheduler()
+    clock, feeds, plugin = make_env("memory", scheduler=scheduler, sources=[dict(id="code", feed_url=URL)])
+    if import_on_start:
+        plugin.importer.import_on_start = True
+    await plugin.start()
+    await plugin.importer.sync_all()
+    assert scheduler.options["content-import:code"].run_on_start is import_on_start
+    assert scheduler.options["content-publish-scheduled"].run_on_start is False
+
+
+async def test_import_on_start_builder_and_background_false():
+    from qodalis_cli_content import CliContentBuilder
+
+    assert CliContentBuilder().import_on_start().build().importer.import_on_start is True
+    assert CliContentBuilder().build().importer.import_on_start is False
+    scheduler = FakeScheduler()
+    plugin = CliContentBuilder().set_scheduler(scheduler).import_on_start().background(False).add_source(id="c", feed_url=URL).build()
+    await plugin.start()
+    assert scheduler.registered == []
 
 
 # -- public API -------------------------------------------------------------------------------------------------------
@@ -272,3 +297,13 @@ async def test_language_fallback_over_groups(env):
     # languageFallback alone does nothing
     assert len(await public_titles(env, languageFallback="en")) == 6
 
+
+
+@pytest.mark.parametrize("headers", [{}, {"X-User": "ann", "X-Perms": ""}])
+async def test_comment_list_varies_by_caller(env, headers):
+    await env.c.post(f"{ADMIN}/articles", json={"kind": "article", "title": "V", "body": "x", "status": "published"})
+    res = await env.c.get(f"{PUBLIC}/articles/v/comments", headers=headers)
+    assert res.status_code == 200
+    assert res.headers["vary"] == "Authorization, Cookie"
+    if headers:
+        assert res.headers["cache-control"] == "private, no-store"
