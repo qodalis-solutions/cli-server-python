@@ -944,9 +944,13 @@ class ContentService:
     # -- public comments --------------------------------------------------------------------------------------------
 
     @staticmethod
-    def comment_json(c: Record) -> Record:
+    def comment_json(c: Record, actor: Optional[Actor] = None, edit_window_minutes: int = 0) -> Record:
+        """A public comment; ``mine`` and ``editableUntil`` are about ``actor`` (never the author's id)."""
+        mine = bool(actor is not None and actor.user_id and c.get("authorUserId") == actor.user_id)
+        until = iso(c["createdAt"] + timedelta(minutes=edit_window_minutes)) if mine and edit_window_minutes > 0 else None
         return {"id": c["id"], "parentId": c.get("parentId"), "authorName": c["authorName"], "body": c["body"],
-                "createdAt": iso(c["createdAt"]), "editedAt": iso(c.get("editedAt")), "status": c["status"]}
+                "createdAt": iso(c["createdAt"]), "editedAt": iso(c.get("editedAt")), "status": c["status"],
+                "mine": mine, "editableUntil": until}
 
     async def public_article(self, slug: str) -> Optional[Record]:
         article = await self.store.get_article_by_slug(slug)
@@ -957,52 +961,55 @@ class ContentService:
     async def list_public_comments(self, slug: str, page: int, size: int, actor: Actor) -> Record:
         article = await self.public_article(slug)
         if article is None or article["commentsMode"] == "hidden":
-            raise not_found("article not found")
+            raise not_found("article not found", "comments_unavailable" if article is not None else "article_not_found")
         if size is None or not 1 <= size <= 100:
             raise bad("size must be from 1 to 100", "size")
         if not 1 <= page <= 1_000_000:
             raise bad("page must be from 1 to 1000000", "page")
         items, total = await self.store.article_comments(article["id"], page, size, actor.user_id)
-        return {"items": [self.comment_json(c) for c in items], "total": total}
+        window = (await self.get_settings())["editWindowMinutes"]
+        return {"items": [self.comment_json(c, actor, window) for c in items], "total": total}
 
     async def create_comment(self, slug: str, data: Any, actor: Actor) -> Record:
         if not isinstance(data, dict):
             raise bad("the body must be an object")
         article = await self.public_article(slug)
-        if article is None or article["commentsMode"] == "hidden":
-            raise not_found("article not found")
+        if article is None:
+            raise not_found("article not found", "article_not_found")
+        if article["commentsMode"] == "hidden":
+            raise not_found("article not found", "comments_unavailable")
         if article["commentsMode"] == "closed":
-            raise ContentError(403, "comments are closed for this article")
+            raise ContentError(403, "comments are closed for this article", code="comments_closed")
         settings = await self.get_settings()
         signed_in = actor.user_id is not None
         if not signed_in and not settings["allowGuests"]:
-            raise ContentError(401, "sign in to comment")
+            raise ContentError(401, "sign in to comment", code="sign_in_required")
         body = data.get("body")
         if not isinstance(body, str) or not body.strip():
-            raise bad("body is required", "body")
+            raise bad("body is required", "body", "comment_body_invalid")
         if len(body) > 5000:
-            raise bad("body is at most 5000 characters", "body")
+            raise bad("body is at most 5000 characters", "body", "comment_body_invalid")
         author_name, author_email = actor.name or "", None
         if not signed_in:
             author_name = data.get("authorName")
             if not isinstance(author_name, str) or not author_name.strip() or len(author_name.strip()) > 100:
-                raise bad("authorName is required (at most 100 characters)", "authorName")
+                raise bad("authorName is required (at most 100 characters)", "authorName", "author_name_invalid")
             author_name = author_name.strip()
             email = data.get("authorEmail")
             if email not in (None, ""):
                 if not isinstance(email, str) or len(email) > 320 or not _EMAIL.match(email.strip()):
-                    raise bad("authorEmail is not a valid address", "authorEmail")
+                    raise bad("authorEmail is not a valid address", "authorEmail", "author_email_invalid")
                 author_email = email.strip()
         parent_id = data.get("parentId")
         if parent_id is not None:
             parent = await self.store.get_comment(parent_id) if isinstance(parent_id, str) else None
             if parent is None or parent["articleId"] != article["id"] or parent.get("parentId") or parent["status"] != "approved":
-                raise bad("parentId must be a top-level approved comment of this article", "parentId")
+                raise bad("parentId must be a top-level approved comment of this article", "parentId", "parent_invalid")
         now = self.now()
         ip_hash = None if signed_in else hash_ip(actor.ip, server_salt())
         if not signed_in and ip_hash:
             if await self.store.count_recent_by_ip(ip_hash, now - timedelta(hours=1)) >= settings["guestRateLimitPerHour"]:
-                raise ContentError(429, "too many comments, try again later")
+                raise ContentError(429, "too many comments, try again later", code="comment_rate_limited")
         status = "pending"
         trusted = signed_in and (actor.can(COMMENTS_MODERATE) and actor.can_fn is not None or settings["autoApproveUsers"])
         if trusted:
@@ -1025,7 +1032,7 @@ class ContentService:
         shown = dict(comment)
         if honeypot:
             shown["status"] = "pending"
-        return self.comment_json(shown)
+        return self.comment_json(shown, actor, settings["editWindowMinutes"])
 
     def _screened(self, body: str, settings: Record) -> bool:
         """Whether the word filter or the link limit sends a body to moderation."""
@@ -1057,23 +1064,23 @@ class ContentService:
     async def _own_comment(self, comment_id: str, actor: Actor) -> Record:
         comment = await self.store.get_comment(comment_id)
         if comment is None or comment["status"] == "deleted":
-            raise not_found("comment not found")
+            raise not_found("comment not found", "comment_not_found")
         if actor.user_id is None:
-            raise ContentError(401, "sign in to change a comment")
+            raise ContentError(401, "sign in to change a comment", code="sign_in_required")
         if comment.get("authorUserId") != actor.user_id:
-            raise ContentError(403, "only the author can change a comment")
+            raise ContentError(403, "only the author can change a comment", code="not_comment_author")
         window = (await self.get_settings())["editWindowMinutes"]
         if self.now() - comment["createdAt"] > timedelta(minutes=window):
-            raise ContentError(403, "the edit window is over")
+            raise ContentError(403, "the edit window is over", code="edit_window_over")
         return comment
 
     async def edit_comment(self, comment_id: str, data: Any, actor: Actor) -> Record:
         comment = await self._own_comment(comment_id, actor)
         body = data.get("body") if isinstance(data, dict) else None
         if not isinstance(body, str) or not body.strip():
-            raise bad("body is required", "body")
+            raise bad("body is required", "body", "comment_body_invalid")
         if len(body) > 5000:
-            raise bad("body is at most 5000 characters", "body")
+            raise bad("body is at most 5000 characters", "body", "comment_body_invalid")
         comment["body"], comment["editedAt"] = body, self.now()
         fields: Record = {"body": body, "editedAt": comment["editedAt"]}
         back = comment["status"] == "approved" and self._screened(body, await self.get_settings())
@@ -1085,7 +1092,7 @@ class ContentService:
             article = await self.store.get_article(comment["articleId"])
             if article:
                 self._notify_pending(article, comment)
-        return self.comment_json(comment)
+        return self.comment_json(comment, actor, (await self.get_settings())["editWindowMinutes"])
 
     async def delete_comment(self, comment_id: str, actor: Actor) -> None:
         comment = await self._own_comment(comment_id, actor)
@@ -1097,20 +1104,20 @@ class ContentService:
     async def report_comment(self, comment_id: str, data: Any, actor: Actor) -> None:
         comment = await self.store.get_comment(comment_id)
         if comment is None or comment["status"] != "approved":  # only a comment the public can see is reported
-            raise not_found("comment not found")
+            raise not_found("comment not found", "comment_not_found")
         article = await self.store.get_article(comment["articleId"])
         if article is None or article["status"] != "published" or article.get("commentsMode") == "hidden":
-            raise not_found("comment not found")
+            raise not_found("comment not found", "comment_not_found")
         reason = data.get("reason") if isinstance(data, dict) else None
         if not isinstance(reason, str) or not reason.strip() or len(reason) > 500:
-            raise bad("reason is required (at most 500 characters)", "reason")
+            raise bad("reason is required (at most 500 characters)", "reason", "report_reason_invalid")
         now = self.now()
         ip_hash = hash_ip(actor.ip, server_salt())
         settings = await self.get_settings()
         if actor.user_id is None and not settings["allowGuests"]:
-            raise ContentError(401, "sign in to report a comment")
+            raise ContentError(401, "sign in to report a comment", code="sign_in_required")
         if ip_hash and await self.store.count_recent_reports_by_ip(ip_hash, now - timedelta(hours=1)) >= settings["guestRateLimitPerHour"]:
-            raise ContentError(429, "too many reports, try again later")
+            raise ContentError(429, "too many reports, try again later", code="report_rate_limited")
         count = await self.store.add_report({"id": self.new_id(), "commentId": comment_id, "reason": reason.strip(),
                                              "reporterUserId": actor.user_id, "reporterIp": None if actor.user_id else ip_hash,
                                              "createdAt": now})

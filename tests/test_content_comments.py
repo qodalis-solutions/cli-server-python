@@ -3,6 +3,8 @@ rate limit, edit window, reports, one-level replies, counts, the moderation queu
 
 from __future__ import annotations
 
+from datetime import timedelta
+
 import pytest
 
 from .content_helpers import ADMIN, EDITOR, PUBLIC, STORE_KINDS, Clock, build_plugin, client_of, editor
@@ -82,7 +84,7 @@ async def test_signed_in_user_comment_is_pending_until_moderated_and_counts_trac
     assert res.status_code == 201
     comment = res.json()
     assert comment["status"] == "pending" and comment["authorName"] == "reader" and comment["parentId"] is None
-    assert set(comment) == {"id", "parentId", "authorName", "body", "createdAt", "editedAt", "status"}
+    assert set(comment) == {"id", "parentId", "authorName", "body", "createdAt", "editedAt", "status", "mine", "editableUntil"}
     assert await count(env) == 0
     # Others see nothing; the author sees their own pending comment
     assert (await env.c.get(url(env))).json() == {"items": [], "total": 0}
@@ -342,3 +344,100 @@ async def test_deleting_own_comment_is_audited_by_author():
     deleted = next(e for e in entries if e["event"] == "content.comment.delete")
     assert deleted["details"] == "byAuthor" and deleted["properties"] == {"byAuthor": True} and deleted["actor"] == "reader"
     assert "content.comment.pending" in [e["event"] for e in entries]
+
+
+# -- error codes and own comments (spec 2026-12-16) -------------------------------------------------------------------
+
+def code_of(res, status, code):
+    assert res.status_code == status, res.text
+    assert res.json()["code"] == code, res.text
+    assert res.json()["error"]
+
+
+async def test_every_public_error_row_has_its_code(env):
+    # article not found
+    code_of(await env.c.get(f"{PUBLIC}/articles/missing/comments"), 404, "article_not_found")
+    code_of(await env.c.post(f"{PUBLIC}/articles/missing/comments", headers=READER, json={"body": "x"}), 404, "article_not_found")
+    code_of(await env.c.get(f"{PUBLIC}/articles/missing"), 404, "article_not_found")
+    # not signed in
+    code_of(await env.c.post(url(env), json={"body": "hi"}), 401, "sign_in_required")
+    code_of(await env.c.patch(f"{PUBLIC}/comments/nope", json={"body": "x"}), 404, "comment_not_found")
+    # body, author name and email
+    code_of(await post(env, ""), 400, "comment_body_invalid")
+    code_of(await post(env, "x" * 5001), 400, "comment_body_invalid")
+    await settings(env, allowGuests=True, guestRateLimitPerHour=1, autoApproveUsers=True)
+    code_of(await env.c.post(url(env), json={"body": "hi"}), 400, "author_name_invalid")
+    code_of(await env.c.post(url(env), json={"body": "hi", "authorName": "Ann", "authorEmail": "nope"}), 400, "author_email_invalid")
+    # parent
+    code_of(await post(env, "x", parentId="unknown"), 400, "parent_invalid")
+    # comment rate limit
+    assert (await env.c.post(url(env), json={"body": "hi", "authorName": "Ann"})).status_code == 201
+    code_of(await env.c.post(url(env), json={"body": "again", "authorName": "Ann"}), 429, "comment_rate_limited")
+    # any other validation error
+    code_of(await env.c.get(url(env), headers=READER, params={"size": 0}), 400, "invalid")
+    # edit, delete and report
+    mine = (await post(env, "mine")).json()
+    code_of(await env.c.patch(f"{PUBLIC}/comments/{mine['id']}", headers=OTHER, json={"body": "x"}), 403, "not_comment_author")
+    code_of(await env.c.patch(f"{PUBLIC}/comments/{mine['id']}", json={"body": "x"}), 401, "sign_in_required")
+    code_of(await env.c.patch(f"{PUBLIC}/comments/{mine['id']}", headers=READER, json={"body": ""}), 400, "comment_body_invalid")
+    code_of(await env.c.post(f"{PUBLIC}/comments/{mine['id']}/report", headers=OTHER, json={"reason": ""}), 400, "report_reason_invalid")
+    code_of(await env.c.post(f"{PUBLIC}/comments/{mine['id']}/report", headers=OTHER, json={"reason": "r" * 501}), 400, "report_reason_invalid")
+    code_of(await env.c.post(f"{PUBLIC}/comments/unknown/report", headers=OTHER, json={"reason": "r"}), 404, "comment_not_found")
+    code_of(await env.c.delete(f"{PUBLIC}/comments/unknown", headers=READER), 404, "comment_not_found")
+    env.clock.advance(minutes=16)
+    code_of(await env.c.patch(f"{PUBLIC}/comments/{mine['id']}", headers=READER, json={"body": "late"}), 403, "edit_window_over")
+    code_of(await env.c.delete(f"{PUBLIC}/comments/{mine['id']}", headers=READER), 403, "edit_window_over")
+
+
+async def test_comment_mode_codes_and_report_rules(env):
+    await env.c.put(f"{ADMIN}/articles/{env.article['id']}", headers=EDITOR, json={"commentsMode": "closed"})
+    code_of(await post(env, "late"), 403, "comments_closed")
+    await env.c.put(f"{ADMIN}/articles/{env.article['id']}", headers=EDITOR, json={"commentsMode": "hidden"})
+    code_of(await post(env, "late"), 404, "comments_unavailable")
+    code_of(await env.c.get(url(env)), 404, "comments_unavailable")
+
+
+async def test_report_codes_sign_in_and_rate_limit(env):
+    await settings(env, autoApproveUsers=True, guestRateLimitPerHour=1, reportThreshold=0)
+    first, second = (await post(env, "a")).json(), (await post(env, "b")).json()
+    code_of(await env.c.post(f"{PUBLIC}/comments/{first['id']}/report", json={"reason": "r"}), 401, "sign_in_required")
+    await settings(env, allowGuests=True)
+    assert (await env.c.post(f"{PUBLIC}/comments/{first['id']}/report", json={"reason": "r"})).status_code == 204
+    code_of(await env.c.post(f"{PUBLIC}/comments/{second['id']}/report", json={"reason": "r"}), 429, "report_rate_limited")
+
+
+async def test_admin_errors_carry_codes_too(env):
+    code_of(await env.c.get(f"{ADMIN}/comments", headers=EDITOR, params={"status": "bogus"}), 400, "invalid")
+    code_of(await env.c.get(f"{ADMIN}/articles/missing", headers=EDITOR), 404, "not_found")
+    code_of(await env.c.put(f"{ADMIN}/settings", headers=EDITOR, json={"maxLinks": -1}), 400, "invalid")
+
+
+async def test_mine_and_editable_until_for_author_other_user_guest_and_window_off(env):
+    await settings(env, autoApproveUsers=True, allowGuests=True)
+    created = await post(env, "mine")
+    c = created.json()
+    assert created.status_code == 201 and c["mine"] is True and "authorUserId" not in c
+    expected = (env.clock.now() + timedelta(minutes=15)).strftime("%Y-%m-%dT%H:%M:%S.") + "000Z"
+    assert c["editableUntil"] == expected
+
+    def only(res):
+        return next(i for i in res.json()["items"] if i["id"] == c["id"])
+
+    as_author = only(await env.c.get(url(env), headers=READER))
+    assert as_author["mine"] is True and as_author["editableUntil"] == expected
+    as_other = only(await env.c.get(url(env), headers=OTHER))
+    assert as_other["mine"] is False and as_other["editableUntil"] is None
+    as_guest = only(await env.c.get(url(env)))
+    assert as_guest["mine"] is False and as_guest["editableUntil"] is None and "mine" in as_guest
+    edited = await env.c.patch(f"{PUBLIC}/comments/{c['id']}", headers=READER, json={"body": "fixed"})
+    assert edited.json()["mine"] is True and edited.json()["editableUntil"] == expected
+    # A date in the past is still returned
+    env.clock.advance(minutes=60)
+    assert only(await env.c.get(url(env), headers=READER))["editableUntil"] == expected
+    # A guest's own comment is never "mine"
+    guest = await env.c.post(url(env), json={"body": "hi", "authorName": "Ann"})
+    assert guest.json()["mine"] is False and guest.json()["editableUntil"] is None
+    # Editing off: mine, but no date
+    await settings(env, editWindowMinutes=0)
+    off = only(await env.c.get(url(env), headers=READER))
+    assert off["mine"] is True and off["editableUntil"] is None
