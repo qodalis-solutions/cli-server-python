@@ -68,7 +68,7 @@ async def test_source_fields_round_trip_and_defaults(env):
     ("excludeUrlPatterns", "x"), ("excludeUrlPatterns", [""]), ("excludeUrlPatterns", ["a" * 201]), ("excludeUrlPatterns", ["a"] * 21),
     ("excludeUrlPatterns", [1]), ("maxAgeDays", 0), ("maxAgeDays", 3651), ("maxAgeDays", "5"), ("maxAgeDays", True),
     ("shortName", "x" * 33), ("color", "red"), ("color", "#12345"), ("color", "#12345g"), ("website", "ftp://x"), ("website", "/relative"),
-    ("website", "https://x.com/" + "a" * 300), ("group", "bad group"), ("group", "x" * 65), ("group", "a.b"),
+    ("website", "https://x.com/" + "a" * 300), ("group", "bad group"), ("group", "x" * 65), ("group", "-a"),
 ])
 async def test_source_field_validation(env, field, value):
     res = await env.c.post(f"{ADMIN}/sources", json={"name": "F", "feedUrl": URL, field: value})

@@ -22,7 +22,6 @@ _TAXONOMY = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
 _EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 _URL = re.compile(r"^https?://\S+$", re.IGNORECASE)
 _SOURCE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
-_GROUP = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 _COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
 
 AuditFn = Callable[[dict[str, Any]], Awaitable[None]]
@@ -806,8 +805,8 @@ class ContentService:
                 raise bad("color must look like #rrggbb", "color")
             if name == "website" and not _URL.match(value):
                 raise bad("website must be an absolute http(s) URL", "website")
-            if name == "group" and not _GROUP.match(value):
-                raise bad("group must be 1-64 characters of letters, digits, _ -", "group")
+            if name == "group" and not _SOURCE_ID.match(value):
+                raise bad("group must be 1-64 characters of letters, digits, . _ -", "group")
             out[name] = value
         return out
 
