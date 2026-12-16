@@ -352,6 +352,18 @@ class TestRunOnStart:
             await scheduler.stop()
         assert job.calls == 2
 
+    async def test_job_registered_after_start_honours_run_on_start(self, scheduler):
+        await scheduler.start()
+        eager, lazy, cron = CountingJob(), CountingJob(), CountingJob()
+        scheduler.register(eager, CliJobOptions(name="eager", interval="1h", run_on_start=True))
+        scheduler.register(lazy, CliJobOptions(name="lazy", interval="1h"))
+        scheduler.register(cron, CliJobOptions(name="cron", schedule="0 3 * * *", run_on_start=True))
+        await until(lambda: eager.calls == 1 and cron.calls == 1)
+        await settle()
+        assert (eager.calls, lazy.calls, cron.calls) == (1, 0, 1)
+        # It keeps its normal schedule afterwards.
+        assert scheduler.jobs["eager"].next_run_at is not None
+
     async def test_run_on_start_takes_a_slot(self, scheduler, storage):
         job = GateJob()
         scheduler.register(job, CliJobOptions(name="manual", run_on_start=True))

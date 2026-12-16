@@ -318,7 +318,16 @@ class CliJobScheduler:
             except RuntimeError:
                 logger.warning("Job '%s' registered outside the event loop after start: not scheduled", job_id)
             else:
-                self._schedule_next(reg)
+                # As start() would have, including its run on start
+                run_on_start = reg.options.run_on_start and self._due_on_start(
+                    reg, datetime.datetime.now(datetime.UTC)
+                )
+                if reg.options.interval and not reg.options.schedule:
+                    self._schedule_next(reg, run_now=run_on_start)
+                else:
+                    self._schedule_next(reg)
+                    if run_on_start:
+                        self._launch(reg, self._admit(reg))
         return job_id
 
     async def start(self) -> None:
