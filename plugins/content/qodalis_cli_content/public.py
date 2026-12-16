@@ -4,15 +4,16 @@ public, max-age`` (304 for ``If-None-Match``)."""
 
 from __future__ import annotations
 
+import inspect
 from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import JSONResponse, RedirectResponse
 
-from .common import CONTENT_PUBLIC_PREFIX, bad
+from .common import CONTENT_PUBLIC_PREFIX, ContentError, bad
 from .feeds import FEED_SIZE, SITEMAP_LIMIT, atom, rss, sitemap
 from .http import actor_of, cached, guarded, json_body, json_bytes
-from .service import ContentService
+from .service import Actor, ContentCommenter, ContentService
 
 
 def _int(value: Optional[str], default: int, name: str) -> int:
@@ -29,6 +30,27 @@ def create_public_router(service: ContentService) -> APIRouter:
         await service.ready()
 
     router = APIRouter(dependencies=[Depends(ready)])
+
+    async def caller(request: Request) -> Actor:
+        """The commenting caller: the host's ``commenter`` hook when set (never the CLI principal), else the CLI principal."""
+        hook = service.commenter
+        if hook is None:
+            return actor_of(request)
+        ip = request.client.host if request.client else None
+        try:
+            found = hook(request)
+            if inspect.isawaitable(found):
+                found = await found
+        except Exception:  # noqa: BLE001 - never anonymous access
+            service.log.exception("content: the commenter hook failed")
+            raise ContentError(500, "the commenter hook failed", code="internal_error") from None
+        if found is None:
+            return Actor(ip=ip, can_fn=lambda _p: False)
+        user_id = str(getattr(found, "user_id", "") or "").strip()
+        name = str(getattr(found, "name", "") or "").strip()[:80].strip()
+        if not user_id or not name:
+            raise bad("the commenter needs a user id and a name", code="invalid")
+        return Actor(name=name, user_id=user_id, can_fn=lambda _p: False, ip=ip)
 
     def get(path: str) -> Any:
         """A public GET route (HEAD works too)."""
@@ -72,7 +94,7 @@ def create_public_router(service: ContentService) -> APIRouter:
     async def list_comments(slug: str, request: Request) -> Any:
         page = _int(request.query_params.get("page"), 1, "page")
         size = _int(request.query_params.get("size"), 20, "size")
-        actor = actor_of(request)
+        actor = await caller(request)
         result = await service.list_public_comments(slug, page, size, actor)
         # A signed-in reader also sees their own pending comments: not shared by caches
         if actor.user_id:
@@ -82,24 +104,24 @@ def create_public_router(service: ContentService) -> APIRouter:
     @router.post("/articles/{slug}/comments")
     @guarded
     async def create_comment(slug: str, request: Request) -> Any:
-        comment = await service.create_comment(slug, await json_body(request), actor_of(request))
+        comment = await service.create_comment(slug, await json_body(request), await caller(request))
         return JSONResponse(comment, status_code=201, headers={"Cache-Control": "no-store"})
 
     @router.patch("/comments/{comment_id}")
     @guarded
     async def edit_comment(comment_id: str, request: Request) -> Any:
-        return JSONResponse(await service.edit_comment(comment_id, await json_body(request), actor_of(request)), headers={"Cache-Control": "no-store"})
+        return JSONResponse(await service.edit_comment(comment_id, await json_body(request), await caller(request)), headers={"Cache-Control": "no-store"})
 
     @router.delete("/comments/{comment_id}")
     @guarded
     async def delete_comment(comment_id: str, request: Request) -> Any:
-        await service.delete_comment(comment_id, actor_of(request))
+        await service.delete_comment(comment_id, await caller(request))
         return Response(status_code=204, headers={"Cache-Control": "no-store"})
 
     @router.post("/comments/{comment_id}/report")
     @guarded
     async def report_comment(comment_id: str, request: Request) -> Any:
-        await service.report_comment(comment_id, await json_body(request), actor_of(request))
+        await service.report_comment(comment_id, await json_body(request), await caller(request))
         return Response(status_code=204, headers={"Cache-Control": "no-store"})
 
     async def feed_parts(request: Request) -> tuple[list[dict[str, Any]], dict[str, str], Optional[str], Optional[str]]:
