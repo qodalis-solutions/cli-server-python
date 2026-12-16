@@ -4,6 +4,11 @@ Notable changes to the Python CLI server packages (`qodalis-cli-server`, `qodali
 `qodalis-cli-server-plugin-*`). Every package shares one version with the .NET and Node servers (`1.0.0b19` is
 PEP 440 for `1.0.0-beta.19`).
 
+## 1.0.0b47
+
+- **Content**: `importOnStart` runs each source's import shortly after start instead of a full interval later; comment list answers send `Vary: Authorization, Cookie` (spec web-cli `docs/superpowers/specs/2026-12-16-content-import-on-start-design.md`).
+- **Jobs**: a job registered after the scheduler started honours `runOnStart`, as at start.
+
 ## 1.0.0b46
 
 - **Content, who comments**: a `commenter` option lets the host say who the caller of the public comment routes is (`{ userId, name }`, or none when signed out), for sites whose readers are not CLI users; the name is the public author name, so an account's email never has to be shown. Without it nothing changes (spec web-cli `docs/superpowers/specs/2026-12-16-content-commenter-design.md`).
