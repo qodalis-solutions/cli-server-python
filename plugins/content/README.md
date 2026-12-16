@@ -118,13 +118,31 @@ errors are `{ "error", "field"? }` (400 invalid, 404, 409 slug taken or stale re
 List filters: `status`, `kind`, `language`, `category` (id or slug), `tag`, `source`, `q` (title, excerpt, body),
 `taxonomy.<key>=<value>`, `page`, `size` (at most 100), `sort` (`publishedAt`, `-publishedAt`, `updatedAt`, `-updatedAt`, `title`).
 
+### Import options
+
+Source fields (all optional, also `add_source` arguments in snake_case): `excludeUrlPatterns` (up to 20 case-insensitive substrings of
+the link, 1-200 chars; matching items are skipped), `maxAgeDays` (1-3650 or `null`; older items are skipped), `shortName` (max 32),
+`color` (`#rrggbb`), `website` (absolute http(s), max 300), `group` (same pattern as source ids, max 64: sources of one group are
+language variants of one publication). Skipped items are not stored (no tombstone) and are skipped before the dedupe. `publishedAt` is
+`min(item date, now)`. With `allowImages`, an item without an enclosure or media image takes the first absolute http(s)
+`<img src>` (max 700 chars) of its description or content. `CliContentBuilder().on_import(hook)` (or the `on_import` plugin option)
+registers one sync or async callback for every new item before it is saved: `hook(ctx: ContentImportContext)` with `ctx.source`,
+`title`, `excerpt`, `source_url`, `language`, mutable `terms` and `categories`, and `skip`; an exception fails that item only
+(logged, counted in the source's `lastError`). `CliContentBuilder().background(False)` (option `background=False`) registers no
+`content-import:*` / `content-publish-scheduled` jobs in this process (another process with the same store runs them); "fetch now"
+still imports inline and code sources are still upserted. Schema: migration `2` of `qcli-content` adds the nullable columns
+`ExcludeUrlPatterns`, `MaxAgeDays`, `ShortName`, `Color`, `Website` and `Group` to `QcliContentSources`.
+
 ## Public API — `/api/qcli/content/public`
 
 Anonymous, published articles with `publishedAt <= now` only: `GET /articles`, `GET /articles/{slug}`,
 `GET /articles/{slug}/comments`, `POST /articles/{slug}/comments`, `PATCH|DELETE /comments/{id}`,
 `POST /comments/{id}/report`, `GET /feed.xml` (RSS 2.0, newest 50; `language`, `category`), `GET /atom.xml`,
 `GET /sitemap.xml`. Responses carry `ETag` and `Cache-Control: public, max-age=60` (`cache_max_age`); `If-None-Match` gets
-`304`. On a server protected by the users plugin these paths are served without sign-in (the plugin declares them as
+`304`. Articles and the detail carry `source: { id, name, shortName, color, website }` (`null` without a source). `GET /articles`:
+`taxonomy.<key>=A,B` (OR within a key), `match=any|all` (default `all`; `400` otherwise), and `languageFallback=<lang>` with `language`
+(per source group: the sources in `language`, else in the fallback language, else the group's first source by id; articles without a
+source use the plain language filter). On a server protected by the users plugin these paths are served without sign-in (the plugin declares them as
 `public_cli_routes`, which must lie under the plugin's own extra router and never on the CLI's own API or another plugin's mount); a valid sign-in is still recognized, so a signed-in reader comments as themselves.
 
 ## Terminal commands

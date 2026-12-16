@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import functools
 import http.client
+import inspect
 import ipaddress
 import re
 import socket
@@ -14,7 +15,8 @@ import threading
 import time
 import ssl
 import urllib.parse
-from datetime import datetime, timezone
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from typing import Any, Awaitable, Callable, Optional
 from xml.etree import ElementTree as ET
@@ -31,6 +33,26 @@ MAX_FEED_BYTES = 8 * 1024 * 1024
 
 #: ``async def fetcher(url, timeout) -> bytes``: how a feed is read (tests give recorded files).
 Fetcher = Callable[[str, float], Awaitable[bytes]]
+
+_IMG = re.compile(r"<img\b[^>]*?\bsrc\s*=\s*(?:\"([^\"]*)\"|'([^']*)')", re.IGNORECASE | re.DOTALL)
+
+
+@dataclass
+class ContentImportContext:
+    """What the host's ``on_import`` hook sees for each new item, before it is saved.  ``terms`` (taxonomy key -> values)
+    and ``categories`` are prefilled from the source and may be changed; set ``skip`` to drop the item."""
+
+    source: Record
+    title: str
+    excerpt: Optional[str]
+    source_url: str
+    language: str
+    terms: dict[str, list[str]] = field(default_factory=dict)
+    categories: list[str] = field(default_factory=list)
+    skip: bool = False
+
+
+ImportHook = Callable[[ContentImportContext], Any]
 
 _ATOM = "{http://www.w3.org/2005/Atom}"
 _MEDIA = "{http://search.yahoo.com/mrss/}"
@@ -267,6 +289,16 @@ def _parse_xml(data: bytes) -> Optional[ET.Element]:
     return roots[0] if roots else None
 
 
+def _first_image(html_text: str) -> Optional[str]:
+    """The first ``<img src>`` of an HTML fragment, when it is an absolute http(s) URL of at most 700 characters."""
+    import html as _html
+
+    match = _IMG.search(html_text or "")
+    if not match:
+        return None
+    return _safe_image(_html.unescape(match.group(1) if match.group(1) is not None else match.group(2)))
+
+
 def _safe_image(url: Optional[str]) -> Optional[str]:
     """An image URL is kept only when it is http(s) and at most 700 characters."""
     url = (url or "").strip()
@@ -302,6 +334,7 @@ def parse_feed(data: bytes) -> list[Record]:
             "summary": _child_text(element, "description", "summary") or _child_text(element, "content", "encoded"),
             "date": _item_date(element),
             "image": _safe_image(_item_image(element)),
+            "html": " ".join(t for t in (_child_text(element, "description", "summary"), _child_text(element, "content", "encoded")) if t),
         })
     return items
 
@@ -309,8 +342,13 @@ def parse_feed(data: bytes) -> list[Record]:
 class ContentImporter:
     """Runs sources: :meth:`run` fetches one, :meth:`sync_job` keeps its job with the jobs plugin's scheduler."""
 
-    def __init__(self, service: ContentService, fetcher: Optional[Fetcher] = None, allow_private_hosts: bool = False) -> None:
+    def __init__(self, service: ContentService, fetcher: Optional[Fetcher] = None, allow_private_hosts: bool = False,
+                 on_import: Optional[ImportHook] = None, background: bool = True) -> None:
         self.service = service
+        #: Runs for every new item before it is saved (see :class:`ContentImportContext`).
+        self.on_import = on_import
+        #: False: this process registers no import or publishing jobs (another process with the same store runs them).
+        self.background = background
         self.fetcher: Fetcher = fetcher or functools.partial(default_fetcher, allow_private=allow_private_hosts)
         self.scheduler: Any = None
 
@@ -324,6 +362,7 @@ class ContentImporter:
         if source is None:
             raise ContentError(404, "source not found")
         fetched = added = skipped = 0
+        item_errors: list[str] = []
         error: Optional[str] = None
         try:
             _check_url(source["feedUrl"])
@@ -345,11 +384,14 @@ class ContentImporter:
                         skipped += 1
                 except Exception as exc:  # noqa: BLE001 - one bad item never stops the run
                     skipped += 1
+                    item_errors.append(str(exc) or type(exc).__name__)
                     self.service.log.warning("content: item of %s skipped: %s", source_id, exc)
         except ContentError as exc:
             error = exc.message
         except Exception as exc:  # noqa: BLE001 - recorded on the source
             error = str(exc) or type(exc).__name__
+        if error is None and item_errors:
+            error = f"{len(item_errors)} item(s) failed: {item_errors[0]}"
         current = await store.get_source(source_id)
         if current is not None:  # a source deleted meanwhile stays deleted
             current["lastFetchedAt"] = self.service.now()
@@ -370,22 +412,41 @@ class ContentImporter:
         title = strip_html(item["title"])[:500]
         if not link or not title or len(link) > MAX_SOURCE_URL or not re.match(r"^https?://", link, re.IGNORECASE):
             return False
+        now = service.now()
+        dated = item["date"]
+        if any(p.lower() in link.lower() for p in source.get("excludeUrlPatterns") or []):
+            return False
+        if source.get("maxAgeDays") and dated is not None and dated < now - timedelta(days=int(source["maxAgeDays"])):
+            return False
         if await service.store.get_article_by_source_url(link):
             return False
-        now = service.now()
         length = int(source.get("summaryLength") or 300)
+        cover = None
+        if source.get("allowImages"):
+            cover = item["image"] or _first_image(item.get("html") or item["summary"])
         article: Record = {
             "id": service.new_id(), "kind": "link", "slug": await service._unique_slug(slugify(title) or "link"), "title": title,
             "excerpt": cut_summary(strip_html(item["summary"]), length) or None, "body": None, "sourceUrl": link,
-            "sourceId": source["id"], "coverUrl": item["image"] if source.get("allowImages") else None,
+            "sourceId": source["id"], "coverUrl": cover,
             "language": source.get("language") or "en", "authors": [],
             "status": "draft" if source.get("requireApproval") else "published", "publishAt": None,
-            "publishedAt": item["date"] or now, "createdAt": now, "updatedAt": now,
+            "publishedAt": min(dated, now) if dated else now, "createdAt": now, "updatedAt": now,
             "createdBy": f"importer:{source['id']}", "updatedBy": f"importer:{source['id']}", "metaTitle": None,
             "metaDescription": None, "canonicalUrl": None, "ogImageUrl": None,
             "commentsMode": (await service.get_settings())["defaultCommentsMode"], "commentCount": 0, "revision": 1,
             "categories": list(categories), "tags": [], "terms": {k: list(v) for k, v in (source.get("terms") or {}).items()},
         }
+        if self.on_import is not None:
+            ctx = ContentImportContext(source=source, title=title, excerpt=article["excerpt"], source_url=link, language=article["language"],
+                                       terms={k: list(v) for k, v in article["terms"].items()}, categories=list(article["categories"]))
+            result = self.on_import(ctx)
+            if inspect.isawaitable(result):
+                await result
+            if ctx.skip:
+                return False
+            article["terms"] = service._check_terms(
+                {k: sorted(v) if isinstance(v, (set, frozenset)) else list(v) for k, v in ctx.terms.items()})
+            article["categories"] = await self._known_categories(list(ctx.categories))
         try:
             await service.store.save_article(article)
         except ContentError:
@@ -405,7 +466,7 @@ class ContentImporter:
     async def sync_job(self, source: Record) -> None:
         """Registers the source's job (or updates its interval); a no-op without a scheduler."""
         scheduler = self.scheduler
-        if scheduler is None:
+        if scheduler is None or not self.background:
             return
         from qodalis_cli_server_abstractions.jobs import CliJobOptions
 

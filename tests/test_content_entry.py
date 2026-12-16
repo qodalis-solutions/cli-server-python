@@ -62,7 +62,7 @@ def test_entry_on_the_databases_plugin_keeps_the_content_in_its_database(tmp_pat
     db = sqlite3.connect(tmp_path / "data" / "plugin-data" / "databases" / "main.db")
     try:
         assert db.execute('SELECT "Title" FROM "QcliContentArticles"').fetchall() == [("Persisted",)]
-        assert db.execute('SELECT "Source" FROM "QcliMigrations"').fetchall() == [("qcli-content",)]
+        assert db.execute('SELECT "Source" FROM "QcliMigrations"').fetchall() == [("qcli-content",), ("qcli-content",)]
     finally:
         db.close()
 

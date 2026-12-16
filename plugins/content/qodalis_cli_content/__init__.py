@@ -25,7 +25,7 @@ from .common import (
 )
 from .console_page import CONTENT_CONSOLE_PAGE, CONTENT_CONSOLE_PREFIX, content_page
 from .controller import create_content_router
-from .importer import ContentImporter, default_fetcher, parse_feed
+from .importer import ContentImportContext, ContentImporter, default_fetcher, parse_feed
 from .memory_store import MemoryContentStore
 from .public import create_public_router
 from .service import Actor, ContentService
@@ -35,7 +35,7 @@ __all__ = [
     "Actor", "ArticleQuery", "COMMENTS_MODERATE", "CONTENT_ADMIN", "CONTENT_CONSOLE_PAGE", "CONTENT_CONSOLE_PREFIX",
     "CONTENT_MIGRATION_SOURCE", "CONTENT_PERMISSION_ENTRIES", "CONTENT_PREFIX", "CONTENT_PUBLIC_PREFIX", "CONTENT_PUBLISH",
     "CONTENT_READ", "CONTENT_SOURCES", "CONTENT_WRITE", "CliContentBuilder", "CliContentCommandProcessor", "CliContentPlugin",
-    "CommentQuery", "ContentError", "ContentImporter", "ContentService", "ContentStore", "MemoryContentStore", "content_page",
+    "CommentQuery", "ContentError", "ContentImportContext", "ContentImporter", "ContentService", "ContentStore", "MemoryContentStore", "content_page",
     "create_content_router", "create_public_router", "default_fetcher", "parse_feed", "slugify",
 ]
 

@@ -91,14 +91,17 @@ class Clock:
 
 
 class Feeds:
-    """A fetcher serving recorded files by URL (never the network); counts the calls."""
+    """A fetcher serving recorded files by URL (never the network); counts the calls.  ``inline`` holds feeds given as bytes."""
 
     def __init__(self, files: Optional[dict[str, str]] = None) -> None:
         self.files = dict(files or {})
+        self.inline: dict[str, bytes] = {}
         self.calls: list[str] = []
 
     async def __call__(self, url: str, timeout: float) -> bytes:
         self.calls.append(url)
+        if url in self.inline:
+            return self.inline[url]
         if url not in self.files:
             raise OSError(f"no recorded feed for {url}")
         return fixture_bytes(self.files[url])
@@ -141,6 +144,10 @@ def build_plugin(kind: str = "memory", clock: Optional[Clock] = None, feeds: Opt
         builder.public_api_base_url(options.pop("public_api_base_url"))
     if "feed_title" in options:
         builder.feed_title(options.pop("feed_title"), options.pop("feed_description", None))
+    if "on_import" in options:
+        builder.on_import(options.pop("on_import"))
+    if "background" in options:
+        builder.background(options.pop("background"))
     for source in options.pop("sources", []):
         builder.add_source(**source)
     plugin = builder.build()

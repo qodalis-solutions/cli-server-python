@@ -28,8 +28,15 @@ class ArticleQuery:
     source: Optional[str] = None
     #: Case-insensitive substring of the title, excerpt and body.
     q: Optional[str] = None
-    #: ``{taxonomy: value}``.
-    terms: dict[str, str] = field(default_factory=dict)
+    #: ``{taxonomy: [values]}``: any of the values of a key matches (OR within a key).
+    terms: dict[str, list[str]] = field(default_factory=dict)
+    #: ``False``: every taxonomy key must match; ``True``: one matching key is enough (OR across keys).
+    match_any: bool = False
+    #: Language fallback (public API): when set, ``language`` applies to articles without a known source, and an
+    #: imported article is listed only when its source id is in ``language_sources``.  ``language_known_sources`` is
+    #: every source id that exists (an article of a deleted source counts as sourceless).
+    language_sources: Optional[list[str]] = None
+    language_known_sources: list[str] = field(default_factory=list)
     #: Only ``published`` articles with ``publishedAt <= now`` (the public API).
     published_before: Optional[datetime] = None
     published_from: Optional[datetime] = None

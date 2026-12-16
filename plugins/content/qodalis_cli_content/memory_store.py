@@ -105,8 +105,18 @@ class MemoryContentStore(ContentStore):
             return False
         if q.kind and a["kind"] != q.kind:
             return False
-        if q.language and (a.get("language") or "").lower() != q.language.lower():
-            return False
+        if q.language:
+            lang_ok = (a.get("language") or "").lower() == q.language.lower()
+            if q.language_sources is None:
+                if not lang_ok:
+                    return False
+            else:
+                sid = a.get("sourceId")
+                if sid is None or sid not in q.language_known_sources:
+                    if not lang_ok:
+                        return False
+                elif sid not in q.language_sources:
+                    return False
         if q.source and a.get("sourceId") != q.source:
             return False
         if q.tag and q.tag.strip().lower() not in a.get("tags", []):
@@ -115,8 +125,13 @@ class MemoryContentStore(ContentStore):
             cat = self._categories.get(q.category) or next((c for c in self._categories.values() if c["slug"] == q.category), None)
             if cat is None or cat["id"] not in a.get("categories", []):
                 return False
-        for taxonomy, value in q.terms.items():
-            if not any(k.lower() == taxonomy.lower() and value.lower() in [v.lower() for v in vs] for k, vs in (a.get("terms") or {}).items()):
+        if q.terms:
+            def has(taxonomy: str, values: list[str]) -> bool:
+                wanted = {v.lower() for v in values}
+                return any(k.lower() == taxonomy.lower() and wanted & {v.lower() for v in vs} for k, vs in (a.get("terms") or {}).items())
+
+            checks = [has(taxonomy, values) for taxonomy, values in q.terms.items()]
+            if not (any(checks) if q.match_any else all(checks)):
                 return False
         if q.q:
             needle = q.q.lower()
