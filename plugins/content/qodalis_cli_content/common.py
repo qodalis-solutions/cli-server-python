@@ -55,29 +55,34 @@ DEFAULT_SETTINGS: dict[str, Any] = {
 CONTENT_MIGRATION_SOURCE = "qcli-content"
 
 
-class ContentError(Exception):
-    """A refused request: ``status`` (400 invalid, 404 unknown, 409 conflict, 429 too many), ``message``, and the
-    ``field`` it is about.  Answered as ``{"error": message, "field": field}``."""
+_DEFAULT_CODES = {400: "invalid", 401: "sign_in_required", 403: "forbidden", 404: "not_found", 409: "conflict", 429: "too_many_requests"}
 
-    def __init__(self, status: int, message: str, field: Optional[str] = None) -> None:
+
+class ContentError(Exception):
+    """A refused request: ``status`` (400 invalid, 404 unknown, 409 conflict, 429 too many), ``message``, the ``field`` it is
+    about and a stable snake_case ``code`` clients translate by (defaults per status: ``invalid``, ``not_found``,
+    ``forbidden``, ``conflict``, ``too_many_requests``).  Answered as ``{"error": message, "code": code, "field": field}``."""
+
+    def __init__(self, status: int, message: str, field: Optional[str] = None, code: Optional[str] = None) -> None:
         super().__init__(message)
         self.status = status
         self.message = message
         self.field = field
+        self.code = code or _DEFAULT_CODES.get(status, "invalid")
 
     def body(self) -> dict[str, Any]:
-        out: dict[str, Any] = {"error": self.message}
+        out: dict[str, Any] = {"error": self.message, "code": self.code}
         if self.field:
             out["field"] = self.field
         return out
 
 
-def bad(message: str, field: Optional[str] = None) -> ContentError:
-    return ContentError(400, message, field)
+def bad(message: str, field: Optional[str] = None, code: Optional[str] = None) -> ContentError:
+    return ContentError(400, message, field, code)
 
 
-def not_found(message: str = "not found") -> ContentError:
-    return ContentError(404, message)
+def not_found(message: str = "not found", code: Optional[str] = None) -> ContentError:
+    return ContentError(404, message, None, code)
 
 
 # -- ids and times --------------------------------------------------------------------------------------------------

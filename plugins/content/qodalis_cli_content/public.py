@@ -64,7 +64,7 @@ def create_public_router(service: ContentService) -> APIRouter:
             if current is not None:
                 return RedirectResponse(f"{CONTENT_PUBLIC_PREFIX}/articles/{current}", status_code=301,
                                         headers={"Cache-Control": f"public, max-age={service.cache_max_age}"})
-            return JSONResponse({"error": "article not found"}, status_code=404, headers={"Cache-Control": "no-store"})
+            return JSONResponse({"error": "article not found", "code": "article_not_found"}, status_code=404, headers={"Cache-Control": "no-store"})
         return reply(request, await service.public_view(article))
 
     @get("/articles/{slug}/comments")
