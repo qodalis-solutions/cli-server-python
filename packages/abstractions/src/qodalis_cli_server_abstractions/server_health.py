@@ -17,6 +17,7 @@ import asyncio
 import datetime
 import inspect
 import os
+import re
 import threading
 import time
 from dataclasses import dataclass
@@ -36,6 +37,7 @@ __all__ = [
     "CliServiceHealth",
     "ICliAttentionProvider",
     "iso_time",
+    "normalize_time",
 ]
 
 #: Environment fallbacks of the app info (read once at start): a Docker build arg is enough.
@@ -63,6 +65,23 @@ def iso_time(value: datetime.datetime | float | None) -> str | None:
         value = datetime.datetime.fromtimestamp(float(value), tz=datetime.timezone.utc)
     utc = value.astimezone(datetime.timezone.utc) if value.tzinfo else value.replace(tzinfo=datetime.timezone.utc)
     return utc.strftime("%Y-%m-%dT%H:%M:%S.") + f"{utc.microsecond // 1000:03d}Z"
+
+
+def normalize_time(value: Optional[str]) -> Optional[str]:
+    """An ISO 8601 time as the servers write it (``2026-12-17T08:00:00.000Z``); ``None`` when it is not a date (as
+    .NET).  A time without an offset is UTC."""
+    if not value:
+        return None
+    text = value.strip()
+    if text[-1:] in ("Z", "z"):
+        text = text[:-1] + "+00:00"
+    # Python 3.10's fromisoformat takes 3 or 6 decimals only: keep at most 6, padded
+    text = re.sub(r"\.(\d+)", lambda m: "." + (m.group(1) + "000000")[:6], text, count=1)
+    try:
+        parsed = datetime.datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    return iso_time(parsed)
 
 
 # --------------------------------------------------------------------------------------------------- app info
@@ -95,10 +114,11 @@ class CliAppInfo:
             text = str(value).strip() if value is not None else ""
             return text or None
 
+        built = clean(app.built_at)
         return cls(
             name=clean(app.name),
             version=clean(app.version) or clean(environ.get(APP_VERSION_ENV)),
-            built_at=clean(app.built_at) or clean(environ.get(APP_BUILT_AT_ENV)),
+            built_at=normalize_time(built if built is not None else clean(environ.get(APP_BUILT_AT_ENV))),
         )
 
     def to_dict(self, started_at: str | None = None) -> dict[str, Any]:
