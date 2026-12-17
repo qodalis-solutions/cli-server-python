@@ -10,6 +10,8 @@ from typing import Any
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import JSONResponse
 
+from qodalis_cli_server_abstractions import CliAppInfo, iso_time
+
 from ..services.status_history import StatusHistory, memory_usage_mb
 from ..services.system_memory import read_system_memory
 
@@ -30,12 +32,15 @@ def status_snapshot(
     metrics, the machine's (or container's) memory, the latest CPU sample and
     the counts."""
     latest = status_history.samples[-1] if status_history is not None and status_history.samples else None
+    started_at = datetime.fromtimestamp(start_time, tz=timezone.utc).isoformat()
+    app_info = getattr(builder, "app_info", None)
     return {
         "uptimeSeconds": time.time() - start_time,
         "memoryUsageMb": memory_usage_mb(),
         **read_system_memory(),
         "cpuUsagePercent": latest.get("cpuPercent") if latest is not None else None,
-        "startedAt": datetime.fromtimestamp(start_time, tz=timezone.utc).isoformat(),
+        "startedAt": started_at,
+        "app": (app_info or CliAppInfo()).to_dict(started_at),
         "platform": "python",
         "platformVersion": platform.python_version(),
         "os": f"{platform.system()} {platform.release()}",
@@ -87,6 +92,20 @@ def create_status_router(
             "intervalSeconds": history.interval,
             "samples": history.history(window),
         }
+
+    @router.get("/status/services")
+    async def get_status_services(_user: dict[str, Any] = Depends(auth_dependency)) -> dict[str, Any]:
+        """The outside services the host reports (``builder.service_health``): failing first, then by name."""
+        health = getattr(builder, "service_health", None)
+        return {"items": health.state() if health is not None else []}
+
+    @router.get("/attention")
+    async def get_attention(_user: dict[str, Any] = Depends(auth_dependency)) -> dict[str, Any]:
+        """What needs attention (``builder.attention``): errors first, then newest first; cached for 30 seconds."""
+        attention = getattr(builder, "attention", None)
+        if attention is None:
+            return {"items": [], "generatedAt": iso_time(time.time())}
+        return await attention.get()
 
     return router
 

@@ -24,6 +24,8 @@ from ..permissions import (
 from ..config.cli_config_registry import CliConfigRegistry
 from ..config.cli_config_service import CliConfigService
 from ..restart.cli_server_restart import CliServerRestart
+from qodalis_cli_server_abstractions import CliAppInfo, CliAttentionService, CliServiceHealth
+from ..server_health import ServicesAttentionProvider
 from ..notifications.cli_notification_service import CliNotificationService
 from ..server_plugins.cli_server_plugins import CliServerPlugins, resolve_data_dir
 from ..services.cli_command_registry import CliCommandRegistry
@@ -102,6 +104,16 @@ class CliBuilder:
         #: "requiredPermission"?, "data"?})`` adds or updates the notification of a key, ``resolve(key)`` removes it once
         #: the condition ended.  Kept in ``<data_dir>/notifications.json``.
         self.notifications = CliNotificationService()
+        #: The host application's name, version and build time (``GET /status`` ``app``): set from
+        #: ``CliServerOptions.app`` and the ``QCLI_APP_VERSION`` / ``QCLI_APP_BUILT_AT`` environment.
+        self.app_info = CliAppInfo.resolve()
+        #: The outside services the host depends on (``GET /api/v1/qcli/status/services``): ``register(id, name)``,
+        #: ``report_ok(id)``, ``report_failure(id, error)``.
+        self.service_health = CliServiceHealth()
+        #: What needs attention (``GET /api/v1/qcli/attention``, the ``attention`` command): ``register(provider)``.
+        #: The failing outside services are a built-in contributor; the jobs plugin adds its failing jobs.
+        self.attention = CliAttentionService()
+        self.attention.register(ServicesAttentionProvider(self.service_health))
         self._server_plugins: Any = CliServerPlugins(resolve_data_dir(), False)
         #: Whether callers who are not signed in may install, update and remove plugins and change settings (the
         #: ``config`` command, ``config_set``, ``admin plugins install``, ``admin console install``): false by

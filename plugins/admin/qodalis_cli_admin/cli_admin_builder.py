@@ -635,6 +635,8 @@ class CliAdminBuilder:
             module_registry=module_registry,
             status_history=status_history,
             route_permissions=[
+                CliRoutePermission(path="/api/v1/qcli/status/services", read="admin:access", write="admin:access"),
+                CliRoutePermission(path="/api/v1/qcli/attention", read="admin:access", write="admin:access"),
                 CliRoutePermission(
                     path="/api/v1/qcli/config", read=CliConfigPermissions.READ, write=CliConfigPermissions.WRITE,
                 ),
