@@ -4,6 +4,10 @@ Notable changes to the Python CLI server packages (`qodalis-cli-server`, `qodali
 `qodalis-cli-server-plugin-*`). Every package shares one version with the .NET and Node servers (`1.0.0b19` is
 PEP 440 for `1.0.0-beta.19`).
 
+## 1.0.0b48
+
+- **Content, one article per address**: imported and edited articles store `sourceUrl` in a canonical form (https, lower-case host, single slashes, no fragment; `canonicalSourceUrl` / `ContentUrls.Canonical` / `canonical_source_url` exported) and the importer's dedupe and the 409 check compare canonical forms, also matching addresses stored before this version (spec web-cli `docs/superpowers/specs/2026-12-17-content-url-identity-design.md`).
+
 ## 1.0.0b47
 
 - **Content**: `importOnStart` runs each source's import shortly after start instead of a full interval later; comment list answers send `Vary: Authorization, Cookie` (spec web-cli `docs/superpowers/specs/2026-12-16-content-import-on-start-design.md`).
