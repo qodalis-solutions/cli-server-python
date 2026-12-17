@@ -217,6 +217,7 @@ class AdminStatusProcessor(CliCommandProcessor):
             {"key": "Platform", "value": f"{status['platform']} {status['platformVersion']} ({status['os']})"},
             {"key": "Uptime", "value": max(0, int(math.floor(status["uptimeSeconds"]))) * 1000, "type": "duration"},
             {"key": "Started", "value": status["startedAt"], "type": "datetime"},
+            *_app_entries(status.get("app")),
             {"key": "Memory", "value": format_memory_line(status)},
             {"key": "CPU", "value": "n/a" if cpu is None else _pct(cpu)},
             {"key": "Connections",
@@ -504,6 +505,19 @@ class AdminLogsProcessor(CliCommandProcessor):
             [col.datetime("Time"), col.status("Level", LOG_LEVEL_TONES), col.text("Source"), col.text("Message")],
         )
         return 0
+
+
+def _app_entries(app: Any) -> list[dict[str, Any]]:
+    """The host application's lines of ``admin status`` (``app`` of ``GET /status``): name, version, built."""
+    if not isinstance(app, dict):
+        return []
+    entries: list[dict[str, Any]] = []
+    label = " ".join(str(app[k]) for k in ("name", "version") if app.get(k))
+    if label:
+        entries.append({"key": "App", "value": label})
+    if app.get("builtAt"):
+        entries.append({"key": "Built", "value": app["builtAt"], "type": "datetime"})
+    return entries
 
 
 class CliAdminCommandProcessor(CliCommandProcessor):

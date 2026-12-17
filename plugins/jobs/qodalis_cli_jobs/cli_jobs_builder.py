@@ -17,6 +17,7 @@ from qodalis_cli_server_abstractions.jobs import (
     JobHistoryRetention,
 )
 
+from .jobs_attention import JobsAttentionProvider
 from .cli_job_scheduler import JOB_FILTERS, CliJobScheduler, BroadcastFn
 from .jobs_config_provider import create_jobs_config_provider
 from .cli_jobs_controller import create_cli_jobs_router
@@ -72,6 +73,9 @@ class CliJobsPlugin:
         bus = getattr(server, "event_bus", None)
         if self.scheduler.event_bus is None and bus is not None:
             self.scheduler.event_bus = bus
+        attention = getattr(getattr(server, "builder", None), "attention", None)
+        if attention is not None and not any(isinstance(p, JobsAttentionProvider) for p in attention.providers):
+            attention.register(JobsAttentionProvider(self.scheduler))
         mcp = getattr(server, "mcp", None)
         if mcp is not None and hasattr(mcp, "add_provider"):
             from .mcp_tools import JobsMcpToolProvider

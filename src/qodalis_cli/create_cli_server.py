@@ -47,7 +47,10 @@ from starlette.routing import Match, Mount
 from qodalis_cli_server_abstractions import (
     CLI_NOTIFICATION_CHANGED_EVENT,
     CLI_SERVER_RESTART_REQUIRED_EVENT,
+    CliAppInfo,
+    CliAttentionService,
     CliRoutePermission,
+    CliServiceHealth,
 )
 from qodalis_cli_server_abstractions.config import create_custom_config_provider
 from qodalis_cli_filesystem.providers.os_provider import OsFileStorageProvider, OsProviderOptions
@@ -103,6 +106,7 @@ from .notifications import (
     sync_plugin_notifications,
     sync_restart_notification,
 )
+from .server_health import CliAttentionCommandProcessor
 from .security import LiveCorsMiddleware, WebSocketOriginMiddleware, auth_can, get_auth_context
 from .shell_security import CliShellOptions, ShellAccessProvider, remote_address
 from .services.cli_prompt_streams import DEFAULT_PROMPT_TIMEOUT_SECONDS, CliPromptStreams
@@ -221,6 +225,10 @@ class CliServerOptions:
     #: kept in ``<data_dir>/notifications.json`` (``file``; ``False`` keeps them in memory), at most ``max_items``
     #: (500), ``max_age_days`` (30) after their last change.  A :class:`CliNotificationsOptions` or a dict of its fields.
     notifications: CliNotificationsOptions | dict[str, Any] | None = None
+    #: The host application's name, version and build time, shown as ``app`` on ``GET /status`` and by ``admin status``:
+    #: a :class:`CliAppInfo` (or a dict of its fields).  Without it name is null; version and build time fall back to
+    #: the ``QCLI_APP_VERSION`` and ``QCLI_APP_BUILT_AT`` (ISO 8601) environment variables, read once at start.
+    app: CliAppInfo | dict[str, Any] | None = None
     configure: Callable[[CliBuilder], None] | None = None
 
 
@@ -314,6 +322,17 @@ class CliServerResult:
         ``clear_required``, ``status()``, ``on_shutdown(name, fn)`` for the host's own clean-up (pools, stores),
         ``attach_server(uvicorn_server)`` when uvicorn runs outside the main thread."""
         return self.builder.restart
+
+    @property
+    def service_health(self) -> CliServiceHealth:
+        """The outside services the host depends on (same as ``builder.service_health``): ``register(id, name,
+        description?)``, ``report_ok(id)``, ``report_failure(id, error)``; ``GET /api/v1/qcli/status/services``."""
+        return self.builder.service_health
+
+    @property
+    def attention(self) -> CliAttentionService:
+        """What needs attention (same as ``builder.attention``): ``register(provider)``; ``GET /api/v1/qcli/attention``."""
+        return self.builder.attention
 
     @property
     def notifications(self) -> Any:
@@ -736,6 +755,7 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
 
     registry = CliCommandRegistry()
     builder = CliBuilder(registry)
+    builder.app_info = CliAppInfo.resolve(opts.app)
     builder.anonymous_admin_allowed = lambda: bool(opts.allow_anonymous_admin) or (
         _requires_authentication(server_ref[0]) if server_ref else False
     )
@@ -1028,6 +1048,8 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
         builder.add_processor(CliNotificationsCommandProcessor(
             notifications, lambda: notification_viewer(command_auth.get()),
         ))
+    if opts.cli_routes and result.registry.find_processor("attention") is None:
+        builder.add_processor(CliAttentionCommandProcessor(builder.attention))
     # The server's own sources: the security warning, restart required (now and on every change)
     sync_anonymous_admin_notification(notifications, bool(opts.allow_anonymous_admin))
     sync_restart_notification(notifications, restart.pending())
