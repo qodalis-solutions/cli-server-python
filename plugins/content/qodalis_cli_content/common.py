@@ -9,6 +9,7 @@ import time
 import unicodedata
 from datetime import datetime, timezone
 from typing import Any, Optional
+from urllib.parse import urlsplit, urlunsplit
 
 #: Permissions (registered in the server's catalog when mounted).
 CONTENT_READ = "content:read"
@@ -225,3 +226,46 @@ def hash_ip(ip: Optional[str], salt: str) -> Optional[str]:
 
 def server_salt() -> str:
     return os.environ.get("QCLI_CONTENT_SALT", "qcli-content")
+
+
+def canonical_source_url(url: str) -> str:
+    """The one address of an article: ``https``, lower-case host without the default port, runs of ``/`` in the path
+    collapsed (an empty path is ``/``), query kept, fragment dropped.  Anything that is not an absolute http(s) URL is
+    returned unchanged."""
+    try:
+        parts = urlsplit(url)
+        if parts.scheme.lower() not in ("http", "https") or not parts.hostname:
+            return url
+        port = parts.port
+    except ValueError:
+        return url
+    host = parts.hostname.lower()
+    if ":" in host:
+        host = f"[{host}]"
+    if port is not None and port != (80 if parts.scheme.lower() == "http" else 443):
+        host = f"{host}:{port}"
+    if parts.username is not None:
+        host = f"{parts.username}{':' + parts.password if parts.password is not None else ''}@{host}"
+    path = re.sub(r"/{2,}", "/", parts.path) or "/"
+    return urlunsplit(("https", host, path, parts.query, ""))
+
+
+async def find_article_by_source_url(store: Any, url: str) -> Optional[Any]:
+    """The article whose ``sourceUrl`` is ``url`` in any form: canonical, as given, or the ``http``/``https`` twin of either
+    (rows stored before canonical addresses)."""
+    canonical = canonical_source_url(url)
+    candidates = [canonical, url]
+    for u in (canonical, url):
+        if u.startswith("https://"):
+            candidates.append("http://" + u[8:])
+        elif u.startswith("http://"):
+            candidates.append("https://" + u[7:])
+    seen: set[str] = set()
+    for candidate in candidates:
+        if candidate in seen:
+            continue
+        seen.add(candidate)
+        found = await store.get_article_by_source_url(candidate)
+        if found is not None:
+            return found
+    return None

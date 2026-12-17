@@ -21,6 +21,7 @@ from .common import (
     CONTENT_SOURCES,
     CONTENT_WRITE,
     ContentError,
+    canonical_source_url,
     slugify,
 )
 from .console_page import CONTENT_CONSOLE_PAGE, CONTENT_CONSOLE_PREFIX, content_page
@@ -36,7 +37,7 @@ __all__ = [
     "CONTENT_MIGRATION_SOURCE", "CONTENT_PERMISSION_ENTRIES", "CONTENT_PREFIX", "CONTENT_PUBLIC_PREFIX", "CONTENT_PUBLISH",
     "CONTENT_READ", "CONTENT_SOURCES", "CONTENT_WRITE", "CliContentBuilder", "CliContentCommandProcessor", "CliContentPlugin",
     "CommentQuery", "ContentCommenter", "ContentError", "ContentImportContext", "ContentImporter", "ContentService", "ContentStore", "MemoryContentStore", "content_page",
-    "create_content_router", "create_public_router", "default_fetcher", "parse_feed", "slugify",
+    "canonical_source_url", "create_content_router", "create_public_router", "default_fetcher", "parse_feed", "slugify",
 ]
 
 

@@ -22,7 +22,7 @@ from typing import Any, Awaitable, Callable, Optional
 from xml.etree import ElementTree as ET
 from xml.parsers import expat
 
-from .common import ContentError, MAX_SOURCE_URL, cut_summary, parse_time, slugify, strip_html
+from .common import ContentError, canonical_source_url, find_article_by_source_url, MAX_SOURCE_URL, cut_summary, parse_time, slugify, strip_html
 from .service import Actor, ContentService, SYSTEM, snapshot_of
 from .store import Record
 
@@ -424,8 +424,9 @@ class ContentImporter:
             return False
         if source.get("maxAgeDays") and dated is not None and dated < now - timedelta(days=int(source["maxAgeDays"])):
             return False
-        if await service.store.get_article_by_source_url(link):
+        if await find_article_by_source_url(service.store, link):
             return False
+        link = canonical_source_url(link)
         length = int(source.get("summaryLength") or 300)
         cover = None
         if source.get("allowImages"):

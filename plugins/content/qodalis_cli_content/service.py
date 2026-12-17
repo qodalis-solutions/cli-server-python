@@ -12,7 +12,7 @@ from typing import Any, Awaitable, Callable, Optional
 
 from .common import (
     COMMENT_STATUSES, COMMENTS_MODES, COMMENTS_MODERATE, CONTENT_ADMIN, CONTENT_PUBLISH, CONTENT_READ, CONTENT_SOURCES,
-    CONTENT_WRITE, DEFAULT_SETTINGS, KINDS, MAX_REVISIONS, MAX_SOURCE_URL, STATUSES, ContentError, bad, count_links, hash_ip,
+    CONTENT_WRITE, DEFAULT_SETTINGS, KINDS, MAX_REVISIONS, MAX_SOURCE_URL, STATUSES, ContentError, bad, canonical_source_url, find_article_by_source_url, count_links, hash_ip,
     is_slug, iso, new_id, normalize_tags, not_found, parse_time, server_salt, slugify, utcnow,
 )
 from .store import ARTICLE_SORTS, ArticleQuery, CommentQuery, ContentStore, Record
@@ -447,6 +447,7 @@ class ContentService:
                     raise bad("sourceUrl must be an http(s) URL", "sourceUrl")
                 if len(value) > MAX_SOURCE_URL:
                     raise bad(f"sourceUrl is at most {MAX_SOURCE_URL} characters", "sourceUrl")
+                value = canonical_source_url(value)
             out["sourceUrl"] = value
         if has("language"):
             language = _text(data["language"], "language", 35)
@@ -509,7 +510,7 @@ class ContentService:
         }
         if article["status"] == "published":
             article["publishedAt"] = now
-        if article.get("sourceUrl") and await self.store.get_article_by_source_url(article["sourceUrl"]):
+        if article.get("sourceUrl") and await find_article_by_source_url(self.store, article["sourceUrl"]):
             raise ContentError(409, "sourceUrl already exists", "sourceUrl")
         await self._commit(article, actor, new=True)
         await self.audit(actor, "content.article.create", f"article:{article['id']}", article["title"])
@@ -540,7 +541,7 @@ class ContentService:
             if await self.store.slug_taken(slug, existing["id"]):
                 raise ContentError(409, "slug already taken", "slug")
         if fields.get("sourceUrl") and fields["sourceUrl"] != existing.get("sourceUrl"):
-            other = await self.store.get_article_by_source_url(fields["sourceUrl"])
+            other = await find_article_by_source_url(self.store, fields["sourceUrl"])
             if other is not None and other["id"] != existing["id"]:
                 raise ContentError(409, "sourceUrl already exists", "sourceUrl")
         now = self.now()

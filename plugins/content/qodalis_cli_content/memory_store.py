@@ -6,7 +6,7 @@ import copy
 from datetime import datetime
 from typing import Any, Optional
 
-from .common import ContentError, DEFAULT_SETTINGS, STATUSES, parse_time
+from .common import ContentError, DEFAULT_SETTINGS, STATUSES, canonical_source_url, parse_time
 from .store import ArticleQuery, CommentQuery, ContentStore, Record
 
 
@@ -50,7 +50,7 @@ class MemoryContentStore(ContentStore):
 
     async def get_article_by_source_url(self, url: str) -> Optional[Record]:
         for article in self._articles.values():
-            if article.get("sourceUrl") == url:
+            if canonical_source_url(article.get("sourceUrl") or "") == canonical_source_url(url):
                 return self._hydrate(article)
         return None
 
@@ -73,7 +73,7 @@ class MemoryContentStore(ContentStore):
                 continue
             if other["slug"] == article["slug"]:
                 raise ContentError(409, "slug already taken", "slug")
-            if article.get("sourceUrl") and other.get("sourceUrl") == article["sourceUrl"]:
+            if article.get("sourceUrl") and canonical_source_url(other.get("sourceUrl") or "") == canonical_source_url(article["sourceUrl"]):
                 raise ContentError(409, "sourceUrl already exists", "sourceUrl")
         owner = self._old_slugs.get(article["slug"])
         if owner is not None and owner != article["id"]:
