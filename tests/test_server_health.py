@@ -331,6 +331,29 @@ async def test_the_jobs_contributor_keeps_the_five_worst():
     assert len(await JobsAttentionProvider(scheduler).get()) == 5
 
 
+async def test_the_jobs_contributor_reads_at_most_5000_runs():
+    from qodalis_cli_jobs.jobs_attention import MAX_RUNS, JobsAttentionProvider
+
+    scheduler = CliJobsBuilder().build().scheduler
+    now = datetime.datetime.now(datetime.timezone.utc)
+    asked: list[int] = []
+
+    async def query(q):
+        # A large table: every page is full, the total far over the cap
+        asked.append(q.limit)
+        page = [
+            JobExecution(id=f"r{q.offset + n}", job_id="busy", job_name="busy", status="failed",
+                         started_at=now - datetime.timedelta(seconds=1), duration=1)
+            for n in range(q.limit)
+        ]
+        return page, 1_000_000
+
+    scheduler.query_executions = query  # type: ignore[assignment]
+    items = await JobsAttentionProvider(scheduler).get()
+    assert sum(asked) == MAX_RUNS == 5000
+    assert items[0].count == MAX_RUNS
+
+
 def test_mounting_the_jobs_plugin_registers_its_contributor_once():
     from qodalis_cli_jobs.jobs_attention import JobsAttentionProvider
 

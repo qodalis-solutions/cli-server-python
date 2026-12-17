@@ -16,6 +16,8 @@ JOBS_ATTENTION_SOURCE = "jobs"
 #: Failing jobs listed, worst first (as the Console).
 MAX_FAILING_JOBS = 5
 WINDOW = datetime.timedelta(hours=24)
+#: Runs read at most (the newest), as the Node server: a large execution table is never loaded whole.
+MAX_RUNS = 5000
 
 
 class JobsAttentionProvider(ICliAttentionProvider):
@@ -27,7 +29,7 @@ class JobsAttentionProvider(ICliAttentionProvider):
     async def get(self) -> list[CliAttentionItem]:
         until = datetime.datetime.now(datetime.timezone.utc)
         since = until - WINDOW
-        runs = await collect_runs(self._scheduler.query_executions, None, since, until)
+        runs = await collect_runs(self._scheduler.query_executions, None, since, until, MAX_RUNS)
         names = {reg.id: reg.options.name for reg in self._scheduler.registrations.values()}
         jobs = compute_stats(runs, since, until, 1, names)["jobs"]
         failing = sorted(
