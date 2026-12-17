@@ -39,10 +39,10 @@ class Clock:
 
 def test_app_info_from_the_options_and_environment_fallbacks():
     app = CliAppInfo.resolve(CliAppInfo(name="RateBell", version="1.6.0", built_at="2026-12-01T10:00:00Z"), {})
-    assert app.to_dict("S") == {"name": "RateBell", "version": "1.6.0", "builtAt": "2026-12-01T10:00:00Z", "startedAt": "S"}
+    assert app.to_dict("S") == {"name": "RateBell", "version": "1.6.0", "builtAt": "2026-12-01T10:00:00.000Z", "startedAt": "S"}
     env = {"QCLI_APP_VERSION": "2.0.1", "QCLI_APP_BUILT_AT": "2026-12-02T00:00:00Z"}
     assert CliAppInfo.resolve(None, env).to_dict() == {
-        "name": None, "version": "2.0.1", "builtAt": "2026-12-02T00:00:00Z", "startedAt": None,
+        "name": None, "version": "2.0.1", "builtAt": "2026-12-02T00:00:00.000Z", "startedAt": None,
     }
     # The option wins over the environment; a dict of fields works too
     assert CliAppInfo.resolve({"name": "X", "version": "9"}, env).version == "9"
@@ -65,13 +65,27 @@ def _token(client: TestClient) -> dict[str, str]:
     return {"Authorization": f"Bearer {res.json()['token']}"}
 
 
+def test_built_at_is_an_instant_with_milliseconds_and_z_and_unparseable_is_none():
+    def at(value):
+        return CliAppInfo.resolve(None, {"QCLI_APP_BUILT_AT": value}).to_dict()["builtAt"]
+
+    assert at("2026-12-01T10:00:00+02:00") == "2026-12-01T08:00:00.000Z"
+    assert at("2026-12-01T10:00:00.1234567Z") == "2026-12-01T10:00:00.123Z"
+    assert at("2026-12-01T10:00:00") == "2026-12-01T10:00:00.000Z"
+    assert at("2026-12-01") == "2026-12-01T00:00:00.000Z"
+    assert at("yesterday-ish") is None
+    assert CliAppInfo.resolve(CliAppInfo(built_at="not a date"), {}).built_at is None
+    assert CliAppInfo.resolve(CliAppInfo(built_at=datetime.datetime(2026, 12, 1, 10, tzinfo=datetime.timezone.utc)), {}).built_at \
+        == "2026-12-01T10:00:00.000Z"
+
+
 def test_status_has_the_app_block_from_the_options(monkeypatch):
     monkeypatch.delenv("QCLI_APP_VERSION", raising=False)
     result, _ = _server(CliAppInfo(name="RateBell", version="1.6.0", built_at="2026-12-01T10:00:00Z"))
     with TestClient(result.app) as client:
         body = client.get(f"{V1}/status", headers=_token(client)).json()
     assert body["app"]["name"] == "RateBell" and body["app"]["version"] == "1.6.0"
-    assert body["app"]["builtAt"] == "2026-12-01T10:00:00Z"
+    assert body["app"]["builtAt"] == "2026-12-01T10:00:00.000Z"
     assert body["app"]["startedAt"] == body["startedAt"]
 
 
@@ -87,7 +101,7 @@ def test_status_app_defaults_to_nulls_and_reads_the_environment(monkeypatch):
     result, _ = _server()
     with TestClient(result.app) as client:
         app = client.get(f"{V1}/status", headers=_token(client)).json()["app"]
-    assert (app["version"], app["builtAt"]) == ("3.1.4", "2026-12-03T08:00:00Z")
+    assert (app["version"], app["builtAt"]) == ("3.1.4", "2026-12-03T08:00:00.000Z")
 
 
 def test_the_status_command_prints_the_app(monkeypatch):
@@ -96,7 +110,7 @@ def test_the_status_command_prints_the_app(monkeypatch):
     with TestClient(result.app) as client:
         out = run_command(client, result, "admin status")
     assert "App: RateBell 1.6.0" in out.plain
-    assert "Built: 2026-12-01T10:00:00Z" in out.plain
+    assert "Built: 2026-12-01T10:00:00.000Z" in out.plain
 
 
 # ------------------------------------------------------------------------------------- service health
