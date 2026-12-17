@@ -104,21 +104,27 @@ async def collect_runs(
     job_ids: list[str] | None,
     since: datetime.datetime,
     until: datetime.datetime,
+    max_runs: int | None = None,
 ) -> list[JobExecution]:
     """Every run started in ``[since, until)``: pages through the execution
-    query until it is exhausted (no cap), so any storage provider works."""
+    query until it is exhausted, so any storage provider works.  ``max_runs``
+    stops after that many rows read (the newest, as the stores list newest
+    first); ``None`` reads them all."""
     runs: dict[str, JobExecution] = {}
     offset = 0
     while True:
+        limit = PAGE_SIZE if max_runs is None else min(PAGE_SIZE, max_runs - offset)
+        if limit <= 0:
+            break
         items, total = await query_executions(JobExecutionQuery(
-            job_ids=job_ids, since=since, limit=PAGE_SIZE, offset=offset,
+            job_ids=job_ids, since=since, limit=limit, offset=offset,
         ))
         for execution in items:
             started = _utc(execution.started_at)
             if since <= started < until:
                 runs.setdefault(execution.id or f"#{id(execution)}", execution)
         offset += len(items)
-        if not items or len(items) < PAGE_SIZE or offset >= total:
+        if not items or len(items) < limit or offset >= total:
             break
     return list(runs.values())
 
