@@ -919,7 +919,7 @@ class ContentService:
             out.append({
                 "id": c["id"], "articleId": c["articleId"], "articleTitle": titles[c["articleId"]], "parentId": c.get("parentId"),
                 "authorUserId": c.get("authorUserId"), "authorName": c["authorName"],
-                "authorAvatarUrl": avatars.get(c.get("authorUserId") or "") or None, "authorEmail": c.get("authorEmail"),
+                "authorAvatarUrl": (avatars.get(c["authorUserId"]) if c.get("authorUserId") else None) or None, "authorEmail": c.get("authorEmail"),
                 "body": c["body"], "status": c["status"], "createdAt": iso(c["createdAt"]), "editedAt": iso(c.get("editedAt")),
                 "reportCount": c.get("reportCount", 0),
                 "reports": [{"reason": r["reason"], "createdAt": iso(r["createdAt"])} for r in reports.get(c["id"], [])],
@@ -991,7 +991,7 @@ class ContentService:
         mine = bool(actor is not None and actor.user_id and c.get("authorUserId") == actor.user_id)
         until = iso(c["createdAt"] + timedelta(minutes=edit_window_minutes)) if mine and edit_window_minutes > 0 else None
         return {"id": c["id"], "parentId": c.get("parentId"), "authorName": c["authorName"],
-                "authorAvatarUrl": (avatars or {}).get(c.get("authorUserId") or "") or None, "body": c["body"],
+                "authorAvatarUrl": ((avatars or {}).get(c["authorUserId"]) if c.get("authorUserId") else None) or None, "body": c["body"],
                 "createdAt": iso(c["createdAt"]), "editedAt": iso(c.get("editedAt")), "status": c["status"],
                 "mine": mine, "editableUntil": until}
 
