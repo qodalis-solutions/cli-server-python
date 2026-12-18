@@ -4,7 +4,7 @@ Notable changes to the Python CLI server packages (`qodalis-cli-server`, `qodali
 `qodalis-cli-server-plugin-*`). Every package shares one version with the .NET and Node servers (`1.0.0b19` is
 PEP 440 for `1.0.0-beta.19`).
 
-## Unreleased
+## 1.0.0b50
 
 - **Content**: comments carry the author's picture, `authorAvatarUrl` on the public and admin comment answers, resolved by an optional host hook `author_avatars(user_ids)` (sync or async, user id to URL) on the content builder, called once per list with the page's distinct author ids (a raising hook is logged and the comments are answered without pictures).
 
