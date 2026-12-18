@@ -84,7 +84,7 @@ async def test_signed_in_user_comment_is_pending_until_moderated_and_counts_trac
     assert res.status_code == 201
     comment = res.json()
     assert comment["status"] == "pending" and comment["authorName"] == "reader" and comment["parentId"] is None
-    assert set(comment) == {"id", "parentId", "authorName", "body", "createdAt", "editedAt", "status", "mine", "editableUntil"}
+    assert set(comment) == {"id", "parentId", "authorName", "authorAvatarUrl", "body", "createdAt", "editedAt", "status", "mine", "editableUntil"}
     assert await count(env) == 0
     # Others see nothing; the author sees their own pending comment
     assert (await env.c.get(url(env))).json() == {"items": [], "total": 0}

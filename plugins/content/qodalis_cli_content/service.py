@@ -4,6 +4,7 @@ here."""
 
 from __future__ import annotations
 
+import inspect
 import logging
 import re
 from dataclasses import dataclass
@@ -162,7 +163,7 @@ class ContentService:
         now: Callable[[], datetime] = utcnow, new_id_fn: Callable[[], str] = new_id, log: Optional[logging.Logger] = None,
         public_base_url: Optional[str] = None, cache_max_age: int = 60,
         public_api_base_url: Optional[str] = None, feed_title: str = "Articles", feed_description: Optional[str] = None,
-        commenter: Any = None,
+        commenter: Any = None, author_avatars: Any = None,
     ) -> None:
         self.store = store
         self._audit_fn = audit
@@ -179,6 +180,9 @@ class ContentService:
         #: The host's ``commenter`` hook (``Callable[[Request], ContentCommenter | None | Awaitable[...]]``); when set, the public
         #: comment routes identify the caller only through it.
         self.commenter = commenter
+        #: The host's ``author_avatars`` hook (``Callable[[list[str]], Mapping[str, str | None] | Awaitable[...]]``): author user ids
+        #: of one page of comments to avatar URLs, called once per list.
+        self.author_avatars = author_avatars
         #: Set by the plugin: runs a source's import (importer) and keeps its job.
         self.importer: Any = None
         #: ``async def startup()``: run once after the store is ready (code sources, import jobs).
@@ -905,6 +909,7 @@ class ContentService:
             raise bad("sort must be newest or reported", "sort")
         items, total = await self.store.query_comments(CommentQuery(status, params.get("articleId") or None, page, size, sort))
         reports = await self.store.list_reports([c["id"] for c in items])
+        avatars = await self.avatars_of(items)
         titles: dict[str, str] = {}
         out = []
         for c in items:
@@ -913,7 +918,8 @@ class ContentService:
                 titles[c["articleId"]] = article["title"] if article else ""
             out.append({
                 "id": c["id"], "articleId": c["articleId"], "articleTitle": titles[c["articleId"]], "parentId": c.get("parentId"),
-                "authorUserId": c.get("authorUserId"), "authorName": c["authorName"], "authorEmail": c.get("authorEmail"),
+                "authorUserId": c.get("authorUserId"), "authorName": c["authorName"],
+                "authorAvatarUrl": avatars.get(c.get("authorUserId") or "") or None, "authorEmail": c.get("authorEmail"),
                 "body": c["body"], "status": c["status"], "createdAt": iso(c["createdAt"]), "editedAt": iso(c.get("editedAt")),
                 "reportCount": c.get("reportCount", 0),
                 "reports": [{"reason": r["reason"], "createdAt": iso(r["createdAt"])} for r in reports.get(c["id"], [])],
@@ -957,12 +963,35 @@ class ContentService:
 
     # -- public comments --------------------------------------------------------------------------------------------
 
+    async def avatars_of(self, comments: list[Record]) -> dict[str, str]:
+        """The pictures of these comments' authors, from one call of the ``author_avatars`` hook; empty without a hook, without
+        author ids, or when the hook raises (logged: pictures are decoration, the comments must still show)."""
+        found: dict[str, str] = {}
+        hook = self.author_avatars
+        if hook is None:
+            return found
+        ids = list(dict.fromkeys(c["authorUserId"] for c in comments if c.get("authorUserId")))
+        if not ids:
+            return found
+        try:
+            answer = hook(ids)
+            if inspect.isawaitable(answer):
+                answer = await answer
+            for user_id, url in (answer or {}).items():
+                if isinstance(url, str) and url.strip():
+                    found[user_id] = url.strip()
+        except Exception:  # noqa: BLE001 - never fail a list over a picture
+            self.log.exception("content: the author_avatars hook failed")
+        return found
+
     @staticmethod
-    def comment_json(c: Record, actor: Optional[Actor] = None, edit_window_minutes: int = 0) -> Record:
-        """A public comment; ``mine`` and ``editableUntil`` are about ``actor`` (never the author's id)."""
+    def comment_json(c: Record, actor: Optional[Actor] = None, edit_window_minutes: int = 0, avatars: Optional[dict[str, str]] = None) -> Record:
+        """A public comment; ``mine`` and ``editableUntil`` are about ``actor`` (never the author's id), ``authorAvatarUrl`` comes
+        from ``avatars`` (author id to URL)."""
         mine = bool(actor is not None and actor.user_id and c.get("authorUserId") == actor.user_id)
         until = iso(c["createdAt"] + timedelta(minutes=edit_window_minutes)) if mine and edit_window_minutes > 0 else None
-        return {"id": c["id"], "parentId": c.get("parentId"), "authorName": c["authorName"], "body": c["body"],
+        return {"id": c["id"], "parentId": c.get("parentId"), "authorName": c["authorName"],
+                "authorAvatarUrl": (avatars or {}).get(c.get("authorUserId") or "") or None, "body": c["body"],
                 "createdAt": iso(c["createdAt"]), "editedAt": iso(c.get("editedAt")), "status": c["status"],
                 "mine": mine, "editableUntil": until}
 
@@ -982,7 +1011,8 @@ class ContentService:
             raise bad("page must be from 1 to 1000000", "page")
         items, total = await self.store.article_comments(article["id"], page, size, actor.user_id)
         window = (await self.get_settings())["editWindowMinutes"]
-        return {"items": [self.comment_json(c, actor, window) for c in items], "total": total}
+        avatars = await self.avatars_of(items)
+        return {"items": [self.comment_json(c, actor, window, avatars) for c in items], "total": total}
 
     async def create_comment(self, slug: str, data: Any, actor: Actor) -> Record:
         if not isinstance(data, dict):
@@ -1046,7 +1076,7 @@ class ContentService:
         shown = dict(comment)
         if honeypot:
             shown["status"] = "pending"
-        return self.comment_json(shown, actor, settings["editWindowMinutes"])
+        return self.comment_json(shown, actor, settings["editWindowMinutes"], await self.avatars_of([shown]))
 
     def _screened(self, body: str, settings: Record) -> bool:
         """Whether the word filter or the link limit sends a body to moderation."""
@@ -1106,7 +1136,7 @@ class ContentService:
             article = await self.store.get_article(comment["articleId"])
             if article:
                 self._notify_pending(article, comment)
-        return self.comment_json(comment, actor, (await self.get_settings())["editWindowMinutes"])
+        return self.comment_json(comment, actor, (await self.get_settings())["editWindowMinutes"], await self.avatars_of([comment]))
 
     async def delete_comment(self, comment_id: str, actor: Actor) -> None:
         comment = await self._own_comment(comment_id, actor)

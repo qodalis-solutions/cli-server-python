@@ -182,6 +182,7 @@ class CliContentBuilder:
         self._background = True
         self._import_on_start = False
         self._commenter: Any = None
+        self._author_avatars: Any = None
         self._console_dir: str | bool | None = None
         self._now: Callable[[], datetime] = utcnow
         self._log: Optional[logging.Logger] = None
@@ -317,6 +318,14 @@ class CliContentBuilder:
         self._commenter = hook
         return self
 
+    def author_avatars(self, hook: Callable[[list[str]], Any]) -> "CliContentBuilder":
+        """Resolves the authors' pictures: ``def hook(user_ids: list[str]) -> Mapping[str, str | None]`` (sync or async) of user id
+        to avatar URL (absolute, or relative to the API host; ``None`` or missing: none).  Called once per list of comments (public,
+        admin) with the page's distinct author ids, and not when there are none.  Comments carry ``authorAvatarUrl``; an exception
+        is logged and the comments are answered without pictures."""
+        self._author_avatars = hook
+        return self
+
     def set_scheduler(self, scheduler: Any) -> "CliContentBuilder":
         """The jobs plugin's scheduler, when it is not mounted before this plugin."""
         self._scheduler = scheduler
@@ -345,7 +354,7 @@ class CliContentBuilder:
             store, audit=self._audit, notifications=self._notifications, now=self._now, log=self._log,
             public_base_url=self._public_base_url, cache_max_age=self._cache_max_age,
             public_api_base_url=self._public_api_base_url, feed_title=self._feed_title, feed_description=self._feed_description,
-            commenter=self._commenter,
+            commenter=self._commenter, author_avatars=self._author_avatars,
         )
         importer = ContentImporter(service, self._fetcher, self._allow_private_feed_hosts, self._on_import, self._background, self._import_on_start)
         service.importer = importer

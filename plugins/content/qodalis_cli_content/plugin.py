@@ -78,6 +78,8 @@ async def create_plugin(context: Any) -> Any:
         builder.set_fetcher(fetcher)
     if context.options.get("on_import") is not None:
         builder.on_import(context.options["on_import"])
+    if context.options.get("author_avatars") is not None:
+        builder.author_avatars(context.options["author_avatars"])
     if context.options.get("background") is False:
         builder.background(False)
     if context.options.get("import_on_start") is True or context.options.get("importOnStart") is True:
