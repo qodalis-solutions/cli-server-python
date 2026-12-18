@@ -92,6 +92,14 @@ limited per address like guest comments; at `reportThreshold` an approved commen
 pending comment notifies moderators (kind `content.comment.pending`, permission `comments:moderate`) when the server has
 notifications. Settings: `GET|PUT /settings` (`content:admin`).
 
+**Author pictures.** A comment stores the author's id and name, not a picture (it changes when the user changes it). The host
+resolves it when comments are listed: `builder.author_avatars(hook)` with `async def hook(user_ids: list[str]) -> dict[str, str | None]`
+(sync or async; user id to URL, absolute or relative to the API host; `None` or missing: none). The hook runs once per list (the
+public comments of an article, the admin comment list) with the page's distinct author ids, never per comment and not when the page
+has no author ids. The public and admin comment answers (also the one comment a post or edit answers) carry `authorAvatarUrl`: the
+URL, or `null` for guests, without a hook, or when the hook has no answer. A raising hook is logged and the comments are answered
+without pictures (unlike the `commenter` hook: pictures are decoration).
+
 ## Permissions
 
 | Permission | Allows |

@@ -4,6 +4,10 @@ Notable changes to the Python CLI server packages (`qodalis-cli-server`, `qodali
 `qodalis-cli-server-plugin-*`). Every package shares one version with the .NET and Node servers (`1.0.0b19` is
 PEP 440 for `1.0.0-beta.19`).
 
+## Unreleased
+
+- **Content**: comments carry the author's picture, `authorAvatarUrl` on the public and admin comment answers, resolved by an optional host hook `author_avatars(user_ids)` (sync or async, user id to URL) on the content builder, called once per list with the page's distinct author ids (a raising hook is logged and the comments are answered without pictures).
+
 ## 1.0.0b49
 
 - **Server health** (spec web-cli `docs/superpowers/specs/2026-12-17-server-health-design.md`): `/status` carries the app's name, version and build time (host option or `QCLI_APP_VERSION` / `QCLI_APP_BUILT_AT`); a registry of the outside services the host depends on (report OK or failure; `GET /status/services`); a server-side **needs attention** list (`GET /attention`, the `attention` command) that plugins and the host contribute to, with failing outside services and failing jobs built in.
