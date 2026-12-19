@@ -30,6 +30,8 @@ RESERVED_IDS = ["categories", "preview", "compile", "sources", "import", "files"
 _AGGREGATES = ["sum", "avg", "count", "min", "max"]
 _STAT_AGGREGATES = [*_AGGREGATES, "first", "last"]
 _CHART_KINDS = ["line", "area", "bar", "donut", "scatter", "combo"]
+#: A data provider id (section 5a).
+PROVIDER_ID_PATTERN = ID_PATTERN
 _QUERY_PARAM_NAME = re.compile(r"[a-zA-Z_][a-zA-Z0-9_]*", re.ASCII)
 
 
@@ -60,9 +62,9 @@ def _known_columns(ds: Dict[str, Any]) -> Optional[Set[str]]:
     cols = ds.get("columns")
     if cols:
         return {c["key"] for c in cols}
-    src = ds["source"]
-    if src["kind"] == "builder":
-        return {output_name(c) for c in src["model"]["columns"]}
+    model = ds["source"].get("model")
+    if model is not None:
+        return {output_name(c) for c in model["columns"]}
     return None
 
 
@@ -231,13 +233,17 @@ def validate_definition(input: Any) -> Dict[str, Any]:
         src = ds.get("source")
         if not _is_object(src):
             raise _bad("source is required", f"{path}.source")
-        kind = src.get("kind")
-        if kind == "query":
-            _str(src.get("source"), f"{path}.source.source", 200)
-            _str(src.get("query"), f"{path}.source.query", 100_000)
-        elif kind == "builder":
-            _str(src.get("source"), f"{path}.source.source", 200)
-            check_query_model(src.get("model"), f"{path}.source.model")
+        provider = _str(src.get("provider"), f"{path}.source.provider", 64)
+        assert provider is not None
+        if not PROVIDER_ID_PATTERN.fullmatch(provider):
+            raise _bad("the provider must match ^[a-z0-9][a-z0-9._-]{0,63}$", f"{path}.source.provider")
+        _str(src.get("source"), f"{path}.source.source", 200)
+        if src.get("query") is not None and src.get("model") is not None:
+            raise _bad("a source has a query or a model, not both", f"{path}.source")
+        if src.get("query") is not None:
+            _str(src["query"], f"{path}.source.query", 100_000)
+        if src.get("model") is not None:
+            check_query_model(src["model"], f"{path}.source.model")
             for name in referenced_params(src["model"]):
                 if name not in params:
                     raise _bad(f'the parameter "{name}" does not exist', f"{path}.source.model")
@@ -246,10 +252,8 @@ def validate_definition(input: Any) -> Dict[str, Any]:
                     p = params.get(w["value"]["param"])
                     if p is not None and p["type"] != "dateRange":
                         raise _bad("inRange needs a dateRange parameter", f"{path}.source.model.where[{j}]")
-        elif kind == "handler":
-            _str(src.get("handler"), f"{path}.source.handler", 200)
-        else:
-            raise _bad(f'unknown source kind "{js_str(kind) if "kind" in src else "undefined"}"', f"{path}.source.kind")
+        if src.get("options") is not None and not _is_object(src["options"]):
+            raise _bad("options must be an object", f"{path}.source.options")
         if "params" in ds:
             if not _is_object(ds["params"]):
                 raise _bad("params must be an object", f"{path}.params")

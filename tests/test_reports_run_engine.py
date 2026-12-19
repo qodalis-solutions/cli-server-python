@@ -31,8 +31,8 @@ def definition():
             {"key": "channel", "label": "Channel", "type": "string"},
         ],
         "datasets": [
-            {"id": "daily", "source": {"kind": "handler", "handler": "h"}},
-            {"id": "top", "source": {"kind": "query", "source": "main", "query": "select ..."}, "params": {"start": "range.from", "end": "range.to"}},
+            {"id": "daily", "source": {"provider": "code", "source": "h"}},
+            {"id": "top", "source": {"provider": "data-explorer", "source": "main", "query": "select ..."}, "params": {"start": "range.from", "end": "range.to"}},
         ],
         "blocks": [
             {"id": "total", "type": "stat", "dataset": "daily", "value": "amount", "aggregate": "sum", "compare": "previous-period", "sparkline": {"x": "day"}},
@@ -110,7 +110,7 @@ async def test_a_failing_dataset_makes_the_run_partial_all_failing_makes_it_fail
 
 async def test_runs_at_most_4_datasets_at_once():
     d = definition()
-    d["datasets"] = [{"id": f"d{i}", "source": {"kind": "handler", "handler": "h"}} for i in range(10)]
+    d["datasets"] = [{"id": f"d{i}", "source": {"provider": "code", "source": "h"}} for i in range(10)]
     d["blocks"] = []
     state = {"active": 0, "peak": 0}
 
@@ -222,7 +222,7 @@ def test_infers_column_types_from_the_first_values():
 
 
 def test_normalizes_object_rows_declared_types_win_wire_values():
-    ds = {"id": "d", "source": {"kind": "handler", "handler": "h"}, "columns": [{"key": "n", "type": "number", "label": "N", "format": "currency"}]}
+    ds = {"id": "d", "source": {"provider": "code", "source": "h"}, "columns": [{"key": "n", "type": "number", "label": "N", "format": "currency"}]}
     r = normalize_dataset(ds, {"rows": [{"n": 1, "when": datetime(2026, 12, 1, tzinfo=timezone.utc), "big": 2**60, "none": None}]}, 10)
     assert r["columns"] == [{"key": "n", "type": "number", "label": "N", "format": "currency"}, {"key": "when", "type": "datetime"}, {"key": "big", "type": "string"}, {"key": "none", "type": "string"}]
     assert r["rows"] == [[1, "2026-12-01T00:00:00.000Z", "1152921504606846976", None]]
