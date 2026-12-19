@@ -467,6 +467,8 @@ class ReportsService:
     # ------------------------------------------------------------ runs
 
     async def _execute(self, d: Json, params: Json, time_zone: str, caller: ReportsCaller, *, trigger: str, store: bool, keep_rows: bool, max_rows: Optional[int] = None) -> Json:
+        if not isinstance(params, dict):
+            raise ReportError.of("invalid_parameter", "params must be an object", {"parameter": "params"})
         s = self.settings
         timeout_ms = s.timeout_seconds * 1000
         started = time.monotonic()
@@ -926,8 +928,11 @@ class ReportsService:
             if known is None:
                 scheduler.register(self._make_job(s["id"]), CliJobOptions(
                     id=job_id, name=f"Reports: {s['name']}", description=f"Runs the report {s['reportId']} ({s['cron']})", group="reports",
-                    tags=["reports", f"report:{s['reportId']}"], schedule=s["cron"], time_zone=s["timeZone"], max_retries=0, overlap_policy="skip", enabled=s["enabled"],
+                    tags=["reports", f"report:{s['reportId']}"], schedule=s["cron"], time_zone=s["timeZone"], max_retries=0, overlap_policy="skip",
                 ))
+                if not s["enabled"]:
+                    # Registered active, then paused: a job registered with enabled=False is "stopped" and cannot be resumed
+                    await scheduler.pause(job_id)
             else:
                 old_cron, old_enabled, old_zone = known.split("|")
                 if old_cron != s["cron"] or old_zone != s["timeZone"]:
