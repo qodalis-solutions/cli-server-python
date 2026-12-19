@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Optional
 
 from .config import CliConfigSettingDefinition, CliConfigValidation
-from .data_explorer_types import DataExplorerLanguage, DataExplorerOutputFormat, DataExplorerProviderOptions
+from .data_explorer_types import DataExplorerDialect, DataExplorerLanguage, DataExplorerOutputFormat, DataExplorerProviderOptions
 
 _SOURCE_NAME = r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$"
 
@@ -29,6 +29,8 @@ class DataExplorerSourceEntry:
     connection: list[CliConfigSettingDefinition] = field(default_factory=list)
     #: ``create(values, context)``: the provider from the settings' values (``{key: value}``).
     create: Callable[[dict[str, Any], Any], Any] = lambda values, context: None
+    #: The SQL dialect of the source's database (``postgres``, ``mssql``, ``mysql``, ``sqlite``).
+    dialect: DataExplorerDialect | None = None
 
 
 def data_explorer_source_settings(entry: DataExplorerSourceEntry) -> list[CliConfigSettingDefinition]:
@@ -81,6 +83,7 @@ async def create_data_explorer_source(context: Any, entry: DataExplorerSourceEnt
         timeout=number("timeoutMs", 30000),
         max_rows=number("maxRows", 1000),
         read_only=values.get("readOnly") is not False,
+        dialect=entry.dialect,
     ))
     return None
 

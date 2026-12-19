@@ -41,6 +41,7 @@ ENTRY = DataExplorerSourceEntry(
     name="sql",
     description="SQLite database",
     language=DataExplorerLanguage.SQL,
+    dialect="sqlite",
     output=DataExplorerOutputFormat.TABLE,
     connection=[
         CliConfigSettingDefinition(

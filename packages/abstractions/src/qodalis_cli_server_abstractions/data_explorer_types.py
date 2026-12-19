@@ -27,6 +27,10 @@ class DataExplorerOutputFormat(str, Enum):
     RAW = "raw"
 
 
+#: The SQL dialect of a ``sql`` source (what a query builder or report compiles to).
+DataExplorerDialect = Literal["postgres", "mssql", "mysql", "sqlite"]
+
+
 @dataclass
 class DataExplorerTemplate:
     """A predefined query template with optional parameters."""
@@ -98,11 +102,15 @@ class DataExplorerProviderOptions:
     #: exactly one visible name matches.  ``DataExplorerResult.executed_query``
     #: then shows the query that ran.
     fix_name_case: bool = True
+    #: The SQL dialect, for ``sql`` sources whose database is known (set by the Postgres, SQL Server, MySQL and
+    #: SQLite plugins).
+    dialect: DataExplorerDialect | None = None
 
 
 #: Why the server refused a data explorer query.
 DataExplorerErrorCode = Literal[
     "forbidden", "rate_limited", "read_only", "object_not_allowed", "masked_column", "unknown_source",
+    "missing_parameter",
 ]
 
 
@@ -160,7 +168,8 @@ class DataExplorerResult:
     error: str | None
     #: Why the server refused the query, when it did: ``forbidden`` (missing
     #: permission, 403), ``rate_limited`` (429), ``read_only``,
-    #: ``object_not_allowed``, ``masked_column``, ``unknown_source``.
+    #: ``object_not_allowed``, ``masked_column``, ``unknown_source``,
+    #: ``missing_parameter`` (a ``@name`` of the query has no value).
     error_code: DataExplorerErrorCode | None = None
     #: The query as the server ran it, when it differs from the one sent (see
     #: ``DataExplorerProviderOptions.fix_name_case``); omitted when ``None``.

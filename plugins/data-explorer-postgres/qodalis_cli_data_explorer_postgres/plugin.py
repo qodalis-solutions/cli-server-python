@@ -39,6 +39,7 @@ ENTRY = DataExplorerSourceEntry(
     name="postgres",
     description="PostgreSQL database",
     language=DataExplorerLanguage.SQL,
+    dialect="postgres",
     output=DataExplorerOutputFormat.TABLE,
     connection=[
         connection_setting("e.g. postgresql://user:password@host:5432/database"),

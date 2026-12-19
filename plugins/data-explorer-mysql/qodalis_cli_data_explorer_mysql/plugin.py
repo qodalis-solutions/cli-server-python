@@ -39,6 +39,7 @@ ENTRY = DataExplorerSourceEntry(
     name="mysql",
     description="MySQL database",
     language=DataExplorerLanguage.SQL,
+    dialect="mysql",
     output=DataExplorerOutputFormat.TABLE,
     connection=[
         connection_setting("e.g. mysql://user:password@host:3306/database"),

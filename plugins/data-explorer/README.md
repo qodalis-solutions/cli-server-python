@@ -33,7 +33,7 @@ The Data Explorer endpoints are automatically mounted when providers are registe
 
 | Method | Endpoint | Description |
 |---|---|---|
-| GET | `/sources` | The sources the caller may use, with language, output format, templates, `readOnly` and `canExport` |
+| GET | `/sources` | The sources the caller may use, with language, `dialect` (SQL sources: `postgres`, `mssql`, `mysql`, `sqlite`), output format, templates, `readOnly` and `canExport` |
 | POST | `/execute` | Execute a query against a data source (403 without the source's permissions, 429 over its rate limit) |
 | GET | `/schema?source=<name>` | A source's schema: allowed tables only, without dropped columns (403 without the source's permissions) |
 
@@ -46,6 +46,29 @@ The Data Explorer endpoints are automatically mounted when providers are registe
   "parameters": {}
 }
 ```
+
+## Plugins: the `data-explorer` service
+
+A plugin queries the sources through the service the server shares as `data-explorer` (`context.services.get("data-explorer")`, an `ICliDataExplorerService` of `qodalis-cli-server-abstractions`). It exists from the start, whatever the plugin's load order, and reads the sources when called, so sources added later (the `SOURCE` phase) are seen. It needs this package to be installed (the server shares it when it is).
+
+```python
+from qodalis_cli_server_abstractions import DATA_EXPLORER_SERVICE, CliDataExplorerRequest
+
+explorer = context.services.get(DATA_EXPLORER_SERVICE)
+explorer.sources()                        # [CliDataExplorerSource(name, language, dialect, read_only=True, description)]
+await explorer.schema("shop")             # allowed tables, without dropped columns (ValueError: unknown source, no schema support)
+explorer.can_query(caller, "shop")        # the API's check: data:query and the source's required_permissions
+result = await explorer.execute(CliDataExplorerRequest(
+    source="shop",
+    query="SELECT region, SUM(amount) AS total FROM sales GROUP BY region",
+    max_rows=500,                         # lowers the source's cap, never raises it
+    timeout_ms=10_000,                    # lowers the source's timeout; `signal` (an asyncio.Event) aborts too
+    caller=caller,                        # permissions, rate limit and audit; none: trusted code, not rate-limited
+    origin="reports",                     # in the audit entry's metadata
+))
+```
+
+`execute` goes through the same executor as the API (permissions, rate limit, allowed objects, masked columns, row cap, audit) and is always read-only, whatever the source's own `read_only`: a write answers `error_code == "read_only"`. It never raises for a refused or failed query: see `success`, `error` and `error_code`.
 
 ## Provider Options
 
@@ -65,6 +88,7 @@ The Data Explorer endpoints are automatically mounted when providers are registe
 | `audit` | `bool` | `True` | Writes a `data_query` entry to the server's audit log for every execute |
 | `rate_limit` | `DataExplorerRateLimit(max_queries, window_seconds)` | -- | Executes allowed per caller and window; more answer 429 |
 | `export_permissions` | `list[str]` | -- | Permissions needed to export results (`canExport` in `/sources`; advisory) |
+| `dialect` | `'postgres' \| 'mssql' \| 'mysql' \| 'sqlite'` | -- | The SQL dialect of a `sql` source (set by the Postgres, SQL Server, MySQL and SQLite plugins; listed in `/sources`) |
 | `fix_name_case` | `bool` | `True` | A read-only SQL query failing on an unquoted name that differs only in case runs again with the name quoted as the schema spells it (`executedQuery` in the result); off: only a hint is added to the error |
 
 Over HTTP the options keep the camelCase names of the other servers (`readOnly`, `canExport`, `errorCode`).
