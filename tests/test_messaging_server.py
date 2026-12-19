@@ -108,7 +108,7 @@ def states(result: Any) -> dict[str, dict[str, Any]]:
 
 
 def test_entry_point_declares_its_settings_and_builds_with_a_dev_provider(tmp_path):
-    assert [s.key for s in settings()] == ["database", "secret", "publicUrl", "perRecipientPerHour", "retentionDays", "providerTimeoutSeconds", "devProvider"]
+    assert [s.key for s in settings()] == ["database", "secret", "publicUrl", "perRecipientPerHour", "retentionDays", "maxAttachmentBytes", "providerTimeoutSeconds", "devProvider"]
     assert messaging_info.id == "messaging" and messaging_info.optional == {"databases": "*"}
 
     def configure(b: Any) -> None:

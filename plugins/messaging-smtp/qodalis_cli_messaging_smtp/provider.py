@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import ssl
 from dataclasses import dataclass
 from email.message import EmailMessage
@@ -105,6 +106,7 @@ class SmtpProvider:
 
     type = "smtp"
     channels = ("email",)
+    attachments = True
 
     def __init__(self, id: str, settings: SmtpSettings, logger: Any = None, timeout: float = 30.0) -> None:
         self.id = id
@@ -151,6 +153,10 @@ class SmtpProvider:
             msg.add_alternative(m.html, subtype="html")
         else:
             msg.set_content(m.text or "")
+        for a in m.attachments or []:
+            maintype, _, subtype = a.content_type.partition("/")
+            subtype = subtype.split(";")[0].strip() or "octet-stream"
+            msg.add_attachment(base64.b64decode(a.content), maintype=maintype.strip() or "application", subtype=subtype, filename=_clean(a.name))
         return msg
 
     async def send(self, m: OutboundMessage) -> ProviderSendResult:

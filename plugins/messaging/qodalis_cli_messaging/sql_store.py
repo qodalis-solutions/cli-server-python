@@ -133,6 +133,7 @@ class SqlMessagingStore(MessagingStore):
             ("ProviderId", m.get("provider")), ("ProviderMessageId", m.get("providerMessageId")), ("Status", m["status"]),
             ("Attempts", int(m.get("attempts") or 0)), ("ProviderAttempts", int(m.get("providerAttempts") or 0)),
             ("NextAttemptAt", iso(m.get("nextAttemptAt"))), ("ClaimToken", m.get("claimToken")), ("LeaseUntil", iso(m.get("leaseUntil"))), ("Error", str(error)[:500] if error else None),
+            ("Attachments", _dump(m["attachments"]) if m.get("attachments") else None),
             ("CreatedAt", iso(m["createdAt"])), ("UpdatedAt", iso(m["updatedAt"])), ("CreatedBy", m.get("createdBy")),
         ]
 
@@ -146,7 +147,8 @@ class SqlMessagingStore(MessagingStore):
             "idempotencyKey": _s(r.get("IdempotencyKey")), "providerForced": _s(r.get("ProviderForced")),
             "provider": _s(r.get("ProviderId")), "providerMessageId": _s(r.get("ProviderMessageId")), "status": str(r["Status"]),
             "attempts": int(r.get("Attempts") or 0), "providerAttempts": int(r.get("ProviderAttempts") or 0),
-            "nextAttemptAt": _dt(r.get("NextAttemptAt")), "claimToken": _s(r.get("ClaimToken")), "leaseUntil": _dt(r.get("LeaseUntil")), "error": _s(r.get("Error")), "createdAt": _dt(r["CreatedAt"]),
+            "nextAttemptAt": _dt(r.get("NextAttemptAt")), "claimToken": _s(r.get("ClaimToken")), "leaseUntil": _dt(r.get("LeaseUntil")), "error": _s(r.get("Error")),
+            "attachments": _json(r.get("Attachments"), []), "createdAt": _dt(r["CreatedAt"]),
             "updatedAt": _dt(r["UpdatedAt"]), "createdBy": _s(r.get("CreatedBy")),
         }
 
@@ -173,12 +175,28 @@ class SqlMessagingStore(MessagingStore):
 
         return await self._tx(run)
 
-    async def insert_message(self, message: Record, event: Record) -> None:
-        await self.insert_messages([(message, event)])
+    async def insert_message(self, message: Record, event: Record, attachments: Optional[list[Record]] = None) -> None:
+        await self.insert_messages([(message, event, attachments)])
 
-    async def insert_messages(self, items: list[tuple[Record, Record]]) -> None:
+    @staticmethod
+    async def _put_attachments(db: CliSqlSession, t: Any, q: Any, owner_id: str, attachments: Optional[list[Record]]) -> None:
+        for position, a in enumerate(attachments or []):
+            await db.query(
+                f"INSERT INTO {t('MessageAttachments')} ({q('OwnerId')}, {q('Position')}, {q('Name')}, {q('ContentType')}, {q('Size')}, {q('Content')}) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                [owner_id, position, a["name"], a["contentType"], int(a["size"]), a["content"]],
+            )
+
+    async def get_attachments(self, owner_id: str) -> list[Record]:
+        async def run(db: CliSqlSession, t: Any, q: Any) -> list[Record]:
+            rows = await db.query(f"SELECT * FROM {t('MessageAttachments')} WHERE {q('OwnerId')} = ? ORDER BY {q('Position')}", [owner_id])
+            return [{"name": str(r["Name"]), "contentType": str(r["ContentType"]), "content": str(r["Content"]), "size": int(r["Size"])} for r in rows]
+
+        return await self._run(run)
+
+    async def insert_messages(self, items: list[tuple]) -> None:
         async def run(db: CliSqlSession, t: Any, q: Any) -> None:
-            for message, event in items:
+            for message, event, *rest in items:
                 fields = self._fields(message)
                 await db.query(
                     f"INSERT INTO {t('Messages')} ({q('Id')}, {', '.join(q(n) for n, _ in fields)}) VALUES (?, {_marks(len(fields))})",
@@ -189,9 +207,10 @@ class SqlMessagingStore(MessagingStore):
                         f"INSERT INTO {t('MessageRecipients')} ({q('MessageId')}, {q('Address')}, {q('Channel')}, {q('CreatedAt')}) VALUES (?, ?, ?, ?)",
                         [message["id"], address, message["channel"], iso(message["createdAt"])],
                     )
+                await self._put_attachments(db, t, q, message["id"], rest[0] if rest else None)
                 await self._event(db, t, q, event)
 
-        keyed = next((m["idempotencyKey"] for m, _ in items if m.get("idempotencyKey")), None)
+        keyed = next((item[0]["idempotencyKey"] for item in items if item[0].get("idempotencyKey")), None)
         try:
             await self._tx(run)
         except DuplicateIdempotencyKey:
@@ -378,6 +397,7 @@ class SqlMessagingStore(MessagingStore):
                 part = ids[i:i + _CHUNK]
                 for table in ("MessageEvents", "MessageRecipients"):
                     await db.query(f"DELETE FROM {t(table)} WHERE {q('MessageId')} IN ({_marks(len(part))})", part)
+                await db.query(f"DELETE FROM {t('MessageAttachments')} WHERE {q('OwnerId')} IN ({_marks(len(part))})", part)
                 await db.query(f"DELETE FROM {t('Messages')} WHERE {q('Id')} IN ({_marks(len(part))})", part)
             return len(ids)
 
@@ -527,24 +547,37 @@ class SqlMessagingStore(MessagingStore):
 
     # -- capture ------------------------------------------------------------------------------------------------
 
-    async def add_capture(self, record: Record) -> None:
+    async def add_capture(self, record: Record, attachments: Optional[list[Record]] = None) -> None:
         async def run(db: CliSqlSession, t: Any, q: Any) -> None:
             await db.query(
-                f"INSERT INTO {t('MessageCapture')} ({q('Id')}, {q('MessageId')}, {q('Channel')}, {q('To')}, {q('Subject')}, {q('Text')}, {q('Html')}, {q('Data')}, {q('CreatedAt')}) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                f"INSERT INTO {t('MessageCapture')} ({q('Id')}, {q('MessageId')}, {q('Channel')}, {q('To')}, {q('Subject')}, {q('Text')}, {q('Html')}, {q('Data')}, {q('Attachments')}, {q('CreatedAt')}) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 [record["id"], record["messageId"], record["channel"], _dump(record.get("to") or []), record.get("subject"), record.get("text"),
-                 record.get("html"), _dump(record["data"]) if record.get("data") is not None else None, iso(record["createdAt"])],
+                 record.get("html"), _dump(record["data"]) if record.get("data") is not None else None,
+                 _dump(record["attachments"]) if record.get("attachments") else None, iso(record["createdAt"])],
             )
+            await self._put_attachments(db, t, q, record["id"], attachments)
 
         await self._tx(run)
+
+    @staticmethod
+    def _capture_record(r: Record) -> Record:
+        return {"id": str(r["Id"]), "messageId": str(r["MessageId"]), "channel": str(r["Channel"]), "to": _json(r.get("To"), []),
+                "subject": _s(r.get("Subject")), "text": _s(r.get("Text")), "html": _s(r.get("Html")), "data": _json(r.get("Data"), None),
+                "attachments": _json(r.get("Attachments"), []), "createdAt": _dt(r["CreatedAt"])}
+
+    async def get_capture(self, capture_id: str) -> Optional[Record]:
+        async def run(db: CliSqlSession, t: Any, q: Any) -> Optional[Record]:
+            rows = await db.query(f"SELECT * FROM {t('MessageCapture')} WHERE {q('Id')} = ?", [capture_id])
+            return self._capture_record(rows[0]) if rows else None
+
+        return await self._run(run)
 
     async def list_capture(self, limit: int) -> list[Record]:
         async def run(db: CliSqlSession, t: Any, q: Any) -> list[Record]:
             sql, extra = self._page(db.dialect, 0, limit)
             rows = await db.query(f"SELECT * FROM {t('MessageCapture')} ORDER BY {q('CreatedAt')} DESC, {q('Id')} DESC{sql}", extra)
-            return [{"id": str(r["Id"]), "messageId": str(r["MessageId"]), "channel": str(r["Channel"]), "to": _json(r.get("To"), []),
-                     "subject": _s(r.get("Subject")), "text": _s(r.get("Text")), "html": _s(r.get("Html")), "data": _json(r.get("Data"), None),
-                     "createdAt": _dt(r["CreatedAt"])} for r in rows]
+            return [self._capture_record(r) for r in rows]
 
         return await self._run(run)
 
@@ -553,22 +586,22 @@ class SqlMessagingStore(MessagingStore):
             total = int((await db.query(f"SELECT COUNT(*) AS n FROM {t('MessageCapture')}"))[0]["n"])
             sql, extra = self._page(db.dialect, skip, take)
             rows = await db.query(f"SELECT * FROM {t('MessageCapture')} ORDER BY {q('CreatedAt')} DESC, {q('Id')} DESC{sql}", extra)
-            return [{"id": str(r["Id"]), "messageId": str(r["MessageId"]), "channel": str(r["Channel"]), "to": _json(r.get("To"), []),
-                     "subject": _s(r.get("Subject")), "text": _s(r.get("Text")), "html": _s(r.get("Html")), "data": _json(r.get("Data"), None),
-                     "createdAt": _dt(r["CreatedAt"])} for r in rows], total
+            return [self._capture_record(r) for r in rows], total
 
         return await self._run(run)
 
     async def clear_capture(self) -> None:
         async def run(db: CliSqlSession, t: Any, q: Any) -> None:
+            await db.query(f"DELETE FROM {t('MessageAttachments')} WHERE {q('OwnerId')} IN (SELECT {q('Id')} FROM {t('MessageCapture')})")
             await db.query(f"DELETE FROM {t('MessageCapture')}")
 
-        await self._run(run)
+        await self._tx(run)
 
     async def delete_capture_older_than(self, before: datetime) -> int:
         async def run(db: CliSqlSession, t: Any, q: Any) -> int:
             n = int((await db.query(f"SELECT COUNT(*) AS {q('N')} FROM {t('MessageCapture')} WHERE {q('CreatedAt')} < ?", [iso(before)]))[0]["N"])
             if n:
+                await db.query(f"DELETE FROM {t('MessageAttachments')} WHERE {q('OwnerId')} IN (SELECT {q('Id')} FROM {t('MessageCapture')} WHERE {q('CreatedAt')} < ?)", [iso(before)])
                 await db.query(f"DELETE FROM {t('MessageCapture')} WHERE {q('CreatedAt')} < ?", [iso(before)])
             return n
 

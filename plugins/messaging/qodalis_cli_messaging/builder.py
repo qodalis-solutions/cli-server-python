@@ -328,6 +328,11 @@ class CliMessagingBuilder:
         self._options["per_recipient_per_hour"] = n
         return self
 
+    def max_attachment_bytes(self, size: int) -> "CliMessagingBuilder":
+        """The most decoded bytes of attachments one message takes (default 10 MB)."""
+        self._options["max_attachment_bytes"] = size
+        return self
+
     def retention_days(self, days: int) -> "CliMessagingBuilder":
         self._options["retention_days"] = days
         return self

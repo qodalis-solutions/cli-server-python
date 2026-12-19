@@ -4,7 +4,9 @@ userId, subject, text, html, template, data, language, category, tags, priority,
 provider (an id), providerMessageId, status, attempts, providerAttempts, nextAttemptAt, error, createdAt, updatedAt,
 createdBy``; an event ``messageId, status, at, detail``; a template ``key, language, channel, subject, text, html, version,
 updatedAt, updatedBy``; a suppression ``channel, address, reason, createdAt, detail``; a provider ``id, type, channels,
-settings, priority, enabled``; a capture item ``id, messageId, channel, to, subject, text, html, data, createdAt``."""
+settings, priority, enabled``; a capture item ``id, messageId, channel, to, subject, text, html, data, attachments, createdAt``.  A message and a capture
+item also have ``attachments``: ``[{name, contentType, size}]`` (what the record keeps); the content (``{name, contentType,
+content (base64), size}``) is kept apart per owner and read with ``get_attachments(owner_id)``."""
 
 from __future__ import annotations
 
@@ -47,13 +49,18 @@ class MessagingStore(ABC):
     # -- messages -------------------------------------------------------------------------------------------------
 
     @abstractmethod
-    async def insert_message(self, message: Record, event: Record) -> None:
-        """Saves a new message with its first event and its recipients (rate limit and the ``to`` filter), together.  Raises
-        :class:`DuplicateIdempotencyKey` when its key is taken (the index is unique where not null)."""
+    async def insert_message(self, message: Record, event: Record, attachments: Optional[list[Record]] = None) -> None:
+        """Saves a new message with its first event, its recipients (rate limit and the ``to`` filter) and the content of its
+        attachments, together.  Raises :class:`DuplicateIdempotencyKey` when its key is taken (the index is unique where not null)."""
 
-    async def insert_messages(self, items: list[tuple[Record, Record]]) -> None:
-        """Saves several new messages (each with its first event) in ONE transaction: all or none (a split push/chat send)."""
+    async def insert_messages(self, items: list[tuple]) -> None:
+        """Saves several new messages in ONE transaction: all or none (a split push/chat send).  An item is ``(message, event)``
+        or ``(message, event, attachments)``."""
         raise NotImplementedError
+
+    @abstractmethod
+    async def get_attachments(self, owner_id: str) -> list[Record]:
+        """The content of a message's (or a capture item's) attachments, in order; empty when it has none or they are gone."""
 
     @abstractmethod
     async def release_idempotency_keys(self, key: str, before: datetime) -> int:
@@ -159,7 +166,10 @@ class MessagingStore(ABC):
     # -- capture --------------------------------------------------------------------------------------------------
 
     @abstractmethod
-    async def add_capture(self, record: Record) -> None: ...
+    async def add_capture(self, record: Record, attachments: Optional[list[Record]] = None) -> None: ...
+
+    @abstractmethod
+    async def get_capture(self, capture_id: str) -> Optional[Record]: ...
 
     @abstractmethod
     async def list_capture(self, limit: int) -> list[Record]:

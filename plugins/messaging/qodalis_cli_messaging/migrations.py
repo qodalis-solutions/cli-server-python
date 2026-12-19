@@ -1,19 +1,20 @@
 """The messaging plugin's schema as migrations (source ``qcli-messaging``), the same tables in every dialect:
 ``QcliMessages``, ``...MessageEvents``, ``...MessageRecipients``, ``...MessageTemplates``, ``...MessageSuppressions``,
-``...MessageProviders`` and ``...MessageCapture`` (prefix and names are options).  Times are ISO 8601 UTC text
+``...MessageProviders``, ``...MessageCapture`` and ``...MessageAttachments`` (the content of attachments, migration 2; prefix and names are options).  Times are ISO 8601 UTC text
 (``2026-12-14T10:00:00.000Z``, fixed width, so they sort and compare as text)."""
 
 from __future__ import annotations
 
 from typing import Optional
 
-from qodalis_cli_databases import CliMigration, CodeSource, code_source, quote_ident, quote_table, table_exists
+from qodalis_cli_databases import CliMigration, CodeSource, code_source, column_exists, quote_ident, quote_table, table_exists
 from qodalis_cli_databases.connection import CliSqlSession
 from qodalis_cli_server_abstractions import CliTableNameOptions, qcli_table_name
 
 from .model import MESSAGING_MIGRATION_SOURCE
 
-TABLE_BASES = ("Messages", "MessageEvents", "MessageRecipients", "MessageTemplates", "MessageSuppressions", "MessageProviders", "MessageCapture")
+TABLE_BASES = ("Messages", "MessageEvents", "MessageRecipients", "MessageTemplates", "MessageSuppressions", "MessageProviders", "MessageCapture",
+               "MessageAttachments")
 
 _TYPES = {
     "postgres": {"key": "varchar(64)", "short": "varchar(200)", "addr": "varchar(320)", "title": "varchar(500)", "long": "text", "time": "varchar(30)", "int": "integer"},
@@ -93,8 +94,38 @@ def messaging_migrations(names: dict[str, str], schema: Optional[str] = None) ->
         ], ["Id"], [index("MessageCapture", "CreatedAt", ["CreatedAt"])])
 
     async def down(db: CliSqlSession) -> None:
-        for base in reversed(TABLE_BASES):
+        for base in reversed(TABLE_BASES[:-1]):
             if await table_exists(db, names[base], schema):
                 await db.exec(f"DROP TABLE {quote_table(db.dialect, names[base], schema)}")
 
-    return code_source(MESSAGING_MIGRATION_SOURCE, [CliMigration("1", "messaging tables", up, down)])
+    async def up_attachments(db: CliSqlSession) -> None:
+        d = db.dialect
+        t = _TYPES[d]
+
+        def q(name: str) -> str:
+            return quote_ident(d, name)
+
+        # The record keeps name, type and size (listed in the Console); the content is a table of its own, deleted with its owner
+        for base in ("Messages", "MessageCapture"):
+            if await column_exists(db, names[base], "Attachments", schema):
+                continue
+            await db.exec(f"ALTER TABLE {quote_table(d, names[base], schema)} ADD {'' if d == 'mssql' else 'COLUMN '}{q('Attachments')} {t['long']} NULL")
+        if not await table_exists(db, names["MessageAttachments"], schema):
+            binary = {"mysql": " CHARACTER SET utf8mb4 COLLATE utf8mb4_bin", "mssql": " COLLATE Latin1_General_100_BIN2"}.get(d, "")
+            columns = [f"{q('OwnerId')} {t['key']}{binary} NOT NULL", f"{q('Position')} {t['int']} NOT NULL", f"{q('Name')} {t['short']} NOT NULL",
+                       f"{q('ContentType')} {t['short']} NOT NULL", f"{q('Size')} {t['int']} NOT NULL", f"{q('Content')} {t['long']} NOT NULL",
+                       f"CONSTRAINT {q('PK_' + names['MessageAttachments'])} PRIMARY KEY ({q('OwnerId')}, {q('Position')})"]
+            await db.exec(f"CREATE TABLE {quote_table(d, names['MessageAttachments'], schema)} ({', '.join(columns)})")
+
+    async def down_attachments(db: CliSqlSession) -> None:
+        d = db.dialect
+        if await table_exists(db, names["MessageAttachments"], schema):
+            await db.exec(f"DROP TABLE {quote_table(d, names['MessageAttachments'], schema)}")
+        for base in ("Messages", "MessageCapture"):
+            if await table_exists(db, names[base], schema) and await column_exists(db, names[base], "Attachments", schema):
+                await db.exec(f"ALTER TABLE {quote_table(d, names[base], schema)} DROP COLUMN {quote_ident(d, 'Attachments')}")
+
+    return code_source(MESSAGING_MIGRATION_SOURCE, [
+        CliMigration("1", "messaging tables", up, down),
+        CliMigration("2", "attachments", up_attachments, down_attachments),
+    ])

@@ -42,7 +42,7 @@ class MessagingError(Exception):
     """A refused request: ``status`` and ``{"error", "field"?}`` (a template syntax error adds ``position``, ``line`` and ``column``)."""
 
     def __init__(self, message: str, status: int = 400, field: Optional[str] = None, position: Optional[int] = None,
-                 line: Optional[int] = None, column: Optional[int] = None) -> None:
+                 line: Optional[int] = None, column: Optional[int] = None, code: Optional[str] = None) -> None:
         super().__init__(message)
         self.message = message
         self.status = status
@@ -50,10 +50,12 @@ class MessagingError(Exception):
         self.position = position
         self.line = line
         self.column = column
+        #: A machine-readable code the API adds to its answer (``attachments_too_large``, ``attachments_unsupported``, ...).
+        self.code = code
 
     def body(self) -> Record:
         out: Record = {"error": self.message}
-        for key in ("field", "position", "line", "column"):
+        for key in ("code", "field", "position", "line", "column"):
             if getattr(self, key) is not None:
                 out[key] = getattr(self, key)
         return out
@@ -81,6 +83,32 @@ class ProviderError(Exception):
         self.invalid_addresses = invalid_addresses
 
 
+#: The most attachments one message takes.
+MAX_ATTACHMENTS = 10
+#: The default of the ``maxAttachmentBytes`` setting: 10 MB of decoded content in all.
+DEFAULT_MAX_ATTACHMENT_BYTES = 10_485_760
+
+
+@dataclass
+class MessageAttachment:
+    """A file sent with a message: ``content`` is base64, ``size`` the decoded byte count (computed by the service, never
+    trusted from the caller).  What a caller passes to ``send`` is a dict ``{name, contentType?, content (base64 text or bytes)}``;
+    ``size`` is ignored."""
+
+    name: str
+    content_type: str
+    #: Base64.
+    content: str
+    size: int
+
+    def to_record(self) -> Record:
+        return {"name": self.name, "contentType": self.content_type, "content": self.content, "size": self.size}
+
+    @staticmethod
+    def from_record(record: Record) -> "MessageAttachment":
+        return MessageAttachment(str(record["name"]), str(record["contentType"]), str(record["content"]), int(record["size"]))
+
+
 @dataclass
 class OutboundMessage:
     """What a provider gets to send."""
@@ -97,6 +125,8 @@ class OutboundMessage:
     priority: str = "normal"
     #: Headers a provider that sends mail should add (``List-Unsubscribe``, ...).
     headers: dict[str, str] = field(default_factory=dict)
+    #: Files to send along (base64 content): only given to a provider with ``attachments = True``.
+    attachments: list[MessageAttachment] = field(default_factory=list)
 
 
 @dataclass
@@ -143,6 +173,9 @@ class ICliMessageProvider(Protocol):
         ...
 
     # Optional:
+    #   attachments = True
+    #       the provider sends ``OutboundMessage.attachments``; a message with attachments only goes to such providers (a
+    #       provider without this member does not)
     #   def parse_webhook(self, request: ProviderWebhookRequest) -> list[ProviderWebhookEvent]
     #       verifies the signature (raises MessagingError(..., 401) for a bad one) and returns the events
     #   async def test(self) -> None

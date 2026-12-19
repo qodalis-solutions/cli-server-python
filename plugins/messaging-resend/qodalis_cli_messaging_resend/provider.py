@@ -40,6 +40,7 @@ class ResendProvider:
 
     type = "resend"
     channels = ("email",)
+    attachments = True
 
     def __init__(self, id: str, api_key: str, from_address: str, webhook_secret: Optional[str], base_url: str, deps: ProviderDeps) -> None:
         self.id = id
@@ -67,6 +68,8 @@ class ResendProvider:
 
     async def _send(self, message: OutboundMessage) -> ProviderSendResult:
         body: dict[str, Any] = {"from": self._from, "to": list(message.to), "subject": message.subject, "text": message.text, "html": message.html}
+        if message.attachments:
+            body["attachments"] = [{"filename": a.name, "content": a.content, "content_type": a.content_type} for a in message.attachments]
         if message.headers:
             body["headers"] = dict(message.headers)
         if message.tags:

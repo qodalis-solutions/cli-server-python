@@ -36,6 +36,9 @@ def settings() -> list[CliConfigSettingDefinition]:
         CliConfigSettingDefinition(key="retentionDays", label="Retention (days)",
                                    description="Delivered, sent and failed messages older than this are deleted daily",
                                    type="number", default=90, validation=CliConfigValidation(min=1, max=3650)),
+        CliConfigSettingDefinition(key="maxAttachmentBytes", label="Largest attachments (bytes)",
+                                   description="The most decoded bytes of attachments one message takes (10485760 = 10 MB); a send over it is refused with attachments_too_large",
+                                   type="number", default=10485760, validation=CliConfigValidation(min=1, max=104857600)),
         CliConfigSettingDefinition(key="providerTimeoutSeconds", label="Provider timeout (seconds)",
                                    description="The time limit of every call to a provider; a timeout is a temporary error",
                                    type="number", default=30, validation=CliConfigValidation(min=1, max=300), **restart),
@@ -70,6 +73,8 @@ async def create_plugin(context: Any) -> Any:
         builder.per_recipient_per_hour(int(number("perRecipientPerHour")))
     if number("retentionDays"):
         builder.retention_days(int(number("retentionDays")))
+    if number("maxAttachmentBytes"):
+        builder.max_attachment_bytes(int(number("maxAttachmentBytes")))
     if number("providerTimeoutSeconds"):
         builder.provider_timeout(float(number("providerTimeoutSeconds")))
     if text("devProvider") in ("console", "capture"):

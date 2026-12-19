@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import functools
+import json
 from typing import Any, Awaitable, Callable, Optional
 
 from fastapi import Request
@@ -34,9 +35,27 @@ def caller_of(request: Request) -> MessagingCaller:
                            can_fn=can if callable(can) else (lambda _p: False))
 
 
-async def json_body(request: Request) -> Any:
+#: The largest JSON body of an ordinary route; sending a message (attachments in base64) takes more.
+BODY_LIMIT = 1_048_576
+SEND_BODY_LIMIT = 16 * 1_048_576
+
+
+async def json_body(request: Request, limit: int = BODY_LIMIT) -> Any:
+    """The JSON body, read only here (the routes run after the server's sign-in check, so an unauthenticated request is refused
+    before anything is buffered); more than ``limit`` bytes: 413."""
+    too_large = MessagingError("the body is too large", 413)
+    declared = request.headers.get("content-length")
+    if declared and declared.isdigit() and int(declared) > limit:
+        raise too_large
+    chunks: list[bytes] = []
+    size = 0
+    async for chunk in request.stream():
+        size += len(chunk)
+        if size > limit:
+            raise too_large
+        chunks.append(chunk)
     try:
-        return await request.json()
+        return json.loads(b"".join(chunks))
     except ValueError:
         raise MessagingError("the body is not valid JSON", 400) from None
 
