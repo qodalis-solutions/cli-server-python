@@ -46,6 +46,7 @@ class ConsoleProvider:
 
     type = "console"
     channels = CHANNELS
+    attachments = True
 
     def __init__(self, provider_id: str, deps: ProviderDeps) -> None:
         self.id = provider_id
@@ -54,7 +55,8 @@ class ConsoleProvider:
     async def send(self, m: OutboundMessage) -> ProviderSendResult:
         logger = self._deps.logger
         if logger is not None:
-            logger.info(f"messaging[{self.id}]: {m.channel} to {', '.join(mask_address(a) for a in m.to)}: {m.subject or ''} {(m.text or '')[:200]}".strip())
+            files = f" [attachments: {', '.join(f'{a.name} ({a.size} bytes)' for a in m.attachments)}]" if m.attachments else ""
+            logger.info(f"messaging[{self.id}]: {m.channel} to {', '.join(mask_address(a) for a in m.to)}: {m.subject or ''} {(m.text or '')[:200]}{files}".strip())
         return ProviderSendResult(f"console-{m.id}", "delivered")
 
 
@@ -63,6 +65,7 @@ class CaptureProvider:
 
     type = "capture"
     channels = CHANNELS
+    attachments = True
 
     def __init__(self, provider_id: str, deps: ProviderDeps) -> None:
         self.id = provider_id
@@ -79,6 +82,7 @@ class WebhookProvider:
 
     type = "webhook"
     channels = ("chat",)
+    attachments = True
 
     def __init__(self, provider_id: str, url: str, secret: str, deps: ProviderDeps) -> None:
         self.id = provider_id
@@ -87,8 +91,10 @@ class WebhookProvider:
         self._deps = deps
 
     async def send(self, m: OutboundMessage) -> ProviderSendResult:
-        body = json.dumps({"id": m.id, "channel": m.channel, "to": m.to, "subject": m.subject, "text": m.text, "html": m.html, "data": m.data},
-                          ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        payload: dict[str, Any] = {"id": m.id, "channel": m.channel, "to": m.to, "subject": m.subject, "text": m.text, "html": m.html, "data": m.data}
+        if m.attachments:  # base64 in the JSON, covered by the signature
+            payload["attachments"] = [{"name": a.name, "contentType": a.content_type, "size": a.size, "content": a.content} for a in m.attachments]
+        body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
         headers = {"Content-Type": "application/json"}
         if self._secret:
             headers["X-Qcli-Signature"] = "sha256=" + hmac.new(self._secret.encode("utf-8"), body, hashlib.sha256).hexdigest()

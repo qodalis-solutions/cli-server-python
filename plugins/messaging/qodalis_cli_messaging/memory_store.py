@@ -29,28 +29,30 @@ class MemoryMessagingStore(MessagingStore):
         self._suppressions: dict[tuple[str, str], Record] = {}
         self._providers: dict[str, Record] = {}
         self._capture: list[Record] = []
+        #: Attachment content by owner (a message or a capture item).
+        self._attachments: dict[str, list[Record]] = {}
         self._lock = asyncio.Lock()
 
     # -- messages -----------------------------------------------------------------------------------------------
 
-    async def insert_message(self, message: Record, event: Record) -> None:
-        async with self._lock:
-            key = message.get("idempotencyKey")
-            if key and any(m.get("idempotencyKey") == key for m in self._messages.values()):
-                raise DuplicateIdempotencyKey(key)
-            self._messages[message["id"]] = _c(message)
-            self._events.append(_c(event))
+    async def insert_message(self, message: Record, event: Record, attachments: Optional[list[Record]] = None) -> None:
+        await self.insert_messages([(message, event, attachments)])
 
-    async def insert_messages(self, items: list[tuple[Record, Record]]) -> None:
+    async def insert_messages(self, items: list[tuple]) -> None:
         async with self._lock:
-            keys = [m.get("idempotencyKey") for m, _ in items if m.get("idempotencyKey")]
+            keys = [item[0].get("idempotencyKey") for item in items if item[0].get("idempotencyKey")]
             taken = {m.get("idempotencyKey") for m in self._messages.values()}
             for k in keys:
                 if k in taken:
                     raise DuplicateIdempotencyKey(k)
-            for message, event in items:
+            for message, event, *rest in items:
                 self._messages[message["id"]] = _c(message)
                 self._events.append(_c(event))
+                if rest and rest[0]:
+                    self._attachments[message["id"]] = _c(rest[0])
+
+    async def get_attachments(self, owner_id: str) -> list[Record]:
+        return _c(self._attachments.get(owner_id, []))
 
     async def release_idempotency_keys(self, key: str, before: datetime) -> int:
         n = 0
@@ -179,6 +181,7 @@ class MemoryMessagingStore(MessagingStore):
         gone = [i for i, m in self._messages.items() if m["updatedAt"] < before and m["status"] not in ("queued", "sending")]
         for i in gone:
             del self._messages[i]
+            self._attachments.pop(i, None)
         self._events = [e for e in self._events if e["messageId"] in self._messages]
         return len(gone)
 
@@ -236,10 +239,18 @@ class MemoryMessagingStore(MessagingStore):
 
     # -- capture ------------------------------------------------------------------------------------------------
 
-    async def add_capture(self, record: Record) -> None:
+    async def add_capture(self, record: Record, attachments: Optional[list[Record]] = None) -> None:
         self._capture.append(_c(record))
+        if attachments:
+            self._attachments[record["id"]] = _c(attachments)
         if len(self._capture) > 500:
+            for old in self._capture[:len(self._capture) - 500]:
+                self._attachments.pop(old["id"], None)
             del self._capture[:len(self._capture) - 500]
+
+    async def get_capture(self, capture_id: str) -> Optional[Record]:
+        found = next((c for c in self._capture if c["id"] == capture_id), None)
+        return _c(found) if found else None
 
     async def list_capture(self, limit: int) -> list[Record]:
         return [_c(c) for c in reversed(self._capture[-limit:])] if limit > 0 else []
@@ -249,9 +260,14 @@ class MemoryMessagingStore(MessagingStore):
         return [_c(c) for c in newest[skip:skip + take]], len(newest)
 
     async def clear_capture(self) -> None:
+        for c in self._capture:
+            self._attachments.pop(c["id"], None)
         self._capture = []
 
     async def delete_capture_older_than(self, before: datetime) -> int:
         n = len(self._capture)
+        for c in self._capture:
+            if c["createdAt"] < before:
+                self._attachments.pop(c["id"], None)
         self._capture = [c for c in self._capture if c["createdAt"] >= before]
         return n - len(self._capture)

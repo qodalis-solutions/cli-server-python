@@ -20,9 +20,9 @@ from typing import Any, Awaitable, Callable, Iterator, Optional
 import httpx
 
 from .builtin_providers import BUILTIN_PROVIDER_TYPES
-from .model import (BACKOFF_SECONDS, CATEGORIES, CHANNELS, MESSAGE_STATUSES, MESSAGING_ADMIN, MESSAGING_MANAGE, MESSAGING_READ,
+from .model import (BACKOFF_SECONDS, CATEGORIES, CHANNELS, DEFAULT_MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, MESSAGE_STATUSES, MESSAGING_ADMIN, MESSAGING_MANAGE, MESSAGING_READ,
                     MESSAGING_SEND, MESSAGING_STATUS_EVENT, PRIORITIES, SECRET_MASK_PREFIX, SUPPRESSION_REASONS, MessagingError,
-                    OutboundMessage, ProviderDeps, ProviderError, ProviderSettingsError, ProviderType, ProviderWebhookRequest,
+                    MessageAttachment, OutboundMessage, ProviderDeps, ProviderError, ProviderSettingsError, ProviderType, ProviderWebhookRequest,
                     iso, mask_address, mask_secret, new_id, parse_time, utcnow)
 from .store import DuplicateIdempotencyKey, MessageQuery, MessagingStore, Record
 from .template import TemplateSyntaxError, check_template, compile_template, render_template
@@ -32,6 +32,9 @@ AuditFn = Callable[[dict[str, Any]], Awaitable[None]]
 
 _EMAIL = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
 _LANGUAGE = re.compile(r"^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$")
+_ATTACHMENT_NAME_BAD = re.compile(r"[\\/\x00-\x1f\x7f]")
+_MEDIA_TYPE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*(\s*;[ -~]*)?\Z")
+_BASE64 = re.compile(r"^[A-Za-z0-9+/]*={0,2}$")
 _PROVIDER_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 _TEMPLATE_KEY = re.compile(r"^[\w.:-]{1,200}$")
 #: Settings that say where a provider connects: changing one of a stored provider needs its secrets again.
@@ -111,6 +114,7 @@ class MessagingService:
         retention_days: int = 90, recipient_resolver: Optional[Resolver] = None, secret: Optional[str] = None,
         public_url: Optional[str] = None, tick_seconds: float = 2.0, provider_timeout: float = 30.0,
         allow_private_webhook_hosts: bool = False, send_deadline: float = 120.0, concurrency: int = 4,
+        max_attachment_bytes: int = DEFAULT_MAX_ATTACHMENT_BYTES,
     ) -> None:
         self.store = store
         self._now = now
@@ -118,6 +122,8 @@ class MessagingService:
         self.log = logger or logging.getLogger("qcli.messaging")
         self.per_recipient_per_hour = per_recipient_per_hour
         self.retention_days = retention_days
+        #: The most decoded bytes of attachments one message takes (default 10 MB).
+        self.max_attachment_bytes = max_attachment_bytes
         self.recipient_resolver = recipient_resolver
         self.secret = secret or None
         self.public_url = (public_url or "").rstrip("/") or None
@@ -475,6 +481,61 @@ class MessagingService:
             return a.lower()
         return a
 
+    def supports_attachments(self, channel: str, provider: Optional[str] = None) -> bool:
+        """True when a provider that would send on this channel (the named one, when given) supports attachments."""
+        return len(self._chain_for({"channel": channel, "providerForced": provider, "attachments": [{"name": "", "contentType": "", "size": 0}]})) > 0
+
+    def _too_large(self) -> MessagingError:
+        return MessagingError(f"attachments: at most {self.max_attachment_bytes} bytes in all", 400, "attachments", code="attachments_too_large")
+
+    def _normalize_attachments(self, raw: Any) -> list[MessageAttachment]:
+        """Checks the attachments of a send and returns them as base64 with the size taken from the decoded bytes."""
+        if raw is None:
+            return []
+        if not isinstance(raw, (list, tuple)):
+            raise MessagingError("attachments must be a list", 400, "attachments", code="invalid_attachment")
+        if len(raw) > MAX_ATTACHMENTS:
+            raise MessagingError(f"attachments: at most {MAX_ATTACHMENTS}", 400, "attachments", code="too_many_attachments")
+        maximum = self.max_attachment_bytes
+
+        def bad(message: str, n: int) -> MessagingError:
+            return MessagingError(f"attachments[{n}]: {message}", 400, "attachments", code="invalid_attachment")
+
+        total = 0
+        out: list[MessageAttachment] = []
+        for n, item in enumerate(raw):
+            if not _is_obj(item):
+                raise bad("must be an object", n)
+            name, content = item.get("name"), item.get("content")
+            # A name is shown and saved by receivers: a path or a control character would let a sender choose where it lands
+            if not isinstance(name, str) or not 1 <= len(name) <= 200 or _ATTACHMENT_NAME_BAD.search(name) or name in (".", ".."):
+                raise bad("name: 1 to 200 characters, no path separators or control characters", n)
+            content_type = item.get("contentType")
+            if content_type is None or content_type == "":
+                content_type = "application/octet-stream"
+            if not isinstance(content_type, str) or len(content_type) > 255 or not _MEDIA_TYPE.match(content_type):
+                raise bad("contentType must be a media type such as application/pdf", n)
+            if isinstance(content, str):
+                b64 = re.sub(r"\s+", "", content)
+                if len(b64) % 4 != 0 or not _BASE64.match(b64):
+                    raise bad("content must be base64", n)
+                # Refused from the length alone, before decoding a huge text
+                if (len(b64) * 3) // 4 - 2 > maximum - total:
+                    raise self._too_large()
+                try:
+                    data = base64.b64decode(b64, validate=True)
+                except ValueError:
+                    raise bad("content must be base64", n) from None
+            elif isinstance(content, (bytes, bytearray, memoryview)):
+                data = bytes(content)
+            else:
+                raise bad("content must be base64 text or bytes", n)
+            total += len(data)
+            if total > maximum:
+                raise self._too_large()
+            out.append(MessageAttachment(name, content_type.strip(), base64.b64encode(data).decode("ascii"), len(data)))
+        return out
+
     async def send(self, message: dict[str, Any], caller: MessagingCaller = SYSTEM_CALLER) -> Record:
         """Queues a message: ``{id, status, ids}`` (see ``ICliMessaging.send``)."""
         self.require(caller, MESSAGING_SEND)
@@ -582,6 +643,12 @@ class MessagingService:
             raise MessagingError("subject is too long (500 characters)", 400, "subject")
         if len(text or "") + len(html or "") > 1_000_000:
             raise MessagingError("the message is too large", 400, "text")
+        attachments = self._normalize_attachments(inp.get("attachments"))
+        # Providers exist for the channel but none sends files: the caller decides what to do (the reports plugin sends links)
+        if attachments and not self.supports_attachments(channel, inp.get("provider")) and self._providers_for(channel, inp.get("provider")):
+            named = f" named {inp.get('provider')}" if inp.get("provider") else ""
+            raise MessagingError(f"no {channel} provider{named} supports attachments", 400, "attachments", code="attachments_unsupported")
+        attachment_info = [{"name": a.name, "contentType": a.content_type, "size": a.size} for a in attachments]
 
         dropped: list[str] = []
         kept: list[str] = []
@@ -604,7 +671,7 @@ class MessagingService:
             "data": data or None, "language": language if template else None, "category": category, "tags": tags, "priority": priority,
             "sendAt": send_at, "idempotencyKey": key, "providerForced": forced, "provider": None, "providerMessageId": None,
             "status": "queued", "attempts": 0, "providerAttempts": 0, "nextAttemptAt": None, "error": None, "createdAt": now,
-            "updatedAt": now, "createdBy": caller.name[:200] if caller.name else None,
+            "updatedAt": now, "createdBy": caller.name[:200] if caller.name else None, "attachments": attachment_info,
         }
         if not kept:  # nothing is sent: the final status is the answer
             status = "suppressed" if suppressed_any else "rate_limited"
@@ -622,12 +689,14 @@ class MessagingService:
         # Push and chat: one message per recipient (a retry never repeats a delivery that worked for another device or chat);
         # email keeps one message for all its recipients
         groups = [kept] if channel == "email" else [[a] for a in kept]
-        batch: list[tuple[Record, Record]] = []
+        batch: list[tuple] = []
+        stored_content = [a.to_record() for a in attachments]
         for n, to in enumerate(groups):
             message = {**base, "id": base["id"] if n == 0 else new_id(), "to": to,
                        "idempotencyKey": f"{key}#{n + 1}" if key and n > 0 else key}
             detail = f"dropped: {'; '.join(dropped)}" if n == 0 and dropped else None
-            batch.append((message, {"messageId": message["id"], "status": "queued", "at": now, "detail": detail}))
+            # The content is kept per message (a retry, even after a restart, sends it again) and goes with the message's retention
+            batch.append((message, {"messageId": message["id"], "status": "queued", "at": now, "detail": detail}, stored_content))
         try:
             await self.store.insert_messages(batch)  # one transaction: a repeat of the key finds every id
         except DuplicateIdempotencyKey:  # two sends of one key raced (another process): the first message wins
@@ -636,7 +705,7 @@ class MessagingService:
                 raise
             return existing
         ids: list[str] = []
-        for message, _ in batch:
+        for message, *_ in batch:
             await self.audit("messaging.send", caller, f"messaging:message/{message['id']}", "Message queued", {"id": message["id"]})
             await self._publish(message)
             ids.append(message["id"])
@@ -762,8 +831,16 @@ class MessagingService:
                 except Exception as exc:  # noqa: BLE001
                     self.log.warning("messaging: reloading the providers failed: %s", exc)
 
+    def _providers_for(self, channel: str, forced: Optional[str] = None) -> list[Any]:
+        """The enabled providers of a channel (the named one only, when given)."""
+        return [e.provider for e in self.providers.values() if (e.record["enabled"] if e.record else True) and channel in e.provider.channels
+                and (not forced or e.provider.id == forced)]
+
     def _chain_for(self, message: Record) -> list[_Entry]:
-        enabled = [e for e in self.providers.values() if (e.record["enabled"] if e.record else True) and message["channel"] in e.provider.channels]
+        # A message with attachments goes only to providers that send them
+        files = bool(message.get("attachments"))
+        enabled = [e for e in self.providers.values() if (e.record["enabled"] if e.record else True) and message["channel"] in e.provider.channels
+                   and (not files or getattr(e.provider, "attachments", False) is True)]
         if message.get("providerForced"):
             return [e for e in enabled if e.provider.id == message["providerForced"]]
         return sorted(enabled, key=lambda e: (e.priority, e.provider.id))
@@ -809,7 +886,8 @@ class MessagingService:
             message["providerAttempts"] = 0
         if index >= len(chain):
             forced = f" named {message['providerForced']}" if message.get("providerForced") else ""
-            message["error"] = f"no provider for the {message['channel']} channel{forced}" if not chain else "every provider failed"
+            files = " that supports attachments" if message.get("attachments") else ""
+            message["error"] = f"no provider for the {message['channel']} channel{forced}{files}" if not chain else "every provider failed"
             await self._move(message, "failed", message["error"], token=message.get("claimToken"))
             return
         token = message.get("claimToken")
@@ -825,12 +903,21 @@ class MessagingService:
                 return
             message["to"] = live
         provider = chain[index].provider
+        # The content of the attachments is read from the store on every attempt: a retry never depends on memory
+        attachments: list[MessageAttachment] = []
+        if message.get("attachments"):
+            attachments = [MessageAttachment.from_record(a) for a in await self.store.get_attachments(message["id"])]
+            if len(attachments) != len(message["attachments"]):
+                message["error"] = "the attachments of this message are no longer stored"
+                await self._move(message, "failed", message["error"], token=token)
+                return
         message["provider"] = provider.id
         message["attempts"] += 1
         message["providerAttempts"] += 1
         outbound = OutboundMessage(id=message["id"], channel=message["channel"], to=list(message["to"]), subject=message.get("subject"),
                                    text=message.get("text"), html=message.get("html"), data=message.get("data"), category=message["category"],
-                                   tags=list(message["tags"]), priority=message["priority"], headers=self._headers_for(message))
+                                   tags=list(message["tags"]), priority=message["priority"], headers=self._headers_for(message),
+                                   attachments=attachments)
         try:
             try:
                 result = await asyncio.wait_for(provider.send(outbound), self.send_deadline)  # every protocol step included
@@ -899,7 +986,9 @@ class MessagingService:
             "template": m.get("template"), "data": m.get("data") if full else None, "language": m.get("language"), "category": m["category"],
             "tags": sorted(m["tags"]), "priority": m["priority"], "sendAt": iso(m.get("sendAt")), "idempotencyKey": m.get("idempotencyKey"),
             "provider": m.get("provider"), "providerMessageId": m.get("providerMessageId"), "status": m["status"], "attempts": m["attempts"],
-            "nextAttemptAt": iso(m.get("nextAttemptAt")), "error": m.get("error") if full else None, "createdAt": iso(m["createdAt"]),
+            "nextAttemptAt": iso(m.get("nextAttemptAt")), "error": m.get("error") if full else None,
+            # Name, type and size only, never the content
+            "attachments": list(m.get("attachments") or []), "createdAt": iso(m["createdAt"]),
             "updatedAt": iso(m["updatedAt"]), "createdBy": m.get("createdBy"),
         }
 
@@ -1101,7 +1190,8 @@ class MessagingService:
         out: Record = {"id": provider_id, "type": entry.provider.type if entry else (record or {}).get("type"),
                        "channels": list(entry.provider.channels) if entry else (record or {}).get("channels"), "settings": settings,
                        "priority": entry.priority if entry else (record or {}).get("priority", 100),
-                       "enabled": record["enabled"] if record else True, "readOnly": entry.read_only if entry else False}
+                       "enabled": record["enabled"] if record else True, "readOnly": entry.read_only if entry else False,
+                       "attachments": getattr(entry.provider if entry else None, "attachments", False) is True}
         if getattr(entry.provider if entry else None, "certificate_verified", True) is False:
             out["certificateVerified"] = False  # present only when a provider says it does not verify its server's certificate
         if provider_id in self.provider_errors:
@@ -1275,8 +1365,20 @@ class MessagingService:
     # -- capture --------------------------------------------------------------------------------------------------
 
     async def _capture(self, m: OutboundMessage) -> None:
+        info = [{"name": a.name, "contentType": a.content_type, "size": a.size} for a in m.attachments]
         await self.store.add_capture({"id": new_id(), "messageId": m.id, "channel": m.channel, "to": list(m.to), "subject": m.subject, "text": m.text,
-                                      "html": m.html, "data": m.data, "createdAt": self.now()})
+                                      "html": m.html, "data": m.data, "attachments": info, "createdAt": self.now()},
+                                     [a.to_record() for a in m.attachments])
+
+    async def get_capture_attachment(self, caller: MessagingCaller, capture_id: str, index: int) -> Record:
+        """One attachment of a capture item (``messaging:manage``, like the bodies): ``{name, contentType, content (bytes)}``."""
+        self.require(caller, MESSAGING_MANAGE)
+        item = await self.store.get_capture(capture_id)
+        found = (await self.store.get_attachments(capture_id)) if item is not None and index >= 0 else []
+        if item is None or not 0 <= index < len(found):
+            raise MessagingError("not found", 404)
+        a = found[index]
+        return {"name": a["name"], "contentType": a["contentType"], "content": base64.b64decode(a["content"])}
 
     async def list_capture(self, caller: MessagingCaller, q: Optional[dict[str, Any]] = None) -> Record:
         self.require(caller, MESSAGING_READ)
@@ -1285,7 +1387,8 @@ class MessagingService:
         full = caller.can(MESSAGING_MANAGE)
         return {"items": [{"id": c["id"], "channel": c["channel"], "to": list(c["to"]) if full else [mask_address(a) for a in c["to"]],
                            "subject": c.get("subject") if full else None, "text": c.get("text") if full else None,
-                           "html": c.get("html") if full else None, "data": c.get("data") if full else None, "createdAt": iso(c["createdAt"])}
+                           "html": c.get("html") if full else None, "data": c.get("data") if full else None,
+                           "attachments": list(c.get("attachments") or []), "createdAt": iso(c["createdAt"])}
                           for c in captured], "total": total}
 
     async def clear_capture(self, caller: MessagingCaller) -> None:

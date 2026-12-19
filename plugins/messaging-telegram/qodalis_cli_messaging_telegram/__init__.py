@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import re
 from typing import Any, Optional
 
@@ -29,6 +30,7 @@ class TelegramProvider:
 
     type = "telegram"
     channels = ("chat",)
+    attachments = True
 
     def __init__(self, id: str, bot_token: str, deps: ProviderDeps, base_url: str = DEFAULT_BASE_URL) -> None:
         self.id = id
@@ -39,12 +41,18 @@ class TelegramProvider:
     def _redact(self, text: str) -> str:
         return text.replace(self._token, "***") if self._token else text
 
-    async def _call(self, method: str, body: Optional[dict] = None) -> tuple[int, dict]:
+    async def _call(self, method: str, body: Optional[dict] = None, files: Optional[dict] = None) -> tuple[int, dict]:
         # The token is part of the URL: never put the URL (or the token) in an error
         try:
-            res = await self._deps.http.post(
-                f"{self._base}/bot{self._token}/{method}", json=body or {}, timeout=self._deps.timeout
-            )
+            if files is not None:
+                # Multipart: the content type (with the boundary) is set by the client
+                res = await self._deps.http.post(
+                    f"{self._base}/bot{self._token}/{method}", data=body or {}, files=files, timeout=self._deps.timeout
+                )
+            else:
+                res = await self._deps.http.post(
+                    f"{self._base}/bot{self._token}/{method}", json=body or {}, timeout=self._deps.timeout
+                )
         except httpx.TimeoutException:
             raise ProviderError("Telegram timed out", False, "timeout") from None
         except Exception as err:  # noqa: BLE001 - any transport failure is temporary
@@ -55,13 +63,8 @@ class TelegramProvider:
             data = {}
         return res.status_code, data if isinstance(data, dict) else {}
 
-    async def _send_one(self, m: OutboundMessage, chat_id: str) -> str:
-        mode = (m.data or {}).get("parseMode")
-        text = "\n".join(p for p in (m.subject, m.text or "") if p)
-        body: dict[str, Any] = {"chat_id": chat_id, "text": text}
-        if isinstance(mode, str) and mode in PARSE_MODES:
-            body["parse_mode"] = mode
-        status, data = await self._call("sendMessage", body)
+    def _result(self, status: int, data: dict, chat_id: str) -> str:
+        """Reads a Telegram answer into the id of the message it made, or raises the :class:`ProviderError` the answer means."""
         result = data.get("result")
         if data.get("ok") and isinstance(result, dict) and result.get("message_id") is not None:
             return f"{chat_id}:{result['message_id']}"
@@ -78,6 +81,22 @@ class TelegramProvider:
         if status == 401:
             raise ProviderError(message, False, "unauthorized")
         raise ProviderError(message, True, f"http_{status}")
+
+    async def _send_one(self, m: OutboundMessage, chat_id: str) -> str:
+        mode = (m.data or {}).get("parseMode")
+        text = "\n".join(p for p in (m.subject, m.text or "") if p)
+        body: dict[str, Any] = {"chat_id": chat_id, "text": text}
+        if isinstance(mode, str) and mode in PARSE_MODES:
+            body["parse_mode"] = mode
+        status, data = await self._call("sendMessage", body)
+        sent = self._result(status, data, chat_id)
+        # The files follow the text, one ``sendDocument`` each (multipart); a failure is handled like the text's
+        for a in m.attachments or []:
+            status, data = await self._call(
+                "sendDocument", {"chat_id": chat_id}, {"document": (a.name, base64.b64decode(a.content), a.content_type)}
+            )
+            self._result(status, data, chat_id)
+        return sent
 
     async def send(self, message: OutboundMessage) -> ProviderSendResult:
         ids: list[str] = []

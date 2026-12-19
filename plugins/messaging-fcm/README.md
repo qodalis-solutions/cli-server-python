@@ -10,3 +10,5 @@ in code (`allow_files`), never from stored settings. Optional `baseUrl` (default
 The provider signs an RS256 assertion with the key (no google-auth dependency), caches the OAuth token until a minute before
 it expires and sends one `messages:send` request per device token. Dead tokens (`UNREGISTERED`, an invalid token) come back as
 `invalid_addresses`.
+
+Attachments are not supported (a push carries no files): a send with attachments to a `push` channel served only by this provider fails with `attachments_unsupported`.

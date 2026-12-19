@@ -5,11 +5,12 @@ edits templates, retries and cancels (and sees addresses and bodies), ``messagin
 from __future__ import annotations
 
 from typing import Any
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import JSONResponse
 
-from .http import caller_of, guarded, json_body
+from .http import SEND_BODY_LIMIT, caller_of, guarded, json_body
 from .service import MessagingService
 
 
@@ -25,10 +26,11 @@ def create_messaging_router(service: MessagingService, ready: Any) -> APIRouter:
     def ok(value: Any, status: int = 200) -> JSONResponse:
         return JSONResponse(value, status_code=status)
 
+    # Takes ``attachments`` (base64 ``content``, up to the ``maxAttachmentBytes`` setting): the body is read here, up to 16 MB
     @router.post("/send")
     @guarded
     async def send(request: Request) -> Any:
-        return ok(await service.send(await json_body(request), caller_of(request)), 202)
+        return ok(await service.send(await json_body(request, SEND_BODY_LIMIT), caller_of(request)), 202)
 
     @router.get("/messages")
     @guarded
@@ -133,6 +135,16 @@ def create_messaging_router(service: MessagingService, ready: Any) -> APIRouter:
     @guarded
     async def list_capture(request: Request) -> Any:
         return ok(await service.list_capture(caller_of(request), _http_params(request)))
+
+    @router.get("/capture/{capture_id}/attachments/{index}")
+    @guarded
+    async def capture_attachment(capture_id: str, index: str, request: Request) -> Any:
+        a = await service.get_capture_attachment(caller_of(request), capture_id, int(index) if index.isdigit() else -1)
+        return Response(a["content"], media_type=a["contentType"], headers={
+            "Content-Disposition": f"attachment; filename*=UTF-8''{quote(a['name'], safe='')}",
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "no-store",
+        })
 
     @router.delete("/capture")
     @guarded

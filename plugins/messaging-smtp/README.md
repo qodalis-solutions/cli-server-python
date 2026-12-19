@@ -7,3 +7,5 @@ finds it through the `qodalis_cli.messaging.providers` entry point; create a pro
 
 Errors: 4xx replies, network errors and a refused login are temporary; 550, 551 and 553 recipient refusals are permanent and name the
 invalid addresses (suppression); other 5xx replies are permanent without suppression.
+
+Attachments are supported (MIME parts with the file name, the decoded bytes and the content type); the messaging plugin's `maxAttachmentBytes` setting (10 MB) limits their size, and your SMTP server may limit the message more.

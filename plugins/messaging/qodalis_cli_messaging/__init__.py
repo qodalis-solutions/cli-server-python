@@ -14,7 +14,7 @@ from .commands import CliMessagingCommandProcessor
 from .console_page import MESSAGING_CONSOLE_PAGE, MESSAGING_CONSOLE_PREFIX, messaging_page
 from .controller import create_messaging_router
 from .memory_store import MemoryMessagingStore
-from .model import (BACKOFF_SECONDS, CHANNELS, MESSAGING_ADMIN, MESSAGING_MANAGE, MESSAGING_MIGRATION_SOURCE, MESSAGING_PREFIX,
+from .model import (BACKOFF_SECONDS, CHANNELS, DEFAULT_MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, MessageAttachment, MESSAGING_ADMIN, MESSAGING_MANAGE, MESSAGING_MIGRATION_SOURCE, MESSAGING_PREFIX,
                     MESSAGING_PUBLIC_PREFIX, MESSAGING_READ, MESSAGING_SEND, MESSAGING_STATUS_EVENT, ICliMessageProvider,
                     MessagingError, OutboundMessage, ProviderDeps, ProviderError, ProviderSendResult, ProviderSettingDefinition,
                     ProviderSettingsError, ProviderType, ProviderWebhookEvent, ProviderWebhookRequest)
@@ -24,7 +24,7 @@ from .store import MessageQuery, MessagingStore
 from .template import TemplateSyntaxError, check_template, compile_template, render_template
 
 __all__ = [
-    "BACKOFF_SECONDS", "BUILTIN_PROVIDER_TYPES", "CAPTURE_PROVIDER_TYPE", "CHANNELS", "CLEANUP_JOB_ID", "CONSOLE_PROVIDER_TYPE",
+    "BACKOFF_SECONDS", "BUILTIN_PROVIDER_TYPES", "DEFAULT_MAX_ATTACHMENT_BYTES", "MAX_ATTACHMENTS", "MessageAttachment", "CAPTURE_PROVIDER_TYPE", "CHANNELS", "CLEANUP_JOB_ID", "CONSOLE_PROVIDER_TYPE",
     "CliMessagingBuilder", "CliMessagingCommandProcessor", "CliMessagingPlugin", "ICliMessageProvider", "MESSAGING_ADMIN",
     "MESSAGING_CONSOLE_PAGE", "MESSAGING_CONSOLE_PREFIX", "MESSAGING_MANAGE", "MESSAGING_MIGRATION_SOURCE",
     "MESSAGING_PERMISSION_ENTRIES", "MESSAGING_PREFIX", "MESSAGING_PUBLIC_PREFIX", "MESSAGING_READ", "MESSAGING_SEND",

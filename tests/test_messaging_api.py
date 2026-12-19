@@ -186,7 +186,7 @@ async def test_capture_inbox(env):
     reader = (await env.c.get(f"{ADMIN}/capture", headers=READER)).json()["items"]
     assert reader[0]["to"] == ["j***@example.com"] and reader[0]["text"] is None
     full = (await env.c.get(f"{ADMIN}/capture")).json()["items"]
-    assert set(full[0]) == {"id", "channel", "to", "subject", "text", "html", "data", "createdAt"} and full[0]["text"] == "hello"
+    assert set(full[0]) == {"id", "channel", "to", "subject", "text", "html", "data", "attachments", "createdAt"} and full[0]["text"] == "hello"
     assert (await env.c.delete(f"{ADMIN}/capture", headers=READER)).status_code == 403
     assert (await env.c.delete(f"{ADMIN}/capture")).status_code == 204 and (await env.c.get(f"{ADMIN}/capture")).json() == {"items": [], "total": 0}
 
