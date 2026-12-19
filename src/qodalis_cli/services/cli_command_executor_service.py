@@ -38,6 +38,26 @@ command_user_id: ContextVar[str | None] = ContextVar("qcli_command_user_id", def
 #: The auth context of the current command's caller (see :func:`get_cli_caller`).
 command_auth: ContextVar[Any] = ContextVar("qcli_command_auth", default=None)
 
+#: The origin (``https://host``) the current command's request came in on, for commands that make absolute links
+#: (the reports plugin's signed download links); ``None`` outside a request.
+command_origin: ContextVar[str | None] = ContextVar("qcli_command_origin", default=None)
+
+
+def request_origin(request: Any) -> str | None:
+    """The origin of an HTTP request as the client addressed it (``X-Forwarded-Proto`` and ``X-Forwarded-Host`` first, then
+    the request's scheme and ``Host``); the default port of the scheme is dropped."""
+    try:
+        headers = request.headers
+        scheme = (headers.get("x-forwarded-proto") or request.url.scheme or "http").split(",")[0].strip().lower()
+        host = (headers.get("x-forwarded-host") or headers.get("host") or request.url.netloc or "").split(",")[0].strip()
+    except Exception:  # noqa: BLE001
+        return None
+    if not host or scheme not in ("http", "https"):
+        return None
+    if (scheme == "https" and host.endswith(":443")) or (scheme == "http" and host.endswith(":80")):
+        host = host.rsplit(":", 1)[0]
+    return f"{scheme}://{host}"
+
 
 @dataclass(frozen=True)
 class CliCaller:
@@ -81,13 +101,15 @@ def caller_user_id(auth: Any) -> str | None:
 
 
 @contextmanager
-def executing_as(auth: Any) -> Iterator[None]:
-    """Run commands in this block as the caller of ``auth`` (an auth context)."""
+def executing_as(auth: Any, origin: str | None = None) -> Iterator[None]:
+    """Run commands in this block as the caller of ``auth`` (an auth context); ``origin``: where the request came in."""
     token = command_user_id.set(caller_user_id(auth))
     auth_token = command_auth.set(auth)
+    origin_token = command_origin.set(origin)
     try:
         yield
     finally:
+        command_origin.reset(origin_token)
         command_auth.reset(auth_token)
         command_user_id.reset(token)
 

@@ -8,7 +8,7 @@ import re
 from typing import Any, Callable
 
 from ..abstractions import CliProcessCommand, ICliCommandProcessor
-from ..services.cli_command_executor_service import ICliCommandExecutorService, executing_as
+from ..services.cli_command_executor_service import ICliCommandExecutorService, executing_as, request_origin
 from ..services.cli_command_registry import ICliCommandRegistry
 from .core import TIER_COMMANDS, McpCallContext, McpTool, McpToolResult, object_schema
 
@@ -197,7 +197,7 @@ class CommandsMcpToolProvider:
                 # The tool's value is one argument as given: no shell re-parsing.
                 positionals=[value] if value else [],
             )
-            with executing_as(context.auth):
+            with executing_as(context.auth, request_origin(context.request)):
                 response = await self.executor.execute_async(command, cancellation_event=None)
             outputs = [o if isinstance(o, dict) else o.model_dump(by_alias=True, exclude_none=True) for o in response.outputs]
             structured = None

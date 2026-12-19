@@ -27,6 +27,8 @@ from ..services.cli_command_executor_service import (
     ICliCommandExecutorService,
     caller_user_id,
     command_auth,
+    command_origin,
+    request_origin,
     command_user_id,
     executing_as,
 )
@@ -248,7 +250,7 @@ def create_cli_router(
             data=request.data,
             positionals=request.positionals,
         )
-        with executing_as(get_auth_context(http_request)):
+        with executing_as(get_auth_context(http_request), request_origin(http_request)):
             result = await executor.execute_async(
                 cmd, cancellation_event=None, output_version=request.output_version or 1,
                 sessions=request.sessions is True,
@@ -297,6 +299,7 @@ def create_cli_router(
             # reads the caller from there.
             command_user_id.set(user_id)
             command_auth.set(caller_auth)
+            command_origin.set(request_origin(http_request))
             def sse_event(event_type: str, data: dict) -> str:
                 data_text = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
                 return f"event: {event_type}\ndata: {data_text}\n\n"
