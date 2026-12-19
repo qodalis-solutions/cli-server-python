@@ -8,8 +8,10 @@ from .data_explorer_executor import (
     AUDIT_QUERY_MAX_LENGTH,
     DataExplorerAuditSink,
     DataExplorerExecutor,
+    DataExplorerRunOptions,
     result_to_dict,
 )
+from .data_explorer_service import DataExplorerService, DataExplorerServiceHost
 from .data_explorer_controller import create_data_explorer_router
 from .data_explorer_policy import (
     MASK,
@@ -41,6 +43,9 @@ __all__ = [
     "DataExplorerExecutor",
     "DataExplorerRateLimiter",
     "DataExplorerRegistry",
+    "DataExplorerRunOptions",
+    "DataExplorerService",
+    "DataExplorerServiceHost",
     "MASK",
     "apply_column_policy",
     "can_export",

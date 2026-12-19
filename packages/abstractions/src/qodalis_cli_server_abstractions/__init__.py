@@ -40,6 +40,7 @@ from .jobs import (
 )
 from .data_explorer_types import (
     DataExplorerLanguage,
+    DataExplorerDialect,
     DataExplorerOutputFormat,
     DataExplorerTemplate,
     DataExplorerParameterDescriptor,
@@ -56,6 +57,12 @@ from .data_explorer_types import (
     is_read_only_source,
 )
 from .data_explorer_provider import IDataExplorerProvider
+from .data_explorer_service import (
+    DATA_EXPLORER_SERVICE,
+    CliDataExplorerRequest,
+    CliDataExplorerSource,
+    ICliDataExplorerService,
+)
 from .cli_stream_command_processor import ICliStreamCommandProcessor, is_stream_capable
 from .cli_output import (
     OUTPUT_VERSION,
@@ -161,6 +168,7 @@ __all__ = [
     "JobState",
     "JobLogEntry",
     "DataExplorerLanguage",
+    "DataExplorerDialect",
     "DataExplorerOutputFormat",
     "DataExplorerTemplate",
     "DataExplorerParameterDescriptor",
@@ -176,6 +184,10 @@ __all__ = [
     "DataExplorerErrorCode",
     "is_read_only_source",
     "IDataExplorerProvider",
+    "DATA_EXPLORER_SERVICE",
+    "CliDataExplorerRequest",
+    "CliDataExplorerSource",
+    "ICliDataExplorerService",
     "ICliStreamCommandProcessor",
     "is_stream_capable",
     "OUTPUT_VERSION",

@@ -58,6 +58,8 @@ class DataExplorerRegistry:
             if not can_use_source(options, caller):
                 continue
             info = {k: v for k, v in asdict(options).items() if k not in _POLICY_FIELDS}
+            if info.get("dialect") is None:
+                info.pop("dialect", None)
             info["read_only"] = is_read_only(options)
             info["can_export"] = can_export(options, caller)
             sources.append(info)

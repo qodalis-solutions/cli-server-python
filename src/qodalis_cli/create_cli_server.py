@@ -51,6 +51,7 @@ from qodalis_cli_server_abstractions import (
     CliAttentionService,
     CliRoutePermission,
     CliServiceHealth,
+    DATA_EXPLORER_SERVICE,
 )
 from qodalis_cli_server_abstractions.config import create_custom_config_provider
 from qodalis_cli_filesystem.providers.os_provider import OsFileStorageProvider, OsProviderOptions
@@ -870,7 +871,7 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
 
     # The filesystem API and the data explorer: wired at creation, and again once the server plugins installed at
     # runtime are loaded (one of them may set the storage or add sources)
-    wired: dict[str, Any] = {"fs": None, "fs_limits": None, "de_registry": None, "de_count": 0}
+    wired: dict[str, Any] = {"fs": None, "fs_limits": None, "de_registry": None, "de_executor": None, "de_routed": False, "de_count": 0}
 
     def fs_storage_name() -> str:
         provider = builder.file_storage_provider
@@ -904,32 +905,36 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
             app.include_router(fs_router, prefix="/api/qcli/fs")
         mcp_tools.add_provider(FilesystemMcpToolProvider(fs_provider), builtin=True)
 
-    def wire_data_explorer() -> None:
+    def shared_data_explorer() -> tuple[Any, Any] | None:
+        """The data explorer's registry and executor: one of each for the API, the MCP tools and the plugins'
+        ``data-explorer`` service (one rate limiter).  Created once a source is added (or the data-explorer plugin is
+        loaded) and brought up to date with the sources added since, so the service sees them before the API is wired."""
         registrations = builder.data_explorer_registrations
-        if not builder.data_explorer_enabled:
-            return
-        if wired["de_registry"] is not None:
-            # Sources added later (a plugin loaded at runtime) join the served registry
-            for reg in registrations[wired["de_count"]:]:
-                wired["de_registry"].register(reg.provider, reg.options)
-            wired["de_count"] = len(registrations)
-            return
-        from qodalis_cli_data_explorer import (
-            DataExplorerRegistry,
-            DataExplorerExecutor,
-            create_data_explorer_router,
-        )
+        if wired["de_registry"] is None:
+            if not builder.data_explorer_enabled:
+                return None
+            from qodalis_cli_data_explorer import DataExplorerExecutor, DataExplorerRegistry
 
-        data_explorer_registry = DataExplorerRegistry()
-        for reg in registrations:
-            data_explorer_registry.register(reg.provider, reg.options)
-        wired["de_registry"] = data_explorer_registry
+            wired["de_registry"] = DataExplorerRegistry()
+            # The audit plugin can be mounted later (mount_plugin): read it per query
+            wired["de_executor"] = DataExplorerExecutor(
+                wired["de_registry"],
+                audit=lambda: _data_explorer_audit_sink(server_ref[0] if server_ref else None),
+            )
+        # Sources added later (a plugin loaded at runtime) join the served registry
+        for reg in registrations[wired["de_count"]:]:
+            wired["de_registry"].register(reg.provider, reg.options)
         wired["de_count"] = len(registrations)
-        # The audit plugin can be mounted later (mount_plugin): read it per query
-        data_explorer_executor = DataExplorerExecutor(
-            data_explorer_registry,
-            audit=lambda: _data_explorer_audit_sink(server_ref[0] if server_ref else None),
-        )
+        return wired["de_registry"], wired["de_executor"]
+
+    def wire_data_explorer() -> None:
+        shared = shared_data_explorer()
+        if shared is None or wired["de_routed"]:
+            return
+        from qodalis_cli_data_explorer import create_data_explorer_router
+
+        data_explorer_registry, data_explorer_executor = shared
+        wired["de_routed"] = True
         data_explorer_router = create_data_explorer_router(
             data_explorer_registry,
             data_explorer_executor,
@@ -950,6 +955,15 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
             ),
             builtin=True,
         )
+
+    # The service exists from the start (a plugin of any load order gets it) and reads the sources when called
+    if not builder.plugin_services.has(DATA_EXPLORER_SERVICE):
+        try:
+            from qodalis_cli_data_explorer import DataExplorerService
+        except ImportError:  # pragma: no cover - the data explorer package is optional
+            pass
+        else:
+            builder.plugin_services.set(DATA_EXPLORER_SERVICE, DataExplorerService(shared_data_explorer))
 
     wire_filesystem()
     wire_data_explorer()
@@ -1029,7 +1043,7 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
         if not opts.cli_routes:
             return
         before = list(app.router.routes)
-        had_fs, had_de = wired["fs"] is not None, wired["de_registry"] is not None
+        had_fs, had_de = wired["fs"] is not None, wired["de_routed"]
         wire_filesystem()
         wire_data_explorer()
         if not had_fs and wired["fs"] is not None:
@@ -1039,7 +1053,7 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
             page = filesystem_page(opts.console_pages.get("filesystem"))
             if page is not None:
                 result.add_console_page(page)
-        if not had_de and wired["de_registry"] is not None:
+        if not had_de and wired["de_routed"]:
             page = data_explorer_page(opts.console_pages.get("data-explorer"))
             if page is not None:
                 result.add_console_page(page)

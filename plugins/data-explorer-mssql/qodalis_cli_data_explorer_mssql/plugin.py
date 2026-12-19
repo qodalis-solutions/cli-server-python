@@ -39,6 +39,7 @@ ENTRY = DataExplorerSourceEntry(
     name="mssql",
     description="SQL Server database",
     language=DataExplorerLanguage.SQL,
+    dialect="mssql",
     output=DataExplorerOutputFormat.TABLE,
     connection=[
         connection_setting("e.g. Server=host,1433;Database=db;User Id=user;Password=password;"),
