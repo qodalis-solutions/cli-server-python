@@ -8,6 +8,8 @@ from urllib.parse import urlparse
 import aiomysql
 
 from qodalis_cli_server_abstractions import (
+    bind_named_parameters,
+    has_parameters,
     DataExplorerExecutionContext,
     DataExplorerProviderOptions,
     DataExplorerResult,
@@ -44,6 +46,13 @@ class MysqlDataExplorerProvider(IDataExplorerProvider):
         # rolled back (getattr: older abstractions have no read_only option)
         read_only = getattr(context.options, "read_only", True) is not False
         try:
+            # ``@name`` parameters (a dict) bound as ``%s`` (aiomysql's placeholder); a query without parameters runs
+            # as it is, and a list is the driver's own positional form
+            if has_parameters(context.parameters):
+                bound = bind_named_parameters(context.query, context.parameters, "format")
+                text, args = bound.sql, bound.values
+            else:
+                text, args = context.query, context.parameters or None
             conn = await aiomysql.connect(
                 host=self._host,
                 port=self._port,
@@ -54,7 +63,7 @@ class MysqlDataExplorerProvider(IDataExplorerProvider):
             async with conn.cursor() as cursor:
                 if read_only:
                     await cursor.execute("START TRANSACTION READ ONLY")
-                await cursor.execute(context.query, context.parameters or None)
+                await cursor.execute(text, args)
 
                 if cursor.description:
                     columns = [desc[0] for desc in cursor.description]
@@ -88,7 +97,7 @@ class MysqlDataExplorerProvider(IDataExplorerProvider):
                         error=None,
                     )
         except Exception as exc:
-            return DataExplorerResult(
+            failed = DataExplorerResult(
                 success=False,
                 source=context.options.name,
                 language=context.options.language,
@@ -100,6 +109,9 @@ class MysqlDataExplorerProvider(IDataExplorerProvider):
                 truncated=False,
                 error=str(exc),
             )
+            if getattr(exc, "code", None) == "missing_parameter":
+                failed.error_code = "missing_parameter"
+            return failed
         finally:
             if conn is not None:
                 if read_only:

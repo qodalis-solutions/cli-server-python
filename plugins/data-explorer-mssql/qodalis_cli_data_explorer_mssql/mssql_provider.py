@@ -9,6 +9,8 @@ import time
 import pymssql
 
 from qodalis_cli_server_abstractions import (
+    bind_named_parameters,
+    has_parameters,
     DataExplorerExecutionContext,
     DataExplorerProviderOptions,
     DataExplorerResult,
@@ -81,9 +83,16 @@ class MssqlDataExplorerProvider(IDataExplorerProvider):
         # abstractions have no read_only option)
         read_only = getattr(context.options, "read_only", True) is not False
         try:
+            # ``@name`` parameters (a dict) bound by name as ``%(name)s`` (pymssql's placeholder); a query without
+            # parameters runs as it is, and a list is the driver's own positional form
+            if has_parameters(context.parameters):
+                bound = bind_named_parameters(context.query, context.parameters, "pyformat")
+                text, args = bound.sql, bound.values
+            else:
+                text, args = context.query, context.parameters or ()
             conn = self._connect()
             cursor = conn.cursor()
-            cursor.execute(context.query, context.parameters or ())
+            cursor.execute(text, args)
 
             if cursor.description:
                 columns = [desc[0] for desc in cursor.description]
@@ -117,7 +126,7 @@ class MssqlDataExplorerProvider(IDataExplorerProvider):
                     error=None,
                 )
         except Exception as exc:
-            return DataExplorerResult(
+            failed = DataExplorerResult(
                 success=False,
                 source=context.options.name,
                 language=context.options.language,
@@ -129,6 +138,9 @@ class MssqlDataExplorerProvider(IDataExplorerProvider):
                 truncated=False,
                 error=str(exc),
             )
+            if getattr(exc, "code", None) == "missing_parameter":
+                failed.error_code = "missing_parameter"
+            return failed
         finally:
             if conn is not None:
                 if read_only:

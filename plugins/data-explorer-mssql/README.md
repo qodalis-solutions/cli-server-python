@@ -78,6 +78,9 @@ Entry point `data-explorer-mssql = "qodalis_cli_data_explorer_mssql.plugin:creat
 | `timeoutMs` | number | `30000` | Timeout (ms) |
 | `maxRows` | number | `1000` | Rows at most |
 
+- Reports its `dialect` (`mssql`) in the data explorer's source list.
+- Named parameters: `@name` in a query is bound from the request's `parameters` (sent by name as `%(name)s` to pymssql; an array becomes `ids_0, ids_1, ...`; a literal `%` of the query is doubled for the driver). An array expands to a list for `IN (@ids)`, an empty one to `NULL`; a missing name fails with `error_code == "missing_parameter"` (`errorCode` over HTTP); `@@` stays. Without parameters the query runs as written.
+
 ## License
 
 MIT
