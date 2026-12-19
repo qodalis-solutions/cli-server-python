@@ -89,6 +89,11 @@ class CliReportsPlugin:
         services = getattr(getattr(server, "builder", None), "plugin_services", None)
         if services is not None and not services.has("reports"):
             services.set("reports", self.service)
+        perms = getattr(getattr(server, "builder", None), "permissions", None)
+        if perms is not None and getattr(self.service, "permission_catalog", None) is None:
+            self.service.permission_catalog = lambda: [  # type: ignore[attr-defined]
+                {"name": p.name, "description": getattr(p, "description", "") or "", "group": getattr(p, "group", "") or ""} for p in perms.all()
+            ]
         bus = getattr(server, "event_bus", None)
         if bus is not None:
             self.service.attach_event_bus(bus)
