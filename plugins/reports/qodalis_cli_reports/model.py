@@ -156,6 +156,7 @@ STATUS: Dict[str, int] = {
     "timeout": 504,
     "dataset_failed": 500,
     "unknown_source": 400,
+    "schema_unsupported": 400,
     "builder_unsupported": 400,
     "query_unsupported": 400,
     "missing_parameter": 400,

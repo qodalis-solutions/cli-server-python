@@ -24,7 +24,7 @@ from .exporters import (
     unzip_store,
     zip_store,
 )
-from .formatting import compact_number, format_bytes, format_date_value, format_duration, format_number, format_value
+from .formatting import compact_number, format_stat, stat_column, format_bytes, format_date_value, format_duration, format_number, format_value
 from .markdown import render_markdown
 from .model import (
     BUCKETS,

@@ -121,8 +121,9 @@ async def test_lists_sources_of_every_provider_or_of_one(env):
 async def test_the_schema_of_a_source(env):
     cols = (await env.c.get(f"{ADMIN}/sources/data-explorer/main/schema")).json()["tables"][0]["columns"]
     assert [(c["name"], c["type"]) for c in cols] == [("id", "integer"), ("total", "numeric"), ("created_at", "timestamp with time zone")]
-    # a provider without schema(): no tables
-    assert (await env.c.get(f"{ADMIN}/sources/static/nums/schema")).json() == {"tables": []}
+    # a provider without schema(): schema_unsupported (decision 27)
+    r = await env.c.get(f"{ADMIN}/sources/static/nums/schema")
+    assert r.status_code == 400 and r.json()["code"] == "schema_unsupported"
     assert (await env.c.get(f"{ADMIN}/sources/data-explorer/zzz/schema")).json()["code"] == "unknown_source"
     assert (await env.c.get(f"{ADMIN}/sources/nope/x/schema")).json()["code"] == "unknown_source"
 
