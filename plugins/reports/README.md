@@ -117,8 +117,7 @@ in UI reports). Audit events: `reports.report.create|update|delete|import|duplic
 
 A CSV cell of a text column that starts with `=`, `+`, `-`, `@`, a tab or a carriage return gets a leading `'`; XLSX writes such a
 value as a string cell, never as a formula. File names are `<report-id>-<yyyy-MM-dd-HHmm>.<ext>` in the run's time zone. Links are
-absolute: `public_base_url` when set, else the origin of the request that made them (the API, the terminal, MCP; `X-Forwarded-Proto`
-and `X-Forwarded-Host` first, default ports dropped). A signed link (`base64url(runId.format.expiry).hmac`, HMAC-SHA256 with
+absolute: `public_base_url` when set, else the origin of the request that made them (the API, the terminal, MCP; the request's own scheme and `Host`; `X-Forwarded-Proto` and `X-Forwarded-Host` only with the server's `shell.trust_proxy` set; default ports dropped). A signed link (`base64url(runId.format.expiry).hmac`, HMAC-SHA256 with
 `linkSecret`, at most `runRetentionDays`) serves a stored file without sign-in: `POST /{id}/runs/{runId}/link {format, expiresInHours?}`.
 
 ## Schedules and delivery

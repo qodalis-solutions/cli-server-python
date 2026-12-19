@@ -43,13 +43,23 @@ command_auth: ContextVar[Any] = ContextVar("qcli_command_auth", default=None)
 command_origin: ContextVar[str | None] = ContextVar("qcli_command_origin", default=None)
 
 
-def request_origin(request: Any) -> str | None:
-    """The origin of an HTTP request as the client addressed it (``X-Forwarded-Proto`` and ``X-Forwarded-Host`` first, then
-    the request's scheme and ``Host``); the default port of the scheme is dropped."""
+_trust_proxy = False
+
+
+def set_trust_proxy(value: bool) -> None:
+    """Whether ``X-Forwarded-Proto`` / ``X-Forwarded-Host`` are believed (set from the shell options' ``trust_proxy``)."""
+    global _trust_proxy
+    _trust_proxy = bool(value)
+
+
+def request_origin(request: Any, trust_proxy: bool | None = None) -> str | None:
+    """The origin of an HTTP request: the request's own scheme and ``Host``; ``X-Forwarded-Proto`` and ``X-Forwarded-Host`` only
+    when the server trusts its proxy (the shell options' ``trust_proxy``, which also governs per-address limits).  The default port of the scheme is dropped."""
+    trusted = _trust_proxy if trust_proxy is None else trust_proxy
     try:
         headers = request.headers
-        scheme = (headers.get("x-forwarded-proto") or request.url.scheme or "http").split(",")[0].strip().lower()
-        host = (headers.get("x-forwarded-host") or headers.get("host") or request.url.netloc or "").split(",")[0].strip()
+        scheme = ((headers.get("x-forwarded-proto") if trusted else None) or request.url.scheme or "http").split(",")[0].strip().lower()
+        host = ((headers.get("x-forwarded-host") if trusted else None) or headers.get("host") or request.url.netloc or "").split(",")[0].strip()
     except Exception:  # noqa: BLE001
         return None
     if not host or scheme not in ("http", "https"):
