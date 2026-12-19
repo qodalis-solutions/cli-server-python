@@ -184,10 +184,25 @@ class TestRuns:
         h = await harnesses()
         s = (await h.api("post", "/sales/schedules", schedule_body())).json()
         h.fail = "db down"
-        with pytest.raises(RuntimeError, match="db down"):
+        with pytest.raises(ReportError, match="db down"):
             await h.scheduler.run(schedule_job_id(s["id"]))
         stored = (await h.api("get", "/sales/schedules")).json()[0]
         assert stored["lastStatus"] == "failed" and stored["lastRunId"]
+
+    async def test_run_now_answers_run_failed_500_and_delivery_failed_502(self, harnesses):
+        class Hook:
+            def deliver(self, run: Any, files: Any, schedule: Any) -> None:
+                raise RuntimeError("mail relay down")
+
+        h = await harnesses(configure=lambda b, _h: b.use_delivery(Hook()))
+        s = (await h.api("post", "/sales/schedules", schedule_body())).json()
+        h.fail = "db down"
+        r = await h.api("post", f"/sales/schedules/{s['id']}/run-now")
+        assert r.status_code == 500 and r.json()["code"] == "run_failed" and "db down" in r.json()["error"]
+        h.fail = None
+        hooked = (await h.api("post", "/sales/schedules", schedule_body(delivery={"kind": "hook"}))).json()
+        r = await h.api("post", f"/sales/schedules/{hooked['id']}/run-now")
+        assert r.status_code == 502 and r.json()["code"] == "delivery_failed" and "mail relay down" in r.json()["error"]
 
     async def test_partial_is_not_a_failure(self, harnesses):
         report = sales_report(id="mix", title="Mix")
@@ -260,14 +275,14 @@ class TestHookDelivery:
 
         h = await harnesses(configure=lambda b, _h: b.use_delivery(Hook()))
         s = (await h.api("post", "/sales/schedules", schedule_body(delivery={"kind": "hook"}))).json()
-        with pytest.raises(RuntimeError, match="mail relay down"):
+        with pytest.raises(ReportError, match="mail relay down"):
             await h.scheduler.run(schedule_job_id(s["id"]))
         assert (await h.api("get", "/sales/schedules")).json()[0]["lastStatus"] == "delivery_failed"
 
     async def test_a_hook_schedule_without_a_registered_hook_fails_the_job_and_delivery_none_only_stores(self, harnesses):
         h = await harnesses()
         s = (await h.api("post", "/sales/schedules", schedule_body(delivery={"kind": "hook"}))).json()
-        with pytest.raises(RuntimeError, match="delivery hook"):
+        with pytest.raises(ReportError, match="delivery hook"):
             await h.scheduler.run(schedule_job_id(s["id"]))
         assert (await h.api("get", "/sales/schedules")).json()[0]["lastStatus"] == "delivery_failed"
         await h.api("put", f"/sales/schedules/{s['id']}", {"delivery": None})
@@ -368,7 +383,7 @@ class TestMessagingDelivery:
     async def test_a_missing_messaging_plugin_fails_the_delivery(self, harnesses):
         h = await harnesses()
         s = (await h.api("post", "/sales/schedules", schedule_body(delivery={"kind": "messaging", "channel": "email", "to": ["a@b.co"], "attach": False}))).json()
-        with pytest.raises(RuntimeError, match="messaging plugin"):
+        with pytest.raises(ReportError, match="messaging plugin"):
             await h.scheduler.run(schedule_job_id(s["id"]))
         assert (await h.api("get", "/sales/schedules")).json()[0]["lastStatus"] == "delivery_failed"
 
