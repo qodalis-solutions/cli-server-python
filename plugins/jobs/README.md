@@ -200,7 +200,8 @@ All endpoints are mounted at the plugin's built-in prefix (`/api/v1/qcli/jobs`).
 
 A job (`GET /`, `GET /{id}`, MCP `jobs_get`/`jobs_list`) has `tags`, `maxConcurrentRuns`, `runningExecutionIds` (the running
 runs' executions, oldest first; empty when idle), `currentExecutionId` (the newest of them, or `null`) and `queued`
-(a run waits for a slot).
+(a run waits for a slot). `activeRuns` counts the runs holding a slot: also those before their first attempt and between
+attempts (retry delays), when `runningExecutionIds` is empty; a trigger is refused once it reaches `maxConcurrentRuns`.
 
 `job` may be repeated or comma separated; `group` selects the jobs of that group (case-insensitive, intersected with
 `job`); `tag` (repeated or comma separated) keeps the jobs that have every tag (case-insensitive); MCP `jobs_list` takes

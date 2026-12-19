@@ -81,6 +81,7 @@ def _job_dto(reg: Any, retention: JobHistoryRetention | None = None) -> dict[str
     """Convert a job registration to a JSON-serialisable DTO; ``retention``
     is the scheduler's global history retention."""
     limits = JobHistoryLimits.resolve(retention, reg.options.history)
+    running_ids = reg.running_execution_ids
     return {
         "id": reg.id,
         "name": reg.options.name,
@@ -98,7 +99,8 @@ def _job_dto(reg: Any, retention: JobHistoryRetention | None = None) -> dict[str
         "overlapPolicy": reg.options.overlap_policy,
         "maxConcurrentRuns": reg.options.max_concurrent_runs,
         "currentExecutionId": reg.current_execution_id,
-        "runningExecutionIds": reg.running_execution_ids,
+        "runningExecutionIds": running_ids,
+        "activeRuns": max(int(getattr(reg, "active_runs", 0) or 0), len(running_ids)),
         "queued": reg.queued,
         "nextRunAt": _serialize_dt(reg.next_run_at),
         "lastRunAt": _serialize_dt(reg.last_run_at),
