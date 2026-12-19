@@ -49,8 +49,8 @@ def _default_of(type_: str, text: Optional[str]) -> Any:
     return text
 
 
-def parse_param_def(text: str, options: Dict[str, List[str]]) -> Json:
-    """``key:type[:default]``; ``options`` (key to values) feeds enum and multiEnum."""
+def parse_param_def(text: str, options: Dict[str, List[Json]]) -> Json:
+    """``key:type[:default]``; ``options`` (key to its options, see :func:`parse_options`) feeds enum and multiEnum."""
     parts = text.split(":", 2)
     if len(parts) < 2 or not parts[0] or parts[1] not in PARAMETER_TYPES:
         raise UsageError(f'--param-def needs key:type[:default] with a type of {", ".join(PARAMETER_TYPES)}, got "{text}"')
@@ -66,17 +66,28 @@ def parse_param_def(text: str, options: Dict[str, List[str]]) -> Json:
         values = options.get(key)
         if not values:
             raise UsageError(f'--param-def "{key}": an {type_} needs its options: --param-options "{key}=a,b,c"')
-        p["options"] = [{"value": v, "label": v} for v in values]
+        p["options"] = values
     return p
 
 
-def param_options_flags(command: CliProcessCommand) -> Dict[str, List[str]]:
-    out: Dict[str, List[str]] = {}
+def parse_options(text: Optional[str]) -> List[Json]:
+    """``a,b,c`` or ``a=Label A,b=Label B``: comma separated values of an enum, each optionally ``value=Label``."""
+    out: List[Json] = []
+    for part in csv(text):
+        value, eq, label = part.partition("=")
+        value, label = value.strip(), label.strip()
+        out.append({"value": value, "label": label or value} if eq and value else {"value": part, "label": part})
+    return out
+
+
+def param_options_flags(command: CliProcessCommand) -> Dict[str, List[Json]]:
+    """The ``--param-options key=a,b=Label`` flags as key to options."""
+    out: Dict[str, List[Json]] = {}
     for item in args_all(command, "param-options"):
         k, eq, v = item.partition("=")
-        if not eq:
-            raise UsageError(f'--param-options needs key=a,b,c, got "{item}"')
-        out[k.strip()] = csv(v)
+        if not eq or not k.strip():
+            raise UsageError(f'--param-options needs key=a,b,c (each value optionally value=Label), got "{item}"')
+        out[k.strip()] = parse_options(v)
     return out
 
 
@@ -92,10 +103,10 @@ async def ask_parameter(out: CliOutput, command: CliProcessCommand, taken: List[
         p["description"] = description
     default_text = await ask_text(out, command, "default", "Default value (empty: none)", required=False)
     if type_ in ("enum", "multiEnum"):
-        values = csv(await ask_text(out, command, "options", "Options, comma separated"))
+        values = parse_options(await ask_text(out, command, "options", "Options, comma separated (value or value=Label)"))
         if not values:
             raise UsageError("--options needs at least one value")
-        p["options"] = [{"value": v, "label": v} for v in values]
+        p["options"] = values
     try:
         default = _default_of(type_, default_text)
     except ValueError:
@@ -258,22 +269,29 @@ async def _ask_visual(out: CliOutput, command: CliProcessCommand, service: Any, 
     return model
 
 
+async def read_stored_file(service: Any, path: str, flag_name: str) -> str:
+    """A file read through the server's file storage only (decision 30: its allowed paths apply; no raw local-path open). The
+    messages are the .NET plugin's."""
+    storage = file_storage_of(service) if service is not None else None
+    if storage is None:
+        raise UsageError(f"--{flag_name} needs the server's file storage and there is no file storage (mount the filesystem plugin)")
+    try:
+        exists = getattr(storage, "exists", None)
+        if callable(exists) and not await exists(path):
+            raise UsageError(f'--{flag_name}: the file "{path}" does not exist in the file storage')
+        text = await storage.read_file(path)
+    except UsageError:
+        raise
+    except Exception as e:  # noqa: BLE001 - the storage's refusal or a missing file
+        raise UsageError(f'--{flag_name}: cannot read "{path}": {getattr(e, "strerror", None) or e}') from None
+    return text.decode("utf-8", "replace") if isinstance(text, bytes) else text
+
+
 async def _ask_query(out: CliOutput, command: CliProcessCommand, service: Any = None) -> str:
     q = arg(command, "query")
     path = arg(command, "query-file")
     if q is None and path:
-        # decision 30: through the server's file storage only (its allowed paths apply); no raw local-path open
-        storage = file_storage_of(service) if service is not None else None
-        if storage is None:
-            raise UsageError("--query-file needs the server's file storage (the filesystem plugin); this server has none: pass --query")
-        try:
-            q = await storage.read_file(path)
-        except UsageError:
-            raise
-        except Exception as e:  # noqa: BLE001 - the storage's refusal or a missing file
-            raise UsageError(f"--query-file {path}: {getattr(e, 'strerror', None) or e}") from None
-        if isinstance(q, bytes):
-            q = q.decode("utf-8", "replace")
+        q = await read_stored_file(service, path, "query-file")
     if q is None and out.interactive:
         lines: List[str] = []
         while True:
@@ -396,7 +414,7 @@ class Create(ReportsProcessor):
         Param("icon", "Icon (an emoji)", False, "string"),
         Param("permission", "requiredPermission: a permission of the catalog, or none", False, "string"),
         Param("param-def", "A parameter: key:type[:default] (repeat), e.g. range:dateRange:last-30-days", False, "string"),
-        Param("param-options", "Options of an enum parameter: key=a,b,c (repeat)", False, "string"),
+        Param("param-options", "Options of an enum parameter: key=a,b,c or key=a=Label A,b=Label B (repeat)", False, "string"),
         Param("dataset", "Dataset id", False, "string"),
         Param("provider", "Data provider", False, "string"),
         Param("source", "Source of the provider", False, "string"),
@@ -573,7 +591,7 @@ class ParamsAdd(ReportsProcessor):
     description = "Adds a parameter: reports params add <id> --key … --type …"
     required_permissions = ["reports:write"]
     parameters = [Param("key", "Parameter key", False, "string"), Param("type", "One of " + ", ".join(PARAMETER_TYPES), False, "string"),
-                  Param("label", "Label", False, "string"), Param("default", "Default value", False, "string"), Param("options", "enum options, comma separated", False, "string"),
+                  Param("label", "Label", False, "string"), Param("default", "Default value", False, "string"), Param("options", "enum options, comma separated (value or value=Label)", False, "string"),
                   Param("required", "The parameter is required", False, "boolean"), Param("description", "Description", False, "string")]
 
     async def run(self, command: CliProcessCommand, out: CliOutput) -> Optional[int]:
@@ -978,19 +996,23 @@ def fetch_url(url: str) -> str:
 
 class Import(ReportsProcessor):
     command = "import"
-    description = "Imports a definition: reports import --json '<definition>' | --url <https url> [--overwrite]"
+    description = "Imports a definition: reports import --json '<definition>' | --url <https url> | --file <path> [--overwrite]"
     required_permissions = ["reports:write"]
     parameters = [Param("json", "The definition as JSON", False, "string"), Param("url", "An https address of a definition", False, "string"),
+                  Param("file", "A file with the definition, read through the server's file storage", False, "string"),
                   Param("overwrite", "Replace a report with the same id", False, "boolean")]
 
     async def run(self, command: CliProcessCommand, out: CliOutput) -> Optional[int]:
         text = arg(command, "json")
         url = arg(command, "url")
+        file = arg(command, "file")
         if text is None and url:
             text = await asyncio.to_thread(fetch_url, url)
+        if text is None and file:
+            text = await read_stored_file(self.service, file, "file")
         if text is None:
             if not out.interactive:
-                raise UsageError("missing --json or --url (the definition to import)")
+                raise UsageError("--json (a definition), --url (an https URL) or --file is required")
             text = await ask_text(out, command, "json", "The definition as JSON")
         try:
             definition = json.loads(text or "")
@@ -1136,7 +1158,7 @@ class SchedulesDisable(SchedulesEnable):
 
 class SchedulesRun(_ScheduleAction):
     command = "run"
-    description = "Runs a schedule now: the report, its files and the delivery: reports schedules run <schedule-id>"
+    description = "Runs a schedule now: the report, its files and the delivery: reports schedules run <schedule-id> or reports schedule run <report-id> <schedule-id>"
 
     async def act(self, rid: str, sid: str, caller: Any, command: CliProcessCommand, out: CliOutput) -> Optional[int]:
         run = await self.service.run_schedule_now(rid, sid, caller)

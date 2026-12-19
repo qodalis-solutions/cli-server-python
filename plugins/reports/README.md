@@ -19,26 +19,39 @@ From the plugin loader (a server that discovers `qodalis_cli.plugins`) the plugi
 picks the database, the scheduler, the data explorer and messaging services from the server. In code:
 
 ```python
+from qodalis_cli import create_cli_server
 from qodalis_cli_reports import CliReportsBuilder
 
-plugin = (
+
+async def stats(params, ctx):  # (params, context) -> rows | {"columns": [...], "rows": [...]}, sync or async
+    return [{"plan": "free", "n": 12}, {"plan": "pro", "n": 5}]
+
+
+result = create_cli_server()
+# result.mount_plugin(jobs_plugin)                   # first, to run schedules: they are jobs
+
+reports = (
     CliReportsBuilder()
-    .use_database(databases, "main")                 # or no database: in memory
+    # .use_database(databases, "main")               # a database of the databases plugin; default: in memory
+    # .use_jobs(jobs_plugin.scheduler)               # schedules are jobs; also use_data_explorer(...) and use_messaging(...)
     .public_base_url("https://example.com")          # links in messages
-    .add_data_source("app.stats", stats)             # async def stats(params, ctx) -> rows | {"columns": [...], "rows": [...]}
+    .add_data_source("app.stats", stats)             # a source of the built-in "code" provider
     .add_report({
         "id": "app.plans", "title": "Plans", "parameters": [],
         "datasets": [{"id": "plans", "source": {"provider": "code", "source": "app.stats"}}],
         "blocks": [{"id": "by", "type": "chart", "dataset": "plans",
                     "chart": {"kind": "donut", "x": "plan", "series": [{"column": "n"}]}}],
     })
-    .use_delivery(my_delivery)                       # for schedules with delivery {"kind": "hook"}
+    # .use_delivery(my_delivery)                     # for schedules with delivery {"kind": "hook"}
     .build()
 )
-result.mount_plugin(jobs)      # first: schedules are jobs
-result.mount_plugin(plugin)
-await plugin.start()           # optional: fails early on a bad schema
+result.mount_plugin(reports)
+# await reports.start()                              # optional, in your lifespan: fails early on a bad schema
 ```
+
+`mount_plugin` publishes the service as `reports` and starts it in the background (the first request does it otherwise). The demo
+(`demo/main.py`, with `demo/demo_reports.py`) wires all of it: the jobs and messaging plugins, the data explorer, the xlsx and
+pdf exporters, two reports on seeded `customers` and `orders` tables of its SQLite source, and a custom data provider.
 
 Reports are plain dicts with the wire's camelCase keys (`requiredPermission`, `datasets[].source`, ...); Python names (functions,
 arguments, settings of the builder) are snake_case.
@@ -150,14 +163,22 @@ The `reports` command works from the web terminal of any client. Reading: `repor
 (`reports run <id> --param range=last-30-days --tz Europe/Chisinau`; `reports export <id> --format csv` answers a signed link).
 Authoring, as prompts with a flag of the same name each (interactive in the web terminal, flags only in scripts and jobs):
 `reports create`, `edit`, `set`, `params`, `datasets`, `blocks`, `import`, `definition`, `duplicate`, `rm`, `preview`,
-`schedules add|rm|enable|disable|run`. MCP: `reports_list`, `reports_get`, `reports_run`, `reports_export`, `reports_providers`,
+`schedules add|rm|enable|disable|run`.
+
+- `--param-options` (with `--param-def key:enum`): `key=a,b,c`, comma separated values, each optionally `value=Label`
+  (`--param-options "status=open=Open,closed=Closed,archived"`); the same on the Node and .NET servers, and for `--options` of `params add`.
+- `reports import --json '<definition>' | --url <https url> | --file <path> [--overwrite]`: `--file` is read **through the server's file
+  storage** (the filesystem plugin; its allowed paths apply, a local path is never opened) and is refused when the server has none.
+- A schedule runs now with `reports schedules run <schedule-id>` or `reports schedule run <report-id> <schedule-id>`.
+
+MCP: `reports_list`, `reports_get`, `reports_run`, `reports_export`, `reports_providers`,
 `reports_sources`, `reports_schema`, and, unless read-only, `reports_create`, `reports_update`, `reports_delete`, `reports_preview`,
 `reports_compile`, `reports_schedule_create|update|delete`.
 
 ## Console page
 
 The Console's Reports page (`@qodalis/console-module-reports`, group `insights`) is copied into the package by
-`python scripts/copy_console.py` and served under `/qcli/modules/reports`; a server without the build has no page.
+`python scripts/copy_console.py` and served by the server at `/qcli/modules/reports` (Python servers serve every plugin page under `/qcli/modules/<id>`); a server without the build has no page.
 
 ## Engine API
 

@@ -218,6 +218,14 @@ class _Schedules(Group):
         return 0
 
 
+class _Schedule(Group):
+    """``reports schedule run <report-id> <schedule-id>``: the singular form of ``reports schedules run <schedule-id>``."""
+
+    command = "schedule"
+    description = "Runs a schedule now: reports schedule run <report-id> <schedule-id>"
+    required_permissions = ["reports:schedule"]
+
+
 class _ParamsGroup(Group):
     command = "params"
     description = "Report parameters: add, rm"
@@ -252,6 +260,7 @@ class CliReportsCommandProcessor(CliCommandProcessor):
             _ParamsGroup(s, [author.ParamsAdd(s), author.ParamsRm(s)]),
             _DatasetsGroup(s, [author.DatasetsAdd(s), author.DatasetsEdit(s), author.DatasetsRm(s)]),
             _BlocksGroup(s, [author.BlocksAdd(s), author.BlocksEdit(s), author.BlocksRm(s), author.BlocksMove(s)]),
+            _Schedule(s, [author.SchedulesRun(s)]),
             _Schedules(s, [author.SchedulesAdd(s), author.SchedulesRm(s), author.SchedulesEnable(s), author.SchedulesDisable(s), author.SchedulesRun(s)]),
         ]
 
