@@ -18,6 +18,9 @@ class CliJobOptions:
     #: at most 20; duplicates (ignoring case) are dropped.
     tags: list[str] = field(default_factory=list)
     schedule: str | None = None  # cron expression
+    #: IANA time zone (``Europe/Chisinau``) the ``schedule`` cron is evaluated in, across daylight saving changes.
+    #: Default: UTC, as before.  Ignored without a ``schedule``.
+    time_zone: str | None = None
     interval: str | None = None  # e.g. "30s", "5m", "1h", "1d"
     enabled: bool = True
     max_retries: int = 1

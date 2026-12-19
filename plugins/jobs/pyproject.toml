@@ -26,6 +26,7 @@ classifiers = [
 dependencies = [
     "qodalis-cli-server-abstractions",
     "croniter>=1.3.0",
+    "tzdata>=2024.1",
     "fastapi>=0.100.0",
     # FastAPI 0.165.x depends on opentelemetry-api>=1.44.0 without an upper bound and calls
     # opentelemetry._logs.get_logger("fastapi", __version__, provider, ...) positionally;

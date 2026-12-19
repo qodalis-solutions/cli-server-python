@@ -29,6 +29,7 @@ from .cli_job_scheduler import (
     CliJobScheduler,
     ExecutionNotFoundError,
     InvalidOperationError,
+    InvalidTimeZoneError,
     InvalidValueError,
     NotSupportedError,
     EXECUTION_JOB_STATES,
@@ -57,6 +58,8 @@ class UpdateJobRequest(BaseModel):
     #: them.  Validated by the scheduler (400 ``INVALID_VALUE``).
     tags: Any = None
     schedule: str | None = None
+    #: The IANA time zone of the cron ``schedule`` (``null`` goes back to UTC, leaving it out keeps it).
+    time_zone: Any = Field(None, alias="timeZone")
     interval: str | None = None
     max_retries: int | None = Field(None, alias="maxRetries")
     retry_delay: str | None = Field(None, alias="retryDelay")
@@ -90,6 +93,7 @@ def _job_dto(reg: Any, retention: JobHistoryRetention | None = None) -> dict[str
         "tags": list(reg.options.tags or []),
         "status": reg.status,
         "schedule": reg.options.schedule,
+        "timeZone": reg.options.time_zone if reg.options.schedule else None,
         "interval": reg.options.interval,
         "enabled": reg.status != "stopped",
         "maxRetries": reg.options.max_retries,
@@ -476,12 +480,18 @@ def create_cli_jobs_router(
                 overlap_policy=body.overlap_policy,
                 max_concurrent_runs=body.max_concurrent_runs,
                 **({"tags": body.tags} if "tags" in body.model_fields_set else {}),
+                **({"time_zone": body.time_zone} if "time_zone" in body.model_fields_set else {}),
             )
             return {"message": "Job updated"}
         except KeyError:
             return JSONResponse(
                 status_code=404,
                 content={"error": "Job not found", "code": "JOB_NOT_FOUND"},
+            )
+        except InvalidTimeZoneError as exc:
+            return JSONResponse(
+                status_code=400,
+                content={"error": str(exc), "code": "INVALID_TIME_ZONE"},
             )
         except InvalidValueError as exc:
             return JSONResponse(

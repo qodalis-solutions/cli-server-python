@@ -87,6 +87,7 @@ Python has no service container, so there is no per-run service scope (the .NET 
 | `group` | `str \| None` | `None` | Logical grouping |
 | `tags` | `list[str]` | `[]` | Free-form labels to filter jobs by (`country:ro`, `bank`): each 1-64 characters without commas, at most 20, trimmed, duplicates (ignoring case) dropped. Job info always carries `tags` |
 | `schedule` | `str \| None` | `None` | Cron expression (5-field) |
+| `time_zone` | `str \| None` | `None` (UTC) | IANA time zone the cron `schedule` is evaluated in (`Europe/Chisinau`; see [Time zone of a cron schedule](#time-zone-of-a-cron-schedule)) |
 | `interval` | `str \| None` | `None` | Fixed interval (`30s`, `5m`, `1h`, `1d`); across restarts and pauses the next run is the last run plus the interval (right away when that has passed) |
 | `run_on_start` | `bool` | `False` | Run when the scheduler starts unless the job ran recently (active jobs only): an interval job when it never ran or its interval has passed, a cron job when it never ran or missed an occurrence, a job without a schedule on every start |
 | `enabled` | `bool` | `True` | Whether the job starts active. `False` keeps it stopped whatever state was saved; otherwise a saved pause or stop (made from the API) is kept across restarts |
@@ -95,6 +96,16 @@ Python has no service container, so there is no per-run service scope (the .NET 
 | `overlap_policy` | `str` | `skip` | What a due run does when every slot is taken: `skip`, `queue` or `cancel` (see [Concurrency](#concurrency)) |
 | `max_concurrent_runs` | `int` | `1` | Runs of the job at the same time (an integer >= 1) |
 | `history` | `CliJobHistoryOptions \| None` | `None` | The job's own history retention (see [History Retention](#history-retention)) |
+
+## Time zone of a cron schedule
+
+`time_zone` (an IANA name such as `Europe/Chisinau`) in the job options is the zone the `schedule` cron is evaluated in, across daylight
+saving changes: `0 9 * * *` with `America/New_York` runs at 09:00 New York time all year. Default: UTC, as before. It applies to the next
+run, the missed-run check at start, `update_options(job_id, time_zone=...)` (`None` goes back to UTC) and validation; job info
+(`GET /jobs`) shows `timeZone` for a cron job (`null` otherwise), and `PUT /jobs/{id} { "timeZone": "Europe/Chisinau" }` sets it like
+`schedule` (an unknown zone answers 400 `INVALID_TIME_ZONE`; leaving it out keeps it). A fixed hour that happens twice when the clocks go
+back runs once (at its first pass); a cron with a wildcard hour (`0 * * * *`) runs in both passes; an hour that is skipped runs right
+after the change.
 
 ## Concurrency
 
@@ -190,7 +201,7 @@ All endpoints are mounted at the plugin's built-in prefix (`/api/v1/qcli/jobs`).
 | POST | `/{id}/resume` | Resume a paused job |
 | POST | `/{id}/stop` | Stop job and cancel if running |
 | POST | `/{id}/cancel` | Cancel current execution only |
-| PUT | `/{id}` | Update job options (`description`, `group`, `tags` (replaces them, `null` clears, invalid tags are 400 `INVALID_VALUE`), `schedule`, `interval`, `maxRetries`, `retryDelay`, `retryStrategy`, `timeout`, `overlapPolicy`, `maxConcurrentRuns`); an invalid value answers 400 (`INVALID_VALUE` for `maxConcurrentRuns`) |
+| PUT | `/{id}` | Update job options (`description`, `group`, `tags` (replaces them, `null` clears, invalid tags are 400 `INVALID_VALUE`), `schedule`, `timeZone` (`null` goes back to UTC; an unknown zone is 400 `INVALID_TIME_ZONE`), `interval`, `maxRetries`, `retryDelay`, `retryStrategy`, `timeout`, `overlapPolicy`, `maxConcurrentRuns`); an invalid value answers 400 (`INVALID_VALUE` for `maxConcurrentRuns`) |
 | GET | `/{id}/history` | Paginated execution history |
 | GET | `/{id}/history/{exec_id}` | Execution detail with logs |
 | DELETE | `/{id}/history/{exec_id}` | Delete one finished run and its logs |

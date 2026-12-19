@@ -8,6 +8,7 @@ import datetime
 import json
 import logging
 import uuid
+from zoneinfo import ZoneInfo
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
@@ -287,6 +288,8 @@ class CliJobScheduler:
             InvalidOperationError: a job with ``options.id`` is registered.
         """
         _validate_max_concurrent_runs(options.max_concurrent_runs)
+        if options.time_zone is not None and not is_valid_time_zone(options.time_zone):
+            raise ValueError(f"Job '{options.id or options.name}': time_zone must be an IANA time zone such as Europe/Chisinau")
         if options.history is not None:
             options.history.validate()
         options.tags = normalize_job_tags(options.tags)
@@ -374,7 +377,7 @@ class CliJobScheduler:
         if reg.options.schedule:
             if last is None:
                 return True
-            return _next_occurrence(reg.options.schedule, as_utc(last)) <= now
+            return _next_occurrence(reg.options.schedule, as_utc(last), reg.options.time_zone) <= now
         if reg.options.interval:
             if last is None:
                 return True
@@ -519,9 +522,11 @@ class CliJobScheduler:
         overlap_policy: str | None = None,
         max_concurrent_runs: int | None = None,
         tags: Any = _UNSET,
+        time_zone: Any = _UNSET,
     ) -> None:
         """Update mutable options for a registered job and reschedule if active.
 
+        ``time_zone`` (an IANA name; ``None`` goes back to UTC) is the zone the cron ``schedule`` is evaluated in.
         Lowering ``max_concurrent_runs`` below the running count cancels
         nothing: new runs start once fewer are running.  ``tags`` replaces the
         job's tags when given (``None`` clears them)."""
@@ -530,6 +535,8 @@ class CliJobScheduler:
         if max_concurrent_runs is not None:
             _validate_max_concurrent_runs(max_concurrent_runs)
         new_tags = normalize_job_tags(tags) if tags is not _UNSET else None
+        if time_zone is not _UNSET and time_zone is not None and not is_valid_time_zone(time_zone):
+            raise InvalidTimeZoneError("Invalid time zone (an IANA name such as Europe/Chisinau)")
 
         if description is not None:
             opts.description = description
@@ -539,6 +546,8 @@ class CliJobScheduler:
             opts.tags = new_tags
         if schedule is not None and interval is not None:
             raise ValueError("Cannot provide both schedule and interval")
+        if time_zone is not _UNSET:
+            opts.time_zone = time_zone
         if schedule is not None:
             if not croniter.is_valid(schedule):
                 raise ValueError(f"Invalid cron expression: {schedule!r}")
@@ -743,11 +752,11 @@ class CliJobScheduler:
         if reg.options.schedule:
             next_dt = None
             if fired_at is not None:
-                next_dt = _next_occurrence(reg.options.schedule, as_utc(fired_at))
+                next_dt = _next_occurrence(reg.options.schedule, as_utc(fired_at), reg.options.time_zone)
                 if next_dt <= now:  # busy, or the clock jumped
                     next_dt = None
             if next_dt is None:
-                next_dt = _next_occurrence(reg.options.schedule, now)
+                next_dt = _next_occurrence(reg.options.schedule, now, reg.options.time_zone)
             reg.next_run_at = next_dt
             delay = max((next_dt - now).total_seconds(), 0.1)
         elif reg.options.interval:
@@ -1076,8 +1085,31 @@ class CliJobScheduler:
             logger.debug("Failed to publish job event", exc_info=True)
 
 
-def _next_occurrence(schedule: str, after: datetime.datetime) -> datetime.datetime:
-    """The cron ``schedule``'s first occurrence after ``after`` (UTC)."""
+def is_valid_time_zone(time_zone: Any) -> bool:
+    """True for an IANA time zone name the runtime knows."""
+    if not isinstance(time_zone, str) or not time_zone.strip():
+        return False
+    try:
+        ZoneInfo(time_zone)
+    except (KeyError, ValueError, OSError):  # ZoneInfoNotFoundError is a KeyError
+        return False
+    return True
+
+
+def _next_occurrence(schedule: str, after: datetime.datetime, time_zone: str | None = None) -> datetime.datetime:
+    """The cron ``schedule``'s first occurrence after ``after``, as UTC; the cron is read in ``time_zone`` (an IANA name,
+    daylight saving included) or in UTC."""
+    if time_zone:
+        zone = ZoneInfo(time_zone)
+        local = after.astimezone(zone)
+        it = croniter(schedule, local)
+        next_dt = it.get_next(datetime.datetime)
+        # The hour that happens twice when the clocks go back: a cron with a fixed hour runs at its first pass only, one
+        # with a wildcard hour (``0 * * * *``) at both, as the wall clock repeats
+        fixed_hour = "*" not in (schedule.split() + ["*"])[1]
+        while fixed_hour and next_dt.replace(tzinfo=None) <= local.replace(tzinfo=None):  # (same tzinfo: aware compares compare wall clocks)
+            next_dt = it.get_next(datetime.datetime)
+        return next_dt.astimezone(datetime.UTC)
     next_dt = croniter(schedule, after).get_next(datetime.datetime)
     if next_dt.tzinfo is None:
         next_dt = next_dt.replace(tzinfo=datetime.UTC)
@@ -1170,6 +1202,10 @@ def _validate_max_concurrent_runs(value: Any) -> None:
 
 class InvalidValueError(ValueError):
     """An option value out of range (the jobs API answers 400 ``INVALID_VALUE``)."""
+
+
+class InvalidTimeZoneError(InvalidValueError):
+    """An unknown time zone (the jobs API answers 400 ``INVALID_TIME_ZONE``)."""
 
 
 class InvalidOperationError(Exception):
