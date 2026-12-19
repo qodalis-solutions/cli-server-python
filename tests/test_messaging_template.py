@@ -28,10 +28,10 @@ def test_vector(vector):
     html = vector["mode"] == "html"
     if vector.get("error"):
         with pytest.raises(TemplateSyntaxError) as err:
-            render_template(vector["template"], vector["data"], html)
+            render_template(vector["template"], vector["data"], html, vector.get("timeZone"))
         assert err.value.position == vector["position"]
     else:
-        assert render_template(vector["template"], vector["data"], html) == vector["expected"]
+        assert render_template(vector["template"], vector["data"], html, vector.get("timeZone")) == vector["expected"]
 
 
 def test_compiles_once_and_renders_many_times():

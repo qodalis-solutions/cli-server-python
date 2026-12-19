@@ -332,7 +332,7 @@ async def run_report(
             if b["type"] != "text":
                 continue
             try:
-                texts[b["id"]] = render_template(b.get("markdown") or "", text_data)
+                texts[b["id"]] = render_template(b.get("markdown") or "", text_data, False, time_zone)
             except Exception as e:
                 texts[b["id"]] = f"[template error: {e}]"
 

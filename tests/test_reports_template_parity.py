@@ -45,3 +45,10 @@ def test_the_file_is_a_copy():
         return text[start:end].rstrip() + "\n"
 
     assert body(copy) == body(original)
+
+
+@pytest.mark.parametrize("zone", [None, "UTC", "Europe/Chisinau", "America/New_York", "Not/AZone"])
+def test_same_output_in_a_time_zone(zone):
+    t = "{{ run.startedAt | date:'yyyy-MM-dd HH:mm' }}"
+    assert copy.render_template(t, DATA, False, zone) == original.render_template(t, DATA, False, zone)
+    assert copy.render_template(t, DATA, False, "Europe/Chisinau") == "2026-12-19 12:30"
