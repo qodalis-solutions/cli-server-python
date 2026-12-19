@@ -223,6 +223,37 @@ class TestRetries:
         await until(lambda: not reg.runs)
         assert job.started == 1
 
+    async def test_active_runs_counts_the_slot_while_waiting_for_a_retry(self, scheduler):
+        from qodalis_cli_jobs.cli_job_scheduler import job_matches_state
+        from qodalis_cli_jobs.cli_jobs_controller import _job_dto
+
+        job = GateJob(fail_first=True)
+        reg = _register(scheduler, job, max_retries=1, retry_delay="1h", retry_strategy="fixed")
+        assert _job_dto(reg)["activeRuns"] == 0 and not job_matches_state(reg, "running")
+        await scheduler.trigger(reg.id)
+        await until(lambda: reg.last_run_status == "failed")
+        dto = _job_dto(reg)
+        assert dto["runningExecutionIds"] == [] and dto["activeRuns"] == 1
+        assert job_matches_state(reg, "running")
+        with pytest.raises(InvalidOperationError):
+            await scheduler.trigger(reg.id)
+        await scheduler.cancel_current(reg.id)
+        await until(lambda: not reg.runs)
+        assert _job_dto(reg)["activeRuns"] == 0 and not job_matches_state(reg, "running")
+
+
+def test_job_dto_active_runs_falls_back_to_the_running_ids():
+    from types import SimpleNamespace
+
+    from qodalis_cli_jobs.cli_jobs_controller import _job_dto
+
+    options = CliJobOptions(name="x", interval="1h")
+    reg = SimpleNamespace(
+        id="x", options=options, status="active", next_run_at=None, last_run_at=None, last_run_status=None,
+        last_run_duration=None, running_execution_ids=["e1"], active_runs=0, current_execution_id="e1", queued=False,
+    )
+    assert _job_dto(reg)["activeRuns"] == 1
+
     async def test_retry_delay_keeps_the_slot_with_queue(self, scheduler):
         job = GateJob(fail_first=True)
         reg = _register(scheduler, job, overlap_policy="queue", max_retries=1, retry_delay="0s")
@@ -457,6 +488,7 @@ class TestApi:
             assert info["queued"] is True
             assert info["runningExecutionIds"] == reg.running_execution_ids and len(info["runningExecutionIds"]) == 1
             assert info["currentExecutionId"] == info["runningExecutionIds"][0]
+            assert info["activeRuns"] == 1
             assert c.get(JOBS).json()[0]["maxConcurrentRuns"] == 1
 
             events: list[CliEvent] = []

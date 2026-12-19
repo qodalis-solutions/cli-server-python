@@ -90,6 +90,12 @@ class JobRegistration:
         return [r.execution_id for r in self.runs if r.execution_id is not None]
 
     @property
+    def active_runs(self) -> int:
+        """Runs holding a concurrency slot now: from the moment a slot is taken (before the first attempt has an
+        execution) through every attempt, retry delay and the saving of the last attempt. A queued run is not counted."""
+        return len(self.runs)
+
+    @property
     def current_execution_id(self) -> str | None:
         """The newest running execution, or ``None``."""
         ids = self.running_execution_ids
@@ -1150,7 +1156,8 @@ def job_matches_state(reg: Any, state: str) -> bool:
     if state == "active":
         return reg.status in ("active", "scheduled", "running")
     if state == "running":
-        return reg.status == "running" or bool(reg.current_execution_id)
+        return (reg.status == "running" or bool(reg.current_execution_id)
+                or int(getattr(reg, "active_runs", 0) or 0) > 0)
     if state == "failing":
         return (reg.last_run_status or "").lower() in _FAILED_RUN_STATUSES
     return reg.status == state
