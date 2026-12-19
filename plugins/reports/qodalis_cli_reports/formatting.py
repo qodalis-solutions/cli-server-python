@@ -129,6 +129,32 @@ def format_value(v: Any, format: Optional[str] = None, column: Optional[Dict[str
     return json.dumps(v, separators=(",", ":"), ensure_ascii=False) if isinstance(v, (dict, list)) else js_str(v)
 
 
+def stat_column(block: Dict[str, Any], run: Dict[str, Any], definition: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
+    """The column a stat block reads (the run's columns, else the definition's declared ones), with ``currency`` taken from the first
+    row's ``currencyColumn`` when the column has one (decision 29)."""
+    ds = (run.get("datasets") or {}).get(block["dataset"])
+    cols = list((ds or {}).get("columns") or [])
+    col = next((c for c in cols if c["key"] == block["value"]), None)
+    if col is None and definition is not None:
+        dd = next((d for d in definition.get("datasets") or [] if d["id"] == block["dataset"]), None)
+        col = next((c for c in (dd or {}).get("columns") or [] if c["key"] == block["value"]), None)
+    if col is not None and col.get("currencyColumn") and ds and ds.get("rows"):
+        keys = [c["key"] for c in cols]
+        i = keys.index(col["currencyColumn"]) if col["currencyColumn"] in keys else -1
+        row = ds["rows"][0]
+        cell = row[i] if 0 <= i < len(row) else None
+        if cell:
+            col = {**col, "currency": js_str(cell)}
+    return col
+
+
+def format_stat(value: Any, block: Dict[str, Any], run: Dict[str, Any], definition: Optional[Dict[str, Any]] = None, time_zone: Optional[str] = None) -> str:
+    """One rule for a stat everywhere (decision 29): the block's ``format`` wins over the column's; decimals and currency come from the
+    column (with ``currencyColumn``, the first row's value)."""
+    col = stat_column(block, run, definition)
+    return format_value(value, block.get("format"), col, time_zone or run.get("timeZone") or "UTC")
+
+
 def compact_number(n: float) -> str:
     """A short axis label: 1.2k, 3.4M."""
     a = abs(n)

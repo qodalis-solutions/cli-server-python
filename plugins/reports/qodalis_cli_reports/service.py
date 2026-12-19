@@ -18,7 +18,7 @@ from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable, Dict, List, Optional
 
 from .exporters import BUILTIN_EXPORTERS, export_file_name
-from .formatting import format_value
+from .formatting import format_stat
 from .model import IReportExporter, ReportError
 from .origin import current_origin
 from .providers import (
@@ -63,6 +63,27 @@ _SAFE_ID = re.compile(r"^[A-Za-z0-9._-]+$")
 
 def content_type_of_file(name: str) -> str:
     return _CONTENT_TYPES.get(name.rsplit(".", 1)[-1].lower(), "application/octet-stream")
+
+
+def upgrade_definition(d: Any) -> Any:
+    """A definition in the old dataset shape (``source: {kind: 'query'|'builder'|'handler', ...}``) as the current one (decision 28)."""
+    if not isinstance(d, dict) or not isinstance(d.get("datasets"), list):
+        return d
+    out = []
+    for ds in d["datasets"]:
+        src = ds.get("source") if isinstance(ds, dict) else None
+        if isinstance(src, dict) and "kind" in src and "provider" not in src:
+            if src["kind"] == "handler":
+                new: Json = {"provider": "code", "source": src.get("handler")}
+            else:
+                new = {"provider": "data-explorer", "source": src.get("source")}
+                if src["kind"] == "query":
+                    new["query"] = src.get("query")
+                elif src["kind"] == "builder":
+                    new["model"] = src.get("model")
+            ds = {**ds, "source": {k: v for k, v in new.items() if v is not None}}
+        out.append(ds)
+    return {**d, "datasets": out}
 
 
 def schedule_job_id(id_: str) -> str:
@@ -266,8 +287,9 @@ class ReportsService:
         self._require_use(p, source, caller)
         if await self._source_info(p, source) is None:
             raise ReportError.of("unknown_source", f'unknown source "{source}"')
-        if not overrides(p, "schema"):
-            return {"tables": []}
+        info = await self._source_info(p, source)
+        if not overrides(p, "schema") or not (info.get("capabilities") or {}).get("schema", True):
+            raise ReportError.of("schema_unsupported", f'the source "{source}" has no schema')
         return await maybe(p.schema(source, caller))
 
     async def compile(self, body: Optional[Json], caller: ReportsCaller) -> Json:
@@ -307,7 +329,8 @@ class ReportsService:
     # ------------------------------------------------------------ definitions
 
     async def find_definition(self, id_: str) -> Optional[Json]:
-        return self.code_reports.get(id_) or await self.store.get_definition(id_)
+        found = self.code_reports.get(id_) or await self.store.get_definition(id_)
+        return upgrade_definition(found) if found else None
 
     async def _require_definition(self, id_: str) -> Json:
         d = await self.find_definition(id_)
@@ -317,7 +340,7 @@ class ReportsService:
 
     async def _all_definitions(self) -> List[Json]:
         ui = await self.store.list_definitions()
-        return [*self.code_reports.values(), *[d for d in ui if d["id"] not in self.code_reports]]
+        return [*self.code_reports.values(), *[upgrade_definition(d) for d in ui if d["id"] not in self.code_reports]]
 
     @staticmethod
     def _favorite_key(caller: ReportsCaller) -> Optional[str]:
@@ -371,7 +394,7 @@ class ReportsService:
 
     async def create_report(self, body: Any, caller: ReportsCaller) -> Json:
         self.require(caller, P.WRITE)
-        d = validate_definition(body)
+        d = validate_definition(upgrade_definition(body))
         await self._check_datasets(d, caller)
         if await self.find_definition(d["id"]):
             raise ReportError.of("id_taken", f'the id "{d["id"]}" is taken')
@@ -388,7 +411,7 @@ class ReportsService:
         current = await self.store.get_definition(id_)
         if current is None:
             raise ReportError.of("not_found", f'the report "{id_}" does not exist')
-        d = validate_definition({**(body if isinstance(body, dict) else {}), "id": id_})
+        d = validate_definition(upgrade_definition({**(body if isinstance(body, dict) else {}), "id": id_}))
         version = body.get("version") if isinstance(body, dict) else None
         if isinstance(version, bool) or not isinstance(version, int) or version != current["version"]:
             raise ReportError.of("stale_version", "the report was changed by someone else; reload it and apply your change again", {"version": current["version"]})
@@ -436,7 +459,7 @@ class ReportsService:
 
     async def import_report(self, body: Optional[Json], caller: ReportsCaller) -> Json:
         self.require(caller, P.WRITE)
-        d = validate_definition((body or {}).get("definition"))
+        d = validate_definition(upgrade_definition((body or {}).get("definition")))
         await self._check_datasets(d, caller)
         if d["id"] in self.code_reports:
             raise ReportError.of("code_report", f'"{d["id"]}" comes from code and cannot be replaced')
@@ -455,7 +478,7 @@ class ReportsService:
     async def preview(self, body: Optional[Json], caller: ReportsCaller) -> Json:
         self.require(caller, P.WRITE)
         body = body or {}
-        d = validate_definition(body.get("definition"))
+        d = validate_definition(upgrade_definition(body.get("definition")))
         await self._check_datasets(d, caller)
         try:
             max_rows = int(body.get("maxRows") or 200)
@@ -864,8 +887,7 @@ class ReportsService:
             if b["type"] != "stat":
                 continue
             st = run["stats"].get(b["id"])
-            col = next((c for c in (run["datasets"].get(b["dataset"]) or {}).get("columns", []) if c["key"] == b["value"]), None)
-            value = "–" if st is None or st.get("value") is None else format_value(st["value"], b.get("format"), col, run["timeZone"])
+            value = "–" if st is None or st.get("value") is None else format_stat(st["value"], b, run, d)
             stats.append({"label": b.get("label") or b.get("title") or b["id"], "value": value})
         data = {
             "report": {"id": d["id"], "title": d["title"]},

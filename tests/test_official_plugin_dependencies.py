@@ -98,6 +98,9 @@ def test_declare_only_what_was_verified_in_their_code():
         "data-explorer-sql": source,
         "portal": {"optional": {"docs": "*", "public-api": "*"}},
         "public-api": {"optional": {"users": "*"}},
+        "reports": {"optional": {"data-explorer": "*", "jobs": "*", "messaging": "*"}},
+        "reports-pdf": {"requires": {"reports": "*"}},
+        "reports-xlsx": {"requires": {"reports": "*"}},
     }
 
 

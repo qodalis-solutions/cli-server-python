@@ -27,7 +27,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
-from qodalis_cli_reports import IReportExporter, format_date_value, format_value, parse_instant
+from qodalis_cli_reports import IReportExporter, format_date_value, format_value, parse_instant, stat_column
 from qodalis_cli_reports.times import local_parts
 
 XLSX_CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -319,9 +319,7 @@ def _add_summary_sheet(ws: Any, run: Dict[str, Any], definition: Dict[str, Any])
             ds = run["datasets"].get(b["dataset"])
             if ds:
                 col = next((c for c in ds["columns"] if c["key"] == b["value"]), None)
-            if col is None:
-                dd = next((d for d in definition["datasets"] if d["id"] == b["dataset"]), None)
-                col = next((c for c in (dd or {}).get("columns") or [] if c["key"] == b["value"]), None)
+            col = stat_column(b, run, definition) or col
             r = add(clean_text(b.get("label") or b.get("title") or b["value"]))
             if s and s.get("value") is not None:
                 cell = ws.cell(row=r, column=2)

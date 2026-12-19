@@ -5,7 +5,7 @@ import json
 from typing import Any, Dict, List, Optional
 
 from ..chart_data import to_number
-from ..formatting import format_date_value, format_value
+from ..formatting import format_stat, format_date_value, format_value
 from ..jsutil import js_num_str, js_round, js_str
 from ..markdown import esc, render_markdown
 from ..model import IReportExporter
@@ -126,7 +126,7 @@ def _block(b: Dict[str, Any], run: Dict[str, Any], definition: Dict[str, Any]) -
         ds = next((d for d in definition["datasets"] if d["id"] == b["dataset"]), None)
         rds = run["datasets"].get(b["dataset"])
         col = next((c for c in (rds["columns"] if rds else []) if c["key"] == b["value"]), None) or next((c for c in ((ds or {}).get("columns") or []) if c["key"] == b["value"]), None)
-        value = format_value(s["value"], b.get("format"), col, tz) if s and s["value"] is not None else "–"
+        value = format_stat(s["value"], b, run, definition, tz) if s and s["value"] is not None else "–"
         change = ""
         if s and s.get("change") is not None:
             change = f'<div class="change {"up" if s["change"] >= 0 else "down"}">{esc(_percent(s["change"]))} vs previous period</div>'
