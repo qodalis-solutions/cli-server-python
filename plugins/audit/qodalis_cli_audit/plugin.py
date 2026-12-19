@@ -29,4 +29,15 @@ def settings() -> list[CliConfigSettingDefinition]:
 async def create_plugin(context: Any) -> Any:
     provider = await context.settings(title="Audit", description="The audit log, kept in memory", settings=settings())
     size = provider.value("settings", "maxEntries")
-    return CliAuditBuilder().set_store(InMemoryAuditStore(int(size) if isinstance(size, (int, float)) else MAX_ENTRIES)).build()
+    audit = CliAuditBuilder().set_store(InMemoryAuditStore(int(size) if isinstance(size, (int, float)) else MAX_ENTRIES)).build()
+
+    # Reports for the reports plugin: it calls this once it loads (it loads after this plugin); when it is already there, add them now
+    def register(reports: Any) -> None:
+        from .reports_definitions import register_audit_reports
+
+        register_audit_reports(reports, lambda: audit.store)
+
+    context.services.set("reports.definitions:audit", register)
+    if context.services.has("reports"):
+        register(context.services.get("reports"))
+    return audit

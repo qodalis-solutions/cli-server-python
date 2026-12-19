@@ -25,4 +25,14 @@ async def create_plugin(context: Any) -> Any:
     # Mounting registers its stop with the restart's graceful shutdown
     await jobs.scheduler.start()
     context.services.set("jobs", jobs)
+
+    # Reports for the reports plugin: it calls this once it loads (it loads after this plugin); when it is already there, add them now
+    def register(reports: Any) -> None:
+        from .reports_definitions import register_jobs_reports
+
+        register_jobs_reports(reports, lambda: jobs.scheduler)
+
+    context.services.set("reports.definitions:jobs", register)
+    if context.services.has("reports"):
+        register(context.services.get("reports"))
     return jobs

@@ -1,0 +1,182 @@
+"""MCP tools of the reports plugin (``reports_*``), registered on the server's MCP tool registry when the plugin is mounted.
+Imported lazily (needs ``qodalis_cli``). The tools that change something are left out in read-only mode (they carry no
+``readOnlyHint``)."""
+
+from __future__ import annotations
+
+import json
+from typing import Any, Awaitable, Callable, Dict
+
+from qodalis_cli.mcp import McpCallContext, McpTool, McpToolResult, object_schema
+
+from .controller import caller_from_auth
+from .model import ReportError
+from .origin import origin_of, using_origin
+from .records import ReportsPermissions as P
+from .service import ReportsService
+
+#: Rows each dataset of ``reports_run`` returns.
+MCP_ROWS = 50
+READ_ONLY = {"readOnlyHint": True}
+DESTRUCTIVE = {"destructiveHint": True}
+
+Handler = Callable[[Dict[str, Any], McpCallContext], Awaitable[McpToolResult]]
+
+
+def _json(value: Any, text: str | None = None) -> McpToolResult:
+    structured = value if isinstance(value, dict) else {"items": value}
+    return McpToolResult(text=text if text is not None else json.dumps(value, indent=2, ensure_ascii=False), structured=structured)
+
+
+def _guarded(fn: Handler) -> Handler:
+    async def call(args: Dict[str, Any], context: McpCallContext) -> McpToolResult:
+        try:
+            with using_origin(origin_of(context.request) if context.request is not None else None):
+                return await fn(args, context)
+        except ReportError as e:
+            body = e.to_body()
+            return McpToolResult(text=json.dumps(body, ensure_ascii=False), structured=body, is_error=True)
+        except Exception as e:  # noqa: BLE001 - the tool's error
+            return McpToolResult.error(str(e))
+
+    return call
+
+
+def _params(args: Dict[str, Any]) -> Dict[str, Any]:
+    return args["params"] if isinstance(args.get("params"), dict) else {}
+
+
+def _tz(args: Dict[str, Any]) -> str:
+    return args["timeZone"] if isinstance(args.get("timeZone"), str) else "UTC"
+
+
+class ReportsMcpToolProvider:
+    """Reads: ``reports_list``, ``reports_get``, ``reports_run``, ``reports_export``, ``reports_providers``, ``reports_sources``,
+    ``reports_schema``. Changes: ``reports_create``, ``reports_update``, ``reports_delete``, ``reports_preview``, ``reports_compile``,
+    ``reports_schedule_create|update|delete``."""
+
+    name = "reports"
+
+    def __init__(self, service: ReportsService) -> None:
+        self.service = service
+
+    def get_tools(self, context: McpCallContext) -> list[McpTool]:
+        s = self.service
+
+        def caller(ctx: McpCallContext) -> Any:
+            return caller_from_auth(ctx.auth)
+
+        async def list_(args: Dict[str, Any], ctx: McpCallContext) -> McpToolResult:
+            r = await s.list_reports({"q": args.get("q"), "category": args.get("category"), "page": args.get("page") or 1, "size": args.get("size") or 25}, caller(ctx))
+            lines = [f"{i['id']}: {i['title']}" + (f" [{i['category']}]" if i.get("category") else "") for i in r["items"]]
+            return _json(r, "\n".join(lines) or "No reports")
+
+        async def get(args: Dict[str, Any], ctx: McpCallContext) -> McpToolResult:
+            return _json(await s.get_report(str(args.get("id") or ""), caller(ctx)))
+
+        async def run(args: Dict[str, Any], ctx: McpCallContext) -> McpToolResult:
+            r = await s.run_report_by_id(str(args.get("id") or ""), {"params": _params(args), "timeZone": _tz(args)}, caller(ctx))
+            datasets = {}
+            for k, d in r["datasets"].items():
+                item = {"columns": [c["key"] for c in d["columns"]], "rowCount": d["rowCount"], "truncated": d["truncated"], "rows": d["rows"][:MCP_ROWS]}
+                if d.get("error"):
+                    item["error"] = d["error"]
+                datasets[k] = item
+            return _json({"id": r["id"], "status": r["status"], "startedAt": r["startedAt"], "params": r["params"], "stats": r["stats"], "texts": r["texts"], "datasets": datasets})
+
+        async def export(args: Dict[str, Any], ctx: McpCallContext) -> McpToolResult:
+            rid, fmt = str(args.get("id") or ""), str(args.get("format") or "")
+            c = caller(ctx)
+            file = await s.export_report(rid, {"format": fmt, "params": _params(args), "timeZone": _tz(args), "dataset": args.get("dataset"), "block": args.get("block")}, c)
+            link = await s.create_link(rid, file.run["id"], {"format": fmt}, c)
+            return _json({"name": file.name, "size": len(file.bytes), "url": link["url"], "expiresAt": link["expiresAt"]}, f"{file.name}: {link['url']} (until {link['expiresAt']})")
+
+        async def providers(args: Dict[str, Any], ctx: McpCallContext) -> McpToolResult:
+            return _json(s.provider_list(caller(ctx)))
+
+        async def sources(args: Dict[str, Any], ctx: McpCallContext) -> McpToolResult:
+            return _json(await s.list_sources(args.get("provider") or None, caller(ctx)))
+
+        async def schema(args: Dict[str, Any], ctx: McpCallContext) -> McpToolResult:
+            return _json(await s.source_schema(str(args.get("provider") or ""), str(args.get("source") or ""), caller(ctx)))
+
+        async def create(args: Dict[str, Any], ctx: McpCallContext) -> McpToolResult:
+            return _json(await s.create_report(args.get("definition"), caller(ctx)))
+
+        async def update(args: Dict[str, Any], ctx: McpCallContext) -> McpToolResult:
+            definition = args.get("definition")
+            rid = str(args.get("id") or (definition or {}).get("id") or "") if isinstance(definition, dict) else str(args.get("id") or "")
+            return _json(await s.update_report(rid, definition, caller(ctx)))
+
+        async def delete(args: Dict[str, Any], ctx: McpCallContext) -> McpToolResult:
+            await s.delete_report(str(args.get("id") or ""), caller(ctx))
+            return _json({"deleted": str(args.get("id") or "")})
+
+        async def preview(args: Dict[str, Any], ctx: McpCallContext) -> McpToolResult:
+            r = await s.preview({"definition": args.get("definition"), "params": _params(args), "timeZone": _tz(args), "maxRows": args.get("maxRows")}, caller(ctx))
+            datasets = {k: {"columns": [c["key"] for c in d["columns"]], "rowCount": d["rowCount"], "truncated": d["truncated"], "rows": d["rows"][:MCP_ROWS],
+                            **({"error": d["error"]} if d.get("error") else {})} for k, d in r["datasets"].items()}
+            return _json({"status": r["status"], "stats": r["stats"], "texts": r["texts"], "datasets": datasets})
+
+        async def compile_(args: Dict[str, Any], ctx: McpCallContext) -> McpToolResult:
+            return _json(await s.compile({"provider": args.get("provider"), "source": args.get("source"), "model": args.get("model")}, caller(ctx)))
+
+        async def schedule_create(args: Dict[str, Any], ctx: McpCallContext) -> McpToolResult:
+            body = {k: v for k, v in args.items() if k != "reportId"}
+            return _json(await s.create_schedule(str(args.get("reportId") or ""), body, caller(ctx)))
+
+        async def schedule_update(args: Dict[str, Any], ctx: McpCallContext) -> McpToolResult:
+            body = {k: v for k, v in args.items() if k not in ("reportId", "scheduleId")}
+            return _json(await s.update_schedule(str(args.get("reportId") or ""), str(args.get("scheduleId") or ""), body, caller(ctx)))
+
+        async def schedule_delete(args: Dict[str, Any], ctx: McpCallContext) -> McpToolResult:
+            await s.delete_schedule(str(args.get("reportId") or ""), str(args.get("scheduleId") or ""), caller(ctx))
+            return _json({"deleted": str(args.get("scheduleId") or "")})
+
+        rid = {"type": "string", "description": "The report id"}
+        definition = {"type": "object", "description": "The report definition: id, title, parameters, datasets ({ id, source: { provider, source, query | model } }) and blocks"}
+        schedule_props = {
+            "name": {"type": "string"}, "cron": {"type": "string", "description": "Five fields: minute hour day month weekday"},
+            "timeZone": {"type": "string", "description": "IANA time zone, default UTC"}, "params": {"type": "object", "description": "Parameter values by key"},
+            "formats": {"type": "array", "items": {"type": "string"}, "description": "csv, json, html, svg, xlsx, pdf, png"},
+            "delivery": {"type": "object", "description": "{ kind: 'messaging', channel, to[], attach } or { kind: 'hook' } or null"}, "enabled": {"type": "boolean"},
+        }
+        tools = [
+            McpTool("reports_list", "Lists reports: id, title, category, origin (code or ui). Filter by category or a text in the id, title or description",
+                    object_schema({"q": {"type": "string", "description": "Text to search"}, "category": {"type": "string"}, "page": {"type": "integer", "default": 1},
+                                   "size": {"type": "integer", "description": "Reports per page (1-100)", "default": 25}}),
+                    _guarded(list_), [P.READ], dict(READ_ONLY)),
+            McpTool("reports_get", "One report definition: parameters, datasets and blocks", object_schema({"id": rid}, ["id"]), _guarded(get), [P.READ], dict(READ_ONLY)),
+            McpTool("reports_run", f"Runs a report: the status, stats, texts and the first {MCP_ROWS} rows of each dataset. params: an object of parameter values "
+                    "(a date range: a preset such as last-7-days or { from, to }); timeZone: IANA, default UTC",
+                    object_schema({"id": rid, "params": {"type": "object", "description": "Parameter values by key"}, "timeZone": {"type": "string", "description": "IANA time zone, default UTC"}}, ["id"]),
+                    _guarded(run), [P.RUN], dict(READ_ONLY)),
+            McpTool("reports_export", "Runs a report, exports it (csv, json, html, svg, xlsx, pdf or png) and returns a signed download link that works without signing in",
+                    object_schema({"id": rid, "format": {"type": "string", "description": "csv, json, html, svg, xlsx, pdf or png"}, "params": {"type": "object", "description": "Parameter values by key"},
+                                   "timeZone": {"type": "string"}, "dataset": {"type": "string", "description": "csv: one dataset"}, "block": {"type": "string", "description": "svg, png: one chart block"}}, ["id", "format"]),
+                    _guarded(export), [P.RUN], dict(READ_ONLY)),
+            McpTool("reports_providers", "The data providers reports can read from (data-explorer, code, and any a plugin adds)", object_schema({}), _guarded(providers), [P.WRITE], dict(READ_ONLY)),
+            McpTool("reports_sources", "The sources of the data providers you may use, with their query language, dialect and capabilities (query, builder, schema, parameters)",
+                    object_schema({"provider": {"type": "string", "description": "Only this provider"}}), _guarded(sources), [P.WRITE], dict(READ_ONLY)),
+            McpTool("reports_schema", "The tables and columns of a source, for the visual builder and column pickers",
+                    object_schema({"provider": {"type": "string"}, "source": {"type": "string"}}, ["provider", "source"]), _guarded(schema), [P.WRITE], dict(READ_ONLY)),
+            McpTool("reports_create", "Creates a report from a full definition (validated like the API: an error names the path to fix)",
+                    object_schema({"definition": definition}, ["definition"]), _guarded(create), [P.WRITE]),
+            McpTool("reports_update", "Replaces a report with a full definition; it must carry the current version (409 stale_version otherwise)",
+                    object_schema({"id": rid, "definition": definition}, ["definition"]), _guarded(update), [P.WRITE]),
+            McpTool("reports_delete", "Deletes a report made in the Console or here, with its runs and schedules", object_schema({"id": rid}, ["id"]),
+                    _guarded(delete), [P.WRITE], dict(DESTRUCTIVE)),
+            McpTool("reports_preview", f"Runs an unsaved definition (the first {MCP_ROWS} rows of each dataset), to check it before saving",
+                    object_schema({"definition": definition, "params": {"type": "object"}, "timeZone": {"type": "string"}, "maxRows": {"type": "integer"}}, ["definition"]),
+                    _guarded(preview), [P.WRITE]),
+            McpTool("reports_compile", "Compiles a visual query model to the provider's query language (shows the SQL)",
+                    object_schema({"provider": {"type": "string"}, "source": {"type": "string"}, "model": {"type": "object", "description": "The query model: from, joins, columns, where, orderBy, limit"}}, ["provider", "source", "model"]),
+                    _guarded(compile_), [P.WRITE]),
+            McpTool("reports_schedule_create", "Schedules a report: cron, time zone, parameters, formats and delivery",
+                    object_schema({"reportId": rid, **schedule_props}, ["reportId", "name", "cron"]), _guarded(schedule_create), [P.SCHEDULE]),
+            McpTool("reports_schedule_update", "Changes a schedule (only the fields given)",
+                    object_schema({"reportId": rid, "scheduleId": {"type": "string"}, **schedule_props}, ["reportId", "scheduleId"]), _guarded(schedule_update), [P.SCHEDULE]),
+            McpTool("reports_schedule_delete", "Deletes a schedule", object_schema({"reportId": rid, "scheduleId": {"type": "string"}}, ["reportId", "scheduleId"]),
+                    _guarded(schedule_delete), [P.SCHEDULE], dict(DESTRUCTIVE)),
+        ]
+        return tools

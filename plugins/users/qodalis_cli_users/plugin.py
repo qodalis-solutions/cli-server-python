@@ -92,4 +92,14 @@ async def create_plugin(context: Any) -> Any:
         context.restart.on_shutdown("users plugin", users.shutdown)
     if context.services is not None:
         context.services.set("users", users)
+
+        # Reports for the reports plugin: it calls this once it loads (it loads after this plugin); when it is already there, add them now
+        def register(reports: Any) -> None:
+            from .reports_definitions import register_users_reports
+
+            register_users_reports(reports, lambda: users.user_store)
+
+        context.services.set("reports.definitions:users", register)
+        if context.services.has("reports"):
+            register(context.services.get("reports"))
     return users
