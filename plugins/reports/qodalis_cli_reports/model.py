@@ -155,6 +155,15 @@ STATUS: Dict[str, int] = {
     "format_unavailable": 400,
     "timeout": 504,
     "dataset_failed": 500,
+    "unknown_source": 400,
+    "builder_unsupported": 400,
+    "query_unsupported": 400,
+    "missing_parameter": 400,
+    "forbidden": 403,
+    "link_expired": 410,
+    "conflict": 409,
+    "read_only": 400,
+    "rate_limited": 429,
 }
 
 

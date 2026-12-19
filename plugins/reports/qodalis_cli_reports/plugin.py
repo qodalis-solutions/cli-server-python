@@ -1,0 +1,135 @@
+"""The reports plugin's entry point (``qodalis_cli.plugins``, ``builder.add_plugin``): reports defined once (data from the data
+explorer, code or any data provider; parameters, stats, tables and charts), viewed in the Console's Reports page, exported (CSV,
+JSON, HTML, SVG; XLSX and PDF with their plugins) and sent on a schedule. With a ``database`` setting it keeps definitions, runs,
+schedules and favorites in that database of the databases plugin; without one, in memory. The jobs plugin runs the schedules,
+the messaging plugin delivers them, the data explorer service reads the data. Other plugins add reports through the shared
+``reports`` service (``context.provide("reports", service)``)."""
+
+from __future__ import annotations
+
+import os
+import secrets
+from typing import Any
+
+from qodalis_cli_server_abstractions import CliPluginEntryInfo
+from qodalis_cli_server_abstractions.config import CliConfigSettingDefinition, CliConfigValidation
+
+from .builder import REPORTS_DEFINITIONS_PREFIX, REPORTS_PROVIDERS_PREFIX, CliReportsBuilder
+from .providers import Services
+from .service import DEFAULT_SETTINGS, ReportsSettings
+
+#: The plugin, for ``builder.add_plugin`` (the marketplace's record says it for an installed copy).
+plugin = CliPluginEntryInfo(
+    id="reports", package="qodalis-cli-server-plugin-reports", title="Reports", icon="📊",
+    optional={"jobs": "*", "messaging": "*", "data-explorer": "*"}, provides=["reports"],
+)
+
+#: After the databases, jobs, audit and users plugins whose database, scheduler and reports it uses (the Console modules are 70+).
+order = 70
+
+
+def settings() -> list[CliConfigSettingDefinition]:
+    """Its settings (code options of the same keys are their defaults)."""
+    return [
+        CliConfigSettingDefinition(key="database", label="Database", description="The name of a database of the databases plugin that keeps definitions, runs, schedules and favorites; empty: in memory (lost on a restart)",
+                                   type="string", default="", requires_restart=True, validation=CliConfigValidation(max=64)),
+        CliConfigSettingDefinition(key="maxRows", label="Max rows", description="Rows per dataset; more and the dataset is marked truncated",
+                                   type="number", default=50000, validation=CliConfigValidation(min=1, max=1000000)),
+        CliConfigSettingDefinition(key="timeoutSeconds", label="Timeout seconds", description="Time limit of one run (every dataset shares it)",
+                                   type="number", default=60, validation=CliConfigValidation(min=1, max=3600)),
+        CliConfigSettingDefinition(key="runRetentionDays", label="Run retention days", description="Stored runs and their files are deleted after this many days",
+                                   type="number", default=30, validation=CliConfigValidation(min=1, max=3650)),
+        CliConfigSettingDefinition(key="filesDir", label="Files directory", description="Where export files are kept; empty: <dataDir>/reports/files",
+                                   type="string", default="", requires_restart=True, validation=CliConfigValidation(max=500)),
+        CliConfigSettingDefinition(key="linkSecret", label="Link secret", description="HMAC key of download links; empty: generated once and kept in the plugin state",
+                                   type="string", default="", sensitive=True, validation=CliConfigValidation(max=200)),
+    ]
+
+
+def _stored_secret(directory: str) -> str:
+    """The HMAC key kept in the plugin's own data directory (generated once)."""
+    path = os.path.join(directory, "link-secret")
+    try:
+        if os.path.exists(path):
+            value = open(path, encoding="utf-8").read().strip()
+            if value:
+                return value
+        os.makedirs(directory, exist_ok=True)
+        value = secrets.token_hex(32)
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(value)
+        return value
+    except OSError:
+        return secrets.token_hex(32)
+
+
+async def create_plugin(context: Any) -> Any:
+    provider = await context.settings(title="Reports", description="Reports: data, parameters, charts, exports and schedules", settings=settings())
+
+    def text(key: str) -> str:
+        return str(provider.value("settings", key) or "").strip()
+
+    def number(key: str, fallback: int) -> int:
+        v = provider.value("settings", key)
+        return int(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0 else fallback
+
+    services = context.services
+    builder = CliReportsBuilder()
+    store = context.options.get("store")
+    database = text("database")
+    if store is not None:
+        builder.use_store(store)
+    elif database:
+        databases = context.options.get("databases") or (services.get("databases") if services.has("databases") else None)
+        if databases is None:
+            return context.needs_configuration("the databases plugin (install databases, or add it before reports)")
+        builder.use_database(databases, database, **({"table_prefix": str(context.options["table_prefix"])} if context.options.get("table_prefix") else {}))
+
+    def service(name: str) -> Any:
+        return services.get(name) if services.has(name) else None
+
+    builder.use_settings(lambda: ReportsSettings(max_rows=number("maxRows", DEFAULT_SETTINGS.max_rows),
+                                                 timeout_seconds=number("timeoutSeconds", DEFAULT_SETTINGS.timeout_seconds),
+                                                 run_retention_days=number("runRetentionDays", DEFAULT_SETTINGS.run_retention_days)))
+    builder.files_dir(text("filesDir") or os.path.join(context.server_data_dir, "reports", "files"))
+    builder.link_secret(text("linkSecret") or _stored_secret(context.data_dir))
+    builder.use_data_explorer(lambda: service("data-explorer"))
+    builder.use_messaging(lambda: service("messaging"))
+    builder.use_services(lambda: Services(service, services.has))
+    builder.use_jobs(lambda: service("jobs.scheduler"))
+    builder.set_audit(context.audit).set_logger(context.logger)
+    if context.event_bus is not None:
+        builder.set_event_bus(context.event_bus)
+    if isinstance(context.options.get("public_base_url", context.options.get("publicBaseUrl")), str):
+        builder.public_base_url(context.options.get("public_base_url") or context.options["publicBaseUrl"])
+    if context.options.get("background") is False:
+        builder.background(False)
+    if context.options.get("delivery") is not None:
+        builder.use_delivery(context.options["delivery"])
+    for id_, handler in (context.options.get("data_sources") or {}).items():
+        builder.add_data_source(id_, handler)
+    for p in context.options.get("data_providers") or []:
+        builder.add_data_provider(p)
+    for e in context.options.get("exporters") or []:
+        builder.add_exporter(e)
+    for r in context.options.get("reports") or []:
+        builder.add_report(r)
+    # Plugins that loaded before reports share their providers and a registration function; the ones after it use the shared service
+    for pid in ("jobs", "audit", "users"):
+        shared = service(f"{REPORTS_PROVIDERS_PREFIX}{pid}")
+        for p in (shared if isinstance(shared, (list, tuple)) else [shared] if shared is not None else []):
+            builder.add_data_provider(p)
+        register = service(f"{REPORTS_DEFINITIONS_PREFIX}{pid}")
+        if callable(register):
+            builder.on_start(register)
+    configure = context.options.get("configure")
+    if callable(configure):
+        configure(builder)
+    result = builder.build()
+    await result.start()
+    if callable(context.provide):
+        context.provide("reports", result.service)
+    else:
+        services.set("reports", result.service)
+    return result

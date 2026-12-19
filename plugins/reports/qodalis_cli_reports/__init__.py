@@ -1,4 +1,4 @@
-"""Qodalis CLI reports plugin, the engine: report definitions (validation, parameters and presets), the visual query
+"""Qodalis CLI reports plugin: the plugin entry, data providers, API, storage, schedules, commands and MCP on top of the engine: report definitions (validation, parameters and presets), the visual query
 builder's compiler for four SQL dialects, the run engine (datasets in parallel, stats, comparison, sparklines, chart data,
 text blocks), the server-side SVG renderer and the csv, json, html and svg exporters. The plugin entry, API, storage,
 schedules and commands come on top of this. Contract: ``web-cli/docs/superpowers/specs/2026-12-19-reports-plugin-design.md``;
@@ -64,4 +64,21 @@ from .times import (
     start_of_local_day,
     zoned_time_to_instant,
 )
+from .builder import REPORTS_DEFINITIONS_PREFIX, REPORTS_PROVIDERS_PREFIX, CliReportsBuilder, CliReportsPlugin
+from .commands import CliReportsCommandProcessor
+from .console_page import REPORTS_CONSOLE_PAGE, REPORTS_CONSOLE_PREFIX, reports_page
+from .controller import REPORTS_FILES_PREFIX, REPORTS_PERMISSION_ENTRIES, REPORTS_PREFIX, create_files_router, create_reports_router
+from .memory_store import MemoryReportsStore
+from .providers import CodeProvider, DataExplorerProvider, IReportDataProvider, ReportDataRequest, Services
+from .records import SYSTEM_CALLER, DeliveredFile, ICliReportDelivery, ReportsCaller, ReportsPermissions
+from .service import ReportsService, ReportsSettings
+from .store import ReportsStore
 from .validation import RESERVED_IDS, coerce_parameter, resolve_params, validate_definition
+
+
+def __getattr__(name: str):  # the database store needs the databases plugin: imported when asked for
+    if name in ("SqlReportsStore", "reports_migrations", "table_names"):
+        from . import migrations, sql_store
+
+        return getattr(sql_store, name, None) or getattr(migrations, name)
+    raise AttributeError(name)
