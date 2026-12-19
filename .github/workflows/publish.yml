@@ -29,7 +29,7 @@ jobs:
           pip install ./plugins/docker
           pip install ./plugins/jobs
           pip install ./plugins/content
-          pip install ./plugins/reports
+          pip install ./plugins/reports ./plugins/reports-xlsx ./plugins/reports-pdf
           pip install ./plugins/messaging "./plugins/messaging-smtp[test]" ./plugins/messaging-resend ./plugins/messaging-fcm ./plugins/messaging-telegram
           pip install ./plugins/audit
           pip install ./plugins/users
@@ -149,15 +149,44 @@ jobs:
           verbose: true
           attestations: false
 
-      # The Console's Reports page is copied in here once the plugin entry ships (like the Content plugin above)
+      # The wheel embeds the Console's Reports page from the npm package @qodalis/console-module-reports
       - name: Build reports plugin
-        run: python -m build plugins/reports/ --outdir dist-plugin-reports/
+        run: |
+          npm install --no-save --no-package-lock --ignore-scripts --prefix plugins/reports @qodalis/console-module-reports
+          python plugins/reports/scripts/copy_console.py
+          test -f plugins/reports/qodalis_cli_reports/console/extension.js
+          python -m build plugins/reports/ --outdir dist-plugin-reports/
+          python -m zipfile -l dist-plugin-reports/*.whl | grep -q "qodalis_cli_reports/console/extension.js"
 
       - name: Publish reports plugin to PyPI
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           password: ${{ secrets.PYPI_TOKEN }}
           packages-dir: dist-plugin-reports/
+          skip-existing: true
+          verbose: true
+          attestations: false
+
+      - name: Build reports-xlsx plugin
+        run: python -m build plugins/reports-xlsx/ --outdir dist-plugin-reports-xlsx/
+
+      - name: Publish reports-xlsx plugin to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          password: ${{ secrets.PYPI_TOKEN }}
+          packages-dir: dist-plugin-reports-xlsx/
+          skip-existing: true
+          verbose: true
+          attestations: false
+
+      - name: Build reports-pdf plugin
+        run: python -m build plugins/reports-pdf/ --outdir dist-plugin-reports-pdf/
+
+      - name: Publish reports-pdf plugin to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          password: ${{ secrets.PYPI_TOKEN }}
+          packages-dir: dist-plugin-reports-pdf/
           skip-existing: true
           verbose: true
           attestations: false
