@@ -433,11 +433,11 @@ class MessagingService:
                          f"Template reset to its default: {key} {channel} {language}", {"key": key, "channel": channel, "language": language})
 
     @staticmethod
-    def _render_parts(t: dict[str, Any], data: dict[str, Any]) -> Record:
+    def _render_parts(t: dict[str, Any], data: dict[str, Any], time_zone: Optional[str] = None) -> Record:
         try:
-            return {"subject": render_template(t["subject"], data, False) if t.get("subject") else None,
-                    "text": render_template(t["text"], data, False) if t.get("text") else None,
-                    "html": render_template(t["html"], data, True) if t.get("html") else None}
+            return {"subject": render_template(t["subject"], data, False, time_zone) if t.get("subject") else None,
+                    "text": render_template(t["text"], data, False, time_zone) if t.get("text") else None,
+                    "html": render_template(t["html"], data, True, time_zone) if t.get("html") else None}
         except TemplateSyntaxError as exc:
             raise MessagingError(exc.message, 400, None, exc.position) from exc
         except ValueError as exc:  # a runaway template
@@ -631,7 +631,7 @@ class MessagingService:
             t = await self.find_template(str(template), channel, language)
             if t is None:
                 raise MessagingError(f"unknown template: {template} ({channel}, {language})", 400, "template")
-            rendered = self._render_parts(t, data or {})
+            rendered = self._render_parts(t, data or {}, inp.get("timeZone") if isinstance(inp.get("timeZone"), str) else None)
             subject, text, html = rendered["subject"], rendered["text"], rendered["html"]
         if isinstance(subject, str):
             subject = re.sub(r"[\r\n]+", " ", subject)  # a header never carries a line break

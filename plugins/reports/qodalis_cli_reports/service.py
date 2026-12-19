@@ -862,7 +862,8 @@ class ReportsService:
             if b["type"] != "stat":
                 continue
             st = run["stats"].get(b["id"])
-            value = "–" if st is None or st.get("value") is None else format_value(st["value"], {"key": b["id"], "type": "number", "format": b.get("format")})
+            col = next((c for c in (run["datasets"].get(b["dataset"]) or {}).get("columns", []) if c["key"] == b["value"]), None)
+            value = "–" if st is None or st.get("value") is None else format_value(st["value"], b.get("format"), col, run["timeZone"])
             stats.append({"label": b.get("label") or b.get("title") or b["id"], "value": value})
         data = {
             "report": {"id": d["id"], "title": d["title"]},
@@ -871,7 +872,7 @@ class ReportsService:
             "files": [{"format": f.format, "name": f.name, "size": f.size, "url": "" if attach or not linkable else f.url} for f in files],
             "attached": attach,
         }
-        base: Json = {"channel": dv["channel"], "template": DELIVERY_TEMPLATE, "data": data}
+        base: Json = {"channel": dv["channel"], "template": DELIVERY_TEMPLATE, "data": data, "timeZone": run["timeZone"]}
         if attach:
             base["attachments"] = [{"name": f.name, "contentType": f.content_type.split(";")[0], "content": f.bytes} for f in files]
         addresses = [t for t in dv["to"] if not t.startswith("user:")]

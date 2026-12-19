@@ -255,7 +255,7 @@ def _format_number(v: Any, decimals: int) -> str:
     return format(abs(q) if q == 0 else q, "f")
 
 
-def _format_date(v: Any, fmt: str) -> str:
+def _format_date(v: Any, fmt: str, time_zone: Optional[str] = None) -> str:
     d: Optional[datetime] = None
     if isinstance(v, datetime):
         d = v
@@ -273,17 +273,24 @@ def _format_date(v: Any, fmt: str) -> str:
     if d is None:
         return _stringify(v)
     d = d.astimezone(timezone.utc) if d.tzinfo else d.replace(tzinfo=timezone.utc)
+    if time_zone and time_zone != "UTC":
+        try:
+            from zoneinfo import ZoneInfo
+
+            d = d.astimezone(ZoneInfo(time_zone))
+        except Exception:  # noqa: BLE001 - an unknown zone is UTC, never an error
+            pass
     tokens = {"yyyy": f"{d.year:04d}", "MM": f"{d.month:02d}", "dd": f"{d.day:02d}",
               "HH": f"{d.hour:02d}", "mm": f"{d.minute:02d}", "ss": f"{d.second:02d}"}
     return re.sub(r"yyyy|MM|dd|HH|mm|ss", lambda m: tokens[m.group(0)], fmt)
 
 
-def _apply_filter(value: Any, flt: Tuple[str, Union[str, int, None]]) -> str:
+def _apply_filter(value: Any, flt: Tuple[str, Union[str, int, None]], time_zone: Optional[str] = None) -> str:
     name, arg = flt
     if name == "number":
         return _format_number(value, int(arg or 0))
     if name == "date":
-        return _format_date(value, str(arg))
+        return _format_date(value, str(arg), time_zone)
     s = _stringify(value)
     return s.upper() if name == "upper" else s.lower()
 
@@ -293,6 +300,7 @@ class _Out:
         self.parts: List[str] = []
         self.size = 0
         self.iterations = 0
+        self.time_zone: Optional[str] = None
 
     def push(self, s: str) -> None:
         self.size += len(s)
@@ -309,7 +317,7 @@ def _run(nodes: List[Any], root: Any, scopes: List[Any], html: bool, out: _Out) 
             value = _resolve(node.path, root, scopes)
             if value is None:
                 continue
-            s = _apply_filter(value, node.filter) if node.filter else _stringify(value)
+            s = _apply_filter(value, node.filter, out.time_zone) if node.filter else _stringify(value)
             out.push(_escape_html(s) if html and not node.raw else s)
         elif isinstance(node, _If):
             _run(node.yes if _truthy(_resolve(node.path, root, scopes)) else node.no, root, scopes, html, out)
@@ -323,15 +331,17 @@ def _run(nodes: List[Any], root: Any, scopes: List[Any], html: bool, out: _Out) 
                     _run(node.body, root, scopes + [item], html, out)
 
 
-def render_compiled(compiled: Compiled, data: Optional[dict], html: bool = False) -> str:
-    """Renders a compiled template with ``data``; ``html`` escapes ``{{ }}`` output."""
+def render_compiled(compiled: Compiled, data: Optional[dict], html: bool = False, time_zone: Optional[str] = None) -> str:
+    """Renders a compiled template with ``data``; ``html`` escapes ``{{ }}`` output; ``time_zone`` (IANA, default UTC) is the
+    zone the ``date`` filter formats in."""
     out = _Out()
+    out.time_zone = time_zone
     _run(compiled.nodes, data if data is not None else {}, [], html, out)
     return "".join(out.parts)
 
 
-def render_template(source: str, data: Optional[dict], html: bool = False) -> str:
-    return render_compiled(compile_template(source), data, html)
+def render_template(source: str, data: Optional[dict], html: bool = False, time_zone: Optional[str] = None) -> str:
+    return render_compiled(compile_template(source), data, html, time_zone)
 
 
 def line_column(source: str, position: int) -> Tuple[int, int]:

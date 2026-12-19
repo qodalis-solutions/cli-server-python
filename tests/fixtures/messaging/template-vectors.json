@@ -24,6 +24,12 @@
     { "name": "number filter pads", "mode": "text", "template": "{{ v | number:4 }}", "data": { "v": 1 }, "expected": "1.0000" },
     { "name": "date filter", "mode": "text", "template": "{{ d | date:'yyyy-MM-dd' }}", "data": { "d": "2026-12-14T21:05:00Z" }, "expected": "2026-12-14" },
     { "name": "date filter time", "mode": "text", "template": "{{ d | date:'dd.MM.yyyy HH:mm' }}", "data": { "d": "2026-12-14T21:05:00Z" }, "expected": "14.12.2026 21:05" },
+    { "name": "date filter time zone winter", "mode": "text", "template": "{{ d | date:'yyyy-MM-dd HH:mm' }}", "data": { "d": "2026-12-14T22:30:00Z" }, "timeZone": "Europe/Chisinau", "expected": "2026-12-15 00:30" },
+    { "name": "date filter time zone summer", "mode": "text", "template": "{{ d | date:'yyyy-MM-dd HH:mm' }}", "data": { "d": "2026-07-14T21:30:00Z" }, "timeZone": "Europe/Chisinau", "expected": "2026-07-15 00:30" },
+    { "name": "date filter time zone behind UTC", "mode": "text", "template": "{{ d | date:'dd.MM.yyyy HH:mm:ss' }}", "data": { "d": "2026-12-15T03:30:05Z" }, "timeZone": "America/New_York", "expected": "14.12.2026 22:30:05" },
+    { "name": "date filter time zone UTC explicit", "mode": "text", "template": "{{ d | date:'yyyy-MM-dd HH:mm' }}", "data": { "d": "2026-12-14T22:30:00Z" }, "timeZone": "UTC", "expected": "2026-12-14 22:30" },
+    { "name": "date filter invalid time zone falls back to UTC", "mode": "text", "template": "{{ d | date:'yyyy-MM-dd HH:mm' }}", "data": { "d": "2026-12-14T22:30:00Z" }, "timeZone": "Not/AZone", "expected": "2026-12-14 22:30" },
+    { "name": "time zone does not touch other filters", "mode": "text", "template": "{{ n | number:1 }} {{ s | upper }} {{ x | date:'yyyy' }}", "data": { "n": 2.25, "s": "ab", "x": "not a date" }, "timeZone": "Asia/Tokyo", "expected": "2.3 AB not a date" },
     { "name": "upper lower", "mode": "text", "template": "{{ a | upper }} {{ b | lower }}", "data": { "a": "eur", "b": "USD" }, "expected": "EUR usd" },
     { "name": "number filter decimal half up", "mode": "text", "template": "{{ v | number:2 }}", "data": { "v": 1.005 }, "expected": "1.01" },
     { "name": "number filter negative half away", "mode": "text", "template": "{{ v | number:1 }}", "data": { "v": -2.25 }, "expected": "-2.3" },
@@ -38,7 +44,7 @@
   ],
   "notes": [
     "Number filter rounds half away from zero and uses '.' as the decimal separator, no grouping.",
-    "Date filter formats in UTC. Tokens: yyyy, MM, dd, HH, mm, ss. Non-date input renders as given.",
+    "Date filter formats in UTC unless the case has 'timeZone' (an IANA name, rendering option): then it formats the wall-clock time of that zone. An unknown zone falls back to UTC (never an error). Tokens: yyyy, MM, dd, HH, mm, ss. Non-date input renders as given.",
     "Inside each, 'this' is the item; other names resolve on the item first (when it is an object), then on the outer data.",
     "Position is the 0-based index of the '{{' that starts the offending tag (for an unclosed block: its opening tag)."
   ]
