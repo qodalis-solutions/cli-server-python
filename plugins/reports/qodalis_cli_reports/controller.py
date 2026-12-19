@@ -75,11 +75,22 @@ def guarded(fn: Callable[..., Awaitable[Any]]) -> Callable[..., Awaitable[Any]]:
     return wrapper
 
 
-async def json_body(request: Request) -> Any:
+async def json_body(request: Request, object_only: bool = True) -> Any:
     try:
-        return await request.json()
+        body = await request.json()
     except ValueError:
         raise ReportError.of("invalid_definition", "the body is not valid JSON") from None
+    if object_only and not isinstance(body, dict):
+        raise ReportError.of("invalid_definition", "the body must be a JSON object")
+    return body
+
+
+async def optional_body(request: Request) -> Dict[str, Any]:
+    """The body of a route that works without one: ``{}`` when empty, else a JSON object (400 otherwise)."""
+    raw = await request.body()
+    if not raw.strip():
+        return {}
+    return await json_body(request)
 
 
 def _int(v: Optional[str]) -> Optional[int]:
@@ -142,7 +153,7 @@ def create_reports_router(service: ReportsService) -> APIRouter:
     @router.post("/")
     @guarded
     async def create_report(request: Request) -> Any:
-        return ok(await service.create_report(await json_body(request), caller_of(request)), 201)
+        return ok(await service.create_report(await json_body(request, False), caller_of(request)), 201)
 
     @router.post("/preview")
     @guarded
@@ -182,7 +193,7 @@ def create_reports_router(service: ReportsService) -> APIRouter:
     @router.put("/{report_id}")
     @guarded
     async def update_report(report_id: str, request: Request) -> Any:
-        return ok(await service.update_report(report_id, await json_body(request), caller_of(request)))
+        return ok(await service.update_report(report_id, await json_body(request, False), caller_of(request)))
 
     @router.delete("/{report_id}")
     @guarded
@@ -193,8 +204,7 @@ def create_reports_router(service: ReportsService) -> APIRouter:
     @router.post("/{report_id}/duplicate")
     @guarded
     async def duplicate(report_id: str, request: Request) -> Any:
-        body = await request.body()
-        return ok(await service.duplicate_report(report_id, json.loads(body) if body.strip() else {}, caller_of(request)), 201)
+        return ok(await service.duplicate_report(report_id, await optional_body(request), caller_of(request)), 201)
 
     @router.get("/{report_id}/definition")
     @guarded
@@ -206,8 +216,7 @@ def create_reports_router(service: ReportsService) -> APIRouter:
     @router.post("/{report_id}/run")
     @guarded
     async def run(report_id: str, request: Request) -> Any:
-        body = await request.body()
-        return ok(await service.run_report_by_id(report_id, json.loads(body) if body.strip() else {}, caller_of(request)))
+        return ok(await service.run_report_by_id(report_id, await optional_body(request), caller_of(request)))
 
     @router.get("/{report_id}/export")
     @guarded
@@ -240,8 +249,7 @@ def create_reports_router(service: ReportsService) -> APIRouter:
     @router.post("/{report_id}/runs/{run_id}/link")
     @guarded
     async def link(report_id: str, run_id: str, request: Request) -> Any:
-        body = await request.body()
-        return ok(await service.create_link(report_id, run_id, json.loads(body) if body.strip() else {}, caller_of(request)), 201)
+        return ok(await service.create_link(report_id, run_id, await optional_body(request), caller_of(request)), 201)
 
     @router.get("/{report_id}/schedules")
     @guarded
