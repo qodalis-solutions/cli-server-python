@@ -1,0 +1,51 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "qodalis-cli-server-plugin-reports"
+version = "1.0.0b50"
+description = "Reports for Qodalis CLI servers: define a report once (datasets, parameters, charts, tables), view it in the Console, export it as CSV, JSON, HTML or SVG and send it on a schedule"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.10"
+authors = [
+    { name = "Nicolae Lupei", email = "nicolae.lupei@qodalis.com" },
+]
+keywords = ["cli", "qodalis", "reports", "charts", "export", "csv", "plugin"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+]
+dependencies = [
+    "qodalis-cli-server-abstractions>=1.0.0b17",
+    "fastapi>=0.100.0",
+    # See the databases plugin: FastAPI 0.165.x with opentelemetry-api>=1.46 raises TypeError on every request.
+    "opentelemetry-api<1.46",
+    # Time zones of runs and chart buckets (zoneinfo needs the IANA database on systems without one, e.g. Windows)
+    "tzdata>=2024.1",
+]
+
+[project.optional-dependencies]
+# The database store runs on the databases plugin (its drivers: asyncpg, aiomysql, pymssql; sqlite3 comes with Python)
+database = ["qodalis-cli-server-plugin-databases>=1.0.0b29"]
+
+[project.urls]
+Homepage = "https://github.com/qodalis-solutions/cli-server-python"
+Repository = "https://github.com/qodalis-solutions/cli-server-python"
+Issues = "https://github.com/qodalis-solutions/cli-server-python/issues"
+
+[tool.hatch.build.targets.wheel]
+packages = ["qodalis_cli_reports"]
+
+[tool.hatch.build.targets.sdist]
+include = ["qodalis_cli_reports/**"]
+
+[tool.hatch.build]
+artifacts = ["qodalis_cli_reports/console/**"]

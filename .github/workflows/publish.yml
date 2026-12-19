@@ -29,6 +29,7 @@ jobs:
           pip install ./plugins/docker
           pip install ./plugins/jobs
           pip install ./plugins/content
+          pip install ./plugins/reports
           pip install ./plugins/messaging "./plugins/messaging-smtp[test]" ./plugins/messaging-resend ./plugins/messaging-fcm ./plugins/messaging-telegram
           pip install ./plugins/audit
           pip install ./plugins/users
@@ -144,6 +145,19 @@ jobs:
         with:
           password: ${{ secrets.PYPI_TOKEN }}
           packages-dir: dist-plugin-content/
+          skip-existing: true
+          verbose: true
+          attestations: false
+
+      # The Console's Reports page is copied in here once the plugin entry ships (like the Content plugin above)
+      - name: Build reports plugin
+        run: python -m build plugins/reports/ --outdir dist-plugin-reports/
+
+      - name: Publish reports plugin to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          password: ${{ secrets.PYPI_TOKEN }}
+          packages-dir: dist-plugin-reports/
           skip-existing: true
           verbose: true
           attestations: false
