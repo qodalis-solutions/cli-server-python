@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+import datetime
+import decimal
 import sqlite3
 import time
+from typing import Any
 
 from qodalis_cli_server_abstractions import (
+    bind_named_parameters,
+    has_parameters,
     DataExplorerExecutionContext,
     DataExplorerProviderOptions,
     DataExplorerResult,
@@ -14,6 +19,17 @@ from qodalis_cli_server_abstractions import (
     DataExplorerSchemaTable,
     IDataExplorerProvider,
 )
+
+
+def _sqlite_value(value: Any) -> Any:
+    """A parameter value as SQLite takes it."""
+    if isinstance(value, (datetime.datetime, datetime.date, datetime.time)):
+        return value.isoformat()
+    if isinstance(value, bool):
+        return 1 if value else 0
+    if isinstance(value, decimal.Decimal):
+        return float(value)
+    return value
 
 
 class SqlDataExplorerProvider(IDataExplorerProvider):
@@ -29,6 +45,15 @@ class SqlDataExplorerProvider(IDataExplorerProvider):
         start = time.monotonic()
         conn: sqlite3.Connection | None = None
         try:
+            # ``@name`` parameters: an array expands to a list, a missing one is an error (``:name`` and ``$name`` keep
+            # working as before); a query without parameters runs as it is
+            text = context.query
+            args: Any = context.parameters or {}
+            if has_parameters(context.parameters):
+                bound = bind_named_parameters(context.query, context.parameters, "named")
+                text = bound.sql
+                # SQLite binds numbers, strings, bytes and None only: dates as ISO strings, booleans as 0/1
+                args = {k: _sqlite_value(v) for k, v in {**context.parameters, **bound.values}.items() if not isinstance(v, (list, tuple))}
             conn = sqlite3.connect(self._filename)
             conn.row_factory = sqlite3.Row
             # Read-only sources (the default): SQLite refuses every write on
@@ -37,7 +62,7 @@ class SqlDataExplorerProvider(IDataExplorerProvider):
             if getattr(context.options, "read_only", True) is not False:
                 conn.execute("PRAGMA query_only = ON")
             cursor = conn.cursor()
-            cursor.execute(context.query, context.parameters or {})
+            cursor.execute(text, args)
 
             if cursor.description:
                 columns = [desc[0] for desc in cursor.description]
@@ -70,7 +95,7 @@ class SqlDataExplorerProvider(IDataExplorerProvider):
                     error=None,
                 )
         except Exception as exc:
-            return DataExplorerResult(
+            failed = DataExplorerResult(
                 success=False,
                 source=context.options.name,
                 language=context.options.language,
@@ -82,6 +107,9 @@ class SqlDataExplorerProvider(IDataExplorerProvider):
                 truncated=False,
                 error=str(exc),
             )
+            if getattr(exc, "code", None) == "missing_parameter":
+                failed.error_code = "missing_parameter"
+            return failed
         finally:
             if conn is not None:
                 conn.close()

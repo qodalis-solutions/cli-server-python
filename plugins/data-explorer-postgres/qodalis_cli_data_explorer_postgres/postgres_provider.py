@@ -7,6 +7,8 @@ import time
 import asyncpg
 
 from qodalis_cli_server_abstractions import (
+    bind_named_parameters,
+    has_parameters,
     DataExplorerExecutionContext,
     DataExplorerProviderOptions,
     DataExplorerResult,
@@ -33,18 +35,25 @@ class PostgresDataExplorerProvider(IDataExplorerProvider):
         # rolled back (getattr: older abstractions have no read_only option)
         read_only = getattr(context.options, "read_only", True) is not False
         try:
+            # ``@name`` parameters (a dict) bound as ``$1, $2…``; a query without parameters runs as it is, and a list
+            # is the driver's own positional form
+            if has_parameters(context.parameters):
+                bound = bind_named_parameters(context.query, context.parameters, "dollar")
+                text, values = bound.sql, list(bound.values)
+            else:
+                text, values = context.query, list(context.parameters or [])
             conn = await asyncpg.connect(self._connection_string)
             if read_only:
                 await conn.execute("BEGIN READ ONLY")
             # Only through a prepared statement (the extended protocol): it
             # refuses several statements, so a hidden "COMMIT; ..." cannot end
             # the read-only transaction
-            stmt = await conn.prepare(context.query)
+            stmt = await conn.prepare(text)
             attributes = stmt.get_attributes()
 
             if attributes:
                 columns = [attr.name for attr in attributes]
-                rows_raw = await stmt.fetch(*( context.parameters or []))
+                rows_raw = await stmt.fetch(*values)
                 rows = [list(row) for row in rows_raw]
                 return DataExplorerResult(
                     success=True,
@@ -59,7 +68,7 @@ class PostgresDataExplorerProvider(IDataExplorerProvider):
                     error=None,
                 )
             else:
-                await stmt.fetch(*( context.parameters or []))
+                await stmt.fetch(*values)
                 status = stmt.get_statusmsg() or ""
                 try:
                     affected = int(status.split()[-1])
@@ -78,7 +87,7 @@ class PostgresDataExplorerProvider(IDataExplorerProvider):
                     error=None,
                 )
         except Exception as exc:
-            return DataExplorerResult(
+            failed = DataExplorerResult(
                 success=False,
                 source=context.options.name,
                 language=context.options.language,
@@ -90,6 +99,9 @@ class PostgresDataExplorerProvider(IDataExplorerProvider):
                 truncated=False,
                 error=str(exc),
             )
+            if getattr(exc, "code", None) == "missing_parameter":
+                failed.error_code = "missing_parameter"
+            return failed
         finally:
             if conn is not None:
                 if read_only:

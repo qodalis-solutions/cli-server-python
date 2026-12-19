@@ -57,6 +57,13 @@ from .data_explorer_types import (
     is_read_only_source,
 )
 from .data_explorer_provider import IDataExplorerProvider
+from .sql_parameters import (
+    BoundSqlQuery,
+    MissingParameterError,
+    SqlParameterStyle,
+    bind_named_parameters,
+    has_parameters,
+)
 from .data_explorer_service import (
     DATA_EXPLORER_SERVICE,
     CliDataExplorerRequest,
@@ -184,6 +191,11 @@ __all__ = [
     "DataExplorerErrorCode",
     "is_read_only_source",
     "IDataExplorerProvider",
+    "BoundSqlQuery",
+    "MissingParameterError",
+    "SqlParameterStyle",
+    "bind_named_parameters",
+    "has_parameters",
     "DATA_EXPLORER_SERVICE",
     "CliDataExplorerRequest",
     "CliDataExplorerSource",

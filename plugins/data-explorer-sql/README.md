@@ -68,6 +68,9 @@ Entry point `data-explorer-sql = "qodalis_cli_data_explorer_sql.plugin:create_pl
 | `timeoutMs` | number | `30000` | Timeout (ms) |
 | `maxRows` | number | `1000` | Rows at most |
 
+- Reports its `dialect` (`sqlite`) in the data explorer's source list.
+- Named parameters: `@name` in a query is bound from the request's `parameters` (an array expands to a list for `IN (@ids)`, an empty one to `NULL`; dates as ISO strings, booleans as 0/1; a missing name fails with `error_code == "missing_parameter"`). `:name` and `$name` keep working as before; without parameters the query runs as written.
+
 ## License
 
 MIT

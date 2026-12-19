@@ -47,6 +47,8 @@ The Data Explorer endpoints are automatically mounted when providers are registe
 }
 ```
 
+A SQL query can use named parameters: `"query": "SELECT * FROM orders WHERE region IN (@regions) AND placed >= @from"`, `"parameters": { "regions": ["north", "south"], "from": "2026-12-01" }`. `@name` outside strings, quoted names and comments is bound as a value (never pasted into the text); an array expands to a list (an empty one to `NULL`); a name without a value fails with `errorCode: "missing_parameter"`. The Postgres, SQL Server, MySQL and SQLite sources bind them; a query sent without `parameters` runs as written.
+
 ## Plugins: the `data-explorer` service
 
 A plugin queries the sources through the service the server shares as `data-explorer` (`context.services.get("data-explorer")`, an `ICliDataExplorerService` of `qodalis-cli-server-abstractions`). It exists from the start, whatever the plugin's load order, and reads the sources when called, so sources added later (the `SOURCE` phase) are seen. It needs this package to be installed (the server shares it when it is).
