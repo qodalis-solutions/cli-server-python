@@ -111,7 +111,7 @@ from .server_health import CliAttentionCommandProcessor
 from .security import LiveCorsMiddleware, WebSocketOriginMiddleware, auth_can, get_auth_context
 from .shell_security import CliShellOptions, ShellAccessProvider, remote_address
 from .services.cli_prompt_streams import DEFAULT_PROMPT_TIMEOUT_SECONDS, CliPromptStreams
-from .services.cli_command_executor_service import command_auth
+from .services.cli_command_executor_service import command_auth, set_trust_proxy
 from .services import (
     CliCommandExecutorService,
     CliEventBus,
@@ -695,6 +695,7 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
         A ``CliServerResult`` containing the FastAPI app and all services.
     """
     opts = options or CliServerOptions()
+    set_trust_proxy(bool(opts.shell.trust_proxy))
 
     event_bus = CliEventBus()
     event_socket_manager = CliEventSocketManager()

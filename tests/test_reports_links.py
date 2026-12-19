@@ -62,7 +62,21 @@ async def test_the_link_is_built_from_the_request_origin_and_works(env):
     assert (await env.c.get(path_of(local["url"]), headers={"X-User": "", "X-Perms": ""})).status_code == 200
 
 
-async def test_forwarded_proto_and_host_win_over_the_host_header(env):
+@pytest.fixture()
+def trusted_proxy():
+    from qodalis_cli.services.cli_command_executor_service import set_trust_proxy
+
+    set_trust_proxy(True)
+    yield
+    set_trust_proxy(False)
+
+
+async def test_untrusted_forwarded_headers_are_ignored(env):
+    link = await make_link(env, {"Host": "real.example.com", "X-Forwarded-Proto": "https", "X-Forwarded-Host": "evil.example.com"})
+    assert link["url"].startswith("http://real.example.com/api/qcli/reports/files/")
+
+
+async def test_forwarded_proto_and_host_win_over_the_host_header(env, trusted_proxy):
     link = await make_link(env, {"X-Forwarded-Proto": "https", "X-Forwarded-Host": "cli.example.com"})
     assert link["url"].startswith("https://cli.example.com/api/qcli/reports/files/")
     # the first of a comma-separated list, as a proxy chain sends it
@@ -76,7 +90,7 @@ async def test_forwarded_proto_and_host_win_over_the_host_header(env):
     ("https", "cli.example.com:8443", "https://cli.example.com:8443"),
     ("http", "cli.example.com:443", "http://cli.example.com:443"),
 ])
-async def test_the_default_port_of_the_scheme_is_dropped(env, proto, host, origin):
+async def test_the_default_port_of_the_scheme_is_dropped(env, proto, host, origin, trusted_proxy):
     link = await make_link(env, {"X-Forwarded-Proto": proto, "X-Forwarded-Host": host})
     assert link["url"].startswith(f"{origin}/api/qcli/reports/files/")
 
