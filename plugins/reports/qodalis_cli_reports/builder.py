@@ -94,6 +94,9 @@ class CliReportsPlugin:
             self.service.permission_catalog = lambda: [  # type: ignore[attr-defined]
                 {"name": p.name, "description": getattr(p, "description", "") or "", "group": getattr(p, "group", "") or ""} for p in perms.all()
             ]
+        if getattr(self.service, "file_storage", None) is None:
+            srv_builder = getattr(server, "builder", None)
+            self.service.file_storage = lambda: getattr(srv_builder, "file_storage_provider", None)  # type: ignore[attr-defined]
         bus = getattr(server, "event_bus", None)
         if bus is not None:
             self.service.attach_event_bus(bus)

@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import json
-from typing import Any, List, Optional, Sequence
+import re
+from typing import Any, Dict, List, Optional, Sequence
 
 from qodalis_cli_server_abstractions import (
     CliCommandParameterDescriptor,
@@ -12,6 +13,7 @@ from qodalis_cli_server_abstractions import (
     CliProcessCommand,
     col,
     get_positionals,
+    split_shell_words,
 )
 
 from .controller import REPORTS_PERMISSION_ENTRIES, caller_from_auth
@@ -121,6 +123,104 @@ def run_args(command: CliProcessCommand) -> "tuple[dict, str]":
             raise UsageError(f'--param needs key=value, got "{item}"')
         params[k.strip()] = v
     return params, arg(command, "tz") or "UTC"
+
+
+_FLAG_WORD = re.compile(r"^--?([A-Za-z][\w-]*)(?:=(.*))?$", re.S)
+
+
+def flag_pairs(command: CliProcessCommand) -> List["tuple[str, Any]"]:
+    """The flags of the line in the order typed, ``(name, value | True)`` (the parser keeps only a list per name, which loses
+    which ``--dataset`` a ``--table`` followed)."""
+    words = split_shell_words(command.raw_command or "")
+    pairs: List["tuple[str, Any]"] = []
+    i = 0
+    while i < len(words):
+        m = _FLAG_WORD.match(words[i])
+        if m is None:
+            i += 1
+            continue
+        if m.group(2) is not None:
+            pairs.append((m.group(1), m.group(2)))
+        elif i + 1 < len(words) and not re.match(r"^--?[A-Za-z]", words[i + 1]):
+            pairs.append((m.group(1), words[i + 1]))
+            i += 1
+        else:
+            pairs.append((m.group(1), True))
+        i += 1
+    return pairs
+
+
+def with_args(command: CliProcessCommand, pairs: "Sequence[tuple[str, Any]]") -> CliProcessCommand:
+    """A copy of ``command`` whose args are ``pairs`` (a repeated name becomes a list, as the parser delivers it)."""
+    args: Dict[str, Any] = {}
+    for name, value in pairs:
+        if name in args:
+            args[name] = [*(args[name] if isinstance(args[name], list) else [args[name]]), value]
+        else:
+            args[name] = value
+    return CliProcessCommand(command=command.command, raw_command=command.raw_command, args=args, chain_commands=list(command.chain_commands or []),
+                             positionals=list(command.positionals or []), value=command.value)
+
+
+class FlagGroups:
+    """The line split into ``--dataset <id>`` and ``--block <id>`` groups: ``globals`` (flags outside a group), ``datasets``, ``blocks``."""
+
+    def __init__(self, globals_: CliProcessCommand, datasets: List[CliProcessCommand], blocks: List[CliProcessCommand]) -> None:
+        self.globals = globals_
+        self.datasets = datasets
+        self.blocks = blocks
+
+
+def split_groups(command: CliProcessCommand, dataset_flags: "set[str]", block_flags: "set[str]") -> Optional[FlagGroups]:
+    """Groups only when the line has a second ``--dataset`` or a ``--block`` (else ``None``: the flags are one group, as before).
+    A flag after ``--dataset`` belongs to that dataset when it is a dataset flag; after ``--block`` (and a ``--dataset`` there is
+    the block's own) to that block when it is a block flag; every other flag stays global. Dataset flags typed before the first
+    ``--dataset`` join the first dataset."""
+    pairs = flag_pairs(command)
+    names = [n for n, _ in pairs]
+    if names.count("block") == 0 and names.count("dataset") < 2:
+        return None
+    global_: List["tuple[str, Any]"] = []
+    pre: List["tuple[str, Any]"] = []
+    datasets: List[List["tuple[str, Any]"]] = []
+    blocks: List[List["tuple[str, Any]"]] = []
+    state = "global"
+    for name, value in pairs:
+        if name == "block":
+            state = "block"
+            blocks.append([(name, value)])
+        elif name == "dataset" and state != "block":
+            state = "dataset"
+            datasets.append([*(pre if not datasets else []), (name, value)])
+        elif state == "block" and name in block_flags:
+            blocks[-1].append((name, value))
+        elif state == "dataset" and name in dataset_flags:
+            datasets[-1].append((name, value))
+        elif state == "global" and name in dataset_flags and name not in block_flags:
+            pre.append((name, value))
+        else:
+            global_.append((name, value))
+    if pre and not datasets:
+        global_ = [*pre, *global_]
+    return FlagGroups(with_args(command, global_), [with_args(command, g) for g in datasets], [with_args(command, g) for g in blocks])
+
+
+def file_storage_of(service: Any) -> Any:
+    """The server's file storage (the filesystem plugin's provider), or ``None``: ``service.file_storage`` (a provider or a function
+    returning it), else the plugin service ``file-storage``."""
+    found = getattr(service, "file_storage", None)
+    if callable(found) and not hasattr(found, "read_file"):
+        found = found()
+    if found is None:
+        try:
+            services = service.services()
+            for name in ("file-storage", "filesystem"):
+                if services is not None and services.has(name):
+                    found = services.get(name)
+                    break
+        except Exception:  # noqa: BLE001 - no services: no storage
+            found = None
+    return found
 
 
 # --- prompts: a flag answers, else the prompt, else a usage error -----------------------------------------------------
