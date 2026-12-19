@@ -510,7 +510,67 @@ def test_import_duplicate_rm_preview(term: Terminal, monkeypatch: Any) -> None:
     assert r.exit_code == 0 and asyncio.run(term.service.store.get_definition("copy1")) is None
 
 
+def test_param_options_one_syntax_as_the_node_plugin(term: Terminal) -> None:
+    from qodalis_cli_reports.commands_author import parse_options
+
+    # `key=a,b=Label`: comma separated values, each optionally value=Label
+    assert parse_options("a,b=Label B, c = Label C ") == [{"value": "a", "label": "a"}, {"value": "b", "label": "Label B"}, {"value": "c", "label": "Label C"}]
+    assert parse_options("") == [] and parse_options("=x") == [{"value": "=x", "label": "=x"}]
+    code, plain, _ = term.run('reports create --id po --title PO --param-def status:enum:open --param-options "status=open=Open,closed=Closed,archived" '
+                              '--provider code --source sales --yes')
+    assert code == 0, plain
+    assert term.definition("po")["parameters"][0]["options"] == [
+        {"value": "open", "label": "Open"}, {"value": "closed", "label": "Closed"}, {"value": "archived", "label": "archived"}]
+    code, plain, _ = term.run('reports create --id po2 --title PO --param-def status:enum --param-options "status" --provider code --source sales --yes')
+    assert code == 1 and "--param-options" in plain
+    code, plain, _ = term.run('reports create --id po2 --title PO --param-def status:enum --provider code --source sales --yes')
+    assert code == 1 and "--param-options" in plain
+    assert term.run("reports params add po --key kind --type enum --options x=Ex,y")[0] == 0
+    assert term.definition("po")["parameters"][1]["options"] == [{"value": "x", "label": "Ex"}, {"value": "y", "label": "y"}]
+
+
+def test_import_file_reads_through_the_file_storage(term: Terminal) -> None:
+    code, plain, _ = term.run("reports import --file /data/r.json")
+    assert code == 1 and "--file needs the server's file storage" in plain
+    term.service.file_storage = FakeStorage({"/data/r.json": json.dumps({**DEF, "id": "fromfile"}), "/data/bad.json": "{broken"})
+    code, plain, _ = term.run("reports import --file /data/r.json")
+    assert code == 0, plain
+    assert term.definition("fromfile")["title"] == "Imported"
+    assert term.run("reports import --file /data/r.json")[0] == 1  # exists, no --overwrite
+    assert term.run("reports import --file /data/r.json --overwrite")[0] == 0
+    code, plain, _ = term.run("reports import --file /data/bad.json")
+    assert code == 1 and "not valid JSON" in plain
+    code, plain, _ = term.run("reports import --file /etc/passwd")
+    assert code == 1 and '--file: cannot read "/etc/passwd"' in plain
+    # a local path is never opened: the file exists on disk but the storage does not know it
+    code, plain, _ = term.run(f"reports import --file {__file__}")
+    assert code == 1 and "--file" in plain
+
+    class WithExists(FakeStorage):
+        async def exists(self, path: str) -> bool:
+            return path in self.files
+
+    term.service.file_storage = WithExists({})
+    code, plain, _ = term.run("reports import --file /data/none.json")
+    assert code == 1 and 'the file "/data/none.json" does not exist in the file storage' in plain
+    code, plain, _ = term.run("reports import")
+    assert code == 1 and "--file" in plain
+
+
 # --- schedules --------------------------------------------------------------------------------------------------------
+
+def test_schedule_run_in_both_forms(tmp_path: Any) -> None:
+    t = Terminal(build(tmp_path, scheduler=FakeScheduler()))
+    make_mine(t)
+    assert t.run('reports schedules add mine --name Weekly --cron weekly --formats json --delivery none')[0] == 0
+    sid = asyncio.run(t.service.store.list_schedules("mine"))[0]["id"]
+    code, plain, _ = t.run(f"reports schedules run {sid}")
+    assert code == 0 and "completed" in plain
+    code, plain, _ = t.run(f"reports schedule run mine {sid}")
+    assert code == 0 and "completed" in plain, plain
+    code, plain, _ = t.run("reports schedule run mine nope")
+    assert code == 1 and "not_found" in plain
+
 
 def test_schedules_lifecycle(tmp_path: Any) -> None:
     scheduler = FakeScheduler()

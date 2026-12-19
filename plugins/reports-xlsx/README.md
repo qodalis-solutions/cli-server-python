@@ -15,7 +15,7 @@ builder.add_plugin(reports_entry).add_plugin(xlsx_entry)   # reports first
 ```
 
 It adds one exporter, `xlsx`, to the reports service (`context.services.get("reports").add_exporter(...)`). Download a
-report as Excel from the Console, `GET /api/qcli/reports/<id>/export?format=xlsx`, the terminal
+report as Excel from the Console, `GET /api/v1/qcli/reports/<id>/export?format=xlsx`, the terminal
 (`reports export <id> --format xlsx`) or a schedule's delivery.
 
 ## The workbook

@@ -24,8 +24,8 @@ It adds two exporters to the reports service (`context.services.get("reports").a
   (an 800 x 420 chart is a 1600 x 840 image).
 
 ```bash
-curl -o sales.pdf "http://localhost:8048/api/qcli/reports/sales/export?format=pdf&pageSize=Letter&landscape=true"
-curl -o trend.png "http://localhost:8048/api/qcli/reports/sales/export?format=png&block=trend"
+curl -o sales.pdf "http://localhost:8048/api/v1/qcli/reports/sales/export?format=pdf&pageSize=Letter&landscape=true"
+curl -o trend.png "http://localhost:8048/api/v1/qcli/reports/sales/export?format=png&block=trend"
 ```
 
 ## Settings
