@@ -79,6 +79,10 @@ class TestRegistration:
         await builder.audit_sink({"event": "x.y"})
         assert logged == [{"event": "x.y"}]
 
+    def test_insights_is_a_known_group(self) -> None:
+        builder = _builder().add_console_extension({**MARKETPLACE, "id": "reports", "group": "insights"})
+        assert builder.console_extensions[0].group == "insights"
+
     def test_turns_an_unknown_group_into_system(self) -> None:
         builder = _builder().add_console_extension({"id": "x", "title": "X", "entry": "/x.js", "group": "elsewhere"})
         assert builder.console_extensions[0].group == "system"

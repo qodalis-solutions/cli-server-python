@@ -258,10 +258,22 @@ CliServerOptions.dashboard_pages = _ConsolePagesAlias()  # type: ignore[assignme
 JOB_FILTERS_SERVICE = "jobs.filters"
 
 
+#: The plugin service holding the ``capabilities`` callables of the mounted plugins.
+PLUGIN_CAPABILITIES_SERVICE = "server.capabilities"
+
+
 def _plugin_capabilities(builder: Any) -> dict[str, Any]:
-    """Fields plugins add to ``/capabilities``: ``jobs: {filters: [...]}`` when the jobs plugin is mounted."""
+    """Fields plugins add to ``/capabilities``: ``jobs: {filters: [...]}`` when the jobs plugin is mounted, and
+    what each mounted plugin's ``capabilities`` callable returns (a plugin's own block, read per request)."""
+    fields: dict[str, Any] = {}
     filters = builder.plugin_services.get(JOB_FILTERS_SERVICE)
-    return {"jobs": {"filters": list(filters)}} if filters else {}
+    if filters:
+        fields["jobs"] = {"filters": list(filters)}
+    for fn in builder.plugin_services.get(PLUGIN_CAPABILITIES_SERVICE) or []:
+        extra = fn()
+        if isinstance(extra, dict):
+            fields.update(extra)
+    return fields
 
 
 @dataclass
@@ -471,6 +483,10 @@ class CliServerResult:
         job_filters = getattr(plugin, "job_filters", None)
         if isinstance(job_filters, list) and job_filters:
             services.set(JOB_FILTERS_SERVICE, list(job_filters))
+        # Extra fields of ``GET /capabilities`` (a plugin's own block, e.g. ``{"reports": {...}}``), read per request
+        capabilities = getattr(plugin, "capabilities", None)
+        if callable(capabilities):
+            services.set(PLUGIN_CAPABILITIES_SERVICE, [*(services.get(PLUGIN_CAPABILITIES_SERVICE) or []), capabilities])
 
         # Permissions of the plugin's routes, under its own prefix
         for rule in getattr(plugin, "route_permissions", None) or []:

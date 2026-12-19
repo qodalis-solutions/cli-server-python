@@ -330,7 +330,7 @@ CORS never combines `*` with credentials. With `allowed_origins` set, a WebSocke
 |---|---|---|
 | GET | `/api/qcli/versions` | Version discovery (supported and preferred version) |
 | GET | `/api/v1/qcli/version` | Server version |
-| GET | `/api/v1/qcli/capabilities` | OS, shell, streaming, `shellAuth`, `outputVersion` (2), `prompts`, `sessions` |
+| GET | `/api/v1/qcli/capabilities` | OS, shell, streaming, `shellAuth`, `outputVersion` (2), `prompts`, `sessions`, and the fields plugins add (`jobs`, ...: a mounted plugin object's `capabilities()` returns its own dict, e.g. `{"reports": {"formats": [...]}}`, read on every request) |
 | GET | `/api/v1/qcli/commands` | Registered processors with their parameters |
 | GET | `/api/v1/qcli/commands/stats` | Command usage since start: executions, failures, average duration (ms), last execution and failure per root command (REST, stream and MCP) |
 | POST | `/api/v1/qcli/execute` | Execute a command (`outputVersion: 2` for v2 blocks; without it they are downgraded to v1) |
@@ -1637,7 +1637,7 @@ result.builder.add_console_extension(CliConsoleExtension(
     title="Billing",
     titles={"de": "Abrechnung"},
     icon="💳",
-    group="data",                          # overview, operations, data, access, system; account: the account menu
+    group="data",                          # overview, operations, data, insights, access, system; account: the account menu
     permission="billing:read",
     entry="/billing/admin/extension.js",   # served by your plugin, same origin
     styles=("/billing/admin/extension.css",),
