@@ -850,7 +850,7 @@ class ReportsService:
         if run["status"] == "failed":
             await finish(run, "failed")
             first = next((x["error"]["message"] for x in run["datasets"].values() if x.get("error")), "no dataset ran")
-            raise RuntimeError(f"the run failed: {first}")
+            raise ReportError(500, "run_failed", f"the run failed: {first}")
         files: List[DeliveredFile] = []
         for fmt in s["formats"]:
             file = await self._make_file(run, d, fmt, {}, True)
@@ -858,9 +858,11 @@ class ReportsService:
             files.append(DeliveredFile(fmt, file.name, len(file.bytes), file.content_type, file.bytes, self.link_url(token)))
         try:
             await self._deliver(run, files, s, d)
-        except Exception:
+        except Exception as e:
             await finish(run, "delivery_failed")
-            raise
+            if isinstance(e, ReportError):
+                raise
+            raise ReportError(502, "delivery_failed", f"the delivery failed: {e}") from e
         await finish(run, run["status"])
         return run
 
