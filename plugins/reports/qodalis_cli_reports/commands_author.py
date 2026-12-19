@@ -15,7 +15,7 @@ from qodalis_cli_server_abstractions import CliCommandParameterDescriptor as Par
 from .commands_common import (
     AGGREGATES, BUCKETS, CHANNELS, CHART_KINDS, CRON_PRESETS, OPERATORS, PARAMETER_TYPES, TIME_ZONES, JSON_FLAG, YES_FLAG,
     Cancelled, Group, ReportsProcessor, UsageError, arg, args_all, ask_confirm, ask_multi, ask_select, ask_text, confirm_destructive,
-    csv, flag, has, permission_options, positionals, run_args, terminal_caller,
+    csv, file_storage_of, flag, has, permission_options, positionals, run_args, split_groups, terminal_caller,
 )
 from .model import ReportError
 
@@ -258,14 +258,22 @@ async def _ask_visual(out: CliOutput, command: CliProcessCommand, service: Any, 
     return model
 
 
-async def _ask_query(out: CliOutput, command: CliProcessCommand) -> str:
+async def _ask_query(out: CliOutput, command: CliProcessCommand, service: Any = None) -> str:
     q = arg(command, "query")
     path = arg(command, "query-file")
     if q is None and path:
+        # decision 30: through the server's file storage only (its allowed paths apply); no raw local-path open
+        storage = file_storage_of(service) if service is not None else None
+        if storage is None:
+            raise UsageError("--query-file needs the server's file storage (the filesystem plugin); this server has none: pass --query")
         try:
-            q = await asyncio.to_thread(lambda: open(path, encoding="utf-8").read())
-        except OSError as e:
-            raise UsageError(f"--query-file: {e.strerror or e}") from None
+            q = await storage.read_file(path)
+        except UsageError:
+            raise
+        except Exception as e:  # noqa: BLE001 - the storage's refusal or a missing file
+            raise UsageError(f"--query-file {path}: {getattr(e, 'strerror', None) or e}") from None
+        if isinstance(q, bytes):
+            q = q.decode("utf-8", "replace")
     if q is None and out.interactive:
         lines: List[str] = []
         while True:
@@ -308,7 +316,7 @@ async def build_dataset(out: CliOutput, command: CliProcessCommand, service: Any
     elif mode == "query":
         if "query" not in modes:
             raise UsageError(f'the source "{info["id"]}" does not take queries')
-        source["query"] = await _ask_query(out, command)
+        source["query"] = await _ask_query(out, command, service)
     return {"id": ds_id, "source": source}
 
 
@@ -409,6 +417,9 @@ class Create(ReportsProcessor):
     async def run(self, command: CliProcessCommand, out: CliOutput) -> Optional[int]:
         service, caller = self.service, terminal_caller()
         service.require(caller, "reports:write")
+        groups = split_groups(command, DATASET_FLAG_NAMES, BLOCK_FLAG_NAMES)
+        if groups is not None:
+            command = groups.globals  # the report's own flags; the datasets' and blocks' are in the groups
         d: Json = {"id": await ask_text(out, command, "id", "Report id")}
         d["title"] = await ask_text(out, command, "title", "Title")
         category = arg(command, "category")
@@ -437,8 +448,9 @@ class Create(ReportsProcessor):
         run_params, tz = run_args(command)
         blocks: List[Json] = []
         show_preview = not flag(command, "no-preview")
-        while True:
-            ds = await build_dataset(out, command, service, caller, [x["id"] for x in d["datasets"]])
+        dataset_commands = groups.datasets if groups and groups.datasets else [command]
+        for n, dcmd in enumerate(dataset_commands):
+            ds = await build_dataset(out, dcmd, service, caller, [x["id"] for x in d["datasets"]])
             result = None
             if show_preview or arg(command, "blocks") == "auto" or out.interactive:
                 try:
@@ -449,11 +461,19 @@ class Create(ReportsProcessor):
                     write_preview(out, ds["id"], result)
             d["datasets"].append(ds)
             blocks += suggest_blocks(ds["id"], result if show_preview or out.interactive else None)
+            if groups is not None:
+                continue  # every dataset came with the line: nothing to ask
+            # terminal-only: no flag for "add another"
             if not out.interactive or not await out.confirm("Add another dataset?", default=False, flag=None):
                 break
-            for k in ("dataset", "provider", "source", "mode", "table", "columns", "where", "order", "limit", "query", "query-file"):
+            for k in DATASET_FLAG_NAMES:
                 (command.args or {}).pop(k, None)
-        d["blocks"] = await refine_blocks(out, command, blocks)
+        if groups is not None and groups.blocks:
+            d["blocks"] = []
+            for bcmd in groups.blocks:
+                d["blocks"].append(await build_block(out, bcmd, service, caller, d))
+        else:
+            d["blocks"] = await refine_blocks(out, command, blocks)
         out.heading("Summary", level=2)
         out.key_value({"Id": d["id"], "Title": d["title"], "Parameters": ", ".join(p["key"] for p in d["parameters"]) or "none",
                        "Datasets": ", ".join(f"{x['id']} ({x['source']['provider']}/{x['source']['source']})" for x in d["datasets"]),
@@ -648,6 +668,10 @@ BLOCK_FLAGS = [
 ]
 STAT_FORMATS = ["number", "currency", "percent", "date", "datetime", "duration", "bytes"]
 STAT_AGGREGATES = ["sum", "avg", "count", "min", "max", "first", "last"]
+# ``create`` takes block groups too (``--block <id> --type chart --dataset sales …``); its own ``--title`` is the report's
+Create.parameters = [*Create.parameters, *[b for b in BLOCK_FLAGS if b.name not in ("dataset", "title", "columns", "limit")]]
+DATASET_FLAG_NAMES = {"dataset", "provider", "source", "mode", "table", "columns", "where", "order", "limit", "query", "query-file"}
+BLOCK_FLAG_NAMES = {b.name for b in BLOCK_FLAGS}
 
 
 async def dataset_columns(service: Any, caller: Any, d: Json, ds_id: str) -> List[Json]:
@@ -836,7 +860,7 @@ class Edit(ReportsProcessor):
         caller = terminal_caller()
         service = self.service
         if not out.interactive:
-            raise UsageError("edit asks what to change: run it in an interactive terminal, or use reports set, params, datasets and blocks")
+            raise UsageError("reports edit is a menu and needs an interactive terminal; from a script use reports set|params|datasets|blocks")
         scratch = lambda: CliProcessCommand(command="reports", raw_command="reports edit", args={}, chain_commands=[], positionals=[rid])  # noqa: E731
         while True:
             current = await service.get_report(rid, caller)
@@ -875,23 +899,79 @@ class Edit(ReportsProcessor):
                 out.error(e.message if isinstance(e, ReportError) else str(e))
 
 
-def fetch_url(url: str) -> str:
-    """The text at an https URL (at most 1 MB; not a private address)."""
-    import ipaddress
+MAX_IMPORT_BYTES = 1_000_000
+IMPORT_TIMEOUT = 15
+
+
+def _resolve(host: str, port: int) -> List[str]:
     import socket
-    import urllib.parse
+
+    return [str(info[4][0]) for info in socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)]
+
+
+def _is_public(address: str) -> bool:
+    import ipaddress
+
+    ip = ipaddress.ip_address(address.split("%")[0])
+    mapped = getattr(ip, "ipv4_mapped", None)
+    if mapped is not None:
+        ip = mapped
+    return not (ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast or ip.is_unspecified)
+
+
+def _http_get(url: str) -> bytes:
+    """GET ``url`` without following redirects, 15 s timeout, at most 1 MB (read in chunks and cut off at the limit)."""
+    import urllib.error
     import urllib.request
 
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *args: Any, **kwargs: Any) -> Any:  # noqa: D102
+            return None
+
+    opener = urllib.request.build_opener(NoRedirect)
+    try:
+        with opener.open(urllib.request.Request(url, headers={"Accept": "application/json"}), timeout=IMPORT_TIMEOUT) as r:  # noqa: S310
+            chunks: List[bytes] = []
+            size = 0
+            while size <= MAX_IMPORT_BYTES:
+                chunk = r.read(min(65536, MAX_IMPORT_BYTES + 1 - size))
+                if not chunk:
+                    break
+                chunks.append(chunk)
+                size += len(chunk)
+    except urllib.error.HTTPError as e:
+        if 300 <= e.code < 400:
+            raise UsageError("--url redirects elsewhere; redirects are refused: give the final address") from None
+        raise UsageError(f"--url answered {e.code}") from None
+    except (urllib.error.URLError, OSError) as e:
+        raise UsageError(f"--url could not be read: {getattr(e, 'reason', None) or e}") from None
+    return b"".join(chunks)
+
+
+def fetch_url(url: str) -> str:
+    """The text at an https URL: https only, never localhost or a loopback, private or link-local address (the host is resolved and
+    every address checked; a literal IP too), no redirects, 15 s, at most 1 MB."""
+    import ipaddress
+    import urllib.parse
+
     parts = urllib.parse.urlsplit(url)
-    if parts.scheme != "https" or not parts.hostname:
+    host = (parts.hostname or "").rstrip(".").lower()
+    if parts.scheme != "https" or not host:
         raise UsageError("--url must be an https address")
-    for info in socket.getaddrinfo(parts.hostname, parts.port or 443, type=socket.SOCK_STREAM):
-        ip = ipaddress.ip_address(info[4][0])
-        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved:
-            raise UsageError("--url must not point to a private address")
-    with urllib.request.urlopen(urllib.request.Request(url, headers={"Accept": "application/json"}), timeout=15) as r:  # noqa: S310
-        data = r.read(1_000_001)
-    if len(data) > 1_000_000:
+    if host == "localhost" or host.endswith(".localhost"):
+        raise UsageError("--url must not point to localhost or a private address")
+    try:
+        ipaddress.ip_address(host)
+        addresses = [host]
+    except ValueError:
+        try:
+            addresses = _resolve(host, parts.port or 443)
+        except OSError as e:
+            raise UsageError(f"--url: cannot resolve {host}: {e}") from None
+    if not addresses or not all(_is_public(a) for a in addresses):
+        raise UsageError("--url must not point to localhost or a private address")
+    data = _http_get(url)
+    if len(data) > MAX_IMPORT_BYTES:
         raise UsageError("the definition is larger than 1 MB")
     return data.decode("utf-8")
 

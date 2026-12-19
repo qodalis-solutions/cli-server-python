@@ -34,8 +34,10 @@ def _guarded(fn: Handler) -> Handler:
             with using_origin(origin_of(context.request) if context.request is not None else None):
                 return await fn(args, context)
         except ReportError as e:
+            # decision 32: ``path: message`` (``code: message`` without a path) and ``{ error, code, path }``
             body = e.to_body()
-            return McpToolResult(text=json.dumps(body, ensure_ascii=False), structured=body, is_error=True)
+            where = e.extra.get("path") or e.code
+            return McpToolResult(text=f"{where}: {e.message}", structured=body, is_error=True)
         except Exception as e:  # noqa: BLE001 - the tool's error
             return McpToolResult.error(str(e))
 

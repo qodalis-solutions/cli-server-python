@@ -148,3 +148,23 @@ async def test_permissions_are_refused(tmp_path: Any) -> None:
     assert (await call(p, "reports_create", {"definition": definition(id="z")}, reader)).structured["code"] == "forbidden"
     runner = McpCallContext(auth=auth("reports:read", "reports:run"))
     assert not (await call(p, "reports_run", {"id": "sales"}, runner)).is_error
+
+
+@pytest.mark.asyncio
+async def test_authoring_reads_need_reports_write_and_a_definition_error_is_path_message(tmp_path: Any) -> None:
+    _, p = setup(tmp_path)
+    # listed only for a caller who has reports:write (the tool's permission), and the service refuses a direct call too
+    reader = McpCallContext(auth=auth("reports:read", "reports:run"))
+    for name, args in (("reports_providers", {}), ("reports_sources", {}), ("reports_schema", {"provider": "code", "source": "app.rows"})):
+        denied = await call(p, name, args, reader)
+        assert denied.is_error and denied.structured["code"] == "forbidden", name
+        assert denied.text.startswith("forbidden: ")
+    writer = McpCallContext(auth=auth("reports:read", "reports:write"))
+    assert not (await call(p, "reports_providers", {}, writer)).is_error
+    # a definition error: text ``path: message``, structured { error, code, path }
+    bad = await call(p, "reports_create", {"definition": definition(blocks=[{"id": "t", "type": "table", "dataset": "missing"}])})
+    assert bad.is_error and set(bad.structured) >= {"error", "code", "path"}
+    assert bad.text == f"{bad.structured['path']}: {bad.structured['error']}" and bad.structured["path"]
+    # an error without a path reads ``code: message``
+    nf = await call(p, "reports_get", {"id": "nope"})
+    assert nf.is_error and nf.text.startswith("not_found: ") and nf.structured["code"] == "not_found"

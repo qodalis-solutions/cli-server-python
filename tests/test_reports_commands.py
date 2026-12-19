@@ -294,15 +294,80 @@ def test_visual_dataset_from_flags_and_the_wizard(tmp_path: Any) -> None:
     assert visual["limit"] == 10
 
 
-def test_query_dataset_from_flag_and_file(tmp_path: Any) -> None:
+class FakeStorage:
+    """The filesystem plugin's provider: ``read_file`` only."""
+
+    def __init__(self, files: dict[str, str]) -> None:
+        self.files = files
+
+    async def read_file(self, path: str) -> str:
+        if path not in self.files:
+            raise FileNotFoundError(f"{path} is not allowed")
+        return self.files[path]
+
+
+def test_query_dataset_from_flag_and_file_through_the_file_storage(tmp_path: Any) -> None:
     t = Terminal(build(tmp_path, FakeExplorer()))
     q = tmp_path / "q.sql"
     q.write_text("select 1 as day, 2 as total\n")
+    # decision 30: no file storage on the server: refused, and the local path is never opened
     code, plain, _ = t.run(f"reports create --id q --title Q --provider data-explorer --source db --query-file {q} --yes --no-preview")
+    assert code == 1 and "file storage" in plain
+    t.service.file_storage = FakeStorage({"/data/q.sql": "select 1 as day, 2 as total\n"})
+    code, plain, _ = t.run(f"reports create --id q --title Q --provider data-explorer --source db --query-file {q} --yes --no-preview")
+    assert code == 1 and "--query-file" in plain  # the storage does not know that path
+    code, plain, _ = t.run("reports create --id q --title Q --provider data-explorer --source db --query-file /data/q.sql --yes --no-preview")
     assert code == 0, plain
     d = t.definition("q")
     assert d["datasets"][0]["source"]["query"] == "select 1 as day, 2 as total"
     assert [b["type"] for b in d["blocks"]] == ["table"]  # no preview: only the table
+
+
+def test_file_storage_from_the_plugin_services(tmp_path: Any) -> None:
+    from qodalis_cli_reports.commands_common import file_storage_of
+
+    t = Terminal(build(tmp_path))
+    assert file_storage_of(t.service) is None
+    storage = FakeStorage({})
+    t.service.services = lambda: SimpleNamespace(has=lambda n: n == "file-storage", get=lambda n: storage)  # type: ignore[method-assign]
+    assert file_storage_of(t.service) is storage
+
+
+def two_sources(tmp_path: Any) -> Terminal:
+    b = (CliReportsBuilder().add_data_source("app.sales", lambda p, c: {"columns": SALES_COLUMNS, "rows": SALES_ROWS}, {"title": "Sales"})
+         .add_data_source("app.users", lambda p, c: {"columns": [{"key": "name", "type": "string"}, {"key": "n", "type": "number"}], "rows": [["a", 1], ["b", 2]]}, {"title": "Users"})
+         .files_dir(str(tmp_path / "files")).link_secret("k"))
+    return Terminal(b.build())
+
+
+def test_repeated_dataset_and_block_groups_in_one_create(tmp_path: Any) -> None:
+    t = two_sources(tmp_path)
+    code, plain, _ = t.run("reports create --id multi --title Multi --yes --no-preview --blocks none "
+                           "--dataset sales --provider code --source app.sales "
+                           "--dataset users --provider code --source app.users "
+                           "--block trend --type chart --dataset sales --kind line --x day --series amount --title Trend "
+                           "--block who --type table --dataset users --title People")
+    assert code == 0, plain
+    d = t.definition("multi")
+    assert d["title"] == "Multi"
+    assert [(x["id"], x["source"]["source"]) for x in d["datasets"]] == [("sales", "app.sales"), ("users", "app.users")]
+    assert [(b["id"], b["type"], b["dataset"], b["title"]) for b in d["blocks"]] == [("trend", "chart", "sales", "Trend"), ("who", "table", "users", "People")]
+    assert d["blocks"][0]["chart"] == {"kind": "line", "x": "day", "series": [{"column": "amount"}]}
+
+
+def test_two_dataset_groups_without_blocks_get_suggested_blocks(tmp_path: Any) -> None:
+    t = two_sources(tmp_path)
+    code, plain, _ = t.run("reports create --id two --title Two --yes --dataset a --provider code --source app.sales --dataset b --provider code --source app.users")
+    assert code == 0, plain
+    d = t.definition("two")
+    assert [x["id"] for x in d["datasets"]] == ["a", "b"]
+    assert {b["dataset"] for b in d["blocks"]} == {"a", "b"}
+
+
+def test_a_flag_of_one_group_does_not_leak_into_the_next(tmp_path: Any) -> None:
+    t = two_sources(tmp_path)
+    code, plain, _ = t.run("reports create --id leak --title L --yes --no-preview --blocks none --dataset a --provider code --source app.sales --dataset b")
+    assert code == 1 and "provider" in plain  # the second group has no --provider and nobody to ask
 
 
 def test_bad_dataset_flags(tmp_path: Any) -> None:
@@ -513,3 +578,94 @@ def test_permissions_are_declared() -> None:
     assert needs["schedules"] == ["reports:schedule"]
     by = {c.command: {s.command: s.required_permissions for s in c.processors} for c in p.processors if c.command in ("schedules", "blocks")}
     assert all(v == ["reports:schedule"] for v in by["schedules"].values()) and all(v == ["reports:write"] for v in by["blocks"].values())
+
+
+# --- import --url (decision 30) ---------------------------------------------------------------------------------------
+
+DEFINITION = {"id": "imp", "title": "Imported", "parameters": [], "blocks": [{"id": "t", "type": "table", "dataset": "sales"}],
+              "datasets": [{"id": "sales", "source": {"provider": "code", "source": "sales"}}]}
+
+
+def test_import_url_refusals(term: Terminal, monkeypatch: Any) -> None:
+    from qodalis_cli_reports import commands_author as ca
+
+    seen: list[str] = []
+    monkeypatch.setattr(ca, "_http_get", lambda url: seen.append(url) or json.dumps(DEFINITION).encode())
+    hosts = {"example.com": ["93.184.216.34"], "rebind.example": ["93.184.216.34", "10.0.0.5"], "intranet": ["192.168.1.4"], "v6.example": ["::1"],
+             "mapped.example": ["::ffff:127.0.0.1"], "meta.example": ["169.254.169.254"]}
+    monkeypatch.setattr(ca, "_resolve", lambda host, port: hosts[host])
+    for url in ("http://example.com/r.json", "https://localhost/r.json", "https://app.localhost/r.json", "https://127.0.0.1/r.json", "https://[::1]/r.json",
+                "https://10.1.2.3/r.json", "https://169.254.169.254/x", "https://rebind.example/r.json", "https://intranet/r.json", "https://v6.example/r.json",
+                "https://mapped.example/r.json", "https://meta.example/r.json", "ftp://example.com/r.json"):
+        code, plain, _ = term.run(f"reports import --url {url}")
+        assert code == 1 and "--url" in plain, url
+    assert seen == []
+    code, plain, _ = term.run("reports import --url https://example.com/r.json")
+    assert code == 0 and "Imported imp" in plain and seen == ["https://example.com/r.json"]
+
+
+def test_import_url_redirect_and_size_limits(term: Terminal, monkeypatch: Any) -> None:
+    import http.server
+    import threading
+    import urllib.request
+
+    from qodalis_cli_reports import commands_author as ca
+
+    monkeypatch.setattr(ca, "_resolve", lambda host, port: ["93.184.216.34"])
+    # the real fetcher: a redirect is refused, a body over 1 MB is cut off (a local server, https is not checked below the resolver)
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_GET(self) -> None:  # noqa: N802
+            if self.path == "/redirect":
+                self.send_response(302)
+                self.send_header("Location", "http://127.0.0.1/x")
+                self.end_headers()
+            else:
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b"x" * 1_200_000)
+
+        def log_message(self, *a: Any) -> None:
+            pass
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), H)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        base = f"http://127.0.0.1:{server.server_port}"
+        with pytest.raises(Exception, match="redirect"):
+            ca._http_get(base + "/redirect")
+        data = ca._http_get(base + "/big")
+        assert len(data) == ca.MAX_IMPORT_BYTES + 1  # one byte past the limit is enough to refuse
+        monkeypatch.setattr(ca, "_http_get", lambda url: data)
+        code, plain, _ = term.run("reports import --url https://example.com/big")
+        assert code == 1 and "1 MB" in plain
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+
+
+def test_edit_without_a_terminal_points_to_the_scriptable_commands(term: Terminal) -> None:
+    make_mine(term)
+    code, plain, _ = term.run("reports edit mine")
+    assert code == 1 and "set|params|datasets|blocks" in plain
+
+
+# --- the permission select --------------------------------------------------------------------------------------------
+
+def test_required_permission_is_fed_by_the_catalog_and_a_free_value_only_by_the_flag(tmp_path: Any) -> None:
+    from qodalis_cli_reports.commands_common import permission_options
+
+    t = Terminal(build(tmp_path))
+    t.service.permission_catalog = lambda: [{"name": "jobs:read", "description": "Read jobs", "group": "Jobs"}, {"name": "audit:read", "description": "", "group": "Audit"}]  # type: ignore[attr-defined]
+    opts = permission_options(t.service)
+    assert [o["value"] for o in opts] == ["audit:read", "jobs:read"] and "Read jobs" in opts[1]["label"]
+    r = run_interactive(t.result, "reports create", ["mine", "Mine", "(none)", "", "jobs:read", False, "data", "code", "sales", False, "keep", "keep", True])
+    assert r.exit_code == 0, r.plain
+    perm = next(p for p in r.prompts if p["message"].startswith("Required permission"))
+    assert [o["value"] for o in perm["options"]] == ["(none)", "audit:read", "jobs:read"]
+    assert t.definition("mine")["requiredPermission"] == "jobs:read"
+    # a value outside the catalog is taken from --permission only (the select offers the catalog's names)
+    code, plain, _ = t.run("reports create --id p2 --title P --provider code --source sales --no-preview --blocks none --permission custom:thing --yes")
+    assert code == 0, plain
+    assert t.definition("p2")["requiredPermission"] == "custom:thing"
