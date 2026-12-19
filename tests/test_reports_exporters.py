@@ -37,8 +37,8 @@ DEF = {
     "version": 1,
     "parameters": [{"key": "range", "label": "Range", "type": "dateRange", "default": "last-7-days"}],
     "datasets": [
-        {"id": "signups", "source": {"kind": "handler", "handler": "h"}, "columns": [{"key": "day", "type": "datetime", "label": "Day"}, {"key": "n", "type": "integer", "label": "Sign-ups"}, {"key": "secret", "type": "string", "hidden": True}]},
-        {"id": "plans", "source": {"kind": "handler", "handler": "h"}},
+        {"id": "signups", "source": {"provider": "code", "source": "h"}, "columns": [{"key": "day", "type": "datetime", "label": "Day"}, {"key": "n", "type": "integer", "label": "Sign-ups"}, {"key": "secret", "type": "string", "hidden": True}]},
+        {"id": "plans", "source": {"provider": "code", "source": "h"}},
     ],
     "blocks": [
         {"id": "total", "type": "stat", "dataset": "signups", "value": "n", "aggregate": "sum", "title": "Total", "compare": "previous-period"},

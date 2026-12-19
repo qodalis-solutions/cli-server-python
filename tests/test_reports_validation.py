@@ -17,7 +17,7 @@ def base():
         "datasets": [
             {
                 "id": "daily",
-                "source": {"kind": "query", "source": "main", "query": "select 1"},
+                "source": {"provider": "data-explorer", "source": "main", "query": "select 1"},
                 "columns": [{"key": "day", "type": "datetime"}, {"key": "amount", "type": "number"}],
             }
         ],
@@ -101,7 +101,7 @@ def test_does_not_check_columns_of_a_dataset_whose_columns_are_unknown():
 
 def test_knows_the_output_columns_of_a_builder_dataset():
     d = base()
-    d["datasets"] = [{"id": "b", "source": {"kind": "builder", "source": "main", "model": {"from": {"table": "orders"}, "columns": [{"column": "total", "aggregate": "sum"}]}}}]
+    d["datasets"] = [{"id": "b", "source": {"provider": "data-explorer", "source": "main", "model": {"from": {"table": "orders"}, "columns": [{"column": "total", "aggregate": "sum"}]}}}]
     d["blocks"] = [{"id": "s", "type": "stat", "dataset": "b", "value": "sum_total"}]
     validate_definition(d)
     d["blocks"][0]["value"] = "total"
@@ -196,7 +196,7 @@ class TestBuilderModels:
     @staticmethod
     def model(**m):
         d = base()
-        d["datasets"] = [{"id": "b", "source": {"kind": "builder", "source": "main", "model": {"from": {"table": "orders"}, "columns": [{"column": "id"}], **m}}}]
+        d["datasets"] = [{"id": "b", "source": {"provider": "data-explorer", "source": "main", "model": {"from": {"table": "orders"}, "columns": [{"column": "id"}], **m}}}]
         d["blocks"] = []
         return d
 
@@ -308,3 +308,27 @@ def test_rejects_an_unknown_time_zone():
 def test_a_text_range_with_a_timed_end_stays_exclusive():
     p = [{"key": "r", "label": "r", "type": "dateRange"}]
     assert run(p, {"r": "2026-12-01..2026-12-05T12:00:00Z"}) == {"r": {"from": "2026-12-01T00:00:00.000Z", "to": "2026-12-05T12:00:00.000Z"}}
+
+
+class TestSourceShape:
+    @staticmethod
+    def with_source(source):
+        d = base()
+        d["datasets"][0]["source"] = source
+        d["datasets"][0].pop("columns")
+        d["blocks"] = []
+        return d
+
+    def test_accepts_provider_and_source_with_a_query_a_model_or_neither(self):
+        validate_definition(self.with_source({"provider": "code", "source": "h"}))
+        validate_definition(self.with_source({"provider": "data-explorer", "source": "main", "query": "select 1", "options": {"x": 1}}))
+        validate_definition(self.with_source({"provider": "mongo-atlas.v2", "source": "m", "model": {"from": {"table": "t"}, "columns": [{"column": "a"}]}}))
+
+    def test_rejects_a_bad_provider_a_missing_source_both_query_and_model_and_bad_options(self):
+        assert invalid(self.with_source({"provider": "Bad Provider", "source": "x"}))["path"] == "datasets[0].source.provider"
+        assert invalid(self.with_source({"source": "x"}))["path"] == "datasets[0].source.provider"
+        assert invalid(self.with_source({"provider": "code", "source": ""}))["path"] == "datasets[0].source.source"
+        model = {"from": {"table": "t"}, "columns": [{"column": "a"}]}
+        assert invalid(self.with_source({"provider": "p", "source": "x", "query": "q", "model": model}))["path"] == "datasets[0].source"
+        assert invalid(self.with_source({"provider": "p", "source": "x", "options": [1]}))["path"] == "datasets[0].source.options"
+        assert invalid(self.with_source({"provider": "p", "source": "x", "model": {"from": {}, "columns": []}}))["path"] == "datasets[0].source.model.from"
