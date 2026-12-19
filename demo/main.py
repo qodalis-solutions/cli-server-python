@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 # Allow importing from the project root so ``plugins`` is accessible.
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 
 from qodalis_cli import (
     CliMcpOptions,
@@ -60,6 +60,7 @@ from qodalis_cli_docs import CliDocsBuilder
 from qodalis_cli_portal import CliPortalBuilder
 
 from demo_module import DemoModule
+from demo_reports import DEMO_REPORTS, RestJsonProvider, demo_signups, rest_sources, seed_demo_sales_data
 
 from qodalis_cli_weather import plugin as weather_plugin
 from plugins.aws.qodalis_cli_aws import AwsModule
@@ -125,6 +126,9 @@ file_storage_provider = InMemoryFileStorageProvider()
 
 DEMO_DIR = os.path.dirname(os.path.abspath(__file__))
 
+# The demo's SQLite database (the data explorer source ``demo-sqlite``): sample customers and orders for the reports plugin
+DEMO_SQLITE = os.environ.get("QCLI_DEMO_SQLITE") or "demo.db"
+
 
 def create_demo_server():  # noqa: ANN201
     """The demo server (``CliServerResult``), without running it."""
@@ -147,6 +151,9 @@ def create_demo_server():  # noqa: ANN201
     # `config list` and GET /api/v1/qcli/config show the store of every provider.
     # -----------------------------------------------------------------------
     import tempfile
+
+    # Sample data for the reports plugin (customers and orders in the demo SQLite database)
+    seed_demo_sales_data(DEMO_SQLITE)
 
     config_store = JsonFileConfigStore(
         os.environ.get("QCLI_DEMO_CONFIG") or os.path.join(tempfile.gettempdir(), "qcli-demo-config.json"),
@@ -201,10 +208,12 @@ def create_demo_server():  # noqa: ANN201
             .add_plugin(weather_plugin) \
             .add_module(AwsModule()) \
             .add_data_explorer_provider(
-                SqlDataExplorerProvider(":memory:"),
+                SqlDataExplorerProvider(DEMO_SQLITE),
                 DataExplorerProviderOptions(
-                    name="sql",
-                    description="In-memory SQLite database for ad-hoc queries",
+                    name="demo-sqlite",
+                    # the visual query builder of the reports plugin needs the dialect
+                    dialect="sqlite",
+                    description="Demo SQLite database (customers and orders)",
                 ),
             ) \
             .set_file_storage_provider(file_storage_provider) \
@@ -397,6 +406,49 @@ def create_demo_server():  # noqa: ANN201
     messaging_plugin = CliMessagingBuilder().dev_provider("capture").secret(os.environ.get("QCLI_DEMO_MESSAGING_SECRET", "demo-secret")).build()
     result.mount_plugin(messaging_plugin)
 
+    # Reports plugin: two code reports on the demo SQLite data (customers and orders; stats with previous-period compare, weekly
+    # bars, a donut, a table, a text block) and one on a custom data provider (`rest`, below), plus the ones admins build in the
+    # Console (visual or SQL; kept in memory here: with a database use `.use_database(databases_plugin, "main")`).  Exports: CSV,
+    # JSON, HTML, SVG, XLSX, PDF and PNG (PDF and PNG need Chromium: `playwright install chromium`, or QCLI_DEMO_CHROMIUM=<path>).
+    # Schedules are jobs of the jobs plugin; the delivery goes through the capture messaging provider.  The Console's Reports
+    # page (/qcli/modules/reports), `reports` commands and MCP tools.  Mounted after the jobs and messaging plugins it uses.
+    from qodalis_cli_reports import CliReportsBuilder
+    from qodalis_cli_reports_pdf import BrowserPool, PdfSettings, create_pdf_exporter, create_png_exporter
+    from qodalis_cli_reports_xlsx import xlsx_exporter
+    from qodalis_cli_server_abstractions import DATA_EXPLORER_SERVICE
+
+    port = int(os.environ.get("PORT", "8048"))
+    pdf_settings = PdfSettings(chromium_path=os.environ.get("QCLI_DEMO_CHROMIUM", ""), page_size="A4", landscape=False, max_concurrent=2)
+    pdf_pool = BrowserPool(lambda: pdf_settings)
+    reports_builder = (
+        CliReportsBuilder()
+        .use_jobs(jobs_plugin.scheduler)
+        .use_data_explorer(lambda: result.builder.plugin_services.get(DATA_EXPLORER_SERVICE))
+        .use_messaging(messaging_plugin.service)
+        .public_base_url(f"http://localhost:{port}")
+        .add_exporter(xlsx_exporter)
+        .add_exporter(create_pdf_exporter(pdf_pool, lambda: pdf_settings))
+        .add_exporter(create_png_exporter(pdf_pool))
+        # A custom data provider (see demo_reports.py): a dataset names it as {"provider": "rest", "source": "signups"}
+        .add_data_provider(RestJsonProvider(rest_sources(f"http://127.0.0.1:{port}")))
+        .set_audit(users_plugin.audit_store)
+    )
+    for report in DEMO_REPORTS:
+        reports_builder = reports_builder.add_report(report)
+    reports_plugin = reports_builder.build()
+    result.mount_plugin(reports_plugin)
+    result.restart.on_shutdown("reports-pdf", pdf_pool.close)
+
+    # The JSON list the `rest` provider reads: sign-ups per day in `data.items`, filtered by `from` and `to`
+    demo_api = APIRouter()
+
+    @demo_api.get("/qcli/demo-api/signups", include_in_schema=False)
+    async def demo_signups_list(from_: str | None = Query(None, alias="from"), to: str | None = None) -> dict:
+        items = [x for x in demo_signups() if (not from_ or x["day"] >= from_[:10]) and (not to or x["day"] < to[:10])]
+        return {"data": {"items": items}}
+
+    result.app.include_router(demo_api)
+
     # Build the admin plugin — the Console logs in through the users plugin
     # (requires the admin:access permission; root has '*').
     admin_plugin = (
@@ -427,10 +479,13 @@ def create_demo_server():  # noqa: ANN201
         await users_plugin.startup()
         await content_plugin.start()
         await messaging_plugin.start()
+        await reports_plugin.start()
         try:
             async with original_lifespan(app) as state:  # type: ignore[arg-type]
                 yield state
         finally:
+            reports_plugin.dispose()
+            await pdf_pool.close()
             await messaging_plugin.dispose()
             await users_plugin.shutdown()
             await jobs_plugin.scheduler.stop()

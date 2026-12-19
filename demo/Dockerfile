@@ -14,6 +14,11 @@ RUN cd plugins/admin && npm init -y && npm install @qodalis/console \
     && python3 scripts/copy_console.py \
     && rm -rf node_modules package.json package-lock.json
 
+# The Console's Reports page into the reports package (until @qodalis/console-module-reports is published the install
+# fails and the image simply has no Reports page)
+RUN cd plugins/reports && (npm install --no-save --no-package-lock --ignore-scripts @qodalis/console-module-reports || true) \
+    && python3 scripts/copy_console.py; rm -rf node_modules
+
 # Portal site: TEMPORARY SKIP while @qodalis/cli-server-portal is not published
 # on npm. Once it is, embed the site and build the portal wheel instead of the
 # editable install below:
@@ -30,7 +35,8 @@ RUN pip install --no-cache-dir ./plugins/filesystem \
     && pip install --no-cache-dir ./plugins/docker \
     && pip install --no-cache-dir ./plugins/jobs \
     && pip install --no-cache-dir ./plugins/content \
-    && pip install --no-cache-dir ./plugins/reports ./plugins/reports-xlsx \
+    && pip install --no-cache-dir ./plugins/reports ./plugins/reports-xlsx ./plugins/reports-pdf \
+    && pip install --no-cache-dir httpx \
     && pip install --no-cache-dir ./plugins/messaging ./plugins/messaging-smtp ./plugins/messaging-resend ./plugins/messaging-fcm ./plugins/messaging-telegram \
     && pip install --no-cache-dir ./plugins/audit \
     && pip install --no-cache-dir ./plugins/users \
@@ -59,6 +65,8 @@ RUN pip install --no-cache-dir .
 COPY demo/ demo/
 
 ENV PORT=8048
+# PDF and PNG export need a Chromium (as on the Node demo, the image does not carry one): install it with
+# `playwright install --with-deps chromium`, or mount one and set QCLI_DEMO_CHROMIUM=/path/to/chromium
 ENV HOST=0.0.0.0
 EXPOSE 8048
 
