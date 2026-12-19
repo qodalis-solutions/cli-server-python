@@ -169,3 +169,30 @@ async def test_status_contract_on_stats_and_executions():
         assert {i["jobName"] for i in (await c.get("/api/v1/qcli/jobs/executions", params={"status": "failed"})).json()["items"]} == {"bad"}
         assert (await c.get("/api/v1/qcli/jobs/executions", params={"status": "completed"})).json()["total"] == 1
     await built.scheduler.stop()
+
+
+class _CapabilitiesPlugin:
+    """A plugin that adds a block to ``/capabilities`` (read per request)."""
+
+    prefix = "/api/qcli/capdemo"
+    router = None
+
+    def __init__(self) -> None:
+        self.formats = ["csv"]
+
+    def capabilities(self):
+        return {"reports": {"formats": list(self.formats)}}
+
+
+def test_a_mounted_plugin_adds_fields_to_capabilities_read_per_request():
+    result = create_cli_server(CliServerOptions())
+    plugin = _CapabilitiesPlugin()
+    with TestClient(result.app) as client:
+        assert "reports" not in client.get("/api/qcli/capabilities").json()
+        result.mount_plugin(plugin)
+        for path in ("/api/qcli/capabilities", "/api/v1/qcli/capabilities"):
+            body = client.get(path).json()
+            assert body["reports"] == {"formats": ["csv"]}
+            assert "os" in body or "shell" in body  # the core's own fields stay
+        plugin.formats.append("xlsx")
+        assert client.get("/api/v1/qcli/capabilities").json()["reports"] == {"formats": ["csv", "xlsx"]}
