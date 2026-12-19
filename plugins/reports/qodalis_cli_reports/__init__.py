@@ -8,16 +8,8 @@ from __future__ import annotations
 
 #: The package's icon on the Qodalis Console's plugins page (``CliInstalledPlugin.icon``).
 __plugin_icon__ = "📊"
+
 from .chart_data import EMPTY_LABEL, MAX_BUCKETS, OTHER_LABEL, aggregate, compute_chart_data, to_number
-from .run_engine import (
-    ExecuteContext,
-    bind_params,
-    infer_column_type,
-    normalize_dataset,
-    previous_range,
-    run_report,
-    wire_value,
-)
 from .exporters import (
     BUILTIN_EXPORTERS,
     csv_exporter,
@@ -34,9 +26,6 @@ from .exporters import (
 )
 from .formatting import compact_number, format_bytes, format_date_value, format_duration, format_number, format_value
 from .markdown import render_markdown
-from .scale import nice_range, nice_scale, spread_ticks
-from .svg import OTHER_COLOR, PALETTE, render_chart_svg
-
 from .model import (
     BUCKETS,
     COLUMN_FORMATS,
@@ -48,6 +37,18 @@ from .model import (
     ReportError,
     ReportHandlerContext,
 )
+from .query_builder import bucket_sql, compile_query, output_name, quote_identifier, referenced_params
+from .run_engine import (
+    ExecuteContext,
+    bind_params,
+    infer_column_type,
+    normalize_dataset,
+    previous_range,
+    run_report,
+    wire_value,
+)
+from .scale import nice_range, nice_scale, spread_ticks
+from .svg import OTHER_COLOR, PALETTE, render_chart_svg
 from .template import TemplateSyntaxError, compile_template, render_template
 from .times import (
     DATE_RANGE_PRESETS,
@@ -64,4 +65,3 @@ from .times import (
     zoned_time_to_instant,
 )
 from .validation import RESERVED_IDS, coerce_parameter, resolve_params, validate_definition
-from .query_builder import bucket_sql, compile_query, output_name, quote_identifier, referenced_params
