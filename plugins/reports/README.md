@@ -109,6 +109,7 @@ Lists answer `{ items, total }` (`page`, `size`). Errors answer `{ error, code, 
 | POST | `/preview` · `/compile {provider, source, model}` · GET `/providers` · `/sources?provider=` · `/sources/{provider}/{source}/schema` | `reports:write` (and the right to use the source) |
 | POST | `/{id}/run` · GET `/{id}/export?format=&params=&timeZone=&dataset=&block=` | `reports:run` |
 | GET | `/{id}/runs` · `/{id}/runs/{runId}` · `/{id}/runs/{runId}/export` · POST `.../link` | `reports:read` / `reports:run` |
+| GET, POST | `/definition-sources` · POST `/definition-sources/{id}/reload` | `reports:admin` |
 | GET, POST, PUT, DELETE | `/{id}/schedules[/{sid}]` · POST `/{id}/schedules/{sid}/run-now` | `reports:schedule` |
 | PUT, DELETE | `/{id}/favorite` | `reports:read` |
 | GET | `/api/qcli/reports/files/{token}` | none (signed link) |
@@ -150,6 +151,67 @@ each format's file and delivers:
 registers jobs and cleans up. A schedule change publishes `reports.schedules.changed` on the server's event bus; the worker reloads on it
 and every 5 minutes.
 
+## Definition sources
+
+Code reports come from `add_report`, from other plugins and from **definition sources**: where a definition is a JSON file, a
+configuration value, a folder of a package or an https address instead of code. A source answers its whole set on every load; the plugin
+validates each definition like `add_report`, diffs it against the previous load and keeps the reports.
+
+```python
+(CliReportsBuilder()
+    .definitions_from_config({"sales": {...}, "ops": json_string})                    # id "configuration"
+    .add_definition_files(["reports/*.json", "extra/**/*.json"], base_dir=app_dir)    # id "files"; relative to the cwd by default; watched
+    .add_definition_directory("/etc/app/reports", recursive=True)                     # id "directory"; every *.json; watched
+    .add_package_definitions("my_package", "reports")                                 # id "embedded.my-package"; importlib.resources
+    .add_definition_url("https://example.com/reports.json", refresh_minutes=15,       # id "url.example.com"; https only, refreshed
+                        headers={"Authorization": "Bearer ..."})
+    .add_definition_source(MySource())                                                # your own
+    .state_dir("/var/lib/app/reports")                                                # seeded ids, last good copies of URLs
+    .build())
+```
+
+A source is `id`, optional `title` (the Console's origin badge) and `mode`, `async load(ctx)` answering definitions (dicts, or
+`LoadedDefinition(definition, detail)` to say where each came from) and optionally `watch(on_change) -> unsubscribe`:
+
+```python
+class DbSource:
+    id = "db"
+    title = "Reports table"
+    mode = "code"                                   # or "seed"
+
+    async def load(self, ctx):
+        return [json.loads(row.json) for row in await fetch_rows()]
+
+    def watch(self, on_change):                     # optional: call on_change() when the set may have changed
+        return listen(on_change)                    # returns the unsubscribe function
+```
+
+Content of a file, URL or configuration value: one definition (an object), a list of them, or the export's `{ "definition": ... }` /
+`{ "definitions": [...] }`; UTF-8 JSON; a `.json` that is not a definition is an error, other extensions are ignored.
+
+- **Modes**: `code` (default): the reports are `origin: "code"` (read-only; edit and delete answer 409 `code_report`, *Duplicate*
+  makes an editable copy), with `originSource` (the source id) and `originDetail` (file relative to the base directory, configuration
+  key, URL without its query); a reload replaces changed reports and removes the ones the source no longer has. `seed`: a definition whose
+  id is not in the store is imported once as a UI report (`origin: "ui"`); an existing id is never touched, and a report deleted in the
+  Console is not created again (the seeded ids are kept per source in `<state dir>/seeded.json` as `seeded:<source>`; with an in-memory store they are forgotten with the reports).
+- **Conflicts**: the same id in two `code` sources (or a source and `add_report`) stops the start, naming both; on a reload the new
+  duplicate is refused. A `seed` id that is a code report is skipped with a warning.
+- **Errors**: at the start, an invalid definition, an unreadable file, an unreachable URL without a cached copy or a failing `load` stops
+  the server: `Reports: source <id>: <file|key|url>: <path>: <message>`. `fail_on_error=False` (the default of URL sources) logs it and goes on without that source's reports. On a reload the source keeps its previous reports; the error
+  is logged once, shown as the attention item `reports.source:<id>` (level `error`, cleared by the next good load) and published as the event
+  `reports:source-error` (`{ source, message, startup }`); `POST .../reload` answers 422 `source_error` then. A URL source keeps its last good
+  copy in `<state dir>/url-cache/` and uses it when the address is down at the start.
+- **URL**: the limits of `reports import --url` (https only, no localhost or private address, every resolved address checked, no
+  redirects, 15 s, 1 MB).
+- **Settings** (restart not needed): `definitionFiles`, `definitionDirectory` (relative to the server's data directory),
+  `definitionUrls`, `definitionUrlToken` (secret, sent as `Authorization: Bearer`) and `definitionMode` build sources `settings.files`,
+  `settings.directory` and `settings.url.<host>` that are rebuilt within seconds of a change (a failure at the start stops the server, as for
+  a code source; a URL source does not).
+- **Plugin options / other plugins**: the option `definition_sources` (a list of sources), and a plugin that loads before reports shares
+  sources under `reports.definitionSources:<id>` (one source or a list).
+- **See them**: `GET /definition-sources` (the built-in rows `code` and `plugins` first, which have nothing to reload), `POST /definition-sources/{id}/reload` (`reports:admin`), `reports origins` and
+  `reports origins reload <id>` in the terminal, the MCP tool `reports_origins`. `GET /` accepts `origin=<source id>` as well as `code` / `ui`.
+
 ## Other plugins' reports
 
 The plugin shares `ICliReports` as the `reports` service (`add`, `add_data_provider`, `add_data_source`, `add_exporter`, `run`). A plugin
@@ -163,7 +225,8 @@ The `reports` command works from the web terminal of any client. Reading: `repor
 (`reports run <id> --param range=last-30-days --tz Europe/Chisinau`; `reports export <id> --format csv` answers a signed link).
 Authoring, as prompts with a flag of the same name each (interactive in the web terminal, flags only in scripts and jobs):
 `reports create`, `edit`, `set`, `params`, `datasets`, `blocks`, `import`, `definition`, `duplicate`, `rm`, `preview`,
-`schedules add|rm|enable|disable|run`.
+`schedules add|rm|enable|disable|run`. `reports origins` lists the definition sources and `reports origins reload <id>` reloads one
+(`reports:admin`).
 
 - `--param-options` (with `--param-def key:enum`): `key=a,b,c`, comma separated values, each optionally `value=Label`
   (`--param-options "status=open=Open,closed=Closed,archived"`); the same on the Node and .NET servers, and for `--options` of `params add`.
@@ -172,7 +235,7 @@ Authoring, as prompts with a flag of the same name each (interactive in the web 
 - A schedule runs now with `reports schedules run <schedule-id>` or `reports schedule run <report-id> <schedule-id>`.
 
 MCP: `reports_list`, `reports_get`, `reports_run`, `reports_export`, `reports_providers`,
-`reports_sources`, `reports_schema`, and, unless read-only, `reports_create`, `reports_update`, `reports_delete`, `reports_preview`,
+`reports_sources`, `reports_schema`, `reports_origins`, and, unless read-only, `reports_create`, `reports_update`, `reports_delete`, `reports_preview`,
 `reports_compile`, `reports_schedule_create|update|delete`.
 
 ## Console page

@@ -435,6 +435,8 @@ def create_demo_server():  # noqa: ANN201
     )
     for report in DEMO_REPORTS:
         reports_builder = reports_builder.add_report(report)
+    # Report definitions from files (demo/reports/*.json): a definition source, watched; code reports (read-only in the Console)
+    reports_builder = reports_builder.add_definition_files(["reports/*.json"], base_dir=os.path.dirname(os.path.abspath(__file__)))
     reports_plugin = reports_builder.build()
     result.mount_plugin(reports_plugin)
     result.restart.on_shutdown("reports-pdf", pdf_pool.close)
