@@ -4,6 +4,14 @@ Notable changes to the Python CLI server packages (`qodalis-cli-server`, `qodali
 `qodalis-cli-server-plugin-*`). Every package shares one version with the .NET and Node servers (`1.0.0b19` is
 PEP 440 for `1.0.0-beta.19`).
 
+## 1.0.0b52
+
+- **Reports definition sources**: where report definitions come from, configuration, files and globs, a drop-in directory, embedded/package reports, https URLs with refresh, and custom sources, in `code` and `seed` modes, with reload, conflict handling, startup errors and attention items. `reports origins` in the terminal, MCP `reports_origins`, `GET /reports/definition-sources` and a reload route. Settings `definitionFiles`, `definitionDirectory`, `definitionUrls`, `definitionUrlToken` and `definitionMode`; reports carry `originSource`, `originTitle` and `originDetail`.
+- **Work handed to the worker** (cli-server-node#137): exports in a format only a worker has and run-now from an API process are queued: 202, `GET /reports/runs/{runId}`, `reports run-status` in the terminal, MCP `reports_run_status`, and `queuedFormats` plus `timeoutSeconds` in the capabilities. The API and the worker must share `filesDir`. Store schema: the runs table gets a `Worker` column and there is a new `ReportWorkers` table, created by the SQL store's own migration on start.
+- **URL fetches** are pinned to the checked address (DNS rebinding) and more private ranges are refused, also for `reports import --url`.
+- **Reserved report ids**: `runs` and `definition-sources`.
+- **Console 1.0.0-beta.44**: the admin plugin serves it and the plugin pages embed `@qodalis/console-module-reports`.
+
 ## 1.0.0b51
 
 - **Reports plugin** (`qodalis-cli-server-plugin-reports`, `-reports-xlsx`, `-reports-pdf`): reports as data, built from datasets and blocks (stats, tables, charts, text) over pluggable data providers (the `data-explorer` and `code` providers are built in, custom providers can be registered), with a visual query builder next to raw queries, typed parameters with presets and a `from..to` range, every export format (CSV, JSON, HTML, SVG, Excel with typed cells, PDF and PNG), signed download links, schedules with time zones whose results are delivered by a hook or through messaging (as attachments), the `reports` terminal command (read, a `create` wizard and flag grammar, edit, import, duplicate, preview, schedules), MCP tools to author, preview and run reports, and a Console page (Console 1.0.0-beta.43). Storage: a memory store and a SQL store with migrations (`qcli-reports`; Postgres, MySQL, SQL Server, SQLite). The jobs, audit and users plugins ship their own reports.
