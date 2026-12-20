@@ -38,6 +38,9 @@ class FakeScheduler:
     def __init__(self) -> None:
         self.jobs: dict[str, FakeJob] = {}
         self.updates: list[tuple[str, dict[str, Any]]] = []
+        #: The runs ``trigger`` started, to wait for.
+        self.triggered: list[Any] = []
+        self.trigger_error: Optional[Exception] = None
 
     def register(self, job: Any, options: Any) -> str:
         if options.id in self.jobs:
@@ -58,6 +61,22 @@ class FakeScheduler:
 
     async def resume(self, job_id: str) -> None:
         self.jobs[job_id].paused = False
+
+    async def trigger(self, job_id: str) -> str:
+        """Starts the job in a task (as the scheduler does); ``trigger_error`` makes it fail, an unknown job is a ``KeyError``."""
+        if self.trigger_error is not None:
+            raise self.trigger_error
+        if job_id not in self.jobs:
+            raise KeyError(job_id)
+
+        async def go() -> None:
+            try:
+                await self.run(job_id)
+            except Exception:  # noqa: BLE001 - the run records its own failure
+                pass
+
+        self.triggered.append(asyncio.ensure_future(go()))
+        return "started"
 
     async def run(self, job_id: str) -> dict[str, Any]:
         """Runs the job as the scheduler does and answers the properties it set; an exception of the job is raised."""

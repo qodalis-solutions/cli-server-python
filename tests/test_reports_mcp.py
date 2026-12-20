@@ -13,7 +13,7 @@ from qodalis_cli.mcp.core import is_read_only_tool
 from qodalis_cli_reports import CliReportsBuilder
 from qodalis_cli_reports.mcp_tools import ReportsMcpToolProvider
 
-READS = {"reports_list", "reports_get", "reports_run", "reports_export", "reports_providers", "reports_sources", "reports_schema", "reports_origins"}
+READS = {"reports_list", "reports_get", "reports_run", "reports_export", "reports_run_status", "reports_providers", "reports_sources", "reports_schema", "reports_origins"}
 WRITES = {"reports_create", "reports_update", "reports_delete", "reports_preview", "reports_compile",
           "reports_schedule_create", "reports_schedule_update", "reports_schedule_delete"}
 

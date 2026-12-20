@@ -204,6 +204,55 @@ class SqlReportsStore(ReportsStore):
             q = lambda n: quote_ident(d, n)  # noqa: E731
             await db.query(f"UPDATE {self._t(d, 'ReportRuns')} SET {', '.join(q(c) + ' = ?' for c in sets)} WHERE {q('Id')} = ?", values + [id_])
 
+    async def replace_run(self, run: Record) -> None:
+        async with self.connection.session() as db:
+            d = db.dialect
+            q = lambda n: quote_ident(d, n)  # noqa: E731
+            cols = ["ReportVersion", "Status", "Trigger", "User", "Params", "TimeZone", "StartedAt", "Duration", "Summary", "Data", "Files"]
+            values = [int(run["reportVersion"]), run["status"], run["trigger"], run.get("user"), _j(run["params"]), run["timeZone"], run["startedAt"],
+                      int(round(run["duration"])), _j(run["summary"]), None if run.get("data") is None else _j(run["data"]), _j(run["files"])]
+            await db.query(f"UPDATE {self._t(d, 'ReportRuns')} SET {', '.join(q(c) + ' = ?' for c in cols)} WHERE {q('Id')} = ?", values + [run["id"]])
+
+    async def list_work(self, statuses: List[str], limit: int) -> List[Record]:
+        if not statuses:
+            return []
+        async with self.connection.session() as db:
+            d = db.dialect
+            q = lambda n: quote_ident(d, n)  # noqa: E731
+            rows = await db.query(f"SELECT * FROM {self._t(d, 'ReportRuns')} WHERE {q('Status')} IN ({self._in(statuses)}) ORDER BY {q('StartedAt')}, {q('Id')}", list(statuses))
+        # Every dialect pages in Python after a bounded read (the queue stays small)
+        return [self._run(r) for r in rows[:limit]]
+
+    async def claim_run(self, id_: str, worker: str) -> bool:
+        async with self.connection.session() as db:
+            d = db.dialect
+            q = lambda n: quote_ident(d, n)  # noqa: E731
+            t = self._t(d, "ReportRuns")
+            # One UPDATE decides the winner (the others find the status changed); the row says who it was
+            await db.query(f"UPDATE {t} SET {q('Status')} = ?, {q('Worker')} = ? WHERE {q('Id')} = ? AND {q('Status')} = ?", ["running", worker, id_, "queued"])
+            rows = await db.query(f"SELECT {q('Status')}, {q('Worker')} FROM {t} WHERE {q('Id')} = ?", [id_])
+        return bool(rows) and rows[0]["Status"] == "running" and rows[0].get("Worker") == worker
+
+    async def save_worker(self, worker: Record) -> None:
+        async def go(db: CliSqlSession) -> None:
+            d = db.dialect
+            q = lambda n: quote_ident(d, n)  # noqa: E731
+            t = self._t(d, "ReportWorkers")
+            await db.query(f"DELETE FROM {t} WHERE {q('Id')} = ?", [worker["id"]])
+            await db.query(f"INSERT INTO {t} ({', '.join(q(c) for c in ['Id', 'Formats', 'At'])}) VALUES ({self._in(range(3))})", [worker["id"], _j(worker["formats"]), worker["at"]])
+
+        await self._tx(go)
+
+    async def delete_worker(self, id_: str) -> None:
+        async with self.connection.session() as db:
+            d = db.dialect
+            await db.query(f"DELETE FROM {self._t(d, 'ReportWorkers')} WHERE {quote_ident(d, 'Id')} = ?", [id_])
+
+    async def list_workers(self) -> List[Record]:
+        async with self.connection.session() as db:
+            rows = await db.query(f"SELECT * FROM {self._t(db.dialect, 'ReportWorkers')}")
+        return [{"id": r["Id"], "formats": _load(r["Formats"], []), "at": r["At"]} for r in rows]
+
     async def get_run(self, id_: str) -> Optional[Record]:
         async with self.connection.session() as db:
             d = db.dialect

@@ -301,7 +301,7 @@ class TestCapabilitiesAndPackaging:
         from qodalis_cli_reports import CliReportsBuilder
 
         plugin = CliReportsBuilder().set_console_dir(False).build()
-        assert plugin.capabilities() == {"reports": {"formats": plugin.capabilities()["reports"]["formats"], "schedules": False, "delivery": [], "builder": False, "attachments": False}}
+        assert plugin.capabilities() == {"reports": {"formats": plugin.capabilities()["reports"]["formats"], "queuedFormats": [], "timeoutSeconds": 60, "schedules": False, "delivery": [], "builder": False, "attachments": False}}
         assert [f["format"] for f in plugin.capabilities()["reports"]["formats"]] == ["csv", "json", "html", "svg"]
         assert plugin.capabilities()["reports"]["formats"][0] == {"format": "csv", "title": plugin.capabilities()["reports"]["formats"][0]["title"], "contentType": "text/csv; charset=utf-8"}
         result = create_cli_server(CliServerOptions())
@@ -310,7 +310,7 @@ class TestCapabilitiesAndPackaging:
             result.mount_plugin(plugin)
             for path in ("/api/qcli/capabilities", "/api/v1/qcli/capabilities"):
                 body = client.get(path).json()
-                assert set(body["reports"]) == {"formats", "schedules", "delivery", "builder", "attachments"}
+                assert set(body["reports"]) == {"formats", "queuedFormats", "timeoutSeconds", "schedules", "delivery", "builder", "attachments"}
                 assert "os" in body or "shell" in body
         plugin.dispose()
 

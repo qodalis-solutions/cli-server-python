@@ -22,7 +22,7 @@ from . import commands_author as author
 from .commands_common import (
     JSON_FLAG, PARAM_FLAG, TZ_FLAG, Group, ReportsProcessor, UsageError, arg, flag, positionals, run_args, terminal_caller, write_run,
 )
-from .service import ReportsService
+from .service import QueuedWork, ReportsService
 from .times import is_valid_time_zone
 from qodalis_cli_server_abstractions import CliCommandProcessor
 
@@ -151,13 +151,53 @@ class _Export(ReportsProcessor):
 
         rid = author.report_id_of(command, "reports export <id> --format csv|json|html|svg|xlsx|pdf|png")
         caller = terminal_caller()
-        fmt = await ask_select(out, command, "format", "Format", [e.format for e in self.service.exporters_list()])
+        local = [e.format for e in self.service.exporters_list()]
+        # Formats only a live worker has are offered too: their exports are handed over
+        fmt = await ask_select(out, command, "format", "Format", local + sorted(f for f in await self.service.live_worker_formats() if f not in local))
         params, tz = run_args(command)
-        file = await self.service.export_report(rid, {"format": fmt, "params": params, "timeZone": _check_tz(tz), "dataset": arg(command, "dataset"), "block": arg(command, "block")}, caller)
+        result = await self.service.export_report_or_queue(rid, {"format": fmt, "params": params, "timeZone": _check_tz(tz), "dataset": arg(command, "dataset"), "block": arg(command, "block")}, caller)
+        if isinstance(result, QueuedWork):
+            # This process cannot make the format: a worker does, and the file is waited for here
+            progress = out.progress(f"Waiting for the worker to make the {fmt} file")
+            view = await self.service.wait_for_run(result["runId"], caller, self.service.handoff_wait_ms)
+            if view["status"] == "failed":
+                progress.fail("The export failed")
+                out.error(view["error"]["message"])
+                return 1
+            if view["status"] != "done" or not view.get("file"):
+                progress.fail("The worker did not finish in time")
+                out.info(f"The export keeps running; its run id is {result['runId']} (reports run-status {result['runId']}).")
+                return 1
+            progress.done("The worker made the file")
+            made = view["file"]
+            out.success(f"Exported {made['name']} ({made['size']} bytes).")
+            out.link(made["url"], made["name"])
+            out.info(f"The link works without signing in until {made['expiresAt']}.")
+            return 0
+        file = result
         link = await self.service.create_link(rid, file.run["id"], {"format": fmt}, caller)
         out.success(f"Exported {file.name} ({len(file.bytes)} bytes).")
         out.link(link["url"], file.name)
         out.info(f"The link works without signing in until {link['expiresAt']}.")
+        return 0
+
+
+class _RunStatus(ReportsProcessor):
+    command = "run-status"
+    description = "How a run handed to a worker is going (queued, running, done with its link, failed)"
+    required_permissions = ["reports:read"]
+
+    async def run(self, command: CliProcessCommand, out: CliOutput) -> Optional[int]:
+        ids = positionals(command)
+        if not ids:
+            raise UsageError("usage: reports run-status <run-id>")
+        view = await self.service.run_status(ids[0], terminal_caller())
+        if view["status"] == "failed":
+            out.error(view["error"]["message"])
+            return 1
+        out.info(f"Run {view['runId']}: {view['status']}.")
+        if view.get("file"):
+            out.link(view["file"]["url"], view["file"]["name"])
         return 0
 
 
@@ -291,7 +331,7 @@ class CliReportsCommandProcessor(CliCommandProcessor):
         s = service
         self._list = _List(s)
         self._processors = [
-            self._list, _Show(s), _Run(s), _Export(s), _Runs(s), _Definition(s), _Preview(s),
+            self._list, _Show(s), _Run(s), _Export(s), _RunStatus(s), _Runs(s), _Definition(s), _Preview(s),
             author.Create(s), author.Edit(s), author.Set(s), author.Import(s), author.Duplicate(s), author.Rm(s),
             _ParamsGroup(s, [author.ParamsAdd(s), author.ParamsRm(s)]),
             _DatasetsGroup(s, [author.DatasetsAdd(s), author.DatasetsEdit(s), author.DatasetsRm(s)]),

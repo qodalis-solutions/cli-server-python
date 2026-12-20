@@ -49,6 +49,26 @@ from .validation import resolve_params, validate_definition
 
 Json = Dict[str, Any]
 
+#: Fired when a handed-off export is ready / failed (audience: the user who asked; contract section 18).
+EXPORT_READY_EVENT = "reports:export-ready"
+EXPORT_FAILED_EVENT = "reports:export-failed"
+#: A worker's heartbeat younger than this is alive.
+WORKER_ALIVE_MS = 180_000
+_HEARTBEAT_S = 60.0
+_WORKERS_REFRESH_S = 30.0
+#: A run handed to a worker that nobody took in this time failed.
+QUEUE_TIMEOUT_MS = 600_000
+
+
+def no_worker_message(fmt: str) -> str:
+    return f'the format "{fmt}" is not available here and no worker that can make it is running'
+
+
+class QueuedWork(dict):
+    """The answer of an export or run-now handed to a worker (HTTP 202): ``runId``, ``reportId``, ``status: 'queued'``, ``format``
+    (an export), ``job`` (run now: the schedule's job the worker triggers)."""
+
+
 SCHEDULES_CHANGED_EVENT = "reports.schedules.changed"
 DELIVERY_TEMPLATE = "reports.run.delivered"
 PROVIDERS_PREFIX = "reports.providers:"
@@ -86,6 +106,11 @@ def upgrade_definition(d: Any) -> Any:
             ds = {**ds, "source": {k: v for k, v in new.items() if v is not None}}
         out.append(ds)
     return {**d, "datasets": out}
+
+
+def _ms(iso_text: str) -> float:
+    """The epoch milliseconds of an ISO time of the store."""
+    return datetime.fromisoformat(str(iso_text).replace("Z", "+00:00")).timestamp() * 1000
 
 
 def schedule_job_id(id_: str) -> str:
@@ -136,6 +161,7 @@ class ReportsService:
         services: Optional[Callable[[], Any]] = None, event_bus: Optional[Callable[[], Any]] = None,
         scheduler: Optional[Callable[[], Any]] = None, background: bool = True, delivery: Optional[ICliReportDelivery] = None,
         public_base_url: Optional[str] = None, state_dir: Optional[str] = None,
+        work_poll_ms: Optional[float] = None, wait_poll_ms: Optional[float] = None, worker_id: Optional[str] = None,
     ) -> None:
         self.store = store
         self.files_dir = files_dir
@@ -171,6 +197,21 @@ class ReportsService:
         self._tasks: List[asyncio.Task] = []
         self._unsubscribe: Optional[Callable[[], None]] = None
         self._started = False
+        #: Milliseconds between looks at the work handed to this process (default 5000; 0: no loop, ``process_work()`` by hand).
+        self.work_poll_ms = 5000 if work_poll_ms is None else work_poll_ms
+        #: Milliseconds between looks at a run handed to a worker, for a caller that waits for it (default 1000).
+        self.wait_poll_ms = 1000 if wait_poll_ms is None else wait_poll_ms
+        #: This process's id in the workers' heartbeat.
+        self.worker_id = worker_id or str(uuid.uuid4())
+        self._last_beat = 0.0
+        self._processing = False
+        #: Formats of the live workers other than this process (a cache for ``capabilities()``).
+        self._worker_formats: set = set()
+        #: Run ids handed to this worker for a schedule, taken by the schedule's job when it starts.
+        self._handed_runs: Dict[str, str] = {}
+        self._loose: set = set()
+        #: The loops of the work handed over: the workers' heartbeat and the queue poll.
+        self._work_tasks: List[asyncio.Task] = []
 
     # ------------------------------------------------------------ helpers
 
@@ -535,7 +576,8 @@ class ReportsService:
 
     # ------------------------------------------------------------ runs
 
-    async def _execute(self, d: Json, params: Json, time_zone: str, caller: ReportsCaller, *, trigger: str, store: bool, keep_rows: bool, max_rows: Optional[int] = None) -> Json:
+    async def _execute(self, d: Json, params: Json, time_zone: str, caller: ReportsCaller, *, trigger: str, store: bool, keep_rows: bool, max_rows: Optional[int] = None,
+                       run_id: Optional[str] = None, replace: bool = False) -> Json:
         if not isinstance(params, dict):
             raise ReportError.of("invalid_parameter", "params must be an object", {"parameter": "params"})
         s = self.settings
@@ -559,11 +601,19 @@ class ReportsService:
 
         run = await run_report(
             definition=d, params=params, time_zone=time_zone, user=caller.name, trigger=trigger, now=self.now(),
-            max_rows=max_rows or s.max_rows, timeout_ms=timeout_ms, execute_dataset=execute_dataset,
+            max_rows=max_rows or s.max_rows, timeout_ms=timeout_ms, execute_dataset=execute_dataset, run_id=run_id,
         )
         run.setdefault("files", [])
         if store:
-            await self.store.save_run(to_stored_run(run, keep_rows))
+            stored = to_stored_run(run, keep_rows)
+            if replace:
+                # The finished run keeps the request it was handed over with (the status view says what kind of work it was)
+                row = await self.store.get_run(run["id"])
+                work = ((row or {}).get("summary") or {}).get("work")
+                held = {**stored, "status": "running"} if stored["status"] != "failed" else stored
+                await self.store.replace_run({**held, "summary": {**stored["summary"], "work": work}} if work else held)
+            else:
+                await self.store.save_run(stored)
         return run
 
     async def run_report_by_id(self, id_: str, body: Optional[Json], caller: ReportsCaller) -> Json:
@@ -665,6 +715,40 @@ class ReportsService:
         await self._audit("reports.export", caller, f"reports:report/{id_}", f"Report exported as {fmt}", {"format": fmt, "runId": run["id"]})
         return file
 
+    async def export_report_or_queue(self, id_: str, q: Json, caller: ReportsCaller) -> "ExportedFile | QueuedWork":
+        """``GET|POST /reports/{id}/export``: the file, or, when this process lacks the format and a live worker has it, the run
+        handed to the worker (HTTP 202, contract section 18)."""
+        fmt = str(q.get("format") or "")
+        if fmt not in self.exporters:
+            d = await self._require_definition(id_)
+            self._require_access(d, caller, P.RUN)
+            return await self._queue_export(d, fmt, {"params": q.get("params") or {}, "timeZone": q.get("timeZone") or "UTC", **self._work_options(q)}, caller)
+        return await self.export_report(id_, q, caller)
+
+    async def export_stored_run_or_queue(self, report_id: str, run_id: str, q: Json, caller: ReportsCaller) -> "ExportedFile | QueuedWork":
+        """``GET /reports/{id}/runs/{runId}/export``: the file, or the export handed to a worker (the stored run's rows are reused)."""
+        fmt = str(q.get("format") or "")
+        d = await self._require_definition(report_id)
+        self._require_access(d, caller, P.RUN)
+        stored = await self._require_stored_run(report_id, run_id)
+        if fmt not in self.exporters and self._cached_file_of(stored, fmt, q) is None:
+            await self._require_worker_for(fmt)
+            if stored.get("data") is None:
+                raise ReportError.of("not_found", "the rows of this run were not kept, so it cannot be exported; run the report again")
+            return await self._queue_export(d, fmt, {"params": stored["params"], "timeZone": stored["timeZone"], "sourceRunId": run_id, **self._work_options(q)}, caller)
+        return await self.export_stored_run(report_id, run_id, q, caller)
+
+    @staticmethod
+    def _work_options(q: Json) -> Json:
+        return {k: q[k] for k in ("dataset", "block", "separator", "pageSize", "landscape") if q.get(k) is not None}
+
+    @staticmethod
+    def _cached_file_of(stored: Json, fmt: str, q: Json) -> Optional[Json]:
+        """The file of a stored run in ``fmt`` that is already made (a worker may have made it in a format this process lacks)."""
+        if q.get("dataset") or q.get("block"):
+            return None
+        return next((f for f in stored["files"] if f["format"] == fmt), None)
+
     async def export_stored_run(self, report_id: str, run_id: str, q: Json, caller: ReportsCaller) -> ExportedFile:
         d = await self._require_definition(report_id)
         self._require_access(d, caller, P.RUN)
@@ -672,6 +756,11 @@ class ReportsService:
         fmt = str(q.get("format") or "")
         exporter = self.exporters.get(fmt)
         if exporter is None:
+            # A format only a worker has: serve the file the worker already made for this run
+            made = self._cached_file_of(stored, fmt, q)
+            data = await self._read_file(stored["id"], made["name"]) if made else None
+            if made and data is not None:
+                return ExportedFile(made["name"], content_type_of_file(made["name"]), data, from_stored_run(stored))
             raise ReportError.of("format_unavailable", f'the format "{fmt}" is not available', {"format": fmt})
         run = from_stored_run(stored)
         options = {k: q[k] for k in ("dataset", "block", "separator", "pageSize", "landscape") if q.get(k) is not None}
@@ -776,7 +865,7 @@ class ReportsService:
             raise ReportError.of("jobs_unavailable", "schedules need the jobs plugin")
         return s
 
-    def _validate_schedule(self, d: Json, body: Json, current: Optional[Json] = None) -> Json:
+    async def _validate_schedule(self, d: Json, body: Json, current: Optional[Json] = None) -> Json:
         def bad(message: str, field: str) -> ReportError:
             return ReportError.of("invalid_definition", message, {"path": field})
 
@@ -801,9 +890,11 @@ class ReportsService:
         formats = body.get("formats", (current or {}).get("formats", ["html"]))
         if not isinstance(formats, list) or not formats or any(not isinstance(f, str) for f in formats):
             raise bad("formats must be a list of format names", "formats")
+        workers = await self.live_worker_formats() if any(f not in self.exporters for f in formats) else set()
+        # A format only a worker has is allowed: the worker makes the schedule's files
         for f in formats:
-            if f not in self.exporters:
-                raise ReportError.of("format_unavailable", f'the format "{f}" is not available', {"format": f})
+            if f not in self.exporters and f not in workers:
+                raise ReportError.of("format_unavailable", no_worker_message(f) if self.scheduler is not None else f'the format "{f}" is not available', {"format": f})
         raw = body["delivery"] if "delivery" in body else (current or {}).get("delivery")
         delivery: Optional[Json] = None
         if raw is not None:
@@ -832,7 +923,7 @@ class ReportsService:
         d = await self._require_definition(report_id)
         self._require_access(d, caller, P.SCHEDULE)
         self._require_jobs()
-        fields = self._validate_schedule(d, body or {})
+        fields = await self._validate_schedule(d, body or {})
         now = self._iso()
         schedule = {"id": str(uuid.uuid4()), "reportId": report_id, **fields, "lastRunAt": None, "lastRunId": None, "lastStatus": None, "createdAt": now, "updatedAt": now}
         await self.store.save_schedule(schedule)
@@ -846,7 +937,7 @@ class ReportsService:
         self._require_access(d, caller, P.SCHEDULE)
         self._require_jobs()
         current = await self._require_schedule(report_id, schedule_id)
-        fields = self._validate_schedule(d, body or {}, current)
+        fields = await self._validate_schedule(d, body or {}, current)
         schedule = {**current, **fields, "updatedAt": self._iso()}
         await self.store.save_schedule(schedule)
         await self._sync_job(schedule)
@@ -864,13 +955,27 @@ class ReportsService:
         await self._audit("reports.schedule.delete", caller, f"reports:schedule/{schedule_id}", f"Schedule deleted: {current['name']}", {"reportId": report_id})
         await self._publish_changed()
 
-    async def run_schedule_now(self, report_id: str, schedule_id: str, caller: ReportsCaller) -> Json:
+    async def run_schedule_now(self, report_id: str, schedule_id: str, caller: ReportsCaller) -> "Json | QueuedWork":
+        """Runs a schedule now. A process that does not run the background work, or lacks a format of the schedule that a live
+        worker has, hands the run to the worker (a ``queued`` run, contract section 18) and answers a :class:`QueuedWork`."""
         d = await self._require_definition(report_id)
         self._require_access(d, caller, P.SCHEDULE)
         self._require_jobs()
-        await self._require_schedule(report_id, schedule_id)
-        await self._audit("reports.schedule.run", caller, f"reports:schedule/{schedule_id}", "Schedule run now", {"reportId": report_id})
-        return await self.run_schedule(schedule_id)
+        schedule = await self._require_schedule(report_id, schedule_id)
+        missing = [f for f in schedule["formats"] if f not in self.exporters]
+        hand_off = not self.background
+        if not hand_off and missing:
+            workers = await self.live_worker_formats()
+            lacking = [f for f in missing if f not in workers]
+            if lacking:
+                raise ReportError.of("format_unavailable", no_worker_message(lacking[0]), {"format": lacking[0]})
+            hand_off = True
+        await self._audit("reports.schedule.run", caller, f"reports:schedule/{schedule_id}", "Schedule run now (handed to the worker)" if hand_off else "Schedule run now",
+                          {"reportId": report_id, **({"queued": True} if hand_off else {})})
+        if not hand_off:
+            return await self.run_schedule(schedule_id)
+        queued = await self._queue_run(d, "schedule", {"kind": "schedule", "scheduleId": schedule_id, "params": schedule["params"], "timeZone": schedule["timeZone"]}, caller)
+        return QueuedWork({**queued, "job": schedule_job_id(schedule_id)})
 
     async def _require_schedule(self, report_id: str, schedule_id: str) -> Json:
         s = await self.store.get_schedule(schedule_id)
@@ -878,8 +983,17 @@ class ReportsService:
             raise ReportError.of("not_found", f'the schedule "{schedule_id}" does not exist')
         return s
 
-    async def run_schedule(self, schedule_id: str) -> Json:
-        """Runs a schedule: the report with the schedule's parameters (presets resolved now in its time zone), its files, then the delivery."""
+    async def run_schedule(self, schedule_id: str, handed_run_id: Optional[str] = None) -> Json:
+        """Runs a schedule: the report with the schedule's parameters (presets resolved now in its time zone), its files, then the
+        delivery. ``handed_run_id``: the queued run a worker took for it, which becomes this run."""
+        try:
+            return await self._run_schedule_core(schedule_id, handed_run_id)
+        except Exception as err:
+            if handed_run_id:
+                await self._fail_work(handed_run_id, err)
+            raise
+
+    async def _run_schedule_core(self, schedule_id: str, handed_run_id: Optional[str] = None) -> Json:
         s = await self.store.get_schedule(schedule_id)
         if s is None:
             raise ReportError.of("not_found", f'the schedule "{schedule_id}" does not exist')
@@ -892,7 +1006,8 @@ class ReportsService:
             await finish(None, "failed")
             raise ReportError.of("not_found", f'the report "{s["reportId"]}" of the schedule does not exist')
         caller = SYSTEM_CALLER.renamed(f"schedule:{s['name']}")
-        run = await self._execute(d, s["params"], s["timeZone"], caller, trigger="schedule", store=True, keep_rows=True)
+        run = await self._execute(d, s["params"], s["timeZone"], caller, trigger="schedule", store=True, keep_rows=True,
+                                  **({"run_id": handed_run_id, "replace": True} if handed_run_id else {}))
         if run["status"] == "failed":
             await finish(run, "failed")
             first = next((x["error"]["message"] for x in run["datasets"].values() if x.get("error")), "no dataset ran")
@@ -909,6 +1024,7 @@ class ReportsService:
             if isinstance(e, ReportError):
                 raise
             raise ReportError(502, "delivery_failed", f"the delivery failed: {e}") from e
+        await self._settle_work(run)
         await finish(run, run["status"])
         return run
 
@@ -976,7 +1092,8 @@ class ReportsService:
 
         class _ScheduleJob(_job_base()):  # type: ignore[misc]
             async def execute_async(self, context: Any, cancellation_event: Any) -> None:
-                run = await service.run_schedule(schedule_id)
+                handed = service._handed_runs.pop(schedule_id, None)
+                run = await service.run_schedule(schedule_id, handed)
                 context.properties["runId"] = run["id"]
                 context.properties["status"] = run["status"]
                 context.logger.info(f"Report {run['reportId']} ran: {run['status']}")
@@ -1047,6 +1164,250 @@ class ReportsService:
             except Exception:  # noqa: BLE001
                 pass
 
+    # ------------------------------------------------------------ work handed to workers (contract section 18)
+
+    @property
+    def is_worker(self) -> bool:
+        """Whether this process takes the work handed over: it runs the background work and has the jobs plugin."""
+        return self.scheduler is not None and self.background
+
+    async def live_worker_formats(self) -> set:
+        """Reads the heartbeats: the formats of the live workers other than this process (also kept for ``capabilities()``)."""
+        if self.scheduler is None:
+            return set()
+        alive = self.now().timestamp() * 1000 - WORKER_ALIVE_MS
+        formats: set = set()
+        for w in await self.store.list_workers():
+            if w["id"] == self.worker_id or _ms(w["at"]) < alive:
+                continue
+            formats.update(w["formats"])
+        self._worker_formats = formats
+        return formats
+
+    async def heartbeat(self) -> None:
+        """Writes this process's heartbeat (its exporter formats and the time) when it is a worker."""
+        if not self.is_worker:
+            return
+        self._last_beat = time.time()
+        await self.store.save_worker({"id": self.worker_id, "formats": list(self.exporters), "at": self._iso()})
+
+    async def _queue_run(self, d: Json, trigger: str, work: Json, caller: ReportsCaller) -> QueuedWork:
+        resolve_params(d, work["params"], work["timeZone"], self.now())
+        run_id = str(uuid.uuid4())
+        queued_at = self._iso()
+        entry: Json = {**work, "queuedAt": queued_at}
+        if caller.name:
+            entry["user"] = caller.name
+        if caller.user_id:
+            entry["userId"] = caller.user_id
+        await self.store.save_run({
+            "id": run_id, "reportId": d["id"], "reportVersion": d["version"], "status": "queued", "trigger": trigger, "user": caller.name,
+            "params": work["params"], "timeZone": work["timeZone"], "startedAt": queued_at, "duration": 0,
+            "summary": {"reportTitle": d["title"], "datasets": {}, "stats": {}, "charts": {}, "texts": {}, "work": entry},
+            "data": None, "files": [],
+        })
+        queued = QueuedWork({"runId": run_id, "reportId": d["id"], "status": "queued"})
+        if work.get("format"):
+            queued["format"] = work["format"]
+        return queued
+
+    async def _require_worker_for(self, fmt: str) -> None:
+        """400 ``format_unavailable`` unless a live worker has ``fmt`` (the plain message without the jobs plugin)."""
+        if self.scheduler is None:
+            raise ReportError.of("format_unavailable", f'the format "{fmt}" is not available', {"format": fmt})
+        if fmt not in await self.live_worker_formats():
+            raise ReportError.of("format_unavailable", no_worker_message(fmt), {"format": fmt})
+
+    async def _queue_export(self, d: Json, fmt: str, o: Json, caller: ReportsCaller) -> QueuedWork:
+        await self._require_worker_for(fmt)
+        queued = await self._queue_run(d, "export", {"kind": "export", "format": fmt, **o}, caller)
+        await self._audit("reports.export", caller, f"reports:report/{d['id']}", f"Report export handed to the worker as {fmt}", {"format": fmt, "runId": queued["runId"], "queued": True})
+        return queued
+
+    async def _publish(self, event_type: str, data: Json, user_id: Optional[str] = None) -> None:
+        bus = self._event_bus()
+        if bus is None:
+            return
+        try:
+            from qodalis_cli_server_abstractions import CliEventAudience
+
+            await bus.publish(event_type, data, CliEventAudience(user_id=user_id) if user_id else None)
+        except Exception:  # noqa: BLE001
+            pass
+
+    async def _fail_work(self, run_id: str, err: BaseException) -> None:
+        """Ends a handed-off run as ``failed`` with the reason (the row keeps what it has) and tells the user."""
+        try:
+            stored = await self.store.get_run(run_id)
+            if stored is None:
+                return
+            code = err.code if isinstance(err, ReportError) else "run_failed"
+            message = err.message if isinstance(err, ReportError) else str(err)
+            previous = stored["summary"].get("work") or {"kind": "export", "params": stored["params"], "timeZone": stored["timeZone"], "queuedAt": stored["startedAt"]}
+            work = {**previous, "error": {"code": code, "message": message}}
+            await self.store.replace_run({**stored, "status": "failed", "summary": {**stored["summary"], "work": work}})
+            if work["kind"] == "export":
+                await self._publish(EXPORT_FAILED_EVENT, {"runId": run_id, "reportId": stored["reportId"], "format": work.get("format"), "user": work.get("user"), "error": message}, work.get("userId"))
+        except Exception as e:  # noqa: BLE001
+            self.warn(f"marking run {run_id} failed", e)
+
+    async def process_work(self) -> int:
+        """One look at the work handed to this process: takes the queued runs it can do (one at a time), and ends the ones nobody
+        can finish (``running`` of a worker that stopped, ``queued`` for too long). Returns how many it did. The poll loop calls it."""
+        if not self.is_worker or self._processing:
+            return 0
+        self._processing = True
+        done = 0
+        try:
+            now = self.now().timestamp() * 1000
+            stale_running = (self.settings.timeout_seconds + 60) * 1000
+            for item in await self.store.list_work(["queued", "running"], 50):
+                work = item["summary"].get("work")
+                if not work:
+                    continue
+                age = now - _ms(item["startedAt"])
+                if item["status"] == "running":
+                    if age > stale_running + QUEUE_TIMEOUT_MS:
+                        await self._fail_work(item["id"], ReportError.of("interrupted", "the worker stopped before the run finished"))
+                    continue
+                if age > QUEUE_TIMEOUT_MS:
+                    await self._fail_work(item["id"], ReportError.of("no_worker", "no worker took the run in time"))
+                    continue
+                if not await self._can_do(work):
+                    continue
+                if not await self.store.claim_run(item["id"], self.worker_id):
+                    continue
+                try:
+                    await self._run_work(item["id"], work)
+                except Exception as e:  # noqa: BLE001
+                    self.warn(f"run {item['id']} handed to the worker", e)
+                done += 1
+        except Exception as e:  # noqa: BLE001
+            self.warn("looking for handed-off work failed", e)
+        finally:
+            self._processing = False
+        return done
+
+    async def _settle_work(self, run: Json) -> None:
+        """A handed-off run stays ``running`` while its files are made; this gives it its final status (the status view says done
+        only then, so a caller never sees the run before its file)."""
+        row = await self.store.get_run(run["id"])
+        if row is not None and row["status"] == "running" and row["summary"].get("work"):
+            await self.store.replace_run({**row, "status": run["status"]})
+
+    async def _can_do(self, work: Json) -> bool:
+        if work["kind"] == "export":
+            return bool(work.get("format")) and work["format"] in self.exporters
+        schedule = await self.store.get_schedule(work["scheduleId"]) if work.get("scheduleId") else None
+        return schedule is None or all(f in self.exporters for f in schedule["formats"])
+
+    async def _run_work(self, run_id: str, work: Json) -> None:
+        stored = await self.store.get_run(run_id)
+        try:
+            if work["kind"] == "schedule":
+                await self._run_handed_schedule(run_id, work)
+                return
+            d = await self.find_definition(stored["reportId"])
+            if d is None:
+                raise ReportError.of("not_found", f'the report "{stored["reportId"]}" does not exist')
+            fmt = work["format"]
+            caller = SYSTEM_CALLER.renamed(work.get("user"))
+            if work.get("sourceRunId"):
+                # An export of a stored run: its rows, not another query
+                source = await self.store.get_run(work["sourceRunId"])
+                if source is None or source.get("data") is None:
+                    raise ReportError.of("not_found", "the rows of the run to export were not kept")
+                run = {**from_stored_run(source), "id": run_id, "trigger": "export", "files": []}
+                kept = to_stored_run(run, True)
+                await self.store.replace_run({**kept, "status": "running", "summary": {**kept["summary"], "work": work}})
+            else:
+                run = await self._execute(d, work["params"], work["timeZone"], caller, trigger="export", store=False, keep_rows=True, run_id=run_id)
+                kept = to_stored_run(run, True)
+                await self.store.replace_run({**kept, "status": "running" if run["status"] != "failed" else "failed", "summary": {**kept["summary"], "work": work}})
+                if run["status"] == "failed":
+                    first = next((x["error"]["message"] for x in run["datasets"].values() if x.get("error")), "no dataset ran")
+                    raise ReportError(500, "run_failed", f"the run failed: {first}")
+            file = await self._make_file(run, d, fmt, self._work_options(work), True)
+            await self._settle_work(run)
+            await self._audit("reports.export", caller, f"reports:report/{d['id']}", f"Report exported as {fmt} by the worker", {"format": fmt, "runId": run_id})
+            await self._publish(EXPORT_READY_EVENT, {"runId": run_id, "reportId": d["id"], "format": fmt, "user": work.get("user"), "name": file.name}, work.get("userId"))
+        except Exception as err:  # noqa: BLE001
+            await self._fail_work(run_id, err)
+
+    async def _run_handed_schedule(self, run_id: str, work: Json) -> None:
+        """Triggers the schedule's job so its history and logs are the job's; the job takes the handed run id."""
+        schedule_id = work["scheduleId"]
+        scheduler = self.scheduler
+        trigger = getattr(scheduler, "trigger", None)
+        if trigger is not None and schedule_id in self._jobs:
+            self._handed_runs[schedule_id] = run_id
+            try:
+                await trigger(schedule_job_id(schedule_id))
+                return
+            except Exception as err:  # noqa: BLE001
+                self._handed_runs.pop(schedule_id, None)
+                if isinstance(err, KeyError):
+                    pass  # the job is not registered here (yet): run inline below
+                elif type(err).__name__ == "InvalidOperationError" or "already running" in str(err).lower():
+                    raise ReportError.of("schedule_running", "the schedule is already running") from err
+                else:
+                    raise
+        # No job here (the schedule is new and not loaded yet): run it inline with the handed run id
+        await self.run_schedule(schedule_id, run_id)
+
+    @staticmethod
+    def _status_of(stored: Json) -> Json:
+        work = stored["summary"].get("work")
+        kind = (work or {}).get("kind", "run")
+        view: Json = {"runId": stored["id"], "reportId": stored["reportId"], "kind": kind}
+        if work and work.get("format"):
+            view["format"] = work["format"]
+        view["queuedAt"] = work["queuedAt"] if work else stored["startedAt"]
+        status = stored["status"]
+        if status in ("queued", "running"):
+            return {**view, "status": status}
+        if status == "failed":
+            first = next((x["error"]["message"] for x in stored["summary"]["datasets"].values() if x.get("error")), "no dataset ran")
+            return {**view, "status": "failed", "error": (work or {}).get("error") or {"code": "run_failed", "message": f"the run failed: {first}"}}
+        return {**view, "status": "done"}
+
+    async def run_status(self, run_id: str, caller: ReportsCaller) -> Json:
+        """``GET /reports/runs/{runId}``: a run's progress; a finished export carries its signed link once the file is in this
+        process's ``files_dir``."""
+        stored = await self.store.get_run(run_id) if _SAFE_ID.match(run_id or "") else None
+        d = await self.find_definition(stored["reportId"]) if stored else None
+        if not stored or not d:
+            raise ReportError.of("not_found", f'the run "{run_id}" does not exist')
+        self._require_access(d, caller, P.READ)
+        return await self._with_file(self._status_of(stored), stored)
+
+    async def _with_file(self, view: Json, stored: Json) -> Json:
+        if view["status"] != "done" or view["kind"] != "export" or not view.get("format"):
+            return view
+        made = next((f for f in stored["files"] if f["format"] == view["format"]), None)
+        if made is None or await self._read_file(stored["id"], made["name"]) is None:
+            return {**view, "status": "failed", "error": {"code": "file_unavailable", "message": "the worker made the file, but it is not in this server's files directory (the API and the worker must share the same filesDir)"}}
+        hours = min(24, self.settings.run_retention_days * 24)
+        expiry = int(self.now().timestamp() + hours * 3600)
+        return {**view, "file": {"format": view["format"], "name": made["name"], "size": made["size"], "url": self.link_url(self.make_token(stored["id"], view["format"], expiry)),
+                                  "expiresAt": self._iso(datetime.fromtimestamp(expiry, timezone.utc))}}
+
+    async def wait_for_run(self, run_id: str, caller: ReportsCaller, timeout_ms: float, on_tick: Optional[Callable[[Json], Any]] = None) -> Json:
+        """Waits for a run handed to a worker to end (polling its row), up to ``timeout_ms``; the last status when it did not end."""
+        until = time.monotonic() + timeout_ms / 1000
+        while True:
+            view = await self.run_status(run_id, caller)
+            if on_tick is not None:
+                on_tick(view)
+            if view["status"] in ("done", "failed") or time.monotonic() >= until:
+                return view
+            await asyncio.sleep(self.wait_poll_ms / 1000)
+
+    @property
+    def handoff_wait_ms(self) -> float:
+        """How long a caller waits for an export handed to a worker: the run's time limit and 30 seconds for the pick-up and the file."""
+        return self.settings.timeout_seconds * 1000 + 30_000
+
     # ------------------------------------------------------------ lifecycle
 
     async def cleanup(self) -> int:
@@ -1064,6 +1425,25 @@ class ReportsService:
         await self.store.ready()
         await self.definition_sources.start()
         self._started = True
+        if self.scheduler is not None:
+            await self._guard(self.heartbeat(), "heartbeat failed")
+            await self._guard(self.live_worker_formats(), "reading the workers failed")
+
+            async def workers() -> None:
+                while True:
+                    await asyncio.sleep(_WORKERS_REFRESH_S)
+                    await self._guard(self.live_worker_formats(), "reading the workers failed")
+                    if time.time() - self._last_beat >= _HEARTBEAT_S - 1:
+                        await self._guard(self.heartbeat(), "heartbeat failed")
+
+            self._work_tasks.append(asyncio.ensure_future(workers()))
+            if self.is_worker and self.work_poll_ms > 0:
+                async def poll() -> None:
+                    while True:
+                        await asyncio.sleep(self.work_poll_ms / 1000)
+                        await self.process_work()
+
+                self._work_tasks.append(asyncio.ensure_future(poll()))
         if not self.background:
             return
 
@@ -1102,10 +1482,26 @@ class ReportsService:
 
         self._unsubscribe = bus.subscribe(SCHEDULES_CHANGED_EVENT, on_event)
 
+    async def _guard(self, coro: Any, message: str) -> None:
+        try:
+            await coro
+        except Exception as e:  # noqa: BLE001
+            self.warn(message, e)
+
     def dispose(self) -> None:
         for t in self._tasks:
             t.cancel()
         self._tasks.clear()
+        for t in self._work_tasks:
+            t.cancel()
+        self._work_tasks.clear()
+        if self.is_worker:
+            try:
+                task = asyncio.get_running_loop().create_task(self._guard(self.store.delete_worker(self.worker_id), "removing the worker failed"))
+                self._loose.add(task)
+                task.add_done_callback(self._loose.discard)
+            except RuntimeError:  # no running loop: the heartbeat ages out
+                pass
         self.definition_sources.dispose()
         if self._unsubscribe:
             self._unsubscribe()
@@ -1139,6 +1535,10 @@ class ReportsService:
         de = self._data_explorer()
         return {"reports": {
             "formats": [{"format": e.format, "title": e.title, "contentType": e.content_type} for e in self.exporters.values()],
+            #: Formats only a live worker can make: exports in them are queued (202)
+            "queuedFormats": [f for f in sorted(self._worker_formats) if f not in self.exporters],
+            #: The time limit of a run in seconds (a client waiting for a handed-off export waits this long and 30 seconds more)
+            "timeoutSeconds": self.settings.timeout_seconds,
             "schedules": self.scheduler is not None,
             "delivery": delivery,
             "builder": de is not None and len(de.sources()) > 0,
