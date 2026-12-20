@@ -1,0 +1,25 @@
+{
+  "id": "demo.customers",
+  "title": "Customers by country (from a file)",
+  "description": "A report definition loaded from demo/reports/*.json by a definition source: read-only like a code report, reloaded when the file changes",
+  "category": "Demo",
+  "icon": "🌍",
+  "parameters": [],
+  "datasets": [
+    {
+      "id": "byCountry",
+      "source": { "provider": "data-explorer", "source": "demo-sqlite", "query": "SELECT country, plan, COUNT(*) AS customers FROM customers GROUP BY country, plan ORDER BY country" },
+      "columns": [
+        { "key": "country", "type": "string", "label": "Country" },
+        { "key": "plan", "type": "string", "label": "Plan" },
+        { "key": "customers", "type": "integer", "label": "Customers" }
+      ]
+    }
+  ],
+  "blocks": [
+    { "id": "total", "type": "stat", "dataset": "byCountry", "value": "customers", "aggregate": "sum", "label": "Customers", "width": 4 },
+    { "id": "perCountry", "type": "chart", "dataset": "byCountry", "title": "Customers per country", "width": 8,
+      "chart": { "kind": "bar", "x": "country", "splitBy": "plan", "stacked": true, "series": [{ "column": "customers", "aggregate": "sum" }] } },
+    { "id": "table", "type": "table", "dataset": "byCountry", "title": "Countries and plans", "pageSize": 10 }
+  ]
+}
