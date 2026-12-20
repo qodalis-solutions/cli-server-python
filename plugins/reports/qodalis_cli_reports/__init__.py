@@ -64,7 +64,19 @@ from .times import (
     start_of_local_day,
     zoned_time_to_instant,
 )
-from .builder import REPORTS_DEFINITIONS_PREFIX, REPORTS_PROVIDERS_PREFIX, CliReportsBuilder, CliReportsPlugin
+from .builder import REPORTS_DEFINITIONS_PREFIX, REPORTS_PROVIDERS_PREFIX, REPORTS_SOURCES_PREFIX, CliReportsBuilder, CliReportsPlugin
+from .definition_sources import (
+    ConfigurationSource,
+    DefinitionSourceManager,
+    DirectorySource,
+    FilesSource,
+    LoadedDefinition,
+    PackageSource,
+    ReportDefinitionLoadContext,
+    ReportDefinitionSource,
+    ReportSourceError,
+    UrlSource,
+)
 from .commands import CliReportsCommandProcessor
 from .console_page import REPORTS_CONSOLE_PAGE, REPORTS_CONSOLE_PREFIX, reports_page
 from .controller import REPORTS_FILES_PREFIX, REPORTS_PERMISSION_ENTRIES, REPORTS_PREFIX, create_files_router, create_reports_router

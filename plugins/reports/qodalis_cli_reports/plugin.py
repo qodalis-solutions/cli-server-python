@@ -14,7 +14,7 @@ from typing import Any
 from qodalis_cli_server_abstractions import CliPluginEntryInfo
 from qodalis_cli_server_abstractions.config import CliConfigSettingDefinition, CliConfigValidation
 
-from .builder import REPORTS_DEFINITIONS_PREFIX, REPORTS_PROVIDERS_PREFIX, CliReportsBuilder
+from .builder import REPORTS_DEFINITIONS_PREFIX, REPORTS_PROVIDERS_PREFIX, REPORTS_SOURCES_PREFIX, CliReportsBuilder
 from .providers import Services
 from .service import DEFAULT_SETTINGS, ReportsSettings
 
@@ -41,6 +41,16 @@ def settings() -> list[CliConfigSettingDefinition]:
                                    type="number", default=30, validation=CliConfigValidation(min=1, max=3650)),
         CliConfigSettingDefinition(key="filesDir", label="Files directory", description="Where export files are kept; empty: <dataDir>/reports/files",
                                    type="string", default="", requires_restart=True, validation=CliConfigValidation(max=500)),
+        CliConfigSettingDefinition(key="definitionFiles", label="Definition files", description="Files or globs (*, **) of report definitions (JSON), watched; relative to the server's data directory",
+                                   type="string[]", default=[]),
+        CliConfigSettingDefinition(key="definitionDirectory", label="Definition directory", description="A directory whose *.json files are report definitions, watched; relative to the server's data directory",
+                                   type="string", default="", validation=CliConfigValidation(max=500)),
+        CliConfigSettingDefinition(key="definitionUrls", label="Definition URLs", description="https addresses of a report definition or a list of them, refreshed every 15 minutes",
+                                   type="string[]", default=[]),
+        CliConfigSettingDefinition(key="definitionUrlToken", label="Definition URL token", description="Sent as Authorization: Bearer to the definition URLs",
+                                   type="secret", default=""),
+        CliConfigSettingDefinition(key="definitionMode", label="Definition mode", description="code: the reports of these sources are read-only code reports; seed: each is imported once as an editable report",
+                                   type="enum", default="code", validation=CliConfigValidation(options=["code", "seed"])),
         CliConfigSettingDefinition(key="linkSecret", label="Link secret", description="HMAC key of download links; empty: generated once and kept in the plugin state",
                                    type="string", default="", sensitive=True, validation=CliConfigValidation(max=200)),
     ]
@@ -115,11 +125,24 @@ async def create_plugin(context: Any) -> Any:
         builder.add_exporter(e)
     for r in context.options.get("reports") or []:
         builder.add_report(r)
+    builder.state_dir(context.data_dir)
+    builder.use_definition_settings(lambda: {
+        "files": [str(p) for p in (provider.value("settings", "definitionFiles") or []) if isinstance(p, str)],
+        "directory": text("definitionDirectory"),
+        "urls": [str(u) for u in (provider.value("settings", "definitionUrls") or []) if isinstance(u, str)],
+        "token": text("definitionUrlToken"), "mode": text("definitionMode") or "code", "base_dir": context.server_data_dir,
+        "cache_dir": os.path.join(context.data_dir, "definition-sources"),
+    })
+    for src in context.options.get("definition_sources", context.options.get("definitionSources")) or []:
+        builder.add_definition_source(src)
     # Plugins that loaded before reports share their providers and a registration function; the ones after it use the shared service
     for pid in ("jobs", "audit", "users"):
         shared = service(f"{REPORTS_PROVIDERS_PREFIX}{pid}")
         for p in (shared if isinstance(shared, (list, tuple)) else [shared] if shared is not None else []):
             builder.add_data_provider(p)
+        shared_sources = service(f"{REPORTS_SOURCES_PREFIX}{pid}")
+        for src in (shared_sources if isinstance(shared_sources, (list, tuple)) else [shared_sources] if shared_sources is not None else []):
+            builder.add_definition_source(src)
         register = service(f"{REPORTS_DEFINITIONS_PREFIX}{pid}")
         if callable(register):
             builder.on_start(register)

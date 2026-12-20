@@ -150,6 +150,8 @@ STATUS: Dict[str, int] = {
     "parameters_unsupported": 400,
     "stale_version": 409,
     "code_report": 409,
+    "source_error": 422,
+    "not_reloadable": 409,
     "id_taken": 409,
     "jobs_unavailable": 409,
     "format_unavailable": 400,

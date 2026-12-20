@@ -650,7 +650,7 @@ def test_import_url_refusals(term: Terminal, monkeypatch: Any) -> None:
     from qodalis_cli_reports import commands_author as ca
 
     seen: list[str] = []
-    monkeypatch.setattr(ca, "_http_get", lambda url: seen.append(url) or json.dumps(DEFINITION).encode())
+    monkeypatch.setattr(ca, "_http_get", lambda url, *a, **k: seen.append(url) or json.dumps(DEFINITION).encode())
     hosts = {"example.com": ["93.184.216.34"], "rebind.example": ["93.184.216.34", "10.0.0.5"], "intranet": ["192.168.1.4"], "v6.example": ["::1"],
              "mapped.example": ["::ffff:127.0.0.1"], "meta.example": ["169.254.169.254"]}
     monkeypatch.setattr(ca, "_resolve", lambda host, port: hosts[host])
@@ -696,7 +696,7 @@ def test_import_url_redirect_and_size_limits(term: Terminal, monkeypatch: Any) -
             ca._http_get(base + "/redirect")
         data = ca._http_get(base + "/big")
         assert len(data) == ca.MAX_IMPORT_BYTES + 1  # one byte past the limit is enough to refuse
-        monkeypatch.setattr(ca, "_http_get", lambda url: data)
+        monkeypatch.setattr(ca, "_http_get", lambda url, *a, **k: data)
         code, plain, _ = term.run("reports import --url https://example.com/big")
         assert code == 1 and "1 MB" in plain
     finally:
