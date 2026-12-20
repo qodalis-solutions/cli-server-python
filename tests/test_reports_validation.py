@@ -55,7 +55,7 @@ def test_checks_the_id_pattern_and_required_fields():
 
 
 def test_reserved_ids_are_refused():
-    for id_ in ("categories", "preview", "compile", "sources", "import", "files"):
+    for id_ in ("categories", "preview", "compile", "sources", "import", "files", "runs"):
         assert invalid({**base(), "id": id_})["path"] == "id"
 
 
