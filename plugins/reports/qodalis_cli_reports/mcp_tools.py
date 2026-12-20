@@ -69,7 +69,7 @@ class ReportsMcpToolProvider:
             return caller_from_auth(ctx.auth)
 
         async def list_(args: Dict[str, Any], ctx: McpCallContext) -> McpToolResult:
-            r = await s.list_reports({"q": args.get("q"), "category": args.get("category"), "page": args.get("page") or 1, "size": args.get("size") or 25}, caller(ctx))
+            r = await s.list_reports({"q": args.get("q"), "category": args.get("category"), "origin": args.get("origin") or None, "page": args.get("page") or 1, "size": args.get("size") or 25}, caller(ctx))
             lines = [f"{i['id']}: {i['title']}" + (f" [{i['category']}]" if i.get("category") else "") for i in r["items"]]
             return _json(r, "\n".join(lines) or "No reports")
 
@@ -150,7 +150,7 @@ class ReportsMcpToolProvider:
         }
         tools = [
             McpTool("reports_list", "Lists reports: id, title, category, origin (code or ui). Filter by category or a text in the id, title or description",
-                    object_schema({"q": {"type": "string", "description": "Text to search"}, "category": {"type": "string"}, "page": {"type": "integer", "default": 1},
+                    object_schema({"q": {"type": "string", "description": "Text to search"}, "category": {"type": "string"}, "origin": {"type": "string", "description": "code, ui, plugins or a definition source id"}, "page": {"type": "integer", "default": 1},
                                    "size": {"type": "integer", "description": "Reports per page (1-100)", "default": 25}}),
                     _guarded(list_), [P.READ], dict(READ_ONLY)),
             McpTool("reports_get", "One report definition: parameters, datasets and blocks", object_schema({"id": rid}, ["id"]), _guarded(get), [P.READ], dict(READ_ONLY)),
