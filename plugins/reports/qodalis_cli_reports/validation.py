@@ -25,7 +25,7 @@ from .template import TemplateSyntaxError, compile_template
 from .times import DATE_RANGE_PRESETS, date_utc, is_date_only, is_valid_time_zone, iso, parse_instant, resolve_preset, start_of_local_day
 
 #: Paths of the API that stand where a report id would.
-RESERVED_IDS = ["categories", "preview", "compile", "sources", "providers", "import", "files"]
+RESERVED_IDS = ["categories", "preview", "compile", "sources", "providers", "import", "files", "definition-sources"]
 
 _AGGREGATES = ["sum", "avg", "count", "min", "max"]
 _STAT_AGGREGATES = [*_AGGREGATES, "first", "last"]

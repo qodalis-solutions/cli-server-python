@@ -120,6 +120,8 @@ async def test_configuration_code_mode(tmp_path: Path) -> None:
     assert sorted(await list_ids(s)) == ["ops", "sales"]
     got = await s.get_report("sales", ADMIN_CALLER)
     assert got["origin"] == "code" and got["originSource"] == "configuration" and got["originDetail"] == "configuration:sales"
+    assert got["originTitle"] == "Configuration"
+    assert (await s.list_reports({}, ADMIN_CALLER))["items"][0]["originTitle"] == "Configuration"
     listed = (await s.list_reports({"origin": "configuration"}, ADMIN_CALLER))["items"]
     assert {i["id"] for i in listed} == {"ops", "sales"} and all(i["originSource"] == "configuration" for i in listed)
     assert (await s.list_reports({"origin": "files"}, ADMIN_CALLER))["total"] == 0
@@ -287,9 +289,10 @@ def test_url_source_address_checks(monkeypatch: pytest.MonkeyPatch) -> None:
     assert "private" in refused("https://sneaky.example.com/x")
     seen: list = []
     monkeypatch.setattr(ca, "_resolve", lambda host, port: ["93.184.216.34"])
-    monkeypatch.setattr(ca, "_http_get", lambda url, headers=None, label="": seen.append((url, headers)) or b"{}")
+    monkeypatch.setattr(ca, "_http_get", lambda url, headers=None, label="", address=None: seen.append((url, headers, address)) or b"{}")
     assert fetch_url("https://good.example.com/x", {"Authorization": "Bearer t"}, "url") == "{}"
-    assert seen == [("https://good.example.com/x", {"Authorization": "Bearer t"})]
+    assert seen == [("https://good.example.com/x", {"Authorization": "Bearer t"}, "93.184.216.34")]  # pinned to the checked address
+    assert "private" in refused("https://100.64.0.1/x") and "private" in refused("https://[::ffff:10.0.0.1]/x") and "private" in refused("https://app.localhost/x")
 
 
 # ---------------------------------------------------------------------------------------------- seed mode
@@ -671,3 +674,29 @@ def test_shared_sources_of_plugins_that_load_before_reports(tmp_path: Path) -> N
     with TestClient(result.app) as client:
         assert client.get("/api/v1/qcli/reports/shared").json()["originSource"] == "shared"
         result.builder.plugin_services.get("reports").dispose()
+
+
+async def test_origin_title_reserved_id_and_the_mcp_origin_filter(tmp_path: Path) -> None:
+    class Titled:
+        id = "mine"
+        title = "My store"
+
+        async def load(self, ctx: Any) -> list:
+            return [definition("t1")]
+
+    def configure(b: CliReportsBuilder, _e: Any) -> None:
+        b.add_report(definition("by-code"))
+        b.add_definition_source(Titled())
+
+    h = build_plugin(str(tmp_path), configure=configure)
+    await h.service.start()
+    items = {i["id"]: i for i in (await h.service.list_reports({}, ADMIN_CALLER))["items"]}
+    assert items["t1"]["originTitle"] == "My store" and items["by-code"]["originTitle"] == "code" and "originDetail" not in items["by-code"]
+    assert (await h.service.get_report("t1", ADMIN_CALLER))["originTitle"] == "My store"
+    assert "originTitle" not in await h.service.definition_json("t1", ADMIN_CALLER)
+    with pytest.raises(ReportError) as e:
+        await h.service.create_report(definition("definition-sources"), ADMIN_CALLER)
+    assert e.value.extra["path"] == "id"
+    tool = next(t for t in ReportsMcpToolProvider(h.service).get_tools(McpCallContext()) if t.name == "reports_list")
+    result = await tool.call({"origin": "mine"}, McpCallContext())
+    assert [i["id"] for i in result.structured["items"]] == ["t1"]

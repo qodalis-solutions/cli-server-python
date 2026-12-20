@@ -418,7 +418,7 @@ class ReportsService:
         info = self.origins.get(id_)
         if not info:
             return {}
-        out: Json = {"originSource": info["source"]}
+        out: Json = {"originSource": info["source"], "originTitle": self.definition_sources.title_of(info["source"])}
         if info.get("detail"):
             out["originDetail"] = info["detail"]
         return out

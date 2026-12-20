@@ -934,10 +934,10 @@ def _is_public(address: str) -> bool:
     mapped = getattr(ip, "ipv4_mapped", None)
     if mapped is not None:
         ip = mapped
-    return not (ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast or ip.is_unspecified)
+    return ip.is_global and not (ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast or ip.is_unspecified)
 
 
-def _http_get(url: str, headers: Optional[dict] = None, label: str = "--url") -> bytes:
+def _http_get(url: str, headers: Optional[dict] = None, label: str = "--url", address: Optional[str] = None) -> bytes:
     """GET ``url`` without following redirects, 15 s timeout, at most 1 MB (read in chunks and cut off at the limit)."""
     import urllib.error
     import urllib.request
@@ -946,7 +946,25 @@ def _http_get(url: str, headers: Optional[dict] = None, label: str = "--url") ->
         def redirect_request(self, *args: Any, **kwargs: Any) -> Any:  # noqa: D102
             return None
 
-    opener = urllib.request.build_opener(NoRedirect)
+    handlers: List[Any] = [NoRedirect]
+    if address:  # the connection goes to the address that was checked (the host name is only for the certificate and Host)
+        import http.client
+
+        class Pinned(http.client.HTTPSConnection):
+            def connect(self) -> None:
+                import socket
+                import ssl
+
+                sock = socket.create_connection((address, self.port or 443), self.timeout)
+                ctx = ssl.create_default_context()
+                self.sock = ctx.wrap_socket(sock, server_hostname=self.host)
+
+        class PinnedHandler(urllib.request.HTTPSHandler):
+            def https_open(self, req: Any) -> Any:
+                return self.do_open(Pinned, req)
+
+        handlers.append(PinnedHandler)
+    opener = urllib.request.build_opener(*handlers)
     try:
         with opener.open(urllib.request.Request(url, headers={"Accept": "application/json", **(headers or {})}), timeout=IMPORT_TIMEOUT) as r:  # noqa: S310
             chunks: List[bytes] = []
@@ -988,7 +1006,7 @@ def fetch_url(url: str, headers: Optional[dict] = None, label: str = "--url") ->
             raise UsageError(f"{label}: cannot resolve {host}: {e}") from None
     if not addresses or not all(_is_public(a) for a in addresses):
         raise UsageError(f"{label} must not point to localhost or a private address")
-    data = _http_get(url, headers, label)
+    data = _http_get(url, headers, label, addresses[0])
     if len(data) > MAX_IMPORT_BYTES:
         raise UsageError("the definition is larger than 1 MB")
     return data.decode("utf-8")

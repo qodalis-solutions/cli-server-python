@@ -959,5 +959,9 @@ class DefinitionSourceManager:
 
         return [builtin("code"), builtin("plugins"), *[self.describe(s) for s in self.states.values()]]
 
+    def title_of(self, sid: str) -> str:
+        state = self.states.get(sid)
+        return (getattr(state.source, "title", None) or sid) if state else sid
+
     def errors(self) -> List[Tuple[str, str, str, Optional[str]]]:
         return [(sid, getattr(st.source, "title", None) or sid, st.error, st.error_at) for sid, st in self.states.items() if st.error]
