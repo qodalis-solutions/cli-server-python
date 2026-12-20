@@ -14,6 +14,9 @@ from fastapi import APIRouter
 from qodalis_cli_server_abstractions import CliModule, CliRoutePermission, ICliCommandProcessor
 
 from .console_page import reports_page
+from .definition_sources import (
+    ConfigurationSource, DirectorySource, FilesSource, PackageSource, UrlSource, ATTENTION_SOURCE,
+)
 from .controller import REPORTS_FILES_PREFIX, REPORTS_PERMISSION_ENTRIES, REPORTS_PREFIX, create_files_router, create_reports_router
 from .memory_store import MemoryReportsStore
 from .model import IReportExporter
@@ -24,6 +27,24 @@ from .store import ReportsStore
 
 REPORTS_DEFINITIONS_PREFIX = "reports.definitions:"
 REPORTS_PROVIDERS_PREFIX = "reports.providers:"
+REPORTS_SOURCES_PREFIX = "reports.definitionSources:"
+
+
+class ReportsAttentionProvider:
+    """One ``warning`` per definition source whose last load failed (cleared by the next successful load)."""
+
+    source = ATTENTION_SOURCE
+
+    def __init__(self, service: ReportsService) -> None:
+        self.service = service
+
+    async def get(self) -> List[Any]:
+        from qodalis_cli_server_abstractions import CliAttentionItem
+
+        return [
+            CliAttentionItem(id=f"reports.source:{sid}", level="error", title=f'Report source "{title}" failed to load', detail=message, time=at, source=ATTENTION_SOURCE)
+            for sid, title, message, at in self.service.definition_sources.errors()
+        ]
 
 
 class _ReportsModule(CliModule):
@@ -97,6 +118,9 @@ class CliReportsPlugin:
         if getattr(self.service, "file_storage", None) is None:
             srv_builder = getattr(server, "builder", None)
             self.service.file_storage = lambda: getattr(srv_builder, "file_storage_provider", None)  # type: ignore[attr-defined]
+        attention = getattr(getattr(server, "builder", None), "attention", None)
+        if attention is not None and not any(isinstance(p, ReportsAttentionProvider) for p in attention.providers):
+            attention.register(ReportsAttentionProvider(self.service))
         bus = getattr(server, "event_bus", None)
         if bus is not None:
             self.service.attach_event_bus(bus)
@@ -159,6 +183,9 @@ class CliReportsBuilder:
         self._background = True
         self._bus: Callable[[], Any] = lambda: None
         self._startups: List[Callable[[ReportsService], None]] = []
+        self._def_sources: List[tuple] = []
+        self._state_dir: Optional[str] = None
+        self._settings_sources: Optional[Callable[[], Dict[str, Any]]] = None
 
     def use_memory(self) -> "CliReportsBuilder":
         self._store = MemoryReportsStore()
@@ -193,6 +220,50 @@ class CliReportsBuilder:
     def add_report(self, definition: Dict[str, Any]) -> "CliReportsBuilder":
         """A code report (saved nowhere; shown with origin ``code``)."""
         self._reports.append(definition)
+        return self
+
+    def add_definition_source(self, source: Any, *, fail_on_error: Optional[bool] = None) -> "CliReportsBuilder":
+        """A report definition source (``id``, ``title``, ``mode``, ``async load(ctx)``, optional ``watch(on_change)``): its reports
+        are code reports (``mode="code"``) or are imported once as UI reports (``mode="seed"``). A failing source stops the start
+        unless ``fail_on_error=False``."""
+        self._def_sources.append((source, fail_on_error))
+        return self
+
+    def definitions_from_config(self, definitions: Any, *, id: str = "configuration", mode: str = "code",  # noqa: A002
+                                fail_on_error: Optional[bool] = None) -> "CliReportsBuilder":
+        """Definitions given as data: ``{key: definition}`` (a value may be a JSON string), a list or one definition."""
+        return self.add_definition_source(ConfigurationSource(definitions, id=id, mode=mode), fail_on_error=fail_on_error)
+
+    def add_definition_files(self, patterns: Any, *, base_dir: Optional[str] = None, id: str = "files", mode: str = "code",  # noqa: A002
+                             fail_on_error: Optional[bool] = None) -> "CliReportsBuilder":
+        """JSON files by path or glob (``*``, ``**``), relative to ``base_dir`` (default: the current directory); watched."""
+        return self.add_definition_source(FilesSource(patterns, base_dir=base_dir, id=id, mode=mode), fail_on_error=fail_on_error)
+
+    def add_definition_directory(self, directory: str, *, recursive: bool = False, base_dir: Optional[str] = None, id: str = "directory",  # noqa: A002
+                                 mode: str = "code", fail_on_error: Optional[bool] = None) -> "CliReportsBuilder":
+        """Every ``*.json`` of a directory; watched."""
+        return self.add_definition_source(DirectorySource(directory, recursive=recursive, base_dir=base_dir, id=id, mode=mode), fail_on_error=fail_on_error)
+
+    def add_package_definitions(self, package: str, folder: str = "reports", *, id: Optional[str] = None, mode: str = "code",  # noqa: A002
+                                fail_on_error: Optional[bool] = None) -> "CliReportsBuilder":
+        """The ``*.json`` files of a folder of an installed package (``importlib.resources``)."""
+        return self.add_definition_source(PackageSource(package, folder, id=id, mode=mode), fail_on_error=fail_on_error)
+
+    def add_definition_url(self, url: str, *, refresh_minutes: float = 15, headers: Optional[Dict[str, str]] = None, id: Optional[str] = None,  # noqa: A002
+                           mode: str = "code", fail_on_error: Optional[bool] = False, fetcher: Any = None) -> "CliReportsBuilder":
+        """An https address of a definition or a list (the limits of ``reports import --url``); refreshed every ``refresh_minutes``;
+        the last good copy is kept. Failing does not stop the start unless ``fail_on_error=True``."""
+        return self.add_definition_source(UrlSource(url, refresh_minutes=refresh_minutes, headers=headers, id=id, mode=mode,
+                                                    fail_on_error=fail_on_error, fetcher=fetcher), fail_on_error=fail_on_error)
+
+    def state_dir(self, directory: str) -> "CliReportsBuilder":
+        """Where the plugin keeps the seeded ids and the last good copies of URL sources (default ``./qcli-data/reports/state``)."""
+        self._state_dir = directory
+        return self
+
+    def use_definition_settings(self, spec: Callable[[], Dict[str, Any]]) -> "CliReportsBuilder":
+        """Sources made of settings: ``spec()`` answers ``{files, directory, urls, token, mode, base_dir}``; rebuilt when it changes."""
+        self._settings_sources = spec
         return self
 
     def add_data_provider(self, provider: IReportDataProvider) -> "CliReportsBuilder":
@@ -301,7 +372,7 @@ class CliReportsBuilder:
             store, self._files_dir or os.path.join(os.getcwd(), "qcli-data", "reports", "files"), self._secret or secrets.token_hex(32),
             settings=self._settings, now=self._clock, logger=self._logger, audit=self._audit, data_explorer=self._de,
             messaging=self._messaging, services=self._services, event_bus=self._bus, scheduler=self._scheduler,
-            background=self._background, delivery=self._delivery, public_base_url=self._base_url,
+            background=self._background, delivery=self._delivery, public_base_url=self._base_url, state_dir=self._state_dir,
         )
         for provider in self._providers:
             service.add_data_provider(provider)
@@ -311,8 +382,13 @@ class CliReportsBuilder:
             service.add_exporter(e)
         for r in self._reports:
             service.add(r)
-        for fn in self._startups:
-            fn(service)
+        for src, fail in self._def_sources:
+            service.add_definition_source(src, fail)
+        if self._settings_sources is not None:
+            service.definition_sources.configure_settings(self._settings_sources)
+        with service.adding_source("plugins"):
+            for fn in self._startups:
+                fn(service)
         page = reports_page(self._console_dir)
         return CliReportsPlugin(
             prefix=REPORTS_PREFIX, router=create_reports_router(service), service=service,

@@ -54,7 +54,7 @@ def _tz(args: Dict[str, Any]) -> str:
 
 class ReportsMcpToolProvider:
     """Reads: ``reports_list``, ``reports_get``, ``reports_run``, ``reports_export``, ``reports_providers``, ``reports_sources``,
-    ``reports_schema``. Changes: ``reports_create``, ``reports_update``, ``reports_delete``, ``reports_preview``, ``reports_compile``,
+    ``reports_schema``, ``reports_origins``. Changes: ``reports_create``, ``reports_update``, ``reports_delete``, ``reports_preview``, ``reports_compile``,
     ``reports_schedule_create|update|delete``."""
 
     name = "reports"
@@ -101,6 +101,11 @@ class ReportsMcpToolProvider:
 
         async def schema(args: Dict[str, Any], ctx: McpCallContext) -> McpToolResult:
             return _json(await s.source_schema(str(args.get("provider") or ""), str(args.get("source") or ""), caller(ctx)))
+
+        async def origins(args: Dict[str, Any], ctx: McpCallContext) -> McpToolResult:
+            items = await s.list_definition_sources(caller(ctx))
+            lines = [f"{i['id']} ({i['kind']}, {i['mode']}): {i['reports']} reports" + (f" - ERROR {i['error']}" if i.get("error") else "") for i in items]
+            return _json(items, "\n".join(lines) or "No definition sources")
 
         async def create(args: Dict[str, Any], ctx: McpCallContext) -> McpToolResult:
             return _json(await s.create_report(args.get("definition"), caller(ctx)))
@@ -162,6 +167,8 @@ class ReportsMcpToolProvider:
                     object_schema({"provider": {"type": "string", "description": "Only this provider"}}), _guarded(sources), [P.WRITE], dict(READ_ONLY)),
             McpTool("reports_schema", "The tables and columns of a source, for the visual builder and column pickers",
                     object_schema({"provider": {"type": "string"}, "source": {"type": "string"}}, ["provider", "source"]), _guarded(schema), [P.WRITE], dict(READ_ONLY)),
+            McpTool("reports_origins", "The report definition sources (configuration, files, directories, packages, URLs, host-made): id, title, kind, mode, number of reports, last load and the last error",
+                    object_schema({}), _guarded(origins), [P.ADMIN], dict(READ_ONLY)),
             McpTool("reports_create", "Creates a report from a full definition (validated like the API: an error names the path to fix)",
                     object_schema({"definition": definition}, ["definition"]), _guarded(create), [P.WRITE]),
             McpTool("reports_update", "Replaces a report with a full definition; it must carry the current version (409 stale_version otherwise)",

@@ -4,6 +4,7 @@ signed links (section 8), schedules and their delivery (section 10), favorites, 
 from __future__ import annotations
 
 import asyncio
+from contextlib import contextmanager
 import base64
 import hashlib
 import hmac
@@ -15,8 +16,9 @@ import time
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Any, Awaitable, Callable, Dict, List, Optional
+from typing import Any, Awaitable, Callable, Dict, Iterator, List, Optional
 
+from .definition_sources import DefinitionSourceManager
 from .exporters import BUILTIN_EXPORTERS, export_file_name
 from .formatting import format_stat
 from .model import IReportExporter, ReportError
@@ -133,7 +135,7 @@ class ReportsService:
         data_explorer: Optional[Callable[[], Any]] = None, messaging: Optional[Callable[[], Any]] = None,
         services: Optional[Callable[[], Any]] = None, event_bus: Optional[Callable[[], Any]] = None,
         scheduler: Optional[Callable[[], Any]] = None, background: bool = True, delivery: Optional[ICliReportDelivery] = None,
-        public_base_url: Optional[str] = None,
+        public_base_url: Optional[str] = None, state_dir: Optional[str] = None,
     ) -> None:
         self.store = store
         self.files_dir = files_dir
@@ -151,6 +153,13 @@ class ReportsService:
         self.delivery = delivery
         self.public_base_url = public_base_url
         self.code_reports: Dict[str, Json] = {}
+        #: Who defined each code report: ``("code", None)`` for ``add`` or ``(source id, detail)``.
+        self.owners: Dict[str, "tuple[str, Optional[str]]"] = {}
+        self._adding_source = "code"
+        #: ``originSource`` / ``originDetail`` of the reports that came from a definition source (code or seeded).
+        self.origins: Dict[str, Json] = {}
+        self.definition_sources = DefinitionSourceManager(
+            self, state_dir or os.path.join(os.getcwd(), "qcli-data", "reports", "state"))
         self.exporters: Dict[str, IReportExporter] = {e.format: e for e in BUILTIN_EXPORTERS}
         self.providers: Dict[str, IReportDataProvider] = {}
         self.code = CodeProvider()
@@ -202,7 +211,31 @@ class ReportsService:
 
     def add(self, definition: Json) -> None:
         d = validate_definition({**definition, "origin": "code", "version": definition.get("version", 1)})
+        owner = self.owners.get(d["id"])
+        if owner and owner[0] not in ("code", "plugins"):
+            raise ValueError(f'the report "{d["id"]}" is already defined by the definition source {owner[0]}')
         self.code_reports[d["id"]] = {**d, "origin": "code"}
+        self.owners[d["id"]] = (self._adding_source, None)
+        self.origins[d["id"]] = {"source": self._adding_source}
+
+    @contextmanager
+    def adding_source(self, source: str) -> Iterator[None]:
+        """The reports ``add`` takes meanwhile are marked as coming from ``source`` (``plugins`` for the ones other plugins ship)."""
+        before = self._adding_source
+        self._adding_source = source
+        try:
+            yield
+        finally:
+            self._adding_source = before
+
+    def add_definition_source(self, source: Any, fail_on_error: Optional[bool] = None) -> None:
+        """A report definition source (:class:`~.definition_sources.ReportDefinitionSource`): loaded when the service starts (a
+        failing one stops the start unless ``fail_on_error`` is false), watched when it can be."""
+        self.definition_sources.add(source, fail_on_error)
+
+    async def add_definition_source_now(self, source: Any, fail_on_error: Optional[bool] = None) -> None:
+        """As :meth:`add_definition_source`, after the service started: loaded right away."""
+        await self.definition_sources.add_now(source, fail_on_error)
 
     def add_data_provider(self, provider: IReportDataProvider) -> None:
         validate_provider(provider)
@@ -356,7 +389,7 @@ class ReportsService:
             if (not d.get("requiredPermission") or caller.can(d["requiredPermission"]))
             and (not q or q in f"{d['id']} {d['title']} {d.get('description') or ''} {d.get('category') or ''}".lower())
             and (not query.get("category") or d.get("category") == query["category"])
-            and (not query.get("origin") or d["origin"] == query["origin"])
+            and (not query.get("origin") or d["origin"] == query["origin"] or self.origins.get(d["id"], {}).get("source") == query["origin"])
             and (not query.get("favorite") or d["id"] in favorites)
         ]
         items.sort(key=lambda d: (d["title"].casefold(), d["id"]))
@@ -369,6 +402,7 @@ class ReportsService:
                 if d.get(k):
                     item[k] = d[k]
             item.update({"origin": d["origin"], "version": d["version"]})
+            item.update(self._origin_fields(d["id"]))
             for k in ("requiredPermission", "updatedAt"):
                 if d.get(k):
                     item[k] = d[k]
@@ -380,10 +414,19 @@ class ReportsService:
         self.require(caller, P.READ)
         return sorted({d["category"] for d in await self._all_definitions() if d.get("category") and (not d.get("requiredPermission") or caller.can(d["requiredPermission"]))})
 
+    def _origin_fields(self, id_: str) -> Json:
+        info = self.origins.get(id_)
+        if not info:
+            return {}
+        out: Json = {"originSource": info["source"]}
+        if info.get("detail"):
+            out["originDetail"] = info["detail"]
+        return out
+
     async def get_report(self, id_: str, caller: ReportsCaller) -> Json:
         d = await self._require_definition(id_)
         self._require_access(d, caller, P.READ)
-        return d
+        return {**d, **self._origin_fields(id_)}
 
     def _stamp(self, d: Json, caller: ReportsCaller, version: int, created_at: Optional[str] = None) -> Json:
         now = self._iso()
@@ -435,6 +478,7 @@ class ReportsService:
         await self._remove_run_files(await self.store.delete_runs(report_id=id_))
         await self.store.delete_favorites(id_)
         await self.store.delete_definition(id_)
+        self.origins.pop(id_, None)
         await self._audit("reports.report.delete", caller, f"reports:report/{id_}", f"Report deleted: {d['title']}", {"id": id_})
         await self._publish_changed()
 
@@ -473,7 +517,9 @@ class ReportsService:
         return saved
 
     async def definition_json(self, id_: str, caller: ReportsCaller) -> Json:
-        return await self.get_report(id_, caller)
+        d = await self._require_definition(id_)
+        self._require_access(d, caller, P.READ)
+        return d
 
     async def preview(self, body: Optional[Json], caller: ReportsCaller) -> Json:
         self.require(caller, P.WRITE)
@@ -1016,6 +1062,7 @@ class ReportsService:
         if self._started:
             return
         await self.store.ready()
+        await self.definition_sources.start()
         self._started = True
         if not self.background:
             return
@@ -1059,9 +1106,26 @@ class ReportsService:
         for t in self._tasks:
             t.cancel()
         self._tasks.clear()
+        self.definition_sources.dispose()
         if self._unsubscribe:
             self._unsubscribe()
             self._unsubscribe = None
+
+    # ------------------------------------------------------------ definition sources
+
+    async def list_definition_sources(self, caller: ReportsCaller) -> List[Json]:
+        self.require(caller, P.ADMIN)
+        await self.start()
+        return self.definition_sources.list()
+
+    async def reload_definition_source(self, id_: str, caller: ReportsCaller) -> Json:
+        """Reloads one source now; answers its row (with ``error`` when the load failed: the previous reports stay)."""
+        self.require(caller, P.ADMIN)
+        await self.start()
+        row = await self.definition_sources.reload(id_)
+        await self._audit("reports.definition-source.reload", caller, f"reports:definition-source/{id_}", f"Definition source reloaded: {id_}",
+                          {"id": id_, "error": row.get("error")})
+        return row
 
     # ------------------------------------------------------------ capabilities
 

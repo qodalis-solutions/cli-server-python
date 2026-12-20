@@ -198,6 +198,42 @@ class _Definition(ReportsProcessor):
         return 0
 
 
+class _Origins(Group):
+    command = "origins"
+    description = "The report definition sources: id, title, kind, mode, reports, loaded, error; reports origins reload <id> reloads one"
+    required_permissions = ["reports:admin"]
+    parameters = [JSON_FLAG]
+
+    async def run(self, command: CliProcessCommand, out: CliOutput) -> Optional[int]:
+        items = await self.service.list_definition_sources(terminal_caller())
+        if flag(command, "json"):
+            out.text(json.dumps(items, indent=2, ensure_ascii=False))
+            return 0
+        if not items:
+            out.info("No definition sources.")
+            return 0
+        out.table([[s["id"], s["title"], s["kind"], s["mode"], s["reports"], s.get("lastLoadedAt") or "", s.get("error") or ""] for s in items],
+                  [col.code("Id"), col.text("Title"), col.text("Kind"), col.text("Mode"), col.number("Reports"), col.datetime("Loaded"), col.text("Error")])
+        return 0
+
+
+class _OriginsReload(ReportsProcessor):
+    command = "reload"
+    description = "Reloads a definition source now: reports origins reload <id>"
+    required_permissions = ["reports:admin"]
+
+    async def run(self, command: CliProcessCommand, out: CliOutput) -> Optional[int]:
+        ids = positionals(command)
+        if not ids:
+            raise UsageError("usage: reports origins reload <id>")
+        row = await self.service.reload_definition_source(ids[0], terminal_caller())
+        if row.get("error"):
+            out.error(row["error"])
+            return 1
+        out.success(f"Reloaded {row['id']}: {row['reports']} report{'' if row['reports'] == 1 else 's'}.")
+        return 0
+
+
 class _Schedules(Group):
     command = "schedules"
     description = "The schedules of a report (reports schedules <id>), and add, rm, enable, disable, run"
@@ -260,6 +296,7 @@ class CliReportsCommandProcessor(CliCommandProcessor):
             _ParamsGroup(s, [author.ParamsAdd(s), author.ParamsRm(s)]),
             _DatasetsGroup(s, [author.DatasetsAdd(s), author.DatasetsEdit(s), author.DatasetsRm(s)]),
             _BlocksGroup(s, [author.BlocksAdd(s), author.BlocksEdit(s), author.BlocksRm(s), author.BlocksMove(s)]),
+            _Origins(s, [_OriginsReload(s)]),
             _Schedule(s, [author.SchedulesRun(s)]),
             _Schedules(s, [author.SchedulesAdd(s), author.SchedulesRm(s), author.SchedulesEnable(s), author.SchedulesDisable(s), author.SchedulesRun(s)]),
         ]

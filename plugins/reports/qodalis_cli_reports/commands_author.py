@@ -937,7 +937,7 @@ def _is_public(address: str) -> bool:
     return not (ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast or ip.is_unspecified)
 
 
-def _http_get(url: str) -> bytes:
+def _http_get(url: str, headers: Optional[dict] = None, label: str = "--url") -> bytes:
     """GET ``url`` without following redirects, 15 s timeout, at most 1 MB (read in chunks and cut off at the limit)."""
     import urllib.error
     import urllib.request
@@ -948,7 +948,7 @@ def _http_get(url: str) -> bytes:
 
     opener = urllib.request.build_opener(NoRedirect)
     try:
-        with opener.open(urllib.request.Request(url, headers={"Accept": "application/json"}), timeout=IMPORT_TIMEOUT) as r:  # noqa: S310
+        with opener.open(urllib.request.Request(url, headers={"Accept": "application/json", **(headers or {})}), timeout=IMPORT_TIMEOUT) as r:  # noqa: S310
             chunks: List[bytes] = []
             size = 0
             while size <= MAX_IMPORT_BYTES:
@@ -959,14 +959,14 @@ def _http_get(url: str) -> bytes:
                 size += len(chunk)
     except urllib.error.HTTPError as e:
         if 300 <= e.code < 400:
-            raise UsageError("--url redirects elsewhere; redirects are refused: give the final address") from None
-        raise UsageError(f"--url answered {e.code}") from None
+            raise UsageError(f"{label} redirects elsewhere; redirects are refused: give the final address") from None
+        raise UsageError(f"{label} answered {e.code}") from None
     except (urllib.error.URLError, OSError) as e:
-        raise UsageError(f"--url could not be read: {getattr(e, 'reason', None) or e}") from None
+        raise UsageError(f"{label} could not be read: {getattr(e, 'reason', None) or e}") from None
     return b"".join(chunks)
 
 
-def fetch_url(url: str) -> str:
+def fetch_url(url: str, headers: Optional[dict] = None, label: str = "--url") -> str:
     """The text at an https URL: https only, never localhost or a loopback, private or link-local address (the host is resolved and
     every address checked; a literal IP too), no redirects, 15 s, at most 1 MB."""
     import ipaddress
@@ -975,9 +975,9 @@ def fetch_url(url: str) -> str:
     parts = urllib.parse.urlsplit(url)
     host = (parts.hostname or "").rstrip(".").lower()
     if parts.scheme != "https" or not host:
-        raise UsageError("--url must be an https address")
+        raise UsageError(f"{label} must be an https address")
     if host == "localhost" or host.endswith(".localhost"):
-        raise UsageError("--url must not point to localhost or a private address")
+        raise UsageError(f"{label} must not point to localhost or a private address")
     try:
         ipaddress.ip_address(host)
         addresses = [host]
@@ -985,10 +985,10 @@ def fetch_url(url: str) -> str:
         try:
             addresses = _resolve(host, parts.port or 443)
         except OSError as e:
-            raise UsageError(f"--url: cannot resolve {host}: {e}") from None
+            raise UsageError(f"{label}: cannot resolve {host}: {e}") from None
     if not addresses or not all(_is_public(a) for a in addresses):
-        raise UsageError("--url must not point to localhost or a private address")
-    data = _http_get(url)
+        raise UsageError(f"{label} must not point to localhost or a private address")
+    data = _http_get(url, headers, label)
     if len(data) > MAX_IMPORT_BYTES:
         raise UsageError("the definition is larger than 1 MB")
     return data.decode("utf-8")

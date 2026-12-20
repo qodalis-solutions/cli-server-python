@@ -185,6 +185,16 @@ def create_reports_router(service: ReportsService) -> APIRouter:
     async def source_schema(provider: str, source: str, request: Request) -> Any:
         return ok(await service.source_schema(provider, source, caller_of(request)))
 
+    @router.get("/definition-sources")
+    @guarded
+    async def definition_sources(request: Request) -> Any:
+        return ok(await service.list_definition_sources(caller_of(request)))
+
+    @router.post("/definition-sources/{source_id}/reload")
+    @guarded
+    async def reload_definition_source(source_id: str, request: Request) -> Any:
+        return ok(await service.reload_definition_source(source_id, caller_of(request)))
+
     @router.get("/{report_id}")
     @guarded
     async def get_report(report_id: str, request: Request) -> Any:
