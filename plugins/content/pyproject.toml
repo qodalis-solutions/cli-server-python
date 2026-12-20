@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "qodalis-cli-server-plugin-content"
-version = "1.0.0b50"
+version = "1.0.0b51"
 description = "Content for Qodalis CLI servers — articles and news links with slugs, scheduling, categories, tags and revisions, feed importers, moderated comments, a public API with RSS/Atom feeds and a sitemap, terminal, MCP and the Console"
 readme = "README.md"
 license = "MIT"
