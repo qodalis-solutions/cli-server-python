@@ -186,6 +186,8 @@ class CliReportsBuilder:
         self._def_sources: List[tuple] = []
         self._state_dir: Optional[str] = None
         self._settings_sources: Optional[Callable[[], Dict[str, Any]]] = None
+        self._work_poll_ms: Optional[float] = None
+        self._wait_poll_ms: Optional[float] = None
 
     def use_memory(self) -> "CliReportsBuilder":
         self._store = MemoryReportsStore()
@@ -354,6 +356,16 @@ class CliReportsBuilder:
         self._startups.append(fn)
         return self
 
+    def work_poll(self, ms: float) -> "CliReportsBuilder":
+        """Milliseconds between looks at the work handed to this process (default 5000; 0: no loop, ``service.process_work()`` by hand)."""
+        self._work_poll_ms = ms
+        return self
+
+    def wait_poll(self, ms: float) -> "CliReportsBuilder":
+        """Milliseconds a waiting caller looks at a run handed to a worker (default 1000)."""
+        self._wait_poll_ms = ms
+        return self
+
     def background(self, enabled: bool = True) -> "CliReportsBuilder":
         """Whether this process runs the background work: schedule jobs and the retention cleanup (default true). Split API and
         worker: ``False`` in the API."""
@@ -373,6 +385,7 @@ class CliReportsBuilder:
             settings=self._settings, now=self._clock, logger=self._logger, audit=self._audit, data_explorer=self._de,
             messaging=self._messaging, services=self._services, event_bus=self._bus, scheduler=self._scheduler,
             background=self._background, delivery=self._delivery, public_base_url=self._base_url, state_dir=self._state_dir,
+            work_poll_ms=self._work_poll_ms, wait_poll_ms=self._wait_poll_ms,
         )
         for provider in self._providers:
             service.add_data_provider(provider)

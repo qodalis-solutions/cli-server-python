@@ -14,7 +14,7 @@ from fastapi.responses import JSONResponse
 from .model import ReportError
 from .origin import origin_of, set_origin
 from .records import SYSTEM_CALLER, ReportsCaller, ReportsPermissions as P
-from .service import ExportedFile, ReportsService
+from .service import ExportedFile, QueuedWork, ReportsService
 
 REPORTS_PREFIX = "/api/v1/qcli/reports"
 REPORTS_FILES_PREFIX = "/api/qcli/reports/files"
@@ -123,6 +123,10 @@ def send_file(file: ExportedFile) -> Response:
     })
 
 
+def _flag(v: Optional[str]) -> Optional[bool]:
+    return None if v is None else v == "true"
+
+
 def create_reports_router(service: ReportsService) -> APIRouter:
     async def ready(request: Request) -> None:
         await service.start()
@@ -132,6 +136,10 @@ def create_reports_router(service: ReportsService) -> APIRouter:
 
     def ok(value: Any, status: int = 200) -> JSONResponse:
         return JSONResponse(value, status_code=status)
+
+    def send_or_queue(result: Any) -> Response:
+        """The file, or the export handed to a worker (202 ``{ runId, reportId, status, format }``)."""
+        return ok(dict(result), 202) if isinstance(result, QueuedWork) else send_file(result)
 
     def no_content() -> Response:
         return Response(status_code=204)
@@ -195,6 +203,12 @@ def create_reports_router(service: ReportsService) -> APIRouter:
     async def reload_definition_source(source_id: str, request: Request) -> Any:
         return ok(await service.reload_definition_source(source_id, caller_of(request)))
 
+    # ``GET /reports/runs/{runId}``: a run handed to a worker (declared before ``/{report_id}/...`` so ``runs`` is the path here)
+    @router.get("/runs/{run_id}")
+    @guarded
+    async def run_status(run_id: str, request: Request) -> Any:
+        return ok(await service.run_status(run_id, caller_of(request)))
+
     @router.get("/{report_id}")
     @guarded
     async def get_report(report_id: str, request: Request) -> Any:
@@ -234,8 +248,24 @@ def create_reports_router(service: ReportsService) -> APIRouter:
         q = request.query_params
         query = {"format": _text(q.get("format")), "params": params_of(q.get("params")), "timeZone": _text(q.get("timeZone")),
                  "dataset": _text(q.get("dataset")), "block": _text(q.get("block")), "separator": _text(q.get("separator")),
-                 "pageSize": _text(q.get("pageSize")), "landscape": None if q.get("landscape") is None else q.get("landscape") == "true"}
-        return send_file(await service.export_report(report_id, query, caller_of(request)))
+                 "pageSize": _text(q.get("pageSize")), "landscape": _flag(q.get("landscape"))}
+        return send_or_queue(await service.export_report_or_queue(report_id, query, caller_of(request)))
+
+    @router.post("/{report_id}/export")
+    @guarded
+    async def export_post(report_id: str, request: Request) -> Any:
+        b = await json_body(request)
+        if "params" in b and not isinstance(b["params"], dict):
+            raise ReportError.of("invalid_parameter", "params must be a JSON object", {"parameter": "params"})
+
+        def text(key: str) -> Optional[str]:
+            v = b.get(key)
+            return v if isinstance(v, str) and v else None
+
+        landscape = b.get("landscape")
+        query = {"format": text("format"), "params": b.get("params") or {}, "timeZone": text("timeZone"), "dataset": text("dataset"), "block": text("block"),
+                 "separator": text("separator"), "pageSize": text("pageSize"), "landscape": landscape if isinstance(landscape, bool) else None}
+        return send_or_queue(await service.export_report_or_queue(report_id, query, caller_of(request)))
 
     @router.get("/{report_id}/runs")
     @guarded
@@ -253,8 +283,8 @@ def create_reports_router(service: ReportsService) -> APIRouter:
     async def export_run(report_id: str, run_id: str, request: Request) -> Any:
         q = request.query_params
         query = {"format": _text(q.get("format")), "dataset": _text(q.get("dataset")), "block": _text(q.get("block")), "separator": _text(q.get("separator")),
-                 "pageSize": _text(q.get("pageSize")), "landscape": None if q.get("landscape") is None else q.get("landscape") == "true"}
-        return send_file(await service.export_stored_run(report_id, run_id, query, caller_of(request)))
+                 "pageSize": _text(q.get("pageSize")), "landscape": _flag(q.get("landscape"))}
+        return send_or_queue(await service.export_stored_run_or_queue(report_id, run_id, query, caller_of(request)))
 
     @router.post("/{report_id}/runs/{run_id}/link")
     @guarded
@@ -285,7 +315,10 @@ def create_reports_router(service: ReportsService) -> APIRouter:
     @router.post("/{report_id}/schedules/{schedule_id}/run-now")
     @guarded
     async def run_now(report_id: str, schedule_id: str, request: Request) -> Any:
-        return ok(await service.run_schedule_now(report_id, schedule_id, caller_of(request)))
+        result = await service.run_schedule_now(report_id, schedule_id, caller_of(request))
+        if isinstance(result, QueuedWork):
+            return ok({"queued": True, "job": result["job"], "runId": result["runId"]}, 202)
+        return ok(result)
 
     @router.put("/{report_id}/favorite")
     @guarded

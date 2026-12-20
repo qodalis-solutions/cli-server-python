@@ -16,6 +16,8 @@ class MemoryReportsStore(ReportsStore):
         self._runs: Dict[str, Record] = {}
         self._schedules: Dict[str, Record] = {}
         self._favorites: Dict[str, Set[str]] = {}
+        self._workers: Dict[str, Record] = {}
+        self._claims: Dict[str, str] = {}
 
     async def list_definitions(self) -> List[Record]:
         return [copy.deepcopy(d) for d in self._definitions.values()]
@@ -45,6 +47,31 @@ class MemoryReportsStore(ReportsStore):
             r["files"] = copy.deepcopy(files)
         if data is not ...:
             r["data"] = copy.deepcopy(data)
+
+    async def replace_run(self, run: Record) -> None:
+        if run["id"] in self._runs:
+            self._runs[run["id"]] = copy.deepcopy(run)
+
+    async def list_work(self, statuses: List[str], limit: int) -> List[Record]:
+        found = sorted((r for r in self._runs.values() if r["status"] in statuses), key=lambda r: (r["startedAt"], r["id"]))
+        return [copy.deepcopy(r) for r in found[:limit]]
+
+    async def claim_run(self, id_: str, worker: str) -> bool:
+        r = self._runs.get(id_)
+        if r is None or r["status"] != "queued":
+            return False
+        r["status"] = "running"
+        self._claims[id_] = worker
+        return True
+
+    async def save_worker(self, worker: Record) -> None:
+        self._workers[worker["id"]] = copy.deepcopy(worker)
+
+    async def delete_worker(self, id_: str) -> None:
+        self._workers.pop(id_, None)
+
+    async def list_workers(self) -> List[Record]:
+        return [copy.deepcopy(w) for w in self._workers.values()]
 
     async def get_run(self, id_: str) -> Optional[Record]:
         r = self._runs.get(id_)

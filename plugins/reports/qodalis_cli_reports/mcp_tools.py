@@ -13,7 +13,7 @@ from .controller import caller_from_auth
 from .model import ReportError
 from .origin import origin_of, using_origin
 from .records import ReportsPermissions as P
-from .service import ReportsService
+from .service import QueuedWork, ReportsService
 
 #: Rows each dataset of ``reports_run`` returns.
 MCP_ROWS = 50
@@ -53,7 +53,7 @@ def _tz(args: Dict[str, Any]) -> str:
 
 
 class ReportsMcpToolProvider:
-    """Reads: ``reports_list``, ``reports_get``, ``reports_run``, ``reports_export``, ``reports_providers``, ``reports_sources``,
+    """Reads: ``reports_list``, ``reports_get``, ``reports_run``, ``reports_export``, ``reports_run_status``, ``reports_providers``, ``reports_sources``,
     ``reports_schema``, ``reports_origins``. Changes: ``reports_create``, ``reports_update``, ``reports_delete``, ``reports_preview``, ``reports_compile``,
     ``reports_schedule_create|update|delete``."""
 
@@ -89,9 +89,18 @@ class ReportsMcpToolProvider:
         async def export(args: Dict[str, Any], ctx: McpCallContext) -> McpToolResult:
             rid, fmt = str(args.get("id") or ""), str(args.get("format") or "")
             c = caller(ctx)
-            file = await s.export_report(rid, {"format": fmt, "params": _params(args), "timeZone": _tz(args), "dataset": args.get("dataset"), "block": args.get("block")}, c)
+            result = await s.export_report_or_queue(rid, {"format": fmt, "params": _params(args), "timeZone": _tz(args), "dataset": args.get("dataset"), "block": args.get("block")}, c)
+            if isinstance(result, QueuedWork):
+                return _json({"status": "queued", "runId": result["runId"]}, f"Queued: a worker makes the {fmt} file (run {result['runId']}). Ask reports_run_status for it")
+            file = result
             link = await s.create_link(rid, file.run["id"], {"format": fmt}, c)
             return _json({"name": file.name, "size": len(file.bytes), "url": link["url"], "expiresAt": link["expiresAt"]}, f"{file.name}: {link['url']} (until {link['expiresAt']})")
+
+        async def run_status(args: Dict[str, Any], ctx: McpCallContext) -> McpToolResult:
+            view = await s.run_status(str(args.get("runId") or ""), caller(ctx))
+            text = (f"{view['file']['name']}: {view['file']['url']} (until {view['file']['expiresAt']})" if view["status"] == "done" and view.get("file")
+                    else f"Run {view['runId']}: {view['status']}" + (f" ({view['error']['message']})" if view.get("error") else ""))
+            return _json(view, text)
 
         async def providers(args: Dict[str, Any], ctx: McpCallContext) -> McpToolResult:
             return _json(s.provider_list(caller(ctx)))
@@ -158,10 +167,12 @@ class ReportsMcpToolProvider:
                     "(a date range: a preset such as last-7-days or { from, to }); timeZone: IANA, default UTC",
                     object_schema({"id": rid, "params": {"type": "object", "description": "Parameter values by key"}, "timeZone": {"type": "string", "description": "IANA time zone, default UTC"}}, ["id"]),
                     _guarded(run), [P.RUN], dict(READ_ONLY)),
-            McpTool("reports_export", "Runs a report, exports it (csv, json, html, svg, xlsx, pdf or png) and returns a signed download link that works without signing in",
+            McpTool("reports_export", "Runs a report, exports it (csv, json, html, svg, xlsx, pdf or png) and returns a signed download link that works without signing in; a format only a worker makes answers { status: queued, runId } (follow it with reports_run_status)",
                     object_schema({"id": rid, "format": {"type": "string", "description": "csv, json, html, svg, xlsx, pdf or png"}, "params": {"type": "object", "description": "Parameter values by key"},
                                    "timeZone": {"type": "string"}, "dataset": {"type": "string", "description": "csv: one dataset"}, "block": {"type": "string", "description": "svg, png: one chart block"}}, ["id", "format"]),
                     _guarded(export), [P.RUN], dict(READ_ONLY)),
+            McpTool("reports_run_status", "How a run handed to a worker is going (an export in a format only the worker makes): queued, running, done (with the signed download link) or failed (with the error)",
+                    object_schema({"runId": {"type": "string", "description": "The runId reports_export answered"}}, ["runId"]), _guarded(run_status), [P.READ], dict(READ_ONLY)),
             McpTool("reports_providers", "The data providers reports can read from (data-explorer, code, and any a plugin adds)", object_schema({}), _guarded(providers), [P.WRITE], dict(READ_ONLY)),
             McpTool("reports_sources", "The sources of the data providers you may use, with their query language, dialect and capabilities (query, builder, schema, parameters)",
                     object_schema({"provider": {"type": "string", "description": "Only this provider"}}), _guarded(sources), [P.WRITE], dict(READ_ONLY)),

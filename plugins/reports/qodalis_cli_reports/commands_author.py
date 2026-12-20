@@ -1180,5 +1180,8 @@ class SchedulesRun(_ScheduleAction):
 
     async def act(self, rid: str, sid: str, caller: Any, command: CliProcessCommand, out: CliOutput) -> Optional[int]:
         run = await self.service.run_schedule_now(rid, sid, caller)
+        if "queued" in run or "job" in run:
+            out.success(f"Queued: runs in the worker (run {run['runId']}).")
+            return 0
         out.success(f"Ran {run['reportTitle']}: {run['status']} (run {run['id']}).")
         return 0

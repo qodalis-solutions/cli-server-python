@@ -1,19 +1,19 @@
 """The reports plugin's schema as migrations (source ``qcli-reports``), the same tables in every dialect: ``QcliReports``,
-``QcliReportRuns``, ``QcliReportSchedules`` and ``QcliReportFavorites`` (prefix and names are options). Times are kept as the
+``QcliReportRuns``, ``QcliReportSchedules``, ``QcliReportFavorites`` and ``QcliReportWorkers`` (prefix and names are options). Times are kept as the
 API's ISO text (fixed width, ``yyyy-MM-ddTHH:mm:ss.fffZ``), so they sort as text and round-trip unchanged."""
 
 from __future__ import annotations
 
 from typing import Optional
 
-from qodalis_cli_databases import CliMigration, CodeSource, code_source, quote_ident, quote_table, table_exists
+from qodalis_cli_databases import CliMigration, CodeSource, code_source, column_exists, quote_ident, quote_table, table_exists
 from qodalis_cli_databases.connection import CliSqlSession
 from qodalis_cli_server_abstractions import CliTableNameOptions, qcli_table_name
 
 REPORTS_MIGRATION_SOURCE = "qcli-reports"
 
 #: The base name of every table (``Qcli`` + base is the default name).
-TABLE_BASES = ("Reports", "ReportRuns", "ReportSchedules", "ReportFavorites")
+TABLE_BASES = ("Reports", "ReportRuns", "ReportSchedules", "ReportFavorites", "ReportWorkers")
 
 _TYPES = {
     "postgres": {"id": "varchar(64)", "s": "varchar(200)", "title": "varchar(500)", "long": "text", "time": "varchar(32)", "int": "integer", "bool": "integer"},
@@ -78,4 +78,19 @@ def reports_migrations(names: dict[str, str], schema: Optional[str] = None) -> C
             if await table_exists(db, names[base], schema):
                 await db.exec(f"DROP TABLE {quote_table(db.dialect, names[base], schema)}")
 
-    return code_source(REPORTS_MIGRATION_SOURCE, [CliMigration("1", "reports tables", up, down)])
+    async def up2(db: CliSqlSession) -> None:
+        """Work handed to workers (contract section 18): the claiming process of a run, and the workers' heartbeat."""
+        d = db.dialect
+        t = _TYPES[d]
+        q = lambda name: quote_ident(d, name)  # noqa: E731
+        if not await column_exists(db, names["ReportRuns"], "Worker", schema):
+            await db.exec(f"ALTER TABLE {quote_table(d, names['ReportRuns'], schema)} ADD {'' if d == 'mssql' else 'COLUMN '}{q('Worker')} {t['id']} NULL")
+        if not await table_exists(db, names["ReportWorkers"], schema):
+            await db.exec(f"CREATE TABLE {quote_table(d, names['ReportWorkers'], schema)} ({q('Id')} {t['id']} NOT NULL, {q('Formats')} {t['long']} NOT NULL, "
+                          f"{q('At')} {t['time']} NOT NULL, CONSTRAINT {q('PK_' + names['ReportWorkers'])} PRIMARY KEY ({q('Id')}))")
+
+    async def down2(db: CliSqlSession) -> None:
+        if await table_exists(db, names["ReportWorkers"], schema):
+            await db.exec(f"DROP TABLE {quote_table(db.dialect, names['ReportWorkers'], schema)}")
+
+    return code_source(REPORTS_MIGRATION_SOURCE, [CliMigration("1", "reports tables", up, down), CliMigration("2", "work handed to workers", up2, down2)])

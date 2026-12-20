@@ -49,6 +49,28 @@ class ReportsStore(ABC):
     async def delete_runs(self, before: Optional[str] = None, report_id: Optional[str] = None) -> List[str]:
         """Deletes the runs started before ``before`` (or all of a report's); returns their ids (for their files)."""
 
+    @abstractmethod
+    async def replace_run(self, run: Record) -> None:
+        """Overwrites a stored run (a run handed to a worker finishing: status, summary, rows, files); nothing when it is gone."""
+
+    @abstractmethod
+    async def list_work(self, statuses: List[str], limit: int) -> List[Record]:
+        """The runs handed to workers in these statuses (``queued``, ``running``), oldest first."""
+
+    @abstractmethod
+    async def claim_run(self, id_: str, worker: str) -> bool:
+        """Takes a ``queued`` run for ``worker``; True when this call took it (atomic: two workers never both win)."""
+
+    # Workers (the heartbeat of the processes that run the background work)
+    @abstractmethod
+    async def save_worker(self, worker: Record) -> None: ...
+
+    @abstractmethod
+    async def delete_worker(self, id_: str) -> None: ...
+
+    @abstractmethod
+    async def list_workers(self) -> List[Record]: ...
+
     # Schedules
     @abstractmethod
     async def list_schedules(self, report_id: Optional[str] = None) -> List[Record]: ...
