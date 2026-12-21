@@ -118,7 +118,7 @@ class SqlReportsStore(ReportsStore):
         """Insert-if-absent, then read back: the unique key makes two processes starting together agree (the loser's insert is ignored)."""
         async def read(db: CliSqlSession) -> Optional[str]:
             d = db.dialect
-            rows = await db.query(f"SELECT {quote_ident(d, 'Value')} FROM {self._t(d, 'ReportSettings')} WHERE {quote_ident(d, 'Key')} = ?", [key])
+            rows = await db.query(f"SELECT {quote_ident(d, 'Value')} FROM {self._t(d, 'ReportSettings')} WHERE {quote_ident(d, 'Name')} = ?", [key])
             return rows[0]["Value"] if rows else None
 
         async with self.connection.session() as db:
@@ -126,7 +126,7 @@ class SqlReportsStore(ReportsStore):
             if existing:
                 return existing
             d = db.dialect
-            t, k, v = self._t(d, "ReportSettings"), quote_ident(d, "Key"), quote_ident(d, "Value")
+            t, k, v = self._t(d, "ReportSettings"), quote_ident(d, "Name"), quote_ident(d, "Value")
             try:
                 await db.query(f"INSERT INTO {t} ({k}, {v}) VALUES (?, ?)", [key, candidate])
             except Exception as exc:  # noqa: BLE001 - a lost race on the key: the other process's row wins
