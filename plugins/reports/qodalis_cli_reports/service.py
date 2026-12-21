@@ -21,6 +21,7 @@ from typing import Any, Awaitable, Callable, Dict, Iterator, List, Optional
 from .definition_sources import DefinitionSourceManager
 from .exporters import BUILTIN_EXPORTERS, export_file_name
 from .formatting import format_stat
+from .link_secret import LINK_SECRET_KEY
 from .model import IReportExporter, ReportError
 from .origin import current_origin
 from .providers import (
@@ -162,10 +163,14 @@ class ReportsService:
         scheduler: Optional[Callable[[], Any]] = None, background: bool = True, delivery: Optional[ICliReportDelivery] = None,
         public_base_url: Optional[str] = None, state_dir: Optional[str] = None,
         work_poll_ms: Optional[float] = None, wait_poll_ms: Optional[float] = None, worker_id: Optional[str] = None,
+        shared_secret: bool = False, secret_seed: Optional[Callable[[], Optional[str]]] = None,
     ) -> None:
         self.store = store
         self.files_dir = files_dir
         self.link_secret = link_secret
+        #: No configured secret: ``start`` takes the one every process on a shared store agrees on (seeded by ``secret_seed``, the older file).
+        self._shared_secret = shared_secret
+        self._secret_seed = secret_seed
         self._settings = settings
         self._now = now or (lambda: datetime.now(timezone.utc))
         self.log = logger or logging.getLogger("qcli.plugin.reports")
@@ -1423,6 +1428,10 @@ class ReportsService:
         if self._started:
             return
         await self.store.ready()
+        if self._shared_secret:
+            shared = await self.store.shared_setting(LINK_SECRET_KEY, (self._secret_seed and self._secret_seed()) or self.link_secret)
+            if shared:
+                self.link_secret = shared
         await self.definition_sources.start()
         self._started = True
         if self.scheduler is not None:

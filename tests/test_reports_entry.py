@@ -81,17 +81,18 @@ class TestOnDatabasesAndJobs:
             link = client.post(f"{V1}/reports/plans/runs/{run_id}/link", json={"format": "json"}).json()
             assert link["url"].startswith("https://qcli.test/api/qcli/reports/files/")
             assert client.get(link["url"].replace("https://qcli.test", "")).status_code == 200
-            secret_path = tmp_path / "data" / "plugin-data" / "reports" / "link-secret"
-            secret = secret_path.read_text()
-            assert len(secret.strip()) == 64
+            # on a database the secret lives in the shared store, not in a file
+            assert not (tmp_path / "data" / "plugin-data" / "reports" / "link-secret").exists()
             assert os.path.isdir(tmp_path / "data" / "reports" / "files" / run_id)
             migrations = client.get(f"{V1}/databases/main/migrations").json()
             assert "qcli-reports" in migrations["sources"]
         db = sqlite3.connect(tmp_path / "data" / "plugin-data" / "databases" / "reports.db")
         try:
             tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
-            assert {"QcliReports", "QcliReportRuns", "QcliReportSchedules", "QcliReportFavorites"} <= tables
+            assert {"QcliReports", "QcliReportRuns", "QcliReportSchedules", "QcliReportFavorites", "QcliReportSettings"} <= tables
             assert db.execute('SELECT COUNT(*) FROM "QcliReportRuns"').fetchone() == (1,)
+            secret = db.execute('SELECT "Value" FROM "QcliReportSettings" WHERE "Key" = ?', ("reports.linkSecret",)).fetchone()[0]
+            assert len(secret) == 64
             assert db.execute('SELECT "Source" FROM "QcliMigrations" WHERE "Source" = ?', ("qcli-reports",)).fetchall()
         finally:
             db.close()
@@ -103,7 +104,7 @@ class TestOnDatabasesAndJobs:
             assert client.get(f"{V1}/reports/plans/runs").json()["total"] == 1
             assert f"reports:schedule:{schedule['id']}" in [j["id"] for j in client.get(f"{V1}/jobs").json()]
             assert client.get(link["url"].replace("https://qcli.test", "")).status_code == 200
-            assert (tmp_path / "data" / "plugin-data" / "reports" / "link-secret").read_text() == secret
+            assert not (tmp_path / "data" / "plugin-data" / "reports" / "link-secret").exists()
             ran = client.post(f"{V1}/reports/plans/run", json={}).json()
             assert ran["datasets"]["d"]["rows"] == [["free", 3]]
 
