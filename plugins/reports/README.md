@@ -63,7 +63,7 @@ arguments, settings of the builder) are snake_case.
 | `timeoutSeconds` | `60` | Per run (every dataset shares it) |
 | `runRetentionDays` | `30` | Stored runs and their files are deleted after this many days (at start and every hour) |
 | `filesDir` | `""` | Export files, `<filesDir>/<runId>/<name>`; empty: `<dataDir>/reports/files` |
-| `linkSecret` | `""` | HMAC key of download links; empty: generated once and kept in `<dataDir>/plugin-data/reports/link-secret` |
+| `linkSecret` | `""` | HMAC key of download links; empty: generated once and kept in the reports database (table `QcliReportSettings`, key `reports.linkSecret`), or in `<dataDir>/plugin-data/reports/link-secret` with the in-memory store |
 
 Options of the same names are their defaults; `public_base_url`, `data_sources`, `data_providers`, `exporters`, `reports`,
 `delivery`, `background` (`False` in an API process, see below) and `configure(builder)` are read from code only
@@ -156,7 +156,9 @@ and every 5 minutes. What the API cannot do itself goes to the worker: see [API 
 A host that keeps Chromium (and the background work) out of its API runs the plugin twice: in the API with `background=False` and
 no `reports-pdf`, in a worker with `background=True` and `reports-pdf`. Both use the same reports database, the same jobs plugin
 and **the same files directory** (`filesDir`: a shared volume, the worker writes the file and the API serves its link). A process
-that cannot do a piece of work hands it to one that can; without the jobs plugin nothing changes.
+that cannot do a piece of work hands it to one that can; without the jobs plugin nothing changes. The signed links need one key in both
+processes: with a database store and no `linkSecret` it is generated once into `QcliReportSettings` (key `reports.linkSecret`), so
+the API accepts the worker's links (an older `link-secret` file seeds it); a configured `linkSecret` always wins.
 
 - **The channel** is a queue in the reports store, not the jobs scheduler (a scheduler only runs the jobs registered in its own
   process): a run in status `queued` that carries its request (`summary.work`). Every process with `background=True` and the jobs

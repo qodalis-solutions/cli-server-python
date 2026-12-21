@@ -15,6 +15,11 @@ class ReportsStore(ABC):
     async def ready(self) -> None:
         """Returns once the store is usable (the tables exist)."""
 
+    async def shared_setting(self, key: str, candidate: str) -> Optional[str]:
+        """The value kept under ``key`` shared by every process on this store: inserts ``candidate`` when there is none (atomic, so
+        processes starting together agree) and returns the stored value. None: this store is not shared (memory)."""
+        return None
+
     # UI report definitions
     @abstractmethod
     async def list_definitions(self) -> List[Record]: ...

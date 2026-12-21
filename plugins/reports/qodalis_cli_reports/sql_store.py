@@ -112,6 +112,28 @@ class SqlReportsStore(ReportsStore):
                     pass
                 raise
 
+    # -- shared settings --------------------------------------------------------------------------------------------
+
+    async def shared_setting(self, key: str, candidate: str) -> Optional[str]:
+        """Insert-if-absent, then read back: the unique key makes two processes starting together agree (the loser's insert is ignored)."""
+        async def read(db: CliSqlSession) -> Optional[str]:
+            d = db.dialect
+            rows = await db.query(f"SELECT {quote_ident(d, 'Value')} FROM {self._t(d, 'ReportSettings')} WHERE {quote_ident(d, 'Key')} = ?", [key])
+            return rows[0]["Value"] if rows else None
+
+        async with self.connection.session() as db:
+            existing = await read(db)
+            if existing:
+                return existing
+            d = db.dialect
+            t, k, v = self._t(d, "ReportSettings"), quote_ident(d, "Key"), quote_ident(d, "Value")
+            try:
+                await db.query(f"INSERT INTO {t} ({k}, {v}) VALUES (?, ?)", [key, candidate])
+            except Exception as exc:  # noqa: BLE001 - a lost race on the key: the other process's row wins
+                if not any(w in str(exc).lower() for w in ("unique", "duplicate", "primary key")):
+                    raise
+            return await read(db)
+
     # -- definitions ------------------------------------------------------------------------------------------------
 
     @staticmethod

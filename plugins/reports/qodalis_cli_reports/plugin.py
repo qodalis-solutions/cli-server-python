@@ -51,27 +51,9 @@ def settings() -> list[CliConfigSettingDefinition]:
                                    type="secret", default=""),
         CliConfigSettingDefinition(key="definitionMode", label="Definition mode", description="code: the reports of these sources are read-only code reports; seed: each is imported once as an editable report",
                                    type="enum", default="code", validation=CliConfigValidation(options=["code", "seed"])),
-        CliConfigSettingDefinition(key="linkSecret", label="Link secret", description="HMAC key of download links; empty: generated once and kept in the plugin state",
+        CliConfigSettingDefinition(key="linkSecret", label="Link secret", description="HMAC key of download links; empty: generated once and kept in the reports database (shared by an API and its workers), or in the plugin state with the in-memory store",
                                    type="string", default="", sensitive=True, validation=CliConfigValidation(max=200)),
     ]
-
-
-def _stored_secret(directory: str) -> str:
-    """The HMAC key kept in the plugin's own data directory (generated once)."""
-    path = os.path.join(directory, "link-secret")
-    try:
-        if os.path.exists(path):
-            value = open(path, encoding="utf-8").read().strip()
-            if value:
-                return value
-        os.makedirs(directory, exist_ok=True)
-        value = secrets.token_hex(32)
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write(value)
-        return value
-    except OSError:
-        return secrets.token_hex(32)
 
 
 async def create_plugin(context: Any) -> Any:
@@ -103,7 +85,10 @@ async def create_plugin(context: Any) -> Any:
                                                  timeout_seconds=number("timeoutSeconds", DEFAULT_SETTINGS.timeout_seconds),
                                                  run_retention_days=number("runRetentionDays", DEFAULT_SETTINGS.run_retention_days)))
     builder.files_dir(text("filesDir") or os.path.join(context.server_data_dir, "reports", "files"))
-    builder.link_secret(text("linkSecret") or _stored_secret(context.data_dir))
+    if text("linkSecret"):
+        builder.link_secret(text("linkSecret"))
+    else:
+        builder.link_secret_state_dir(context.data_dir)
     builder.use_data_explorer(lambda: service("data-explorer"))
     builder.use_messaging(lambda: service("messaging"))
     builder.use_services(lambda: Services(service, services.has))

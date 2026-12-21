@@ -18,6 +18,7 @@ from .definition_sources import (
     ConfigurationSource, DirectorySource, FilesSource, PackageSource, UrlSource, ATTENTION_SOURCE,
 )
 from .controller import REPORTS_FILES_PREFIX, REPORTS_PERMISSION_ENTRIES, REPORTS_PREFIX, create_files_router, create_reports_router
+from .link_secret import read_secret_file, stored_secret
 from .memory_store import MemoryReportsStore
 from .model import IReportExporter
 from .providers import IReportDataProvider, Services
@@ -171,6 +172,7 @@ class CliReportsBuilder:
         self._settings: Callable[[], ReportsSettings] = lambda: DEFAULT_SETTINGS
         self._files_dir: Optional[str] = None
         self._secret: Optional[str] = None
+        self._secret_dir: Optional[str] = None
         self._base_url: Optional[str] = None
         self._scheduler: Callable[[], Any] = lambda: None
         self._de: Callable[[], Any] = lambda: None
@@ -302,6 +304,12 @@ class CliReportsBuilder:
         self._secret = secret
         return self
 
+    def link_secret_state_dir(self, directory: str) -> "CliReportsBuilder":
+        """No configured link secret: a database store keeps one shared by every process (seeded from ``<directory>/link-secret`` of an
+        older version when it exists); the in-memory store keeps it in ``directory``."""
+        self._secret_dir = directory
+        return self
+
     def public_base_url(self, url: str) -> "CliReportsBuilder":
         """``https://example.com``: links in messages are this + the files path."""
         self._base_url = url
@@ -380,8 +388,16 @@ class CliReportsBuilder:
         from .commands import CliReportsCommandProcessor
 
         store = self._store or MemoryReportsStore()
+        secret, seed = self._secret, None
+        if not secret and self._secret_dir:
+            if store.kind == "memory":
+                secret = stored_secret(self._secret_dir)
+            else:
+                directory = self._secret_dir
+                seed = lambda: read_secret_file(directory)  # noqa: E731
         service = ReportsService(
-            store, self._files_dir or os.path.join(os.getcwd(), "qcli-data", "reports", "files"), self._secret or secrets.token_hex(32),
+            store, self._files_dir or os.path.join(os.getcwd(), "qcli-data", "reports", "files"), secret or secrets.token_hex(32),
+            shared_secret=not secret or seed is not None, secret_seed=seed,
             settings=self._settings, now=self._clock, logger=self._logger, audit=self._audit, data_explorer=self._de,
             messaging=self._messaging, services=self._services, event_bus=self._bus, scheduler=self._scheduler,
             background=self._background, delivery=self._delivery, public_base_url=self._base_url, state_dir=self._state_dir,

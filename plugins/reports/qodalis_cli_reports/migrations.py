@@ -1,5 +1,5 @@
 """The reports plugin's schema as migrations (source ``qcli-reports``), the same tables in every dialect: ``QcliReports``,
-``QcliReportRuns``, ``QcliReportSchedules``, ``QcliReportFavorites`` and ``QcliReportWorkers`` (prefix and names are options). Times are kept as the
+``QcliReportRuns``, ``QcliReportSchedules``, ``QcliReportFavorites``, ``QcliReportWorkers`` and ``QcliReportSettings`` (key/value: the link secret shared by every process) (prefix and names are options). Times are kept as the
 API's ISO text (fixed width, ``yyyy-MM-ddTHH:mm:ss.fffZ``), so they sort as text and round-trip unchanged."""
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ from qodalis_cli_server_abstractions import CliTableNameOptions, qcli_table_name
 REPORTS_MIGRATION_SOURCE = "qcli-reports"
 
 #: The base name of every table (``Qcli`` + base is the default name).
-TABLE_BASES = ("Reports", "ReportRuns", "ReportSchedules", "ReportFavorites", "ReportWorkers")
+TABLE_BASES = ("Reports", "ReportRuns", "ReportSchedules", "ReportFavorites", "ReportWorkers", "ReportSettings")
 
 _TYPES = {
     "postgres": {"id": "varchar(64)", "s": "varchar(200)", "title": "varchar(500)", "long": "text", "time": "varchar(32)", "int": "integer", "bool": "integer"},
@@ -93,4 +93,18 @@ def reports_migrations(names: dict[str, str], schema: Optional[str] = None) -> C
         if await table_exists(db, names["ReportWorkers"], schema):
             await db.exec(f"DROP TABLE {quote_table(db.dialect, names['ReportWorkers'], schema)}")
 
-    return code_source(REPORTS_MIGRATION_SOURCE, [CliMigration("1", "reports tables", up, down), CliMigration("2", "work handed to workers", up2, down2)])
+    async def up3(db: CliSqlSession) -> None:
+        """Settings shared by every process on the database (the link secret): a key/value table."""
+        d = db.dialect
+        t = _TYPES[d]
+        q = lambda name: quote_ident(d, name)  # noqa: E731
+        if not await table_exists(db, names["ReportSettings"], schema):
+            await db.exec(f"CREATE TABLE {quote_table(d, names['ReportSettings'], schema)} ({q('Key')} {t['id']} NOT NULL, {q('Value')} {t['long']} NOT NULL, "
+                          f"CONSTRAINT {q('PK_' + names['ReportSettings'])} PRIMARY KEY ({q('Key')}))")
+
+    async def down3(db: CliSqlSession) -> None:
+        if await table_exists(db, names["ReportSettings"], schema):
+            await db.exec(f"DROP TABLE {quote_table(db.dialect, names['ReportSettings'], schema)}")
+
+    return code_source(REPORTS_MIGRATION_SOURCE, [CliMigration("1", "reports tables", up, down), CliMigration("2", "work handed to workers", up2, down2),
+                                                  CliMigration("3", "shared settings", up3, down3)])
