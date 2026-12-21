@@ -4,6 +4,10 @@ Notable changes to the Python CLI server packages (`qodalis-cli-server`, `qodali
 `qodalis-cli-server-plugin-*`). Every package shares one version with the .NET and Node servers (`1.0.0b19` is
 PEP 440 for `1.0.0-beta.19`).
 
+## 1.0.0b53
+
+- **Reports link secret shared** (cli-server-node#139): when no `link_secret` is configured, the generated secret is kept once in the SQL store (table `ReportSettings`, key `reports.linkSecret`, created by the store's migration 3 on start), so an API and its workers sign and check the same links. An existing `link-secret` file in the state directory seeds it; the memory store keeps a per-process secret as before.
+
 ## 1.0.0b52
 
 - **Reports definition sources**: where report definitions come from, configuration, files and globs, a drop-in directory, embedded/package reports, https URLs with refresh, and custom sources, in `code` and `seed` modes, with reload, conflict handling, startup errors and attention items. `reports origins` in the terminal, MCP `reports_origins`, `GET /reports/definition-sources` and a reload route. Settings `definitionFiles`, `definitionDirectory`, `definitionUrls`, `definitionUrlToken` and `definitionMode`; reports carry `originSource`, `originTitle` and `originDetail`.
