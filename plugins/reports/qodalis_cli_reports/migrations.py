@@ -99,8 +99,8 @@ def reports_migrations(names: dict[str, str], schema: Optional[str] = None) -> C
         t = _TYPES[d]
         q = lambda name: quote_ident(d, name)  # noqa: E731
         if not await table_exists(db, names["ReportSettings"], schema):
-            await db.exec(f"CREATE TABLE {quote_table(d, names['ReportSettings'], schema)} ({q('Key')} {t['id']} NOT NULL, {q('Value')} {t['long']} NOT NULL, "
-                          f"CONSTRAINT {q('PK_' + names['ReportSettings'])} PRIMARY KEY ({q('Key')}))")
+            await db.exec(f"CREATE TABLE {quote_table(d, names['ReportSettings'], schema)} ({q('Name')} {t['id']} NOT NULL, {q('Value')} {t['long']} NOT NULL, "
+                          f"CONSTRAINT {q('PK_' + names['ReportSettings'])} PRIMARY KEY ({q('Name')}))")
 
     async def down3(db: CliSqlSession) -> None:
         if await table_exists(db, names["ReportSettings"], schema):

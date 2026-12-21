@@ -91,7 +91,7 @@ class TestOnDatabasesAndJobs:
             tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
             assert {"QcliReports", "QcliReportRuns", "QcliReportSchedules", "QcliReportFavorites", "QcliReportSettings"} <= tables
             assert db.execute('SELECT COUNT(*) FROM "QcliReportRuns"').fetchone() == (1,)
-            secret = db.execute('SELECT "Value" FROM "QcliReportSettings" WHERE "Key" = ?', ("reports.linkSecret",)).fetchone()[0]
+            secret = db.execute('SELECT "Value" FROM "QcliReportSettings" WHERE "Name" = ?', ("reports.linkSecret",)).fetchone()[0]
             assert len(secret) == 64
             assert db.execute('SELECT "Source" FROM "QcliMigrations" WHERE "Source" = ?', ("qcli-reports",)).fetchall()
         finally:
