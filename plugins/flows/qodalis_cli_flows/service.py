@@ -1,0 +1,666 @@
+"""The flows service (contract sections 4, 9, 10 and 11): what the API, the terminal and MCP call.  Every method checks the caller's
+permission first, validates, writes through the store and then audits and announces.  Errors are :class:`FlowsError`."""
+
+from __future__ import annotations
+
+import copy
+import uuid
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from typing import Any, Awaitable, Callable, Optional
+
+from qodalis_cli_server_abstractions import (
+    CliCaller,
+    FlowContext,
+    FlowStepContext,
+    FlowStepError,
+    FlowStepPort,
+    FlowStepType,
+    ICliEventBus,
+    cli_event_bus_with_source,
+    has_cli_permission,
+)
+from qodalis_cli_server_abstractions.events import CliEventAudience
+from qodalis_cli_server_abstractions.expressions import check_expression as check_expression_text
+from qodalis_cli_server_abstractions.js_compat import is_number, js_number_to_string, ordered_keys
+from qodalis_cli_server_abstractions.paging import PagingError, parse_page_required
+
+from .clock import iso_utc
+from .errors import FlowsError
+from .model import (
+    DEFAULT_LIMITS,
+    FLOW_NAME_PATTERN,
+    MAX_DEFINITION_BYTES,
+    MAX_EDGES,
+    MAX_NODES,
+    RESERVED_FLOW_NAMES,
+    TRIGGER_NODE_ID,
+    canonicalize,
+)
+from .steps.check_config import check_input, check_rendered_config
+from .steps.registry import FlowStepRegistry
+from .store import ACTIVE_RUN_STATUSES, FINISHED_RUN_STATUSES, FlowNameTakenError, FlowsStore, PageRequest, Record
+from .validate import FlowValidationContext, is_valid, validate_definition
+
+__all__ = ["FlowsCaller", "FlowsPermissions", "FlowsService", "SYSTEM_CALLER", "limits_of", "stable", "trigger_of"]
+
+
+@dataclass
+class FlowsCaller:
+    """Who is calling: a signed-in user with their permissions, or the system (sources, jobs, code), which may do everything."""
+
+    can: Callable[[str], bool]
+    user_id: Optional[str] = None
+    user_name: Optional[str] = None
+    #: The caller's permission names, when known (a run's identity carries them).
+    permissions: Optional[list[str]] = None
+
+
+SYSTEM_CALLER = FlowsCaller(can=lambda _p: True, user_id="system", user_name="system")
+
+
+class FlowsPermissions:
+    read = "flows:read"
+    edit = "flows:edit"
+    publish = "flows:publish"
+    run = "flows:run"
+    admin = "flows:admin"
+
+
+@dataclass
+class _NoLogger:
+    def debug(self, *a: Any) -> None: ...
+    def info(self, *a: Any) -> None: ...
+    def warning(self, *a: Any) -> None: ...
+    warn = warning
+    def error(self, *a: Any) -> None: ...
+
+
+def _is_object(value: Any) -> bool:
+    return isinstance(value, dict)
+
+
+def _manual_definition() -> dict[str, Any]:
+    return {"schema": 1, "nodes": [{"id": TRIGGER_NODE_ID, "type": "trigger.manual", "config": {}}], "edges": []}
+
+
+def stable(value: Any) -> str:
+    """JSON with sorted keys: structural comparison, the key order is not part of a definition (``1`` and ``1.0`` are the same)."""
+    if isinstance(value, list):
+        return "[" + ",".join(stable(v) for v in value) + "]"
+    if isinstance(value, dict):
+        import json as _json
+
+        return "{" + ",".join(f"{_json.dumps(k, ensure_ascii=False)}:{stable(value[k])}" for k in sorted(value)) + "}"
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if is_number(value):
+        return js_number_to_string(value)
+    import json as _json
+
+    return _json.dumps(value, ensure_ascii=False)
+
+
+def trigger_of(definition: dict[str, Any]) -> dict[str, Any]:
+    """The columns a flow keeps of its trigger."""
+    nodes = definition.get("nodes") or []
+    node = next((n for n in nodes if n.get("id") == TRIGGER_NODE_ID), nodes[0] if nodes else None) or {}
+    config = node.get("config") or {}
+    trigger: dict[str, Any] = {"type": node.get("type") or "trigger.manual"}
+    for key in ("event", "filter", "cron", "timeZone"):
+        if isinstance(config.get(key), str) and config[key]:
+            trigger[key] = config[key]
+    return trigger
+
+
+def limits_of(definition: dict[str, Any]) -> dict[str, Any]:
+    """The limits of a definition as the columns keep them (defaults filled in)."""
+    limits = definition.get("limits") or {}
+    return {key: limits.get(key, DEFAULT_LIMITS[key]) for key in ("maxConcurrentRuns", "overlap", "maxQueued")}
+
+
+def _row(flow: Record) -> Record:
+    return {k: v for k, v in flow.items() if k not in ("draft", "draftRevision")}
+
+
+class FlowsService:
+    def __init__(self, store: FlowsStore, registry: FlowStepRegistry, event_bus: ICliEventBus, permissions: Any,
+                 audit: Optional[Callable[[dict[str, Any]], Awaitable[None]]] = None, clock: Optional[Callable[[], datetime]] = None,
+                 logger: Any = None, command_permissions: Optional[Callable[[str], list[str]]] = None, settings: Optional[dict[str, Any]] = None,
+                 on_run_queued: Optional[Callable[[], None]] = None, origin_title: Optional[Callable[[str], Optional[str]]] = None) -> None:
+        self.store = store
+        self.registry = registry
+        self.bus = cli_event_bus_with_source(event_bus, "flows")
+        #: ``has(name)``: the permission catalog knows the permission.
+        self.permissions = permissions
+        self.audit_log = audit
+        self.clock = clock or (lambda: datetime.now(timezone.utc))
+        self.logger = logger
+        self.command_permissions = command_permissions
+        self.settings = settings or {}
+        #: Called after a run is queued, so the worker looks for it now instead of at its next tick.
+        self.on_run_queued = on_run_queued
+        self.origin_title = origin_title
+
+    def register_step(self, step: FlowStepType, plugin_id: str) -> None:
+        self.registry.register(step, plugin_id)
+
+    def step_catalog(self, caller: FlowsCaller) -> list[dict[str, Any]]:
+        self._require(caller, FlowsPermissions.read)
+        return self.registry.catalog()
+
+    # -- helpers ----------------------------------------------------------------------------------------------------------
+
+    def _now(self) -> str:
+        return iso_utc(self.clock())
+
+    @staticmethod
+    def _require(caller: FlowsCaller, permission: str) -> None:
+        if not caller.can(permission):
+            raise FlowsError.forbidden(permission)
+
+    @staticmethod
+    def _actor(caller: FlowsCaller) -> str:
+        return caller.user_name or caller.user_id or "system"
+
+    async def _audit(self, event: str, caller: FlowsCaller, target: str, details: str, properties: Optional[dict[str, Any]] = None) -> None:
+        if self.audit_log is None:
+            return
+        try:
+            name = self._actor(caller)
+            entry: dict[str, Any] = {"event": event, "username": name, "actor": name, "target": target, "details": details}
+            if properties:
+                entry["properties"] = properties
+            await self.audit_log(entry)
+        except Exception as err:  # noqa: BLE001 - an audit failure never fails the action
+            if self.logger is not None:
+                self.logger.warning("flows: audit failed: %s", err)
+
+    async def _emit(self, event_type: str, flow: Record, **extra: Any) -> None:
+        await self.bus.publish(event_type, {"flowId": flow["id"], "name": flow["name"], **extra}, CliEventAudience(permission=FlowsPermissions.read))
+
+    @staticmethod
+    def _paging(query: dict[str, Any]) -> PageRequest:
+        try:
+            page, size = parse_page_required(query)
+        except PagingError as err:
+            raise FlowsError.invalid_field(err.field, err.message) from err
+        return PageRequest.of(page, size)
+
+    async def _load(self, id_or_name: str) -> Record:
+        flow = await self.store.get_flow(id_or_name)
+        if flow is None:
+            raise FlowsError.not_found("flow")
+        return flow
+
+    @staticmethod
+    def _is_code(flow: Record) -> bool:
+        return flow["origin"] == "code"
+
+    def _issues_of(self, definition: dict[str, Any]) -> list[dict[str, Any]]:
+        return validate_definition(definition, self.registry, FlowValidationContext(has_permission=lambda n: bool(self.permissions.has(n)), command_permissions=self.command_permissions))
+
+    def _titled(self, row: Record) -> Record:
+        title = self.origin_title(row["originSource"]) if self.origin_title and row.get("originSource") else None
+        return {**row, "originTitle": title} if title else row
+
+    def _view(self, flow: Record) -> Record:
+        row = _row(flow)
+        return {**self._titled(row), "definition": flow["draft"], "draftRevision": flow["draftRevision"], "issues": self._issues_of(flow["draft"])}
+
+    def _definition_of(self, raw: Any) -> dict[str, Any]:
+        """A definition from a request: an object that fits the size limits (its problems are reported by validation), canonicalized."""
+        if not _is_object(raw) or raw.get("schema") != 1 or not isinstance(raw.get("nodes"), list) or not isinstance(raw.get("edges"), list):
+            raise FlowsError.invalid_field("definition", "definition must be an object { schema: 1, nodes, edges }")
+        from qodalis_cli_server_abstractions.expressions import compact_json
+
+        try:
+            too_big = len(compact_json(raw).encode("utf-8", "surrogatepass")) > MAX_DEFINITION_BYTES
+        except RecursionError:
+            too_big = True
+        if len(raw["nodes"]) > MAX_NODES or len(raw["edges"]) > MAX_EDGES or too_big:
+            raise FlowsError.invalid_field("definition", f"a flow has at most {MAX_NODES} nodes, {MAX_EDGES} edges and {MAX_DEFINITION_BYTES // 1024} KB")
+        return canonicalize(raw, self.registry)
+
+    @staticmethod
+    def _check_name(name: Any) -> str:
+        # These would be shadowed by the routes of the API (``GET /flows/steps``, ``/runs``, ...)
+        if isinstance(name, str) and name in RESERVED_FLOW_NAMES:
+            raise FlowsError.invalid_field("name", f"{name} is a reserved name")
+        if not isinstance(name, str) or not FLOW_NAME_PATTERN.match(name):
+            raise FlowsError.invalid_field("name", "name must start with a letter and have 1 to 60 lowercase letters, digits or hyphens")
+        return name
+
+    @staticmethod
+    def _check_text(value: Any, field_name: str, maximum: int) -> Optional[str]:
+        if value is None:
+            return None
+        from qodalis_cli_server_abstractions.js_compat import utf16_length
+
+        if not isinstance(value, str) or utf16_length(value) > maximum:
+            raise FlowsError.invalid_field(field_name, f"{field_name} must be text of at most {maximum} characters")
+        return value
+
+    async def _changed_from_published(self, flow: Record, draft: dict[str, Any]) -> bool:
+        """True when the draft is not the published definition (or nothing is published): definitions only."""
+        if flow["publishedVersion"] is None:
+            return True
+        published = await self.store.get_version(flow["id"], flow["publishedVersion"])
+        return published is None or stable(published["definition"]) != stable(draft)
+
+    # -- flows ------------------------------------------------------------------------------------------------------------
+
+    async def list(self, caller: FlowsCaller, query: Optional[dict[str, Any]] = None) -> Record:
+        self._require(caller, FlowsPermissions.read)
+        query = query or {}
+        paging = self._paging(query)
+        enabled: Optional[bool] = None
+        if query.get("enabled") not in (None, ""):
+            if query["enabled"] not in ("true", "false", True, False):
+                raise FlowsError.invalid_field("enabled", "enabled must be true or false")
+            enabled = query["enabled"] in (True, "true")
+        q = query["q"] if isinstance(query.get("q"), str) and query["q"] else None
+        origin = query["origin"] if isinstance(query.get("origin"), str) and query["origin"] else None
+        page = await self.store.list_flows(q=q, enabled=enabled, origin=origin, paging=paging)
+        return {**page, "items": [self._titled(r) for r in page["items"]]}
+
+    async def get(self, caller: FlowsCaller, id_or_name: str) -> Record:
+        self._require(caller, FlowsPermissions.read)
+        return self._view(await self._load(id_or_name))
+
+    async def create(self, caller: FlowsCaller, body: dict[str, Any], audit: bool = True) -> Record:
+        self._require(caller, FlowsPermissions.edit)
+        name = self._check_name(body.get("name"))
+        title = self._check_text(body.get("title"), "title", 200)
+        title = name if title is None else title
+        description = self._check_text(body.get("description"), "description", 2000)
+        description = "" if description is None else description
+        draft = _manual_definition() if body.get("definition") is None else self._definition_of(body["definition"])
+        now = self._now()
+        flow: Record = {
+            "id": str(uuid.uuid4()), "name": name, "title": title, "description": description, "enabled": False, "publishedVersion": None, "hasDraftChanges": True,
+            "trigger": trigger_of(draft), "limits": limits_of(draft), "origin": "ui", "originSource": None, "originDetail": None, "contentHash": None,
+            "missing": False, "enabledBySource": False, "lastRun": None, "createdAt": now, "createdBy": self._actor(caller), "updatedAt": now,
+            "updatedBy": self._actor(caller), "draft": draft, "draftRevision": 1,
+        }
+        await self._insert(flow)
+        if audit:
+            await self._audit("flows.create", caller, f"flow:{name}", f"Created flow {name}", {"flowId": flow["id"]})
+        await self._emit("flow:created", flow)
+        return self._view(flow)
+
+    async def _insert(self, flow: Record) -> None:
+        try:
+            await self.store.insert_flow(flow)
+        except FlowNameTakenError as err:
+            raise FlowsError.name_taken(flow["name"]) from err
+
+    async def save_draft(self, caller: FlowsCaller, id_or_name: str, body: dict[str, Any], audit: bool = True) -> Record:
+        self._require(caller, FlowsPermissions.edit)
+        revision = body.get("expectedRevision")
+        if not is_number(revision) or isinstance(revision, bool) or float(revision) != int(revision) or revision < 1:
+            raise FlowsError.invalid_field("expectedRevision", "expectedRevision must be the draftRevision you loaded")
+        revision = int(revision)
+        title = self._check_text(body.get("title"), "title", 200)
+        description = self._check_text(body.get("description"), "description", 2000)
+        definition = self._definition_of(body["definition"]) if body.get("definition") is not None else None
+        flow = await self._load(id_or_name)
+        if self._is_code(flow):
+            raise FlowsError.code_flow()
+        draft = definition if definition is not None else flow["draft"]
+        unpublished = flow["publishedVersion"] is None
+        nxt = {
+            **flow, "title": flow["title"] if title is None else title, "description": flow["description"] if description is None else description, "draft": draft,
+            "hasDraftChanges": await self._changed_from_published(flow, draft),
+            # The trigger columns are those of the published version while there is one
+            "trigger": trigger_of(draft) if unpublished else flow["trigger"], "limits": limits_of(draft) if unpublished else flow["limits"],
+            "updatedAt": self._now(), "updatedBy": self._actor(caller),
+        }
+        try:
+            saved = await self.store.update_flow(nxt, revision)
+        except FlowNameTakenError as err:
+            raise FlowsError.name_taken(nxt["name"]) from err
+        if not saved:
+            current = await self.store.get_flow(flow["id"])
+            if current is None:
+                raise FlowsError.not_found("flow")
+            raise FlowsError.conflict(current["draftRevision"])
+        if audit:
+            await self._audit("flows.update", caller, f"flow:{flow['name']}", f"Updated the draft of flow {flow['name']}", {"flowId": flow["id"]})
+        await self._emit("flow:updated", flow)
+        return self._view({**nxt, "draftRevision": revision + 1})
+
+    async def remove(self, caller: FlowsCaller, id_or_name: str, force: bool = False) -> None:
+        self._require(caller, FlowsPermissions.edit)
+        flow = await self._load(id_or_name)
+        if self._is_code(flow):
+            raise FlowsError.code_flow()
+        unfinished = await self.store.unfinished_run_count(flow["id"])
+        if unfinished > 0:
+            if not force:
+                raise FlowsError.has_active_runs(unfinished)
+            active = await self.store.list_runs(flow_id=flow["id"], status=list(ACTIVE_RUN_STATUSES), paging=PageRequest(1, 100, 0))
+            for run in active["items"]:
+                await self.store.request_cancel(run["id"])
+        await self.store.delete_flow(flow["id"])
+        await self._audit("flows.delete", caller, f"flow:{flow['name']}", f"Deleted flow {flow['name']}", {"flowId": flow["id"], "force": force is True})
+        await self._emit("flow:deleted", flow)
+
+    async def duplicate(self, caller: FlowsCaller, id_or_name: str, body: dict[str, Any]) -> Record:
+        self._require(caller, FlowsPermissions.edit)
+        name = self._check_name(body.get("name"))
+        source = await self._load(id_or_name)
+        title = self._check_text(body.get("title"), "title", 200)
+        title = source["title"] if title is None else title
+        now = self._now()
+        flow: Record = {
+            **copy.deepcopy(source), "id": str(uuid.uuid4()), "name": name, "title": title, "enabled": False, "publishedVersion": None, "hasDraftChanges": True,
+            "trigger": trigger_of(source["draft"]), "limits": limits_of(source["draft"]), "origin": "ui", "originSource": None, "originDetail": None,
+            "contentHash": None, "missing": False, "enabledBySource": False, "lastRun": None, "createdAt": now, "createdBy": self._actor(caller),
+            "updatedAt": now, "updatedBy": self._actor(caller), "draftRevision": 1,
+        }
+        await self._insert(flow)
+        await self._audit("flows.create", caller, f"flow:{name}", f"Duplicated flow {source['name']} as {name}", {"flowId": flow["id"], "from": source["id"]})
+        await self._emit("flow:created", flow)
+        return self._view(flow)
+
+    async def validate(self, caller: FlowsCaller, id_or_name: str, body: Optional[dict[str, Any]] = None) -> Record:
+        self._require(caller, FlowsPermissions.read)
+        flow = await self._load(id_or_name)
+        raw = (body or {}).get("definition")
+        definition = flow["draft"] if raw is None else self._definition_of(raw)
+        issues = self._issues_of(definition)
+        return {"valid": is_valid(issues), "issues": issues}
+
+    # -- versions and publishing ------------------------------------------------------------------------------------------
+
+    async def publish(self, caller: FlowsCaller, id_or_name: str, body: Optional[dict[str, Any]] = None) -> Record:
+        self._require(caller, FlowsPermissions.publish)
+        note = self._check_text((body or {}).get("note"), "note", 500)
+        flow = await self._load(id_or_name)
+        if self._is_code(flow):
+            raise FlowsError.code_flow()
+        issues = self._issues_of(flow["draft"])
+        if not is_valid(issues):
+            raise FlowsError.invalid_definition(issues)
+        if not await self._changed_from_published(flow, flow["draft"]):
+            raise FlowsError.nothing_to_publish()
+        lacking = [p for p in flow["draft"].get("permissions") or [] if not caller.can(p)]
+        if lacking:
+            raise FlowsError.permission_escalation(lacking)
+        newest = (await self.store.list_versions(flow["id"], PageRequest(1, 1, 0)))["items"]
+        version = max(newest[0]["version"] if newest else 0, flow["publishedVersion"] or 0) + 1
+        now = self._now()
+        await self.store.insert_version({"flowId": flow["id"], "version": version, "definition": copy.deepcopy(flow["draft"]), "note": note, "publishedAt": now, "publishedBy": self._actor(caller)})
+        await self.store.set_flow_state(flow["id"], {"publishedVersion": version, "draftChanged": False, "trigger": trigger_of(flow["draft"]), "limits": limits_of(flow["draft"])}, now, self._actor(caller))
+        await self._audit("flows.publish", caller, f"flow:{flow['name']}", f"Published version {version} of flow {flow['name']}", {"flowId": flow["id"], "version": version})
+        await self._emit("flow:published", flow, version=version)
+        return {"version": version}
+
+    async def set_enabled(self, caller: FlowsCaller, id_or_name: str, enabled: bool) -> Record:
+        self._require(caller, FlowsPermissions.publish)
+        flow = await self._load(id_or_name)
+        if self._is_code(flow) and flow["enabledBySource"]:
+            raise FlowsError.code_flow()
+        if enabled and flow["publishedVersion"] is None:
+            raise FlowsError.not_published()
+        now = self._now()
+        await self.store.set_flow_state(flow["id"], {"enabled": enabled}, now, self._actor(caller))
+        await self._audit("flows.enable" if enabled else "flows.disable", caller, f"flow:{flow['name']}", f"{'Enabled' if enabled else 'Disabled'} flow {flow['name']}", {"flowId": flow["id"]})
+        await self._emit("flow:enabled" if enabled else "flow:disabled", flow)
+        return {**_row(flow), "enabled": enabled, "updatedAt": now, "updatedBy": self._actor(caller)}
+
+    async def versions(self, caller: FlowsCaller, id_or_name: str, query: Optional[dict[str, Any]] = None) -> Record:
+        self._require(caller, FlowsPermissions.read)
+        flow = await self._load(id_or_name)
+        return await self.store.list_versions(flow["id"], self._paging(query or {}))
+
+    async def version(self, caller: FlowsCaller, id_or_name: str, version: Any) -> Record:
+        self._require(caller, FlowsPermissions.read)
+        flow = await self._load(id_or_name)
+        found = await self.store.get_version(flow["id"], version) if isinstance(version, int) and not isinstance(version, bool) else None
+        if found is None:
+            raise FlowsError.not_found("version")
+        return found
+
+    async def restore(self, caller: FlowsCaller, id_or_name: str, version: Any) -> Record:
+        self._require(caller, FlowsPermissions.edit)
+        flow = await self._load(id_or_name)
+        if self._is_code(flow):
+            raise FlowsError.code_flow()
+        found = await self.store.get_version(flow["id"], version) if isinstance(version, int) and not isinstance(version, bool) else None
+        if found is None:
+            raise FlowsError.not_found("version")
+        draft = copy.deepcopy(found["definition"])
+        unpublished = flow["publishedVersion"] is None
+        nxt = {**flow, "draft": draft, "hasDraftChanges": await self._changed_from_published(flow, draft), "trigger": trigger_of(draft) if unpublished else flow["trigger"],
+               "limits": limits_of(draft) if unpublished else flow["limits"], "updatedAt": self._now(), "updatedBy": self._actor(caller)}
+        if not await self.store.update_flow(nxt, flow["draftRevision"]):
+            current = await self.store.get_flow(flow["id"])
+            raise FlowsError.conflict(current["draftRevision"] if current else flow["draftRevision"])
+        await self._audit("flows.restore", caller, f"flow:{flow['name']}", f"Restored version {version} of flow {flow['name']} into the draft", {"flowId": flow["id"], "version": version})
+        await self._emit("flow:updated", flow)
+        return self._view({**nxt, "draftRevision": flow["draftRevision"] + 1})
+
+    # -- runs -------------------------------------------------------------------------------------------------------------
+
+    async def start_run(self, id_or_name: str, body: Optional[dict[str, Any]] = None, caller: FlowsCaller = SYSTEM_CALLER, origin: Optional[dict[str, Any]] = None) -> Record:
+        self._require(caller, FlowsPermissions.run)
+        body = body or {}
+        origin = origin or {"kind": "manual"}
+        flow = await self._load(id_or_name)
+        draft_copy: Optional[dict[str, Any]] = None
+        requested = body.get("version")
+        if requested == "draft":
+            self._require(caller, FlowsPermissions.edit)
+            definition = flow["draft"]
+            flow_version = 0
+            draft_copy = copy.deepcopy(flow["draft"])
+        elif requested is not None:
+            found = await self.store.get_version(flow["id"], requested) if isinstance(requested, int) and not isinstance(requested, bool) else None
+            if found is None:
+                raise FlowsError.not_found("version")
+            definition, flow_version = found["definition"], found["version"]
+        else:
+            if flow["publishedVersion"] is None:
+                raise FlowsError.not_published()
+            found = await self.store.get_version(flow["id"], flow["publishedVersion"])
+            if found is None:
+                raise FlowsError.not_published()
+            definition, flow_version = found["definition"], found["version"]
+
+        trigger_node = next((n for n in definition["nodes"] if n["id"] == TRIGGER_NODE_ID), None)
+        schema = trigger_node["config"].get("inputSchema") if trigger_node and trigger_node["type"] == "trigger.manual" and _is_object(trigger_node.get("config")) else None
+        run_input = {} if "input" not in body or body["input"] is None else body["input"]
+        if _is_object(schema):
+            problem = check_input(schema, run_input)
+            if problem:
+                raise FlowsError.invalid_input(problem.get("field"), problem["message"])
+
+        # The published version's limits are columns of the flow; another version or the draft brings its own
+        limits = flow["limits"] if requested is None else limits_of(definition)
+        unfinished = await self.store.unfinished_run_count(flow["id"])
+        if limits["overlap"] == "skip" and unfinished >= limits["maxConcurrentRuns"]:
+            raise FlowsError.flow_busy(f"the flow already has {unfinished} unfinished run(s) (overlap: skip)")
+        if await self.store.queued_run_count(flow["id"]) >= limits["maxQueued"]:
+            raise FlowsError.flow_busy(f"the flow has {limits['maxQueued']} queued runs (maxQueued)")
+
+        by = {"userId": caller.user_id or "system", "userName": caller.user_name or caller.user_id or "system"}
+        run: Record = {
+            "id": str(uuid.uuid4()), "flowId": flow["id"], "flowName": flow["name"], "flowVersion": flow_version, "status": "queued", "error": None,
+            "correlationId": str(uuid.uuid4()), "hops": 0, "cancelRequested": False, "startedBy": by, "createdAt": self._now(), "startedAt": None, "completedAt": None,
+            "trigger": {"kind": origin["kind"], "input": run_input, "data": run_input, "by": by}, "input": run_input,
+            "state": {"tokens": [{"id": str(uuid.uuid4()), "nodeId": TRIGGER_NODE_ID, "visit": 1, "attempt": 1}], "vars": copy.deepcopy(definition.get("variables") or {}),
+                      "steps": {}, "visits": {}, "stepCount": 0},
+            "output": None, "draftDefinition": draft_copy, "dedupKey": None, "wakeAt": None, "claimToken": None, "leaseUntil": None,
+        }
+        await self.store.insert_run(run)
+        which = " (draft)" if flow_version == 0 else f" (version {flow_version})"
+        await self._audit("flows.run", caller, f"flow:{flow['name']}", f"Started a run of flow {flow['name']}{which}", {"flowId": flow["id"], "runId": run["id"], "version": flow_version})
+        if self.on_run_queued:
+            self.on_run_queued()
+        return {"runId": run["id"]}
+
+    async def runs(self, caller: FlowsCaller, query: Optional[dict[str, Any]] = None) -> Record:
+        self._require(caller, FlowsPermissions.read)
+        query = query or {}
+        paging = self._paging(query)
+        flow_id: Optional[str] = None
+        if isinstance(query.get("flow"), str) and query["flow"]:
+            flow_id = (await self._load(query["flow"]))["id"]
+        status: Any = None
+        if isinstance(query.get("status"), str) and query["status"]:
+            statuses = query["status"].split(",")
+            known = [*ACTIVE_RUN_STATUSES, *FINISHED_RUN_STATUSES]
+            if any(s not in known for s in statuses):
+                raise FlowsError.invalid_field("status", f"status must be one of {', '.join(known)}")
+            status = statuses[0] if len(statuses) == 1 else statuses
+
+        def moment(name: str) -> Optional[str]:
+            raw = query.get(name)
+            if raw in (None, ""):
+                return None
+            try:
+                if not isinstance(raw, str):
+                    raise ValueError
+                parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+                return iso_utc(parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc))
+            except ValueError:
+                raise FlowsError.invalid_field(name, f"{name} must be an ISO date and time") from None
+
+        return await self.store.list_runs(flow_id=flow_id, status=status, from_=moment("from"), to=moment("to"), paging=paging)
+
+    async def _load_run(self, run_id: str) -> Record:
+        run = await self.store.get_run(run_id)
+        if run is None:
+            raise FlowsError.not_found("run")
+        return run
+
+    async def run(self, caller: FlowsCaller, run_id: str) -> Record:
+        self._require(caller, FlowsPermissions.read)
+        run = await self._load_run(run_id)
+        draft = run.pop("draftDefinition", None)
+        run.pop("claimToken", None)
+        run.pop("leaseUntil", None)
+        definition = draft
+        if definition is None:
+            version = await self.store.get_version(run["flowId"], run["flowVersion"])
+            definition = version["definition"] if version else None
+        return {**run, "definition": definition}
+
+    async def steps(self, caller: FlowsCaller, run_id: str, query: Optional[dict[str, Any]] = None) -> Record:
+        self._require(caller, FlowsPermissions.read)
+        await self._load_run(run_id)
+        return await self.store.list_steps(run_id, self._paging(query or {}))
+
+    async def cancel(self, caller: FlowsCaller, run_id: str) -> Record:
+        self._require(caller, FlowsPermissions.run)
+        run = await self._load_run(run_id)
+        if not await self.store.request_cancel(run_id):
+            raise FlowsError.not_cancellable()
+        await self._audit("flows.run.cancel", caller, f"flow:{run['flowName']}", f"Cancelled run {run_id} of flow {run['flowName']}", {"flowId": run["flowId"], "runId": run_id})
+        if self.on_run_queued:
+            self.on_run_queued()
+        return {"runId": run_id, "cancelRequested": True}
+
+    async def retry(self, caller: FlowsCaller, run_id: str) -> Record:
+        self._require(caller, FlowsPermissions.run)
+        run = await self._load_run(run_id)
+        if run["status"] not in ("failed", "timed_out"):
+            raise FlowsError.not_retryable()
+        steps = (await self.store.list_steps(run_id, PageRequest(1, 100, 0)))["items"]
+        failed = next((s for s in reversed(steps) if s["status"] == "failed"), None)
+        tokens = run["state"]["tokens"]
+        node_id = (run.get("error") or {}).get("nodeId") or (tokens[0]["nodeId"] if tokens else None) or (failed["nodeId"] if failed else None)
+        if not node_id:
+            raise FlowsError.not_retryable()
+        state = copy.deepcopy(run["state"])
+        state["steps"].pop(node_id, None)
+        state["tokens"] = [{"id": str(uuid.uuid4()), "nodeId": node_id, "visit": run["state"]["visits"].get(node_id, 0) + 1, "attempt": 1}]
+        if await self.store.retry_run(run_id, state) is None:
+            raise FlowsError.not_retryable()
+        await self._audit("flows.run.retry", caller, f"flow:{run['flowName']}", f"Retried run {run_id} of flow {run['flowName']} from {node_id}", {"flowId": run["flowId"], "runId": run_id, "nodeId": node_id})
+        if self.on_run_queued:
+            self.on_run_queued()
+        return {"runId": run_id}
+
+    async def prune_runs(self, caller: FlowsCaller, older_than_ms: float) -> Record:
+        """Deletes finished runs older than ``older_than_ms`` (``flows runs prune``); returns how many."""
+        self._require(caller, FlowsPermissions.admin)
+        if not is_number(older_than_ms) or older_than_ms < 60_000:
+            raise FlowsError.invalid_field("older", "older must be a duration of at least 1m")
+        from datetime import timedelta
+
+        before = iso_utc(self.clock() - timedelta(milliseconds=older_than_ms))
+        removed = await self.store.prune_runs(before)
+        await self._audit("flows.runs.prune", caller, "flows", f"Pruned {removed} finished run(s) older than {before}", {"removed": removed, "before": before})
+        return {"removed": removed}
+
+    async def wait_for_run(self, caller: FlowsCaller, run_id: str, timeout_ms: Optional[float] = None, abort: Any = None, poll_ms: float = 200,
+                           sleep: Optional[Callable[[float], Awaitable[None]]] = None) -> Record:
+        """Waits until a run is finished, polling the store; answers the run as :meth:`run` shows it.  Gives up with the run as it is
+        after ``timeout_ms`` (default the setting ``maxRunSeconds``) or when ``abort`` (an ``asyncio.Event``) is set."""
+        import asyncio
+        import time
+
+        limit = time.monotonic() + (timeout_ms if timeout_ms is not None else self.settings.get("maxRunSeconds", 86_400) * 1000) / 1000
+        pause = sleep or asyncio.sleep
+        while True:
+            run = await self.run(caller, run_id)
+            if run["status"] in FINISHED_RUN_STATUSES or (abort is not None and abort.is_set()) or time.monotonic() >= limit:
+                return run
+            await pause(poll_ms / 1000)
+
+    # -- steps as jobs and other plugins use them -------------------------------------------------------------------------
+
+    def check_expression(self, expression: str) -> Optional[str]:
+        """The problem of an expression's text, or ``None`` when it parses."""
+        err = check_expression_text(expression)
+        return err.message if err else None
+
+    def step_kind(self, step_type: str) -> Optional[dict[str, Any]]:
+        """A step type of the registry as a job sees it: ``None`` for an unknown type."""
+        entry = next((e for e in self.registry.catalog() if e["type"] == step_type), None)
+        if entry is None:
+            return None
+        return {"title": entry["title"], "available": entry["available"], "ports": list(entry["ports"]), "requiredPermissions": list(entry["requiredPermissions"]), "configSchema": entry["configSchema"]}
+
+    def check_step_config(self, step_type: str, config: dict[str, Any]) -> list[dict[str, str]]:
+        """The problems of a step type's settings, as data (no templates: a job has none)."""
+        step = self.registry.get(step_type)
+        if step is None:
+            return []
+        return [{"field": i.get("field") or "", "message": i["message"]} for i in check_rendered_config(step.config_schema, config) if i.get("severity") == "error"]
+
+    async def run_step(self, step_type: str, config: dict[str, Any], caller: dict[str, Any], signal: Any = None, idempotency_key: Optional[str] = None,
+                       label: Optional[str] = None) -> Record:
+        """Runs one step type once, outside any flow, as ``caller`` (a job's identity: ``userId``, ``userName``, ``permissions``): the type
+        must be available and have the port ``out`` only, the caller must hold its permissions, the settings are checked.  Answers
+        ``{output}``; a failing step raises its :class:`FlowStepError`."""
+        import asyncio
+
+        step = self.registry.get(step_type)
+        if step is None or not self.registry.is_available(step_type):
+            raise FlowStepError("step_unavailable", f"the step type {step_type} is not available")
+        ports = step.ports(config) if callable(step.ports) else step.ports
+        if step.execute is None or len(ports) != 1 or ports[0] != "out":
+            raise FlowStepError("config_error", f"{step_type} cannot run as a job (it needs the single port out)")
+        held = caller.get("permissions") or []
+        missing = [p for p in step.required_permissions or [] if not has_cli_permission(held, p)]
+        if missing:
+            raise FlowStepError("permission_denied", f"missing permission: {', '.join(missing)}")
+        problems = self.check_step_config(step_type, config)
+        if problems:
+            raise FlowStepError("config_error", problems[0]["message"])
+        name = caller.get("userName") or caller.get("userId") or "job"
+        ident = label or name
+        ctx = FlowStepContext(
+            config=config, context=FlowContext(trigger={"kind": "job"}, steps={}, vars={}, run={"id": ident, "correlationId": ident}, flow={"id": name, "name": name, "version": 0}),
+            idempotency_key=idempotency_key or f"{name}:{uuid.uuid4()}", cancellation_event=signal or asyncio.Event(),
+            caller=CliCaller(user_id=caller.get("userId") or name, user_name=name, permissions=list(held)), logger=self.logger or _NoLogger(),
+            now=lambda: self.clock(), flow={"id": name, "name": name, "version": 0}, run_id=ident, node_id=step_type,
+        )
+        result = await step.execute(ctx)
+        if isinstance(result, FlowStepPort):
+            return {"output": result.output}
+        raise FlowStepError("config_error", f"{step_type} did not finish in one go")
