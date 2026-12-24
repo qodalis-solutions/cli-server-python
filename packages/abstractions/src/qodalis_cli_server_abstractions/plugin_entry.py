@@ -114,6 +114,10 @@ class ICliPluginServices(Protocol):
 
     def has(self, name: str) -> bool: ...
 
+    def names(self, prefix: str = "") -> list[str]:
+        """The names of the shared services that start with ``prefix``."""
+        ...
+
 
 class CliPluginNeedsConfiguration(Exception):
     """Raised by an entry instead of returning ``context.needs_configuration(missing)``: the same state."""
