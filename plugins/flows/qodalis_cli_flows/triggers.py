@@ -1,0 +1,533 @@
+"""Starts runs from events and schedules (contract sections 6 and 9a).  The event handler never waits for the store: a start is checked
+against in-memory counters and put on a bounded queue that a background writer drains in batches."""
+
+from __future__ import annotations
+
+import asyncio
+import uuid
+from dataclasses import dataclass, field
+from typing import Any, Callable, Optional
+
+from qodalis_cli_server_abstractions import CliAttentionItem, ICliEventBus
+from qodalis_cli_server_abstractions.expressions import evaluate, is_truthy, parse_expression
+
+from .clock import REAL_TIMER, FlowTimer, iso_utc, spawn
+from .model import TRIGGER_NODE_ID
+from .store import FlowsStore, Record
+
+__all__ = ["FULL_RECONCILE_MS", "FlowTriggerIndex", "FlowTriggers", "INDEX_CHECK_MS", "INSERT_BATCH_SIZE", "MAX_PENDING_STARTS", "MAX_TRIGGER_HOPS", "schedule_job_id"]
+
+#: An event is refused as a trigger when it is this many events deep (a loop through flows).
+MAX_TRIGGER_HOPS = 8
+MAX_PENDING_STARTS = 10_000
+INSERT_BATCH_SIZE = 100
+INDEX_CHECK_MS = 15_000
+FULL_RECONCILE_MS = 300_000
+_COUNT_REFRESH_MS = 1000
+_LOCAL_CHANGE_EVENTS = frozenset(["flow:published", "flow:enabled", "flow:disabled", "flow:deleted", "flow:updated"])
+
+
+def schedule_job_id(flow_id: str) -> str:
+    return f"flows:{flow_id}"
+
+
+class FlowTriggerIndex:
+    """The enabled, published flows by trigger, held in memory: exact event type to triggers and namespace (``ns:*``) to triggers, so an
+    event that matches nothing costs two lookups.  Built from ``store.list_trigger_flows()``."""
+
+    def __init__(self) -> None:
+        self._exact: dict[str, list[Record]] = {}
+        self._namespaces: dict[str, list[Record]] = {}
+        self._by_id: dict[str, Record] = {}
+        self._schedules: list[Record] = []
+        #: Event triggers left out because their filter does not parse (flow id to ``{name, message}``).
+        self.bad_filters: dict[str, dict[str, str]] = {}
+
+    def rebuild(self, rows: list[Record]) -> None:
+        exact: dict[str, list[Record]] = {}
+        namespaces: dict[str, list[Record]] = {}
+        by_id: dict[str, Record] = {}
+        schedules: list[Record] = []
+        bad: dict[str, dict[str, str]] = {}
+        for row in rows:
+            by_id[row["id"]] = row
+            trigger = row["trigger"]
+            if trigger["type"] == "trigger.schedule":
+                schedules.append(row)
+            if trigger["type"] != "trigger.event" or not trigger.get("event"):
+                continue
+            entry = {**row, "filter": None}
+            if trigger.get("filter"):
+                try:
+                    entry["filter"] = parse_expression(trigger["filter"])
+                except Exception as err:  # noqa: BLE001
+                    bad[row["id"]] = {"name": row["name"], "message": str(err)}
+                    continue
+            pattern = trigger["event"]
+            wildcard = pattern.endswith(":*")
+            (namespaces if wildcard else exact).setdefault(pattern[:-1] if wildcard else pattern, []).append(entry)
+        self._exact, self._namespaces, self._by_id, self._schedules, self.bad_filters = exact, namespaces, by_id, schedules, bad
+
+    def match(self, event_type: str) -> list[Record]:
+        """The triggers an event type matches: one lookup by the exact type, one by its namespace."""
+        exact = self._exact.get(event_type)
+        colon = event_type.find(":")
+        ns = self._namespaces.get(event_type[: colon + 1]) if colon >= 0 else None
+        if not exact:
+            return ns or []
+        return [*exact, *ns] if ns else exact
+
+    def get(self, flow_id: str) -> Optional[Record]:
+        return self._by_id.get(flow_id)
+
+    def schedule_rows(self) -> list[Record]:
+        return self._schedules
+
+    def limits(self, flow_id: str) -> Optional[int]:
+        """``maxConcurrentRuns`` of an enabled, published flow (a flow not in the index is unknown)."""
+        row = self._by_id.get(flow_id)
+        return row["limits"]["maxConcurrentRuns"] if row else None
+
+    @property
+    def size(self) -> int:
+        return len(self._by_id)
+
+
+@dataclass
+class _Pending:
+    flow_id: str
+    run: Record
+
+
+@dataclass
+class _Drops:
+    name: str
+    buckets: dict[int, int] = field(default_factory=dict)
+
+
+class FlowTriggers:
+    """``scheduler``: the shared ``jobs.scheduler`` (without it schedule triggers are unavailable); ``audit``: an async or sync callable;
+    ``wake``: wakes the worker after runs were inserted."""
+
+    def __init__(self, store: FlowsStore, event_bus: ICliEventBus, clock: Callable[[], Any], index: Optional[FlowTriggerIndex] = None, scheduler: Any = None,
+                 logger: Any = None, audit: Optional[Callable[[dict[str, Any]], Any]] = None, wake: Optional[Callable[[], None]] = None, timer: Optional[FlowTimer] = None,
+                 max_pending: int = MAX_PENDING_STARTS, batch_size: int = INSERT_BATCH_SIZE, index_check_ms: float = INDEX_CHECK_MS,
+                 full_reconcile_ms: float = FULL_RECONCILE_MS) -> None:
+        self.store = store
+        self.bus = event_bus
+        self.clock = clock
+        self.index = index or FlowTriggerIndex()
+        self.scheduler = scheduler
+        self.logger = logger
+        self.audit = audit
+        self.wake = wake
+        self.timer = timer or REAL_TIMER
+        self.max_pending = max_pending
+        self.batch_size = batch_size
+        self.index_check_ms = index_check_ms
+        self.full_reconcile_ms = full_reconcile_ms
+        self._queue: list[_Pending] = []
+        self._pending: dict[str, int] = {}
+        self._counts: dict[str, dict[str, int]] = {}
+        self._drops: dict[str, _Drops] = {}
+        self._refused_at: dict[str, int] = {}
+        self._jobs: dict[str, str] = {}
+        self._unsubscribe: Optional[Callable[[], None]] = None
+        self._check_handle: Any = None
+        self._drain_handle: Any = None
+        self._sync_handle: Any = None
+        self._refresh_handle: Any = None
+        self._stale: set[str] = set()
+        self._stamp: Optional[dict[str, Any]] = None
+        self._ticks = 0
+        self._draining = False
+        self._syncing: Optional["asyncio.Future[None]"] = None
+        self._sync_again = False
+        self._disposed = False
+        self._started = False
+        self._job_tasks: set["asyncio.Task[Any]"] = set()
+        #: Starts dropped over the life of the process (queue full, maxQueued, overlap skip), for tests and diagnostics.
+        self.dropped = 0
+        #: The most starts the queue held at once.
+        self.peak_pending = 0
+
+    @property
+    def queued_starts(self) -> int:
+        return len(self._queue)
+
+    # -- lifecycle --------------------------------------------------------------------------------------------------------
+
+    async def start(self) -> None:
+        if self._started:
+            return
+        self._started = True
+        await self.sync()
+        if self._disposed:
+            return
+        self._unsubscribe = self.bus.subscribe("*", self._on_event)
+        self._schedule_check()
+
+    async def dispose(self) -> None:
+        """Stops listening, drops queued starts and unregisters the schedule jobs; leaves no timer."""
+        self._disposed = True
+        if self._unsubscribe:
+            self._unsubscribe()
+            self._unsubscribe = None
+        for handle in (self._check_handle, self._drain_handle, self._sync_handle, self._refresh_handle):
+            if handle is not None:
+                self.timer.clear(handle)
+        self._check_handle = self._drain_handle = self._sync_handle = self._refresh_handle = None
+        self._stale.clear()
+        self._queue.clear()
+        self._pending.clear()
+        for flow_id in list(self._jobs):
+            await self._remove_job(flow_id)
+        for task in list(self._job_tasks):
+            await asyncio.gather(task, return_exceptions=True)
+
+    def _schedule_check(self) -> None:
+        def fire() -> None:
+            if self._disposed:
+                return
+
+            async def run() -> None:
+                try:
+                    await self._check()
+                finally:
+                    if not self._disposed:
+                        self._schedule_check()
+
+            spawn(run(), lambda e: self._warn("checking the trigger index", e))
+
+        self._check_handle = self.timer.set(fire, self.index_check_ms)
+
+    async def _check(self) -> None:
+        """Every 15 s: one query for the change stamp, a rebuild only when it moved; a full reconcile every 5 minutes."""
+        self._ticks += 1
+        every = max(1, round(self.full_reconcile_ms / self.index_check_ms))
+        try:
+            if self._ticks % every == 0:
+                return await self.sync()
+            await self._refresh_counts(list(self._counts))
+            stamp = await self.store.change_stamp()
+            if self._stamp is None or stamp["count"] != self._stamp["count"] or stamp["latest"] != self._stamp["latest"]:
+                await self.sync()
+        except Exception as err:  # noqa: BLE001
+            self._warn("checking the trigger index", err)
+
+    def sync(self) -> "asyncio.Future[None]":
+        """Rebuilds the index from the store and reconciles the schedule jobs (only those that changed).  Concurrent calls are merged."""
+        if self._syncing is not None:
+            self._sync_again = True
+            return self._syncing
+
+        async def run() -> None:
+            try:
+                while True:
+                    self._sync_again = False
+                    # The stamp first: a change made while the rows are read is seen by the next check
+                    stamp = await self.store.change_stamp()
+                    rows = await self.store.list_trigger_flows()
+                    if self._disposed:
+                        return
+                    self.index.rebuild(rows)
+                    self._stamp = stamp
+                    await self._reconcile_jobs()
+                    for flow_id, entry in self.index.bad_filters.items():
+                        if self.logger:
+                            self.logger.warning("flows: flow %s (%s): its trigger filter does not parse: %s", entry["name"], flow_id, entry["message"])
+                    if not (self._sync_again and not self._disposed):
+                        return
+            finally:
+                self._syncing = None
+
+        self._syncing = asyncio.ensure_future(run())
+        return self._syncing
+
+    # -- events -----------------------------------------------------------------------------------------------------------
+
+    def _on_event(self, event: Any) -> None:
+        """The handler of every event: no store call, no await."""
+        if self._disposed:
+            return
+        if event.type in _LOCAL_CHANGE_EVENTS and event.source == "flows":
+            self._schedule_sync()
+        matches = self.index.match(event.type)
+        for trigger in matches:
+            self._consider(trigger, event)
+
+    def _schedule_count_refresh(self, flow_id: str) -> None:
+        self._stale.add(flow_id)
+        if self._refresh_handle is not None:
+            return
+
+        def fire() -> None:
+            self._refresh_handle = None
+            ids = list(self._stale)
+            self._stale.clear()
+            if not self._disposed:
+                spawn(self._refresh_counts(ids), lambda e: self._warn("refreshing the run counters", e))
+
+        self._refresh_handle = self.timer.set(fire, _COUNT_REFRESH_MS)
+
+    async def _refresh_counts(self, flow_ids: list[str]) -> None:
+        if not flow_ids:
+            return
+        try:
+            fresh = await self.store.run_counts(flow_ids)
+            for flow_id in flow_ids:
+                self._counts[flow_id] = fresh.get(flow_id) or {"queued": 0, "active": 0}
+        except Exception as err:  # noqa: BLE001
+            self._warn("refreshing the run counters", err)
+
+    def _schedule_sync(self) -> None:
+        if self._sync_handle is not None:
+            return
+
+        def fire() -> None:
+            self._sync_handle = None
+            if not self._disposed:
+                spawn(self.sync(), lambda e: self._warn("re-syncing the triggers", e))
+
+        self._sync_handle = self.timer.set(fire, 0)
+
+    def _consider(self, trigger: Record, event: Any) -> None:
+        # A flow never starts from its own run events
+        if event.type.startswith("flow:run-") and event.data.get("flowId") == trigger["id"]:
+            return
+        ast = trigger.get("filter")
+        if ast is not None:
+            try:
+                if not is_truthy(evaluate(ast, {"event": event.type, "data": event.data, "id": event.id, "timestamp": event.timestamp, "source": event.source})):
+                    return
+            except Exception:  # noqa: BLE001
+                return
+        hops = event.hops or 0
+        if hops >= MAX_TRIGGER_HOPS:
+            return self._refuse(trigger, event)
+        if not self._admit(trigger):
+            return
+        if len(self._queue) >= self.max_pending:
+            self._drop(trigger)
+            return
+        run = self._new_run(trigger, iso_utc(self.clock()), f"event:{trigger['id']}:{event.id}",
+                            {"kind": "event", "event": event.type, "data": event.data, "id": event.id, "timestamp": event.timestamp, "source": event.source},
+                            event.data, event.correlation_id or str(uuid.uuid4()), hops)
+        self._queue.append(_Pending(trigger["id"], run))
+        self.peak_pending = max(self.peak_pending, len(self._queue))
+        self._pending[trigger["id"]] = self._pending.get(trigger["id"], 0) + 1
+        self._schedule_drain()
+
+    def _admit(self, trigger: Record) -> bool:
+        """``overlap: skip`` and ``maxQueued`` against the counters (the store's counts as of the last batch plus the starts still queued here)."""
+        c = self._counts.get(trigger["id"]) or {"queued": 0, "active": 0}
+        waiting = self._pending.get(trigger["id"], 0)
+        limits = trigger["limits"]
+        if (limits["overlap"] == "skip" and c["queued"] + c["active"] + waiting >= limits["maxConcurrentRuns"]) or c["queued"] + waiting >= limits["maxQueued"]:
+            # The counters only ever fall when the store says so: look again soon, so a finished run frees its slot
+            self._schedule_count_refresh(trigger["id"])
+            return self._drop(trigger)
+        return True
+
+    @staticmethod
+    def _new_run(trigger: Record, now: str, dedup_key: str, payload: dict[str, Any], run_input: Any, correlation_id: str, hops: int) -> Record:
+        return {
+            "id": str(uuid.uuid4()), "flowId": trigger["id"], "flowName": trigger["name"], "flowVersion": trigger["publishedVersion"], "status": "queued", "error": None,
+            "correlationId": correlation_id, "hops": hops, "cancelRequested": False, "startedBy": None, "createdAt": now, "startedAt": None, "completedAt": None,
+            "trigger": payload, "input": run_input,
+            # The initial variables come from the version when the engine first advances the run
+            "state": {"tokens": [{"id": str(uuid.uuid4()), "nodeId": TRIGGER_NODE_ID, "visit": 1, "attempt": 1}], "vars": {}, "steps": {}, "visits": {}, "stepCount": 0},
+            "output": None, "draftDefinition": None, "dedupKey": dedup_key, "wakeAt": None, "claimToken": None, "leaseUntil": None,
+        }
+
+    # -- drops and refusals -----------------------------------------------------------------------------------------------
+
+    def _minute(self) -> int:
+        return int(self.clock().timestamp() * 1000 // 60_000)
+
+    def _drop(self, trigger: Record) -> bool:
+        """Counts a dropped start per flow (hourly window); always False, so callers can ``return self._drop(...)``."""
+        self.dropped += 1
+        entry = self._drops.setdefault(trigger["id"], _Drops(trigger["name"]))
+        entry.name = trigger["name"]
+        minute = self._minute()
+        entry.buckets[minute] = entry.buckets.get(minute, 0) + 1
+        return False
+
+    def _refuse(self, trigger: Record, event: Any) -> None:
+        self.dropped += 1
+        minute = self._minute()
+        if self._refused_at.get(trigger["id"]) == minute:
+            return
+        self._refused_at[trigger["id"]] = minute
+        if self.audit is None:
+            return
+
+        async def write() -> None:
+            result = self.audit({
+                "event": "flows.trigger.refused", "username": "flows", "actor": "flows", "target": f"flow:{trigger['name']}",
+                "details": f"Refused {event.type}: it is {event.hops} events deep (at most {MAX_TRIGGER_HOPS - 1})",
+                "properties": {"flowId": trigger["id"], "event": event.type, "eventId": event.id, "hops": event.hops},
+            })
+            if asyncio.iscoroutine(result) or isinstance(result, asyncio.Future):
+                await result
+
+        spawn(write(), lambda e: self._warn("auditing a refused trigger", e))
+
+    def attention_items(self) -> list[CliAttentionItem]:
+        """One "needs attention" item per flow that dropped starts in the last hour, one per unusable trigger."""
+        now = self.clock()
+        minute = self._minute()
+        items: list[CliAttentionItem] = []
+        for flow_id in list(self._drops):
+            entry = self._drops[flow_id]
+            total = 0
+            for bucket in list(entry.buckets):
+                if bucket <= minute - 60:
+                    del entry.buckets[bucket]
+                else:
+                    total += entry.buckets[bucket]
+            if total == 0:
+                del self._drops[flow_id]
+                continue
+            items.append(CliAttentionItem(id=f"flows.dropped:{flow_id}", level="warning", title=f"{entry.name} dropped {total:,} starts in the last hour",
+                                          detail="Its queue limit (maxQueued), its overlap setting or the start queue was full", count=total, time=iso_utc(now), path=f"/flows/{entry.name}"))
+        for flow_id, entry in self.index.bad_filters.items():
+            items.append(CliAttentionItem(id=f"flows.filter:{flow_id}", level="error", title=f"{entry['name']}: the trigger filter does not parse",
+                                          detail=f"{entry['message']}. The trigger is switched off until the filter is fixed.", path=f"/flows/{entry['name']}"))
+        if self.scheduler is None:
+            for row in self.index.schedule_rows():
+                items.append(CliAttentionItem(id=f"flows.schedule:{row['id']}", level="warning", title=f"{row['name']}: its schedule trigger is not running",
+                                              detail="The jobs plugin is not installed, so schedule triggers are unavailable", path=f"/flows/{row['name']}"))
+        return items
+
+    # -- the writer -------------------------------------------------------------------------------------------------------
+
+    def _schedule_drain(self) -> None:
+        if self._drain_handle is not None or self._draining:
+            return
+
+        def fire() -> None:
+            self._drain_handle = None
+            spawn(self._drain(), lambda e: self._warn("writing starts", e))
+
+        self._drain_handle = self.timer.set(fire, 0)
+
+    async def _drain(self) -> None:
+        """Inserts the queued starts in batches (one ``insert_runs`` each), refreshes the counters of their flows, wakes the worker."""
+        if self._draining or self._disposed:
+            return
+        self._draining = True
+        try:
+            while self._queue and not self._disposed:
+                batch, self._queue = self._queue[: self.batch_size], self._queue[self.batch_size:]
+                flow_ids = list(dict.fromkeys(s.flow_id for s in batch))
+                try:
+                    await self.store.insert_runs([s.run for s in batch])
+                except Exception as err:  # noqa: BLE001
+                    self._warn(f"inserting {len(batch)} runs", err)
+                    for start in batch:
+                        self._drop({"id": start.flow_id, "name": start.run["flowName"]})
+                try:
+                    fresh = await self.store.run_counts(flow_ids)
+                    for flow_id in flow_ids:
+                        self._counts[flow_id] = fresh.get(flow_id) or {"queued": 0, "active": 0}
+                except Exception as err:  # noqa: BLE001
+                    self._warn("refreshing the run counters", err)
+                for start in batch:
+                    left = self._pending.get(start.flow_id, 1) - 1
+                    if left > 0:
+                        self._pending[start.flow_id] = left
+                    else:
+                        self._pending.pop(start.flow_id, None)
+                if self.wake:
+                    self.wake()
+        finally:
+            self._draining = False
+            if self._queue and not self._disposed:
+                self._schedule_drain()
+
+    async def flush(self) -> None:
+        """Resolves when the queue is empty and the writer is idle (tests and shutdown)."""
+        if self._drain_handle is not None:
+            self.timer.clear(self._drain_handle)
+            self._drain_handle = None
+        while self._queue or self._draining:
+            if not self._draining:
+                await self._drain()
+            else:
+                await asyncio.sleep(0)
+
+    # -- schedules --------------------------------------------------------------------------------------------------------
+
+    async def _reconcile_jobs(self) -> None:
+        scheduler = self.scheduler
+        if scheduler is None:
+            return
+        wanted = {row["id"]: row for row in self.index.schedule_rows()}
+        for flow_id in list(self._jobs):
+            if flow_id not in wanted:
+                await self._remove_job(flow_id)
+        for row in wanted.values():
+            trigger = row["trigger"]
+            cron = trigger.get("cron") or ""
+            time_zone = trigger.get("timeZone")
+            state = f"{cron}|{time_zone or ''}|{row['name']}"
+            known = self._jobs.get(row["id"])
+            if known == state:
+                continue
+            job_id = schedule_job_id(row["id"])
+            description = f"Runs the flow {row['name']} ({cron})"
+            try:
+                if known is None:
+                    from qodalis_cli_server_abstractions import CliJobOptions, ICliJob
+
+                    triggers = self
+                    flow_id, name = row["id"], row["name"]
+
+                    class _ScheduleJob(ICliJob):
+                        async def execute_async(self, context: Any, cancellation_event: Any) -> None:
+                            run_id = await triggers.fire(flow_id)
+                            if run_id:
+                                context.properties["runId"] = run_id
+                            context.logger.info(f"Flow {name} started run {run_id}" if run_id else f"Flow {name}: no run started")
+
+                    scheduler.register(_ScheduleJob(), CliJobOptions(
+                        id=job_id, name=f"Flows: {name}", description=description, group="flows", tags=["flows", f"flow:{name}"], schedule=cron,
+                        time_zone=time_zone, max_retries=0, overlap_policy="skip", enabled=True))
+                else:
+                    await scheduler.update_options(job_id, schedule=cron, time_zone=time_zone, description=description)
+                self._jobs[row["id"]] = state
+            except Exception as err:  # noqa: BLE001
+                self._warn(f"registering job {job_id}", err)
+
+    async def _remove_job(self, flow_id: str) -> None:
+        try:
+            if self.scheduler is not None:
+                await self.scheduler.unregister(schedule_job_id(flow_id))
+        except Exception as err:  # noqa: BLE001
+            self._warn(f"unregistering job {schedule_job_id(flow_id)}", err)
+        self._jobs.pop(flow_id, None)
+
+    async def fire(self, flow_id: str) -> Optional[str]:
+        """The schedule's job body: queues a run of the published version, once per occurrence even when two instances fire."""
+        row = self.index.get(flow_id)
+        if row is None or self._disposed:
+            return None
+        now = self.clock()
+        scheduled_at = iso_utc(now.replace(second=0, microsecond=0))
+        counts = (await self.store.run_counts([flow_id])).get(flow_id) or {"queued": 0, "active": 0}
+        limits = row["limits"]
+        if (limits["overlap"] == "skip" and counts["queued"] + counts["active"] >= limits["maxConcurrentRuns"]) or counts["queued"] >= limits["maxQueued"]:
+            self._drop(row)
+            return None
+        run = self._new_run(row, iso_utc(now), f"schedule:{flow_id}:{scheduled_at}", {"kind": "schedule", "scheduledAt": scheduled_at}, {"scheduledAt": scheduled_at}, str(uuid.uuid4()), 0)
+        if not await self.store.insert_run(run):
+            return None
+        if self.wake:
+            self.wake()
+        return run["id"]
+
+    def _warn(self, what: str, err: BaseException) -> None:
+        if self.logger is not None:
+            self.logger.warning("flows: %s: %s", what, err)
