@@ -93,5 +93,9 @@ async def create_plugin(context: Any) -> Any:
     if bus is not None:
         result.service.event_bus = bus
     context.services.set("messaging", result.service)
+    # The flow step messaging.send, for the flows plugin (read when it mounts and on server:plugins-changed)
+    from .flow_steps import create_messaging_flow_steps
+
+    context.services.set("flows.steps:messaging", create_messaging_flow_steps(result.service))
     await result.start()
     return result

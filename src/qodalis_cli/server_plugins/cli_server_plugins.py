@@ -652,6 +652,10 @@ class CliPluginServices:
     def has(self, name: str) -> bool:
         return name in self._values
 
+    def names(self, prefix: str = "") -> list[str]:
+        """The names of the shared services that start with ``prefix`` (the flows plugin lists ``flows.steps:<pluginId>``)."""
+        return [name for name in self._values if name.startswith(prefix)]
+
 
 @dataclass
 class _Candidate:

@@ -25,6 +25,10 @@ async def create_plugin(context: Any) -> Any:
     # Mounting registers its stop with the restart's graceful shutdown
     await jobs.scheduler.start()
     context.services.set("jobs", jobs)
+    # The flow step jobs.trigger, for the flows plugin (read when it mounts and on server:plugins-changed)
+    from .flow_steps import create_jobs_flow_steps
+
+    context.services.set("flows.steps:jobs", create_jobs_flow_steps(jobs.scheduler))
 
     # Reports for the reports plugin: it calls this once it loads (it loads after this plugin); when it is already there, add them now
     def register(reports: Any) -> None:

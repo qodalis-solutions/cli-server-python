@@ -409,7 +409,7 @@ class FakeScheduler:
 FINISHED = ("completed", "failed", "cancelled", "timed_out")
 
 
-async def e2e(fetch=None, store=None):
+async def e2e(fetch=None, store=None, register=None):
     executor, ran = command_server()
     store = store or MemoryFlowsStore()
     bus = CliEventBus()
@@ -418,6 +418,8 @@ async def e2e(fetch=None, store=None):
     notes = FakeNotifications()
     registry = FlowStepRegistry()
     register_built_in_steps(registry, deps=BuiltInStepDeps(executor=executor, http={"fetch": fetch, "allowed_hosts": lambda: []}, event_bus=bus, catalog=lambda t: None, notifications=lambda: notes))
+    if register:
+        register(registry)
     compiled = CompiledCache(registry)
     audits: list[dict] = []
     scheduler = FakeScheduler()
@@ -472,7 +474,7 @@ async def e2e(fetch=None, store=None):
 
     e = E()
     e.store, e.bus, e.events, e.notes, e.ran, e.service, e.scheduler, e.audits, e.skew = store, bus, events, notes, ran, service, scheduler, audits, skew
-    e.finished, e.wait_for, e.publish, e.triggers, e.worker = finished, wait_for, publish, triggers, worker
+    e.finished, e.wait_for, e.publish, e.triggers, e.worker, e.registry = finished, wait_for, publish, triggers, worker, registry
 
     async def stop():
         await triggers.dispose()
