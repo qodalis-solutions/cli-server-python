@@ -129,3 +129,136 @@ async def flush() -> None:
 
 def iso(ms: float) -> str:
     return (datetime.fromtimestamp(ms / 1000, tz=timezone.utc)).strftime("%Y-%m-%dT%H:%M:%S.") + f"{int(ms) % 1000:03d}Z"
+
+
+# -- the engine harness --------------------------------------------------------------------------------------------------
+
+import copy
+import json
+import os
+
+from qodalis_cli_flows.compile import CompiledCache
+from qodalis_cli_flows.engine import FlowEngine
+from qodalis_cli_flows.memory_store import MemoryFlowsStore
+from qodalis_cli_flows.secrets import create_secret_resolver
+from qodalis_cli_flows.steps.registry import FlowStepRegistry, register_built_in_steps
+from qodalis_cli_flows.store import FINISHED_RUN_STATUSES, PageRequest
+from qodalis_cli_flows.worker import FlowWorker
+
+
+class Counting:
+    """Wraps a store and records the name of every async method called on it."""
+
+    def __init__(self, store: Any) -> None:
+        self._store = store
+        self.calls: list[str] = []
+
+    def __getattr__(self, name: str) -> Any:
+        value = getattr(self._store, name)
+        if name.startswith("_") or name == "kind" or not callable(value):
+            return value
+
+        def wrapped(*args: Any, **kwargs: Any) -> Any:
+            self.calls.append(name)
+            return value(*args, **kwargs)
+
+        return wrapped
+
+
+def hang():
+    """An executor that never answers until it is told to stop (then it raises, as a cancelled request would)."""
+
+    async def executor(ctx: Any) -> Any:
+        await ctx.cancellation_event.wait()
+        raise RuntimeError("aborted")
+
+    return executor
+
+
+def cmd(output: Any = None):
+    async def executor(ctx: Any) -> Any:
+        from qodalis_cli_server_abstractions import FlowStepPort
+
+        return FlowStepPort(port="out", output={"exitCode": 0, "outputs": [], "text": "ok"} if output is None else output)
+
+    return executor
+
+
+class Env:
+    def __init__(self, start: str = "2026-12-24T10:00:00.000Z", max_run_seconds: int = 86_400, max_parallel_runs: int = 10, secrets: Optional[dict] = None,
+                 executors: Optional[dict] = None, store: Optional[MemoryFlowsStore] = None, register: Optional[Callable[[FlowStepRegistry], None]] = None) -> None:
+        self.time = FakeTime(start)
+        self.raw = store or MemoryFlowsStore()
+        self.counted = Counting(self.raw)
+        self.store = self.counted
+        self.registry = FlowStepRegistry()
+        register_built_in_steps(self.registry)
+        if register:
+            register(self.registry)
+        self.compiled = CompiledCache(self.registry)
+        self.bus = RecordingBus()
+        self.executors: dict = executors if executors is not None else {}
+        self.engine = FlowEngine(self.store, self.registry, self.compiled, self.time.now, self.bus, {"maxRunSeconds": max_run_seconds, "workerIntervalMs": 2000},
+                                 secrets=create_secret_resolver(host=secrets, env={}) if secrets else None, executors=self.executors, timer=self.time.timer,
+                                 wake=lambda ms: self.worker.wake(ms))
+        self.worker = FlowWorker(self.store, self.engine, self.time.now, {"workerIntervalMs": 2000, "maxParallelRuns": max_parallel_runs},
+                                 lambda flow_id: self.compiled.max_concurrent_runs(flow_id), timer=self.time.timer)
+        self._seq = 0
+
+    @property
+    def calls(self) -> list[str]:
+        return self.counted.calls
+
+    @property
+    def events(self) -> list[dict]:
+        return self.bus.events
+
+    async def add_flow(self, definition: dict, name: Optional[str] = None) -> dict:
+        self._seq += 1
+        name = name or f"flow{self._seq}"
+        created = self.time.now().strftime("%Y-%m-%dT%H:%M:%S.000Z")
+        flow = {
+            "id": f"id-{name}", "name": name, "title": name, "description": "", "enabled": True, "publishedVersion": 1, "hasDraftChanges": False,
+            "trigger": {"type": definition["nodes"][0]["type"]}, "limits": {"maxConcurrentRuns": 10, "overlap": "queue", "maxQueued": 1000},
+            "origin": "ui", "originSource": None, "originDetail": None, "contentHash": None, "missing": False, "enabledBySource": False, "lastRun": None,
+            "createdAt": created, "createdBy": None, "updatedAt": created, "updatedBy": None, "draft": definition, "draftRevision": 1,
+        }
+        await self.raw.insert_flow(flow)
+        await self.raw.insert_version({"flowId": flow["id"], "version": 1, "definition": definition, "note": None, "publishedAt": created, "publishedBy": None})
+        return flow
+
+    async def add_run(self, flow: dict, **over: Any) -> dict:
+        version = over.get("flowVersion", 1)
+        found = await self.raw.get_version(flow["id"], version)
+        definition = found["definition"] if found else flow["draft"]
+        self._seq += 1
+        run = {
+            "id": f"run-{self._seq}", "flowId": flow["id"], "flowName": flow["name"], "flowVersion": 1, "status": "queued", "error": None, "correlationId": f"corr-{self._seq}",
+            "hops": 0, "cancelRequested": False, "startedBy": None, "createdAt": self.time.now().strftime("%Y-%m-%dT%H:%M:%S.000Z"), "startedAt": None, "completedAt": None,
+            "trigger": {"kind": "manual", "input": {}, "data": {}}, "input": {}, "output": None, "draftDefinition": None, "dedupKey": None, "wakeAt": None, "claimToken": None,
+            "leaseUntil": None,
+            "state": {"tokens": [{"id": "t1", "nodeId": "trigger", "visit": 1, "attempt": 1}], "vars": copy.deepcopy(definition.get("variables") or {}), "steps": {}, "visits": {}, "stepCount": 0},
+        }
+        run.update(over)
+        await self.raw.insert_run(run)
+        return run
+
+    async def run_to_end(self, run_id: str, limit: int = 200) -> dict:
+        """Ticks and lets the run advance until it is finished (advancing the clock to each wake-up)."""
+        for _ in range(limit):
+            await self.worker.tick()
+            await self.time.drive(self.worker.settle())
+            run = await self.raw.get_run(run_id)
+            if run["status"] in FINISHED_RUN_STATUSES:
+                return run
+            if run["status"] == "waiting" and run["wakeAt"]:
+                self.time.ms = max(self.time.ms, datetime.fromisoformat(run["wakeAt"].replace("Z", "+00:00")).timestamp() * 1000)
+        raise AssertionError("the run did not finish")
+
+    async def steps(self, run_id: str, size: int = 100) -> list[dict]:
+        return (await self.raw.list_steps(run_id, PageRequest(1, size, 0)))["items"]
+
+
+def fixture(name: str) -> Any:
+    with open(os.path.join(os.path.dirname(__file__), "fixtures", "flows", name), encoding="utf-8") as f:
+        return json.load(f)

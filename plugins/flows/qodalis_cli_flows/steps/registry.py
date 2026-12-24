@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any, Callable, Optional
 
 from qodalis_cli_server_abstractions import FlowStepType
@@ -194,3 +195,11 @@ def register_built_in_steps(registry: FlowStepRegistry, schedule_available: Opti
             "requiredPermission": _string("Required permission", format="permission"),
         }, ["title", "message"]),
         output_schema=_object({"key": {"type": "string"}})))
+
+    # The control steps carry their executors (pure: the engine runs them in memory)
+    from .control import CONTROL_EXECUTORS
+
+    for step_type, execute in CONTROL_EXECUTORS.items():
+        step = registry.get(step_type)
+        if step is not None:
+            registry.register(replace(step, execute=execute), "flows")
