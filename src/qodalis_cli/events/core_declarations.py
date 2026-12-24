@@ -25,4 +25,8 @@ CORE_EVENT_DECLARATIONS: tuple[CliEventDeclaration, ...] = (
         "server:restart-required", "A change needs a restart of the server to take effect", "Server", "admin:access",
         sample={"pending": []},
     ),
+    CliEventDeclaration(
+        "server:restarting", "The server accepted a restart and is shutting down gracefully", "Server", "admin:access",
+        sample={"by": "root", "pending": [], "mode": "supervised", "reason": "Applying a new CORS mode"},
+    ),
 )

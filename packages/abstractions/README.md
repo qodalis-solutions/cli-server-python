@@ -13,6 +13,8 @@ Depend on this package from a plugin (command processors, modules, jobs, data ex
 pip install qodalis-cli-server-abstractions
 ```
 
+`guarded_fetch` (guarded outgoing HTTP) needs an HTTP client, which this package does not pull in: `pip install "qodalis-cli-server-abstractions[http]"` (the server and the messaging plugin already depend on `httpx`).
+
 ## Example
 
 ```python
