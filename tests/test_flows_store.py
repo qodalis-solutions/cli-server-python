@@ -806,13 +806,71 @@ async def test_the_runs_table_has_the_indexes_of_the_contract_including_created_
     db.close()
 
 
-async def test_a_batch_of_runs_is_one_transaction_and_a_new_flow_is_a_single_statement(counted):
+async def test_a_batch_of_runs_is_one_transaction_multi_row_inserts_of_50_and_one_last_run_update_per_flow(counted):
     rec, sql, f = counted
-    await sql.insert_runs([run(f["id"], createdAt=at(s), dedupKey=f"k{s}") for s in (1, 2, 3, 4)])
+    g = flow(name="g")
+    await sql.insert_flow(g)
+    rec.reset()
+    batch = [run(f["id"] if s % 2 else g["id"], createdAt=at(s), dedupKey=f"k{s}") for s in range(1, 121)]
+    assert await sql.insert_runs(batch) == 120
     assert len([s for s in rec.statements if s.strip().upper().startswith("BEGIN")]) == 1
+    inserts = [s for s in rec.statements if s.strip().upper().startswith("INSERT")]
+    assert len(inserts) == 3  # 50 + 50 + 20
+    assert [s.count("(?,") for s in inserts] == [50, 50, 20]
+    last = [s for s in rec.statements if s.strip().upper().startswith("UPDATE") and "LastRunId" in s]
+    assert len(last) == 2  # one per flow
+    assert (await sql.get_flow(f["id"]))["lastRun"]["startedAt"] == at(119)
+    assert (await sql.get_flow(g["id"]))["lastRun"]["startedAt"] == at(120)
     rec.reset()
     await sql.insert_flow(flow())
     assert len(rec.statements) == 1
+
+
+async def test_a_runs_list_filtered_by_statuses_is_a_union_of_one_indexed_query_per_status_same_answers_as_memory():
+    db = sqlite3.connect(":memory:")
+    rec = Recording(sqlite_connection(db))
+    sql = SqlFlowsStore(rec)
+    await sql.ready()
+    memory = MemoryFlowsStore()
+    f, g = flow(), flow(name="other")
+    statuses = ["queued", "completed", "failed", "cancelled"]
+    for store_ in (sql, memory):
+        await store_.insert_flow(copy.deepcopy(f))
+        await store_.insert_flow(copy.deepcopy(g))
+        for i in range(120):
+            await store_.insert_run(run(f["id"] if i % 2 else g["id"], id=f"r{i:03d}", status=statuses[i % 4], createdAt=at(i)))
+    rec.reset()
+    queries = [
+        {"status": ["queued", "failed"], "paging": paging(1, 10)},
+        {"status": ["completed", "failed", "cancelled"], "paging": paging(3, 7)},
+        {"status": ["queued", "failed"], "flow_id": f["id"], "paging": paging(1, 50)},
+        {"status": ["queued", "cancelled"], "from_": at(20), "to": at(100), "paging": paging(2, 5)},
+    ]
+    for query in queries:
+        a, b = await sql.list_runs(**query), await memory.list_runs(**query)
+        assert a["total"] == b["total"]
+        assert ids(a["items"]) == ids(b["items"])
+    lists = [s for s in rec.statements if "UNION ALL" in s and "SUM(" not in s]
+    counts = [s for s in rec.statements if "SUM(" in s]
+    assert len(lists) == 4 and len(counts) == 4
+    for statement in [*lists, *counts]:
+        # One branch per status; the plan never walks the whole runs table: every branch searches it by an index
+        plan = [r[3] for r in db.execute("EXPLAIN QUERY PLAN " + statement, ["queued"] * statement.count("?"))]
+        assert not any(d.startswith("SCAN QcliFlowRuns") and "USING" not in d for d in plan), plan
+        assert len([d for d in plan if d.startswith("SEARCH QcliFlowRuns USING")]) >= statement.count("UNION ALL"), plan
+    db.close()
+
+
+async def test_cancelling_a_waiting_run_sets_its_wake_at_to_the_epoch(store):
+    f = flow()
+    await store.insert_flow(f)
+    waiting = run(f["id"], status="waiting", wakeAt=at(9_000_000))
+    await store.insert_run(waiting)
+    await store.request_cancel(waiting["id"])
+    got = await store.get_run(waiting["id"])
+    if store.kind == "sql":
+        assert got["wakeAt"] == "1970-01-01T00:00:00.000Z"
+    assert ids(await claim(store, at(1))) == [waiting["id"]]
 
 
 async def test_the_migration_source_is_qcli_flows_and_the_tables_follow_the_prefix_options():
