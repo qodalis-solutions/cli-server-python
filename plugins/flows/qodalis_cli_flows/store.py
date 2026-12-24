@@ -1,0 +1,203 @@
+"""Where flows, versions, runs and step rows live: :class:`FlowsStore` (an ABC) with a memory and a SQL implementation that pass one
+test suite.  Records are plain dicts with the camelCase keys of the API (times are ISO 8601 UTC text, ``2026-12-24T10:00:00.000Z``,
+fixed width, so they sort and compare as text):
+
+* flow list row: ``id, name, title, description, enabled, publishedVersion (None while nothing is published), hasDraftChanges,
+  trigger {type, event?, filter?, cron?, timeZone?}, limits {maxConcurrentRuns, overlap, maxQueued}, origin ('ui'|'code'),
+  originSource, originDetail, contentHash, missing, enabledBySource, lastRun ({id, status, startedAt}|None), createdAt, createdBy,
+  updatedAt, updatedBy``; a flow record adds ``draft`` (the definition) and ``draftRevision`` (starts at 1);
+* trigger row: ``id, name, publishedVersion, trigger, limits``;
+* version: ``flowId, version, note, publishedAt, publishedBy`` (+ ``definition``);
+* run list row: ``id, flowId, flowName, flowVersion (0 for a run of the draft), status, error ({code, message, nodeId?}|None),
+  correlationId, hops, cancelRequested, startedBy ({userId, userName}|None), createdAt, startedAt, completedAt``; a run record adds
+  ``trigger, input, state {tokens, vars, steps, visits, stepCount}, output, draftDefinition, dedupKey, wakeAt, claimToken, leaseUntil``;
+* step: ``runId, seq, nodeId, type, status, visit, attempt, port, input, output, error, startedAt, completedAt``.
+
+Lists never load documents: a flow list row has no draft, a run list row no state, trigger, input or output."""
+
+from __future__ import annotations
+
+from abc import ABC, abstractmethod
+from dataclasses import dataclass
+from typing import Any, Callable, Optional
+
+__all__ = [
+    "ACTIVE_RUN_STATUSES",
+    "CLAIM_CANDIDATE_FACTOR",
+    "FINISHED_RUN_STATUSES",
+    "FlowNameTakenError",
+    "FlowsStore",
+    "MEMORY_FINISHED_RUN_CAP",
+    "PRUNE_BATCH_SIZE",
+    "PageRequest",
+    "Record",
+    "SLOT_RUN_STATUSES",
+]
+
+Record = dict[str, Any]
+
+ACTIVE_RUN_STATUSES = ("queued", "running", "waiting")
+FINISHED_RUN_STATUSES = ("completed", "failed", "cancelled", "timed_out")
+#: The statuses a run counts against ``maxConcurrentRuns`` while it holds a slot.
+SLOT_RUN_STATUSES = ("running", "waiting")
+
+#: A claim tick looks at most ``limit * 10`` (at least 100) candidates, so a flow at its limit cannot starve the others.
+CLAIM_CANDIDATE_FACTOR = 10
+MEMORY_FINISHED_RUN_CAP = 1000
+PRUNE_BATCH_SIZE = 500
+
+
+@dataclass
+class PageRequest:
+    page: int = 1
+    size: int = 20
+    skip: int = 0
+
+    @staticmethod
+    def of(page: int = 1, size: int = 20) -> "PageRequest":
+        return PageRequest(page, size, (page - 1) * size)
+
+
+class FlowNameTakenError(Exception):
+    """A flow name is taken (the ``Name`` unique index)."""
+
+    code = "name_taken"
+
+    def __init__(self, flow_name: str) -> None:
+        super().__init__(f"the flow name {flow_name} is taken")
+        self.flow_name = flow_name
+
+
+class FlowsStore(ABC):
+    kind = "memory"
+
+    @abstractmethod
+    async def ready(self) -> None: ...
+
+    @abstractmethod
+    async def close(self) -> None: ...
+
+    # -- flows ------------------------------------------------------------------------------------------------------------
+
+    @abstractmethod
+    async def list_flows(self, q: Optional[str] = None, enabled: Optional[bool] = None, origin: Optional[str] = None,
+                         paging: Optional[PageRequest] = None) -> dict[str, Any]:
+        """``{items, total}`` ordered by name.  ``q``: text in the name or the title (case-insensitive); ``origin``: ``ui``,
+        ``code`` or a source id."""
+
+    @abstractmethod
+    async def list_trigger_flows(self) -> list[Record]:
+        """Enabled flows with a published version, trigger columns only (the trigger index)."""
+
+    @abstractmethod
+    async def get_flow(self, id_or_name: str) -> Optional[Record]: ...
+
+    @abstractmethod
+    async def insert_flow(self, flow: Record) -> None:
+        """Raises :class:`FlowNameTakenError` when the name is taken."""
+
+    @abstractmethod
+    async def update_flow(self, flow: Record, expected_revision: int) -> bool:
+        """Writes the flow's fields (everything but its id, creation and last run) when its draft revision is still
+        ``expected_revision``, and sets the revision to ``expected_revision + 1``.  False (nothing written) when it moved."""
+
+    @abstractmethod
+    async def set_flow_state(self, flow_id: str, patch: Record, updated_at: str, updated_by: Any = ...) -> bool:
+        """Changes state columns (``enabled, missing, enabledBySource, publishedVersion, draftChanged, trigger, limits,
+        contentHash, origin, originSource, originDetail``) without touching the draft or its revision; ``updated_at`` moves the
+        change stamp.  False when there is no such flow.  ``updated_by`` left out keeps the column."""
+
+    @abstractmethod
+    async def delete_flow(self, flow_id: str) -> None:
+        """Deletes the flow, its versions, runs and step rows."""
+
+    @abstractmethod
+    async def change_stamp(self) -> dict[str, Any]:
+        """``{count, latest}``: how many flows there are and the latest ``updatedAt``; another instance's change moves it."""
+
+    # -- versions ---------------------------------------------------------------------------------------------------------
+
+    @abstractmethod
+    async def insert_version(self, version: Record) -> None: ...
+
+    @abstractmethod
+    async def get_version(self, flow_id: str, version: int) -> Optional[Record]: ...
+
+    @abstractmethod
+    async def list_versions(self, flow_id: str, paging: Optional[PageRequest] = None) -> dict[str, Any]:
+        """Newest first, without the definition."""
+
+    # -- runs -------------------------------------------------------------------------------------------------------------
+
+    @abstractmethod
+    async def insert_run(self, run: Record) -> bool:
+        """False when the run's ``dedupKey`` exists."""
+
+    @abstractmethod
+    async def insert_runs(self, runs: list[Record]) -> int:
+        """One transaction; skips runs whose ``dedupKey`` exists (or repeats within the batch); how many were new."""
+
+    @abstractmethod
+    async def claim_runs(self, now: str, limit: int, token: str, lease_until: str, max_concurrent: Callable[[str], int]) -> list[Record]:
+        """Claims up to ``limit`` runs, oldest first: ``queued`` ones that have a slot, ``waiting`` ones with ``wakeAt <= now`` and
+        ``running`` ones whose lease expired (or was released); a run with a cancel requested is due at once and needs no slot.
+        Claimed runs become ``running`` with ``token`` and ``lease_until``; the full records are answered.  ``max_concurrent(flow_id)``
+        is the flow's ``maxConcurrentRuns``.  The claim is one conditional update that repeats the due condition, so a run another
+        instance took meanwhile is not claimed twice."""
+
+    @abstractmethod
+    async def active_run_counts(self, flow_ids: Optional[list[str]] = None) -> dict[str, int]:
+        """Runs holding a slot (``running`` + ``waiting``) per flow, one grouped query; all flows when ``flow_ids`` is None."""
+
+    @abstractmethod
+    async def run_counts(self, flow_ids: list[str]) -> dict[str, dict[str, int]]:
+        """``{flowId: {queued, active}}``: queued and held runs of the given flows, in one grouped query."""
+
+    @abstractmethod
+    async def queued_run_count(self, flow_id: str) -> int: ...
+
+    @abstractmethod
+    async def unfinished_run_count(self, flow_id: str) -> int:
+        """``queued``, ``running`` and ``waiting`` runs of a flow."""
+
+    @abstractmethod
+    async def save_run(self, run: Record, claim_token: str, insert_steps: Optional[list[Record]] = None,
+                       update_steps: Optional[list[Record]] = None) -> bool:
+        """A checkpoint, as ONE transaction: writes the run (when ``claim_token`` is still its claim), inserts the steps (a row
+        that exists is replaced) and updates the others, and moves the flow's last-run columns.  False, with nothing written,
+        when the claim was lost.  ``cancelRequested`` is never written here."""
+
+    @abstractmethod
+    async def renew_lease(self, run_id: str, claim_token: str, lease_until: str) -> bool: ...
+
+    @abstractmethod
+    async def release_claim(self, run_id: str, claim_token: str) -> bool:
+        """Gives the claim up (a drain): the run is claimable at once."""
+
+    @abstractmethod
+    async def get_run(self, run_id: str) -> Optional[Record]: ...
+
+    @abstractmethod
+    async def list_runs(self, flow_id: Optional[str] = None, status: Any = None, from_: Optional[str] = None, to: Optional[str] = None,
+                        paging: Optional[PageRequest] = None) -> dict[str, Any]:
+        """Newest first.  ``status``: one status or a list; ``from_``/``to``: ISO times on ``createdAt`` (from inclusive, to exclusive)."""
+
+    @abstractmethod
+    async def request_cancel(self, run_id: str) -> bool:
+        """Sets ``cancelRequested`` on a ``queued``, ``running`` or ``waiting`` run; false for a finished or unknown run."""
+
+    @abstractmethod
+    async def is_cancel_requested(self, run_id: str) -> bool: ...
+
+    @abstractmethod
+    async def retry_run(self, run_id: str, state: Record) -> Optional[Record]:
+        """Puts a ``failed`` or ``timed_out`` run back to ``queued`` in one conditional update: ``state`` replaces its state, and its
+        output, error, start, completion, wake time, claim and cancel request are cleared (``createdAt`` is kept).  The run, or None."""
+
+    @abstractmethod
+    async def list_steps(self, run_id: str, paging: Optional[PageRequest] = None) -> dict[str, Any]:
+        """Ordered by ``seq``."""
+
+    @abstractmethod
+    async def prune_runs(self, before: str, batch_size: int = PRUNE_BATCH_SIZE) -> int:
+        """Deletes finished runs completed before ``before``, and their steps, ``batch_size`` runs per transaction; how many runs."""
