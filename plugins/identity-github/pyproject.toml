@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "qodalis-cli-server-plugin-identity-github"
-version = "1.0.0b54"
+version = "1.0.0b55"
 description = "\"Continue with GitHub\" for the Qodalis CLI server identity plugin: OAuth authorization code with PKCE, optional organization allow-list"
 readme = "README.md"
 license = "MIT"
