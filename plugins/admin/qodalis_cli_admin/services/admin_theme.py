@@ -25,6 +25,8 @@ ADMIN_THEME_TOKENS: tuple[str, ...] = (
     "popover",
     "control",
     "controlHover",
+    "field",
+    "fieldBorder",
     "border",
     "overlay",
     "heading",
