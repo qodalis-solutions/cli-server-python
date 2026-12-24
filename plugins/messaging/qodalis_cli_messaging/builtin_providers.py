@@ -14,17 +14,24 @@ from typing import Any
 
 import httpx
 
+# The guarded HTTP client moved into the abstractions (the HTTP action of flows and jobs uses it too); re-exported here
+from qodalis_cli_server_abstractions.guarded_http import (  # noqa: F401
+    GuardedBlockedError,
+    GuardedFetchFn,
+    GuardedResponse,
+    guarded_fetch,
+    is_public_address,
+    resolve_public_address,
+)
+
 from .model import (CHANNELS, ICliMessageProvider, OutboundMessage, ProviderDeps, ProviderError, ProviderSendResult,
                     ProviderSettingDefinition, ProviderSettingsError, ProviderType, mask_address)
 
 
 def _blocked(ip: Any) -> bool:
-    """Loopback, private, link-local, CGNAT, ULA, multicast, unspecified, reserved (IPv4-mapped IPv6 judged by the IPv4)."""
-    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
-        ip = ip.ipv4_mapped
-    return (ip.is_loopback or ip.is_private or ip.is_link_local or ip.is_multicast or ip.is_unspecified or ip.is_reserved
-            or (isinstance(ip, ipaddress.IPv4Address) and ip in ipaddress.ip_network("100.64.0.0/10"))
-            or (isinstance(ip, ipaddress.IPv6Address) and ip in ipaddress.ip_network("fc00::/7")))
+    """Loopback, private, link-local, CGNAT, ULA, multicast, unspecified, reserved, documentation (IPv4-mapped, NAT64, 6to4
+    and Teredo IPv6 judged by the IPv4): the guard of the abstractions."""
+    return not is_public_address(str(ip))
 
 
 async def check_public_target(url: str) -> str:
