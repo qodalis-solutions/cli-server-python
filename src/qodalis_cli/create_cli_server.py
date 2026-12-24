@@ -57,6 +57,10 @@ from qodalis_cli_server_abstractions.config import create_custom_config_provider
 from qodalis_cli_filesystem.providers.os_provider import OsFileStorageProvider, OsProviderOptions
 
 from .controllers import create_cli_router, create_cli_version_router
+from .controllers.events_controller import create_events_router
+from .events import EVENTS_CATALOG_SERVICE, CliEventCatalog
+from .models.cli_installed_plugin import distribution_of
+from .processors.events_processor import CliEventsCommandProcessor
 from .console_modules import data_explorer_page, filesystem_page
 from .controllers.filesystem_controller import create_filesystem_router
 from .extensions import CliBuilder
@@ -459,6 +463,14 @@ class CliServerResult:
         if callable(before_mount) and before_mount(self) is False:
             return
 
+        # The event types the plugin publishes, under its id; one type from two sources fails the mount (``ValueError``
+        # naming both) before anything of the plugin is mounted
+        plugin_source = _plugin_source(plugin)
+        declared_events = getattr(plugin, "events", None)
+        catalog = self.builder.plugin_services.get(EVENTS_CATALOG_SERVICE)
+        if declared_events and catalog is not None:
+            catalog.add(plugin_source, declared_events)
+
         prefix = getattr(plugin, "prefix", None)
         router = getattr(plugin, "router", None)
         serves_cli_routes = getattr(plugin, "cli_routes", True) is not False
@@ -591,6 +603,19 @@ class CliServerResult:
             )
         elif console_prefix and console_app:
             self.app.mount(console_prefix, console_app)
+
+
+def _plugin_source(plugin: object) -> str:
+    """The id a plugin goes by in the event catalog: its installed plugin's id (the distribution that ships it), else its prefix."""
+    installed = getattr(plugin, "installed_plugin", None)
+    installed_id = installed.get("id") if isinstance(installed, dict) else getattr(installed, "id", None)
+    if isinstance(installed_id, str) and installed_id:
+        return installed_id
+    distribution = distribution_of(plugin)
+    if distribution:
+        return distribution
+    prefix = getattr(plugin, "prefix", None)
+    return prefix if isinstance(prefix, str) and prefix else type(plugin).__name__
 
 
 def _socket_can(principal: Any) -> Callable[[str], bool]:
@@ -828,6 +853,9 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
     builder.use_server_plugins(CliServerPlugins(
         resolve_data_dir(opts.data_dir), False if opts.server_plugins is False else opts.server_plugins,
     ))
+    # The event types the core and the plugins publish (plugin service ``events.catalog``)
+    event_catalog = CliEventCatalog()
+    builder.plugin_services.set(EVENTS_CATALOG_SERVICE, event_catalog)
     # Notifications: set up before the host's code (configure) and the plugins publish
     notification_options = CliNotificationsOptions.of(opts.notifications)
     notifications = builder.notifications.configure(
@@ -899,6 +927,9 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
             create_notifications_router(notifications, lambda request: notification_viewer(get_auth_context(request))),
             prefix="/api/v1/qcli/notifications",
         )
+
+        # The event catalog
+        app.include_router(create_events_router(event_catalog), prefix="/api/v1/qcli/events")
 
         if opts.base_path != "/api/v1/qcli":
             app.include_router(router, prefix=opts.base_path)
@@ -1066,6 +1097,7 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
         result.route_permissions.append(
             CliRoutePermission(path="/api/v1/qcli/server/restart", read="admin:access", write="server:restart"),
         )
+        result.route_permissions.append(CliRoutePermission(path="/api/v1/qcli/events", read="events:read"))
     server_ref.append(result)
     _configure_config_providers(
         result, opts, package_version, cors_mode, mcp_options, fs_limits, fs_storage_name(),
@@ -1122,6 +1154,8 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
         builder.add_processor(CliNotificationsCommandProcessor(
             notifications, lambda: notification_viewer(command_auth.get()),
         ))
+    if opts.cli_routes and result.registry.find_processor("events") is None:
+        builder.add_processor(CliEventsCommandProcessor(event_catalog, lambda: event_bus))
     if opts.cli_routes and result.registry.find_processor("attention") is None:
         builder.add_processor(CliAttentionCommandProcessor(builder.attention))
     # The server's own sources: the security warning, restart required (now and on every change)

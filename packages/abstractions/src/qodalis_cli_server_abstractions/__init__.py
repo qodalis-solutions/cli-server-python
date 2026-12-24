@@ -21,8 +21,11 @@ from .cli_processor_filter import ICliProcessorFilter
 from .events import (
     CliEvent,
     CliEventAudience,
+    CliEventDeclaration,
     CliEventHandler,
+    CliEventPublishOptions,
     ICliEventBus,
+    cli_event_bus_with_source,
     cli_event_pattern_matches,
 )
 from .audit import AuditEntry, AuditMetadata, AuditQueryOptions, IAuditStore
@@ -157,8 +160,11 @@ __all__ = [
     "ICliProcessorFilter",
     "CliEvent",
     "CliEventAudience",
+    "CliEventDeclaration",
     "CliEventHandler",
+    "CliEventPublishOptions",
     "ICliEventBus",
+    "cli_event_bus_with_source",
     "cli_event_pattern_matches",
     "AuditEntry",
     "AuditMetadata",

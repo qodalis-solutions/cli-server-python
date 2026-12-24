@@ -148,4 +148,6 @@ CORE_PERMISSIONS: tuple[CliPermission, ...] = (
     _core("config:write", "Config", "Change the server's configuration"),
     _core("audit:read", "Audit", "Read the audit log"),
     _core("audit:clear", "Audit", "Clear the audit log"),
+    _core("events:read", "Events", "See the catalog of events the server and its plugins publish"),
+    _core("events:publish", "Events", "Publish an event on the server (events publish)"),
 )

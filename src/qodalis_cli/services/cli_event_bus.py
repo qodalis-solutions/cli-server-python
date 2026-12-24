@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import inspect
 import logging
+import uuid
 from datetime import datetime, timezone
 from typing import Any, Callable
 
@@ -11,7 +12,9 @@ from qodalis_cli_server_abstractions.events import (
     CliEvent,
     CliEventAudience,
     CliEventHandler,
+    CliEventPublishOptions,
     cli_event_pattern_matches,
+    whole_hops,
 )
 
 logger = logging.getLogger(__name__)
@@ -40,6 +43,8 @@ class CliEventBus:
         type: str,  # noqa: A002 - the spec's name
         data: dict[str, Any] | None = None,
         audience: CliEventAudience | None = None,
+        *,
+        options: CliEventPublishOptions | None = None,
     ) -> None:
         fields = dict(data or {})
         fields.pop("type", None)
@@ -49,7 +54,12 @@ class CliEventBus:
             stamp = utc_timestamp(stamp)
         elif not isinstance(stamp, str) or not stamp:
             stamp = utc_timestamp()
-        event = CliEvent(type=type, timestamp=stamp, data=fields, audience=audience or CliEventAudience())
+        o = options or CliEventPublishOptions()
+        event = CliEvent(
+            type=type, timestamp=stamp, data=fields, audience=audience or CliEventAudience(),
+            id=o.id or str(uuid.uuid4()), source=o.source or "core",
+            correlation_id=o.correlation_id or None, causation_id=o.causation_id or None, hops=whole_hops(o.hops),
+        )
 
         for pattern, handler in list(self._subscriptions):
             if not cli_event_pattern_matches(type, pattern):
