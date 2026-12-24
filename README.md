@@ -453,6 +453,42 @@ Declaring one type from two sources fails the mount (`ValueError`), naming both.
 - `events catalog [--q text] [--page n] [--size n] [--json]` lists it in the terminal (`events:read`).
 - `events publish <type> [--data <json>]` publishes an event with source `manual`, so it can be told from a real one (`events:publish`): the audience is the catalog entry's `permission` when the type declares one, else everyone.
 
+### Run commands and HTTP calls from a plugin
+
+A plugin that acts for a user (a flow, a scheduled job) runs terminal commands and makes HTTP calls through two
+actions in `qodalis_cli_server_abstractions`, so the permission and network rules are the server's, not its own.
+
+```python
+from qodalis_cli_server_abstractions import (
+    COMMANDS_EXECUTOR_SERVICE, CliActionError, CliCaller, CommandActionDeps, CommandActionInput,
+    HttpActionDeps, HttpActionInput, run_command_action, run_http_action,
+)
+
+executor = context.services.get(COMMANDS_EXECUTOR_SERVICE)  # "commands.executor"
+caller = CliCaller(user_id="u1", user_name="ann", permissions=["commands:execute", "jobs:read"])
+
+# Commands, as a caller: refused without their permissions (exit code 1, text `permission_denied: a:b, c:d`)
+result = await run_command_action(
+    CommandActionDeps(executor), CommandActionInput(["echo hi", "jobs list --json"], continue_on_error=False), caller, cancellation_event,
+)
+result.exit_code, result.outputs, result.text
+
+# HTTP, SSRF-guarded
+try:
+    answer = await run_http_action(HttpActionDeps(), HttpActionInput(
+        method="POST", url="https://api.example.com/x", body={"a": 1}, allowed_hosts=["*.example.com"],
+        idempotency_key="run1:step:0", expect_status=["2xx", 404], timeout_ms=10_000,
+    ), cancellation_event)
+    answer.status, answer.headers, answer.body, answer.truncated
+except CliActionError as err:
+    err.code, err.message, err.output  # http_blocked | http_status | http_error
+```
+
+- `commands.executor` (`execute(raw_command, caller, cancellation_event=None)`, `required_permissions(raw_command)`, `text(response)`) is present before any plugin mounts, also in the `context.services` a plugin's `create_plugin` gets. It parses the line like the terminal, needs `commands:execute` plus the permissions of the command's processors (`missing_permissions(required, granted)` is the server's matcher: trailing `*`, renamed permissions), runs the command with the caller as `get_cli_caller()`, honours disabled processors, and publishes `command:executed`. An unknown command answers exit code 1. Flags are read by the command's parameter types: a boolean flag never takes the next word (`--yes nightly` leaves `nightly` a positional), `--yes=false` sets it explicitly, `-5` is a value, `--` ends the flags, quoted words stay one word.
+- `run_command_action` runs the lines in order and stops at the first non-zero exit code unless `continue_on_error`; `exit_code` is the first non-zero one, `outputs` (the blocks as dicts) and `text` (joined with a newline) are those of every command that ran.
+- `run_http_action`: `method` defaults to `GET`; a string `body` is sent as is, `None` sends none, any other value as JSON (`Content-Type: application/json` unless `headers` set one); `idempotency_key` is sent as `Idempotency-Key`. Only `http` and `https`; every address the name resolves to is checked (no loopback, private or link-local), redirects are not followed (a 3xx is the answer), and `allowed_hosts`, when not empty, must match the host (`*.example.com` matches `sub.example.com`, not `example.com`). The answer has lower-case `headers`, a `body` parsed from JSON when the content type says so (else text) and at most 256 KB of it (`truncated` is `True` beyond). `expect_status` (default `["2xx"]`) lists codes or classes, as strings or numbers; another status is `http_status` and the answer is the error's `output`. `http_blocked` is a refused target, `http_error` a network failure, a cancellation or a timeout (`timeout_ms`, default 30000).
+- `guarded_fetch` (the guarded client the messaging webhook uses; needs `httpx`) lives in the abstractions now; the messaging plugin re-exports it from `qodalis_cli_messaging.builtin_providers`.
+
 ## MCP Endpoint
 
 The server can expose **the whole system** to AI clients such as Claude Code as [MCP](https://modelcontextprotocol.io) tools: CLI commands, the filesystem API, the data explorer, background jobs and tools contributed by plugins — each with the same permissions as a CLI user. It works with or without the users plugin (which only supplies identities and API tokens).

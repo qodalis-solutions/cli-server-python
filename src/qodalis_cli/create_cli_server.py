@@ -48,6 +48,7 @@ from qodalis_cli_server_abstractions import (
     CLI_NOTIFICATION_CHANGED_EVENT,
     CLI_SERVER_RESTART_REQUIRED_EVENT,
     CliAppInfo,
+    COMMANDS_EXECUTOR_SERVICE,
     CliAttentionService,
     CliRoutePermission,
     cli_event_bus_with_source,
@@ -62,6 +63,7 @@ from .controllers.events_controller import create_events_router
 from .events import CORE_EVENT_DECLARATIONS, EVENTS_CATALOG_SERVICE, CliEventCatalog
 from .models.cli_installed_plugin import distribution_of
 from .processors.events_processor import CliEventsCommandProcessor
+from .services.cli_plugin_command_executor import CliPluginCommandExecutorService
 from .console_modules import data_explorer_page, filesystem_page
 from .controllers.filesystem_controller import create_filesystem_router
 from .extensions import CliBuilder
@@ -935,6 +937,8 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
 
     executor = CliCommandExecutorService(registry, max_table_rows=opts.max_table_rows)
     executor.event_bus = event_bus
+    # Plugins run commands as a caller of their choosing through this (the flows plugin, runtime jobs)
+    builder.plugin_services.set(COMMANDS_EXECUTOR_SERVICE, CliPluginCommandExecutorService(registry, executor))
     shell_auth = lambda: shell_session_manager.access_mode  # noqa: E731
     # Read per request: plugins are mounted after the routes are created (``jobs`` when the jobs plugin is)
     extra_capabilities = lambda: _plugin_capabilities(builder)  # noqa: E731

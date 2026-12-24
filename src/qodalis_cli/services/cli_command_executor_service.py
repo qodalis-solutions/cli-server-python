@@ -17,6 +17,7 @@ from qodalis_cli_server_abstractions import (
     has_output_method,
     run_output_method,
 )
+from qodalis_cli_server_abstractions.cli_caller import CliCaller
 from qodalis_cli_server_abstractions.events import CliEventAudience, ICliEventBus
 
 from ..abstractions import CliProcessCommand, ICliCommandProcessor, ICliProcessorFilter
@@ -67,18 +68,6 @@ def request_origin(request: Any, trust_proxy: bool | None = None) -> str | None:
     if (scheme == "https" and host.endswith(":443")) or (scheme == "http" and host.endswith(":80")):
         host = host.rsplit(":", 1)[0]
     return f"{scheme}://{host}"
-
-
-@dataclass(frozen=True)
-class CliCaller:
-    """The caller of the CLI request being handled (see :func:`get_cli_caller`)."""
-
-    user_id: str
-    user_name: str
-    permissions: list[str] = field(default_factory=list)
-    session_id: str | None = None
-    #: Set when an API token signed the caller in (e.g. a terminal linked with ``server add``).
-    token_id: str | None = None
 
 
 def get_cli_caller() -> CliCaller | None:

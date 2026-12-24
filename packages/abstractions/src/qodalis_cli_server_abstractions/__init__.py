@@ -28,6 +28,22 @@ from .events import (
     cli_event_bus_with_source,
     cli_event_pattern_matches,
 )
+from .cli_caller import CliCaller
+from .command_access import COMMANDS_EXECUTOR_SERVICE, ICliPluginCommandExecutor, missing_permissions
+from .guarded_http import GuardedBlockedError, GuardedFetchFn, GuardedResponse, guarded_fetch, is_public_address, resolve_public_address
+from .actions import (
+    HTTP_ACTION_MAX_BODY_BYTES,
+    CliActionError,
+    CommandActionDeps,
+    CommandActionInput,
+    CommandActionResult,
+    HttpActionDeps,
+    HttpActionInput,
+    HttpActionResult,
+    host_allowed,
+    run_command_action,
+    run_http_action,
+)
 from .audit import AuditEntry, AuditMetadata, AuditQueryOptions, IAuditStore
 from .jobs import (
     ICliJob,
@@ -158,6 +174,27 @@ __all__ = [
     "ICliModule",
     "CliModule",
     "ICliProcessorFilter",
+    "COMMANDS_EXECUTOR_SERVICE",
+    "CliActionError",
+    "CliCaller",
+    "CommandActionDeps",
+    "CommandActionInput",
+    "CommandActionResult",
+    "GuardedBlockedError",
+    "GuardedFetchFn",
+    "GuardedResponse",
+    "HTTP_ACTION_MAX_BODY_BYTES",
+    "HttpActionDeps",
+    "HttpActionInput",
+    "HttpActionResult",
+    "ICliPluginCommandExecutor",
+    "guarded_fetch",
+    "host_allowed",
+    "is_public_address",
+    "missing_permissions",
+    "resolve_public_address",
+    "run_command_action",
+    "run_http_action",
     "CliEvent",
     "CliEventAudience",
     "CliEventDeclaration",
