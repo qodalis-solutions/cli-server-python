@@ -313,6 +313,11 @@ class CliServerResult:
     #: A caller who is signed in is still recognized (the route may use it); the plugin decides what anonymous
     #: callers may do.
     public_cli_routes: list[str] = field(default_factory=list)
+    #: Routes a signed-in caller may use even without the users plugin's ``server_access_permission`` (their own
+    #: account's, e.g. the identity plugin's link routes): ``"METHOD /path"``, a path ending in ``/*`` covers
+    #: everything under it.  They still need a sign-in.  Register with :meth:`add_self_service_route`; a plugin
+    #: declares them in its own ``self_service_routes``.
+    self_service_routes: list[str] = field(default_factory=list)
     #: The paths other plugins' extra routers and public CLI routes occupy: a plugin mounted later may not take them (the check
     #: must not depend on the mount order).
     _extra_claims: list[str] = field(default_factory=list, repr=False)
@@ -376,6 +381,28 @@ class CliServerResult:
         normalized = "/" + prefix.strip().strip("/")
         if normalized not in self.cli_route_prefixes:
             self.cli_route_prefixes.append(normalized)
+
+    def add_self_service_route(self, method: str, path: str) -> None:
+        """Registers a self-service route (see :attr:`self_service_routes`): the exact upper-case ``method`` and
+        ``path`` of the CLI API, or a prefix ending in ``/*`` (the path itself and everything below it).  Next to
+        ``public_cli_routes``, which needs no sign-in."""
+        if not isinstance(method, str) or method.upper() not in ("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"):
+            raise ValueError(f"invalid self-service route: {method} {path}")
+        if not isinstance(path, str) or not path.startswith("/") or ".." in path or "*" in path.removesuffix("/*"):
+            raise ValueError(f"invalid self-service route: {method} {path}")
+        entry = f"{method.upper()} {path}"
+        if entry not in self.self_service_routes:
+            self.self_service_routes.append(entry)
+
+    def _add_plugin_self_service_route(self, entry: object, prefix: object, extra_prefixes: list[str]) -> None:
+        """A route a plugin declares as self-service (``"METHOD /path"``): it must lie under the plugin's own mount."""
+        method, _, path = entry.strip().partition(" ") if isinstance(entry, str) else ("", "", "")
+        path = path.strip()
+        base = "/" + (path[:-2] if path.endswith("/*") else path).strip("/")
+        own = [p for p in [prefix, *extra_prefixes] if isinstance(p, str) and p.strip("/")]
+        if not any(base.lower() == "/" + p.strip("/").lower() or base.lower().startswith("/" + p.strip("/").lower() + "/") for p in own):
+            raise ValueError(f"invalid self-service route: {entry}")
+        self.add_self_service_route(method, path)
 
     def add_console_page(self, page: Any) -> None:
         """Serve a Console module page (:class:`ConsoleModulePage`: files at its prefix, outside the API) and
@@ -470,6 +497,8 @@ class CliServerResult:
                     raise ValueError(f"invalid public CLI route: {path}")
                 if path not in self.public_cli_routes:
                     self.public_cli_routes.append(path)
+            for entry in getattr(plugin, "self_service_routes", None) or []:
+                self._add_plugin_self_service_route(entry, prefix, [p for p, _ in extras])
             self._extra_claims.extend(["/" + p.strip("/") for p, _ in extras])
             self._extra_claims.extend(p[:-2] if p.endswith("/*") else p for p in (getattr(plugin, "public_cli_routes", None) or []))
 

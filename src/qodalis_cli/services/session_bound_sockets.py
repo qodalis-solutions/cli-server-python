@@ -17,7 +17,7 @@ CLOSE_SESSION_ENDED = 4401
 REASON_SESSION_ENDED = "session ended"
 
 #: ``check(identity) -> bool``: ``True`` while the identity's session is alive.
-SessionCheck = Callable[[Any], Union[bool, Awaitable[bool]]]
+SessionCheck = Callable[[Any], Union[bool, str, Awaitable[Union[bool, str]]]]
 
 
 class SessionBoundSockets:
@@ -76,12 +76,15 @@ class SessionBoundSockets:
         except Exception:
             logger.exception("Socket session check failed; closing the socket")
             result = False
-        if result or websocket not in self._bound:
+        # ``True`` keeps the socket; a string is the reason it is closed with (``permission removed``), ``False`` is
+        # ``session ended``
+        if (result and not isinstance(result, str)) or websocket not in self._bound:
             return
+        reason = result if isinstance(result, str) and result else REASON_SESSION_ENDED
         self.unbind(websocket)
         self._on_session_ended(websocket)
         try:
-            await websocket.close(code=CLOSE_SESSION_ENDED, reason=REASON_SESSION_ENDED)
+            await websocket.close(code=CLOSE_SESSION_ENDED, reason=reason)
         except Exception as e:
             logger.debug("Failed to close socket of an ended session: %s", e)
 

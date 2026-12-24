@@ -7,7 +7,7 @@ from collections import defaultdict
 from typing import Any, Callable
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
 
 from .jwt_service import JwtService
@@ -110,6 +110,7 @@ def create_auth_router(
     admin_config: AdminConfig,
     jwt_service: JwtService,
     auth_dependency: Any = None,
+    me_dependency: Any = None,
     *,
     trust_proxy: bool | int = False,
     users_plugin: Any = None,
@@ -197,12 +198,18 @@ def create_auth_router(
         )
 
     if auth_dependency is not None:
-        @router.get("/me")
-        async def me(payload: dict[str, Any] = Depends(auth_dependency)) -> dict[str, Any]:
-            return {
+        @router.api_route("/me", methods=["GET", "HEAD"])
+        async def me(request: Request, payload: dict[str, Any] = Depends(me_dependency or auth_dependency)) -> Any:
+            body: dict[str, Any] = {
                 "username": payload.get("username", ""),
                 "authenticatedAt": payload.get("authenticatedAt"),
             }
+            # Present only when the users plugin has a ``server_access_permission``
+            if "serverAccess" in payload:
+                body["serverAccess"] = payload["serverAccess"]
+            if request.method == "HEAD":
+                return Response(status_code=200, headers={"Content-Type": "application/json"})
+            return body
 
     return router
 

@@ -21,13 +21,17 @@ BODY_MAX_BYTES = 1024 * 1024
 
 class UsersApiError(HTTPException):
     """An error with an HTTP status, rendered as ``{"error": message}`` on the
-    users routes (and by the server-protection middleware).  Being an
-    ``HTTPException`` it also works in host-app routes using the exported
-    guards."""
+    users routes (and by the server-protection middleware), plus ``"code"``
+    when one is set.  Being an ``HTTPException`` it also works in host-app
+    routes using the exported guards."""
 
-    def __init__(self, status_code: int, message: str) -> None:
+    #: Optional machine-readable code (the identity plugin's answers carry one).
+    code: str | None = None
+
+    def __init__(self, status_code: int, message: str, code: str | None = None) -> None:
         super().__init__(status_code=status_code, detail=message)
         self.message = message
+        self.code = code
 
 
 class QcliGuardError(UsersApiError):
@@ -76,8 +80,8 @@ def conflict(message: str) -> UsersApiError:
     return UsersApiError(409, message)
 
 
-def error_response(status_code: int, message: str) -> JSONResponse:
-    return JSONResponse(status_code=status_code, content={"error": message})
+def error_response(status_code: int, message: str, code: str | None = None) -> JSONResponse:
+    return JSONResponse(status_code=status_code, content={"error": message, **({"code": code} if code else {})})
 
 
 def _validation_message(exc: RequestValidationError) -> str:
@@ -130,7 +134,7 @@ class UsersApiRoute(APIRoute):
             try:
                 return await original(request)
             except UsersApiError as exc:
-                return error_response(exc.status_code, exc.message)
+                return error_response(exc.status_code, exc.message, exc.code)
             except RequestValidationError as exc:
                 return error_response(400, _validation_message(exc))
             except HTTPException as exc:

@@ -55,6 +55,7 @@ result.app.router.lifespan_context = lifespan
 | `set_trust_proxy(bool \| int)` | `False` | Trusted proxy hops for the client IP: `False`/`0` = socket peer (header ignored), `True` = 1, `n` = n hops; the client is the `X-Forwarded-For` entry at `len - n` (rightmost for one proxy, leftmost if fewer entries) |
 | `set_allowed_origins(list)` | server's `allowed_origins` | Origins accepted for bearer-less state changes (CSRF, adapter mode) |
 | `set_protect_server(bool)` | `True` | Protect every CLI server route and socket when mounted |
+| `set_server_access_permission(name)` | none | A permission to use the server at all; accounts without it keep only the self-service routes (see [A permission to use the server at all](#a-permission-to-use-the-server-at-all)) |
 | `set_max_login_attempts(n)` | `5` | Consecutive failures before lockout |
 | `set_lockout(ms)` | `300000` (5 min) | Lockout duration |
 | `set_cleanup_interval(ms)` | `300000` (5 min) | Background expired-session sweep |
@@ -94,7 +95,8 @@ These two guards are the only places that accept [host tokens](#host-tokens): AP
 
 The plugin brings the `users` config provider (`config_providers`, registered by `mount_plugin`): `sessions`
 (`sessionTimeout`, `maxSessionLifetime`) and `security` (`maxLoginAttempts`, `lockout`, `minPasswordLength`) change
-at runtime (read on every sign-in, request and password change); `access` (protectServer, signIn,
+at runtime (read on every sign-in, request and password change) and `serverAccess` (`serverAccessPermission`, see
+[A permission to use the server at all](#a-permission-to-use-the-server-at-all)) too; `access` (protectServer, signIn,
 allowNonExpiringTokens, apiTokensWithExternalAuth, usersReadOnly, groupsReadOnly) is read-only. Changes are kept in
 the server's default config store, or in the provider's own with `CliUsersBuilder().set_config_store(store)` (the
 host's `CliServerConfigOptions(stores={"users": ...})` still wins). The server's live
@@ -155,6 +157,21 @@ When mounted on a CLI server, every route and socket requires a users session ex
 | Qodalis Console (admin plugin with `set_users_plugin`) | `admin:access` |
 
 WebSockets authenticate with a single-use ticket: `POST /sessions/ws-ticket` → `201 { ticket, expiresIn: 30 }`, then connect with `?ticket=<ticket>`. Missing/invalid tickets close with 4401, missing permissions with 4403 `forbidden`, a pending password change with 4403 `password change required`. Bearer tokens are not accepted in query strings, nor as a way to open a socket: a host token sent as the `Authorization` bearer closes it with 4403 `forbidden: host tokens cannot use CLI routes`.
+
+#### A permission to use the server at all
+
+```python
+CliUsersBuilder().set_server_access_permission("admin:access")   # default: none, nothing changes
+```
+
+Also the `serverAccessPermission` setting of the `users` config provider (section `serverAccess`, empty = none, changeable at run time, read on every request; a caller cannot set a value they do not hold themselves: 400 `errors.serverAccessPermission` "you do not hold this permission yourself"). It needs a protected server: on an unprotected one the rule is off (no refusals, no `serverAccess` field). A signed-in account (session or `cli` API token) that does not hold the permission (through its groups; `*` holds everything; permission aliases apply; members of the group `admin` always have access) is refused on every route and socket the gate protects, with `403 {"error": "forbidden: this account cannot use this server", "code": "server_access"}`. Events and logs upgrades are refused with a bare 403, the shell and plugin sockets close 4403 with that text, and open events, logs, shell and plugin sockets close 4401 `permission removed` when the account loses access. Self-service means the caller's own things; the rest is refused:
+
+- `GET /api/v1/qcli/auth/me` (the Console's admin plugin; with the option set it answers 200 to such an account even without `admin:access`, with `"serverAccess": false`, and `true` for everyone else; the field is absent when the option is unset)
+- sign-out `DELETE /sessions/current`, the caller's own password (`PUT /users/{id}/password` only when `{id}` resolves to the caller's account), the caller's own API tokens (`GET /tokens` without `all=true`, `POST /tokens`, `DELETE /tokens/{id}` of their own token)
+- the identity plugin's signed-in routes: `GET /identity/links`, `POST /identity/link-intents`, `POST /identity/links/confirm`, `DELETE /identity/links/{provider}`
+- routes you register: `result.add_self_service_route("GET", "/api/v1/qcli/my-plugin/me")` (exact upper-case method and path, or a prefix ending in `/*`; `plugin.add_self_service_route(...)` on the users plugin does the same), or a plugin's `self_service_routes = ["GET /api/v1/qcli/my-plugin/me"]` (must lie under its own mount). A self-service route still needs a sign-in and the route's own permission; only the server access check is skipped.
+
+Where a public route accepts an optional sign-in, a caller without access is anonymous there. Public routes (no sign-in), `host` tokens (never subject to the rule; a host route mounted on the CLI app under the gate is refused to a *session* of an account without access like any other route) and your own guards (`require_auth`, `require_permission`, `require_host_token`) are not affected: a host that wants the rule on its own routes checks the permission itself. Order of checks: authentication (401), password change required, server access (403 `server_access`), the route's own permission.
 
 **Host tokens are refused on every CLI route and socket**, with `403 forbidden: host tokens cannot use CLI routes` (4403 with that text on sockets), whether or not the server is protected. CLI routes are the core's (`/api/qcli`, `/api/v1/qcli`, `/ws/qcli`, `/ws/v1/qcli`, ...), the server's `base_path`, and the API and Console prefixes of every plugin mounted with `result.mount_plugin(...)` (`result.cli_route_prefixes`). A plugin router you include by hand counts only after `result.add_cli_route_prefix(prefix)`. With `set_protect_server(False)` the CLI routes stay unauthenticated, and anonymous and `cli`-token requests are untouched; only `qcli_pat_` bearers that are host tokens are refused (a look-up by hash: no `lastUsedAt` update, no adapter call).
 
@@ -483,6 +500,21 @@ command (`config get users`).
 | `token create <name>`, `token list` (`ls`), `token revoke <id>` (`rm`), `token permissions` | signed in (`tokens:revoke` for others' tokens) | API tokens |
 | `link approve <code> [--yes]`, `link deny <code>` | signed in | Approves or denies another terminal's link request (as the Console does) |
 | `last [user]`, `audit`, `audit clear` | `audit:read`, `audit:clear` | Sign-in history and the audit log (the [audit plugin](../audit/README.md)) |
+
+## Hooks for external sign-in
+
+What the [identity plugin](../identity/README.md) builds on, usable by a host that signs people in another way:
+
+| Member | Description |
+|---|---|
+| `auth_service.create_session_for(user_id, metadata=None, details="Login successful")` | The session a password login creates (same lifetime, metadata, events, `last_login_at`, audit `login`), without a password; 404 for an unknown user, 403 `account disabled` |
+| `auth_service.has_password(user_id)` | Whether the user has a password (a user created by a provider sign-in has none) |
+| `auth_service.set_sign_in_policy(policy)` | `policy(user, "password")` returns `None` to allow or `{"code", "message", "status"?}` to refuse; consulted after a password was verified: a refusal answers `POST /sessions` with its status (default 403) and `{ "error", "code" }` |
+| `plugin.external_auth`, `plugin.options` | Whether a host auth adapter signs users in; the options the plugin was built with (read-only users, proxy hops, ...) |
+
+A user without a password may set one with their own session without a `currentPassword` (`PUT /users/{id}/password`); once they have one it is required as before.
+
+Error answers carry an optional `code` next to `error` (`UsersApiError(status, message, code)`); the ones that have none are unchanged.
 
 ## Install from the Console
 

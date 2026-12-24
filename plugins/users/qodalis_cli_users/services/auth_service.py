@@ -33,6 +33,7 @@ from ..models import (
     User,
     now_ms,
 )
+from ..server_access import ServerAccess
 from ..permissions import (
     ADMIN_GROUP,
     SESSIONS_READ,
@@ -172,6 +173,10 @@ class AuthContext:
         return bool(self.user.must_change_password)
 
 
+#: ``policy(user, "password")``: ``None`` allows, ``{"code", "message", "status"?}`` refuses (may be async).
+SignInPolicy = Callable[[User, str], Any]
+
+
 @dataclass
 class LoginResult:
     token: str
@@ -231,6 +236,10 @@ class AuthServiceOptions:
     #: ``IApiTokenStore`` (the default store forgets them on restart).
     #: Ignored without an adapter (tokens are always on).
     api_tokens_with_external_auth: bool = False
+    #: A permission to use the server at all (``None`` = none, today's behaviour): a signed-in caller without it is
+    #: refused on every route and socket the gate protects except the self-service ones (see ``server_access``).  Read
+    #: on every request, so the ``users`` config setting changes it at run time.
+    server_access_permission: str | None = None
 
 
 class AuthService:
@@ -263,6 +272,7 @@ class AuthService:
             api_token_store = InMemoryApiTokenStore()
         self.api_token_store = api_token_store
         self.options = options or AuthServiceOptions()
+        self.server_access = ServerAccess(self.options, self)
         self.broadcast_fn = broadcast_fn
         #: The server's event bus (set when mounted): ``user:*``, ``group:*``,
         #: ``token:*`` and ``session:*`` events.  Without one they go to
@@ -281,6 +291,8 @@ class AuthService:
         #: Adds ``usage`` to the token views (``GET /tokens``,
         #: ``api_tokens.list``); set by the public-api plugin.
         self.token_usage_provider: TokenUsageProvider | None = None
+        #: Consulted after a password was verified (:meth:`set_sign_in_policy`).
+        self.sign_in_policy: SignInPolicy | None = None
         self._lockouts: OrderedDict[str, _LockoutState] = OrderedDict()
         self._rate: OrderedDict[str, deque[int]] = OrderedDict()
         self._tickets: dict[str, _Ticket] = {}
@@ -668,7 +680,7 @@ class AuthService:
             if ticket.expires_at <= now:
                 self._tickets.pop(key, None)
 
-    async def is_context_active(self, ctx: Any) -> bool:
+    async def is_context_active(self, ctx: Any) -> bool | str:
         """Whether the session behind an authenticated WebSocket is still
         alive (not logged out, revoked, expired; user neither disabled nor
         deleted).  Never extends the session.  Adapter identities have no
@@ -681,14 +693,25 @@ class AuthService:
         if ctx.is_host_token:
             return False
         if ctx.api_token is not None:
-            return await self.is_api_token_active(ctx.api_token.id, ctx.user.id)
+            if not await self.is_api_token_active(ctx.api_token.id, ctx.user.id):
+                return False
+            if self.server_access.permission is None:
+                return True
+            record = await self.api_token_store.get_token(ctx.api_token.id)
+            fresh = await self.context_for_api_token(record) if record is not None else None
+            return True if fresh is not None and self.server_access.has_access(fresh) else "permission removed"
         if ctx.session is None:
             return False
         session = await self.session_store.get_session_by_id(ctx.session.id)
         if session is None or session.user_id != ctx.user.id or self.is_expired(session):
             return False
         user = await self.user_store.get_user(ctx.user.id)
-        return user is not None and user.id == ctx.user.id and not user.disabled
+        if user is None or user.id != ctx.user.id or user.disabled:
+            return False
+        access = self.server_access.permission
+        if access is not None and not self.server_access.has_user_access(user, await self.user_permissions(user)):
+            return "permission removed"
+        return True
 
     def session_payload(
         self, session: Session, user: User, permissions: list[str],
@@ -924,7 +947,7 @@ class AuthService:
             fresh = await self.revalidate_external(ctx)
             if fresh is None or fresh.must_change_password:
                 return False
-            return True if fresh.can(permission) else "permission removed"
+            return True if fresh.can(permission) and self.server_access.has_access(fresh) else "permission removed"
         if ctx.api_token is not None:
             record = await self.api_token_store.get_token(ctx.api_token.id)
             if record is None or record.user_id != ctx.user.id:
@@ -935,7 +958,7 @@ class AuthService:
                 return False
             if fresh.must_change_password:
                 return False
-            return True if fresh.can(permission) else "permission removed"
+            return True if fresh.can(permission) and self.server_access.has_access(fresh) else "permission removed"
         if ctx.session is None:
             return False
         session = await self.session_store.get_session_by_id(ctx.session.id)
@@ -944,7 +967,10 @@ class AuthService:
         user = await self.user_store.get_user(ctx.user.id)
         if user is None or user.id != ctx.user.id or user.disabled or user.must_change_password:
             return False
-        return True if has_permission(await self.user_permissions(user), permission) else "permission removed"
+        permissions = await self.user_permissions(user)
+        if not self.server_access.has_user_access(user, permissions):
+            return "permission removed"
+        return True if has_permission(permissions, permission) else "permission removed"
 
     @staticmethod
     def ensure_password_changed(ctx: AuthContext) -> None:
@@ -1046,9 +1072,47 @@ class AuthService:
 
         self.reset_failures(key)
 
+        # After the password is verified, so a refusal never tells a stranger who exists
+        if self.sign_in_policy is not None:
+            refusal = self.sign_in_policy(user, "password")
+            if inspect.isawaitable(refusal):
+                refusal = await refusal
+            if refusal:
+                message = str(refusal.get("message") or "sign-in refused")
+                await self.audit("login_failed", shown, details=message, metadata=audit_meta, user_id=user_id)
+                raise UsersApiError(int(refusal.get("status") or 403), message, refusal.get("code"))
+
+        return await self._open_session(user, metadata, "Login successful")
+
+    async def create_session_for(
+        self,
+        user_id: str,
+        metadata: SessionMetadata | None = None,
+        details: str = "Login successful",
+    ) -> LoginResult:
+        """The session a password login creates, for a sign-in that proved the identity another way (the identity
+        plugin's providers): same lifetime, metadata, events and ``last_login_at``.  Raises 404 for an unknown user
+        and 403 ``account disabled``; audits ``login`` with ``details``."""
+        user = await self.user_store.get_user(user_id)
+        if user is None or user.id != user_id:
+            raise UsersApiError(404, "user not found")
+        return await self._open_session(user, metadata or SessionMetadata(), details)
+
+    async def has_password(self, user_id: str) -> bool:
+        """Whether the user has a password (a user created by an external sign-in has none)."""
+        return await self.credential_store.get_credentials(user_id) is not None
+
+    def set_sign_in_policy(self, policy: SignInPolicy | None) -> None:
+        """Sets (or, with ``None``, removes) the policy applied to password sign-ins: ``policy(user, "password")`` returns
+        ``None`` to allow, or ``{"code", "message", "status"?}`` to refuse (answered with the status, default 403, and
+        ``{"error": message, "code": code}``).  May be async."""
+        self.sign_in_policy = policy
+
+    async def _open_session(self, user: User, metadata: SessionMetadata, details: str) -> LoginResult:
+        audit_meta = {"remoteAddress": metadata.remote_address}
         if user.disabled:
-            await self.audit("login_failed", shown, details="account disabled",
-                             metadata=audit_meta, user_id=user_id)
+            await self.audit("login_failed", user.name, details="account disabled",
+                             metadata=audit_meta, user_id=user.id)
             raise UsersApiError(403, ACCOUNT_DISABLED)
 
         user = await self.user_store.update_user(user.id, last_login_at=now_ms())
@@ -1057,7 +1121,7 @@ class AuthService:
             user.id, hash_token(token), metadata, user_name=user.name,
         )
         await self.audit(
-            "login", user.name, user_id=user.id, actor=user.name, actor_id=user.id,
+            "login", user.name, user_id=user.id, actor=user.name, actor_id=user.id, details=details,
             metadata={**audit_meta, "sessionId": session.id},
         )
         await self.publish("session:opened", {

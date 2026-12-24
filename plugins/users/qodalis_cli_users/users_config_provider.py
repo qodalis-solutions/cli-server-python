@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Any, Callable
 
+from .permissions import has_permission
 from qodalis_cli_server_abstractions.config import (
     CliConfigSectionDefinition,
     CliConfigSettingDefinition,
@@ -35,6 +37,12 @@ def _whole(value: Any) -> str | None:
     return None if isinstance(value, int) or (isinstance(value, float) and value.is_integer()) else "must be a whole number"
 
 
+def _permission_name(value: Any) -> str | None:
+    if not isinstance(value, str):
+        return "must be a permission name"
+    return None if not value.strip() or re.fullmatch(r"[\w*.:-]+", value.strip()) else "must be a permission name"
+
+
 def create_users_config_provider(auth: Any, facts: UsersConfigFacts) -> CliStoredConfigProvider:
     """``users``: sessions, lockout and passwords, changeable at runtime (read
     on every sign-in, request and password change: ``auth.options``); how the
@@ -46,7 +54,11 @@ def create_users_config_provider(auth: Any, facts: UsersConfigFacts) -> CliStore
         "maxLoginAttempts": options.max_login_attempts,
         "lockout": format_cli_config_duration(options.lockout_ms),
         "minPasswordLength": options.min_password_length,
+        "serverAccessPermission": options.server_access_permission or "",
     }
+
+    def server_access(value: Any) -> None:
+        options.server_access_permission = value.strip() if isinstance(value, str) and value.strip() else None
 
     def duration(attr: str, key: str) -> Callable[[Any], None]:
         def apply(value: Any) -> None:
@@ -67,7 +79,7 @@ def create_users_config_provider(auth: Any, facts: UsersConfigFacts) -> CliStore
             mutable=False, requires_restart=True, default=value,
         )
 
-    return CliStoredConfigProvider(
+    provider = CliStoredConfigProvider(
         id="users",
         title="Users",
         description="Sign-in sessions, lockout and passwords of the users plugin",
@@ -112,6 +124,15 @@ def create_users_config_provider(auth: Any, facts: UsersConfigFacts) -> CliStore
                     apply=number("min_password_length", "minPasswordLength"),
                 ),
             ]),
+            CliConfigSectionDefinition(id="serverAccess", title="Server access", settings=[
+                CliConfigSettingDefinition(
+                    key="serverAccessPermission", label="Server access permission",
+                    description="Signed-in accounts without this permission can only sign out, change their password "
+                                "and manage their own tokens; empty: every account can use the server",
+                    type="string", default=initial["serverAccessPermission"], validate=_permission_name,
+                    requires_restart=False, apply=server_access,
+                ),
+            ]),
             CliConfigSectionDefinition(id="access", title="Access", description="Set in code", settings=[
                 read_only(
                     "protectServer", "Protects the server",
@@ -137,3 +158,19 @@ def create_users_config_provider(auth: Any, facts: UsersConfigFacts) -> CliStore
             ]),
         ],
     )
+
+    base_validate = provider.validate
+
+    def validate(section_id: str, changes: Any, context: Any = None) -> Any:
+        """A caller may not set a server access permission they do not hold themselves (no lock-out)."""
+        errors = dict(base_validate(section_id, changes, context))
+        value = changes.get("serverAccessPermission") if section_id == "serverAccess" else None
+        caller = getattr(context, "caller", None)
+        if isinstance(value, str) and value.strip() and "serverAccessPermission" not in errors and caller is not None:
+            groups = [str(g).lower() for g in getattr(caller, "groups", None) or []]
+            if "admin" not in groups and not has_permission(getattr(caller, "permissions", None) or [], value.strip()):
+                errors["serverAccessPermission"] = "you do not hold this permission yourself"
+        return errors
+
+    provider.validate = validate  # type: ignore[method-assign]
+    return provider

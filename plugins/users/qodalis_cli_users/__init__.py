@@ -31,6 +31,7 @@ from .services.auth_service import (
     AuthContext,
     AuthService,
     AuthServiceOptions,
+    SignInPolicy,
 )
 from .services.api_token_manager import (
     ApiTokenCreateOptions,
@@ -89,6 +90,7 @@ __all__ = [
     "Session",
     "ServerProtectionMiddleware",
     "SessionMetadata",
+    "SignInPolicy",
     "TokenUsageProvider",
     "User",
     "UsersApiError",
