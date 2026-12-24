@@ -1,0 +1,184 @@
+"""The ``flows`` terminal command: every subcommand with --json and as output v2, permissions through the gate and the executor, --yes,
+--wait, --input (ported from the Node reference ``flows-commands.test.ts``)."""
+
+from __future__ import annotations
+
+import json
+import time
+from typing import Any
+
+from qodalis_cli_flows import SYSTEM_CALLER
+from qodalis_cli_server_abstractions import COMMANDS_EXECUTOR_SERVICE, CliCaller
+
+from .command_helpers import run_command
+from .flows_api_helpers import BOOM, HELLO, WAITER, rig
+
+
+def cmd(r: Any, line: str, who: str = "root", version: Any = None) -> Any:
+    return run_command(r.client, r.cli, line, r.tokens.get(who) if r.tokens else None, version)
+
+
+def call(r: Any, fn: Any, *args: Any, **kwargs: Any) -> Any:
+    return r.client.portal.call(lambda: fn(*args, **kwargs))
+
+
+def test_list_show_validate_steps_json_is_the_service_answer_v2_gives_a_table_or_key_value() -> None:
+    with rig() as r:
+        r.make("hello")
+        s = r.flows.service
+        listed = json.loads(cmd(r, "flows list --json").text)
+        assert listed == json.loads(json.dumps(call(r, s.list, SYSTEM_CALLER, {"page": 1, "size": 20})))
+        assert "hello" in cmd(r, "flows list").text or "hello" in cmd(r, "flows list").plain
+        assert json.loads(cmd(r, "flows show hello --json").text) == json.loads(json.dumps(call(r, s.get, SYSTEM_CALLER, "hello")))
+        assert "hello" in cmd(r, "flows show hello").plain
+        assert json.loads(cmd(r, "flows validate hello --json").text) == {"valid": True, "issues": []}
+        assert "valid" in cmd(r, "flows validate hello").text
+        assert json.loads(cmd(r, "flows steps --json").text) == json.loads(json.dumps(s.step_catalog(SYSTEM_CALLER)))
+        assert "control.if" in cmd(r, "flows steps").plain
+        missing = cmd(r, "flows show nope")
+        assert missing.exit_code == 1 and "Error: " in missing.text
+        assert cmd(r, "flows show").exit_code == 1
+
+
+def test_output_v2_blocks_a_table_for_lists_key_value_for_a_flow_and_a_run() -> None:
+    with rig() as r:
+        r.make("hello")
+        s = r.flows.service
+
+        def types(line: str) -> list[str]:
+            return [o["type"] for o in cmd(r, line, version=2).body["outputs"]]
+
+        assert "table" in types("flows list")
+        assert {"heading", "key-value", "table"} <= set(types("flows show hello"))
+        run_id = call(r, s.start_run, "hello", {})["runId"]
+        call(r, s.wait_for_run, SYSTEM_CALLER, run_id)
+        assert "table" in types("flows runs")
+        assert {"key-value", "table"} <= set(types(f"flows runs show {run_id}"))
+        assert "table" in types("flows steps")
+
+
+def test_publish_enable_disable_duplicate_delete_each_changes_the_flow_and_delete_needs_yes() -> None:
+    with rig() as r:
+        r.make("hello", HELLO, publish=False)
+        s = r.flows.service
+        assert json.loads(cmd(r, "flows publish hello --note first --json").text) == {"version": 1}
+        assert '"enabled": true' in cmd(r, "flows enable hello --json").text
+        assert call(r, s.get, SYSTEM_CALLER, "hello")["enabled"] is True
+        assert cmd(r, "flows disable hello").exit_code == 0
+        assert call(r, s.get, SYSTEM_CALLER, "hello")["enabled"] is False
+        copy = json.loads(cmd(r, "flows duplicate hello --as hello-copy --json").text)
+        assert copy["name"] == "hello-copy"
+        refused = cmd(r, "flows delete hello-copy")
+        assert refused.exit_code == 1 and "--yes" in refused.text
+        assert call(r, s.get, SYSTEM_CALLER, "hello-copy")["name"] == "hello-copy"
+        assert cmd(r, "flows delete hello-copy --yes").exit_code == 0
+        assert cmd(r, "flows show hello-copy").exit_code == 1
+        assert cmd(r, "flows duplicate hello").exit_code == 1
+
+
+def test_run_queued_wait_on_completed_failed_and_cancelled_input_draft_invalid_input() -> None:
+    with rig() as r:
+        r.make("hello")
+        r.make("boom", BOOM)
+        r.make("waiter", WAITER)
+        s = r.flows.service
+        assert json.loads(cmd(r, "flows run hello --json").text)["runId"]
+        done = cmd(r, """flows run hello --input '{"name":"Ana Maria"}' --wait""")
+        assert done.exit_code == 0 and "completed" in done.text and "Hello, Ana Maria!" in done.text
+        waited = json.loads(cmd(r, """flows run hello --input '{"name":"Bo"}' --wait --json""").text)
+        assert waited["status"] == "completed" and waited["output"] == {"greeting": "Hello, Bo!"}
+        failed = cmd(r, "flows run boom --wait")
+        assert failed.exit_code == 1 and "failed" in failed.text and "no luck" in failed.text
+        # cancelled while waiting: `--wait` ends with exit code 1 and the status
+        from concurrent.futures import ThreadPoolExecutor
+
+        with ThreadPoolExecutor(1) as pool:
+            pending = pool.submit(cmd, r, "flows run waiter --wait")
+            run_id = None
+            for _ in range(300):
+                items = call(r, s.runs, SYSTEM_CALLER, {"flow": "waiter"})["items"]
+                if items and call(r, s.run, SYSTEM_CALLER, items[0]["id"])["status"] == "waiting":
+                    run_id = items[0]["id"]
+                    break
+                time.sleep(0.02)
+            assert run_id
+            call(r, s.cancel, SYSTEM_CALLER, run_id)
+            cancelled = pending.result(timeout=10)
+        assert cancelled.exit_code == 1 and "cancelled" in cancelled.text
+        shown = cmd(r, f"flows runs show {run_id}")
+        assert shown.exit_code == 0 and "cancelled" in shown.plain
+        bad = cmd(r, "flows run hello --input {nope")
+        assert bad.exit_code == 1 and "--input" in bad.text
+        # a draft that is not published
+        r.make("draft-only", HELLO, publish=False)
+        assert cmd(r, "flows run draft-only").exit_code == 1
+        draft = cmd(r, "flows run draft-only --draft --wait")
+        assert draft.exit_code == 0 and "completed" in draft.text
+
+
+def test_runs_list_with_filters_and_paging_show_with_steps_cancel_retry_prune_needs_yes_and_a_duration() -> None:
+    with rig() as r:
+        r.make("hello")
+        r.make("boom", BOOM)
+        s = r.flows.service
+        for _ in range(3):
+            call(r, s.wait_for_run, SYSTEM_CALLER, call(r, s.start_run, "hello", {})["runId"])
+        failed_id = call(r, s.start_run, "boom", {})["runId"]
+        call(r, s.wait_for_run, SYSTEM_CALLER, failed_id)
+        all_ = json.loads(cmd(r, "flows runs --json").text)
+        assert all_["total"] == 4
+        assert all_ == json.loads(json.dumps(call(r, s.runs, SYSTEM_CALLER, {"page": 1, "size": 20})))
+        page = json.loads(cmd(r, "flows runs --json --take 2 --skip 2").text)
+        assert (len(page["items"]), page["total"]) == (2, 4)
+        assert json.loads(cmd(r, "flows runs list --status failed --json").text)["total"] == 1
+        assert json.loads(cmd(r, "flows runs --flow boom --json").text)["items"][0]["id"] == failed_id
+        shown = json.loads(cmd(r, f"flows runs show {failed_id} --json").text)
+        assert shown["id"] == failed_id and shown["status"] == "failed" and len(shown["steps"]) > 0
+        assert cmd(r, f"flows runs retry {failed_id}").exit_code == 0
+        assert cmd(r, f"flows runs cancel {failed_id}").exit_code in (0, 1)
+        assert cmd(r, "flows runs show nope").exit_code == 1
+        assert "--yes" in cmd(r, "flows runs prune --older 1d").text
+        assert "--older" in cmd(r, "flows runs prune --older soon --yes").text
+        assert '"removed": 0' in cmd(r, "flows runs prune --older 1d --yes --json").text
+
+
+def test_permissions_refused_through_the_gate_and_through_the_executor_for_a_caller_without_them() -> None:
+    users = {"none": ["commands:execute"], "reader": ["commands:execute", "flows:read"], "editor": ["commands:execute", "flows:read", "flows:edit"],
+             "publisher": ["commands:execute", "flows:publish"], "runner": ["commands:execute", "flows:run"], "admin": ["commands:execute", "flows:admin"]}
+    with rig(users) as r:
+        r.make("hello")
+        matrix = [
+            ("flows list", "reader", ["none", "runner"]), ("flows show hello", "reader", ["none"]), ("flows validate hello", "reader", ["none"]),
+            ("flows steps", "reader", ["none"]), ("flows duplicate hello --as other", "editor", ["reader"]), ("flows publish hello", "publisher", ["reader", "editor"]),
+            ("flows enable hello", "publisher", ["reader"]), ("flows disable hello", "publisher", ["reader"]), ("flows run hello", "runner", ["reader", "editor"]),
+            ("flows runs retry x", "runner", ["reader"]), ("flows runs cancel x", "runner", ["reader"]), ("flows runs prune --older 1d --yes", "admin", ["runner", "editor"]),
+            ("flows delete other --yes", "editor", ["reader", "publisher"]),
+        ]
+        for line, holder, others in matrix:
+            for other in others:
+                assert (line, other, cmd(r, line, other).status) == (line, other, 403)
+            assert (line, holder, cmd(r, line, holder).status) == (line, holder, 200)
+        # the bare `flows runs` list: the service refuses a caller without flows:read
+        bare = cmd(r, "flows runs", "none")
+        assert (bare.status, bare.exit_code) == (200, 1) and "flows:read" in bare.text
+        # the executor sees the same permissions, with the caller's
+        executor = r.cli.builder.plugin_services.get(COMMANDS_EXECUTOR_SERVICE)
+        denied = call(r, executor.execute, "flows publish hello", CliCaller(user_id="u", user_name="u", permissions=["commands:execute", "flows:read"]))
+        assert denied.exit_code == 1 and "permission_denied: flows:publish" in json.dumps([o if isinstance(o, dict) else o.model_dump() for o in denied.outputs])
+        allowed = call(r, executor.execute, "flows list --json", CliCaller(user_id="u", user_name="u", permissions=["commands:execute", "flows:read"]))
+        assert allowed.exit_code == 0
+
+
+def test_commands_executor_round_trip_quotes_and_json_with_spaces_survive_the_parser() -> None:
+    with rig() as r:
+        r.make("hello")
+        r.make("nightly")
+        executor = r.cli.builder.plugin_services.get(COMMANDS_EXECUTOR_SERVICE)
+        caller = CliCaller(user_id="u", user_name="u", permissions=["*"])
+        ran = call(r, executor.execute, """flows run hello --input '{"name":"Ana Maria"}' --wait""", caller)
+        assert ran.exit_code == 0 and "Hello, Ana Maria!" in json.dumps([o if isinstance(o, dict) else o.model_dump() for o in ran.outputs])
+        refused = call(r, executor.execute, "flows delete nightly", caller)
+        assert refused.exit_code == 1
+        assert call(r, r.flows.service.get, SYSTEM_CALLER, "nightly")["name"] == "nightly"
+        assert call(r, executor.execute, "flows delete nightly --yes", caller).exit_code == 0
+        assert cmd(r, "flows show nightly").exit_code == 1

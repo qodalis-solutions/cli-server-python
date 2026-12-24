@@ -98,8 +98,8 @@ class _Permissions:
 
 
 class _FlowsModule(CliModule):
-    def __init__(self) -> None:
-        self._processors: list = []
+    def __init__(self, processor: ICliCommandProcessor) -> None:
+        self._processors = [processor]
 
     @property
     def name(self) -> str:
@@ -168,7 +168,11 @@ class CliFlowsPlugin:
     @property
     def mcp_providers(self) -> List[Any]:
         """The ``flows_*`` MCP tools, served when the server's MCP endpoint is on."""
-        return []
+        try:
+            from .mcp_tools import FlowsMcpToolProvider
+        except ImportError:  # without the server package
+            return []
+        return [FlowsMcpToolProvider(self.service)]
 
     def set_event_bus(self, bus: Any) -> None:
         self._impl.set_event_bus(bus)
@@ -454,6 +458,8 @@ class CliFlowsBuilder:
         return self
 
     def build(self) -> CliFlowsPlugin:
+        from .commands import CliFlowsCommandProcessor
+
         impl = _Impl()
         store = self._store or MemoryFlowsStore()
         settings = self._settings
@@ -516,7 +522,7 @@ class CliFlowsBuilder:
         page = flows_page(self._console_dir)
         return CliFlowsPlugin(
             prefix=FLOWS_PREFIX, router=create_flows_router(service, registry, store.ready), service=service, registry=registry, store=store,
-            worker=worker, triggers=triggers, module=_FlowsModule(),
+            worker=worker, triggers=triggers, module=_FlowsModule(CliFlowsCommandProcessor(service)),
             route_permissions=[CliRoutePermission(FLOWS_PREFIX, P.read, P.read)],
             permissions=[dict(p) for p in FLOWS_PERMISSION_ENTRIES], console_pages=[page] if page else [],
             attention_providers=[FlowsAttentionProvider(store, triggers)], _impl=impl,
