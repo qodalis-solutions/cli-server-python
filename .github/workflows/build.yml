@@ -32,6 +32,7 @@ jobs:
           pip install -e plugins/reports/
           pip install -e plugins/reports-xlsx/
           pip install -e plugins/reports-pdf/
+          pip install -e plugins/flows/
           pip install -e plugins/messaging/
           pip install -e "plugins/messaging-smtp/[test]" || pip install -e plugins/messaging-smtp/
           pip install -e plugins/messaging-resend/

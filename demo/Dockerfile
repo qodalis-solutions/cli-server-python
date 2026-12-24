@@ -38,6 +38,7 @@ RUN pip install --no-cache-dir ./plugins/filesystem \
     && pip install --no-cache-dir ./plugins/reports ./plugins/reports-xlsx ./plugins/reports-pdf \
     && pip install --no-cache-dir httpx \
     && pip install --no-cache-dir ./plugins/messaging ./plugins/messaging-smtp ./plugins/messaging-resend ./plugins/messaging-fcm ./plugins/messaging-telegram \
+    && pip install --no-cache-dir ./plugins/flows \
     && pip install --no-cache-dir ./plugins/audit \
     && pip install --no-cache-dir ./plugins/users ./plugins/identity ./plugins/identity-github \
     && pip install --no-cache-dir ./plugins/data-explorer \
