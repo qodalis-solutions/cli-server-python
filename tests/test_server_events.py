@@ -637,7 +637,8 @@ class TestJobsEvents:
     def test_api_and_mcp_actions(self, srv: _Server):
         jobs = CliJobsBuilder().add_job(QuickJob(), CliJobOptions(id="quick", interval="1h")).build()
         srv.result.mount_plugin(jobs)
-        assert jobs.scheduler.event_bus is srv.result.event_bus
+        # The plugin publishes through a view of the server's bus that stamps its id as the source
+        assert jobs.scheduler.event_bus is not None and jobs.scheduler.event_bus is not srv.result.event_bus
         rec = Recorder(srv.result.event_bus)
         root = srv.root
         c = srv.c
@@ -649,6 +650,7 @@ class TestJobsEvents:
                 break
             c.get(jobs_base, headers=_h(root))
         assert rec.one("job:triggered").data == {"jobId": "quick"}
+        assert rec.one("job:triggered").source == "qodalis-cli-server-plugin-jobs"
         execution_id = rec.one("job:completed").data["executionId"]
 
         assert c.put(jobs_base, headers=_h(root), json={"description": "Quick"}).status_code == 200

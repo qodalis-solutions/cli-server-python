@@ -28,6 +28,7 @@ from qodalis_cli_server_abstractions.config import (
     CliStoredConfigProvider,
     JsonFileConfigStore,
 )
+from qodalis_cli_server_abstractions.events import cli_event_bus_with_source
 from qodalis_cli_server_abstractions.plugin_entry import (
     CLI_SERVER_PLUGIN_ENTRY_GROUP,
     CLI_SERVER_PLUGIN_FAILED,
@@ -589,7 +590,8 @@ class CliServerPlugins:
         context = CliPluginContext(
             plugin_id=candidate.name, package_name=candidate.package, version=candidate.version, builder=host.builder,
             config=host.config, logger=plugin_logger, data_dir=data_dir,
-            server_data_dir=self.data_dir, event_bus=host.event_bus, restart=host.restart, settings=settings,
+            server_data_dir=self.data_dir, restart=host.restart, settings=settings,
+            event_bus=cli_event_bus_with_source(host.event_bus, candidate.package) if host.event_bus is not None else None,
             needs_configuration=needs_configuration, options=dict(options), source=candidate.source,
             services=self._services, settings_file=self.settings_file(),
             notifications=getattr(host.builder, "notifications", None),
