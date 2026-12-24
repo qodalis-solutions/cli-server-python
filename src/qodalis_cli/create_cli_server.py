@@ -58,7 +58,7 @@ from qodalis_cli_filesystem.providers.os_provider import OsFileStorageProvider, 
 
 from .controllers import create_cli_router, create_cli_version_router
 from .controllers.events_controller import create_events_router
-from .events import EVENTS_CATALOG_SERVICE, CliEventCatalog
+from .events import CORE_EVENT_DECLARATIONS, EVENTS_CATALOG_SERVICE, CliEventCatalog
 from .models.cli_installed_plugin import distribution_of
 from .processors.events_processor import CliEventsCommandProcessor
 from .console_modules import data_explorer_page, filesystem_page
@@ -855,6 +855,7 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
     ))
     # The event types the core and the plugins publish (plugin service ``events.catalog``)
     event_catalog = CliEventCatalog()
+    event_catalog.add("core", CORE_EVENT_DECLARATIONS)
     builder.plugin_services.set(EVENTS_CATALOG_SERVICE, event_catalog)
     # Notifications: set up before the host's code (configure) and the plugins publish
     notification_options = CliNotificationsOptions.of(opts.notifications)

@@ -1,0 +1,63 @@
+"""The events the core and the plugins declare: every documented event type is in the catalog."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+
+from fastapi.testclient import TestClient
+
+from qodalis_cli import create_cli_server
+from qodalis_cli.events import EVENTS_CATALOG_SERVICE
+from qodalis_cli_admin import AdminBuildDeps, CliAdminBuilder
+from qodalis_cli_audit import CliAuditBuilder
+from qodalis_cli_jobs import CliJobsBuilder
+from qodalis_cli_users import CliUsersBuilder
+
+from .command_helpers import run_command
+
+ROOT = os.path.join(os.path.dirname(__file__), "..")
+
+
+def test_the_core_declares_its_events_and_the_events_command_lists_them():
+    cli = create_cli_server()
+    catalog = cli.builder.plugin_services.get(EVENTS_CATALOG_SERVICE)
+    assert catalog.find("command:executed").source == "core"
+    with TestClient(cli.app) as client:
+        table = run_command(client, cli, "events catalog --q command:exec")
+        assert table.status == 200
+        assert "command:executed" in table.plain and "fs:changed" not in table.plain
+        parsed = json.loads(run_command(client, cli, "events catalog --q fs: --json").text)
+        assert [i["type"] for i in parsed["items"]] == ["fs:changed"]
+        assert parsed["total"] == 1
+
+
+def test_every_type_in_the_readme_event_tables_is_declared():
+    types: set[str] = set()
+    for name in ("README.md", "plugins/jobs/README.md", "plugins/users/README.md"):
+        with open(os.path.join(ROOT, name), encoding="utf-8") as f:
+            for line in f:
+                cell = re.match(r"^\|\s*((?:`[a-z]+:[a-z_-]+`(?:,\s*)?)+)\s*\|", line)
+                if cell:
+                    types.update(re.findall(r"`([a-z]+:[a-z_-]+)`", cell.group(1)))
+    # The permission tables (`jobs:read` ...) and other cells are not events: keep the namespaces events use
+    namespaces = {"job", "user", "group", "token", "session", "fs", "command", "audit", "log", "config"}
+    expected = sorted(t for t in types if t.split(":")[0] in namespaces and not re.search(r":(read|write|manage|clear|execute)$", t))
+    assert len(expected) > 20
+
+    cli = create_cli_server()
+    cli.mount_plugin(CliJobsBuilder().build())
+    cli.mount_plugin(CliAuditBuilder().build())
+    cli.mount_plugin(CliUsersBuilder().set_default_admin_password("rootpass1").build())
+    admin = CliAdminBuilder().set_credentials("admin", "adminpass").set_jwt_secret("secret-for-declaration-tests-1234567").build(
+        AdminBuildDeps(registry=cli.registry, event_socket_manager=cli.event_socket_manager, builder=cli.builder),
+    )
+    admin.log_buffer.uninstall_handler()
+    cli.mount_plugin(admin)
+    catalog = cli.builder.plugin_services.get(EVENTS_CATALOG_SERVICE)
+    assert [t for t in expected if catalog.find(t) is None] == []
+    for entry in catalog.all():
+        assert entry.description and entry.group
+    assert catalog.find("reports.schedules.changed") is None
+    assert catalog.find("session-kicked") is None

@@ -25,6 +25,7 @@ from .providers import IReportDataProvider, Services
 from .records import ICliReportDelivery, ReportsPermissions as P
 from .service import DEFAULT_SETTINGS, ReportsService, ReportsSettings
 from .store import ReportsStore
+from .events import REPORTS_EVENTS
 
 REPORTS_DEFINITIONS_PREFIX = "reports.definitions:"
 REPORTS_PROVIDERS_PREFIX = "reports.providers:"
@@ -77,6 +78,9 @@ class _ReportsModule(CliModule):
 class CliReportsPlugin:
     """The built plugin: mount it with ``result.mount_plugin(plugin)``. The admin API is at ``prefix``
     (``/api/v1/qcli/reports``); the signed file links at ``/api/qcli/reports/files`` (``extra_routers``, anonymous)."""
+
+    #: The event types the plugin publishes, added to the event catalog when mounted.
+    events = REPORTS_EVENTS
 
     prefix: str
     router: APIRouter

@@ -89,6 +89,7 @@ from .stores.interfaces import (
     ISessionStore,
     IUserStore,
 )
+from .events import USERS_EVENTS
 
 logger = logging.getLogger(__name__)
 
@@ -165,6 +166,9 @@ class CliUsersPlugin:
     ``CliServerResult.mount_plugin``.  Call :meth:`startup` from the app's
     lifespan (or startup hook) and :meth:`shutdown` on exit.
     """
+
+    #: The event types the plugin publishes, added to the event catalog when mounted.
+    events = USERS_EVENTS
 
     prefix: str
     router: APIRouter
