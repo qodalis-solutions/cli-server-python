@@ -1,0 +1,196 @@
+"""The step types flows can use: the built-in ones (metadata here; their executors come with the engine) and those plugins add."""
+
+from __future__ import annotations
+
+from typing import Any, Callable, Optional
+
+from qodalis_cli_server_abstractions import FlowStepType
+
+__all__ = ["FlowStepRegistry", "register_built_in_steps"]
+
+Schema = dict[str, Any]
+
+
+class FlowStepRegistry:
+    """The step types: ``register`` adds (or replaces) one, ``get``/``ports``/``node_ports`` read them, ``catalog`` lists them."""
+
+    def __init__(self) -> None:
+        self._steps: dict[str, tuple[FlowStepType, str]] = {}
+        self._changes = 0
+
+    def register(self, step: FlowStepType, plugin: str = "flows") -> None:
+        """Adds a type, or replaces the one of the same name (a plugin collected again after ``server:plugins-changed``)."""
+        self._steps[step.type] = (step, plugin)
+        self._changes += 1
+
+    def unregister(self, step_type: str) -> bool:
+        self._changes += 1
+        return self._steps.pop(step_type, None) is not None
+
+    def signature(self) -> str:
+        """Changes with every registration and with the availability of any type (the notify type follows its service), so a
+        catalog built for one signature is good until the next: the ``ETag`` of ``GET /steps`` is derived from it."""
+        out = str(self._changes)
+        for step, _ in self._steps.values():
+            out += "1" if (step.available() if step.available else True) else "0"
+        return out
+
+    def get(self, step_type: Any) -> Optional[FlowStepType]:
+        entry = self._steps.get(step_type) if isinstance(step_type, str) else None
+        return entry[0] if entry else None
+
+    def has(self, step_type: str) -> bool:
+        return step_type in self._steps
+
+    def plugin_of(self, step_type: str) -> Optional[str]:
+        entry = self._steps.get(step_type)
+        return entry[1] if entry else None
+
+    def is_available(self, step_type: Any) -> bool:
+        """The type is registered and ``available`` (a type whose plugin is gone is listed but cannot be used)."""
+        step = self.get(step_type)
+        return step is not None and (step.available() if step.available else True)
+
+    def ports(self, step_type: str, config: Optional[dict[str, Any]] = None) -> list[str]:
+        """The output ports of a type for a config."""
+        step = self.get(step_type)
+        if step is None:
+            return []
+        return list(step.ports(config or {})) if callable(step.ports) else list(step.ports)
+
+    def node_ports(self, step_type: str, config: Optional[dict[str, Any]] = None) -> list[str]:
+        """The ports a node can have: its type's, plus ``error`` unless it is a trigger, ``control.end`` or ``control.fail``."""
+        step = self.get(step_type)
+        if step is None:
+            return []
+        ports = self.ports(step_type, config)
+        return ports if step.group == "trigger" or step_type in ("control.end", "control.fail") else [*ports, "error"]
+
+    def catalog(self) -> list[dict[str, Any]]:
+        """``GET /flows/steps``: every type, sorted by group then type."""
+        out: list[dict[str, Any]] = []
+        for step, plugin in self._steps.values():
+            entry: dict[str, Any] = {"type": step.type, "title": step.title, "group": step.group}
+            if step.icon:
+                entry["icon"] = step.icon
+            if step.description:
+                entry["description"] = step.description
+            entry["ports"] = self.ports(step.type, {})
+            entry["configSchema"] = step.config_schema
+            if step.output_schema:
+                entry["outputSchema"] = step.output_schema
+            entry["requiredPermissions"] = list(step.required_permissions or [])
+            entry["available"] = step.available() if step.available else True
+            reason = step.unavailable_reason() if step.unavailable_reason else None
+            if reason:
+                entry["unavailableReason"] = reason
+            entry["plugin"] = plugin
+            out.append(entry)
+        out.sort(key=lambda e: (e["group"], e["type"]))
+        return out
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Built-in types
+
+
+def _string(title: str, **extra: Any) -> Schema:
+    return {"type": "string", "title": title, **extra}
+
+
+def _object(properties: dict[str, Schema], required: Optional[list[str]] = None) -> Schema:
+    out: Schema = {"type": "object", "properties": properties}
+    if required:
+        out["required"] = required
+    return out
+
+
+def _switch_ports(config: Optional[dict[str, Any]]) -> list[str]:
+    cases = config.get("cases") if isinstance(config, dict) else None
+    texts = [c for c in cases if isinstance(c, str)] if isinstance(cases, list) else []
+    return [f"case:{c}" for c in dict.fromkeys(texts)] + ["default"]
+
+
+def register_built_in_steps(registry: FlowStepRegistry, schedule_available: Optional[Callable[[], bool]] = None) -> None:
+    """Registers the metadata of the built-in step types (their ``execute`` comes with the engine).  ``schedule_available``:
+    ``trigger.schedule`` is available only with the jobs plugin (default: available)."""
+
+    def trigger(**step: Any) -> None:
+        registry.register(FlowStepType(group="trigger", ports=["out"], **step))
+
+    trigger(type="trigger.manual", title="Manual", icon="▶️",
+            description="Starts when someone runs the flow: the Console, `flows run`, the API, MCP or a job",
+            config_schema=_object({"inputSchema": {"type": "object", "title": "Input schema", "description": "The schema (subset) the run input is checked against"}}))
+    trigger(type="trigger.event", title="Event", icon="⚡", description="Starts when a matching event is published and the filter is true",
+            config_schema=_object({
+                "event": _string("Event", format="event-type", description="An exact event type, or `ns:*`"),
+                "filter": _string("Filter", format="expression", description="An expression over { event, data, id, timestamp, source }"),
+            }, ["event"]))
+    trigger(type="trigger.schedule", title="Schedule", icon="⏰", description="Starts when the time comes (needs the jobs plugin)",
+            config_schema=_object({
+                "cron": _string("Cron", format="cron", description="5 fields: minute hour day-of-month month day-of-week"),
+                "timeZone": _string("Time zone", format="time-zone", description="An IANA time zone, UTC by default"),
+            }, ["cron"]),
+            available=schedule_available)
+
+    registry.register(FlowStepType(
+        type="control.set", title="Set variables", group="control", icon="📝", description="Sets variables: the rendered values are merged into `vars`",
+        ports=["out"], inline=True,
+        config_schema=_object({"values": {"type": "object", "title": "Values", "description": "Name to value; strings are templates"}}, ["values"]),
+        output_schema={"type": "object"}))
+    registry.register(FlowStepType(
+        type="control.if", title="If", group="control", icon="🔀", description="Follows `true` or `false` by the truthiness of the condition",
+        ports=["true", "false"], inline=True, config_schema=_object({"condition": _string("Condition", format="expression")}, ["condition"]),
+        output_schema=_object({"result": {"type": "boolean"}})))
+    registry.register(FlowStepType(
+        type="control.switch", title="Switch", group="control", icon="🔱", description="Follows the case equal to the value's text, else `default`",
+        ports=_switch_ports, inline=True,
+        config_schema=_object({"value": _string("Value", format="expression"), "cases": {"type": "array", "title": "Cases", "items": {"type": "string"}}}, ["value", "cases"]),
+        output_schema=_object({"matched": {"type": "string"}})))
+    registry.register(FlowStepType(
+        type="control.wait", title="Wait", group="control", icon="⏳", description="Waits for a duration, or until a time (at most 30 days); exactly one of the two",
+        ports=["out"],
+        config_schema=_object({
+            "duration": _string("Duration", format="duration", description="For example 30s, 5m, 1.5h"),
+            "until": _string("Until", description="A template giving an ISO time"),
+        }),
+        output_schema=_object({"resumedAt": {"type": "string"}})))
+    registry.register(FlowStepType(
+        type="control.end", title="End", group="control", icon="🏁", description="Completes the run with this output", ports=[], inline=True,
+        config_schema=_object({"output": {"title": "Output", "description": "Any JSON value; strings are templates"}})))
+    registry.register(FlowStepType(
+        type="control.fail", title="Fail", group="control", icon="🛑", description='Fails the run with `{ code: "failed", message }`', ports=[], inline=True,
+        config_schema=_object({"message": _string("Message")}, ["message"])))
+
+    registry.register(FlowStepType(
+        type="action.command", title="Run a command", group="action", icon="💻",
+        description="Runs a terminal command as the flow; a non-zero exit is the error `command_failed`", ports=["out"],
+        required_permissions=["commands:execute"], config_schema=_object({"command": _string("Command", format="command")}, ["command"]),
+        output_schema=_object({"exitCode": {"type": "integer"}, "outputs": {"type": "array"}, "text": {"type": "string"}})))
+    registry.register(FlowStepType(
+        type="action.http", title="HTTP request", group="action", icon="🌐",
+        description="Calls an HTTP API (public hosts only; `httpAllowedHosts` narrows them)", ports=["out"], required_permissions=["http:request"],
+        config_schema=_object({
+            "method": _string("Method", enum=["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"], default="GET"),
+            "url": _string("URL"),
+            "headers": {"type": "object", "title": "Headers"},
+            "body": {"title": "Body", "description": "A string is sent as is, anything else as JSON"},
+            "expectStatus": {"type": "array", "title": "Expected status", "description": 'Codes or classes such as 200, "2xx"; default 2xx', "items": {"type": "string"}},
+        }, ["url"]),
+        output_schema=_object({"status": {"type": "integer"}, "headers": {"type": "object"}, "body": {}, "truncated": {"type": "boolean"}})))
+    registry.register(FlowStepType(
+        type="action.publishEvent", title="Publish an event", group="action", icon="📣", description="Publishes an event on the server's bus (source `flows`)",
+        ports=["out"], required_permissions=["events:publish"],
+        config_schema=_object({"event": _string("Event", format="event-type"), "data": {"type": "object", "title": "Data"}}, ["event"]),
+        output_schema=_object({"id": {"type": "string"}})))
+    registry.register(FlowStepType(
+        type="action.notify", title="Notify", group="action", icon="🔔", description="Creates a system notification with the key `flows:<flowId>:<nodeId>`",
+        ports=["out"],
+        config_schema=_object({
+            "severity": _string("Severity", enum=["info", "warning", "error"], default="info"),
+            "title": _string("Title"),
+            "message": _string("Message", format="multiline"),
+            "link": _string("Link"),
+            "requiredPermission": _string("Required permission", format="permission"),
+        }, ["title", "message"]),
+        output_schema=_object({"key": {"type": "string"}})))

@@ -31,6 +31,7 @@ jobs:
           pip install ./plugins/content
           pip install ./plugins/reports ./plugins/reports-xlsx ./plugins/reports-pdf
           pip install ./plugins/messaging "./plugins/messaging-smtp[test]" ./plugins/messaging-resend ./plugins/messaging-fcm ./plugins/messaging-telegram
+          pip install ./plugins/flows
           pip install ./plugins/audit
           pip install ./plugins/users
           pip install ./plugins/identity ./plugins/identity-github
@@ -382,6 +383,18 @@ jobs:
         with:
           password: ${{ secrets.PYPI_TOKEN }}
           packages-dir: dist-plugin-identity-github/
+          skip-existing: true
+          verbose: true
+          attestations: false
+
+      - name: Build flows plugin
+        run: python -m build plugins/flows/ --outdir dist-plugin-flows/
+
+      - name: Publish flows plugin to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          password: ${{ secrets.PYPI_TOKEN }}
+          packages-dir: dist-plugin-flows/
           skip-existing: true
           verbose: true
           attestations: false
