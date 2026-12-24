@@ -13,10 +13,13 @@ from .jwt_service import JwtService
 HOST_TOKENS_CANNOT_USE_CLI_ROUTES = "forbidden: host tokens cannot use CLI routes"
 
 
-def create_users_auth_dependency(users_plugin: Any):
+def create_users_auth_dependency(users_plugin: Any, *, for_me: bool = False):
     """Admin auth through the users plugin: a valid users session holding
     ``admin:access`` (admin ``*`` has it).  ``host`` API tokens are refused
-    (403), also when the users plugin does not protect the server."""
+    (403), also when the users plugin does not protect the server.
+
+    ``for_me`` (``GET /auth/me``): a caller without the users plugin's ``server_access_permission`` is answered
+    (``serverAccess: false``) instead of refused for lacking ``admin:access``, so the Console can tell them."""
 
     async def require_auth(request: Request) -> dict[str, Any]:
         auth_service = users_plugin.auth_service
@@ -38,15 +41,20 @@ def create_users_auth_dependency(users_plugin: Any):
             raise HTTPException(status_code=403, detail=HOST_TOKENS_CANNOT_USE_CLI_ROUTES)
         if ctx.must_change_password:
             raise HTTPException(status_code=403, detail="password change required")
-        if not ctx.can("admin:access"):
+        access = getattr(auth_service, "server_access", None)
+        gated = access is not None and access.permission is not None
+        server_access = access.has_access(ctx) if gated else True
+        if not (for_me and gated and not server_access) and not ctx.can("admin:access"):
             raise HTTPException(status_code=403, detail="missing permission: admin:access")
         session_user: dict[str, Any] = {
             "username": ctx.user.name,
             "userId": getattr(ctx.user, "id", None),
             "authenticatedAt": (ctx.session.created_at // 1000) if ctx.session else None,
         }
+        if for_me and gated:
+            session_user["serverAccess"] = server_access
         permissions = getattr(ctx, "permissions", None)
-        if permissions is not None:
+        if permissions is not None and not (for_me and gated and not server_access):
             # The config API checks config:read / config:write against them
             session_user["permissions"] = list(permissions)
         return session_user

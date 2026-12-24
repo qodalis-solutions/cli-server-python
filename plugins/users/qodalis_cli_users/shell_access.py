@@ -64,7 +64,10 @@ class UsersShellAccess:
 
     def can_open(self, principal: UsersShellPrincipal) -> bool:
         ctx = principal.context
-        return not ctx.is_host_token and not ctx.must_change_password and ctx.can(SHELL_PERMISSION)
+        return (
+            not ctx.is_host_token and not ctx.must_change_password and ctx.can(SHELL_PERMISSION)
+            and self.auth.server_access.has_access(ctx)
+        )
 
     async def is_active(self, principal: UsersShellPrincipal) -> bool | str:
         """``True`` while valid; ``False`` (session ended) or
@@ -82,7 +85,8 @@ class UsersShellAccess:
         user = await self.auth.user_store.get_user(principal.user_id)
         if user is None or user.id != principal.user_id or user.disabled or user.must_change_password:
             return False
-        if not has_permission(await self.auth.user_permissions(user), SHELL_PERMISSION):
+        permissions = await self.auth.user_permissions(user)
+        if not has_permission(permissions, SHELL_PERMISSION) or not self.auth.server_access.has_user_access(user, permissions):
             return PERMISSION_REMOVED
         return True
 
@@ -100,7 +104,7 @@ class UsersShellAccess:
             return False
         if fresh.must_change_password:
             return False
-        if not fresh.can(SHELL_PERMISSION):
+        if not fresh.can(SHELL_PERMISSION) or not self.auth.server_access.has_access(fresh):
             return PERMISSION_REMOVED
         return True
 
@@ -113,7 +117,7 @@ class UsersShellAccess:
         fresh = await self.auth.revalidate_external(principal.context, principal.connection)
         if fresh is None or fresh.must_change_password:
             return False
-        if not fresh.can(SHELL_PERMISSION):
+        if not fresh.can(SHELL_PERMISSION) or not self.auth.server_access.has_access(fresh):
             return PERMISSION_REMOVED
         return True
 

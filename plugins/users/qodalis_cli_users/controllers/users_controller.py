@@ -208,7 +208,8 @@ def create_users_router(
             raise bad_request("password is required")
         if is_self:
             auth_service.check_rate_limit(request)
-        if is_self and (not ctx.can(USERS_UPDATE) or ctx.must_change_password):
+        # A user created by an external sign-in has no password to prove: they may set one with their session
+        if is_self and (not ctx.can(USERS_UPDATE) or ctx.must_change_password) and await auth_service.has_password(target.id):
             if not body.currentPassword:
                 raise bad_request("currentPassword is required")
             if not await auth_service.check_password_attempt(ctx, target, body.currentPassword):

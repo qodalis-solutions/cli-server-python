@@ -45,12 +45,14 @@ from .controllers.users_controller import create_users_router
 from .middleware.auth_middleware import (
     cli_only,
     create_auth_dependencies,
+    server_access_checked,
     host_token_dependency,
     permission_dependency,
 )
 from .errors import QcliGuardError, UsersApiError, install_guard_error_handler
 from .models import ExternalAuthAdapter, TokenUsageProvider
 from .permissions import USERS_PERMISSION_ENTRIES
+from .server_access import checked_self_service_route
 from .server_protection import ServerProtectionMiddleware, _normalize_base
 from .shell_access import UsersShellAccess
 from .users_config_provider import UsersConfigFacts, create_users_config_provider
@@ -211,6 +213,8 @@ class CliUsersPlugin:
     _server_public_cli_routes: Optional[list] = field(default=None, repr=False)
     #: The server's ``route_permissions`` (live list), set when mounted.
     _server_route_permissions: Optional[list] = field(default=None, repr=False)
+    #: The server's ``self_service_routes`` (live list), set when mounted.
+    _server_self_service_routes: Optional[list] = field(default=None, repr=False)
     _protected_apps: list = field(default_factory=list, repr=False)
     _cleanup_task: Optional[asyncio.Task] = field(default=None, repr=False)
     #: ``(socket manager, permission)`` of the server's events/logs sockets.
@@ -265,6 +269,16 @@ class CliUsersPlugin:
     def auth(self) -> AuthService:
         return self.auth_service
 
+    @property
+    def external_auth(self) -> bool:
+        """The host's auth adapter signs users in: the password form and the plugin's sessions are not used."""
+        return self.auth_service.external_auth
+
+    @property
+    def options(self) -> AuthServiceOptions:
+        """The options the plugin was built with (read-only users, origins, proxy hops: what the identity plugin builds on)."""
+        return self.auth_service.options
+
     def set_token_usage_provider(self, provider: TokenUsageProvider | None) -> None:
         """Add ``usage`` to the token views (``GET /tokens`` and
         :meth:`ApiTokenManager.list`): ``await provider(token_ids)`` returns
@@ -273,6 +287,13 @@ class CliUsersPlugin:
         if provider is not None and not callable(provider):
             raise TypeError("token usage provider must be callable")
         self.auth_service.token_usage_provider = provider
+
+    def add_self_service_route(self, method: str, path: str) -> None:
+        """Registers a route a signed-in caller without the server access permission may still use (see
+        ``server_access_permission``): the exact ``method`` (``"*"`` = any) and ``path``, or a prefix ending in
+        ``/*``.  It still needs a sign-in.  The identity plugin registers its link routes like this, through the
+        server's ``add_self_service_route``."""
+        self.auth_service.server_access.add_self_service_route(method, path)
 
     def allow_anonymous(self, path: str, methods: list[str] | None = None) -> None:
         """Exempt an exact path from server protection (e.g. another plugin's
@@ -360,6 +381,10 @@ class CliUsersPlugin:
         declared = getattr(server, "route_permissions", None)
         if isinstance(declared, list):
             self._server_route_permissions = declared
+        self_service = getattr(server, "self_service_routes", None)
+        if isinstance(self_service, list) and self_service is not self._server_self_service_routes:
+            self._server_self_service_routes = self_service
+            self.auth_service.server_access.sources.append(lambda: self_service)
         # Without protection the middleware still refuses host tokens on the
         # CLI's routes (they authenticate nothing else then).  A guard-only
         # plugin (on a server without CLI routes) has nothing to protect.
@@ -560,6 +585,7 @@ class CliUsersBuilder:
         self._trust_proxy = False
         self._allowed_origins: list[str] | None = None
         self._protect_server = True
+        self._server_access_permission: str | None = None
         self._min_password_length = DEFAULT_MIN_PASSWORD_LENGTH
         self._max_login_attempts = DEFAULT_MAX_LOGIN_ATTEMPTS
         self._lockout_ms = DEFAULT_LOCKOUT_MS
@@ -703,6 +729,16 @@ class CliUsersBuilder:
         self._protect_server = protect
         return self
 
+    def set_server_access_permission(self, permission: str | None) -> CliUsersBuilder:
+        """A permission to use the server at all (default none).  A signed-in caller without it (through their groups;
+        ``*`` holds everything) is refused on every route and socket the plugin protects with 403 ``{"error":
+        "forbidden: this account cannot use this server", "code": "server_access"}``, except the self-service routes
+        (own account, sign-out, own password, own API tokens, the identity plugin's link routes and those registered
+        with ``add_self_service_route``).  Also the ``serverAccessPermission`` setting of the ``users`` config
+        provider (changeable at run time).  Needs server protection."""
+        self._server_access_permission = permission.strip() if isinstance(permission, str) and permission.strip() else None
+        return self
+
     def set_console_dir(self, directory: str | bool) -> CliUsersBuilder:
         """Where the Console's API tokens page is (``@qodalis/console-module-tokens``'s build); by default the
         copy in this package (``console/``, ``scripts/copy_console.py``). ``False`` leaves the page out."""
@@ -798,6 +834,7 @@ class CliUsersBuilder:
                 allowed_origins=self._allowed_origins,
                 allow_non_expiring_tokens=self._allow_non_expiring_tokens,
                 api_tokens_with_external_auth=self._allow_api_tokens,
+                server_access_permission=self._server_access_permission,
                 read_only_users=self._read_only_users,
                 read_only_groups=self._read_only_groups,
             ),
@@ -806,6 +843,8 @@ class CliUsersBuilder:
             api_token_store=self._api_token_store or InMemoryApiTokenStore(),
         )
         auth_service.event_bus = event_bus
+        # Only a protected server applies the server access rule
+        auth_service.server_access.enforced = self._protect_server and not self._guard_only
         auth_service.audit_recorded = audit_plugin.publish_recorded
         users_service = UsersService(auth_service)
 
@@ -878,7 +917,7 @@ class CliUsersBuilder:
         plugin.require_host_token = require_host_token
         if self._guard_only:
             return plugin
-        get_cli_auth_pending = cli_only(get_auth_pending)
+        get_cli_auth_pending = server_access_checked(cli_only(get_auth_pending), auth_service)
 
         def require_cli_permission(permission: str) -> Any:
             return permission_dependency(get_cli_auth, permission)

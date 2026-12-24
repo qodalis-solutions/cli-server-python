@@ -25,6 +25,7 @@ from starlette.requests import Request
 
 from ._http import SAFE_METHODS, bearer_token, set_scope_auth
 from .errors import UsersApiError
+from .server_access import SERVER_ACCESS_CODE, SERVER_ACCESS_MESSAGE
 from .middleware.auth_middleware import authenticate_request
 from .services.auth_service import (
     API_TOKEN_PREFIX,
@@ -78,6 +79,8 @@ WS_RULES: list[tuple[re.Pattern[str], str | None]] = [
     (re.compile(r"^/ws/(v1/)?qcli/shell/?$"), "shell:execute"),
 ]
 
+
+EVENTS_OR_LOGS = re.compile(r"^/ws/(v1/)?qcli/(events|logs)/?$")
 
 #: The CLI's own HTTP and WebSocket paths (``host`` API tokens are refused
 #: there).  The middleware protects every ``/api/`` and ``/ws/`` path, the
@@ -212,7 +215,8 @@ class ServerProtectionMiddleware:
             ctx = await authenticate_request(self.auth, Request(scope), touch_api_token=False)
         except Exception:  # noqa: BLE001 - no (valid) sign-in: anonymous
             return
-        if not ctx.is_host_token and not ctx.must_change_password:
+        # A caller without server access is anonymous here (no identity reaches the route)
+        if not ctx.is_host_token and not ctx.must_change_password and self.auth.server_access.has_access(ctx):
             set_scope_auth(scope, ctx)
 
     def _is_public_host_route(self, path: str) -> bool:
@@ -313,13 +317,15 @@ class ServerProtectionMiddleware:
                 await self.auth.touch_api_token(ctx.api_token)
             if ctx.must_change_password:
                 raise UsersApiError(403, PASSWORD_CHANGE_REQUIRED)
+            if self.auth.server_access.refused(ctx, method, path):
+                raise UsersApiError(403, SERVER_ACCESS_MESSAGE, SERVER_ACCESS_CODE)
             permission = http_permission(path, method, self.base_paths)
             if permission is None and self.route_permissions is not None:
                 permission = declared_permission(path, method, self.route_permissions())
             if permission and not ctx.can(permission):
                 raise UsersApiError(403, f"missing permission: {permission}")
         except UsersApiError as exc:
-            await _send_json(send, exc.status_code, {"error": exc.message})
+            await _send_json(send, exc.status_code, {"error": exc.message, **({"code": exc.code} if exc.code else {})})
             return
         except HTTPException as exc:
             # Raised by an external auth adapter: keep its status and detail.
@@ -366,6 +372,13 @@ class ServerProtectionMiddleware:
         if ctx.must_change_password:
             await _close(receive, send, 4403, close_reason(PASSWORD_CHANGE_REQUIRED))
             return
+        if not self.auth.server_access.has_access(ctx):
+            if EVENTS_OR_LOGS.match(path):
+                # The upgrade is refused (a bare 403), as a missing permission on these sockets
+                await _refuse_upgrade(receive, send)
+            else:
+                await _close(receive, send, 4403, close_reason(SERVER_ACCESS_MESSAGE))
+            return
         permission = ws_permission(path)
         if permission and not ctx.can(permission):
             await _close(receive, send, 4403, "forbidden")
@@ -393,6 +406,14 @@ async def _send_json(send: Any, status: int, body: dict) -> None:
         ],
     })
     await send({"type": "http.response.body", "body": payload})
+
+
+async def _refuse_upgrade(receive: Any, send: Any) -> None:
+    """Refuses a WebSocket upgrade: closing before accepting answers HTTP 403 without a body."""
+    message = await receive()
+    if message.get("type") != "websocket.connect":
+        return
+    await send({"type": "websocket.close", "code": 4403})
 
 
 async def _close(receive: Any, send: Any, code: int, reason: str) -> None:

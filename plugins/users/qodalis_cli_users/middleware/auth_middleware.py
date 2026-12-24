@@ -74,6 +74,19 @@ def cli_only(get: GetAuth) -> GetAuth:
     return dependency
 
 
+def server_access_checked(get: GetAuth, auth_service: AuthService) -> GetAuth:
+    """``get`` that also applies the server access permission (not while a password change is pending: that gate
+    answers first, and the routes allowed meanwhile are self-service)."""
+
+    async def dependency(request: Request) -> AuthContext:
+        ctx = await get(request)
+        if not ctx.must_change_password:
+            await auth_service.server_access.check(ctx, request.method, request.url.path, request.query_params)
+        return ctx
+
+    return dependency
+
+
 def tag_guard(guard: Any, permission: str | None, host_token_only: bool) -> Any:
     """Mark a guard dependency with what it requires (read by the public
     OpenAPI document: ``x-required-permission`` / ``x-host-token-only``)."""
@@ -183,6 +196,9 @@ def create_auth_dependencies(
         # the user's state.
         ensure_cli_audience(ctx)
         auth_service.ensure_password_changed(ctx)
+        # The users plugin's own routes and the plugins' CLI routes (not the host's ``require_auth`` guards): the
+        # server access permission, after the password change and before the route's own permission
+        await auth_service.server_access.check(ctx, request.method, request.url.path, request.query_params)
         return ctx
 
     def require_permission(permission: str) -> Callable[..., Awaitable[AuthContext]]:

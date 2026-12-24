@@ -59,7 +59,7 @@ All endpoints are mounted at the plugin's built-in prefix (`/api/v1/qcli`). Exce
 |---|---|---|
 | GET | `/auth/mode` | Public. Which sign-in the Console shows: `{ "mode": "password" \| "external", "signInUrl": string \| null }` |
 | POST | `/auth/login` | Authenticate and receive a JWT token (501 in external mode) |
-| GET | `/auth/me` | Get current authenticated user info |
+| GET, HEAD | `/auth/me` | Get current authenticated user info. With the users plugin's `server_access_permission` set it also carries `serverAccess` (and answers 200 with `"serverAccess": false` to a signed-in account without that permission, even without `admin:access`, so the Console can tell them) |
 | GET | `/status` | Server status, uptime, process memory (`memoryUsageMb`), the machine's memory (`systemMemoryTotalMb`, `systemMemoryUsedMb`, `memoryLimited`), connected clients, enabled features |
 | GET | `/status/history?minutes=` | Status samples (every 15 s, kept 24 h in memory), oldest first: `memoryMb`, `systemMemoryUsedMb`, `systemMemoryTotalMb`, `cpuPercent`, `activeWsConnections`, `activeShellSessions`; `minutes` defaults to 60, clamped to 1..1440 |
 | GET | `/plugins` | List registered plugin modules |
@@ -212,6 +212,8 @@ directory given to `set_console_path()`, the package's bundled `console/` direct
 npm package `@qodalis/console` (else its old name `@qodalis/cli-server-dashboard`), then a sibling `qodalis-console/dist`
 build (development; else the repo's old name `cli-server-dashboard/dist`). `set_dashboard_path()` is the deprecated old
 name of `set_console_path()`.
+
+**Framing.** Everything under `/qcli/admin` (pages and assets) answers `Content-Security-Policy: frame-ancestors 'self'` and `X-Frame-Options: SAMEORIGIN`: only the Console's own origin may put it in a frame. `set_allow_framing(["https://store.example"])` (origins, no paths) replaces `'self'` with `'self' <origins>` and drops `X-Frame-Options`.
 
 The Console was called the admin dashboard before; see [Renamed from "dashboard"](#renamed-from-dashboard) for what
 keeps working under the old names.

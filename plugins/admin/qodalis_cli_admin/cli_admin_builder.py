@@ -14,6 +14,7 @@ from typing import Any, Callable, Awaitable
 from fastapi import APIRouter
 from qodalis_cli_server_abstractions import CliRoutePermission
 from qodalis_cli_server_abstractions.config import CLI_CONFIG_CHANGED_EVENT, CliConfigPermissions
+from .framing import FramingHeaders, checked_framing_origins
 from .spa_static_files import SPAStaticFiles
 
 from .auth.jwt_service import JwtService
@@ -142,6 +143,8 @@ class CliAdminPlugin:
     updates: UpdateChecker | None = None
     #: The ``updates_list`` MCP tool (registered by ``mount_plugin``).
     mcp_providers: list[Any] = field(default_factory=list)
+    #: Origins that may frame the Console, besides itself (``set_allow_framing``); none by default.
+    allow_framing: list[str] = field(default_factory=list)
     #: Holds the server options read by ``GET /auth/mode`` (see on_mount).
     _server: dict = field(default_factory=dict, repr=False)
 
@@ -175,6 +178,15 @@ class CliAdminPlugin:
             executor.add_filter(self.module_registry)
         app = getattr(server, "app", None)
         router = getattr(app, "router", None)
+        if hasattr(app, "user_middleware") and not self._server.get("framing"):
+            # The Console is framed by itself only (or by ``allow_framing``): clickjacking
+            from starlette.middleware import Middleware
+
+            app.user_middleware.append(Middleware(
+                FramingHeaders, prefix=self.console_prefix, allow_framing=list(self.allow_framing),
+            ))
+            app.middleware_stack = None
+            self._server["framing"] = True
         if self.status_history is not None and router is not None and not self._server.get("sampling"):
             # Sample while the app runs; cancelled on shutdown.
             router.lifespan_context = self.status_history.wrap_lifespan(router.lifespan_context)
@@ -193,6 +205,7 @@ class CliAdminBuilder:
         self._password: str = ""
         self._jwt_secret: str = ""
         self._console_path: str | None = None
+        self._allow_framing: list[str] = []
         self._trust_proxy = False
         self._users_plugin: Any = None
         self._theme: dict[str, Any] = validate_admin_theme(None)
@@ -258,6 +271,13 @@ class CliAdminBuilder:
     def set_console_path(self, path: str) -> CliAdminBuilder:
         """Set an explicit path to the Qodalis Console's build directory."""
         self._console_path = path
+        return self
+
+    def set_allow_framing(self, origins: Any) -> CliAdminBuilder:
+        """Origins that may put the Console in a frame, besides itself (default none): the Console answers
+        ``Content-Security-Policy: frame-ancestors 'self' <origins>`` and no ``X-Frame-Options``.  Without origins:
+        ``frame-ancestors 'self'`` and ``X-Frame-Options: SAMEORIGIN``.  Each is an origin (``https://host[:port]``)."""
+        self._allow_framing = checked_framing_origins(origins)
         return self
 
     def set_dashboard_path(self, path: str) -> CliAdminBuilder:
@@ -358,16 +378,18 @@ class CliAdminBuilder:
             return bool(check()) if callable(check) else False
         if users_plugin is not None:
             auth_dep = create_users_auth_dependency(users_plugin)
+            me_dep = create_users_auth_dependency(users_plugin, for_me=True)
             allow = getattr(users_plugin, "allow_anonymous", None)
             if callable(allow):
                 allow("/api/v1/qcli/auth/login", ["POST"])
         else:
             auth_dep = create_auth_dependency(jwt_service)
+            me_dep = None
 
         router = APIRouter()
 
         auth_router = create_auth_router(
-            config, jwt_service, auth_dependency=auth_dep,
+            config, jwt_service, auth_dependency=auth_dep, me_dependency=me_dep,
             trust_proxy=self._trust_proxy, users_plugin=users_plugin,
             is_external=is_external,
         )
@@ -634,6 +656,7 @@ class CliAdminBuilder:
             console_app=console_app,
             module_registry=module_registry,
             status_history=status_history,
+            allow_framing=list(self._allow_framing),
             route_permissions=[
                 CliRoutePermission(path="/api/v1/qcli/status/services", read="admin:access", write="admin:access"),
                 CliRoutePermission(path="/api/v1/qcli/attention", read="admin:access", write="admin:access"),
