@@ -133,7 +133,7 @@ def test_events_command_filters_with_q_and_prints_json():
         assert [i["type"] for i in paged["items"]] == ["mine:beta"] and paged["total"] == 2
 
 
-def test_events_publish_publishes_with_the_catalog_entrys_audience():
+def test_events_publish_publishes_with_source_manual_and_the_catalog_entrys_audience():
     cli = create_cli_server()
     cli.mount_plugin(FakePlugin("mine", [decl("mine:secret", permission="mine:read")]))
     events: list[CliEvent] = []
@@ -143,8 +143,10 @@ def test_events_publish_publishes_with_the_catalog_entrys_audience():
         assert run_command(client, cli, "events publish free:thing").exit_code == 0
         assert run_command(client, cli, "events publish nonsense").exit_code == 1
         assert run_command(client, cli, "events publish a:b --data '[1]'").exit_code == 1
-    assert (events[0].type, events[0].data, events[0].audience.permission, events[0].hops) == ("mine:secret", {"a": 1}, "mine:read", 0)
-    assert events[1].type == "free:thing" and events[1].audience.is_everyone
+    assert (events[0].type, events[0].source, events[0].data, events[0].audience.permission, events[0].hops) == (
+        "mine:secret", "manual", {"a": 1}, "mine:read", 0,
+    )
+    assert (events[1].type, events[1].source) == ("free:thing", "manual") and events[1].audience.is_everyone
     assert len(events) == 2
 
 

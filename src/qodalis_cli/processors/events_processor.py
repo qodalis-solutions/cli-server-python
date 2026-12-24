@@ -11,6 +11,7 @@ from qodalis_cli_server_abstractions import (
     CliCommandParameterDescriptor,
     CliCommandProcessor,
     CliEventAudience,
+    CliEventPublishOptions,
     CliOutput,
     CliProcessCommand,
     ICliCommandProcessor,
@@ -118,7 +119,11 @@ class EventsPublishProcessor(CliCommandProcessor):
             return fail("the event bus is not available")
         entry = self._catalog.find(type)
         permission = entry.permission if entry is not None else None
-        await bus.publish(type, data, CliEventAudience(permission=permission) if permission else None)
+        # Source "manual": told apart from a real event of the same type
+        await bus.publish(
+            type, data, CliEventAudience(permission=permission) if permission else None,
+            options=CliEventPublishOptions(source="manual"),
+        )
         out.success(f"Published {type}.")
         return 0
 

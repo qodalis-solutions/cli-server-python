@@ -429,7 +429,7 @@ unknown commands.
 
 ### Event envelope and catalog
 
-In-process subscribers receive each event with an envelope: `id` (UUID v4), `source` (the publisher, `core` unless set),
+In-process subscribers receive each event with an envelope: `id` (UUID v4), `source` (the publisher: `core` for the server itself, a plugin's distribution name for the bus a plugin receives (`context.event_bus`, `server.event_bus` in `on_mount`, `set_event_bus`), `manual` for `events publish`),
 `correlation_id` and `causation_id` (optional, to follow a chain of work) and `hops` (how many events caused this one,
 0 for a first event; a consumer that republishes passes `hops + 1`). Publishers set them with the keyword `options`:
 
@@ -451,7 +451,7 @@ Declaring one type from two sources fails the mount (`ValueError`), naming both.
 
 - `GET /api/v1/qcli/events/catalog?q=&page=&size=` (permission `events:read`) answers `{ items: [{ type, description, group, source, permission?, schema?, sample? }], total }`, sorted by type; `q` matches the type and the description, case-insensitively.
 - `events catalog [--q text] [--page n] [--size n] [--json]` lists it in the terminal (`events:read`).
-- `events publish <type> [--data <json>]` publishes an event (`events:publish`): the audience is the catalog entry's `permission` when the type declares one, else everyone.
+- `events publish <type> [--data <json>]` publishes an event with source `manual`, so it can be told from a real one (`events:publish`): the audience is the catalog entry's `permission` when the type declares one, else everyone.
 
 ## MCP Endpoint
 

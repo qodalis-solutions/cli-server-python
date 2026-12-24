@@ -50,6 +50,7 @@ from qodalis_cli_server_abstractions import (
     CliAppInfo,
     CliAttentionService,
     CliRoutePermission,
+    cli_event_bus_with_source,
     CliServiceHealth,
     DATA_EXPLORER_SERVICE,
 )
@@ -572,10 +573,16 @@ class CliServerResult:
             )
 
         # Plugins may hook into the server (e.g. the users plugin protects
-        # every route and scopes events to authenticated sockets).
+        # every route and scopes events to authenticated sockets).  What a plugin publishes carries its id as ``source``:
+        # the bus it receives (``set_event_bus``, ``server.event_bus`` in ``on_mount``) is a view that stamps it, the
+        # host's own ``event_bus`` stays ``core``.
+        plugin_bus = cli_event_bus_with_source(self.event_bus, plugin_source)
+        set_event_bus = getattr(plugin, "set_event_bus", None)
+        if callable(set_event_bus):
+            set_event_bus(plugin_bus)
         on_mount = getattr(plugin, "on_mount", None)
         if callable(on_mount):
-            on_mount(self)
+            on_mount(_PluginServerView(self, plugin_bus))
 
         # A restart's graceful shutdown stops the plugin's job scheduler and releases its resources
         scheduler = getattr(plugin, "scheduler", None)
@@ -603,6 +610,25 @@ class CliServerResult:
             )
         elif console_prefix and console_app:
             self.app.mount(console_prefix, console_app)
+
+
+class _PluginServerView:
+    """What mount hands a plugin's ``on_mount``: the server itself, with an ``event_bus`` that stamps the plugin's id as the
+    ``source`` of what it publishes."""
+
+    def __init__(self, server: Any, event_bus: Any) -> None:
+        object.__setattr__(self, "_server", server)
+        object.__setattr__(self, "_event_bus", event_bus)
+
+    @property
+    def event_bus(self) -> Any:
+        return self._event_bus
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._server, name)
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        setattr(self._server, name, value)
 
 
 def _plugin_source(plugin: object) -> str:
