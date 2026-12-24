@@ -33,6 +33,7 @@ jobs:
           pip install ./plugins/messaging "./plugins/messaging-smtp[test]" ./plugins/messaging-resend ./plugins/messaging-fcm ./plugins/messaging-telegram
           pip install ./plugins/audit
           pip install ./plugins/users
+          pip install ./plugins/identity ./plugins/identity-github
           pip install ./plugins/admin
           pip install ./plugins/public-api
           pip install ./plugins/docs
@@ -357,6 +358,30 @@ jobs:
         with:
           password: ${{ secrets.PYPI_TOKEN }}
           packages-dir: dist-plugin-users/
+          skip-existing: true
+          verbose: true
+          attestations: false
+
+      - name: Build identity plugin
+        run: python -m build plugins/identity/ --outdir dist-plugin-identity/
+
+      - name: Publish identity plugin to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          password: ${{ secrets.PYPI_TOKEN }}
+          packages-dir: dist-plugin-identity/
+          skip-existing: true
+          verbose: true
+          attestations: false
+
+      - name: Build identity-github plugin
+        run: python -m build plugins/identity-github/ --outdir dist-plugin-identity-github/
+
+      - name: Publish identity-github plugin to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          password: ${{ secrets.PYPI_TOKEN }}
+          packages-dir: dist-plugin-identity-github/
           skip-existing: true
           verbose: true
           attestations: false
