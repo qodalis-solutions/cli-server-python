@@ -44,6 +44,18 @@ from .actions import (
     run_command_action,
     run_http_action,
 )
+from .flows import (
+    FlowContext,
+    FlowJsonSchema,
+    FlowStepContext,
+    FlowStepEnd,
+    FlowStepError,
+    FlowStepPort,
+    FlowStepResult,
+    FlowStepType,
+    FlowStepWait,
+)
+from .js_compat import is_number, js_number_to_string, ordered_keys, to_double, utf16_compare, utf16_length, utf16_offset
 from .audit import AuditEntry, AuditMetadata, AuditQueryOptions, IAuditStore
 from .jobs import (
     ICliJob,
@@ -175,6 +187,22 @@ __all__ = [
     "CliModule",
     "ICliProcessorFilter",
     "COMMANDS_EXECUTOR_SERVICE",
+    "FlowContext",
+    "FlowJsonSchema",
+    "FlowStepContext",
+    "FlowStepEnd",
+    "FlowStepError",
+    "FlowStepPort",
+    "FlowStepResult",
+    "FlowStepType",
+    "FlowStepWait",
+    "is_number",
+    "js_number_to_string",
+    "ordered_keys",
+    "to_double",
+    "utf16_compare",
+    "utf16_length",
+    "utf16_offset",
     "CliActionError",
     "CliCaller",
     "CommandActionDeps",
