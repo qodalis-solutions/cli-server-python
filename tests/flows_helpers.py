@@ -107,14 +107,14 @@ class FakeTime:
     async def drive(self, awaitable: Any, spins: int = 20000) -> None:
         task = asyncio.ensure_future(awaitable)
         for _ in range(spins):
-            await flush()
+            # Timers fire only when everything else is idle: give the loop many turns first
+            for _ in range(30):
+                await asyncio.sleep(0)
+                if task.done():
+                    break
             if task.done():
                 break
-            await flush()
-            if task.done():
-                break
-            if not self.fire_next():
-                await flush()
+            self.fire_next()
         if not task.done():
             task.cancel()
             raise AssertionError("stuck: the awaitable did not settle")
