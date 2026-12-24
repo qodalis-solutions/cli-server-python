@@ -1,0 +1,123 @@
+"""The step contract of the flows plugin (contract section 7), in the abstractions so a plugin that adds steps does not
+depend on the flows package: a step type is a registry entry (:class:`FlowStepType`); a plugin shares its steps as the plugin
+service ``flows.steps:<pluginId>`` (a list, or a function returning one)."""
+
+from __future__ import annotations
+
+import asyncio
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Any, Awaitable, Callable, Optional, Union
+
+from ..cli_caller import CliCaller
+
+#: A JSON Schema subset (section 7 of the flows contract): ``type``, ``properties``, ``required``, ``enum``, ``format``, ranges.
+FlowJsonSchema = dict[str, Any]
+
+
+@dataclass
+class FlowContext:
+    """What expressions and templates read while a flow runs (``trigger``, ``steps``, ``vars``, ``run``, ``flow``, ``secrets``)."""
+
+    trigger: Any = None
+    #: ``steps[nodeId]`` is ``{"output": ..., "error": {"code", "message"}}`` (members as they exist).
+    steps: dict[str, dict[str, Any]] = field(default_factory=dict)
+    vars: dict[str, Any] = field(default_factory=dict)
+    #: ``{"id", "correlationId", "hops"?, "startedAt"?}``
+    run: dict[str, Any] = field(default_factory=dict)
+    #: ``{"id", "name", "version"}``
+    flow: dict[str, Any] = field(default_factory=dict)
+    #: Only while a step's config is rendered.
+    secrets: Optional[dict[str, Any]] = None
+
+    def to_dict(self) -> dict[str, Any]:
+        """The context as the object expressions read (``secrets`` only when set)."""
+        out: dict[str, Any] = {"trigger": self.trigger, "steps": self.steps, "vars": self.vars, "run": self.run, "flow": self.flow}
+        if self.secrets is not None:
+            out["secrets"] = self.secrets
+        return out
+
+
+@dataclass
+class FlowStepContext:
+    #: The node's config, templates already rendered and checked against the schema.
+    config: dict[str, Any]
+    context: FlowContext
+    #: ``<runId>:<nodeId>:<visit>``: the same on a retry or a resume.
+    idempotency_key: str
+    #: Set when the run is cancelled or the step times out.
+    cancellation_event: asyncio.Event
+    caller: CliCaller
+    logger: Any
+    #: The engine clock.
+    now: Callable[[], datetime]
+    #: ``{"id", "name", "version"}``
+    flow: dict[str, Any]
+    run_id: str
+    node_id: str
+    #: The policy timeout of the node in milliseconds (a step that makes a call passes it on).
+    timeout_ms: Optional[int] = None
+
+
+@dataclass
+class FlowStepPort:
+    """The step finished: the token continues through ``port``; ``vars`` are merged into the run's variables."""
+
+    port: str
+    output: Any = None
+    vars: Optional[dict[str, Any]] = None
+
+
+@dataclass
+class FlowStepWait:
+    """The step waits: the run resumes at ``until`` (an ISO time)."""
+
+    until: str
+
+
+@dataclass
+class FlowStepEnd:
+    """The step ends the run: ``completed`` with an output, or ``failed`` with an error ``{code, message}``."""
+
+    end: str
+    output: Any = None
+    error: Optional[dict[str, str]] = None
+
+
+FlowStepResult = Union[FlowStepPort, FlowStepWait, FlowStepEnd]
+
+
+@dataclass
+class FlowStepType:
+    """A step type of the flow registry: the built-in ones and those plugins add (``<pluginId>.<name>``)."""
+
+    #: ``<group>.<name>``, e.g. ``action.http``, ``messaging.send``.
+    type: str
+    title: str
+    #: ``trigger``, ``control``, ``action`` or a plugin's own heading.
+    group: str
+    #: The output ports; a function reads the node's config (``control.switch``).
+    ports: Union[list[str], Callable[[dict[str, Any]], list[str]]]
+    config_schema: FlowJsonSchema
+    icon: Optional[str] = None
+    description: Optional[str] = None
+    output_schema: Optional[FlowJsonSchema] = None
+    #: Permissions a flow using the step must grant (``permissions`` of the definition).
+    required_permissions: list[str] = field(default_factory=list)
+    #: False hides the type from new flows (a plugin that is gone, a trigger that needs the jobs plugin).
+    available: Optional[Callable[[], bool]] = None
+    #: Why the type is not available (shown by the catalog).
+    unavailable_reason: Optional[Callable[[], Optional[str]]] = None
+    #: Pure: no side effect, so the engine may run it again without a round trip.
+    inline: Optional[bool] = None
+    execute: Optional[Callable[[FlowStepContext], Awaitable[FlowStepResult]]] = None
+
+
+class FlowStepError(Exception):
+    """A step fails by raising this (any other exception is the code ``step_error``)."""
+
+    def __init__(self, code: str, message: str, output: Any = None) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.output = output
