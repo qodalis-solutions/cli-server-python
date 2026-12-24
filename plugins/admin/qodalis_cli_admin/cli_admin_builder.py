@@ -62,6 +62,7 @@ from .services.log_ring_buffer import LogRingBuffer
 from .services.module_registry import ModuleRegistry
 from .services.status_history import StatusHistory
 from .console_resolver import resolve_console_dir
+from .events import ADMIN_EVENTS
 
 logger = logging.getLogger("qcli-admin")
 
@@ -104,6 +105,9 @@ class AdminBuildDeps:
 @dataclass
 class CliAdminPlugin:
     """Result of building the admin plugin."""
+
+    #: The event types the plugin publishes, added to the event catalog when mounted.
+    events = ADMIN_EVENTS
 
     prefix: str
     #: Where the Qodalis Console is served (``/qcli/admin``).

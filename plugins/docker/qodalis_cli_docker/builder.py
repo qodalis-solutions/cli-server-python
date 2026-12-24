@@ -21,6 +21,7 @@ from .controller import (
 from .exec_socket import EXEC_SOCKET_PATH, EXEC_SOCKET_PATH_UNVERSIONED, create_exec_handler
 from .service import DockerService
 from .settings import DockerSettings
+from .events import DOCKER_EVENTS
 
 #: The permissions the plugin adds to the server's catalog.
 DOCKER_PERMISSION_ENTRIES: list[dict[str, str]] = [
@@ -34,6 +35,9 @@ DOCKER_PERMISSION_ENTRIES: list[dict[str, str]] = [
 @dataclass
 class CliDockerPlugin:
     """The built plugin: mount it with ``CliServerResult.mount_plugin`` (its ``module`` is the commands)."""
+
+    #: The event types the plugin publishes, added to the event catalog when mounted.
+    events = DOCKER_EVENTS
 
     prefix: str
     router: APIRouter

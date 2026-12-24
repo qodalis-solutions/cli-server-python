@@ -16,6 +16,7 @@ from .controller import create_databases_router
 from .databases import DATABASES_READ, DATABASES_MIGRATE, CliDatabases
 from .runner import CliMigrationDatabaseOptions, CliMigrationRun, CliMigrationRunner, CliMigrationRunOptions
 from .sources import CliMigration, CliMigrationSource, code_source, sql_folder_source
+from .events import DATABASES_EVENTS
 
 DATABASES_PREFIX = "/api/v1/qcli/databases"
 
@@ -56,6 +57,9 @@ class _DatabasesModule(CliModule):
 @dataclass
 class CliDatabasesPlugin:
     """The built plugin: mount it with ``result.mount_plugin(plugin)``."""
+
+    #: The event types the plugin publishes, added to the event catalog when mounted.
+    events = DATABASES_EVENTS
 
     prefix: str
     router: APIRouter

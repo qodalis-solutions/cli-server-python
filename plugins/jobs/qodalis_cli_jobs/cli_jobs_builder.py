@@ -22,6 +22,7 @@ from .cli_job_scheduler import JOB_FILTERS, CliJobScheduler, BroadcastFn
 from .jobs_config_provider import create_jobs_config_provider
 from .cli_jobs_controller import create_cli_jobs_router
 from .in_memory_job_storage_provider import InMemoryJobStorageProvider
+from .events import JOBS_EVENTS
 
 
 #: The Console's Jobs page (``@qodalis/console-module-jobs``, formerly ``@qodalis/cli-dashboard-module-jobs``): its
@@ -46,6 +47,9 @@ JOBS_CONSOLE_PAGE = {
 @dataclass
 class CliJobsPlugin:
     """Result of building the jobs plugin — contains the router and scheduler."""
+
+    #: The event types the plugin publishes, added to the event catalog when mounted.
+    events = JOBS_EVENTS
 
     prefix: str
     router: APIRouter

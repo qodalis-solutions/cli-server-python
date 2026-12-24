@@ -21,6 +21,7 @@ from .model import (MESSAGING_ADMIN, MESSAGING_MANAGE, MESSAGING_PREFIX, MESSAGI
 from .public_controller import create_public_messaging_router
 from .service import MessagingService, TemplateDefault
 from .store import MessagingStore
+from .events import MESSAGING_EVENTS
 
 CLEANUP_JOB_ID = "messaging-cleanup"
 
@@ -80,6 +81,9 @@ class _CleanupJob(_job_base()):  # type: ignore[misc]
 class CliMessagingPlugin:
     """The built plugin: mount it with ``result.mount_plugin(plugin)``.  The admin API is at ``prefix``
     (``/api/v1/qcli/messaging``); webhooks and the unsubscribe link at ``/api/qcli/messaging`` (``extra_routers``, anonymous)."""
+
+    #: The event types the plugin publishes, added to the event catalog when mounted.
+    events = MESSAGING_EVENTS
 
     prefix: str
     router: APIRouter

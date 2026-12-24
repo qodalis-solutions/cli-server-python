@@ -31,6 +31,7 @@ from qodalis_cli_server_abstractions.events import CliEventAudience, ICliEventBu
 
 from .cli_audit_controller import create_audit_router
 from .in_memory_audit_store import InMemoryAuditStore
+from .events import AUDIT_EVENTS
 
 PREFIX = "/api/v1/qcli/audit"
 
@@ -76,6 +77,9 @@ class CliAuditPlugin:
     ``await plugin.log(AuditEntry(...))`` (stores the entry and publishes
     ``audit:recorded``).
     """
+
+    #: The event types the plugin publishes, added to the event catalog when mounted.
+    events = AUDIT_EVENTS
 
     prefix: str
     store: IAuditStore
