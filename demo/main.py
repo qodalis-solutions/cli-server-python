@@ -456,6 +456,24 @@ def create_demo_server():  # noqa: ANN201
     result.mount_plugin(reports_plugin)
     result.restart.on_shutdown("reports-pdf", pdf_pool.close)
 
+    # Flows plugin: automations of triggers, commands, HTTP calls, events and notifications, kept in memory here (`use_database(...)` keeps
+    # them in a database of the databases plugin).  The jobs plugin runs the schedule triggers and the daily prune of old runs; the
+    # `flows` commands, MCP tools and the Console's Flows page come with it.  Mounted after the jobs plugin it uses.
+    from qodalis_cli_flows import CliFlowsBuilder
+    from qodalis_cli_server_abstractions import COMMANDS_EXECUTOR_SERVICE
+
+    plugin_services = result.builder.plugin_services
+    flows_plugin = (
+        CliFlowsBuilder()
+        .use_memory()
+        .set_scheduler(jobs_plugin.scheduler)
+        .set_executor(lambda: plugin_services.get(COMMANDS_EXECUTOR_SERVICE))
+        .set_event_catalog(lambda: plugin_services.get("events.catalog"))
+        .set_notifications(lambda: result.builder.notifications)
+        .build()
+    )
+    result.mount_plugin(flows_plugin)
+
     # The JSON list the `rest` provider reads: sign-ups per day in `data.items`, filtered by `from` and `to`
     demo_api = APIRouter()
 

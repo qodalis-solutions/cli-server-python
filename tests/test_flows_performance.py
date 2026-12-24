@@ -218,7 +218,7 @@ async def test_two_workers_on_one_sqlite_file_run_every_run_exactly_once(tmp_pat
     flow = await a.add_flow(chain([("c", "action.command", {"command": "x"})], limits={"maxConcurrentRuns": 1000}, permissions=["commands:execute"]))
     for _ in range(100):
         await a.add_run(flow)
-    for i in range(60):
+    for i in range(300):
         # Two claims at the same moment read the same oldest candidates and one loses them (it claims again at its next tick):
         # the workers take turns at being first
         first, second = (a, b) if i % 2 == 0 else (b, a)

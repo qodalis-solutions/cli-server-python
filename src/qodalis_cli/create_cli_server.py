@@ -600,6 +600,9 @@ class CliServerResult:
         on_server_start = getattr(plugin, "on_server_start", None)
         if callable(on_server_start):
             self.start_hooks.append(on_server_start)
+        lifespan_start = getattr(plugin, "lifespan_start", None)  # the older name of the same hook
+        if callable(lifespan_start):
+            self.start_hooks.append(lifespan_start)
         dispose = getattr(plugin, "dispose", None)
         if callable(dispose):
             self.restart.on_shutdown(f"plugin {prefix or type(plugin).__name__}", dispose)

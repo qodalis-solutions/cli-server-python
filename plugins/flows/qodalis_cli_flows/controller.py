@@ -1,0 +1,261 @@
+"""The flows API (``/api/v1/qcli/flows``, contract section 11) over the service: thin, every decision (permissions, limits, errors) is
+the service's.  The routes of YAML, import and sources are added by their own slice."""
+
+from __future__ import annotations
+
+import functools
+import hashlib
+import json
+from typing import Any, Awaitable, Callable, Optional
+
+from fastapi import APIRouter, Request, Response
+from fastapi.responses import JSONResponse
+
+from qodalis_cli_server_abstractions import has_cli_permission
+
+from .errors import FlowsError
+from .service import SYSTEM_CALLER, FlowsCaller, FlowsPermissions, FlowsService
+
+__all__ = ["AUTH_STATE_KEY", "FLOWS_PERMISSION_ENTRIES", "FLOWS_PREFIX", "caller_from_auth", "caller_of", "create_flows_router"]
+
+FLOWS_PREFIX = "/api/v1/qcli/flows"
+
+#: Key under ``scope["state"]`` where an auth plugin stores the caller (shared with ``qodalis_cli.security``).
+AUTH_STATE_KEY = "qcli_auth"
+
+#: The permissions of the plugin (catalog group "Flows").
+FLOWS_PERMISSION_ENTRIES = [
+    {"name": FlowsPermissions.read, "description": "See flows, their versions, runs and the step catalog", "group": "Flows"},
+    {"name": FlowsPermissions.edit, "description": "Create, edit, duplicate, restore and delete flows", "group": "Flows"},
+    {"name": FlowsPermissions.publish, "description": "Publish flows and enable or disable them", "group": "Flows"},
+    {"name": FlowsPermissions.run, "description": "Run flows by hand, cancel and retry runs", "group": "Flows"},
+    {"name": FlowsPermissions.admin, "description": "Definition sources and pruning", "group": "Flows"},
+]
+
+
+def auth_context(request: Request) -> Any:
+    state = request.scope.get("state")
+    if isinstance(state, dict):
+        return state.get(AUTH_STATE_KEY)
+    return getattr(state, AUTH_STATE_KEY, None) if state is not None else None
+
+
+def caller_from_auth(ctx: Any) -> FlowsCaller:
+    """The caller of an auth context (a request's, a terminal command's, an MCP call's): the user, or without one the system, who may do
+    everything."""
+    if ctx is None:
+        return SYSTEM_CALLER
+    user = getattr(ctx, "user", None)
+    name = getattr(user, "name", None) if user is not None else getattr(ctx, "user_name", None)
+    user_id = getattr(user, "id", None) if user is not None else getattr(ctx, "user_id", None)
+    permissions = getattr(ctx, "permissions", None)
+    can = getattr(ctx, "can", None)
+    if callable(can):
+        check: Callable[[str], bool] = lambda p: bool(can(p))  # noqa: E731
+    else:
+        check = lambda p: has_cli_permission(permissions, p)  # noqa: E731
+    return FlowsCaller(can=check, user_id=str(user_id) if user_id else None, user_name=name or None, permissions=list(permissions) if permissions is not None else None)
+
+
+def caller_of(request: Request) -> FlowsCaller:
+    return caller_from_auth(auth_context(request))
+
+
+def guarded(fn: Callable[..., Awaitable[Any]]) -> Callable[..., Awaitable[Any]]:
+    """Answers a :class:`FlowsError` with its status and ``{ error, message, field?, ...details }``."""
+
+    @functools.wraps(fn)
+    async def wrapper(*args: Any, **kwargs: Any) -> Any:
+        try:
+            return await fn(*args, **kwargs)
+        except FlowsError as err:
+            return JSONResponse(err.to_body(), status_code=err.status)
+
+    return wrapper
+
+
+async def _body(request: Request) -> dict[str, Any]:
+    """The body of a request: ``{}`` when empty, the JSON object, 400 for invalid JSON, 413 over 2 MB; anything else than an object is ``{}``."""
+    raw = await request.body()
+    if len(raw) > 2 * 1024 * 1024:
+        raise FlowsError(413, "too_large", "the body is too large")
+    if not raw.strip():
+        return {}
+    try:
+        value = json.loads(raw)
+    except ValueError:
+        raise FlowsError(400, "invalid_json", "the body is not valid JSON") from None
+    return value if isinstance(value, dict) else {}
+
+
+def _flag(value: Optional[str]) -> bool:
+    return value in ("true", "1")
+
+
+def _version_of(value: str) -> Any:
+    """A version number of a path: a whole number, else ``nan`` (there is no such version)."""
+    return int(value) if value.isdigit() else float("nan")
+
+
+def create_flows_router(service: FlowsService, registry: Any, ready: Optional[Callable[[], Awaitable[None]]] = None) -> APIRouter:
+    router = APIRouter()
+    cache: dict[str, Any] = {}
+
+    def ok(value: Any, status: int = 200) -> JSONResponse:
+        return JSONResponse(value, status_code=status)
+
+    def query(request: Request) -> dict[str, Any]:
+        return dict(request.query_params)
+
+    async def started() -> None:
+        if ready is not None:
+            await ready()
+
+    # The step catalog is built once per registry change; the ETag lets the Console keep it for the session
+    @router.get("/steps")
+    @guarded
+    async def steps(request: Request) -> Any:
+        await started()
+        entries = service.step_catalog(caller_of(request))
+        signature = registry.signature()
+        if cache.get("signature") != signature:
+            text = json.dumps(entries, ensure_ascii=False, separators=(",", ":"))
+            cache.update(signature=signature, text=text, etag='"' + hashlib.sha1(text.encode()).hexdigest()[:20] + '"')
+        headers = {"ETag": cache["etag"], "Cache-Control": "private, max-age=0, must-revalidate"}
+        if request.headers.get("if-none-match") == cache["etag"]:
+            return Response(status_code=304, headers=headers)
+        return Response(content=cache["text"], media_type="application/json", headers=headers)
+
+    @router.get("/runs")
+    @guarded
+    async def runs(request: Request) -> Any:
+        await started()
+        return ok(await service.runs(caller_of(request), query(request)))
+
+    @router.get("/runs/{run_id}")
+    @guarded
+    async def run(run_id: str, request: Request) -> Any:
+        await started()
+        return ok(await service.run(caller_of(request), run_id))
+
+    @router.get("/runs/{run_id}/steps")
+    @guarded
+    async def run_steps(run_id: str, request: Request) -> Any:
+        await started()
+        return ok(await service.steps(caller_of(request), run_id, query(request)))
+
+    @router.post("/runs/{run_id}/cancel")
+    @guarded
+    async def cancel(run_id: str, request: Request) -> Any:
+        await started()
+        return ok(await service.cancel(caller_of(request), run_id))
+
+    @router.post("/runs/{run_id}/retry")
+    @guarded
+    async def retry(run_id: str, request: Request) -> Any:
+        await started()
+        return ok(await service.retry(caller_of(request), run_id))
+
+    @router.get("")
+    @router.get("/")
+    @guarded
+    async def list_flows(request: Request) -> Any:
+        await started()
+        return ok(await service.list(caller_of(request), query(request)))
+
+    @router.post("")
+    @router.post("/")
+    @guarded
+    async def create(request: Request) -> Any:
+        await started()
+        return ok(await service.create(caller_of(request), await _body(request)), 201)
+
+    @router.get("/{flow_id}")
+    @guarded
+    async def get(flow_id: str, request: Request) -> Any:
+        await started()
+        return ok(await service.get(caller_of(request), flow_id))
+
+    @router.put("/{flow_id}")
+    @guarded
+    async def save(flow_id: str, request: Request) -> Any:
+        await started()
+        return ok(await service.save_draft(caller_of(request), flow_id, await _body(request)))
+
+    @router.delete("/{flow_id}")
+    @guarded
+    async def delete(flow_id: str, request: Request) -> Any:
+        await started()
+        await service.remove(caller_of(request), flow_id, force=_flag(request.query_params.get("force")))
+        return Response(status_code=204)
+
+    @router.post("/{flow_id}/duplicate")
+    @guarded
+    async def duplicate(flow_id: str, request: Request) -> Any:
+        await started()
+        return ok(await service.duplicate(caller_of(request), flow_id, await _body(request)), 201)
+
+    @router.post("/{flow_id}/validate")
+    @guarded
+    async def validate(flow_id: str, request: Request) -> Any:
+        await started()
+        return ok(await service.validate(caller_of(request), flow_id, await _body(request)))
+
+    @router.post("/{flow_id}/publish")
+    @guarded
+    async def publish(flow_id: str, request: Request) -> Any:
+        await started()
+        return ok(await service.publish(caller_of(request), flow_id, await _body(request)))
+
+    @router.post("/{flow_id}/enable")
+    @guarded
+    async def enable(flow_id: str, request: Request) -> Any:
+        await started()
+        return ok(await service.set_enabled(caller_of(request), flow_id, True))
+
+    @router.post("/{flow_id}/disable")
+    @guarded
+    async def disable(flow_id: str, request: Request) -> Any:
+        await started()
+        return ok(await service.set_enabled(caller_of(request), flow_id, False))
+
+    @router.get("/{flow_id}/versions")
+    @guarded
+    async def versions(flow_id: str, request: Request) -> Any:
+        await started()
+        return ok(await service.versions(caller_of(request), flow_id, query(request)))
+
+    @router.get("/{flow_id}/versions/{n}")
+    @guarded
+    async def version(flow_id: str, n: str, request: Request) -> Any:
+        await started()
+        number = _version_of(n)
+        return ok(await service.version(caller_of(request), flow_id, None if number != number else number))
+
+    @router.post("/{flow_id}/versions/{n}/restore")
+    @guarded
+    async def restore(flow_id: str, n: str, request: Request) -> Any:
+        await started()
+        number = _version_of(n)
+        return ok(await service.restore(caller_of(request), flow_id, None if number != number else number))
+
+    @router.post("/{flow_id}/run")
+    @guarded
+    async def start_run(flow_id: str, request: Request) -> Any:
+        await started()
+        body = await _body(request)
+        requested = body.get("version")
+        if requested is None:
+            version: Any = None
+        elif requested == "draft":
+            version = "draft"
+        elif isinstance(requested, int) and not isinstance(requested, bool):
+            version = requested
+        else:
+            raise FlowsError.invalid_field("version", "version must be a version number or 'draft'")
+        payload: dict[str, Any] = {"input": body.get("input")}
+        if version is not None:
+            payload["version"] = version
+        return ok(await service.start_run(flow_id, payload, caller_of(request)), 202)
+
+    return router

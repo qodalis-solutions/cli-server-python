@@ -37,6 +37,9 @@ dependencies = [
 # The database store runs on the databases plugin (its drivers: asyncpg, aiomysql, pymssql; sqlite3 comes with Python)
 database = ["qodalis-cli-server-plugin-databases>=1.0.0b29"]
 
+[project.entry-points."qodalis_cli.plugins"]
+flows = "qodalis_cli_flows.plugin:create_plugin"
+
 [project.urls]
 Homepage = "https://github.com/qodalis-solutions/cli-server-python"
 Repository = "https://github.com/qodalis-solutions/cli-server-python"
@@ -47,3 +50,6 @@ packages = ["qodalis_cli_flows"]
 
 [tool.hatch.build.targets.sdist]
 include = ["qodalis_cli_flows/**"]
+
+[tool.hatch.build]
+artifacts = ["qodalis_cli_flows/console/**"]
