@@ -1,0 +1,523 @@
+"""Fluent builder of the flows plugin: flows, runs, triggers and steps, kept in memory or in a database of the databases plugin."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
+from typing import Any, Awaitable, Callable, Dict, List, Optional, Sequence
+
+from fastapi import APIRouter
+
+from qodalis_cli_server_abstractions import CliAttentionItem, CliModule, CliRoutePermission, FlowStepType, ICliCommandProcessor
+
+from .compile import CompiledCache
+from .console_page import flows_page
+from .controller import FLOWS_PERMISSION_ENTRIES, FLOWS_PREFIX, create_flows_router
+from .engine import FlowEngine
+from .events import FLOWS_EVENTS
+from .memory_store import MemoryFlowsStore
+from .plugin_steps import PluginSteps, step_name_problem
+from .secrets import create_secret_resolver
+from .service import FlowsPermissions as P
+from .service import FlowsService
+from .steps.registry import BuiltInStepDeps, FlowStepRegistry, register_built_in_steps
+from .store import FlowsStore
+from .triggers import FlowTriggers
+from .worker import FlowWorker
+
+__all__ = ["CliFlowsBuilder", "CliFlowsPlugin", "DEFAULT_FLOWS_SETTINGS", "FLOWS_PREFIX", "PRUNE_JOB_ID", "check_step_name"]
+
+DEFAULT_FLOWS_SETTINGS: dict[str, Any] = {"maxRunSeconds": 86_400, "runRetentionDays": 30, "workerIntervalMs": 2000, "maxParallelRuns": 10, "httpAllowedHosts": []}
+PRUNE_JOB_ID = "flows:prune-runs"
+DAY_MS = 86_400_000
+SettingsFn = Callable[[], Dict[str, Any]]
+
+
+def check_step_name(step_type: str) -> Optional[str]:
+    """The problem of a host step type name (``<prefix>.<name>``, the prefix not one of the built-in groups), or ``None``."""
+    return step_name_problem(step_type)
+
+
+class _LiveSettings(dict):
+    """A dict that reads the plugin's settings when asked, so a change in the Console acts without a restart."""
+
+    def __init__(self, read: SettingsFn) -> None:
+        super().__init__()
+        self._read = read
+
+    def __getitem__(self, key: str) -> Any:
+        return self._read()[key]
+
+    def get(self, key: str, default: Any = None) -> Any:
+        return self._read().get(key, default)
+
+
+class _LazyBus:
+    """What the engine, service and triggers hold: it follows the server's bus once the server hands it over."""
+
+    def __init__(self, bus: Any = None) -> None:
+        self.bus = bus
+        self._subscriptions: list[tuple[str, Any, list[Any]]] = []
+
+    async def publish(self, type: str, data: Any = None, audience: Any = None, *, options: Any = None) -> None:  # noqa: A002
+        if self.bus is not None:
+            await self.bus.publish(type, data, audience, options=options)
+
+    def subscribe(self, pattern: str, handler: Any) -> Callable[[], None]:
+        # A subscription made before the bus is known is attached when it arrives
+        slot: list[Any] = [None]
+        self._subscriptions.append((pattern, handler, slot))
+        if self.bus is not None:
+            slot[0] = self.bus.subscribe(pattern, handler)
+
+        def unsubscribe() -> None:
+            if slot[0] is not None:
+                slot[0]()
+                slot[0] = None
+            self._subscriptions[:] = [s for s in self._subscriptions if s[2] is not slot]
+
+        return unsubscribe
+
+    def attach(self, bus: Any) -> None:
+        if self.bus is bus:
+            return
+        self.bus = bus
+        for pattern, handler, slot in self._subscriptions:
+            if slot[0] is None:
+                slot[0] = bus.subscribe(pattern, handler)
+
+
+class _Permissions:
+    def __init__(self) -> None:
+        self.catalog: Optional[Callable[[], List[Any]]] = None
+
+    def has(self, name: str) -> bool:
+        return True if self.catalog is None else any(getattr(p, "name", None) == name or (isinstance(p, dict) and p.get("name") == name) for p in self.catalog())
+
+
+class _FlowsModule(CliModule):
+    def __init__(self) -> None:
+        self._processors: list = []
+
+    @property
+    def name(self) -> str:
+        return "flows"
+
+    @property
+    def version(self) -> str:
+        return "1.0.0"
+
+    @property
+    def description(self) -> str:
+        return "Flows: automations, their versions and runs"
+
+    @property
+    def icon(self) -> str:
+        return "🔀"
+
+    @property
+    def processors(self) -> Sequence[ICliCommandProcessor]:
+        return self._processors
+
+
+class FlowsAttentionProvider:
+    """The memory store notice, the triggers' drops and unusable triggers."""
+
+    source = "flows"
+
+    def __init__(self, store: FlowsStore, triggers: FlowTriggers) -> None:
+        self.store = store
+        self.triggers = triggers
+
+    async def get(self) -> List[Any]:
+        items: List[Any] = []
+        if self.store.kind == "memory":
+            items.append(CliAttentionItem(id="flows.memory", level="warning", title="Flows are kept in memory and are lost on restart",
+                                          detail="Set the database setting of the flows plugin to keep flows and their runs.", source="flows"))
+        for item in self.triggers.attention_items():
+            if not item.source:
+                item.source = "flows"
+            items.append(item)
+        return items
+
+
+@dataclass
+class CliFlowsPlugin:
+    """The built plugin: mount it with ``result.mount_plugin(plugin)``.  The API is at ``prefix`` (``/api/v1/qcli/flows``)."""
+
+    #: The event types the plugin publishes, added to the event catalog when mounted.
+    events = FLOWS_EVENTS
+
+    prefix: str
+    router: APIRouter
+    service: FlowsService
+    registry: FlowStepRegistry
+    store: FlowsStore
+    worker: FlowWorker
+    triggers: FlowTriggers
+    module: CliModule
+    #: Any signed-in caller with ``flows:read`` reaches the API; the service checks ``edit``, ``publish``, ``run`` and ``admin`` per action.
+    route_permissions: List[Any] = field(default_factory=list)
+    permissions: List[Dict[str, str]] = field(default_factory=list)
+    console_pages: List[Any] = field(default_factory=list)
+    attention_providers: List[Any] = field(default_factory=list)
+    _impl: Any = field(default=None, repr=False)
+
+    @property
+    def mcp_providers(self) -> List[Any]:
+        """The ``flows_*`` MCP tools, served when the server's MCP endpoint is on."""
+        return []
+
+    def set_event_bus(self, bus: Any) -> None:
+        self._impl.set_event_bus(bus)
+
+    def set_permission_catalog(self, catalog: Callable[[], List[Any]]) -> None:
+        self._impl.permissions.catalog = catalog
+
+    def use_services(self, services: Any) -> None:
+        """The server's plugin services: the steps other plugins share (``flows.steps:<pluginId>``) are read from them."""
+        self._impl.plugin_steps.use_services(services)
+
+    def plugins_changed(self) -> None:
+        self._impl.plugin_steps.plugins_changed()
+
+    def on_mount(self, server: Any) -> None:
+        builder = getattr(server, "builder", None)
+        services = getattr(builder, "plugin_services", None)
+        if services is not None:
+            if not services.has("flows"):
+                services.set("flows", self.service)
+            self.use_services(services)
+        perms = getattr(builder, "permissions", None)
+        if perms is not None and self._impl.permissions.catalog is None:
+            self.set_permission_catalog(perms.all)
+        attention = getattr(builder, "attention", None)
+        if attention is not None and not any(isinstance(p, FlowsAttentionProvider) for p in attention.providers):
+            for provider in self.attention_providers:
+                attention.register(provider)
+        bus = getattr(server, "event_bus", None)
+        if bus is not None:
+            self.set_event_bus(bus)
+
+    async def start(self) -> None:
+        """Prepares the store (creates the schema) and starts the triggers, the worker and the prune job; await it to fail early."""
+        await self._impl.start()
+
+    #: Run by the server's lifespan before it serves: the worker and the triggers start without waiting for a request.
+    async def lifespan_start(self) -> None:
+        await self._impl.start()
+
+    async def prune(self, older_than_ms: float) -> int:
+        """Deletes finished runs older than ``older_than_ms`` (the daily prune; ``flows runs prune``)."""
+        return await self._impl.prune(older_than_ms)
+
+    async def drain(self) -> None:
+        """Running steps get the abort signal, claims are released, the triggers and timers stop, the store closes (the server calls it
+        on every shutdown, and :meth:`dispose` is the same)."""
+        await self._impl.dispose()
+
+    async def dispose(self) -> None:
+        await self._impl.dispose()
+
+
+class _Impl:
+    """What the result's methods share: start, prune, dispose."""
+
+    def __init__(self) -> None:
+        self.bus = _LazyBus()
+        self.permissions = _Permissions()
+        self.plugin_steps: PluginSteps
+        self.store: FlowsStore
+        self.service: FlowsService
+        self.worker: FlowWorker
+        self.triggers: FlowTriggers
+        self.settings: SettingsFn
+        self.scheduler: Any = None
+        self.logger: Any = None
+        self.clock: Callable[[], datetime]
+        self.background = True
+        self._start: Optional["asyncio.Task[None]"] = None
+        self._dispose: Optional["asyncio.Task[None]"] = None
+        self._unsubscribe: Optional[Callable[[], None]] = None
+        self._prune_job = False
+
+    def set_event_bus(self, bus: Any) -> None:
+        self.bus.attach(bus)
+
+    async def prune(self, older_than_ms: float) -> int:
+        before = (self.clock() - timedelta(milliseconds=older_than_ms)).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+        return await self.store.prune_runs(before)
+
+    async def start(self) -> None:
+        if self._start is None:
+            self._start = asyncio.ensure_future(self._do_start())
+        await asyncio.shield(self._start)
+
+    async def _do_start(self) -> None:
+        await self.store.ready()
+        if not self.background:
+            return
+        await self.triggers.start()
+        self.worker.start()
+        self._unsubscribe = self.bus.subscribe("server:plugins-changed", lambda _e: self.plugin_steps.plugins_changed())
+        if self.scheduler is not None:
+            await self._register_prune_job()
+        else:
+            self._timer = asyncio.get_running_loop().create_task(self._prune_daily())
+
+    async def _prune_daily(self) -> None:
+        while True:
+            await asyncio.sleep(DAY_MS / 1000)
+            try:
+                await self.prune(self.settings()["runRetentionDays"] * DAY_MS)
+            except Exception as err:  # noqa: BLE001
+                if self.logger:
+                    self.logger.warning("flows: pruning runs: %s", err)
+
+    async def _register_prune_job(self) -> None:
+        from qodalis_cli_server_abstractions import CliJobOptions, ICliJob
+
+        impl = self
+
+        class _PruneJob(ICliJob):
+            async def execute_async(self, context: Any, cancellation_event: Any) -> None:
+                context.properties["removed"] = await impl.prune(impl.settings()["runRetentionDays"] * DAY_MS)
+
+        try:
+            self.scheduler.register(_PruneJob(), CliJobOptions(
+                id=PRUNE_JOB_ID, name="Flows: prune runs", description="Deletes finished flow runs older than the retention", group="flows",
+                tags=["flows"], schedule="0 3 * * *", max_retries=0, overlap_policy="skip", enabled=True))
+            self._prune_job = True
+        except Exception as err:  # noqa: BLE001
+            if self.logger:
+                self.logger.warning("flows: registering the prune job: %s", err)
+
+    async def dispose(self) -> None:
+        if self._dispose is None:
+            self._dispose = asyncio.ensure_future(self._do_dispose())
+        await asyncio.shield(self._dispose)
+
+    async def _do_dispose(self) -> None:
+        if self._start is not None:
+            await asyncio.gather(self._start, return_exceptions=True)
+        if self._unsubscribe:
+            self._unsubscribe()
+        timer = getattr(self, "_timer", None)
+        if timer is not None:
+            timer.cancel()
+        if self._prune_job and self.scheduler is not None:
+            try:
+                result = self.scheduler.unregister(PRUNE_JOB_ID)
+                if hasattr(result, "__await__"):
+                    await result
+            except Exception:  # noqa: BLE001
+                pass
+        await self.triggers.dispose()
+        await self.worker.drain()
+        await self.store.close()
+
+
+class CliFlowsBuilder:
+    """The flows plugin for code.
+
+    Example::
+
+        plugin = CliFlowsBuilder().use_database(databases, "main").set_scheduler(jobs.scheduler).add_step(my_step).build()
+        result.mount_plugin(plugin)
+    """
+
+    def __init__(self) -> None:
+        self._store: Optional[FlowsStore] = None
+        self._settings: SettingsFn = lambda: dict(DEFAULT_FLOWS_SETTINGS)
+        self._host_steps: list[tuple[FlowStepType, str]] = []
+        self._secret_host: Any = None
+        self._scheduler: Any = None
+        self._executor: Callable[[], Any] = lambda: None
+        self._notifications: Callable[[], Any] = lambda: None
+        self._catalog: Callable[[], Any] = lambda: None
+        self._secret_service: Callable[[], Any] = lambda: None
+        self._plugin_steps: Optional[Callable[[], list[dict[str, Any]]]] = None
+        self._audit: Optional[Callable[[dict[str, Any]], Awaitable[None]]] = None
+        self._logger: Any = None
+        self._clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc)
+        self._console_dir: "str | bool | None" = None
+        self._background = True
+        self._fetch: Any = None
+        self._event_bus: Any = None
+
+    def use_memory(self) -> "CliFlowsBuilder":
+        """Keeps flows and runs in memory (the default; lost on a restart)."""
+        self._store = MemoryFlowsStore()
+        return self
+
+    def use_database(self, databases: Any, name: str = "main", *, table_prefix: Optional[str] = None) -> "CliFlowsBuilder":
+        """Keeps them in the tables of a database of the databases plugin (``QcliFlow*``, migration source ``qcli-flows``);
+        ``databases``: its ``CliDatabases`` or the plugin result."""
+        from .sql_store import SqlFlowsStore
+
+        registry = databases if hasattr(databases, "require") else databases.databases
+        runner = registry.require(name)
+        store = SqlFlowsStore(runner.options.connection, table_prefix=table_prefix if table_prefix is not None else runner.options.table_prefix,
+                              schema=runner.options.schema, tables=dict(runner.options.tables or {}), runner=runner)
+        if store.migration_source.name not in runner.source_names:
+            runner.add_source(store.migration_source)
+        self._store = store
+        return self
+
+    def use_connection(self, connection: Any, *, table_prefix: Optional[str] = None, schema: Optional[str] = None,
+                       tables: Optional[Dict[str, str]] = None) -> "CliFlowsBuilder":
+        """Keeps the data in the database a ``CliSqlConnection`` opens, creating the tables itself."""
+        from .sql_store import SqlFlowsStore
+
+        self._store = SqlFlowsStore(connection, table_prefix=table_prefix, schema=schema, tables=tables)
+        return self
+
+    def use_store(self, store: FlowsStore) -> "CliFlowsBuilder":
+        self._store = store
+        return self
+
+    def set_settings(self, settings: SettingsFn) -> "CliFlowsBuilder":
+        """The runtime settings, read when they are used (the plugin entry passes the live settings)."""
+        self._settings = lambda: {**DEFAULT_FLOWS_SETTINGS, **settings()}
+        return self
+
+    def add_step(self, step: FlowStepType, plugin: str = "host") -> "CliFlowsBuilder":
+        """A step type of the host's own (``demo.roll_dice``): any prefix except ``trigger.``, ``control.`` and ``action.``."""
+        problem = check_step_name(step.type)
+        if problem:
+            raise ValueError(problem)
+        self._host_steps.append((step, plugin))
+        return self
+
+    def set_secrets(self, host: Any) -> "CliFlowsBuilder":
+        """``secrets.<NAME>`` for the flows: a map or a function (then the environment, then the ``flows.secrets`` service)."""
+        self._secret_host = host
+        return self
+
+    def set_scheduler(self, scheduler: Any) -> "CliFlowsBuilder":
+        self._scheduler = scheduler
+        return self
+
+    def set_executor(self, get: Callable[[], Any]) -> "CliFlowsBuilder":
+        self._executor = get
+        return self
+
+    def set_notifications(self, get: Callable[[], Any]) -> "CliFlowsBuilder":
+        self._notifications = get
+        return self
+
+    def set_event_catalog(self, get: Callable[[], Any]) -> "CliFlowsBuilder":
+        """``get()`` answers the event catalog (an object with ``find(type)``), or ``None``."""
+        self._catalog = get
+        return self
+
+    def set_secret_service(self, get: Callable[[], Any]) -> "CliFlowsBuilder":
+        self._secret_service = get
+        return self
+
+    def set_plugin_steps(self, get: Callable[[], list[dict[str, Any]]]) -> "CliFlowsBuilder":
+        """Where the steps other plugins share (``flows.steps:<pluginId>``) are read: at start and on ``server:plugins-changed``."""
+        self._plugin_steps = get
+        return self
+
+    def set_audit(self, fn: Callable[[dict[str, Any]], Awaitable[None]]) -> "CliFlowsBuilder":
+        self._audit = fn
+        return self
+
+    def set_logger(self, logger: Any) -> "CliFlowsBuilder":
+        self._logger = logger
+        return self
+
+    def set_clock(self, clock: Callable[[], datetime]) -> "CliFlowsBuilder":
+        self._clock = clock
+        return self
+
+    def set_http_client(self, fetch: Any) -> "CliFlowsBuilder":
+        """The guarded HTTP client of ``action.http`` (tests reach a local server through one)."""
+        self._fetch = fetch
+        return self
+
+    def set_event_bus(self, bus: Any) -> "CliFlowsBuilder":
+        self._event_bus = bus
+        return self
+
+    def set_console_dir(self, directory: "str | bool") -> "CliFlowsBuilder":
+        """The Console page's build (default: the copy next to the package); ``False`` leaves the page out."""
+        self._console_dir = directory
+        return self
+
+    def background(self, enabled: bool) -> "CliFlowsBuilder":
+        """``False``: no worker, triggers or prune timer start (tests and tooling)."""
+        self._background = enabled
+        return self
+
+    def build(self) -> CliFlowsPlugin:
+        impl = _Impl()
+        store = self._store or MemoryFlowsStore()
+        settings = self._settings
+        live = _LiveSettings(settings)
+        if self._event_bus is not None:
+            impl.bus.attach(self._event_bus)
+        bus = impl.bus
+        registry = FlowStepRegistry()
+        scheduler = self._scheduler
+        executor_get = self._executor
+        catalog_get = self._catalog
+
+        def catalog_permission(event_type: str) -> Optional[str]:
+            catalog = catalog_get()
+            entry = catalog.find(event_type) if catalog is not None else None
+            return getattr(entry, "permission", None) if entry is not None else None
+
+        class _Executor:
+            """The server's command executor, read when a command runs."""
+
+            def required_permissions(self, command: str) -> list[str]:
+                found = executor_get()
+                return list(found.required_permissions(command)) if found is not None else []
+
+            def __getattr__(self, name: str) -> Any:
+                found = executor_get()
+                if found is None:
+                    raise AttributeError(name)
+                return getattr(found, name)
+
+        executor = _Executor() if executor_get() is not None else None
+        register_built_in_steps(
+            registry, schedule_available=lambda: scheduler is not None,
+            deps=BuiltInStepDeps(executor=executor, http={"fetch": self._fetch, "allowed_hosts": lambda: list(settings()["httpAllowedHosts"])},
+                                 event_bus=bus, catalog=catalog_permission, notifications=self._notifications))
+        for step, plugin in self._host_steps:
+            registry.register(step, plugin)
+        plugin_steps = PluginSteps(registry, self._plugin_steps or (lambda: []), self._logger)
+        if self._plugin_steps is not None:
+            plugin_steps.set_source(self._plugin_steps)
+        plugin_steps.collect()
+
+        compiled = CompiledCache(registry)
+        secrets = create_secret_resolver(self._secret_host, service=lambda name: (lambda s: s.get(name) if s is not None else None)(self._secret_service()))
+        holder: dict[str, Any] = {}
+        engine = FlowEngine(store, registry, compiled, self._clock, bus, {}, logger=self._logger, secrets=secrets, wake=lambda ms: holder["worker"].wake(ms))
+        engine.settings = live
+        worker = FlowWorker(store, engine, self._clock, {}, lambda flow_id: holder["triggers"].index.limits(flow_id) or compiled.max_concurrent_runs(flow_id), logger=self._logger)
+        worker.settings = live
+        triggers = FlowTriggers(store, bus, self._clock, scheduler=scheduler, logger=self._logger, audit=self._audit, wake=lambda: worker.wake())
+        holder["worker"], holder["triggers"] = worker, triggers
+        service = FlowsService(
+            store, registry, bus, impl.permissions, audit=self._audit, clock=self._clock, logger=self._logger,
+            command_permissions=lambda command: list(executor_get().required_permissions(command)) if executor_get() is not None else [],
+            settings=live, on_run_queued=lambda: worker.wake())
+
+        impl.plugin_steps, impl.store, impl.service, impl.worker, impl.triggers = plugin_steps, store, service, worker, triggers
+        impl.settings, impl.scheduler, impl.logger, impl.clock, impl.background = settings, scheduler, self._logger, self._clock, self._background
+
+        page = flows_page(self._console_dir)
+        return CliFlowsPlugin(
+            prefix=FLOWS_PREFIX, router=create_flows_router(service, registry, store.ready), service=service, registry=registry, store=store,
+            worker=worker, triggers=triggers, module=_FlowsModule(),
+            route_permissions=[CliRoutePermission(FLOWS_PREFIX, P.read, P.read)],
+            permissions=[dict(p) for p in FLOWS_PERMISSION_ENTRIES], console_pages=[page] if page else [],
+            attention_providers=[FlowsAttentionProvider(store, triggers)], _impl=impl,
+        )
