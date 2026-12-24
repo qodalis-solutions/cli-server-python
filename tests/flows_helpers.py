@@ -104,6 +104,19 @@ class FakeTime:
         callback()
         return True
 
+    async def advance(self, ms: float) -> None:
+        """Moves the clock by ``ms``, firing the timers that fall due (in order), letting tasks settle between them."""
+        until = self.ms + ms
+        while True:
+            self._timers.sort(key=lambda t: (t[1], t[0]))
+            if not self._timers or self._timers[0][1] > until:
+                break
+            self.fire_next()
+            await flush()
+            await flush()
+        self.ms = until
+        await flush()
+
     async def drive(self, awaitable: Any, spins: int = 20000) -> None:
         task = asyncio.ensure_future(awaitable)
         for _ in range(spins):
