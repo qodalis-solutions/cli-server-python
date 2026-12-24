@@ -406,12 +406,30 @@ class FakeScheduler:
         return props
 
 
+KINDS = ("memory", "sqlite")
 FINISHED = ("completed", "failed", "cancelled", "timed_out")
 
 
-async def e2e(fetch=None, store=None, register=None):
+async def make_store(kind: str):
+    """``(store, close)``: the memory store, or the SQL store on a SQLite database in memory."""
+    if kind == "memory":
+        return MemoryFlowsStore(), lambda: None
+    import sqlite3
+
+    from qodalis_cli_databases import sqlite_connection
+    from qodalis_cli_flows.sql_store import SqlFlowsStore
+
+    db = sqlite3.connect(":memory:", check_same_thread=False)
+    sql = SqlFlowsStore(sqlite_connection(db))
+    await sql.ready()
+    return sql, db.close
+
+
+async def e2e(fetch=None, store=None, register=None, kind="memory", interval=20, parallel=10):
     executor, ran = command_server()
-    store = store or MemoryFlowsStore()
+    close_store = lambda: None  # noqa: E731
+    if store is None:
+        store, close_store = await make_store(kind)
     bus = CliEventBus()
     events: list[Any] = []
     bus.subscribe("*", lambda e: events.append(e))
@@ -429,8 +447,8 @@ async def e2e(fetch=None, store=None, register=None):
         return datetime.now(timezone.utc) + timedelta(milliseconds=skew["ms"])
 
     holder: dict = {}
-    engine = FlowEngine(store, registry, compiled, clock, bus, {"maxRunSeconds": 600, "workerIntervalMs": 20}, wake=lambda ms: holder["worker"].wake(ms))
-    worker = FlowWorker(store, engine, clock, {"workerIntervalMs": 20, "maxParallelRuns": 10}, lambda i: holder["triggers"].index.limits(i) or compiled.max_concurrent_runs(i))
+    engine = FlowEngine(store, registry, compiled, clock, bus, {"maxRunSeconds": 600, "workerIntervalMs": interval}, wake=lambda ms: holder["worker"].wake(ms))
+    worker = FlowWorker(store, engine, clock, {"workerIntervalMs": interval, "maxParallelRuns": parallel}, lambda i: holder["triggers"].index.limits(i) or compiled.max_concurrent_runs(i))
     holder["worker"] = worker
 
     async def audit(a):
@@ -479,6 +497,7 @@ async def e2e(fetch=None, store=None, register=None):
     async def stop():
         await triggers.dispose()
         await worker.drain()
+        close_store()
 
     e.stop = stop
     return e
@@ -488,8 +507,9 @@ async def _ready(triggers, flow_id):
     return True if triggers.index.get(flow_id) else None
 
 
-async def test_hello_manual_set_notify_end_with_an_output():
-    e = await e2e()
+@pytest.mark.parametrize("kind", KINDS)
+async def test_hello_manual_set_notify_end_with_an_output(kind):
+    e = await e2e(kind=kind)
     definition = {
         "schema": 1,
         "nodes": [{"id": "trigger", "type": "trigger.manual", "config": {"inputSchema": {"type": "object", "properties": {"name": {"type": "string"}}}}},
@@ -512,8 +532,9 @@ async def test_hello_manual_set_notify_end_with_an_output():
     await e.stop()
 
 
-async def test_an_event_flow_with_if_command_and_publish_event_the_published_event_carries_the_chain():
-    e = await e2e()
+@pytest.mark.parametrize("kind", KINDS)
+async def test_an_event_flow_with_if_command_and_publish_event_the_published_event_carries_the_chain(kind):
+    e = await e2e(kind=kind)
     definition = {
         "schema": 1, "permissions": ["commands:execute", "events:publish"],
         "nodes": [{"id": "trigger", "type": "trigger.event", "config": {"event": "shop:order", "filter": "data.total > 100"}},
@@ -548,8 +569,9 @@ async def test_an_event_flow_with_if_command_and_publish_event_the_published_eve
     await e.stop()
 
 
-async def test_a_flow_that_listens_to_its_own_published_event_is_stopped_by_the_hops_limit_after_8_rounds():
-    e = await e2e()
+@pytest.mark.parametrize("kind", KINDS)
+async def test_a_flow_that_listens_to_its_own_published_event_is_stopped_by_the_hops_limit_after_8_rounds(kind):
+    e = await e2e(kind=kind)
     definition = {
         "schema": 1, "permissions": ["events:publish"],
         "nodes": [{"id": "trigger", "type": "trigger.event", "config": {"event": "loop:ping"}},
@@ -591,9 +613,10 @@ def weather(base: str, path: str, retries: int = 0) -> dict:
     }
 
 
-async def test_the_schedule_fires_the_answer_is_switched_on_a_failing_call_takes_the_error_branch(server):
+@pytest.mark.parametrize("kind", KINDS)
+async def test_the_schedule_fires_the_answer_is_switched_on_a_failing_call_takes_the_error_branch(server, kind):
     base = base_of(server)
-    e = await e2e(local)
+    e = await e2e(local, kind=kind)
     good = await e.publish("weather-good", weather(base, "/warn"))
     bad = await e.publish("weather-bad", weather(base, "/down"))
     good_run = await e.finished(str((await e.scheduler.fire(good["id"]))["runId"]))
@@ -609,8 +632,9 @@ async def test_the_schedule_fires_the_answer_is_switched_on_a_failing_call_takes
     await e.stop()
 
 
-async def test_an_error_branch_reads_the_body_of_the_failed_answer(server):
-    e = await e2e(local)
+@pytest.mark.parametrize("kind", KINDS)
+async def test_an_error_branch_reads_the_body_of_the_failed_answer(server, kind):
+    e = await e2e(local, kind=kind)
     definition = weather(base_of(server), "/down")
     definition["nodes"] += [{"id": "peek", "type": "control.if", "config": {"condition": "steps.forecast.output.status == 503 && steps.forecast.output.body == 'down'"}},
                             {"id": "seen", "type": "control.set", "config": {"values": {"saw": "the body"}}}]
@@ -621,8 +645,9 @@ async def test_an_error_branch_reads_the_body_of_the_failed_answer(server):
     await e.stop()
 
 
-async def test_retries_a_failing_call_and_gives_up_with_the_error_branch(server):
-    e = await e2e(local)
+@pytest.mark.parametrize("kind", KINDS)
+async def test_retries_a_failing_call_and_gives_up_with_the_error_branch(server, kind):
+    e = await e2e(local, kind=kind)
     flow = await e.publish("weather-retry", weather(base_of(server), "/down", 1))
     run_id = str((await e.scheduler.fire(flow["id"]))["runId"])
 
