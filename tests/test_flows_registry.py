@@ -52,10 +52,13 @@ def test_control_steps_are_inline_pure_and_actions_are_not():
         assert registry.get(step_type).inline is None, step_type
 
 
-def test_the_built_in_types_are_metadata_until_the_engine_attaches_executors():
-    # Node attaches the control executors here; in Python they come with the engine (Task 18)
+def test_the_control_steps_carry_their_executor_triggers_and_actions_only_metadata_until_the_action_steps_are_built():
     for entry in registry.catalog():
-        assert registry.get(entry["type"]).execute is None
+        execute = registry.get(entry["type"]).execute
+        if entry["group"] == "control":
+            assert callable(execute), entry["type"]
+        else:
+            assert execute is None, entry["type"]
 
 
 def test_trigger_schedule_is_available_only_when_the_jobs_plugin_says_so():
