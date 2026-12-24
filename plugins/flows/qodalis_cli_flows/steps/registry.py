@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from typing import Any, Callable, Optional
 
 from qodalis_cli_server_abstractions import FlowStepType
 
-__all__ = ["FlowStepRegistry", "register_built_in_steps"]
+__all__ = ["BuiltInStepDeps", "FlowStepRegistry", "register_built_in_steps"]
 
 Schema = dict[str, Any]
 
@@ -112,7 +112,21 @@ def _switch_ports(config: Optional[dict[str, Any]]) -> list[str]:
     return [f"case:{c}" for c in dict.fromkeys(texts)] + ["default"]
 
 
-def register_built_in_steps(registry: FlowStepRegistry, schedule_available: Optional[Callable[[], bool]] = None) -> None:
+@dataclass
+class BuiltInStepDeps:
+    """What the built-in action steps need.  A type whose dependency is missing is ``available: false`` with the reason.  Without ``deps``
+    (a registry made only to validate definitions) the action types are metadata that stays available."""
+
+    executor: Any = None
+    #: ``{"fetch": guarded client or None, "allowed_hosts": callable}``; ``None``: the HTTP step is not configured.
+    http: Optional[dict[str, Any]] = None
+    event_bus: Any = None
+    #: ``catalog(type)`` answers the permission of a declared event type.
+    catalog: Optional[Callable[[str], Optional[str]]] = None
+    notifications: Optional[Callable[[], Any]] = None
+
+
+def register_built_in_steps(registry: FlowStepRegistry, schedule_available: Optional[Callable[[], bool]] = None, deps: Optional[BuiltInStepDeps] = None) -> None:
     """Registers the metadata of the built-in step types (their ``execute`` comes with the engine).  ``schedule_available``:
     ``trigger.schedule`` is available only with the jobs plugin (default: available)."""
 
@@ -195,6 +209,28 @@ def register_built_in_steps(registry: FlowStepRegistry, schedule_available: Opti
             "requiredPermission": _string("Required permission", format="permission"),
         }, ["title", "message"]),
         output_schema=_object({"key": {"type": "string"}})))
+
+    if deps is not None:
+        from .command import create_command_step
+        from .http import create_http_step
+        from .notify import create_notify_step
+        from .publish_event import create_publish_event_step
+
+        def attach(step_type: str, ready: bool, reason: str, make: Callable[[], Any]) -> None:
+            step = registry.get(step_type)
+            if step is None:
+                return
+            registry.register(replace(step, execute=make()) if ready else replace(step, available=lambda: False, unavailable_reason=lambda: reason), "flows")
+
+        attach("action.command", deps.executor is not None, "the server has no command executor (commands.executor)", lambda: create_command_step(deps.executor))
+        attach("action.http", deps.http is not None, "the HTTP step is not configured", lambda: create_http_step(deps.http["allowed_hosts"], deps.http.get("fetch")))
+        attach("action.publishEvent", deps.event_bus is not None, "the server has no event bus", lambda: create_publish_event_step(deps.event_bus, deps.catalog))
+        # Notifications may come up after the types are registered: the type follows the service
+        notify = registry.get("action.notify")
+        if notify is not None:
+            get = deps.notifications or (lambda: None)
+            registry.register(replace(notify, execute=create_notify_step(get), available=lambda: get() is not None,
+                                      unavailable_reason=lambda: None if get() is not None else "the server has no notifications service"), "flows")
 
     # The control steps carry their executors (pure: the engine runs them in memory)
     from .control import CONTROL_EXECUTORS
