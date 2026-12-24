@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 
 import pytest
 
-from qodalis_cli_flows.expression import (
+from qodalis_cli_server_abstractions.expressions import (
     FlowExpressionError,
     check_expression,
     check_template,
@@ -118,7 +118,7 @@ def test_object_keys_list_in_ecmascript_order():
 
 
 def test_no_dynamic_code_is_ever_run_on_user_text():
-    import qodalis_cli_flows.expression as module
+    import qodalis_cli_server_abstractions.expressions as module
 
     source = open(module.__file__, encoding="utf-8").read()
     import re

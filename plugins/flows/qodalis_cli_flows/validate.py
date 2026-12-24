@@ -11,7 +11,7 @@ from typing import Any, Callable, Optional
 from qodalis_cli_server_abstractions import missing_permissions
 from qodalis_cli_server_abstractions.js_compat import is_number, to_double, utf16_length
 
-from .expression import compact_json
+from qodalis_cli_server_abstractions.expressions import compact_json
 from .model import (
     MAX_DEFINITION_BYTES,
     MAX_EDGES,

@@ -16,7 +16,7 @@ from collections import OrderedDict
 from datetime import datetime, timezone
 from typing import Any, Callable, Optional
 
-from qodalis_cli_server_abstractions.js_compat import is_number, js_number_to_string, ordered_keys, to_double, utf16_compare, utf16_length, utf16_offset
+from .js_compat import is_number, js_number_to_string, ordered_keys, to_double, utf16_compare, utf16_length, utf16_offset
 
 __all__ = [
     "FlowExpressionError",
