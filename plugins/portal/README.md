@@ -83,7 +83,7 @@ with `//` or `/\` answers 400 `{"error": "invalid path base"}`.
 | `set_path(path)` | `/qcli/portal` | starts with `/`, no trailing `/` (except `/` itself), no `//`, `\`, whitespace, `?`, `#`, quotes, `<` or `>` (`invalid portal path: <path>`) |
 | `set_name(name)` | `Documentation` | 1-80 characters without control characters (`portal name must be 1-80 characters without control characters`) |
 | `set_logo_url(url)` | none | an http(s) URL, a root-relative path or a base64 `data:image/…` URL up to 200 000 characters (`portal logo must be an http(s) URL, a root-relative path or a data:image URL`) |
-| `set_theme(theme)` | `{"mode": "system"}` | `mode` `dark`/`light`/`system` (`invalid portal theme mode: <mode>`); `dark` / `light` map the Qodalis Console's 21 colour tokens (camelCase or snake_case) to colours the admin theme accepts (`invalid portal colour <scheme>.<token>: <value>`) |
+| `set_theme(theme)` | `{"mode": "system"}` | `mode` `dark`/`light`/`system` (`invalid portal theme mode: <mode>`); `dark` / `light` map the Qodalis Console's 23 colour tokens (camelCase or snake_case) to colours the admin theme accepts (`invalid portal colour <scheme>.<token>: <value>`) |
 | `add_footer_link(label, url)` | — | at most 20; label 1-80 characters, url http(s) or root-relative (`invalid portal footer link: <label>`) |
 | `add_section(plugin)` | — | the docs or public-api plugin (or its `portal_section`); one per kind (`portal section already registered: <kind>`) |
 | `set_site_dir(path)` | found | serve the site from this directory only |
@@ -182,7 +182,7 @@ $ config set portal.branding.footerLinks '[{"label":"Terms","url":"https://examp
 $ config reset portal.branding.logoUrl
 ```
 
-The theme's colour tokens (`set_theme({"dark": ..., "light": ...})`) stay in code: 21 tokens per scheme would make a
+The theme's colour tokens (`set_theme({"dark": ..., "light": ...})`) stay in code: 23 tokens per scheme would make a
 long settings page, and a wrong colour is easier to catch in review.
 
 ## Install from the Console

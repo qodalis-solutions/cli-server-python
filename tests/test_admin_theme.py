@@ -60,7 +60,9 @@ def test_keeps_overrides_trimmed_and_accepts_snake_case():
 def test_accepts_every_token():
     colors = {token: "#000000" for token in ADMIN_THEME_TOKENS}
     assert validate_admin_theme({"dark": colors})["dark"] == colors
-    assert len(ADMIN_THEME_TOKENS) == 21
+    assert len(ADMIN_THEME_TOKENS) == 23
+    assert "field" in ADMIN_THEME_TOKENS
+    assert "fieldBorder" in ADMIN_THEME_TOKENS
 
 
 @pytest.mark.parametrize(
@@ -126,3 +128,13 @@ async def test_serves_defaults_and_keeps_spa_fallback(tmp_path):
     spa = await _get(app, "/qcli/admin/jobs")
     assert spa.status_code == 200
     assert "id=root" in spa.text
+
+
+async def test_serves_field_tokens(tmp_path):
+    app = _console_app(
+        tmp_path,
+        CliAdminBuilder().set_theme({"light": {"field": "#ffffff", "fieldBorder": "#7f8794"}}),
+    )
+    res = await _get(app, "/qcli/admin/theme.json")
+    assert res.status_code == 200
+    assert res.json()["light"] == {"field": "#ffffff", "fieldBorder": "#7f8794"}

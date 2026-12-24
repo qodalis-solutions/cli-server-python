@@ -12,7 +12,7 @@ from urllib.parse import urlparse
 #: The Console's colour tokens (``theme.json``), the same on every server.
 THEME_TOKENS: tuple[str, ...] = (
     "primary", "primaryHover", "onPrimary", "accent", "background", "backgroundAccent", "sidebar",
-    "surface", "popover", "control", "controlHover", "border", "overlay", "heading", "text", "muted",
+    "surface", "popover", "control", "controlHover", "field", "fieldBorder", "border", "overlay", "heading", "text", "muted",
     "subtle", "success", "warning", "error", "info",
 )
 THEME_MODES: tuple[str, ...] = ("dark", "light", "system")

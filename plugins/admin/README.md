@@ -622,27 +622,29 @@ The defaults match the Qodalis CLI panel: its grays, indigo accent with the viol
 
 | Token | CSS variable | Used for | Dark default | Light default |
 | --- | --- | --- | --- | --- |
-| `primary` | `--qcli-primary` | Primary buttons, active navigation, toggles, focus rings | `#818cf8` | `#4f46e5` |
+| `primary` | `--qcli-primary` | Primary buttons, active navigation, toggles, focus rings | `#8a95f8` | `#4f46e5` |
 | `primaryHover` | `--qcli-primary-hover` | Primary buttons on hover | `#a5b4fc` | `#4338ca` |
-| `onPrimary` | `--qcli-on-primary` | Text and icons on `primary` | `#111827` | `#ffffff` |
-| `accent` | `--qcli-accent` | Highlighted text: links, command names, active items | `#a78bfa` | `#7c3aed` |
-| `background` | `--qcli-background` | Page background | `#111827` | `#f9fafb` |
-| `backgroundAccent` | `--qcli-background-accent` | Start of the page background gradient (set it to `background` for a flat page) | `#1f2937` | `#eef2ff` |
-| `sidebar` | `--qcli-sidebar` | Sidebar background | `#1f2937` | `#ffffff` |
-| `surface` | `--qcli-surface` | Cards, panels and tables | `rgba(255, 255, 255, 0.04)` | `#ffffff` |
-| `popover` | `--qcli-popover` | Dialogs and dropdown menus (opaque) | `#1f2937` | `#ffffff` |
-| `control` | `--qcli-control` | Inputs, secondary buttons, chips | `rgba(255, 255, 255, 0.06)` | `rgba(17, 24, 39, 0.05)` |
-| `controlHover` | `--qcli-control-hover` | Inputs and secondary buttons on hover | `rgba(255, 255, 255, 0.1)` | `rgba(17, 24, 39, 0.1)` |
-| `border` | `--qcli-border` | Borders and dividers | `#374151` | `#e5e7eb` |
-| `overlay` | `--qcli-overlay` | Backdrop behind dialogs | `rgba(0, 0, 0, 0.6)` | `rgba(17, 24, 39, 0.45)` |
+| `onPrimary` | `--qcli-on-primary` | Text and icons on `primary` | `#0f1524` | `#ffffff` |
+| `accent` | `--qcli-accent` | Highlighted text: links, command names, active items | `#a78bfa` | `#6d28d9` |
+| `background` | `--qcli-background` | Page background | `#0f1524` | `#f3f4f6` |
+| `backgroundAccent` | `--qcli-background-accent` | Start of the page background gradient (set it to `background` for a flat page) | `#141b2b` | `#f8f9fb` |
+| `sidebar` | `--qcli-sidebar` | Sidebar background | `#171f30` | `#ffffff` |
+| `surface` | `--qcli-surface` | Cards, panels and tables | `rgba(255, 255, 255, 0.05)` | `#ffffff` |
+| `popover` | `--qcli-popover` | Dialogs and dropdown menus (opaque) | `#1a2233` | `#ffffff` |
+| `control` | `--qcli-control` | Inputs, secondary buttons, chips | `rgba(255, 255, 255, 0.09)` | `rgba(17, 24, 39, 0.07)` |
+| `controlHover` | `--qcli-control-hover` | Inputs and secondary buttons on hover | `rgba(255, 255, 255, 0.14)` | `rgba(17, 24, 39, 0.12)` |
+| `field` | `--qcli-field` | Background of text fields, selects and editors | `rgba(255, 255, 255, 0.05)` | `#ffffff` |
+| `fieldBorder` | `--qcli-field-border` | Border of text fields, selects and editors (keep it at 3:1 against the field and the page) | `#7a8393` | `#7f8794` |
+| `border` | `--qcli-border` | Borders and dividers | `#2c3648` | `#dfe2e7` |
+| `overlay` | `--qcli-overlay` | Backdrop behind dialogs | `rgba(0, 0, 0, 0.6)` | `rgba(17, 24, 39, 0.5)` |
 | `heading` | `--qcli-heading` | Headings and values | `#ffffff` | `#111827` |
 | `text` | `--qcli-text` | Body text | `rgba(255, 255, 255, 0.87)` | `#1f2937` |
-| `muted` | `--qcli-muted` | Secondary text and labels | `rgba(255, 255, 255, 0.6)` | `#4b5563` |
-| `subtle` | `--qcli-subtle` | Hints, placeholders, timestamps | `rgba(255, 255, 255, 0.4)` | `#6b7280` |
-| `success` | `--qcli-success` | Success states | `#3fb950` | `#1a7f37` |
-| `warning` | `--qcli-warning` | Warning states | `#f0883e` | `#bc4c00` |
-| `error` | `--qcli-error` | Errors and destructive actions | `#f85149` | `#cf222e` |
-| `info` | `--qcli-info` | Informational states | `#58a6ff` | `#0969da` |
+| `muted` | `--qcli-muted` | Secondary text and labels | `rgba(255, 255, 255, 0.66)` | `#4b5563` |
+| `subtle` | `--qcli-subtle` | Hints, placeholders, timestamps | `rgba(255, 255, 255, 0.54)` | `#5f6774` |
+| `success` | `--qcli-success` | Success states | `#42ba53` | `#177030` |
+| `warning` | `--qcli-warning` | Warning states | `#f08a42` | `#a44200` |
+| `error` | `--qcli-error` | Errors and destructive actions | `#fa7d77` | `#b81e29` |
+| `info` | `--qcli-info` | Informational states | `#5ea9ff` | `#085cc0` |
 
 ## Name and icon
 
