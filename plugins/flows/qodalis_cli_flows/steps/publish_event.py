@@ -1,0 +1,36 @@
+"""``action.publishEvent``: publishes an event in the run's chain (its correlation id, the trigger event as cause, one hop deeper)."""
+
+from __future__ import annotations
+
+import re
+import uuid
+from typing import Any, Awaitable, Callable, Optional
+
+from qodalis_cli_server_abstractions import FlowStepContext, FlowStepError, FlowStepPort, ICliEventBus
+from qodalis_cli_server_abstractions.events import CliEventAudience, CliEventPublishOptions
+
+__all__ = ["create_publish_event_step"]
+
+#: ``namespace:name``: a namespace of letters, digits, ``_``, ``.`` and ``-``, then a colon and a name.
+EVENT_TYPE = re.compile(r"^[A-Za-z][A-Za-z0-9_.-]*:[A-Za-z0-9_.:-]+$")
+
+
+def create_publish_event_step(event_bus: ICliEventBus, catalog: Optional[Callable[[str], Optional[str]]] = None) -> Callable[[FlowStepContext], Awaitable[Any]]:
+    """``catalog(type)``: the permission of a declared event type (its audience), or ``None``."""
+
+    async def execute(ctx: FlowStepContext) -> Any:
+        event_type = str(ctx.config.get("event") if ctx.config.get("event") is not None else "")
+        if not EVENT_TYPE.match(event_type):
+            raise FlowStepError("config_error", f'event must be a type such as namespace:name, not "{event_type}"')
+        data = ctx.config["data"] if isinstance(ctx.config.get("data"), dict) else {}
+        permission = catalog(event_type) if catalog else None
+        trigger = ctx.context.trigger if isinstance(ctx.context.trigger, dict) else {}
+        event_id = str(uuid.uuid4())
+        cause = trigger.get("id") if trigger.get("kind") == "event" and isinstance(trigger.get("id"), str) else None
+        run = ctx.context.run
+        await event_bus.publish(
+            event_type, data, CliEventAudience(permission=permission) if permission else None,
+            options=CliEventPublishOptions(id=event_id, source="flows", correlation_id=run.get("correlationId"), causation_id=cause, hops=(run.get("hops") or 0) + 1))
+        return FlowStepPort(port="out", output={"id": event_id})
+
+    return execute
