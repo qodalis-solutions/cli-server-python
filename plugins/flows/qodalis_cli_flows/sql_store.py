@@ -1,0 +1,826 @@
+"""The flows store on a relational database (PostgreSQL, MySQL, SQL Server, SQLite) through the databases plugin's connection: the
+tables ``QcliFlows``, ``...FlowVersions``, ``...FlowRuns`` and ``...FlowRunSteps`` created by the migration source ``qcli-flows``.
+Times are ISO 8601 UTC text (fixed width, so they sort and compare as text), documents JSON text."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from typing import Any, Callable, Optional
+
+from qodalis_cli_databases import CliMigration, CodeSource, code_source, quote_ident, quote_table, table_exists
+from qodalis_cli_databases.connection import CliSqlConnection, CliSqlSession
+from qodalis_cli_databases.dialects import TRANSACTION
+from qodalis_cli_databases.runner import CliMigrationDatabaseOptions, CliMigrationRunner, CliMigrationRunOptions
+from qodalis_cli_server_abstractions import CliTableNameOptions, qcli_table_name
+
+from .db_errors import is_unique_violation
+from .store import (
+    ACTIVE_RUN_STATUSES,
+    CLAIM_CANDIDATE_FACTOR,
+    FINISHED_RUN_STATUSES,
+    PRUNE_BATCH_SIZE,
+    SLOT_RUN_STATUSES,
+    FlowNameTakenError,
+    FlowsStore,
+    PageRequest,
+    Record,
+)
+
+__all__ = ["FLOWS_MIGRATION_SOURCE", "FLOWS_TABLES", "SqlFlowsStore", "flows_migrations", "table_names"]
+
+#: The migration source of the flows tables.
+FLOWS_MIGRATION_SOURCE = "qcli-flows"
+#: Base names of the tables; the full name is the prefix (default ``Qcli``) + ``Flows``, ``FlowVersions``, ...
+FLOWS_TABLES = ("Flows", "FlowVersions", "FlowRuns", "FlowRunSteps")
+
+_TYPES = {
+    "postgres": {"key": "varchar(64)", "short": "varchar(200)", "title": "varchar(500)", "long": "text", "time": "varchar(30)", "int": "integer"},
+    "mysql": {"key": "varchar(64)", "short": "varchar(200)", "title": "varchar(500)", "long": "longtext", "time": "varchar(30)", "int": "int"},
+    "mssql": {"key": "nvarchar(64)", "short": "nvarchar(200)", "title": "nvarchar(500)", "long": "nvarchar(max)", "time": "varchar(30)", "int": "int"},
+    "sqlite": {"key": "TEXT", "short": "TEXT", "title": "TEXT", "long": "TEXT", "time": "TEXT", "int": "INTEGER"},
+}
+
+_CHUNK = 400
+_EPOCH = "1970-01-01T00:00:00.000Z"
+
+#: The columns of a flow row that are not documents (a list reads these).
+_FLOW_LIST_COLUMNS = (
+    "Id", "Name", "Title", "Description", "Enabled", "PublishedVersion", "DraftChanged", "TriggerType", "TriggerEvent", "TriggerCron", "TriggerTimeZone",
+    "TriggerFilter", "MaxConcurrentRuns", "Overlap", "MaxQueued", "Origin", "OriginSource", "OriginDetail", "ContentHash", "Missing", "EnabledBySource",
+    "LastRunId", "LastRunStatus", "LastRunAt", "CreatedAt", "CreatedBy", "UpdatedAt", "UpdatedBy",
+)
+#: The columns of a run row that are not documents (``ErrorJson`` is small and shown).
+_RUN_LIST_COLUMNS = ("Id", "FlowId", "FlowName", "FlowVersion", "Status", "ErrorJson", "CorrelationId", "Hops", "CancelRequested", "StartedBy", "CreatedAt", "StartedAt", "CompletedAt")
+_VERSION_LIST_COLUMNS = ("FlowId", "Version", "Note", "PublishedAt", "PublishedBy")
+
+
+def table_names(table_prefix: Optional[str] = None, schema: Optional[str] = None, tables: Optional[dict[str, str]] = None) -> dict[str, str]:
+    """``{base: table name}`` for every table of the plugin."""
+    options = CliTableNameOptions(table_prefix=table_prefix, tables=dict(tables or {}), schema=schema)
+    return {base: qcli_table_name(base, options) for base in FLOWS_TABLES}
+
+
+def flows_migrations(names: dict[str, str], schema: Optional[str] = None) -> CodeSource:
+    """The plugin's tables as migrations (source ``qcli-flows``, migration ``1``)."""
+
+    async def up(db: CliSqlSession) -> None:
+        d = db.dialect
+        t = _TYPES[d]
+
+        def q(name: str) -> str:
+            return quote_ident(d, name)
+
+        def qt(base: str) -> str:
+            return quote_table(d, names[base], schema)
+
+        def col(name: str, kind: str, null: bool = False) -> str:
+            return f"{q(name)} {t[kind]} {'NULL' if null else 'NOT NULL'}"
+
+        def index(base: str, name: str, columns: list[str]) -> str:
+            return f"CREATE INDEX {q('IX_' + names[base] + '_' + name)} ON {qt(base)} ({', '.join(q(c) for c in columns)})"
+
+        def unique(base: str, name: str, column: str, not_null: bool = False) -> str:
+            where = f" WHERE {q(column)} IS NOT NULL" if not_null and d != "mysql" else ""
+            return f"CREATE UNIQUE INDEX {q('UX_' + names[base] + '_' + name)} ON {qt(base)} ({q(column)}){where}"
+
+        async def create(base: str, columns: list[str], key: list[str], indexes: Optional[list[str]] = None) -> None:
+            if await table_exists(db, names[base], schema):
+                return
+            pk = f"CONSTRAINT {q('PK_' + names[base])} PRIMARY KEY ({', '.join(q(k) for k in key)})"
+            await db.exec(f"CREATE TABLE {qt(base)} ({', '.join(columns + [pk])})")
+            for statement in indexes or []:
+                await db.exec(statement)
+
+        await create("Flows", [
+            col("Id", "key"), col("Name", "short"), col("Title", "title"), col("Description", "long"), col("Enabled", "int"), col("DraftJson", "long"), col("DraftRevision", "int"),
+            col("PublishedVersion", "int", True), col("DraftChanged", "int"), col("TriggerType", "key"), col("TriggerEvent", "short", True), col("TriggerCron", "short", True),
+            col("TriggerTimeZone", "short", True), col("TriggerFilter", "long", True), col("MaxConcurrentRuns", "int"), col("Overlap", "key"), col("MaxQueued", "int"),
+            col("Origin", "key"), col("OriginSource", "short", True), col("OriginDetail", "title", True), col("ContentHash", "key", True), col("Missing", "int"), col("EnabledBySource", "int"),
+            col("LastRunId", "key", True), col("LastRunStatus", "key", True), col("LastRunAt", "time", True),
+            col("CreatedAt", "time"), col("CreatedBy", "short", True), col("UpdatedAt", "time"), col("UpdatedBy", "short", True),
+        ], ["Id"], [unique("Flows", "Name", "Name")])
+        await create("FlowVersions", [col("FlowId", "key"), col("Version", "int"), col("DefinitionJson", "long"), col("Note", "title", True), col("PublishedAt", "time"), col("PublishedBy", "short", True)],
+                     ["FlowId", "Version"])
+        await create("FlowRuns", [
+            col("Id", "key"), col("FlowId", "key"), col("FlowName", "short"), col("FlowVersion", "int"), col("Status", "key"), col("TriggerJson", "long"), col("InputJson", "long"), col("StateJson", "long"),
+            col("OutputJson", "long", True), col("ErrorJson", "long", True), col("DraftDefinitionJson", "long", True), col("CorrelationId", "short"), col("Hops", "int"), col("DedupKey", "short", True),
+            col("CancelRequested", "int"), col("StartedBy", "title", True), col("CreatedAt", "time"), col("StartedAt", "time", True), col("CompletedAt", "time", True), col("WakeAt", "time", True),
+            col("ClaimToken", "key", True), col("LeaseUntil", "time", True),
+        ], ["Id"], [
+            unique("FlowRuns", "DedupKey", "DedupKey", True), index("FlowRuns", "Status_WakeAt", ["Status", "WakeAt"]), index("FlowRuns", "Status_CreatedAt", ["Status", "CreatedAt"]),
+            index("FlowRuns", "Status_FlowId", ["Status", "FlowId"]), index("FlowRuns", "FlowId_CreatedAt", ["FlowId", "CreatedAt"]), index("FlowRuns", "CompletedAt", ["CompletedAt"]),
+            index("FlowRuns", "CreatedAt", ["CreatedAt"]),
+        ])
+        await create("FlowRunSteps", [
+            col("RunId", "key"), col("Seq", "int"), col("NodeId", "key"), col("Type", "short"), col("Status", "key"), col("Visit", "int"), col("Attempt", "int"), col("Port", "short", True),
+            col("InputJson", "long", True), col("OutputJson", "long", True), col("ErrorJson", "long", True), col("StartedAt", "time"), col("CompletedAt", "time", True),
+        ], ["RunId", "Seq"])
+
+    async def down(db: CliSqlSession) -> None:
+        for base in reversed(FLOWS_TABLES):
+            if await table_exists(db, names[base], schema):
+                await db.exec(f"DROP TABLE {quote_table(db.dialect, names[base], schema)}")
+
+    return code_source(FLOWS_MIGRATION_SOURCE, [CliMigration(id="1", name="flows tables", up=up, down=down)])
+
+
+# -- value helpers ---------------------------------------------------------------------------------------------------------
+
+def _str(v: Any) -> Optional[str]:
+    return None if v is None else str(v)
+
+
+def _num(v: Any) -> int:
+    try:
+        return int(v or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _flag(v: Any) -> bool:
+    return v is True or _num(v) == 1
+
+
+def _bit(v: Any) -> int:
+    return 1 if v else 0
+
+
+def _iso(v: Any) -> Optional[str]:
+    return None if v is None else v.isoformat() if hasattr(v, "isoformat") else str(v)
+
+
+def _json(v: Any, fallback: Any) -> Any:
+    try:
+        return fallback if v is None else json.loads(str(v))
+    except ValueError:
+        return fallback
+
+
+def _dump(v: Any) -> str:
+    return json.dumps(v, ensure_ascii=False)
+
+
+def _dump_or_none(v: Any) -> Optional[str]:
+    return None if v is None else _dump(v)
+
+
+def _marks(n: int) -> str:
+    return ", ".join("?" for _ in range(n))
+
+
+def _like(text: str) -> str:
+    """A ``LIKE`` pattern for a substring (escape character ``!``, the same in every dialect)."""
+    return "%" + text.replace("!", "!!").replace("%", "!%").replace("_", "!_").replace("[", "![") + "%"
+
+
+def _paging(dialect: str, paging: Optional[PageRequest]) -> tuple[str, list[int]]:
+    paging = paging or PageRequest()
+    if dialect == "mssql":
+        return " OFFSET ? ROWS FETCH NEXT ? ROWS ONLY", [paging.skip, paging.size]
+    return " LIMIT ? OFFSET ?", [paging.size, paging.skip]
+
+
+def _lock(dialect: str) -> tuple[str, str]:
+    """A row lock for a statement that reads before it writes (the other dialects serialize or lock on write): ``(hint, suffix)``."""
+    return (" WITH (UPDLOCK, HOLDLOCK)" if dialect == "mssql" else "", " FOR UPDATE" if dialect in ("postgres", "mysql") else "")
+
+
+Quote = Callable[[str], str]
+Table = Callable[[str], str]
+
+
+class SqlFlowsStore(FlowsStore):
+    """:meth:`ready` applies the migration source ``qcli-flows`` (or let the databases plugin apply it: ``store.migration_source``)."""
+
+    kind = "sql"
+
+    def __init__(self, connection: CliSqlConnection, table_prefix: Optional[str] = None, schema: Optional[str] = None,
+                 tables: Optional[dict[str, str]] = None, runner: Optional[CliMigrationRunner] = None) -> None:
+        self.connection = connection
+        self.schema = schema
+        self.names = table_names(table_prefix, schema, tables)
+        self.migration_source = flows_migrations(self.names, schema)
+        self._runner = runner
+        self._table_prefix = table_prefix
+        self._ready = False
+        self._lock: Optional[asyncio.Lock] = None
+
+    async def ready(self) -> None:
+        if self._ready:
+            return
+        if self._lock is None:
+            self._lock = asyncio.Lock()
+        async with self._lock:
+            if self._ready:
+                return
+            if self._runner is None:
+                runner = CliMigrationRunner("flows", CliMigrationDatabaseOptions(self.connection, table_prefix=self._table_prefix, schema=self.schema))
+            else:
+                runner = CliMigrationRunner(self._runner.name, self._runner.options)
+            runner.add_source(self.migration_source)
+            run = await runner.up(CliMigrationRunOptions(trigger="startup", wait=True))
+            if getattr(run, "status", None) == "failed":
+                raise RuntimeError(f"flows schema: {getattr(run, 'error', '')}")
+            self._ready = True
+
+    async def close(self) -> None:
+        return None
+
+    async def _run(self, fn: Callable[..., Any]) -> Any:
+        await self.ready()
+        async with self.connection.session() as db:
+            return await fn(db, lambda b, d=db.dialect: quote_table(d, self.names[b], self.schema), lambda n, d=db.dialect: quote_ident(d, n))
+
+    async def _tx(self, fn: Callable[..., Any]) -> Any:
+        async def inner(db: CliSqlSession, t: Table, q: Quote) -> Any:
+            tx = TRANSACTION[db.dialect]
+            await db.exec(tx["begin"])
+            try:
+                result = await fn(db, t, q)
+                await db.exec(tx["commit"])
+                return result
+            except BaseException:
+                try:
+                    await db.exec(tx["rollback"])
+                except Exception:  # noqa: BLE001 - the original error wins
+                    pass
+                raise
+
+        return await self._run(inner)
+
+    @staticmethod
+    def _cols(q: Quote, names: tuple[str, ...] | list[str]) -> str:
+        return ", ".join(q(n) for n in names)
+
+    # -- flows ------------------------------------------------------------------------------------------------------------
+
+    @staticmethod
+    def _trigger(r: Record) -> Record:
+        out: Record = {"type": str(r["TriggerType"])}
+        for key, column in (("event", "TriggerEvent"), ("filter", "TriggerFilter"), ("cron", "TriggerCron"), ("timeZone", "TriggerTimeZone")):
+            if _str(r.get(column)):
+                out[key] = str(r[column])
+        return out
+
+    @staticmethod
+    def _limits(r: Record) -> Record:
+        return {"maxConcurrentRuns": _num(r.get("MaxConcurrentRuns")) or 10, "overlap": "skip" if str(r.get("Overlap")) == "skip" else "queue", "maxQueued": _num(r.get("MaxQueued")) or 1000}
+
+    @staticmethod
+    def _list_row(r: Record) -> Record:
+        last = _str(r.get("LastRunId"))
+        return {
+            "id": str(r["Id"]), "name": str(r["Name"]), "title": str(r.get("Title") or ""), "description": str(r.get("Description") or ""),
+            "enabled": _flag(r["Enabled"]), "publishedVersion": None if r.get("PublishedVersion") is None else _num(r["PublishedVersion"]),
+            "hasDraftChanges": _flag(r["DraftChanged"]), "trigger": SqlFlowsStore._trigger(r), "limits": SqlFlowsStore._limits(r),
+            "origin": "code" if str(r["Origin"]) == "code" else "ui", "originSource": _str(r.get("OriginSource")), "originDetail": _str(r.get("OriginDetail")),
+            "contentHash": _str(r.get("ContentHash")), "missing": _flag(r["Missing"]), "enabledBySource": _flag(r["EnabledBySource"]),
+            "lastRun": {"id": last, "status": str(r.get("LastRunStatus")), "startedAt": _iso(r.get("LastRunAt")) or ""} if last else None,
+            "createdAt": _iso(r["CreatedAt"]) or "", "createdBy": _str(r.get("CreatedBy")), "updatedAt": _iso(r["UpdatedAt"]) or "", "updatedBy": _str(r.get("UpdatedBy")),
+        }
+
+    @staticmethod
+    def _flow(r: Record) -> Record:
+        return {**SqlFlowsStore._list_row(r), "draft": _json(r.get("DraftJson"), {"schema": 1, "nodes": [], "edges": []}), "draftRevision": _num(r.get("DraftRevision"))}
+
+    @staticmethod
+    def _flow_fields(f: Record) -> list[tuple[str, Any]]:
+        trigger, limits = f["trigger"], f["limits"]
+        return [
+            ("Name", f["name"]), ("Title", f["title"]), ("Description", f["description"]), ("Enabled", _bit(f["enabled"])), ("DraftJson", _dump(f["draft"])),
+            ("PublishedVersion", f["publishedVersion"]), ("DraftChanged", _bit(f["hasDraftChanges"])), ("TriggerType", trigger["type"]), ("TriggerEvent", trigger.get("event")),
+            ("TriggerFilter", trigger.get("filter")), ("MaxConcurrentRuns", limits["maxConcurrentRuns"]), ("Overlap", limits["overlap"]), ("MaxQueued", limits["maxQueued"]),
+            ("TriggerCron", trigger.get("cron")), ("TriggerTimeZone", trigger.get("timeZone")), ("Origin", f["origin"]), ("OriginSource", f["originSource"]),
+            ("OriginDetail", f["originDetail"]), ("ContentHash", f["contentHash"]), ("Missing", _bit(f["missing"])), ("EnabledBySource", _bit(f["enabledBySource"])),
+            ("UpdatedAt", f["updatedAt"]), ("UpdatedBy", f["updatedBy"]),
+        ]
+
+    async def list_flows(self, q=None, enabled=None, origin=None, paging=None):
+        async def go(db: CliSqlSession, t: Table, qi: Quote) -> Record:
+            where: list[str] = []
+            params: list[Any] = []
+            if q and q.strip():
+                like = _like(q.strip().lower())
+                where.append(f"(LOWER({qi('Name')}) LIKE ? ESCAPE '!' OR LOWER({qi('Title')}) LIKE ? ESCAPE '!')")
+                params += [like, like]
+            if enabled is not None:
+                where.append(f"{qi('Enabled')} = ?")
+                params.append(_bit(enabled))
+            if origin:
+                where.append(f"{qi('Origin') if origin in ('ui', 'code') else qi('OriginSource')} = ?")
+                params.append(origin)
+            clause = f" WHERE {' AND '.join(where)}" if where else ""
+            total = _num((await db.query(f"SELECT COUNT(*) AS {qi('N')} FROM {t('Flows')}{clause}", params))[0]["N"])
+            sql, page = _paging(db.dialect, paging)
+            rows = await db.query(f"SELECT {self._cols(qi, _FLOW_LIST_COLUMNS)} FROM {t('Flows')}{clause} ORDER BY {qi('Name')}{sql}", [*params, *page])
+            return {"items": [self._list_row(r) for r in rows], "total": total}
+
+        return await self._run(go)
+
+    async def list_trigger_flows(self):
+        async def go(db: CliSqlSession, t: Table, qi: Quote) -> list[Record]:
+            columns = ("Id", "Name", "PublishedVersion", "TriggerType", "TriggerEvent", "TriggerFilter", "TriggerCron", "TriggerTimeZone", "MaxConcurrentRuns", "Overlap", "MaxQueued")
+            rows = await db.query(f"SELECT {self._cols(qi, columns)} FROM {t('Flows')} WHERE {qi('Enabled')} = 1 AND {qi('PublishedVersion')} IS NOT NULL")
+            return [{"id": str(r["Id"]), "name": str(r["Name"]), "publishedVersion": _num(r["PublishedVersion"]), "trigger": self._trigger(r), "limits": self._limits(r)} for r in rows]
+
+        return await self._run(go)
+
+    async def get_flow(self, id_or_name):
+        async def go(db: CliSqlSession, t: Table, qi: Quote) -> Optional[Record]:
+            rows = await db.query(f"SELECT * FROM {t('Flows')} WHERE {qi('Id')} = ? OR {qi('Name')} = ?", [id_or_name, id_or_name])
+            if not rows:
+                return None
+            return self._flow(next((r for r in rows if r["Id"] == id_or_name), rows[0]))
+
+        return await self._run(go)
+
+    async def _name_exists(self, name: str) -> bool:
+        async def go(db: CliSqlSession, t: Table, qi: Quote) -> bool:
+            return len(await db.query(f"SELECT {qi('Id')} FROM {t('Flows')} WHERE {qi('Name')} = ?", [name])) > 0
+
+        return await self._run(go)
+
+    async def insert_flow(self, flow):
+        fields = self._flow_fields(flow)
+
+        async def go(db: CliSqlSession, t: Table, qi: Quote) -> None:
+            await db.query(
+                f"INSERT INTO {t('Flows')} ({qi('Id')}, {self._cols(qi, [n for n, _ in fields])}, {qi('DraftRevision')}, {qi('CreatedAt')}, {qi('CreatedBy')}) VALUES (?, {_marks(len(fields))}, ?, ?, ?)",
+                [flow["id"], *(v for _, v in fields), flow["draftRevision"], flow["createdAt"], flow["createdBy"]],
+            )
+
+        try:
+            await self._run(go)
+        except Exception as err:
+            if is_unique_violation(err) and await self._name_exists(flow["name"]):
+                raise FlowNameTakenError(flow["name"]) from err
+            raise
+
+    async def update_flow(self, flow, expected_revision):
+        async def go(db: CliSqlSession, t: Table, qi: Quote) -> bool:
+            hint, suffix = _lock(db.dialect)
+            rows = await db.query(f"SELECT {qi('Id')} FROM {t('Flows')}{hint} WHERE {qi('Id')} = ? AND {qi('DraftRevision')} = ?{suffix}", [flow["id"], expected_revision])
+            if not rows:
+                return False
+            fields = self._flow_fields(flow)
+            await db.query(f"UPDATE {t('Flows')} SET {', '.join(f'{qi(n)} = ?' for n, _ in fields)}, {qi('DraftRevision')} = ? WHERE {qi('Id')} = ?",
+                           [*(v for _, v in fields), expected_revision + 1, flow["id"]])
+            return True
+
+        try:
+            return await self._tx(go)
+        except Exception as err:
+            if is_unique_violation(err):
+                raise FlowNameTakenError(flow["name"]) from err
+            raise
+
+    async def set_flow_state(self, flow_id, patch, updated_at, updated_by=...):
+        sets: list[tuple[str, Any]] = []
+        for key, column in (("enabled", "Enabled"), ("missing", "Missing"), ("enabledBySource", "EnabledBySource"), ("draftChanged", "DraftChanged")):
+            if key in patch:
+                sets.append((column, _bit(patch[key])))
+        for key, column in (("publishedVersion", "PublishedVersion"), ("contentHash", "ContentHash"), ("origin", "Origin"), ("originSource", "OriginSource"), ("originDetail", "OriginDetail")):
+            if key in patch:
+                sets.append((column, patch[key]))
+        if "trigger" in patch:
+            trigger = patch["trigger"]
+            sets += [("TriggerType", trigger["type"]), ("TriggerEvent", trigger.get("event")), ("TriggerFilter", trigger.get("filter")), ("TriggerCron", trigger.get("cron")), ("TriggerTimeZone", trigger.get("timeZone"))]
+        if "limits" in patch:
+            limits = patch["limits"]
+            sets += [("MaxConcurrentRuns", limits["maxConcurrentRuns"]), ("Overlap", limits["overlap"]), ("MaxQueued", limits["maxQueued"])]
+        sets.append(("UpdatedAt", updated_at))
+        if updated_by is not ...:
+            sets.append(("UpdatedBy", updated_by))
+
+        async def go(db: CliSqlSession, t: Table, qi: Quote) -> bool:
+            hint, suffix = _lock(db.dialect)
+            if not await db.query(f"SELECT {qi('Id')} FROM {t('Flows')}{hint} WHERE {qi('Id')} = ?{suffix}", [flow_id]):
+                return False
+            await db.query(f"UPDATE {t('Flows')} SET {', '.join(f'{qi(n)} = ?' for n, _ in sets)} WHERE {qi('Id')} = ?", [*(v for _, v in sets), flow_id])
+            return True
+
+        return await self._tx(go)
+
+    async def delete_flow(self, flow_id):
+        async def go(db: CliSqlSession, t: Table, qi: Quote) -> None:
+            await db.query(f"DELETE FROM {t('FlowRunSteps')} WHERE {qi('RunId')} IN (SELECT {qi('Id')} FROM {t('FlowRuns')} WHERE {qi('FlowId')} = ?)", [flow_id])
+            await db.query(f"DELETE FROM {t('FlowRuns')} WHERE {qi('FlowId')} = ?", [flow_id])
+            await db.query(f"DELETE FROM {t('FlowVersions')} WHERE {qi('FlowId')} = ?", [flow_id])
+            await db.query(f"DELETE FROM {t('Flows')} WHERE {qi('Id')} = ?", [flow_id])
+
+        await self._tx(go)
+
+    async def change_stamp(self):
+        async def go(db: CliSqlSession, t: Table, qi: Quote) -> Record:
+            row = (await db.query(f"SELECT COUNT(*) AS {qi('N')}, MAX({qi('UpdatedAt')}) AS {qi('Latest')} FROM {t('Flows')}"))[0]
+            return {"count": _num(row["N"]), "latest": _str(row["Latest"])}
+
+        return await self._run(go)
+
+    # -- versions ---------------------------------------------------------------------------------------------------------
+
+    @staticmethod
+    def _version_list(r: Record) -> Record:
+        return {"flowId": str(r["FlowId"]), "version": _num(r["Version"]), "note": _str(r.get("Note")), "publishedAt": _iso(r["PublishedAt"]) or "", "publishedBy": _str(r.get("PublishedBy"))}
+
+    async def insert_version(self, version):
+        async def go(db: CliSqlSession, t: Table, qi: Quote) -> None:
+            await db.query(f"INSERT INTO {t('FlowVersions')} ({self._cols(qi, ['FlowId', 'Version', 'DefinitionJson', 'Note', 'PublishedAt', 'PublishedBy'])}) VALUES (?, ?, ?, ?, ?, ?)",
+                           [version["flowId"], version["version"], _dump(version["definition"]), version.get("note"), version["publishedAt"], version.get("publishedBy")])
+
+        await self._run(go)
+
+    async def get_version(self, flow_id, version):
+        async def go(db: CliSqlSession, t: Table, qi: Quote) -> Optional[Record]:
+            rows = await db.query(f"SELECT * FROM {t('FlowVersions')} WHERE {qi('FlowId')} = ? AND {qi('Version')} = ?", [flow_id, version])
+            if not rows:
+                return None
+            return {**self._version_list(rows[0]), "definition": _json(rows[0]["DefinitionJson"], {"schema": 1, "nodes": [], "edges": []})}
+
+        return await self._run(go)
+
+    async def list_versions(self, flow_id, paging=None):
+        async def go(db: CliSqlSession, t: Table, qi: Quote) -> Record:
+            total = _num((await db.query(f"SELECT COUNT(*) AS {qi('N')} FROM {t('FlowVersions')} WHERE {qi('FlowId')} = ?", [flow_id]))[0]["N"])
+            sql, page = _paging(db.dialect, paging)
+            rows = await db.query(f"SELECT {self._cols(qi, _VERSION_LIST_COLUMNS)} FROM {t('FlowVersions')} WHERE {qi('FlowId')} = ? ORDER BY {qi('Version')} DESC{sql}", [flow_id, *page])
+            return {"items": [self._version_list(r) for r in rows], "total": total}
+
+        return await self._run(go)
+
+    # -- runs -------------------------------------------------------------------------------------------------------------
+
+    @staticmethod
+    def _run_fields(r: Record) -> list[tuple[str, Any]]:
+        return [
+            ("FlowId", r["flowId"]), ("FlowName", r["flowName"]), ("FlowVersion", r["flowVersion"]), ("Status", r["status"]), ("TriggerJson", _dump(r.get("trigger"))),
+            ("InputJson", _dump(r.get("input"))), ("StateJson", _dump(r["state"])), ("OutputJson", _dump_or_none(r.get("output"))), ("ErrorJson", _dump_or_none(r.get("error"))),
+            ("DraftDefinitionJson", _dump_or_none(r.get("draftDefinition"))), ("CorrelationId", r["correlationId"]), ("Hops", r["hops"]), ("DedupKey", r.get("dedupKey")),
+            ("CancelRequested", _bit(r["cancelRequested"])), ("StartedBy", _dump_or_none(r.get("startedBy"))), ("CreatedAt", r["createdAt"]), ("StartedAt", r.get("startedAt")),
+            ("CompletedAt", r.get("completedAt")), ("WakeAt", r.get("wakeAt")), ("ClaimToken", r.get("claimToken")), ("LeaseUntil", r.get("leaseUntil")),
+        ]
+
+    @staticmethod
+    def _run_list(r: Record) -> Record:
+        return {
+            "id": str(r["Id"]), "flowId": str(r["FlowId"]), "flowName": str(r["FlowName"]), "flowVersion": _num(r["FlowVersion"]), "status": str(r["Status"]),
+            "error": _json(r.get("ErrorJson"), None), "correlationId": str(r["CorrelationId"]), "hops": _num(r["Hops"]), "cancelRequested": _flag(r["CancelRequested"]),
+            "startedBy": _json(r.get("StartedBy"), None), "createdAt": _iso(r["CreatedAt"]) or "", "startedAt": _iso(r.get("StartedAt")), "completedAt": _iso(r.get("CompletedAt")),
+        }
+
+    @staticmethod
+    def _run_record(r: Record) -> Record:
+        return {
+            **SqlFlowsStore._run_list(r), "trigger": _json(r.get("TriggerJson"), None), "input": _json(r.get("InputJson"), None),
+            "state": _json(r.get("StateJson"), {"tokens": [], "vars": {}, "steps": {}, "visits": {}, "stepCount": 0}), "output": _json(r.get("OutputJson"), None),
+            "draftDefinition": _json(r.get("DraftDefinitionJson"), None), "dedupKey": _str(r.get("DedupKey")), "wakeAt": _iso(r.get("WakeAt")),
+            "claimToken": _str(r.get("ClaimToken")), "leaseUntil": _iso(r.get("LeaseUntil")),
+        }
+
+    @staticmethod
+    async def _touch_last_run(db: CliSqlSession, t: Table, q: Quote, run: Record) -> None:
+        """The flow's last-run columns follow the newest run (moved inside the write's own transaction)."""
+        at = run.get("startedAt") or run["createdAt"]
+        await db.query(
+            f"UPDATE {t('Flows')} SET {q('LastRunId')} = ?, {q('LastRunStatus')} = ?, {q('LastRunAt')} = ? WHERE {q('Id')} = ? AND "
+            f"({q('LastRunId')} IS NULL OR {q('LastRunId')} = ? OR {q('LastRunAt')} IS NULL OR {q('LastRunAt')} <= ?)",
+            [run["id"], run["status"], at, run["flowId"], run["id"], at],
+        )
+
+    async def _insert_run_row(self, db: CliSqlSession, t: Table, q: Quote, run: Record) -> None:
+        fields = self._run_fields(run)
+        await db.query(f"INSERT INTO {t('FlowRuns')} ({q('Id')}, {self._cols(q, [n for n, _ in fields])}) VALUES (?, {_marks(len(fields))})", [run["id"], *(v for _, v in fields)])
+        await self._touch_last_run(db, t, q, run)
+
+    @staticmethod
+    async def _dedup_exists(db: CliSqlSession, t: Table, q: Quote, keys: list[str]) -> set[str]:
+        found: set[str] = set()
+        for i in range(0, len(keys), _CHUNK):
+            chunk = keys[i:i + _CHUNK]
+            rows = await db.query(f"SELECT {q('DedupKey')} FROM {t('FlowRuns')} WHERE {q('DedupKey')} IN ({_marks(len(chunk))})", chunk)
+            found.update(str(r["DedupKey"]) for r in rows)
+        return found
+
+    async def insert_run(self, run):
+        async def go(db: CliSqlSession, t: Table, q: Quote) -> bool:
+            if run.get("dedupKey") and await self._dedup_exists(db, t, q, [run["dedupKey"]]):
+                return False
+            await self._insert_run_row(db, t, q, run)
+            return True
+
+        try:
+            return await self._tx(go)
+        except Exception as err:
+            # Another instance inserted the same key between the check and the insert
+            if run.get("dedupKey") and is_unique_violation(err):
+                return False
+            raise
+
+    async def insert_runs(self, runs):
+        if not runs:
+            return 0
+
+        async def go(db: CliSqlSession, t: Table, q: Quote) -> int:
+            existing = await self._dedup_exists(db, t, q, [r["dedupKey"] for r in runs if r.get("dedupKey")])
+            added = 0
+            for run in runs:
+                key = run.get("dedupKey")
+                if key:
+                    if key in existing:
+                        continue
+                    existing.add(key)
+                await self._insert_run_row(db, t, q, run)
+                added += 1
+            return added
+
+        try:
+            return await self._tx(go)
+        except Exception as err:
+            if not is_unique_violation(err):
+                raise
+            # A race with another instance on a key: one by one, each its own transaction
+            added = 0
+            for run in runs:
+                if await self.insert_run(run):
+                    added += 1
+            return added
+
+    async def active_run_counts(self, flow_ids=None):
+        if flow_ids is not None and not flow_ids:
+            return {}
+
+        async def go(db: CliSqlSession, t: Table, q: Quote) -> dict[str, int]:
+            only = f" AND {q('FlowId')} IN ({_marks(len(flow_ids))})" if flow_ids is not None else ""
+            rows = await db.query(
+                f"SELECT {q('FlowId')}, COUNT(*) AS {q('N')} FROM {t('FlowRuns')} WHERE {q('Status')} IN ({_marks(len(SLOT_RUN_STATUSES))}){only} GROUP BY {q('FlowId')}",
+                [*SLOT_RUN_STATUSES, *(flow_ids or [])],
+            )
+            return {str(r["FlowId"]): _num(r["N"]) for r in rows}
+
+        return await self._run(go)
+
+    async def run_counts(self, flow_ids):
+        if not flow_ids:
+            return {}
+
+        async def go(db: CliSqlSession, t: Table, q: Quote) -> dict[str, dict[str, int]]:
+            rows = await db.query(
+                f"SELECT {q('FlowId')}, {q('Status')}, COUNT(*) AS {q('N')} FROM {t('FlowRuns')} WHERE {q('Status')} IN ({_marks(len(ACTIVE_RUN_STATUSES))}) "
+                f"AND {q('FlowId')} IN ({_marks(len(flow_ids))}) GROUP BY {q('FlowId')}, {q('Status')}",
+                [*ACTIVE_RUN_STATUSES, *flow_ids],
+            )
+            counts: dict[str, dict[str, int]] = {}
+            for r in rows:
+                c = counts.setdefault(str(r["FlowId"]), {"queued": 0, "active": 0})
+                c["queued" if str(r["Status"]) == "queued" else "active"] += _num(r["N"])
+            return counts
+
+        return await self._run(go)
+
+    async def queued_run_count(self, flow_id):
+        async def go(db: CliSqlSession, t: Table, q: Quote) -> int:
+            return _num((await db.query(f"SELECT COUNT(*) AS {q('N')} FROM {t('FlowRuns')} WHERE {q('FlowId')} = ? AND {q('Status')} = 'queued'", [flow_id]))[0]["N"])
+
+        return await self._run(go)
+
+    async def unfinished_run_count(self, flow_id):
+        async def go(db: CliSqlSession, t: Table, q: Quote) -> int:
+            rows = await db.query(f"SELECT COUNT(*) AS {q('N')} FROM {t('FlowRuns')} WHERE {q('FlowId')} = ? AND {q('Status')} IN ({_marks(len(ACTIVE_RUN_STATUSES))})", [flow_id, *ACTIVE_RUN_STATUSES])
+            return _num(rows[0]["N"])
+
+        return await self._run(go)
+
+    @staticmethod
+    def _due_condition(q: Quote) -> str:
+        """``queued``, ``waiting`` and due, or ``running`` with an expired or released lease (parameters: now, now)."""
+        return (f"({q('Status')} = 'queued' OR ({q('Status')} = 'waiting' AND {q('WakeAt')} <= ?) OR "
+                f"({q('Status')} = 'running' AND ({q('LeaseUntil')} IS NULL OR {q('LeaseUntil')} < ?)) OR ({q('CancelRequested')} = 1 AND {q('Status')} = 'waiting'))")
+
+    async def claim_runs(self, now, limit, token, lease_until, max_concurrent):
+        async def pick(db: CliSqlSession, t: Table, q: Quote) -> list[str]:
+            cap = max(limit * CLAIM_CANDIDATE_FACTOR, 100)
+            sql, page = _paging(db.dialect, PageRequest(1, cap, 0))
+
+            # The one query of an idle tick: ids and flows of what is due, oldest first (no document column).  One branch per kind of
+            # due run, each on its own index and cut at ``cap``, so the cost follows the work taken and not the backlog
+            def branch(where: str, order: str) -> str:
+                return (f"SELECT * FROM (SELECT {q('Id')}, {q('FlowId')}, {q('Status')}, {q('CancelRequested')}, {q('CreatedAt')} FROM {t('FlowRuns')} "
+                        f"WHERE {where} ORDER BY {order}{sql}) AS {q('due')}")
+
+            candidates = await db.query(
+                " UNION ALL ".join([
+                    branch(f"{q('Status')} = 'queued'", f"{q('CreatedAt')}, {q('Id')}"),
+                    branch(f"{q('Status')} = 'waiting' AND {q('WakeAt')} <= ?", f"{q('WakeAt')}, {q('Id')}"),
+                    branch(f"{q('Status')} = 'running' AND ({q('LeaseUntil')} IS NULL OR {q('LeaseUntil')} < ?)", f"{q('CreatedAt')}, {q('Id')}"),
+                ]) + f" ORDER BY {q('CreatedAt')}, {q('Id')}{sql}",
+                # queued; waiting and due; running and unclaimed or expired (each cut at ``cap``), then the cut of the union
+                [*page, now, *page, now, *page, *page],
+            )
+            if not candidates:
+                return []
+            queued_flows = list(dict.fromkeys(str(r["FlowId"]) for r in candidates if r["Status"] == "queued" and not _flag(r["CancelRequested"])))
+            active: dict[str, int] = {}
+            if queued_flows:
+                # Grouped by flow over the (Status, FlowId) index alone: a ``FlowId IN (...)`` filter made planners walk each flow's whole history
+                rows = await db.query(
+                    f"SELECT {q('FlowId')}, COUNT(*) AS {q('N')} FROM {t('FlowRuns')} WHERE {q('Status')} IN ({_marks(len(SLOT_RUN_STATUSES))}) GROUP BY {q('FlowId')}",
+                    list(SLOT_RUN_STATUSES),
+                )
+                active = {str(r["FlowId"]): _num(r["N"]) for r in rows}
+            taken: dict[str, int] = {}
+            ids: list[str] = []
+            for r in candidates:
+                if len(ids) >= limit:
+                    break
+                # A run with a cancel requested needs no slot: the engine only ends it
+                if r["Status"] == "queued" and not _flag(r["CancelRequested"]):
+                    flow_id = str(r["FlowId"])
+                    if active.get(flow_id, 0) + taken.get(flow_id, 0) >= max_concurrent(flow_id):
+                        continue
+                    taken[flow_id] = taken.get(flow_id, 0) + 1
+                ids.append(str(r["Id"]))
+            return ids
+
+        picked = await self._run(pick)
+        if not picked:
+            return []
+
+        async def claim(db: CliSqlSession, t: Table, q: Quote) -> list[Record]:
+            # One conditional update for all of them: a run another instance took meanwhile no longer matches
+            await db.query(
+                f"UPDATE {t('FlowRuns')} SET {q('Status')} = 'running', {q('ClaimToken')} = ?, {q('LeaseUntil')} = ? WHERE {q('Id')} IN ({_marks(len(picked))}) AND {self._due_condition(q)}",
+                [token, lease_until, *picked, now, now],
+            )
+            rows = await db.query(f"SELECT * FROM {t('FlowRuns')} WHERE {q('ClaimToken')} = ? AND {q('Id')} IN ({_marks(len(picked))}) ORDER BY {q('CreatedAt')}, {q('Id')}", [token, *picked])
+            return [self._run_record(r) for r in rows]
+
+        return await self._tx(claim)
+
+    @staticmethod
+    def _step_fields(s: Record) -> list[tuple[str, Any]]:
+        return [
+            ("NodeId", s["nodeId"]), ("Type", s["type"]), ("Status", s["status"]), ("Visit", s["visit"]), ("Attempt", s["attempt"]), ("Port", s.get("port")),
+            ("InputJson", _dump_or_none(s.get("input"))), ("OutputJson", _dump_or_none(s.get("output"))), ("ErrorJson", _dump_or_none(s.get("error"))),
+            ("StartedAt", s["startedAt"]), ("CompletedAt", s.get("completedAt")),
+        ]
+
+    async def _insert_steps(self, db: CliSqlSession, t: Table, q: Quote, steps: list[Record]) -> None:
+        """Step rows in multi-row inserts of at most 100 rows (13 parameters a row, under every dialect's limit), not one statement each."""
+        for i in range(0, len(steps), 100):
+            chunk = steps[i:i + 100]
+            names = [n for n, _ in self._step_fields(chunk[0])]
+            row = f"(?, ?, {_marks(len(names))})"
+            params: list[Any] = []
+            for step in chunk:
+                params += [step["runId"], step["seq"], *(v for _, v in self._step_fields(step))]
+            await db.query(f"INSERT INTO {t('FlowRunSteps')} ({q('RunId')}, {q('Seq')}, {self._cols(q, names)}) VALUES {', '.join(row for _ in chunk)}", params)
+
+    async def _update_step(self, db: CliSqlSession, t: Table, q: Quote, step: Record) -> None:
+        fields = self._step_fields(step)
+        await db.query(f"UPDATE {t('FlowRunSteps')} SET {', '.join(f'{q(n)} = ?' for n, _ in fields)} WHERE {q('RunId')} = ? AND {q('Seq')} = ?", [*(v for _, v in fields), step["runId"], step["seq"]])
+
+    async def save_run(self, run, claim_token, insert_steps=None, update_steps=None):
+        async def go(db: CliSqlSession, t: Table, q: Quote) -> bool:
+            hint, suffix = _lock(db.dialect)
+            held = await db.query(f"SELECT {q('Id')} FROM {t('FlowRuns')}{hint} WHERE {q('Id')} = ? AND {q('ClaimToken')} = ?{suffix}", [run["id"], claim_token])
+            if not held:
+                return False
+            # CancelRequested is written only by request_cancel: a cancel made while the run works is not overwritten
+            fields = [(n, v) for n, v in self._run_fields(run) if n != "CancelRequested"]
+            await db.query(f"UPDATE {t('FlowRuns')} SET {', '.join(f'{q(n)} = ?' for n, _ in fields)} WHERE {q('Id')} = ?", [*(v for _, v in fields), run["id"]])
+            inserts = insert_steps or []
+            if inserts:
+                await db.query(f"DELETE FROM {t('FlowRunSteps')} WHERE {q('RunId')} = ? AND {q('Seq')} IN ({_marks(len(inserts))})", [run["id"], *(s["seq"] for s in inserts)])
+                await self._insert_steps(db, t, q, inserts)
+            for step in update_steps or []:
+                await self._update_step(db, t, q, step)
+            await self._touch_last_run(db, t, q, run)
+            return True
+
+        return await self._tx(go)
+
+    async def renew_lease(self, run_id, claim_token, lease_until):
+        async def go(db: CliSqlSession, t: Table, q: Quote) -> bool:
+            hint, suffix = _lock(db.dialect)
+            if not await db.query(f"SELECT {q('Id')} FROM {t('FlowRuns')}{hint} WHERE {q('Id')} = ? AND {q('ClaimToken')} = ? AND {q('Status')} = 'running'{suffix}", [run_id, claim_token]):
+                return False
+            await db.query(f"UPDATE {t('FlowRuns')} SET {q('LeaseUntil')} = ? WHERE {q('Id')} = ? AND {q('ClaimToken')} = ?", [lease_until, run_id, claim_token])
+            return True
+
+        return await self._tx(go)
+
+    async def release_claim(self, run_id, claim_token):
+        async def go(db: CliSqlSession, t: Table, q: Quote) -> bool:
+            hint, suffix = _lock(db.dialect)
+            if not await db.query(f"SELECT {q('Id')} FROM {t('FlowRuns')}{hint} WHERE {q('Id')} = ? AND {q('ClaimToken')} = ?{suffix}", [run_id, claim_token]):
+                return False
+            await db.query(f"UPDATE {t('FlowRuns')} SET {q('ClaimToken')} = NULL, {q('LeaseUntil')} = NULL WHERE {q('Id')} = ? AND {q('ClaimToken')} = ?", [run_id, claim_token])
+            return True
+
+        return await self._tx(go)
+
+    async def get_run(self, run_id):
+        async def go(db: CliSqlSession, t: Table, q: Quote) -> Optional[Record]:
+            rows = await db.query(f"SELECT * FROM {t('FlowRuns')} WHERE {q('Id')} = ?", [run_id])
+            return self._run_record(rows[0]) if rows else None
+
+        return await self._run(go)
+
+    async def list_runs(self, flow_id=None, status=None, from_=None, to=None, paging=None):
+        async def go(db: CliSqlSession, t: Table, q: Quote) -> Record:
+            where: list[str] = []
+            params: list[Any] = []
+            if flow_id:
+                where.append(f"{q('FlowId')} = ?")
+                params.append(flow_id)
+            if status is not None:
+                statuses = list(status) if isinstance(status, (list, tuple)) else [status]
+                where.append(f"{q('Status')} IN ({_marks(len(statuses))})")
+                params += statuses
+            if from_:
+                where.append(f"{q('CreatedAt')} >= ?")
+                params.append(from_)
+            if to:
+                where.append(f"{q('CreatedAt')} < ?")
+                params.append(to)
+            clause = f" WHERE {' AND '.join(where)}" if where else ""
+            total = _num((await db.query(f"SELECT COUNT(*) AS {q('N')} FROM {t('FlowRuns')}{clause}", params))[0]["N"])
+            sql, page = _paging(db.dialect, paging)
+            rows = await db.query(f"SELECT {self._cols(q, _RUN_LIST_COLUMNS)} FROM {t('FlowRuns')}{clause} ORDER BY {q('CreatedAt')} DESC, {q('Id')} DESC{sql}", [*params, *page])
+            return {"items": [self._run_list(r) for r in rows], "total": total}
+
+        return await self._run(go)
+
+    async def request_cancel(self, run_id):
+        async def go(db: CliSqlSession, t: Table, q: Quote) -> bool:
+            hint, suffix = _lock(db.dialect)
+            active = _marks(len(ACTIVE_RUN_STATUSES))
+            if not await db.query(f"SELECT {q('Id')} FROM {t('FlowRuns')}{hint} WHERE {q('Id')} = ? AND {q('Status')} IN ({active}){suffix}", [run_id, *ACTIVE_RUN_STATUSES]):
+                return False
+            await db.query(f"UPDATE {t('FlowRuns')} SET {q('CancelRequested')} = 1 WHERE {q('Id')} = ? AND {q('Status')} IN ({active})", [run_id, *ACTIVE_RUN_STATUSES])
+            # A waiting run is claimed at once, whatever its wake time: due since the epoch, so the claim query finds it by its index and never scans the waiting runs for a flag
+            await db.query(f"UPDATE {t('FlowRuns')} SET {q('WakeAt')} = ? WHERE {q('Id')} = ? AND {q('Status')} = 'waiting'", [_EPOCH, run_id])
+            return True
+
+        return await self._tx(go)
+
+    async def is_cancel_requested(self, run_id):
+        async def go(db: CliSqlSession, t: Table, q: Quote) -> bool:
+            rows = await db.query(f"SELECT {q('CancelRequested')} FROM {t('FlowRuns')} WHERE {q('Id')} = ?", [run_id])
+            return bool(rows) and _flag(rows[0]["CancelRequested"])
+
+        return await self._run(go)
+
+    async def retry_run(self, run_id, state):
+        async def go(db: CliSqlSession, t: Table, q: Quote) -> Optional[Record]:
+            hint, suffix = _lock(db.dialect)
+            retryable = ["failed", "timed_out"]
+            if not await db.query(f"SELECT {q('Id')} FROM {t('FlowRuns')}{hint} WHERE {q('Id')} = ? AND {q('Status')} IN (?, ?){suffix}", [run_id, *retryable]):
+                return None
+            await db.query(
+                f"UPDATE {t('FlowRuns')} SET {q('Status')} = 'queued', {q('StateJson')} = ?, {q('OutputJson')} = NULL, {q('ErrorJson')} = NULL, {q('StartedAt')} = NULL, "
+                f"{q('CompletedAt')} = NULL, {q('WakeAt')} = NULL, {q('ClaimToken')} = NULL, {q('LeaseUntil')} = NULL, {q('CancelRequested')} = 0 WHERE {q('Id')} = ? AND {q('Status')} IN (?, ?)",
+                [_dump(state), run_id, *retryable],
+            )
+            rows = await db.query(f"SELECT * FROM {t('FlowRuns')} WHERE {q('Id')} = ?", [run_id])
+            run = self._run_record(rows[0])
+            await self._touch_last_run(db, t, q, run)
+            return run
+
+        return await self._tx(go)
+
+    async def list_steps(self, run_id, paging=None):
+        async def go(db: CliSqlSession, t: Table, q: Quote) -> Record:
+            total = _num((await db.query(f"SELECT COUNT(*) AS {q('N')} FROM {t('FlowRunSteps')} WHERE {q('RunId')} = ?", [run_id]))[0]["N"])
+            sql, page = _paging(db.dialect, paging)
+            rows = await db.query(f"SELECT * FROM {t('FlowRunSteps')} WHERE {q('RunId')} = ? ORDER BY {q('Seq')}{sql}", [run_id, *page])
+            items = [{
+                "runId": str(r["RunId"]), "seq": _num(r["Seq"]), "nodeId": str(r["NodeId"]), "type": str(r["Type"]), "status": str(r["Status"]), "visit": _num(r["Visit"]),
+                "attempt": _num(r["Attempt"]), "port": _str(r.get("Port")), "input": _json(r.get("InputJson"), None), "output": _json(r.get("OutputJson"), None),
+                "error": _json(r.get("ErrorJson"), None), "startedAt": _iso(r.get("StartedAt")) or "", "completedAt": _iso(r.get("CompletedAt")),
+            } for r in rows]
+            return {"items": items, "total": total}
+
+        return await self._run(go)
+
+    async def prune_runs(self, before, batch_size=PRUNE_BATCH_SIZE):
+        removed = 0
+        while True:
+            async def go(db: CliSqlSession, t: Table, q: Quote) -> int:
+                sql, page = _paging(db.dialect, PageRequest(1, batch_size, 0))
+                rows = await db.query(
+                    f"SELECT {q('Id')} FROM {t('FlowRuns')} WHERE {q('Status')} IN ({_marks(len(FINISHED_RUN_STATUSES))}) AND {q('CompletedAt')} < ? ORDER BY {q('CompletedAt')}{sql}",
+                    [*FINISHED_RUN_STATUSES, before, *page],
+                )
+                if not rows:
+                    return 0
+                ids = [str(r["Id"]) for r in rows]
+                await db.query(f"DELETE FROM {t('FlowRunSteps')} WHERE {q('RunId')} IN ({_marks(len(ids))})", ids)
+                await db.query(f"DELETE FROM {t('FlowRuns')} WHERE {q('Id')} IN ({_marks(len(ids))})", ids)
+                return len(ids)
+
+            batch = await self._tx(go)
+            removed += batch
+            if batch < batch_size:
+                return removed
