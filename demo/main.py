@@ -368,6 +368,21 @@ def create_demo_server():  # noqa: ANN201
     users_plugin = CliUsersBuilder().set_default_admin_password("admin").build()
     result.mount_plugin(users_plugin)
 
+    # Identity: "Continue with GitHub" when QCLI_GITHUB_CLIENT_ID and QCLI_GITHUB_CLIENT_SECRET are set (a GitHub OAuth app whose
+    # callback is <server>/api/v1/qcli/identity/github/callback).  QCLI_PUBLIC_URL is the address GitHub redirects to (default: the
+    # request's own); QCLI_IDENTITY_SIGN_UP=true creates an account for a person who has none.
+    if os.environ.get("QCLI_GITHUB_CLIENT_ID") and os.environ.get("QCLI_GITHUB_CLIENT_SECRET"):
+        from qodalis_cli_identity import CliIdentityBuilder
+        from qodalis_cli_identity_github import github_identity_provider
+
+        identity_builder = CliIdentityBuilder().add_provider(
+            github_identity_provider(os.environ["QCLI_GITHUB_CLIENT_ID"], os.environ["QCLI_GITHUB_CLIENT_SECRET"]))
+        if os.environ.get("QCLI_PUBLIC_URL"):
+            identity_builder.set_public_url(os.environ["QCLI_PUBLIC_URL"])
+        if os.environ.get("QCLI_IDENTITY_SIGN_UP") == "true":
+            identity_builder.allow_sign_up()
+        result.mount_plugin(identity_builder.build(users_plugin))
+
     # Build the jobs plugin
     jobs_plugin = (
         CliJobsBuilder()

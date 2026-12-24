@@ -1,0 +1,48 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "qodalis-cli-server-plugin-identity"
+version = "1.0.0b53"
+description = "Identity for Qodalis CLI servers: sign in, sign up and link accounts with external providers (GitHub and others, each its own plugin) on top of the users plugin"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.10"
+authors = [
+    { name = "Nicolae Lupei", email = "nicolae.lupei@qodalis.com" },
+]
+keywords = ["cli", "qodalis", "identity", "oauth", "sign-in", "sso", "plugin"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+]
+dependencies = [
+    "qodalis-cli-server-abstractions>=1.0.0b53",
+    "qodalis-cli-server-plugin-users>=1.0.0b53",
+    "fastapi>=0.100.0",
+    # See the databases plugin: FastAPI 0.165.x with opentelemetry-api>=1.46 raises TypeError on every request.
+    "opentelemetry-api<1.46",
+    # The attempt cookie: AES-256-GCM and HKDF-SHA256
+    "cryptography>=41",
+]
+
+[project.entry-points."qodalis_cli.plugins"]
+identity = "qodalis_cli_identity.plugin:create_plugin"
+
+[project.urls]
+Homepage = "https://github.com/qodalis-solutions/cli-server-python"
+Repository = "https://github.com/qodalis-solutions/cli-server-python"
+Issues = "https://github.com/qodalis-solutions/cli-server-python/issues"
+
+[tool.hatch.build.targets.wheel]
+packages = ["qodalis_cli_identity"]
+
+[tool.hatch.build.targets.sdist]
+include = ["qodalis_cli_identity/**"]

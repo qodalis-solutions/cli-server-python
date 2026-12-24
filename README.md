@@ -1394,6 +1394,8 @@ Each plugin is a separate package under [`plugins/`](plugins) with its own READM
 | Package | Import | Description |
 |---|---|---|
 | [`qodalis-cli-server-plugin-users`](plugins/users/README.md) | `qodalis_cli_users` | Sign-in, users, groups and permissions, sessions, API tokens; protects the whole server; mounts the audit plugin |
+| [`qodalis-cli-server-plugin-identity`](plugins/identity/README.md) | `qodalis_cli_identity` | Sign in with external providers on top of the users plugin: sign-in, sign-up and linked accounts, a provider contract (each provider is its own plugin); the API (`/api/v1/qcli/identity`) and terminal `identity`; links in memory |
+| [`qodalis-cli-server-plugin-identity-github`](plugins/identity-github/README.md) | `qodalis_cli_identity_github` | "Continue with GitHub" for the identity plugin: OAuth with PKCE, optional organization allow-list |
 | [`qodalis-cli-server-plugin-audit`](plugins/audit/README.md) | `qodalis_cli_audit` | Audit log and its API (`/api/v1/qcli/audit`), in memory or a store of your own |
 | [`qodalis-cli-server-plugin-admin`](plugins/admin/README.md) | `qodalis_cli_admin` | Qodalis Console at `/qcli/admin` and its API (status, configuration through the [config providers](#config-providers), logs) and the `admin` command |
 | [`qodalis-cli-server-plugin-jobs`](plugins/jobs/README.md) | `qodalis_cli_jobs` | Scheduled background jobs with history and logs; per-job `max_concurrent_runs` and overlap policy (skip, queue, cancel), retries holding their slot ([Concurrency](plugins/jobs/README.md#concurrency)) |
@@ -1465,7 +1467,7 @@ installed at runtime (those added in code still load). At startup (the app's lif
 `await result.server_plugins.ready()`), `<data dir>/server-plugins` is added to `sys.path` **after** the server's own
 packages, then every plugin loads in its declared **order** (the entry module's `order`, `CLI_PLUGIN_LOAD_ORDER`:
 `AUTH` 10 for the users plugin, `CONFIG_STORE` 20 for config-redis, `CORE` 30 for databases and the data explorer,
-`DEFAULT` 50, portal 60, `SOURCE` 70 for the data explorer sources; code plugins first on a tie). What an entry returns
+`DEFAULT` 50, portal 60, `SOURCE` 70 for the data explorer sources, identity 72 and the identity providers 73; code plugins first on a tie). What an entry returns
 is mounted (a plugin result with `prefix` and `router`) or added (a module). A plugin's declared dependencies
 ([below](#plugin-dependencies)) come first: a plugin required by another loads before it, and a plugin takes the lowest
 order of the plugins that require it (its *effective order*, which the `CONFIG_STORE` threshold uses). Without
@@ -1706,7 +1708,7 @@ Every package in this repository (`qodalis-cli-server`, `qodalis-cli-server-abst
 python -m venv .venv && source .venv/bin/activate
 pip install -e packages/abstractions/ -e plugins/filesystem/ -e plugins/filesystem-json/ \
     -e plugins/databases/ -e plugins/filesystem-sqlite/ -e plugins/filesystem-s3/ -e plugins/weather/ -e plugins/docker/ \
-    -e plugins/jobs/ -e plugins/content/ -e plugins/reports/ -e plugins/reports-xlsx/ -e plugins/reports-pdf/ -e plugins/messaging/ -e plugins/audit/ -e plugins/users/ -e plugins/admin/ -e plugins/config-redis/
+    -e plugins/jobs/ -e plugins/content/ -e plugins/reports/ -e plugins/reports-xlsx/ -e plugins/reports-pdf/ -e plugins/messaging/ -e plugins/audit/ -e plugins/users/ -e plugins/identity/ -e plugins/identity-github/ -e plugins/admin/ -e plugins/config-redis/
 pip install -e ".[test]"
 pytest tests/ plugins/aws/tests/ plugins/config-redis/tests/   # the suite CI runs (QCLI_TEST_REDIS adds a real Redis)
 ```

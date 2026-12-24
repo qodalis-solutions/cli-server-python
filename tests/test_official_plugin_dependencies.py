@@ -94,6 +94,8 @@ def test_declare_only_what_was_verified_in_their_code():
         "data-explorer-mysql": source,
         "data-explorer-postgres": source,
         "data-explorer-redis": source,
+        "identity": {"requires": {"users": "*"}},
+        "identity-github": {"requires": {"identity": "*"}},
         "messaging": {"optional": {"databases": "*"}},
         "data-explorer-sql": source,
         "portal": {"optional": {"docs": "*", "public-api": "*"}},
@@ -119,7 +121,8 @@ def test_load_in_the_same_order_as_before_in_any_order_added_nothing_blocked(rev
 
 
 def test_the_official_set_loads_in_the_same_order_without_the_optional_plugins():
-    nodes = [n for n in official_set() if n["id"] not in ("data-explorer", "users", "docs", "public-api")]
+    # (the identity plugins require the users plugin: they go with it)
+    nodes = [n for n in official_set() if n["id"] not in ("data-explorer", "users", "docs", "public-api", "identity", "identity-github")]
     resolution = resolve_plugin_dependencies(nodes)
     assert resolution.blocked == {}
     assert resolution.order == legacy(nodes)
