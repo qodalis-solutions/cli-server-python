@@ -182,7 +182,10 @@ async def guarded_fetch(
     other special addresses (a host's ``allow_private_webhook_hosts``).  The body is read only when ``max_body_bytes`` is set,
     up to that many bytes.  ``client`` is an ``httpx.AsyncClient`` (default: a new one that follows no redirect and reads no
     proxy setting); errors of the request are ``httpx.HTTPError``s.  Raises :class:`GuardedBlockedError` for a refused target."""
-    import httpx  # noqa: PLC0415 - only needed when a request is made
+    try:
+        import httpx  # noqa: PLC0415 - only needed when a request is made
+    except ImportError as err:
+        raise ImportError("guarded_fetch needs httpx: install the extra, pip install 'qodalis-cli-server-abstractions[http]'") from err
 
     parts, host = _target_of(url)
     send_url = url

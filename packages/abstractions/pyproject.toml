@@ -24,6 +24,10 @@ classifiers = [
     "Programming Language :: Python :: 3.13",
 ]
 
+[project.optional-dependencies]
+# ``guarded_fetch`` (guarded outgoing HTTP) needs an HTTP client; the packages that call it already depend on httpx
+http = ["httpx>=0.24"]
+
 [project.urls]
 Homepage = "https://github.com/qodalis-solutions/cli-server-python"
 Repository = "https://github.com/qodalis-solutions/cli-server-python"
