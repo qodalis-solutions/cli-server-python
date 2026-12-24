@@ -100,7 +100,7 @@ async def store(request):
         yield MemoryFlowsStore()
         return
     if request.param == "sqlite":
-        db = sqlite3.connect(":memory:")
+        db = sqlite3.connect(":memory:", check_same_thread=False)
         sql = SqlFlowsStore(sqlite_connection(db))
         await sql.ready()
         yield sql
@@ -702,7 +702,7 @@ class _RecordingSession:
 
 @pytest.fixture
 async def counted():
-    db = sqlite3.connect(":memory:")
+    db = sqlite3.connect(":memory:", check_same_thread=False)
     rec = Recording(sqlite_connection(db))
     sql = SqlFlowsStore(rec)
     await sql.ready()
@@ -794,7 +794,7 @@ async def test_the_active_run_count_is_one_grouped_query(counted):
 
 
 async def test_the_runs_table_has_the_indexes_of_the_contract_including_created_at_for_the_newest_first_listing():
-    db = sqlite3.connect(":memory:")
+    db = sqlite3.connect(":memory:", check_same_thread=False)
     sql = SqlFlowsStore(sqlite_connection(db))
     await sql.ready()
     names = sorted(r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'QcliFlowRuns' AND name LIKE 'IX_%'"))
@@ -827,7 +827,7 @@ async def test_a_batch_of_runs_is_one_transaction_multi_row_inserts_of_50_and_on
 
 
 async def test_a_runs_list_filtered_by_statuses_is_a_union_of_one_indexed_query_per_status_same_answers_as_memory():
-    db = sqlite3.connect(":memory:")
+    db = sqlite3.connect(":memory:", check_same_thread=False)
     rec = Recording(sqlite_connection(db))
     sql = SqlFlowsStore(rec)
     await sql.ready()
@@ -874,7 +874,7 @@ async def test_cancelling_a_waiting_run_sets_its_wake_at_to_the_epoch(store):
 
 
 async def test_the_migration_source_is_qcli_flows_and_the_tables_follow_the_prefix_options():
-    db = sqlite3.connect(":memory:")
+    db = sqlite3.connect(":memory:", check_same_thread=False)
     sql = SqlFlowsStore(sqlite_connection(db), table_prefix="Acme")
     await sql.ready()
     assert sql.migration_source.name == "qcli-flows"
@@ -888,7 +888,7 @@ async def test_the_migration_source_is_qcli_flows_and_the_tables_follow_the_pref
 # -- two stores on one SQLite file ---------------------------------------------------------------------------------------
 
 async def open_store(path: str, after: Optional[Callable] = None):
-    db = sqlite3.connect(path)
+    db = sqlite3.connect(path, check_same_thread=False)
     db.execute("PRAGMA busy_timeout = 5000")
     rec = Recording(sqlite_connection(db), after)
     sql = SqlFlowsStore(rec)

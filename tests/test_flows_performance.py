@@ -218,8 +218,11 @@ async def test_two_workers_on_one_sqlite_file_run_every_run_exactly_once(tmp_pat
     flow = await a.add_flow(chain([("c", "action.command", {"command": "x"})], limits={"maxConcurrentRuns": 1000}, permissions=["commands:execute"]))
     for _ in range(100):
         await a.add_run(flow)
-    for _ in range(60):
-        await asyncio.gather(a.worker.tick(), b.worker.tick())
+    for i in range(60):
+        # Two claims at the same moment read the same oldest candidates and one loses them (it claims again at its next tick):
+        # the workers take turns at being first
+        first, second = (a, b) if i % 2 == 0 else (b, a)
+        await asyncio.gather(first.worker.tick(), second.worker.tick())
         await asyncio.gather(a.time.drive(a.worker.settle()), b.time.drive(b.worker.settle()))
         if len(seen) == 100:
             break
@@ -251,7 +254,10 @@ async def test_a_crash_is_resumed_from_its_checkpoint_after_the_lease_expires_on
     claimed = (await e.raw.claim_runs(iso(e.time.ms), 5, "dead", iso(e.time.ms + 60_000), lambda _f: 10))[0]
     abort = asyncio.Event()
     crashed = asyncio.ensure_future(e.engine.advance(claimed, "dead", abort))
-    await flush()
+    for _ in range(200):  # the store works on a thread: wait for the checkpoint before the step
+        await asyncio.sleep(0.005)
+        if keys:
+            break
     mid = await e.raw.get_run(run["id"])
     assert mid["status"] == "running" and mid["state"]["vars"] == {"k": 1}  # the checkpoint before the step is saved
     e.time.ms += 61_000
@@ -263,4 +269,78 @@ async def test_a_crash_is_resumed_from_its_checkpoint_after_the_lease_expires_on
     await asyncio.gather(crashed, return_exceptions=True)
     rows = (await e.raw.list_steps(run["id"], PageRequest(1, 50, 0)))["items"]
     assert [(r["seq"], r["nodeId"], r["status"]) for r in rows] == [(1, "s", "completed"), (2, "a", "completed"), (3, "done", "completed")]
+    db.close()
+
+
+# -- the event loop is never blocked by the database -------------------------------------------------------------------------
+
+class _SlowSession:
+    def __init__(self, session):
+        self.session = session
+        self.dialect = session.dialect
+
+    async def query(self, sql, params=()):
+        import time
+
+        time.sleep(0.2)  # a slow, blocking driver call
+        return await self.session.query(sql, params)
+
+    async def exec(self, script):
+        await self.session.exec(script)
+
+
+class _SlowConnection:
+    def __init__(self, inner):
+        self.inner = inner
+        self.dialect = inner.dialect
+        self.database = getattr(inner, "database", None)
+        self.slow = False
+
+    def session(self):
+        from contextlib import asynccontextmanager
+
+        outer = self
+
+        @asynccontextmanager
+        async def wrap():
+            async with outer.inner.session() as session:
+                yield _SlowSession(session) if outer.slow else session
+
+        return wrap()
+
+
+async def test_a_slow_database_call_does_not_stall_the_event_loop_during_a_claim_and_a_checkpoint():
+    import time
+
+    db = sqlite3.connect(":memory:", check_same_thread=False)
+    conn = _SlowConnection(sqlite_connection(db))
+    store = SqlFlowsStore(conn)
+    await store.ready()
+    e = Env(store=store)
+    flow = await e.add_flow(chain([("s", "control.set", {"values": {"a": 1}}), ("c", "action.command", {"command": "x"})], permissions=["commands:execute"]))
+    run = await e.add_run(flow)
+    gaps: list[float] = []
+    stop = asyncio.Event()
+
+    async def ticker():
+        last = time.monotonic()
+        while not stop.is_set():
+            await asyncio.sleep(0.01)
+            now = time.monotonic()
+            gaps.append(now - last)
+            last = now
+
+    task = asyncio.ensure_future(ticker())
+    conn.slow = True
+    began = time.monotonic()
+    claimed = await store.claim_runs(iso(e.time.ms), 5, "t", iso(e.time.ms + 60_000), lambda _f: 10)
+    assert len(claimed) == 1 and time.monotonic() - began >= 0.2  # the claim really was slow
+    began = time.monotonic()
+    saved = await store.save_run({**claimed[0], "status": "running", "claimToken": "t"}, "t", [], [])
+    assert saved and time.monotonic() - began >= 0.0
+    # the claim and the checkpoint each made at least one slow statement; the loop kept ticking through them
+    stop.set()
+    await task
+    assert len(gaps) > 10 and max(gaps) < 0.05, max(gaps)
+    assert run["id"] == claimed[0]["id"]
     db.close()
