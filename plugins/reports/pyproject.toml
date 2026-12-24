@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "qodalis-cli-server-plugin-reports"
-version = "1.0.0b53"
+version = "1.0.0b54"
 description = "Reports for Qodalis CLI servers: define a report once (datasets, parameters, charts, tables), view it in the Console, export it as CSV, JSON, HTML or SVG and send it on a schedule"
 readme = "README.md"
 license = "MIT"

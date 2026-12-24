@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "qodalis-cli-server-plugin-identity"
-version = "1.0.0b53"
+version = "1.0.0b54"
 description = "Identity for Qodalis CLI servers: sign in, sign up and link accounts with external providers (GitHub and others, each its own plugin) on top of the users plugin"
 readme = "README.md"
 license = "MIT"
@@ -25,7 +25,7 @@ classifiers = [
 ]
 dependencies = [
     "qodalis-cli-server-abstractions>=1.0.0b53",
-    "qodalis-cli-server-plugin-users>=1.0.0b53",
+    "qodalis-cli-server-plugin-users>=1.0.0b54",
     "fastapi>=0.100.0",
     # See the databases plugin: FastAPI 0.165.x with opentelemetry-api>=1.46 raises TypeError on every request.
     "opentelemetry-api<1.46",
