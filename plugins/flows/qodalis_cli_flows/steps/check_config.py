@@ -8,7 +8,7 @@ from typing import Any, Optional
 
 from qodalis_cli_server_abstractions.js_compat import is_number, to_double
 
-from ..expression import FlowExpressionError, check_expression, check_template, compact_json, to_text
+from qodalis_cli_server_abstractions.expressions import FlowExpressionError, check_expression, check_template, compact_json, to_text
 from ..model import issue as make_issue, parse_duration
 
 __all__ = ["check_config", "check_input", "check_rendered_config", "cron_problem", "is_time_zone"]

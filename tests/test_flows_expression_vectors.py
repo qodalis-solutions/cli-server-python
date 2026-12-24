@@ -9,7 +9,7 @@ from datetime import datetime
 
 import pytest
 
-from qodalis_cli_flows.expression import FlowExpressionError, evaluate, render_template
+from qodalis_cli_server_abstractions.expressions import FlowExpressionError, evaluate, render_template
 
 _DOC = json.load(open(os.path.join(os.path.dirname(__file__), "fixtures", "flows", "2026-12-24-flows-expression-vectors.json"), encoding="utf-8"))
 _NOW = datetime.fromisoformat(_DOC["now"].replace("Z", "+00:00"))
