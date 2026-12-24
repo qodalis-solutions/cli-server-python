@@ -1,0 +1,164 @@
+"""MCP tools of the flows plugin (``flows_*``), registered on the server's MCP tool registry when the plugin is mounted.  Imported lazily
+(needs ``qodalis_cli``).  The permissions are the API's: the reads need ``flows:read``, ``flows_save_draft`` ``flows:edit``,
+``flows_publish`` and ``flows_set_enabled`` ``flows:publish``, ``flows_run``, ``flows_run_retry`` and ``flows_run_cancel`` ``flows:run``.
+There is no delete tool."""
+
+from __future__ import annotations
+
+import json
+from typing import Any, Awaitable, Callable, Dict
+
+from qodalis_cli.mcp import McpCallContext, McpTool, McpToolResult, object_schema
+
+from .controller import caller_from_auth
+from .errors import FlowsError
+from .service import FlowsPermissions as P
+from .service import FlowsService
+
+#: The longest ``flows_run`` waits for the run to finish (an MCP call should not hang).
+MCP_MAX_WAIT_MS = 60_000
+READ_ONLY = {"readOnlyHint": True}
+FINISHED = ("completed", "failed", "cancelled", "timed_out")
+Handler = Callable[[Dict[str, Any], McpCallContext], Awaitable[McpToolResult]]
+
+
+def _json(value: Any, text: str | None = None) -> McpToolResult:
+    structured = value if isinstance(value, dict) else {"items": value}
+    return McpToolResult(text=text if text is not None else json.dumps(value, indent=2, ensure_ascii=False), structured=structured)
+
+
+def _guarded(fn: Handler) -> Handler:
+    async def call(args: Dict[str, Any], context: McpCallContext) -> McpToolResult:
+        try:
+            return await fn(args, context)
+        except FlowsError as e:
+            body = e.to_body()
+            return McpToolResult(text=json.dumps(body), structured=body, is_error=True)
+        except Exception as e:  # noqa: BLE001 - the tool's error
+            return McpToolResult.error(str(e))
+
+    return call
+
+
+def _paging(args: Dict[str, Any]) -> Dict[str, Any]:
+    return {k: args[k] for k in ("page", "size") if args.get(k) is not None}
+
+
+class FlowsMcpToolProvider:
+    """``flows_list``, ``flows_get``, ``flows_steps``, ``flows_validate``, ``flows_save_draft``, ``flows_publish``, ``flows_set_enabled``,
+    ``flows_run``, ``flows_runs``, ``flows_run_get``, ``flows_run_retry``, ``flows_run_cancel``."""
+
+    name = "flows"
+
+    def __init__(self, service: FlowsService) -> None:
+        self.service = service
+
+    def get_tools(self, context: McpCallContext | None = None) -> list[McpTool]:
+        s = self.service
+
+        def caller(ctx: McpCallContext) -> Any:
+            return caller_from_auth(ctx.auth)
+
+        name = {"type": "string", "description": "The flow name (or id)"}
+        paging = {"page": {"type": "integer", "description": "Page, from 1", "default": 1}, "size": {"type": "integer", "description": "Rows per page (1-100)", "default": 20}}
+
+        async def list_(args: Dict[str, Any], ctx: McpCallContext) -> McpToolResult:
+            query = {k: v for k, v in {"q": args.get("q"), "enabled": args.get("enabled")}.items() if v is not None}
+            return _json(await s.list(caller(ctx), {**query, **_paging(args)}))
+
+        async def get(args: Dict[str, Any], ctx: McpCallContext) -> McpToolResult:
+            return _json(await s.get(caller(ctx), str(args.get("name") or "")))
+
+        async def steps(args: Dict[str, Any], ctx: McpCallContext) -> McpToolResult:
+            return _json(s.step_catalog(caller(ctx)))
+
+        async def validate(args: Dict[str, Any], ctx: McpCallContext) -> McpToolResult:
+            body = {"definition": args["definition"]} if args.get("definition") is not None else {}
+            return _json(await s.validate(caller(ctx), str(args.get("name") or ""), body))
+
+        async def save_draft(args: Dict[str, Any], ctx: McpCallContext) -> McpToolResult:
+            c = caller(ctx)
+            flow_name = str(args.get("name") or "")
+            exists = True
+            try:
+                await s.get(c, flow_name)
+            except FlowsError as err:
+                if err.code == "not_found":
+                    exists = False
+                else:
+                    raise
+            fields = {k: args[k] for k in ("title", "description", "definition") if k in args}
+            if not exists:
+                return _json(await s.create(c, {"name": flow_name, **fields}))
+            if "expectedRevision" in args:
+                fields["expectedRevision"] = args["expectedRevision"]
+            return _json(await s.save_draft(c, flow_name, fields))
+
+        async def publish(args: Dict[str, Any], ctx: McpCallContext) -> McpToolResult:
+            return _json(await s.publish(caller(ctx), str(args.get("name") or ""), {"note": args["note"]} if args.get("note") is not None else {}))
+
+        async def set_enabled(args: Dict[str, Any], ctx: McpCallContext) -> McpToolResult:
+            return _json(await s.set_enabled(caller(ctx), str(args.get("name") or ""), args.get("enabled") is True))
+
+        async def run(args: Dict[str, Any], ctx: McpCallContext) -> McpToolResult:
+            c = caller(ctx)
+            body: Dict[str, Any] = {"input": args.get("input")}
+            if args.get("draft") is True:
+                body["version"] = "draft"
+            started = await s.start_run(str(args.get("name") or ""), body, c)
+            if args.get("wait") is not True:
+                return _json(started, f"Run {started['runId']} is queued")
+            finished = await s.wait_for_run(c, started["runId"], timeout_ms=MCP_MAX_WAIT_MS)
+            listed = await s.steps(c, started["runId"], {"size": 100})
+            done = finished["status"] in FINISHED
+            summary = {k: v for k, v in finished.items() if k not in ("definition", "state")}
+            return _json({**summary, "finished": done, "steps": [{"nodeId": x["nodeId"], "type": x["type"], "status": x["status"], "error": x.get("error")} for x in listed["items"]]},
+                         f"Run {finished['id']}: {finished['status']}{'' if done else ' (still running)'}")
+
+        async def runs(args: Dict[str, Any], ctx: McpCallContext) -> McpToolResult:
+            query = {k: v for k, v in {"flow": args.get("flow"), "status": args.get("status")}.items() if v is not None}
+            return _json(await s.runs(caller(ctx), {**query, **_paging(args)}))
+
+        async def run_get(args: Dict[str, Any], ctx: McpCallContext) -> McpToolResult:
+            c = caller(ctx)
+            run_id = str(args.get("id") or "")
+            run_ = await s.run(c, run_id)
+            listed = await s.steps(c, run_id, {"size": 100})
+            return _json({**run_, "steps": listed["items"], "stepsTotal": listed["total"]})
+
+        async def retry(args: Dict[str, Any], ctx: McpCallContext) -> McpToolResult:
+            return _json(await s.retry(caller(ctx), str(args.get("id") or "")))
+
+        async def cancel(args: Dict[str, Any], ctx: McpCallContext) -> McpToolResult:
+            return _json(await s.cancel(caller(ctx), str(args.get("id") or "")))
+
+        run_id = {"id": {"type": "string", "description": "The run id"}}
+        return [
+            McpTool("flows_list", "Lists the flows (name, title, enabled, published version, trigger, last run), filtered by text or enabled state",
+                    object_schema({"q": {"type": "string", "description": "Text in the name or title"}, "enabled": {"type": "boolean"}, **paging}), _guarded(list_), [P.read], READ_ONLY),
+            McpTool("flows_get", "One flow with its draft definition (nodes and edges), draft revision and the problems of the draft",
+                    object_schema({"name": name}, ["name"]), _guarded(get), [P.read], READ_ONLY),
+            McpTool("flows_steps", "The step catalog: every step type with its config schema (JSON Schema), ports, group, availability and the permissions it needs. Read it before writing a flow",
+                    object_schema({}), _guarded(steps), [P.read], READ_ONLY),
+            McpTool("flows_validate", "Checks the draft of a flow, or a definition object given in `definition` (nothing is saved); returns { valid, issues } with code, field and message per problem",
+                    object_schema({"name": name, "definition": {"type": "object", "description": "A definition to check instead of the saved draft"}}, ["name"]), _guarded(validate), [P.read], READ_ONLY),
+            McpTool("flows_save_draft", "Creates a flow, or saves the draft of an existing one, from a definition object ({schema:1, nodes, edges}). Write the flow, validate it with flows_validate, save the draft, publish it with flows_publish, then run it with flows_run. For an existing flow pass expectedRevision (the draftRevision from flows_get)",
+                    object_schema({"name": {"type": "string", "description": "Lowercase letters, digits and dashes"}, "title": {"type": "string"}, "description": {"type": "string"},
+                                   "definition": {"type": "object", "description": "The flow definition: schema, nodes (id, type, config), edges (id, from, to, port)"},
+                                   "expectedRevision": {"type": "integer", "description": "The draftRevision you loaded; required to change an existing flow"}}, ["name", "definition"]),
+                    _guarded(save_draft), [P.edit]),
+            McpTool("flows_publish", "Publishes the draft as a new version (it must be valid; the publisher must hold every permission the definition lists); a published flow can be run and enabled",
+                    object_schema({"name": name, "note": {"type": "string", "description": "A note kept with the version"}}, ["name"]), _guarded(publish), [P.publish]),
+            McpTool("flows_set_enabled", "Enables or disables a published flow: while enabled its event and schedule triggers start runs",
+                    object_schema({"name": name, "enabled": {"type": "boolean"}}, ["name", "enabled"]), _guarded(set_enabled), [P.publish]),
+            McpTool("flows_run", "Runs a flow by hand with an optional input object (the published version, or the draft with draft: true). With wait: true it waits up to 60 seconds and returns the run and its steps statuses; otherwise it returns the run id, to read with flows_run_get",
+                    object_schema({"name": name, "input": {"type": "object", "description": "The input of the manual trigger"},
+                                   "draft": {"type": "boolean", "description": "Run the draft instead of the published version", "default": False},
+                                   "wait": {"type": "boolean", "description": "Wait for the run to finish (at most 60 s)", "default": False}}, ["name"]), _guarded(run), [P.run]),
+            McpTool("flows_runs", "Lists runs, newest first, filtered by flow name or status (queued, running, waiting, completed, failed, cancelled, timed_out)",
+                    object_schema({"flow": {"type": "string", "description": "A flow name"}, "status": {"type": "string", "description": "One status or a comma separated list"}, **paging}), _guarded(runs), [P.read], READ_ONLY),
+            McpTool("flows_run_get", "One run (status, input, output, error, state) with its first 100 steps (status, attempt, port, error per step)",
+                    object_schema(run_id, ["id"]), _guarded(run_get), [P.read], READ_ONLY),
+            McpTool("flows_run_retry", "Retries a failed or timed out run from the step that failed", object_schema(run_id, ["id"]), _guarded(retry), [P.run]),
+            McpTool("flows_run_cancel", "Cancels a run that has not finished; a running step gets the abort signal", object_schema(run_id, ["id"]), _guarded(cancel), [P.run]),
+        ]
