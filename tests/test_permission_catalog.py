@@ -40,6 +40,8 @@ CORE_NAMES = [
     "config:write",
     "audit:read",
     "audit:clear",
+    "events:read",
+    "events:publish",
 ]
 
 RATES = CliPermission(name="rates:read", description="Official exchange rates", group="Rates")

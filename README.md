@@ -427,6 +427,32 @@ from the server's file storage provider, wrapped by `create_cli_server` (`EventP
 filesystem API and the MCP `fs_*` tools share it, and `path`/`newPath` are the paths as the API takes and lists them. `command:executed` names the root processor and is not published for
 unknown commands.
 
+### Event envelope and catalog
+
+In-process subscribers receive each event with an envelope: `id` (UUID v4), `source` (the publisher, `core` unless set),
+`correlation_id` and `causation_id` (optional, to follow a chain of work) and `hops` (how many events caused this one,
+0 for a first event; a consumer that republishes passes `hops + 1`). Publishers set them with the keyword `options`:
+
+```python
+await event_bus.publish(
+    "invoice:paid", {"invoiceId": "inv-42"}, CliEventAudience(permission="billing:read"),
+    options=CliEventPublishOptions(source="billing", correlation_id="order-7", hops=1),
+)
+```
+
+The envelope is **not** part of the WebSocket message (a data field such as `id` would collide); the flat message
+above does not change.
+
+Plugins and the core declare the event types they publish; the catalog lists them. A plugin result's `events` is
+a list of `CliEventDeclaration(type, description, group, permission=None, schema=None, sample=None)` (`permission` is the
+audience's permission, `schema` a JSON Schema of the data, `sample` an example), added when the plugin is mounted.
+Declaring one type from two sources fails the mount (`ValueError`), naming both. The catalog is the plugin service
+`events.catalog` (`add(source, entries)`, `all()`, `find(type)`, `search(q)`).
+
+- `GET /api/v1/qcli/events/catalog?q=&page=&size=` (permission `events:read`) answers `{ items: [{ type, description, group, source, permission?, schema?, sample? }], total }`, sorted by type; `q` matches the type and the description, case-insensitively.
+- `events catalog [--q text] [--page n] [--size n] [--json]` lists it in the terminal (`events:read`).
+- `events publish <type> [--data <json>]` publishes an event (`events:publish`): the audience is the catalog entry's `permission` when the type declares one, else everyone.
+
 ## MCP Endpoint
 
 The server can expose **the whole system** to AI clients such as Claude Code as [MCP](https://modelcontextprotocol.io) tools: CLI commands, the filesystem API, the data explorer, background jobs and tools contributed by plugins — each with the same permissions as a CLI user. It works with or without the users plugin (which only supplies identities and API tokens).
