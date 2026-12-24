@@ -523,16 +523,31 @@ class SqlFlowsStore(FlowsStore):
 
         async def go(db: CliSqlSession, t: Table, q: Quote) -> int:
             existing = await self._dedup_exists(db, t, q, [r["dedupKey"] for r in runs if r.get("dedupKey")])
-            added = 0
+            fresh: list[Record] = []
             for run in runs:
                 key = run.get("dedupKey")
                 if key:
                     if key in existing:
                         continue
                     existing.add(key)
-                await self._insert_run_row(db, t, q, run)
-                added += 1
-            return added
+                fresh.append(run)
+            # Multi-row inserts of at most 50 rows (22 parameters a row, under every dialect's limit), then one last-run update per flow
+            for i in range(0, len(fresh), 50):
+                chunk = fresh[i:i + 50]
+                names = [n for n, _ in self._run_fields(chunk[0])]
+                row = f"(?, {_marks(len(names))})"
+                params: list[Any] = []
+                for run in chunk:
+                    params += [run["id"], *(v for _, v in self._run_fields(run))]
+                await db.query(f"INSERT INTO {t('FlowRuns')} ({q('Id')}, {self._cols(q, names)}) VALUES {', '.join(row for _ in chunk)}", params)
+            latest: dict[str, Record] = {}
+            for run in fresh:
+                seen = latest.get(run["flowId"])
+                if seen is None or (run.get("startedAt") or run["createdAt"]) >= (seen.get("startedAt") or seen["createdAt"]):
+                    latest[run["flowId"]] = run
+            for run in latest.values():
+                await self._touch_last_run(db, t, q, run)
+            return len(fresh)
 
         try:
             return await self._tx(go)
@@ -734,20 +749,41 @@ class SqlFlowsStore(FlowsStore):
             if flow_id:
                 where.append(f"{q('FlowId')} = ?")
                 params.append(flow_id)
-            if status is not None:
-                statuses = list(status) if isinstance(status, (list, tuple)) else [status]
-                where.append(f"{q('Status')} IN ({_marks(len(statuses))})")
-                params += statuses
             if from_:
                 where.append(f"{q('CreatedAt')} >= ?")
                 params.append(from_)
             if to:
                 where.append(f"{q('CreatedAt')} < ?")
                 params.append(to)
-            clause = f" WHERE {' AND '.join(where)}" if where else ""
-            total = _num((await db.query(f"SELECT COUNT(*) AS {q('N')} FROM {t('FlowRuns')}{clause}", params))[0]["N"])
-            sql, page = _paging(db.dialect, paging)
-            rows = await db.query(f"SELECT {self._cols(q, _RUN_LIST_COLUMNS)} FROM {t('FlowRuns')}{clause} ORDER BY {q('CreatedAt')} DESC, {q('Id')} DESC{sql}", [*params, *page])
+            statuses = [] if status is None else list(status) if isinstance(status, (list, tuple)) else [status]
+            paging_ = paging or PageRequest()
+            sql, page = _paging(db.dialect, paging_)
+            order = f"{q('CreatedAt')} DESC, {q('Id')} DESC"
+            cols = self._cols(q, _RUN_LIST_COLUMNS)
+            if len(statuses) >= 2:
+                # One query per status, each on the (Status, CreatedAt) index and cut at what the page can need, then the cut of the
+                # union: the cost follows the page and not the history (one ``Status IN (...)`` condition made planners sort every run)
+                def clause(extra: str) -> str:
+                    return " WHERE " + " AND ".join([extra, *where])
+
+                cut_sql, cut = _paging(db.dialect, PageRequest(1, paging_.skip + paging_.size, 0))
+                rows = await db.query(
+                    " UNION ALL ".join(
+                        f"SELECT {cols} FROM (SELECT {cols} FROM {t('FlowRuns')}{clause(q('Status') + ' = ?')} ORDER BY {order}{cut_sql}) AS {q(f's{i}')}" for i in range(len(statuses))
+                    ) + f" ORDER BY {order}{sql}",
+                    [*(v for st in statuses for v in (st, *params, *cut)), *page],
+                )
+                counted = await db.query(
+                    f"SELECT SUM({q('N')}) AS {q('N')} FROM (" + " UNION ALL ".join(f"SELECT COUNT(*) AS {q('N')} FROM {t('FlowRuns')}{clause(q('Status') + ' = ?')}" for _ in statuses) + f") AS {q('counts')}",
+                    [v for st in statuses for v in (st, *params)],
+                )
+                return {"items": [self._run_list(r) for r in rows], "total": _num(counted[0]["N"])}
+            if len(statuses) == 1:
+                where.append(f"{q('Status')} = ?")
+                params.append(statuses[0])
+            clause_all = f" WHERE {' AND '.join(where)}" if where else ""
+            total = _num((await db.query(f"SELECT COUNT(*) AS {q('N')} FROM {t('FlowRuns')}{clause_all}", params))[0]["N"])
+            rows = await db.query(f"SELECT {cols} FROM {t('FlowRuns')}{clause_all} ORDER BY {order}{sql}", [*params, *page])
             return {"items": [self._run_list(r) for r in rows], "total": total}
 
         return await self._run(go)
