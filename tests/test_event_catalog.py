@@ -91,7 +91,8 @@ def test_catalog_pages_and_filters_by_q():
         q = client.get(f"{V1}/events/catalog?q=NEEDLE")
         assert q.json() == {
             "items": [{"type": "mine:b", "description": "Needle here", "group": "Test", "source": "mine",
-                       "permission": "mine:read", "sample": {"n": 1}}],
+                       "audience": {"permission": "mine:read"}, "schema": {"type": "object", "properties": {"n": {"type": "number"}}},
+                       "sample": {"n": 1}}],
             "total": 1,
         }
         assert client.get(f"{V1}/events/catalog?size=500").status_code == 400
@@ -108,10 +109,10 @@ def test_catalog_needs_events_read_on_a_protected_server():
         assert client.get(f"{V1}/events/catalog", headers=bearer(tokens["root"])).status_code == 200
 
 
-def test_the_two_permissions_are_in_the_permission_catalog_group_events():
+def test_the_three_permissions_are_in_the_permission_catalog_group_events():
     cli = create_cli_server()
     names = [p.name for p in cli.builder.permissions.all() if p.group == "Events"]
-    assert names == ["events:read", "events:publish"]
+    assert names == ["events:read", "events:publish", "events:admin"]
 
 
 # ---------------------------------------------------------------------------
@@ -150,7 +151,7 @@ def test_events_publish_publishes_with_source_manual_and_the_catalog_entrys_audi
     assert (events[0].type, events[0].source, events[0].data, events[0].audience.permission, events[0].hops) == (
         "mine:secret", "manual", {"a": 1}, "mine:read", 0,
     )
-    assert (events[1].type, events[1].source) == ("free:thing", "manual") and events[1].audience.is_everyone
+    assert (events[1].type, events[1].source) == ("free:thing", "manual") and events[1].audience.internal
     assert len(events) == 2
 
 

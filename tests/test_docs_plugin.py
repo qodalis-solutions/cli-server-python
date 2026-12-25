@@ -10,7 +10,7 @@ from typing import Any, Callable, Iterator
 import pytest
 from fastapi.testclient import TestClient
 
-from qodalis_cli import create_cli_server
+from qodalis_cli import CliServerOptions, create_cli_server
 from qodalis_cli_docs import CliDocsBuilder, DocsPage, parse_page
 
 FIXTURE = Path(__file__).parent / "fixtures" / "docs"
@@ -80,7 +80,7 @@ def test_base_url_option():
 
 def test_base_url_from_the_request():
     builder = _builder()
-    result = create_cli_server()
+    result = create_cli_server(CliServerOptions(allowed_hosts=["docs.example.com"]))
     result.mount_plugin(builder.build())
     with TestClient(result.app, base_url="https://docs.example.com:8443") as client:
         markdown = client.get("/qcli/docs/pages/index").json()["markdown"]

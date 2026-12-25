@@ -106,14 +106,26 @@ def test_many_stdin_frames_in_a_row_all_reach_the_exec_in_order(start: Any) -> N
 
 
 def _manager_with_socket() -> tuple[Any, Any, "asyncio.Queue[str]"]:
-    from qodalis_cli.services.cli_event_socket_manager import CliEventSocketManager
+    from qodalis_cli.services.cli_event_socket_manager import CliEventSocketManager, _Client
 
     manager = CliEventSocketManager()
-    socket = object()
-    outbox: "asyncio.Queue[str]" = asyncio.Queue()
-    manager._clients.add(socket)  # type: ignore[arg-type]
-    manager._outboxes[socket] = outbox  # type: ignore[index]
-    return manager, socket, outbox
+    # a client without a send loop: what the bus writes for it waits in its outbox as (frame, size)
+    client = _Client(id="evt-1", websocket=object(), connected_at="", remote_address="test", identity=None, v2=False)  # type: ignore[arg-type]
+    manager._clients.add(client)
+    return manager, client, _Frames(client.outbox)
+
+
+class _Frames:
+    """The frames of a client's outbox as text."""
+
+    def __init__(self, outbox: "asyncio.Queue") -> None:
+        self.outbox = outbox
+
+    def empty(self) -> bool:
+        return self.outbox.empty()
+
+    def get_nowait(self) -> str:
+        return self.outbox.get_nowait()[0]
 
 
 def _event() -> CliEvent:
@@ -127,15 +139,15 @@ async def test_a_personalizer_that_raises_sends_nothing_to_that_socket() -> None
         raise RuntimeError("bug")
 
     manager.set_personalizer("x:changed", boom)
-    await manager.publish_event(_event())
+    await manager.deliver_event(_event())
     assert outbox.empty()
 
 
 async def test_the_first_personalizer_of_a_type_wins_a_second_owner_is_ignored(caplog: pytest.LogCaptureFixture) -> None:
     manager, _socket, outbox = _manager_with_socket()
-    manager.set_personalizer("x:changed", lambda m, p: {**m, "secret": "first"})
-    manager.set_personalizer("x:changed", lambda m, p: {**m, "secret": "second"})
-    await manager.publish_event(_event())
+    manager.set_personalizer("x:changed", lambda m, p: {**m, "secret": "first"}, "plugin-a")
+    manager.set_personalizer("x:changed", lambda m, p: {**m, "secret": "second"}, "plugin-b")
+    await manager.deliver_event(_event())
     assert '"secret": "first"' in outbox.get_nowait()
     assert any("already has a personalizer" in r.getMessage() for r in caplog.records)
 

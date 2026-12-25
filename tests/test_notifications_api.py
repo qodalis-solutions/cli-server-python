@@ -17,6 +17,7 @@ from qodalis_cli import CliServerOptions, create_cli_server
 from qodalis_cli_server_abstractions import CliNotificationKeys, CliPluginEntryInfo
 
 from .command_helpers import V1, add_users, protect, run_command
+from .event_helpers import declare
 
 NOTIF = f"{V1}/notifications"
 MARKER = "test:marker"
@@ -183,6 +184,7 @@ def notification_events(client: TestClient, cli: Any, ws: Any) -> list[dict[str,
     """The ``notification:changed`` messages received so far: the events published from synchronous code are
     delivered by tasks of the app's loop, so a marker published to everyone after they ran ends the read."""
     marker = f"{MARKER}-{next(_markers)}"
+    declare(cli, marker)
     client.portal.call(asyncio.sleep, 0.02)
     client.portal.call(cli.event_bus.publish, marker, {}, None)
     messages: list[dict[str, Any]] = []

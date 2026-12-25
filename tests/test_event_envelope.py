@@ -12,6 +12,8 @@ from qodalis_cli.services import CliEventBus
 from qodalis_cli_server_abstractions import CliEvent, CliEventPublishOptions, cli_event_bus_with_source
 from qodalis_cli_server_abstractions.plugin_entry import CliPluginEntryInfo
 
+from .event_helpers import declare
+
 UUID_V4 = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
 
 
@@ -75,6 +77,7 @@ async def test_the_websocket_message_has_no_envelope_fields():
 
 def test_the_events_socket_sends_the_flat_message_and_subscribers_get_the_envelope():
     result = create_cli_server()
+    declare(result, "a:one", "authenticated", "n")
     seen = record(result.event_bus)
     with TestClient(result.app) as client:
         with client.websocket_connect("/ws/v1/qcli/events") as ws:
@@ -123,10 +126,10 @@ async def test_an_event_a_plugin_publishes_carries_the_plugins_id_as_source():
     assert (events[0].type, events[0].source, events[0].data) == ("probe:done", "@x/probe", {"n": 1})
 
 
-async def test_an_explicit_source_wins():
+async def test_a_plugin_cannot_name_another_source_its_own_id_is_stamped():
     _cli, probe, events = mount_probe()
     await probe.bus.publish("probe:done", {}, None, options=CliEventPublishOptions(source="other", hops=2))
-    assert (events[0].source, events[0].hops) == ("other", 2)
+    assert (events[0].source, events[0].hops) == ("@x/probe", 2)
 
 
 async def test_the_hosts_bus_publishes_as_core():
