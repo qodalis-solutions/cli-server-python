@@ -87,12 +87,16 @@ class HostPolicy:
         """Whether the host this request was made to is accepted (no ``Host`` header: not a browser, accepted)."""
         if not self._enforced():
             return True
+        # The ``Host`` the connection carries must be allowed; with ``trust_proxy`` the forwarded host (used for building URLs) must be too (contract 23):
+        # a page cannot name an allowed host in a header it sets itself
         host = _header(scope, "host")
+        if host and not self.knows(host):
+            return False
         if trust_proxy:
             fwd = _header(scope, "x-forwarded-host")
             if fwd and fwd.split(",")[0].strip():
-                host = fwd.split(",")[0].strip()
-        return self.knows(host) if host else True
+                return self.knows(fwd.split(",")[0].strip())
+        return True
 
 
 def _header(scope: Any, name: str) -> Optional[str]:
