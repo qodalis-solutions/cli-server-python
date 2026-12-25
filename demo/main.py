@@ -59,6 +59,7 @@ from qodalis_cli_public_api import CliPublicApiBuilder, PublicApiQuota
 from qodalis_cli_docs import CliDocsBuilder
 from qodalis_cli_portal import CliPortalBuilder
 
+from demo_events import register_demo_events
 from demo_module import DemoModule
 from demo_reports import DEMO_REPORTS, RestJsonProvider, demo_signups, rest_sources, seed_demo_sales_data
 
@@ -606,6 +607,7 @@ def create_demo_server():  # noqa: ANN201
     result.mount_plugin(portal_plugin)
     result.demo_admin_plugin = admin_plugin  # type: ignore[attr-defined]
     result.demo_portal_plugin = portal_plugin  # type: ignore[attr-defined]
+    register_demo_events(result.builder.plugin_services.get("events.catalog"), result.event_bus)
     return result
 
 

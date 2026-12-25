@@ -5,6 +5,8 @@ servers, so their streams can be compared byte for byte (``tests/fixtures/output
 
 from __future__ import annotations
 
+import time
+
 from qodalis_cli import (
     CliCommandExample,
     CliCommandParameterDescriptor,
@@ -102,8 +104,52 @@ class CliDemoOutputCommandProcessor(CliCommandProcessor):
         return 0
 
 
+#: The bus the demo's commands publish on (set once the server is created).
+demo_event_bus: dict = {"current": None}
+
+
+class CliDemoFailEventProcessor(CliCommandProcessor):
+    """``demo fail-event``: publishes ``demo:fail``; the group ``demo.always-fails`` always fails on it, so after its attempts it is a dead letter."""
+
+    @property
+    def command(self) -> str:
+        return "fail-event"
+
+    @property
+    def description(self) -> str:
+        return "Publishes demo:fail; the group demo.always-fails fails on it until it is a dead letter"
+
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int | None:
+        bus = demo_event_bus["current"]
+        if bus is None:
+            return 1
+        await bus.publish("demo:fail", {"n": int(time.time() * 1000) % 1000})
+        out.success("Published demo:fail. The group demo.always-fails fails on it three times (5 s and 30 s apart), then it is a dead letter: events dead-letters --group demo.always-fails")
+        return 0
+
+
+class CliDemoOrderProcessor(CliCommandProcessor):
+    """``demo order``: publishes ``demo:order-placed``, which only holders of ``demo:read`` receive."""
+
+    @property
+    def command(self) -> str:
+        return "order"
+
+    @property
+    def description(self) -> str:
+        return "Publishes demo:order-placed (only holders of demo:read receive it)"
+
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int | None:
+        bus = demo_event_bus["current"]
+        if bus is None:
+            return 1
+        await bus.publish("demo:order-placed", {"orderId": f"o-{int(time.time() * 1000) % 10000}", "total": 42})
+        out.success("Published demo:order-placed.")
+        return 0
+
+
 class CliDemoCommandProcessor(CliCommandProcessor):
-    """``demo``: examples of what a server command can write (``demo output``)."""
+    """``demo``: examples of what a server command can write (``demo output``), and of events (``demo fail-event``, ``demo order``)."""
 
     @property
     def command(self) -> str:
@@ -115,8 +161,8 @@ class CliDemoCommandProcessor(CliCommandProcessor):
 
     @property
     def processors(self) -> list[ICliCommandProcessor]:
-        return [CliDemoOutputCommandProcessor()]
+        return [CliDemoOutputCommandProcessor(), CliDemoFailEventProcessor(), CliDemoOrderProcessor()]
 
     async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int | None:
-        out.text("Usage: demo output [--prompt]")
+        out.text("Usage: demo output [--prompt] | demo fail-event | demo order")
         return None
