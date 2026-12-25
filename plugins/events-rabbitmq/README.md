@@ -14,7 +14,7 @@ builder.add_plugin(events_rabbitmq_plugin_entry, {"url": "amqp://user:password@h
 |---|---|---|
 | `url` (secret) | `QCLI_RABBITMQ_URL` | `amqp://` or `amqps://` |
 | `secret` (secret) | `QCLI_EVENTS_SECRET` | signs every message (HMAC-SHA256); at least 32 characters, the same on every copy |
-| `exchange` | `qcli.events`, or `qcli.events.<id>` with a deployment id | the topic exchange, and the prefix of the queues |
+| `exchange` | `qcli.events.<id>` (the deployment id is `default` when not set) | the topic exchange, and the prefix of the queues |
 | `prefetch` | 10 | deliveries of a group one copy handles at once when the group sets no `parallel` |
 
 **Every deployment that shares a broker with another needs its own `deployment_id`** (option of `create_cli_server` or `QCLI_DEPLOYMENT_ID`; letters,
