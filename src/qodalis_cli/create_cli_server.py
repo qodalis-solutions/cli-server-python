@@ -1062,12 +1062,12 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
         )
 
     cors_mode = _configure_cors(app, opts, allowed_origins)
-    # Checked once origins are configured (also when added at runtime)
+    # Every socket the server opens checks the origin, with or without configured origins (contract 3A.4 and 23): a cross-site page cannot reach the
+    # logs or an anonymous shell of a server without sign-in
     app.add_middleware(
         WebSocketOriginMiddleware,
         allowed_origins=allowed_origins,
         trust_proxy=opts.shell.trust_proxy,
-        enabled=lambda: origins_configured or len(allowed_origins) > 0,
     )
 
     registry = CliCommandRegistry()
