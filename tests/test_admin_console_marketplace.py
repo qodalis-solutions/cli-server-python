@@ -258,7 +258,10 @@ def test_installs_the_newest_fitting_version_stored_registered_live_and_served(s
     js = h.client.get(page["entry"])
     assert js.status_code == 200
     assert re.match(r"^(text|application)/javascript", js.headers["content-type"])
-    assert js.headers["cache-control"] == "no-cache"
+    # asked for with its content hash (?v=), the file is immutable; without it, or with another hash, it is looked at every time
+    assert js.headers["cache-control"] == "public, max-age=31536000, immutable"
+    assert h.client.get(page["entry"].split("?")[0]).headers["cache-control"] == "no-cache"
+    assert h.client.get(page["entry"].split("?")[0] + "?v=000000000000").headers["cache-control"] == "no-cache"
     assert "version: '1.1.0'" in js.text
     assert h.client.get("/qcli/modules/jobs/extension.js", headers={"If-None-Match": js.headers["etag"]}).status_code == 304
     assert h.client.get(page["styles"][0]).headers["content-type"].startswith("text/css")
