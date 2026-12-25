@@ -307,6 +307,7 @@ class JobDefinitionsService:
                 registered.job.last_event = {"type": event.type, **({"id": event.id} if event.id else {}), "data": data, "timestamp": event.timestamp, "source": event.source}
                 try:
                     await self.scheduler.trigger(jid)
+                    self._count(jid, "started")
                     for _ in range(200):
                         if registered.job.last_event is None:
                             break
@@ -315,10 +316,22 @@ class JobDefinitionsService:
                     logger.debug("jobs: %s was not started by %s: %s", name, event.type, err)
                 except Exception as err:  # noqa: BLE001
                     failure = failure or err
+                    self._count(jid, "failed")
                 finally:
                     registered.job.last_event = None
         if failure is not None:
             raise failure
+
+    #: Tells the events subscribers service what an event did to a job (contract 27.1): ``count(job_id, "started" | "failed")``; set by the plugin once
+    #: it has the server's handle.
+    count: Optional[Callable[[str, str], None]] = None
+
+    def _count(self, job_id: str, outcome: str) -> None:
+        if self.count is not None:
+            try:
+                self.count(job_id, outcome)
+            except Exception:  # noqa: BLE001 - counting never fails a delivery
+                pass
 
     def _spawn(self, coro: Awaitable[Any]) -> None:
         task = asyncio.ensure_future(coro)

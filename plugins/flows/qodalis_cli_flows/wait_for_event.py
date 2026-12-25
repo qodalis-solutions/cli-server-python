@@ -15,7 +15,7 @@ from qodalis_cli_server_abstractions import FlowStepError, FlowStepWait, has_cli
 from qodalis_cli_server_abstractions.events import CliEventSubscribeOptions, check_event_trigger, event_triggers, trigger_requirement
 from qodalis_cli_server_abstractions.expressions import evaluate, is_truthy, parse_expression
 
-from .clock import iso_utc
+from .clock import iso_utc, spawn
 from .model import parse_duration
 from .steps.control import MAX_WAIT_MS
 from .store import FlowsStore
@@ -64,7 +64,9 @@ def _scalar_text(v: Any) -> str:
 
 class EventWaiters:
     def __init__(self, service: Callable[[], Any], store: FlowsStore, event_bus: Any, clock: Callable[[], datetime], logger: Any = None,
-                 events: Optional[Callable[[str], Any]] = None) -> None:
+                 events: Optional[Callable[[str], Any]] = None, count: Optional[Callable[[str, str], None]] = None) -> None:
+        #: Tells the events subscribers service what an event did to the flow of a run (contract 27.1): ``count(flow_id, "resumed" | "failed")``.
+        self.count = count
         self.service, self.store, self.bus, self.clock, self.logger, self.events = service, store, event_bus, clock, logger, events
         self._unsubscribe: Optional[Callable[[], None]] = None
         self._timer: Optional["asyncio.Task[None]"] = None
@@ -72,6 +74,17 @@ class EventWaiters:
         #: Events skipped for lack of a permission (counted, each run and type warned once).
         self.skipped = 0
         self._warned: set[str] = set()
+
+    async def _count_run(self, run_id: str, outcome: str) -> None:
+        """Tells the subscribers service what an event did to the flow of a run (one store read, only when something listens); never fails a delivery."""
+        if self.count is None:
+            return
+        try:
+            run = await self.store.get_run(run_id)
+            if run:
+                self.count(run["flowId"], outcome)
+        except Exception:  # noqa: BLE001
+            pass
 
     async def execute(self, ctx: Any) -> Any:
         c = ctx.config
@@ -205,7 +218,11 @@ class EventWaiters:
                 try:
                     # False: the run is no longer waiting there (it timed out or ended): the row goes either way
                     await self.service().signal(row["runId"], row["stepId"], int(row["tokenId"]), {"port": "out", "output": {"event": root}})
+                    if self.count is not None:
+                        spawn(self._count_run(row["runId"], "resumed"), lambda _e: None)
                 except Exception as err:  # noqa: BLE001
+                    if self.count is not None:
+                        spawn(self._count_run(row["runId"], "failed"), lambda _e: None)
                     # A store that failed is not a run that is gone: the row stays and the delivery fails, so the transport delivers the events again and the
                     # run is resumed (a lost resume would leave it to time out)
                     if self.logger is not None:
