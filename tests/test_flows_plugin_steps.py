@@ -152,3 +152,31 @@ async def test_docker_container_checks_action_and_permission_and_maps_statuses()
     await fails(step.execute(ctx({"container": "web", "action": "stop"})), "permission_denied")
     await fails(step.execute(ctx({"container": "locked", "action": "stop"}, "docker:manage")), "permission_denied")
     await fails(step.execute(ctx({"container": "ghost", "action": "stop"}, "docker:manage")), "config_error")
+
+
+@pytest.mark.asyncio
+async def test_databases_query_cannot_write_on_sqlite_by_keyword_check_or_by_the_database_itself() -> None:
+    from qodalis_cli_databases.flow_steps import run_read_only
+
+    conn = sqlite3.connect(":memory:")
+    conn.executescript("create table t(a integer); insert into t values (1),(2),(3);")
+    connection = sqlite_connection(conn)
+    db = NS(options=NS(connection=connection))
+    step = create_databases_flow_steps(lambda: NS(database=lambda name: db))[0]
+
+    def count() -> int:
+        return conn.execute("select count(*) from t").fetchone()[0]
+
+    # refused by the keyword check: a CTE delete, a write behind a comment, a second statement, select into
+    for sql in ("with x as (delete from t returning a) select * from x", "select 1 /* harmless */ ; delete from t", "-- note\ndelete from t", "select 1; select 2",
+                "select a into backup from t", "insert into t values (9)"):
+        await fails(step.execute(ctx({"connection": "main", "sql": sql}, "databases:query")), "config_error")
+        assert count() == 3, sql
+    # a word inside a string or a comment is not a statement
+    assert (await step.execute(ctx({"connection": "main", "sql": "select 'delete from t' as s -- drop table t"}, "databases:query"))).output["rows"] == [{"s": "delete from t"}]
+    # and when a write gets past the keyword check, the database refuses it: the query_only pragma is on while a read runs, and restored after
+    async with connection.session() as session:
+        with pytest.raises(Exception):
+            await run_read_only(session, "delete from t", [])
+        assert (await session.query("PRAGMA query_only"))[0]["query_only"] == 0
+    assert count() == 3

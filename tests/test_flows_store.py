@@ -1012,3 +1012,112 @@ async def test_actions_insert_get_list_update_with_the_revision_guard_delete_and
     assert await store.update_action(changed, 1) is False
     await store.delete_action("id-b")
     assert await store.get_action("b") is None and (await store.action_stamp())["count"] == 1
+
+
+# -- signals, tasks, webhook tokens and runners ---------------------------------------------------------------------------
+
+async def test_signal_run_delivers_a_result_to_a_run_parked_for_a_signal_once_and_makes_it_due(store: Any) -> None:
+    f = flow()
+    await store.insert_flow(f)
+
+    def parked(run_id: str, signal: bool) -> dict[str, Any]:
+        token = {"id": "t", "nodeId": "ask", "visit": 2, "attempt": 1, "wait": True, **({"signal": True} if signal else {})}
+        return run(f["id"], id=run_id, status="waiting", wakeAt="9999-12-31T23:59:59.999Z", state={"tokens": [token], "vars": {}, "steps": {}, "visits": {"ask": 2}, "stepCount": 1})
+
+    await store.insert_run(parked("r1", True))
+    await store.insert_run(parked("r2", False))
+    await store.insert_run(run(f["id"], id="r3"))
+    for args in (("r1", "ask", 1), ("r1", "x", 2), ("r2", "ask", 2), ("r3", "ask", 2), ("nope", "ask", 2)):
+        assert await store.signal_run(*args, {"port": "yes"}, at(50)) == "not_waiting", args
+    assert await store.signal_run("r1", "ask", 2, {"port": "yes", "output": {"a": 1}}, at(50)) == "delivered"
+    assert await store.signal_run("r1", "ask", 2, {"port": "no"}, at(60)) == "not_waiting"
+    read = await store.get_run("r1")
+    assert read["status"] == "waiting" and read["wakeAt"] == at(50) and read["state"]["tokens"][0]["result"] == {"port": "yes", "output": {"a": 1}}
+
+
+def _task(task_id: str, **over: Any) -> dict[str, Any]:
+    digits = "".join(c for c in task_id if c.isdigit())
+    return {"id": task_id, "runId": f"run-{task_id}", "flowId": "f", "flowName": "refunds", "nodeId": "approve", "visit": 1, "title": f"Task {task_id}", "description": None,
+            "form": [{"name": "note", "type": "text"}], "outcomes": [{"name": "approve"}, {"name": "reject"}], "actors": {"groups": ["finance"]}, "status": "open", "claimedBy": None,
+            "claimedAt": None, "completedBy": None, "completedAt": None, "outcome": None, "values": None, "comment": None, "dueAt": None, "remindAt": None,
+            "createdAt": at(int(digits) if digits else 1), **over}
+
+
+async def test_tasks_insert_once_per_visit_list_mine_count_claim_release_complete_close_reassign_due_and_reminders(store: Any) -> None:
+    ann, bob = {"id": "u-ann", "name": "ann"}, {"id": "u-bob", "name": "bob"}
+    assert await store.insert_task(_task("t1")) is True
+    assert await store.insert_task({**_task("t1x"), "runId": "run-t1"}) is False
+    await store.insert_task(_task("t2", actors={"users": ["Ann"]}))
+    await store.insert_task(_task("t3", actors={"permission": "flows:admin"}, dueAt=at(10), remindAt=at(5)))
+    await store.insert_task(_task("t4", actors={"groups": ["ops"]}))
+    assert await store.get_task("t1") == _task("t1")
+    assert (await store.get_task_by_visit("run-t2", "approve", 1))["id"] == "t2"
+    mine = {"userId": ann["id"], "keys": [{"kind": "group", "value": "finance"}, {"kind": "user", "value": "ann"}, {"kind": "permission", "value": "flows:admin"}]}
+    assert ids((await store.list_tasks(mine=mine, paging=paging()))["items"]) == ["t3", "t2", "t1"]
+    assert (await store.list_tasks(paging=paging()))["total"] == 4
+    assert ids((await store.list_tasks(mine=mine, flow="refunds", status=["open"], paging=paging(1, 2)))["items"]) == ["t3", "t2"]
+    assert (await store.list_tasks(flow="other", paging=paging()))["total"] == 0
+    by_run = await store.list_tasks(run="run-t2", paging=paging())
+    assert ids(by_run["items"]) == ["t2"] and by_run["total"] == 1
+    assert (await store.list_tasks(run="run-t2", mine=mine, status=["open"], paging=paging()))["total"] == 1
+    assert (await store.list_tasks(run="run-t4", mine=mine, paging=paging()))["total"] == 0
+    assert (await store.list_tasks(run="nope", paging=paging()))["total"] == 0
+    assert await store.count_tasks(mine) == {"open": 3, "claimedByMe": 0}
+    assert sorted(await store.open_task_permissions()) == ["flows:admin"]
+    assert await store.claim_task("t1", ann, at(20)) is True
+    assert await store.claim_task("t1", bob, at(21)) is False
+    assert await store.claim_task("t1", ann, at(22)) is True
+    assert (await store.get_task("t1"))["claimedBy"] == ann
+    assert await store.count_tasks(mine) == {"open": 3, "claimedByMe": 1}
+    assert (await store.list_tasks(mine={"userId": bob["id"], "keys": []}, paging=paging()))["total"] == 0
+    assert await store.release_task("t1", bob["id"]) is False
+    assert await store.release_task("t1", ann["id"]) is True
+    assert await store.release_task("t1", None) is False
+    await store.claim_task("t1", ann, at(23))
+    assert await store.complete_task("t1", bob, {"outcome": "approve", "values": None, "comment": None}, at(24)) is False
+    assert await store.complete_task("t1", ann, {"outcome": "approve", "values": {"note": "ok"}, "comment": "fine"}, at(25)) is True
+    assert await store.complete_task("t1", ann, {"outcome": "reject", "values": None, "comment": None}, at(26)) is False
+    done = await store.get_task("t1")
+    assert (done["status"], done["outcome"], done["values"], done["comment"], done["completedBy"], done["completedAt"]) == ("completed", "approve", {"note": "ok"}, "fine", ann, at(25))
+    assert await store.count_tasks(mine) == {"open": 2, "claimedByMe": 0}
+    assert await store.reassign_task("t4", {"users": ["bob"]}) is True
+    assert ids((await store.list_tasks(mine={"userId": bob["id"], "keys": [{"kind": "user", "value": "bob"}]}, paging=paging()))["items"]) == ["t4"]
+    assert (await store.list_tasks(mine={"userId": ann["id"], "keys": [{"kind": "group", "value": "ops"}]}, status=["open"], paging=paging()))["total"] == 0
+    assert len(await store.due_tasks(at(9), 10)) == 0
+    assert ids(await store.due_tasks(at(10), 10)) == ["t3"]
+    assert ids(await store.remindable_tasks(at(6), 10)) == ["t3"]
+    await store.clear_remind("t3")
+    assert len(await store.remindable_tasks(at(6), 10)) == 0
+    assert await store.close_task("t3", "expired", at(11)) is True
+    assert await store.close_task("t3", "cancelled", at(12)) is False
+    assert (await store.get_task("t3"))["status"] == "expired"
+    assert [(t["id"], t["status"]) for t in await store.close_tasks_of_run("run-t2", at(30))] == [("t2", "cancelled")]
+    assert await store.close_tasks_of_run("run-t2", at(31)) == []
+    assert await store.reassign_task("t2", {"users": ["x"]}) is False
+
+
+async def test_webhook_tokens_belong_to_one_flow_are_replaced_by_set_hook_and_go_with_the_flow(store: Any) -> None:
+    a, b = flow(name="a"), flow(name="b")
+    await store.insert_flow(a)
+    await store.insert_flow(b)
+    assert await store.hook_of_flow(a["id"]) is None and await store.flow_of_hook("x" * 64) is None
+    assert await store.set_hook(a["id"], "1" * 64, at(1)) is True
+    assert await store.hook_of_flow(a["id"]) == "1" * 64 and await store.flow_of_hook("1" * 64) == a["id"]
+    # a token is unique across flows
+    assert await store.set_hook(b["id"], "1" * 64, at(2)) is False
+    # rotating replaces the old token
+    assert await store.set_hook(a["id"], "2" * 64, at(3)) is True
+    assert await store.flow_of_hook("1" * 64) is None and await store.flow_of_hook("2" * 64) == a["id"]
+    await store.delete_flow(a["id"])
+    assert await store.flow_of_hook("2" * 64) is None
+
+
+async def test_runners_are_kept_with_the_flow_row_and_listed_without_the_document(store: Any) -> None:
+    f = flow(name="gated", runners={"users": ["ann"], "groups": ["ops"]})
+    await store.insert_flow(f)
+    assert (await store.get_flow(f["id"]))["runners"] == {"users": ["ann"], "groups": ["ops"]}
+    assert (await store.list_flows(paging=paging()))["items"][0]["runners"] == {"users": ["ann"], "groups": ["ops"]}
+    await store.set_flow_state(f["id"], {"runners": {"permission": "flows:run"}}, at(5))
+    assert (await store.get_flow(f["id"]))["runners"] == {"permission": "flows:run"}
+    await store.set_flow_state(f["id"], {"runners": None}, at(6))
+    assert (await store.get_flow(f["id"]))["runners"] is None
