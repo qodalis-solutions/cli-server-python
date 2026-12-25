@@ -141,7 +141,7 @@ def create_public_router(service: ContentService) -> APIRouter:
         home = service.public_base_url or origin(request)
         body = rss(service.feed_title, home, f"{origin(request)}{CONTENT_PUBLIC_PREFIX}/feed.xml", articles, link_of(request), names,
                    language, service.now(), service.feed_description)
-        return cached(request, body, "application/rss+xml", service.cache_max_age)
+        return cached(request, body, "application/rss+xml", service.cache_max_age, shared=bool(service.public_base_url and service.public_api_base_url))
 
     @get("/atom.xml")
     @guarded
@@ -150,12 +150,12 @@ def create_public_router(service: ContentService) -> APIRouter:
         home = service.public_base_url or origin(request)
         body = atom(service.feed_title, home, f"{origin(request)}{CONTENT_PUBLIC_PREFIX}/atom.xml", articles, link_of(request), names,
                     language, service.now())
-        return cached(request, body, "application/atom+xml", service.cache_max_age)
+        return cached(request, body, "application/atom+xml", service.cache_max_age, shared=bool(service.public_base_url and service.public_api_base_url))
 
     @get("/sitemap.xml")
     @guarded
     async def sitemap_xml(request: Request) -> Any:
         articles = await service.feed_articles(None, None, SITEMAP_LIMIT)
-        return cached(request, sitemap(articles, link_of(request)), "application/xml", service.cache_max_age)
+        return cached(request, sitemap(articles, link_of(request)), "application/xml", service.cache_max_age, shared=bool(service.public_base_url))
 
     return router

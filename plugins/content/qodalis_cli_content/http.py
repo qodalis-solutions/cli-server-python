@@ -63,10 +63,11 @@ def etag_of(body: bytes) -> str:
     return '"' + hashlib.sha256(body).hexdigest()[:32] + '"'
 
 
-def cached(request: Request, body: bytes, content_type: str, max_age: int, status_code: int = 200) -> Response:
-    """The response with ``ETag`` and ``Cache-Control: public, max-age``; ``304`` when ``If-None-Match`` has the tag."""
+def cached(request: Request, body: bytes, content_type: str, max_age: int, status_code: int = 200, shared: bool = True) -> Response:
+    """The response with ``ETag`` and ``Cache-Control: public, max-age``; ``304`` when ``If-None-Match`` has the tag.  ``shared`` false: the answer holds the
+    request's own scheme and host (no public URL to build it from), so it is sent ``no-store`` and never kept (contract 22)."""
     etag = etag_of(body)
-    headers = {"ETag": etag, "Cache-Control": f"public, max-age={max_age}"}
+    headers = {"ETag": etag, "Cache-Control": f"public, max-age={max_age}" if shared else "no-store"}
     match = request.headers.get("if-none-match")
     if match:
         wanted = {t.strip().removeprefix("W/") for t in match.split(",")}
