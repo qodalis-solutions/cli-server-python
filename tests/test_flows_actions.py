@@ -329,3 +329,14 @@ def test_several_instances_the_refresh_finds_another_instances_change() -> None:
         await b.dispose()
 
     asyncio.run(go())
+
+
+def test_a_timestamp_is_built_from_one_clock_read() -> None:
+    from datetime import datetime, timezone
+
+    from qodalis_cli_flows.actions.service import FlowActionsService
+
+    reads = iter([datetime(2026, 12, 25, 10, 0, 0, 999_000, tzinfo=timezone.utc), datetime(2026, 12, 25, 10, 0, 1, 0, tzinfo=timezone.utc)])
+    service = object.__new__(FlowActionsService)
+    service.clock = lambda: next(reads)
+    assert service._now() == "2026-12-25T10:00:00.999Z"
