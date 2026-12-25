@@ -44,6 +44,23 @@ from .actions import (
     run_command_action,
     run_http_action,
 )
+from .definitions import (
+    DefinitionDiff,
+    DefinitionLoadContext,
+    DefinitionReloadError,
+    DefinitionSource,
+    DefinitionSourceError,
+    DefinitionSourceNotFoundError,
+    DefinitionSourceState,
+    DefinitionSourceSync,
+    DefinitionTimer,
+    FileItem,
+    ResolvedDefinition,
+    directory_source,
+    files_source,
+    package_source,
+    sanitize_source_id,
+)
 from .flows import (
     FlowContext,
     FlowJsonSchema,
@@ -151,6 +168,21 @@ from .plugin_dependencies import *  # noqa: F401,F403 (plugin dependencies: rang
 from .plugin_dependencies import __all__ as _plugin_dependencies_all
 
 __all__ = [
+    "DefinitionDiff",
+    "DefinitionLoadContext",
+    "DefinitionReloadError",
+    "DefinitionSource",
+    "DefinitionSourceError",
+    "DefinitionSourceNotFoundError",
+    "DefinitionSourceState",
+    "DefinitionSourceSync",
+    "DefinitionTimer",
+    "FileItem",
+    "ResolvedDefinition",
+    "directory_source",
+    "files_source",
+    "package_source",
+    "sanitize_source_id",
     *_config_all,
     *_restart_all,
     *_plugin_entry_all,
