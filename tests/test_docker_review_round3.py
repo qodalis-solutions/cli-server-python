@@ -116,7 +116,7 @@ def test_a_change_without_a_principal_that_carries_a_foreign_origin_is_refused_4
 def test_the_exec_socket_refuses_a_foreign_origin_with_4403_under_allow_unprotected(start: Any) -> None:
     h = start()
     with h.client.websocket_connect(f"{EXEC}?container=web", headers={"Origin": "https://evil.example"}) as ws:
-        assert _drain(ws) == (4403, "cross-site requests are refused")
+        assert _drain(ws) == (4403, "origin not allowed")
     assert h.engine.calls("POST", "/containers/") == []
     with h.client.websocket_connect(f"{EXEC}?container=web", headers={"Origin": "http://testserver"}) as ws:
         assert ws.receive_json()["type"] == "ready"

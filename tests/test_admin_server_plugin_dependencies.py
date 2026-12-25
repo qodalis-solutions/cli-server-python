@@ -303,8 +303,8 @@ def test_the_dependency_graph_nodes_and_edges_with_their_status_the_installed_li
         b.add_installed_plugin(CliInstalledPlugin(id="cli-server-plugin-contacts", name="Contacts", version="1.3.0"))
         b.add_plugin(code_plugin("store", requires={"contacts": ">=1.2"}, optional={"search": "*"}))
         b.add_plugin(code_plugin("mailer", requires_capability=["messaging.email"]))
-        b.add_plugin(code_plugin("users", provides=["auth"]))
-        b.add_plugin(code_plugin("users-postgres", requires={"users": "before:*"}))
+        b.add_plugin(code_plugin("accounts", provides=["auth"]))
+        b.add_plugin(code_plugin("users-postgres", requires={"accounts": "before:*"}))
 
     h = start(net=shop(), lifespan=True, configure=configure)
     graph = h.client.get(f"{V1}/plugins/dependencies", headers=h.auth()).json()
@@ -316,7 +316,7 @@ def test_the_dependency_graph_nodes_and_edges_with_their_status_the_installed_li
         "id": "store", "package": "acme-cli-server-plugin-store", "version": "1.0.0", "status": "loaded", "source": "code",
         "provides": ["store"],
     }
-    assert node("users")["provides"] == ["users", "auth"]
+    assert node("accounts")["provides"] == ["accounts", "auth"]
     assert node("contacts") == {
         "id": "contacts", "package": "cli-server-plugin-contacts", "version": "1.3.0", "status": "loaded",
         "source": "host", "provides": ["contacts"],
@@ -331,7 +331,7 @@ def test_the_dependency_graph_nodes_and_edges_with_their_status_the_installed_li
             "from": "mailer", "to": "messaging.email", "kind": "capability", "capability": "messaging.email",
             "status": "missing", "message": "needs a plugin that provides messaging.email: none is installed",
         },
-        {"from": "users-postgres", "to": "users", "kind": "requires", "range": "*", "order": "before", "status": "ok", "version": "1.0.0"},
+        {"from": "users-postgres", "to": "accounts", "kind": "requires", "range": "*", "order": "before", "status": "ok", "version": "1.0.0"},
     ):
         assert edge in graph["edges"]
 
@@ -341,8 +341,8 @@ def test_the_dependency_graph_nodes_and_edges_with_their_status_the_installed_li
     def item(package: str) -> dict[str, Any]:
         return next(p for p in installed if p["id"] == package)
 
-    users = item("acme-cli-server-plugin-users")
-    assert (users["pluginId"], users["provides"], users["dependents"]) == ("users", ["auth"], ["users-postgres"])
+    users = item("acme-cli-server-plugin-accounts")
+    assert (users["pluginId"], users["provides"], users["dependents"]) == ("accounts", ["auth"], ["users-postgres"])
     mailer = item("acme-cli-server-plugin-mailer")
     assert (mailer["status"], mailer["requiresCapability"]) == ("needs-dependencies", ["messaging.email"])
     # every item has its pluginId; a host package its dependents
@@ -361,8 +361,8 @@ def test_the_dependency_graph_nodes_and_edges_with_their_status_the_installed_li
         "contacts >=1.2 | requires | ok | 1.3.0",
         "search | optional | missing | needs search: not installed",
     ])
-    assert run("admin plugins deps users") == "\n".join([
-        "users 1.0.0", "Status: loaded", "Source: code", "Required by: users-postgres", "Requires nothing.",
+    assert run("admin plugins deps accounts") == "\n".join([
+        "accounts 1.0.0", "Status: loaded", "Source: code", "Required by: users-postgres", "Requires nothing.",
     ])
     every = run("admin plugins deps")
     assert "store" in every
@@ -380,8 +380,8 @@ def test_the_dependency_graph_nodes_and_edges_with_their_status_the_installed_li
     two = h.run("admin plugins deps a b")
     assert (two.text, two.exit_code) == ("Error: name one plugin: admin plugins deps [id]", 1)
     assert h.run("admin plugins deps store").exit_code == 0
-    as_json = json.loads(run("admin plugins deps users --json"))
-    assert (as_json["node"]["id"], as_json["dependents"]) == ("users", ["users-postgres"])
+    as_json = json.loads(run("admin plugins deps accounts --json"))
+    assert (as_json["node"]["id"], as_json["dependents"]) == ("accounts", ["users-postgres"])
 
 
 def test_admin_plugins_install_with_the_plugins_it_requires_no_deps_remove_and_update_refuse_without_force(start):
