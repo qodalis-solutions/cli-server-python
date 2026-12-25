@@ -94,9 +94,15 @@ class CliCache:
         self._count(key).evictions += 1
 
     def use_store(self, store: Any) -> None:
-        """Replaces the store (a plugin's, while mounting; before the server starts)."""
+        """Replaces the store (a plugin's, while mounting).  A store set after the cache started (a plugin installed while the server runs) is started here."""
         self.store = store
         store.eviction_listener = self._on_eviction
+        host = getattr(self, "_host", None)
+        start = getattr(store, "start", None)
+        if host is not None and start is not None:
+            task = asyncio.ensure_future(start(host))
+            self._tasks.add(task)
+            task.add_done_callback(self._tasks.discard)
 
     # ------------------------------------------------------------------ plumbing
 
@@ -563,6 +569,7 @@ class CliCache:
 
         self.attach_bus(bus)
         host = CliCacheStoreHost(instance_id=instance_id, bus=bus)
+        self._host = host
         start = getattr(self.store, "start", None)
         if start is not None:
             await start(host)
