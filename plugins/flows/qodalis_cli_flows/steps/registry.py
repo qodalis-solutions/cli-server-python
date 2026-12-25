@@ -230,12 +230,12 @@ def register_built_in_steps(registry: FlowStepRegistry, schedule_available: Opti
         }, ["event", "timeout"]),
         output_schema=_object({"event": {"type": "object"}})))
     registry.register(FlowStepType(
-        type="action.command", title="Run a command", group="action", icon="💻",
+        type="action.command", secrets=True, title="Run a command", group="action", icon="💻",
         description="Runs a terminal command as the flow; a non-zero exit is the error `command_failed`", ports=["out"],
         required_permissions=["commands:execute"], config_schema=_object({"command": _string("Command", format="command")}, ["command"]),
         output_schema=_object({"exitCode": {"type": "integer"}, "outputs": {"type": "array"}, "text": {"type": "string"}})))
     registry.register(FlowStepType(
-        type="action.http", title="HTTP request", group="action", icon="🌐",
+        type="action.http", secrets=True, title="HTTP request", group="action", icon="🌐",
         description="Calls an HTTP API (public hosts only; `httpAllowedHosts` narrows them)", ports=["out"], required_permissions=["http:request"],
         config_schema=_object({
             "method": _string("Method", enum=["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"], default="GET"),

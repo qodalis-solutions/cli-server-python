@@ -160,3 +160,18 @@ async def test_a_flow_job_passes_its_templated_input_jobs_trigger_passes_params_
                                                                         permissions=["jobs:manage"], params=[{"name": "n", "type": "number", "default": 1}])})
     assert (await h.definitions.test(SYSTEM_JOBS_CALLER, "via-step"))["status"] == "completed"
     assert "echo hi Step 1" in h.ran
+
+
+async def test_a_job_reads_secrets_only_as_bare_references_and_only_in_its_command_and_http_kinds():
+    h = await build(True)
+
+    async def create(name: str, run: dict) -> Any:
+        return await h.definitions.create(SYSTEM_JOBS_CALLER, {"definition": job(name, run, permissions=["flows:run", "http:request"])})
+
+    with pytest.raises(Exception) as info:
+        await create("s1", {"type": "command", "commands": ["echo {{ upper(secrets.desk) }}"]})
+    assert "secret_expression" in json.dumps(getattr(info.value, "details", {}), default=str)
+    with pytest.raises(Exception) as info:
+        await create("s2", {"type": "flow", "flow": "x", "input": {"k": "{{ secrets.desk }}"}})
+    assert "secret_not_allowed" in json.dumps(getattr(info.value, "details", {}), default=str)
+    await create("s3", {"type": "http", "url": "https://example.test/x", "headers": {"A": "{{ secrets.desk }}"}})

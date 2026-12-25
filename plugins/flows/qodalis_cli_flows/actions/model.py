@@ -7,7 +7,8 @@ import re
 from typing import Any
 
 from qodalis_cli_server_abstractions.definitions import MAX_PARAMETERS, PARAMETER_NAME_PATTERN, canonicalize_parameters, parameters_to_schema, validate_parameters, validate_run_kind
-from qodalis_cli_server_abstractions.expressions import check_expression, check_template, expression_roots, parse_expression, parse_template
+from qodalis_cli_server_abstractions.expressions import (
+    SECRET_EXPRESSION_MESSAGE, check_expression, check_template, expression_roots, is_bare_secret_reference, parse_expression, parse_template, reads_secrets)
 
 __all__ = ["ACTION_NAME_PATTERN", "ACTION_PREFIX", "DEFAULT_ACTION_GROUP", "INPUT_NAME_PATTERN", "MAX_ACTION_INPUTS", "RUN_KINDS", "canonicalize_action", "config_schema_of", "required_permissions_of",
            "type_of_action", "validate_action"]
@@ -70,6 +71,8 @@ def _check_templates(value: Any, field: str, allowed: list[str], issues: list[Is
         for _text_part, node in parts:
             if node is not None:
                 expression_roots(node, roots)
+                if reads_secrets(node) and not is_bare_secret_reference(node):
+                    issues.append(_issue("secret_expression", field, f"{field}: {SECRET_EXPRESSION_MESSAGE}"))
         for root in sorted(roots):
             if root not in allowed:
                 issues.append(_issue("invalid_expression", field, f"{field}: {root} is not available here (use {', '.join(allowed)})"))

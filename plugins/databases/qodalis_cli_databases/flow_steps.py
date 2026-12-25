@@ -238,7 +238,7 @@ def create_databases_flow_steps(databases: Callable[[], Any]) -> list[FlowStepTy
         return FlowStepPort(port="out", output={"rows": rows[:limit] if truncated else rows, "rowCount": len(rows), "truncated": truncated})
 
     return [FlowStepType(
-        type="databases.query", title="Query a database", group="Databases", icon="🗄️",
+        type="databases.query", secrets=True, title="Query a database", group="Databases", icon="🗄️",
         description="Runs one SQL statement on a database of the databases plugin. Parameters are written @name in the SQL and bound from `parameters`. Read-only (a single SELECT-like "
                     "statement, in a read-only transaction where the database has one) unless `write` is on.",
         ports=["out"], required_permissions=["databases:query"],

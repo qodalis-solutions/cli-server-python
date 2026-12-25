@@ -20,6 +20,9 @@ from .js_compat import is_number, js_number_to_string, ordered_keys, to_double, 
 
 __all__ = [
     "FlowExpressionError",
+    "SECRET_EXPRESSION_MESSAGE",
+    "is_bare_secret_reference",
+    "reads_secrets",
     "MAX_EXPRESSION_DEPTH",
     "MAX_EXPRESSION_LENGTH",
     "check_expression",
@@ -789,10 +792,29 @@ def _run(node: Node, context: Any, now: Optional[Clock]) -> Any:
     return _run(node[2] if is_truthy(_run(node[1], context, now)) else node[3], context, now)
 
 
+SECRET_EXPRESSION_MESSAGE = 'secrets can only be read as secrets.NAME or secrets["NAME"], alone inside its {{ }}: no function, operator or index around it'
+
+
+def is_bare_secret_reference(node: Node) -> bool:
+    """Whether an expression is exactly ``secrets.<name>`` or ``secrets["<name>"]``: the one way to read a secret (contract section 22.2).  A secret never
+    goes through a function, an operator, a filter or an index, so a value derived from it cannot slip past the masking."""
+    if node[0] != "postfix" or node[1] != ("name", "secrets") or len(node[2]) != 1:
+        return False
+    op, arg = node[2][0]
+    return op == "member" or (op == "index" and arg[0] == "lit" and isinstance(arg[1], str))
+
+
+def reads_secrets(node: Node) -> bool:
+    """Whether an expression reads the root ``secrets`` at all."""
+    return "secrets" in expression_roots(node)
+
+
 def evaluate(expression: Any, context: Any, now: Optional[Clock] = None) -> Any:
-    """Evaluates an expression (its text, or an AST from :func:`parse_expression`) on a context.  Never raises for a parsed AST.
-    ``now`` is the engine clock ``now()`` reads (default: the system clock)."""
+    """Evaluates an expression (its text, or an AST from :func:`parse_expression`) on a context.  Raises only for a read of ``secrets`` that is not a
+    bare reference.  ``now`` is the engine clock ``now()`` reads (default: the system clock)."""
     ast = parse_expression(expression) if isinstance(expression, str) else expression
+    if reads_secrets(ast) and not is_bare_secret_reference(ast):
+        raise FlowExpressionError("expression_syntax", SECRET_EXPRESSION_MESSAGE, 1)
     return _run(ast, context, now)
 
 
