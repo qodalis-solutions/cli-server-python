@@ -1249,3 +1249,22 @@ async def test_tasks_go_with_their_runs_pruning_and_deleting_a_flow_delete_them_
     await store.delete_flow(f["id"])
     assert await store.get_task("mine") is None
     assert (await store.list_tasks(["open", "cancelled"], None, None, None, paging(1, 50)))["total"] == 0
+
+
+async def test_the_flow_row_is_written_when_a_run_starts_and_when_it_ends_not_at_every_checkpoint(store):
+    f = flow()
+    await store.insert_flow(f)
+    r = run(f["id"], createdAt=at(1))
+    await store.insert_run(r)
+    [mine] = await claim(store, at(10), 5, "mine")
+    assert (await store.get_flow(f["id"]))["lastRun"]["status"] == "queued"
+    # the first checkpoint sets startedAt: that is the start
+    await store.save_run({**mine, "startedAt": at(11)}, "mine")
+    last = (await store.get_flow(f["id"]))["lastRun"]
+    assert (last["id"], last["status"], last["startedAt"]) == (r["id"], "running", at(11))
+    # a wait and a later checkpoint leave the row alone
+    await store.save_run({**mine, "startedAt": at(11), "status": "waiting", "wakeAt": at(500), "claimToken": None, "leaseUntil": None}, "mine")
+    assert (await store.get_flow(f["id"]))["lastRun"]["status"] == "running"
+    [again] = await claim(store, at(600), 5, "again")
+    await store.save_run({**again, "startedAt": at(11), "status": "completed", "completedAt": at(601), "claimToken": None, "leaseUntil": None}, "again")
+    assert (await store.get_flow(f["id"]))["lastRun"]["status"] == "completed"

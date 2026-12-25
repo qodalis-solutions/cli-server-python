@@ -470,7 +470,9 @@ class MemoryFlowsStore(FlowsStore):
             rows[step["seq"]] = copy.deepcopy(step)
         if not rows:
             self._steps.pop(run["id"], None)
-        self._touch_last_run(run)
+        # As in the SQL store: the flow's last-run fields are written when a run starts and when it ends, not at every checkpoint
+        if (current.get("startedAt") is None and run.get("startedAt") is not None) or run["status"] in FINISHED_RUN_STATUSES:
+            self._touch_last_run(run)
         self._trim()
         return True
 
