@@ -123,6 +123,9 @@ def _check_value(schema: Schema, value: Any, path: str, out: list[dict[str, Any]
         if enum is not None and not any(isinstance(e, str) and e == value for e in enum):
             return bad(f"one of {_enum_text(enum)}")
         fmt = schema.get("format")
+        # A verbatim field is text, never a template (the step's own rule says what it may hold)
+        if schema.get("verbatim") is True:
+            return
         if fmt == "expression":
             err = check_expression(value)
             if err:

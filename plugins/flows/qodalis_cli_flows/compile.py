@@ -60,6 +60,9 @@ class CompiledGraph:
 def _compile_value(value: Any, schema: Optional[dict[str, Any]]) -> ConfigRenderer:
     schema = schema if isinstance(schema, dict) else None
     if isinstance(value, str):
+        # A verbatim field (the SQL of databases.query) is never a template: the text goes to the step as written
+        if schema and schema.get("verbatim") is True:
+            return lambda context, now: value
         if schema and schema.get("format") == "expression":
             if value.strip() == "":
                 return lambda context, now: ""

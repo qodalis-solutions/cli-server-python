@@ -936,6 +936,8 @@ def render_config(config: Any, schema: Optional[dict[str, Any]], context: Any, n
     """Renders a step's config before it runs: every string anywhere in it is a template, except a field whose schema says
     ``format: expression``, which is evaluated as one expression.  Keys are not rendered.  Raises :class:`FlowExpressionError`."""
     if isinstance(config, str):
+        if isinstance(schema, dict) and schema.get("verbatim") is True:
+            return config
         if isinstance(schema, dict) and schema.get("format") == "expression":
             return evaluate(config, context, now)
         if isinstance(schema, dict) and schema.get("format") == "command":
