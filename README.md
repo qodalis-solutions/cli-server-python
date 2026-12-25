@@ -567,6 +567,12 @@ await cache.delete_by_tag("rates")                      # also delete_by_prefix(
 cache.invalidate_on("rates:*", lambda event: ["rates"])  # tags to delete when a (broadcast) event arrives
 ```
 
+**Plugin identity is not a boundary against a hostile plugin.** The server stamps what a plugin publishes with the package the loader loaded, gives it its own cache namespace
+(`users` and `http` are refused to every other plugin), hands it a read-only event catalog and an outbox handle stamped with its package, and never hands it the root
+cache or `cache.local` through the `cache` service. That stops mistakes and plugins that follow the rules. It does not stop code that runs in the server's own process
+and chooses to reach for the host's objects: install only plugins you trust. Also: when several deployments share one Redis, set `deploymentId`, or the default prefix
+`qcli:cache:` also matches their `qcli:cache:<id>:` entries.
+
 Options: `ttl` (seconds, default `QCLI_CACHE_DEFAULT_TTL`; 0 or less: not stored), `sliding_ttl`, `tags` (at most 16), `stale_while_revalidate`,
 `factory_timeout` (default 30 s). `get_or_create` runs the factory once for concurrent callers (single flight; a shared store adds a lock), a failing
 factory caches nothing, and inside the stale window callers get the old value while one refresh runs. A value read before an invalidation is not stored
