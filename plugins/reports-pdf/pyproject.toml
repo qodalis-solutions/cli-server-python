@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "qodalis-cli-server-plugin-reports-pdf"
-version = "1.0.0b55"
+version = "1.0.0b56"
 description = "PDF and PNG export for the Qodalis CLI server reports plugin, through headless Chromium (Playwright)"
 readme = "README.md"
 license = "MIT"
