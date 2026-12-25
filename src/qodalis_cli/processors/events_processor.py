@@ -49,6 +49,9 @@ _PAGE = [
 _GROUP = CliCommandParameterDescriptor("group", "The group, such as flows.triggers", True, "string")
 
 
+MAX_TAIL_PATTERNS = 20
+
+
 def _printable(value: Any) -> str:
     """Control characters out of text printed to a terminal (an event is data someone published)."""
     return _CONTROL.sub(" ", str("" if value is None else value))
@@ -110,6 +113,16 @@ def _visible_to(event: CliEvent, caller: Any = None, anonymous: bool = False) ->
     return not event.audience.internal and audience_allows(event.audience, principal, True)
 
 
+def _may_see_fields(audience: Any) -> bool:
+    caller = get_cli_caller()
+    if caller is None or has_cli_permission(caller.permissions, ADMIN):
+        return True
+    from ..controllers.events_controller import _resolve_spec
+
+    principal = CliEventPrincipal(can=lambda p: has_cli_permission(caller.permissions, p), user_id=caller.user_id)
+    return audience_allows(_resolve_spec(audience), principal, True)
+
+
 def _paged(command: CliProcessCommand, rows: list) -> tuple:
     page = _int_arg(command, "page", 1, 1, 1_000_000)
     size = _int_arg(command, "size", 20, 1, 100)
@@ -129,7 +142,15 @@ class EventsCatalogProcessor(CliCommandProcessor):
         found = self._catalog.search(_text(command, "q"))
         page, size, items = _paged(command, found)
         if _flag(command, "json"):
-            out.text(json.dumps({"items": [e.to_dict() for e in items], "total": len(found)}, indent=2, ensure_ascii=False))
+            rows = []
+            for e in items:
+                row = e.to_dict()
+                # A type whose audience the caller is not in is listed without its fields (as the route does)
+                if not _may_see_fields(row.get("audience")):
+                    row.pop("schema", None)
+                    row.pop("sample", None)
+                rows.append(row)
+            out.text(json.dumps({"items": rows, "total": len(found)}, indent=2, ensure_ascii=False))
             return 0
         if not items:
             out.info("No events.")
@@ -262,6 +283,9 @@ class EventsTailProcessor(CliCommandProcessor, ICliStreamCommandProcessor):
             emit({"type": "text", "value": "Error: the event bus is not available"})
             return 1
         patterns = get_positionals(command) or ["*"]
+        if len(patterns) > MAX_TAIL_PATTERNS:
+            emit({"type": "text", "value": f"Error: at most {MAX_TAIL_PATTERNS} patterns"})
+            return 1
         # Who is tailing is fixed now: a handler runs in the publisher's context (or the transport's), so the ambient caller at delivery is someone else
         tailer = get_cli_caller()
         admin = _holds(ADMIN)

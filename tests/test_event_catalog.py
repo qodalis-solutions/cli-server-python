@@ -181,3 +181,31 @@ def test_events_publish_cannot_forge_user_deleted_or_any_event_another_plugin_de
         forged = run_command(client, cli, """events publish user:deleted --data '{"userId":"u1","username":"ann"}'""")
         assert forged.exit_code == 1 and "reserved" in forged.text
     assert events == []
+
+
+def test_the_catalog_command_json_lists_a_type_the_caller_is_not_in_without_its_fields_and_tail_takes_at_most_20_patterns():
+    import json as _json
+
+    cli = create_cli_server()
+    protect(cli)
+    with TestClient(cli.app) as client:
+        tokens = add_users(client, {"reader": ["events:read", "commands:execute"]})
+        cli.event_catalog.add("test", [decl("secret:thing", audience={"permission": "secret:read"}, sample={"hidden": "x"}),
+                                       decl("open:thing", audience="authenticated", sample={"shown": "y"})])
+        parsed = _json.loads(run_command(client, cli, "events catalog --q thing --json", tokens["reader"]).text)
+        rows = {r["type"]: r for r in parsed["items"]}
+        assert "schema" not in rows["secret:thing"] and "sample" not in rows["secret:thing"]
+        assert "schema" in rows["open:thing"]
+
+
+def test_tail_refuses_more_than_20_patterns():
+    import asyncio
+
+    from qodalis_cli.processors.events_processor import EventsTailProcessor
+    from qodalis_cli_server_abstractions import CliProcessCommand
+
+    emitted: list = []
+    tail = EventsTailProcessor(CliEventCatalog(), lambda: object())
+    command = CliProcessCommand(command="tail", value=" ".join(f"a{i}:*" for i in range(21)), chain_commands=[], args={"_": [f"a{i}:*" for i in range(21)]}, data=None)
+    assert asyncio.run(tail.handle_stream_async(command, emitted.append, asyncio.Event())) == 1
+    assert "at most 20" in emitted[0]["value"]
