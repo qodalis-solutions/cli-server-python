@@ -597,6 +597,7 @@ class AuthService:
             "userId": session.user_id,
             "username": session.user_name or None,
             "sessionId": session.id,
+            "actor": actor,
         }, permission=SESSIONS_READ)
 
     async def notify_user(self, user_id: str, message: dict[str, Any]) -> None:

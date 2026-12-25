@@ -118,31 +118,59 @@ async def test_claiming_a_batch_is_one_update_however_many_runs_it_takes():
     await e.stop()
 
 
+async def until(check, seconds: float = 20.0) -> None:
+    end = asyncio.get_running_loop().time() + seconds
+    while True:
+        value = check()
+        if asyncio.iscoroutine(value):
+            value = await value
+        if value:
+            return
+        if asyncio.get_running_loop().time() > end:
+            raise AssertionError("timed out waiting for the condition")
+        await asyncio.sleep(0.02)
+
+
 async def test_the_trigger_path_reads_no_document_matching_events_cost_one_dedup_read_one_insert_and_one_counter_update_per_batch():
-    e = await rig()
+    # The worker polls every 200 ms by default and the test waits for the deliveries: keep it out of the statements
+    e = await rig(interval=3_600_000, parallel=0)
     await e.worker.drain()
     for i in range(5):
         await e.publish(f"on-ping-{i}", steps_chain("control.set", 0, {"id": "trigger", "type": "trigger.event", "config": {"event": "perf:ping"}}))
     e.rec.reset()
     for i in range(100):
         await e.bus.publish("perf:ping", {"i": i})
+    # The runs are stored inside the group's deliveries (contract 21.4): wait for them, not for a background writer
+    await until(lambda: _run_total(e, 500))
     await e.triggers.flush()
     assert e.triggers.dropped == 0
-    statements = list(e.rec.statements)
-    assert (await e.store.list_runs(paging=PageRequest(1, 1, 0)))["total"] == 500
+    # (without the test's own polling of the run count)
+    statements = [s for s in e.rec.statements if not re.match(r'^SELECT COUNT\(\*\) AS "N" FROM "QcliFlowRuns"', s.strip()) and 'ORDER BY "CreatedAt" DESC, "Id" DESC LIMIT' not in s]
     # Reads: the dedup keys of a batch, and the grouped counters of the flows it touched; never a flow, version or run row
-    reads = [s for s in statements if kind(s) == "SELECT"]
+    # (the waits group reads its own table once per call of its batch handler: not the trigger path)
+    reads = [s for s in statements if kind(s) == "SELECT" and "QcliFlowEventWaits" not in s]
     for sql in reads:
         assert re.match(r'^SELECT ("DedupKey" FROM "QcliFlowRuns"|"FlowId", "Status", COUNT)', sql.strip()), sql
-    assert len(reads) <= 10
-    assert len([s for s in statements if s.strip().startswith('INSERT INTO "QcliFlowRuns"')]) <= 10
+    # Each delivered batch costs one dedup read, one insert and one counter read; the memory transport hands the events over in batches, not one by one
+    inserts = len([s for s in statements if s.strip().startswith('INSERT INTO "QcliFlowRuns"')])
+    dedup_reads = len([s for s in reads if s.strip().startswith('SELECT "DedupKey"')])
+    counter_reads = len(reads) - dedup_reads
+    batches = dedup_reads
+    assert 0 < batches < 100
+    # a batch of runs is one multi-row insert, or two when the driver's parameter limit splits it
+    assert batches <= inserts <= batches * 2
+    assert counter_reads == batches
     assert "QcliFlowVersions" not in "\n".join(statements)
-    # 500 starts in batches of at most 100: a handful of transactions, never one per event
-    assert len([s for s in statements if kind(s) == "BEGIN"]) <= 10
+    # one transaction per delivered batch
+    assert len([s for s in statements if kind(s) == "BEGIN"]) <= batches + 2
     await e.stop()
 
 
-async def test_the_start_queue_holds_10000_starts_and_the_writer_inserts_at_most_100_at_a_time():
+async def _run_total(e, n: int) -> bool:
+    return (await e.store.list_runs(paging=PageRequest(1, 1, 0)))["total"] == n
+
+
+async def test_a_burst_of_10500_events_is_stored_in_batches_of_at_most_100_inside_the_deliveries_without_a_start_dropped():
     assert MAX_PENDING_STARTS == 10_000 and INSERT_BATCH_SIZE == 100
     e = await rig()
     await e.worker.drain()
@@ -157,10 +185,11 @@ async def test_the_start_queue_holds_10000_starts_and_the_writer_inserts_at_most
     e.store.insert_runs = counted
     for i in range(10_500):
         await e.bus.publish("perf:burst", {"i": i})
-    assert e.triggers.peak_pending == 10_000
-    assert e.triggers.dropped == 500
-    await e.triggers.flush()
-    assert max(sizes) <= 100 and sum(sizes) == 10_000
+    await until(lambda: sum(sizes) == 10_500, 50)
+    # the deliveries wait for their inserts, so the start queue never fills (it protects the schedule writer)
+    assert e.triggers.dropped == 0
+    assert e.triggers.peak_pending <= 200
+    assert max(sizes) <= 100
     await e.stop()
 
 
