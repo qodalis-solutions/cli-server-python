@@ -1,0 +1,4443 @@
+[
+  {
+    "name": "default-step",
+    "intervalSeconds": 30,
+    "historyHours": 24,
+    "ticks": [
+      {
+        "t": 1796382780,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 1,
+            "memoryBytes": 1000000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 0,
+            "netTxBytes": 0,
+            "blockReadBytes": 0,
+            "blockWriteBytes": 0
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 0,
+            "netTxBytes": 0,
+            "blockReadBytes": 0,
+            "blockWriteBytes": 0
+          }
+        ]
+      },
+      {
+        "t": 1796382810,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 1.25,
+            "memoryBytes": 1001000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 100,
+            "netTxBytes": 50,
+            "blockReadBytes": 4096,
+            "blockWriteBytes": 512
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 1000,
+            "netTxBytes": 500,
+            "blockReadBytes": 40960,
+            "blockWriteBytes": 5120
+          }
+        ]
+      },
+      {
+        "t": 1796382840,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 1.5,
+            "memoryBytes": 1002000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 200,
+            "netTxBytes": 100,
+            "blockReadBytes": 8192,
+            "blockWriteBytes": 1024
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 2000,
+            "netTxBytes": 1000,
+            "blockReadBytes": 81920,
+            "blockWriteBytes": 10240
+          }
+        ]
+      },
+      {
+        "t": 1796382870,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 1.75,
+            "memoryBytes": 1003000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 300,
+            "netTxBytes": 150,
+            "blockReadBytes": 12288,
+            "blockWriteBytes": 1536
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 3000,
+            "netTxBytes": 1500,
+            "blockReadBytes": 122880,
+            "blockWriteBytes": 15360
+          }
+        ]
+      },
+      {
+        "t": 1796382900,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 2,
+            "memoryBytes": 1004000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 400,
+            "netTxBytes": 200,
+            "blockReadBytes": 16384,
+            "blockWriteBytes": 2048
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 4000,
+            "netTxBytes": 2000,
+            "blockReadBytes": 163840,
+            "blockWriteBytes": 20480
+          }
+        ]
+      }
+    ],
+    "now": 1796382900,
+    "query": {},
+    "expected": {
+      "enabled": true,
+      "intervalSeconds": 30,
+      "from": 1796379300,
+      "to": 1796382900,
+      "step": 30,
+      "series": [
+        {
+          "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "name": "db",
+          "points": [
+            [
+              1796382780,
+              2,
+              2000000,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              1796382810,
+              2,
+              2000000,
+              0,
+              1000,
+              500,
+              40960,
+              5120
+            ],
+            [
+              1796382840,
+              2,
+              2000000,
+              0,
+              2000,
+              1000,
+              81920,
+              10240
+            ],
+            [
+              1796382870,
+              2,
+              2000000,
+              0,
+              3000,
+              1500,
+              122880,
+              15360
+            ],
+            [
+              1796382900,
+              2,
+              2000000,
+              0,
+              4000,
+              2000,
+              163840,
+              20480
+            ]
+          ]
+        },
+        {
+          "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "name": "web",
+          "points": [
+            [
+              1796382780,
+              1,
+              1000000,
+              1073741824,
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              1796382810,
+              1.25,
+              1001000,
+              1073741824,
+              100,
+              50,
+              4096,
+              512
+            ],
+            [
+              1796382840,
+              1.5,
+              1002000,
+              1073741824,
+              200,
+              100,
+              8192,
+              1024
+            ],
+            [
+              1796382870,
+              1.75,
+              1003000,
+              1073741824,
+              300,
+              150,
+              12288,
+              1536
+            ],
+            [
+              1796382900,
+              2,
+              1004000,
+              1073741824,
+              400,
+              200,
+              16384,
+              2048
+            ]
+          ]
+        }
+      ],
+      "totals": [
+        [
+          1796382780,
+          3,
+          3000000,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          1796382810,
+          3.25,
+          3001000,
+          0,
+          1100,
+          550,
+          45056,
+          5632
+        ],
+        [
+          1796382840,
+          3.5,
+          3002000,
+          0,
+          2200,
+          1100,
+          90112,
+          11264
+        ],
+        [
+          1796382870,
+          3.75,
+          3003000,
+          0,
+          3300,
+          1650,
+          135168,
+          16896
+        ],
+        [
+          1796382900,
+          4,
+          3004000,
+          0,
+          4400,
+          2200,
+          180224,
+          22528
+        ]
+      ]
+    }
+  },
+  {
+    "name": "explicit-step-folds",
+    "intervalSeconds": 30,
+    "historyHours": 24,
+    "ticks": [
+      {
+        "t": 1796382660,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 1,
+            "memoryBytes": 1000000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 0,
+            "netTxBytes": 0,
+            "blockReadBytes": 0,
+            "blockWriteBytes": 0
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 0,
+            "netTxBytes": 0,
+            "blockReadBytes": 0,
+            "blockWriteBytes": 0
+          }
+        ]
+      },
+      {
+        "t": 1796382690,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 1.25,
+            "memoryBytes": 1001000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 100,
+            "netTxBytes": 50,
+            "blockReadBytes": 4096,
+            "blockWriteBytes": 512
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 1000,
+            "netTxBytes": 500,
+            "blockReadBytes": 40960,
+            "blockWriteBytes": 5120
+          }
+        ]
+      },
+      {
+        "t": 1796382720,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 1.5,
+            "memoryBytes": 1002000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 200,
+            "netTxBytes": 100,
+            "blockReadBytes": 8192,
+            "blockWriteBytes": 1024
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 2000,
+            "netTxBytes": 1000,
+            "blockReadBytes": 81920,
+            "blockWriteBytes": 10240
+          }
+        ]
+      },
+      {
+        "t": 1796382750,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 1.75,
+            "memoryBytes": 1003000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 300,
+            "netTxBytes": 150,
+            "blockReadBytes": 12288,
+            "blockWriteBytes": 1536
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 3000,
+            "netTxBytes": 1500,
+            "blockReadBytes": 122880,
+            "blockWriteBytes": 15360
+          }
+        ]
+      },
+      {
+        "t": 1796382780,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 2,
+            "memoryBytes": 1004000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 400,
+            "netTxBytes": 200,
+            "blockReadBytes": 16384,
+            "blockWriteBytes": 2048
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 4000,
+            "netTxBytes": 2000,
+            "blockReadBytes": 163840,
+            "blockWriteBytes": 20480
+          }
+        ]
+      },
+      {
+        "t": 1796382810,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 2.25,
+            "memoryBytes": 1005000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 500,
+            "netTxBytes": 250,
+            "blockReadBytes": 20480,
+            "blockWriteBytes": 2560
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 5000,
+            "netTxBytes": 2500,
+            "blockReadBytes": 204800,
+            "blockWriteBytes": 25600
+          }
+        ]
+      },
+      {
+        "t": 1796382840,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 2.5,
+            "memoryBytes": 1006000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 600,
+            "netTxBytes": 300,
+            "blockReadBytes": 24576,
+            "blockWriteBytes": 3072
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 6000,
+            "netTxBytes": 3000,
+            "blockReadBytes": 245760,
+            "blockWriteBytes": 30720
+          }
+        ]
+      },
+      {
+        "t": 1796382870,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 2.75,
+            "memoryBytes": 1007000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 700,
+            "netTxBytes": 350,
+            "blockReadBytes": 28672,
+            "blockWriteBytes": 3584
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 7000,
+            "netTxBytes": 3500,
+            "blockReadBytes": 286720,
+            "blockWriteBytes": 35840
+          }
+        ]
+      },
+      {
+        "t": 1796382900,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 3,
+            "memoryBytes": 1008000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 800,
+            "netTxBytes": 400,
+            "blockReadBytes": 32768,
+            "blockWriteBytes": 4096
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 8000,
+            "netTxBytes": 4000,
+            "blockReadBytes": 327680,
+            "blockWriteBytes": 40960
+          }
+        ]
+      }
+    ],
+    "now": 1796382900,
+    "query": {
+      "step": 120
+    },
+    "expected": {
+      "enabled": true,
+      "intervalSeconds": 30,
+      "from": 1796379300,
+      "to": 1796382900,
+      "step": 120,
+      "series": [
+        {
+          "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "name": "db",
+          "points": [
+            [
+              1796382600,
+              2,
+              2000000,
+              0,
+              1000,
+              500,
+              40960,
+              5120
+            ],
+            [
+              1796382720,
+              2,
+              2000000,
+              0,
+              5000,
+              2500,
+              204800,
+              25600
+            ],
+            [
+              1796382840,
+              2,
+              2000000,
+              0,
+              8000,
+              4000,
+              327680,
+              40960
+            ]
+          ]
+        },
+        {
+          "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "name": "web",
+          "points": [
+            [
+              1796382600,
+              1.13,
+              1000500,
+              1073741824,
+              100,
+              50,
+              4096,
+              512
+            ],
+            [
+              1796382720,
+              1.88,
+              1003500,
+              1073741824,
+              500,
+              250,
+              20480,
+              2560
+            ],
+            [
+              1796382840,
+              2.75,
+              1007000,
+              1073741824,
+              800,
+              400,
+              32768,
+              4096
+            ]
+          ]
+        }
+      ],
+      "totals": [
+        [
+          1796382600,
+          3.13,
+          3000500,
+          0,
+          1100,
+          550,
+          45056,
+          5632
+        ],
+        [
+          1796382720,
+          3.88,
+          3003500,
+          0,
+          5500,
+          2750,
+          225280,
+          28160
+        ],
+        [
+          1796382840,
+          4.75,
+          3007000,
+          0,
+          8800,
+          4400,
+          360448,
+          45056
+        ]
+      ]
+    }
+  },
+  {
+    "name": "default-step-24h",
+    "intervalSeconds": 30,
+    "historyHours": 24,
+    "ticks": [
+      {
+        "t": 1796318100,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 1,
+            "memoryBytes": 1000000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 0,
+            "netTxBytes": 0,
+            "blockReadBytes": 0,
+            "blockWriteBytes": 0
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 0,
+            "netTxBytes": 0,
+            "blockReadBytes": 0,
+            "blockWriteBytes": 0
+          }
+        ]
+      },
+      {
+        "t": 1796339700,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 1.25,
+            "memoryBytes": 1001000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 100,
+            "netTxBytes": 50,
+            "blockReadBytes": 4096,
+            "blockWriteBytes": 512
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 1000,
+            "netTxBytes": 500,
+            "blockReadBytes": 40960,
+            "blockWriteBytes": 5120
+          }
+        ]
+      },
+      {
+        "t": 1796361300,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 1.5,
+            "memoryBytes": 1002000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 200,
+            "netTxBytes": 100,
+            "blockReadBytes": 8192,
+            "blockWriteBytes": 1024
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 2000,
+            "netTxBytes": 1000,
+            "blockReadBytes": 81920,
+            "blockWriteBytes": 10240
+          }
+        ]
+      },
+      {
+        "t": 1796382900,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 1.75,
+            "memoryBytes": 1003000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 300,
+            "netTxBytes": 150,
+            "blockReadBytes": 12288,
+            "blockWriteBytes": 1536
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 3000,
+            "netTxBytes": 1500,
+            "blockReadBytes": 122880,
+            "blockWriteBytes": 15360
+          }
+        ]
+      }
+    ],
+    "now": 1796382900,
+    "query": {
+      "from": 1796296500,
+      "to": 1796382900
+    },
+    "expected": {
+      "enabled": true,
+      "intervalSeconds": 30,
+      "from": 1796296500,
+      "to": 1796382900,
+      "step": 600,
+      "series": [
+        {
+          "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "name": "db",
+          "points": [
+            [
+              1796317800,
+              2,
+              2000000,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              1796339400,
+              2,
+              2000000,
+              0,
+              1000,
+              500,
+              40960,
+              5120
+            ],
+            [
+              1796361000,
+              2,
+              2000000,
+              0,
+              2000,
+              1000,
+              81920,
+              10240
+            ],
+            [
+              1796382600,
+              2,
+              2000000,
+              0,
+              3000,
+              1500,
+              122880,
+              15360
+            ]
+          ]
+        },
+        {
+          "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "name": "web",
+          "points": [
+            [
+              1796317800,
+              1,
+              1000000,
+              1073741824,
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              1796339400,
+              1.25,
+              1001000,
+              1073741824,
+              100,
+              50,
+              4096,
+              512
+            ],
+            [
+              1796361000,
+              1.5,
+              1002000,
+              1073741824,
+              200,
+              100,
+              8192,
+              1024
+            ],
+            [
+              1796382600,
+              1.75,
+              1003000,
+              1073741824,
+              300,
+              150,
+              12288,
+              1536
+            ]
+          ]
+        }
+      ],
+      "totals": [
+        [
+          1796317800,
+          3,
+          3000000,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          1796339400,
+          3.25,
+          3001000,
+          0,
+          1100,
+          550,
+          45056,
+          5632
+        ],
+        [
+          1796361000,
+          3.5,
+          3002000,
+          0,
+          2200,
+          1100,
+          90112,
+          11264
+        ],
+        [
+          1796382600,
+          3.75,
+          3003000,
+          0,
+          3300,
+          1650,
+          135168,
+          16896
+        ]
+      ]
+    }
+  },
+  {
+    "name": "compaction-past-one-hour",
+    "intervalSeconds": 30,
+    "historyHours": 24,
+    "ticks": [
+      {
+        "t": 1796378900,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 1,
+            "memoryBytes": 1000000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 0,
+            "netTxBytes": 0,
+            "blockReadBytes": 0,
+            "blockWriteBytes": 0
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 0,
+            "netTxBytes": 0,
+            "blockReadBytes": 0,
+            "blockWriteBytes": 0
+          }
+        ]
+      },
+      {
+        "t": 1796379000,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 1.25,
+            "memoryBytes": 1001000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 100,
+            "netTxBytes": 50,
+            "blockReadBytes": 4096,
+            "blockWriteBytes": 512
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 1000,
+            "netTxBytes": 500,
+            "blockReadBytes": 40960,
+            "blockWriteBytes": 5120
+          }
+        ]
+      },
+      {
+        "t": 1796379100,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 1.5,
+            "memoryBytes": 1002000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 200,
+            "netTxBytes": 100,
+            "blockReadBytes": 8192,
+            "blockWriteBytes": 1024
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 2000,
+            "netTxBytes": 1000,
+            "blockReadBytes": 81920,
+            "blockWriteBytes": 10240
+          }
+        ]
+      },
+      {
+        "t": 1796379200,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 1.75,
+            "memoryBytes": 1003000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 300,
+            "netTxBytes": 150,
+            "blockReadBytes": 12288,
+            "blockWriteBytes": 1536
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 3000,
+            "netTxBytes": 1500,
+            "blockReadBytes": 122880,
+            "blockWriteBytes": 15360
+          }
+        ]
+      },
+      {
+        "t": 1796379300,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 2,
+            "memoryBytes": 1004000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 400,
+            "netTxBytes": 200,
+            "blockReadBytes": 16384,
+            "blockWriteBytes": 2048
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 4000,
+            "netTxBytes": 2000,
+            "blockReadBytes": 163840,
+            "blockWriteBytes": 20480
+          }
+        ]
+      },
+      {
+        "t": 1796379400,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 2.25,
+            "memoryBytes": 1005000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 500,
+            "netTxBytes": 250,
+            "blockReadBytes": 20480,
+            "blockWriteBytes": 2560
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 5000,
+            "netTxBytes": 2500,
+            "blockReadBytes": 204800,
+            "blockWriteBytes": 25600
+          }
+        ]
+      },
+      {
+        "t": 1796379500,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 2.5,
+            "memoryBytes": 1006000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 600,
+            "netTxBytes": 300,
+            "blockReadBytes": 24576,
+            "blockWriteBytes": 3072
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 6000,
+            "netTxBytes": 3000,
+            "blockReadBytes": 245760,
+            "blockWriteBytes": 30720
+          }
+        ]
+      },
+      {
+        "t": 1796379600,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 2.75,
+            "memoryBytes": 1007000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 700,
+            "netTxBytes": 350,
+            "blockReadBytes": 28672,
+            "blockWriteBytes": 3584
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 7000,
+            "netTxBytes": 3500,
+            "blockReadBytes": 286720,
+            "blockWriteBytes": 35840
+          }
+        ]
+      },
+      {
+        "t": 1796379700,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 3,
+            "memoryBytes": 1008000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 800,
+            "netTxBytes": 400,
+            "blockReadBytes": 32768,
+            "blockWriteBytes": 4096
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 8000,
+            "netTxBytes": 4000,
+            "blockReadBytes": 327680,
+            "blockWriteBytes": 40960
+          }
+        ]
+      },
+      {
+        "t": 1796379800,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 3.25,
+            "memoryBytes": 1009000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 900,
+            "netTxBytes": 450,
+            "blockReadBytes": 36864,
+            "blockWriteBytes": 4608
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 9000,
+            "netTxBytes": 4500,
+            "blockReadBytes": 368640,
+            "blockWriteBytes": 46080
+          }
+        ]
+      },
+      {
+        "t": 1796379900,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 3.5,
+            "memoryBytes": 1010000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 1000,
+            "netTxBytes": 500,
+            "blockReadBytes": 40960,
+            "blockWriteBytes": 5120
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 10000,
+            "netTxBytes": 5000,
+            "blockReadBytes": 409600,
+            "blockWriteBytes": 51200
+          }
+        ]
+      },
+      {
+        "t": 1796380000,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 3.75,
+            "memoryBytes": 1011000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 1100,
+            "netTxBytes": 550,
+            "blockReadBytes": 45056,
+            "blockWriteBytes": 5632
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 11000,
+            "netTxBytes": 5500,
+            "blockReadBytes": 450560,
+            "blockWriteBytes": 56320
+          }
+        ]
+      },
+      {
+        "t": 1796380100,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 4,
+            "memoryBytes": 1012000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 1200,
+            "netTxBytes": 600,
+            "blockReadBytes": 49152,
+            "blockWriteBytes": 6144
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 12000,
+            "netTxBytes": 6000,
+            "blockReadBytes": 491520,
+            "blockWriteBytes": 61440
+          }
+        ]
+      },
+      {
+        "t": 1796380200,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 4.25,
+            "memoryBytes": 1013000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 1300,
+            "netTxBytes": 650,
+            "blockReadBytes": 53248,
+            "blockWriteBytes": 6656
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 13000,
+            "netTxBytes": 6500,
+            "blockReadBytes": 532480,
+            "blockWriteBytes": 66560
+          }
+        ]
+      },
+      {
+        "t": 1796380300,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 4.5,
+            "memoryBytes": 1014000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 1400,
+            "netTxBytes": 700,
+            "blockReadBytes": 57344,
+            "blockWriteBytes": 7168
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 14000,
+            "netTxBytes": 7000,
+            "blockReadBytes": 573440,
+            "blockWriteBytes": 71680
+          }
+        ]
+      },
+      {
+        "t": 1796380400,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 4.75,
+            "memoryBytes": 1015000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 1500,
+            "netTxBytes": 750,
+            "blockReadBytes": 61440,
+            "blockWriteBytes": 7680
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 15000,
+            "netTxBytes": 7500,
+            "blockReadBytes": 614400,
+            "blockWriteBytes": 76800
+          }
+        ]
+      },
+      {
+        "t": 1796380500,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 5,
+            "memoryBytes": 1016000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 1600,
+            "netTxBytes": 800,
+            "blockReadBytes": 65536,
+            "blockWriteBytes": 8192
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 16000,
+            "netTxBytes": 8000,
+            "blockReadBytes": 655360,
+            "blockWriteBytes": 81920
+          }
+        ]
+      },
+      {
+        "t": 1796380600,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 5.25,
+            "memoryBytes": 1017000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 1700,
+            "netTxBytes": 850,
+            "blockReadBytes": 69632,
+            "blockWriteBytes": 8704
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 17000,
+            "netTxBytes": 8500,
+            "blockReadBytes": 696320,
+            "blockWriteBytes": 87040
+          }
+        ]
+      },
+      {
+        "t": 1796380700,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 5.5,
+            "memoryBytes": 1018000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 1800,
+            "netTxBytes": 900,
+            "blockReadBytes": 73728,
+            "blockWriteBytes": 9216
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 18000,
+            "netTxBytes": 9000,
+            "blockReadBytes": 737280,
+            "blockWriteBytes": 92160
+          }
+        ]
+      },
+      {
+        "t": 1796380800,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 5.75,
+            "memoryBytes": 1019000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 1900,
+            "netTxBytes": 950,
+            "blockReadBytes": 77824,
+            "blockWriteBytes": 9728
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 19000,
+            "netTxBytes": 9500,
+            "blockReadBytes": 778240,
+            "blockWriteBytes": 97280
+          }
+        ]
+      },
+      {
+        "t": 1796380900,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 6,
+            "memoryBytes": 1020000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 2000,
+            "netTxBytes": 1000,
+            "blockReadBytes": 81920,
+            "blockWriteBytes": 10240
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 20000,
+            "netTxBytes": 10000,
+            "blockReadBytes": 819200,
+            "blockWriteBytes": 102400
+          }
+        ]
+      },
+      {
+        "t": 1796381000,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 6.25,
+            "memoryBytes": 1021000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 2100,
+            "netTxBytes": 1050,
+            "blockReadBytes": 86016,
+            "blockWriteBytes": 10752
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 21000,
+            "netTxBytes": 10500,
+            "blockReadBytes": 860160,
+            "blockWriteBytes": 107520
+          }
+        ]
+      },
+      {
+        "t": 1796381100,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 6.5,
+            "memoryBytes": 1022000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 2200,
+            "netTxBytes": 1100,
+            "blockReadBytes": 90112,
+            "blockWriteBytes": 11264
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 22000,
+            "netTxBytes": 11000,
+            "blockReadBytes": 901120,
+            "blockWriteBytes": 112640
+          }
+        ]
+      },
+      {
+        "t": 1796381200,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 6.75,
+            "memoryBytes": 1023000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 2300,
+            "netTxBytes": 1150,
+            "blockReadBytes": 94208,
+            "blockWriteBytes": 11776
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 23000,
+            "netTxBytes": 11500,
+            "blockReadBytes": 942080,
+            "blockWriteBytes": 117760
+          }
+        ]
+      },
+      {
+        "t": 1796381300,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 7,
+            "memoryBytes": 1024000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 2400,
+            "netTxBytes": 1200,
+            "blockReadBytes": 98304,
+            "blockWriteBytes": 12288
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 24000,
+            "netTxBytes": 12000,
+            "blockReadBytes": 983040,
+            "blockWriteBytes": 122880
+          }
+        ]
+      },
+      {
+        "t": 1796381400,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 7.25,
+            "memoryBytes": 1025000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 2500,
+            "netTxBytes": 1250,
+            "blockReadBytes": 102400,
+            "blockWriteBytes": 12800
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 25000,
+            "netTxBytes": 12500,
+            "blockReadBytes": 1024000,
+            "blockWriteBytes": 128000
+          }
+        ]
+      },
+      {
+        "t": 1796381500,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 7.5,
+            "memoryBytes": 1026000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 2600,
+            "netTxBytes": 1300,
+            "blockReadBytes": 106496,
+            "blockWriteBytes": 13312
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 26000,
+            "netTxBytes": 13000,
+            "blockReadBytes": 1064960,
+            "blockWriteBytes": 133120
+          }
+        ]
+      },
+      {
+        "t": 1796381600,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 7.75,
+            "memoryBytes": 1027000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 2700,
+            "netTxBytes": 1350,
+            "blockReadBytes": 110592,
+            "blockWriteBytes": 13824
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 27000,
+            "netTxBytes": 13500,
+            "blockReadBytes": 1105920,
+            "blockWriteBytes": 138240
+          }
+        ]
+      },
+      {
+        "t": 1796381700,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 8,
+            "memoryBytes": 1028000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 2800,
+            "netTxBytes": 1400,
+            "blockReadBytes": 114688,
+            "blockWriteBytes": 14336
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 28000,
+            "netTxBytes": 14000,
+            "blockReadBytes": 1146880,
+            "blockWriteBytes": 143360
+          }
+        ]
+      },
+      {
+        "t": 1796381800,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 8.25,
+            "memoryBytes": 1029000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 2900,
+            "netTxBytes": 1450,
+            "blockReadBytes": 118784,
+            "blockWriteBytes": 14848
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 29000,
+            "netTxBytes": 14500,
+            "blockReadBytes": 1187840,
+            "blockWriteBytes": 148480
+          }
+        ]
+      },
+      {
+        "t": 1796381900,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 8.5,
+            "memoryBytes": 1030000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 3000,
+            "netTxBytes": 1500,
+            "blockReadBytes": 122880,
+            "blockWriteBytes": 15360
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 30000,
+            "netTxBytes": 15000,
+            "blockReadBytes": 1228800,
+            "blockWriteBytes": 153600
+          }
+        ]
+      },
+      {
+        "t": 1796382000,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 8.75,
+            "memoryBytes": 1031000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 3100,
+            "netTxBytes": 1550,
+            "blockReadBytes": 126976,
+            "blockWriteBytes": 15872
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 31000,
+            "netTxBytes": 15500,
+            "blockReadBytes": 1269760,
+            "blockWriteBytes": 158720
+          }
+        ]
+      },
+      {
+        "t": 1796382100,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 9,
+            "memoryBytes": 1032000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 3200,
+            "netTxBytes": 1600,
+            "blockReadBytes": 131072,
+            "blockWriteBytes": 16384
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 32000,
+            "netTxBytes": 16000,
+            "blockReadBytes": 1310720,
+            "blockWriteBytes": 163840
+          }
+        ]
+      },
+      {
+        "t": 1796382200,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 9.25,
+            "memoryBytes": 1033000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 3300,
+            "netTxBytes": 1650,
+            "blockReadBytes": 135168,
+            "blockWriteBytes": 16896
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 33000,
+            "netTxBytes": 16500,
+            "blockReadBytes": 1351680,
+            "blockWriteBytes": 168960
+          }
+        ]
+      },
+      {
+        "t": 1796382300,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 9.5,
+            "memoryBytes": 1034000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 3400,
+            "netTxBytes": 1700,
+            "blockReadBytes": 139264,
+            "blockWriteBytes": 17408
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 34000,
+            "netTxBytes": 17000,
+            "blockReadBytes": 1392640,
+            "blockWriteBytes": 174080
+          }
+        ]
+      },
+      {
+        "t": 1796382400,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 9.75,
+            "memoryBytes": 1035000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 3500,
+            "netTxBytes": 1750,
+            "blockReadBytes": 143360,
+            "blockWriteBytes": 17920
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 35000,
+            "netTxBytes": 17500,
+            "blockReadBytes": 1433600,
+            "blockWriteBytes": 179200
+          }
+        ]
+      },
+      {
+        "t": 1796382500,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 10,
+            "memoryBytes": 1036000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 3600,
+            "netTxBytes": 1800,
+            "blockReadBytes": 147456,
+            "blockWriteBytes": 18432
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 36000,
+            "netTxBytes": 18000,
+            "blockReadBytes": 1474560,
+            "blockWriteBytes": 184320
+          }
+        ]
+      },
+      {
+        "t": 1796382600,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 10.25,
+            "memoryBytes": 1037000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 3700,
+            "netTxBytes": 1850,
+            "blockReadBytes": 151552,
+            "blockWriteBytes": 18944
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 37000,
+            "netTxBytes": 18500,
+            "blockReadBytes": 1515520,
+            "blockWriteBytes": 189440
+          }
+        ]
+      },
+      {
+        "t": 1796382700,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 10.5,
+            "memoryBytes": 1038000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 3800,
+            "netTxBytes": 1900,
+            "blockReadBytes": 155648,
+            "blockWriteBytes": 19456
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 38000,
+            "netTxBytes": 19000,
+            "blockReadBytes": 1556480,
+            "blockWriteBytes": 194560
+          }
+        ]
+      },
+      {
+        "t": 1796382800,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 10.75,
+            "memoryBytes": 1039000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 3900,
+            "netTxBytes": 1950,
+            "blockReadBytes": 159744,
+            "blockWriteBytes": 19968
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 39000,
+            "netTxBytes": 19500,
+            "blockReadBytes": 1597440,
+            "blockWriteBytes": 199680
+          }
+        ]
+      },
+      {
+        "t": 1796382900,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 11,
+            "memoryBytes": 1040000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 4000,
+            "netTxBytes": 2000,
+            "blockReadBytes": 163840,
+            "blockWriteBytes": 20480
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 40000,
+            "netTxBytes": 20000,
+            "blockReadBytes": 1638400,
+            "blockWriteBytes": 204800
+          }
+        ]
+      },
+      {
+        "t": 1796383000,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 11.25,
+            "memoryBytes": 1041000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 4100,
+            "netTxBytes": 2050,
+            "blockReadBytes": 167936,
+            "blockWriteBytes": 20992
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 41000,
+            "netTxBytes": 20500,
+            "blockReadBytes": 1679360,
+            "blockWriteBytes": 209920
+          }
+        ]
+      }
+    ],
+    "now": 1796383000,
+    "query": {
+      "from": 1796378700,
+      "to": 1796379900,
+      "step": 100
+    },
+    "expected": {
+      "enabled": true,
+      "intervalSeconds": 30,
+      "from": 1796378700,
+      "to": 1796379900,
+      "step": 100,
+      "series": [
+        {
+          "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "name": "db",
+          "points": [
+            [
+              1796378700,
+              2,
+              2000000,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              1796379000,
+              2,
+              2000000,
+              0,
+              3000,
+              1500,
+              122880,
+              15360
+            ],
+            [
+              1796379300,
+              2,
+              2000000,
+              0,
+              4000,
+              2000,
+              163840,
+              20480
+            ],
+            [
+              1796379400,
+              2,
+              2000000,
+              0,
+              5000,
+              2500,
+              204800,
+              25600
+            ],
+            [
+              1796379500,
+              2,
+              2000000,
+              0,
+              6000,
+              3000,
+              245760,
+              30720
+            ],
+            [
+              1796379600,
+              2,
+              2000000,
+              0,
+              7000,
+              3500,
+              286720,
+              35840
+            ],
+            [
+              1796379700,
+              2,
+              2000000,
+              0,
+              8000,
+              4000,
+              327680,
+              40960
+            ],
+            [
+              1796379800,
+              2,
+              2000000,
+              0,
+              9000,
+              4500,
+              368640,
+              46080
+            ],
+            [
+              1796379900,
+              2,
+              2000000,
+              0,
+              10000,
+              5000,
+              409600,
+              51200
+            ]
+          ]
+        },
+        {
+          "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "name": "web",
+          "points": [
+            [
+              1796378700,
+              1,
+              1000000,
+              1073741824,
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              1796379000,
+              1.5,
+              1002000,
+              1073741824,
+              300,
+              150,
+              12288,
+              1536
+            ],
+            [
+              1796379300,
+              2,
+              1004000,
+              1073741824,
+              400,
+              200,
+              16384,
+              2048
+            ],
+            [
+              1796379400,
+              2.25,
+              1005000,
+              1073741824,
+              500,
+              250,
+              20480,
+              2560
+            ],
+            [
+              1796379500,
+              2.5,
+              1006000,
+              1073741824,
+              600,
+              300,
+              24576,
+              3072
+            ],
+            [
+              1796379600,
+              2.75,
+              1007000,
+              1073741824,
+              700,
+              350,
+              28672,
+              3584
+            ],
+            [
+              1796379700,
+              3,
+              1008000,
+              1073741824,
+              800,
+              400,
+              32768,
+              4096
+            ],
+            [
+              1796379800,
+              3.25,
+              1009000,
+              1073741824,
+              900,
+              450,
+              36864,
+              4608
+            ],
+            [
+              1796379900,
+              3.5,
+              1010000,
+              1073741824,
+              1000,
+              500,
+              40960,
+              5120
+            ]
+          ]
+        }
+      ],
+      "totals": [
+        [
+          1796378700,
+          3,
+          3000000,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          1796379000,
+          3.5,
+          3002000,
+          0,
+          3300,
+          1650,
+          135168,
+          16896
+        ],
+        [
+          1796379300,
+          4,
+          3004000,
+          0,
+          4400,
+          2200,
+          180224,
+          22528
+        ],
+        [
+          1796379400,
+          4.25,
+          3005000,
+          0,
+          5500,
+          2750,
+          225280,
+          28160
+        ],
+        [
+          1796379500,
+          4.5,
+          3006000,
+          0,
+          6600,
+          3300,
+          270336,
+          33792
+        ],
+        [
+          1796379600,
+          4.75,
+          3007000,
+          0,
+          7700,
+          3850,
+          315392,
+          39424
+        ],
+        [
+          1796379700,
+          5,
+          3008000,
+          0,
+          8800,
+          4400,
+          360448,
+          45056
+        ],
+        [
+          1796379800,
+          5.25,
+          3009000,
+          0,
+          9900,
+          4950,
+          405504,
+          50688
+        ],
+        [
+          1796379900,
+          5.5,
+          3010000,
+          0,
+          11000,
+          5500,
+          450560,
+          56320
+        ]
+      ]
+    }
+  },
+  {
+    "name": "dropped-past-history-hours",
+    "intervalSeconds": 30,
+    "historyHours": 2,
+    "ticks": [
+      {
+        "t": 1796370317,
+        "stats": [
+          {
+            "id": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "name": "old-job",
+            "cpuPercent": 5,
+            "memoryBytes": 5000000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 0,
+            "netTxBytes": 0,
+            "blockReadBytes": 0,
+            "blockWriteBytes": 0
+          }
+        ]
+      },
+      {
+        "t": 1796371217,
+        "stats": [
+          {
+            "id": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "name": "old-job",
+            "cpuPercent": 5,
+            "memoryBytes": 5000000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 100,
+            "netTxBytes": 50,
+            "blockReadBytes": 4096,
+            "blockWriteBytes": 512
+          }
+        ]
+      },
+      {
+        "t": 1796372117,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 1,
+            "memoryBytes": 1000000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 0,
+            "netTxBytes": 0,
+            "blockReadBytes": 0,
+            "blockWriteBytes": 0
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 0,
+            "netTxBytes": 0,
+            "blockReadBytes": 0,
+            "blockWriteBytes": 0
+          }
+        ]
+      },
+      {
+        "t": 1796373017,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 1.25,
+            "memoryBytes": 1001000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 100,
+            "netTxBytes": 50,
+            "blockReadBytes": 4096,
+            "blockWriteBytes": 512
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 1000,
+            "netTxBytes": 500,
+            "blockReadBytes": 40960,
+            "blockWriteBytes": 5120
+          }
+        ]
+      },
+      {
+        "t": 1796373917,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 1.5,
+            "memoryBytes": 1002000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 200,
+            "netTxBytes": 100,
+            "blockReadBytes": 8192,
+            "blockWriteBytes": 1024
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 2000,
+            "netTxBytes": 1000,
+            "blockReadBytes": 81920,
+            "blockWriteBytes": 10240
+          }
+        ]
+      },
+      {
+        "t": 1796374817,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 1.75,
+            "memoryBytes": 1003000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 300,
+            "netTxBytes": 150,
+            "blockReadBytes": 12288,
+            "blockWriteBytes": 1536
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 3000,
+            "netTxBytes": 1500,
+            "blockReadBytes": 122880,
+            "blockWriteBytes": 15360
+          }
+        ]
+      },
+      {
+        "t": 1796375717,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 2,
+            "memoryBytes": 1004000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 400,
+            "netTxBytes": 200,
+            "blockReadBytes": 16384,
+            "blockWriteBytes": 2048
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 4000,
+            "netTxBytes": 2000,
+            "blockReadBytes": 163840,
+            "blockWriteBytes": 20480
+          }
+        ]
+      },
+      {
+        "t": 1796376617,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 2.25,
+            "memoryBytes": 1005000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 500,
+            "netTxBytes": 250,
+            "blockReadBytes": 20480,
+            "blockWriteBytes": 2560
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 5000,
+            "netTxBytes": 2500,
+            "blockReadBytes": 204800,
+            "blockWriteBytes": 25600
+          }
+        ]
+      },
+      {
+        "t": 1796377517,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 2.5,
+            "memoryBytes": 1006000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 600,
+            "netTxBytes": 300,
+            "blockReadBytes": 24576,
+            "blockWriteBytes": 3072
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 6000,
+            "netTxBytes": 3000,
+            "blockReadBytes": 245760,
+            "blockWriteBytes": 30720
+          }
+        ]
+      },
+      {
+        "t": 1796378417,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 2.75,
+            "memoryBytes": 1007000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 700,
+            "netTxBytes": 350,
+            "blockReadBytes": 28672,
+            "blockWriteBytes": 3584
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 7000,
+            "netTxBytes": 3500,
+            "blockReadBytes": 286720,
+            "blockWriteBytes": 35840
+          }
+        ]
+      },
+      {
+        "t": 1796379317,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 3,
+            "memoryBytes": 1008000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 800,
+            "netTxBytes": 400,
+            "blockReadBytes": 32768,
+            "blockWriteBytes": 4096
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 8000,
+            "netTxBytes": 4000,
+            "blockReadBytes": 327680,
+            "blockWriteBytes": 40960
+          }
+        ]
+      },
+      {
+        "t": 1796380217,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 3.25,
+            "memoryBytes": 1009000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 900,
+            "netTxBytes": 450,
+            "blockReadBytes": 36864,
+            "blockWriteBytes": 4608
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 9000,
+            "netTxBytes": 4500,
+            "blockReadBytes": 368640,
+            "blockWriteBytes": 46080
+          }
+        ]
+      },
+      {
+        "t": 1796381117,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 3.5,
+            "memoryBytes": 1010000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 1000,
+            "netTxBytes": 500,
+            "blockReadBytes": 40960,
+            "blockWriteBytes": 5120
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 10000,
+            "netTxBytes": 5000,
+            "blockReadBytes": 409600,
+            "blockWriteBytes": 51200
+          }
+        ]
+      },
+      {
+        "t": 1796382017,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 3.75,
+            "memoryBytes": 1011000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 1100,
+            "netTxBytes": 550,
+            "blockReadBytes": 45056,
+            "blockWriteBytes": 5632
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 11000,
+            "netTxBytes": 5500,
+            "blockReadBytes": 450560,
+            "blockWriteBytes": 56320
+          }
+        ]
+      },
+      {
+        "t": 1796382917,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 4,
+            "memoryBytes": 1012000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 1200,
+            "netTxBytes": 600,
+            "blockReadBytes": 49152,
+            "blockWriteBytes": 6144
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 12000,
+            "netTxBytes": 6000,
+            "blockReadBytes": 491520,
+            "blockWriteBytes": 61440
+          }
+        ]
+      }
+    ],
+    "now": 1796382917,
+    "query": {
+      "from": 1796372117,
+      "to": 1796382917,
+      "step": 900
+    },
+    "expected": {
+      "enabled": true,
+      "intervalSeconds": 30,
+      "from": 1796375717,
+      "to": 1796382917,
+      "step": 900,
+      "series": [
+        {
+          "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "name": "db",
+          "points": [
+            [
+              1796376600,
+              2,
+              2000000,
+              0,
+              5000,
+              2500,
+              204800,
+              25600
+            ],
+            [
+              1796377500,
+              2,
+              2000000,
+              0,
+              6000,
+              3000,
+              245760,
+              30720
+            ],
+            [
+              1796378400,
+              2,
+              2000000,
+              0,
+              7000,
+              3500,
+              286720,
+              35840
+            ],
+            [
+              1796379300,
+              2,
+              2000000,
+              0,
+              8000,
+              4000,
+              327680,
+              40960
+            ],
+            [
+              1796380200,
+              2,
+              2000000,
+              0,
+              9000,
+              4500,
+              368640,
+              46080
+            ],
+            [
+              1796381100,
+              2,
+              2000000,
+              0,
+              10000,
+              5000,
+              409600,
+              51200
+            ],
+            [
+              1796382000,
+              2,
+              2000000,
+              0,
+              11000,
+              5500,
+              450560,
+              56320
+            ],
+            [
+              1796382900,
+              2,
+              2000000,
+              0,
+              12000,
+              6000,
+              491520,
+              61440
+            ]
+          ]
+        },
+        {
+          "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "name": "web",
+          "points": [
+            [
+              1796376600,
+              2.25,
+              1005000,
+              1073741824,
+              500,
+              250,
+              20480,
+              2560
+            ],
+            [
+              1796377500,
+              2.5,
+              1006000,
+              1073741824,
+              600,
+              300,
+              24576,
+              3072
+            ],
+            [
+              1796378400,
+              2.75,
+              1007000,
+              1073741824,
+              700,
+              350,
+              28672,
+              3584
+            ],
+            [
+              1796379300,
+              3,
+              1008000,
+              1073741824,
+              800,
+              400,
+              32768,
+              4096
+            ],
+            [
+              1796380200,
+              3.25,
+              1009000,
+              1073741824,
+              900,
+              450,
+              36864,
+              4608
+            ],
+            [
+              1796381100,
+              3.5,
+              1010000,
+              1073741824,
+              1000,
+              500,
+              40960,
+              5120
+            ],
+            [
+              1796382000,
+              3.75,
+              1011000,
+              1073741824,
+              1100,
+              550,
+              45056,
+              5632
+            ],
+            [
+              1796382900,
+              4,
+              1012000,
+              1073741824,
+              1200,
+              600,
+              49152,
+              6144
+            ]
+          ]
+        }
+      ],
+      "totals": [
+        [
+          1796376600,
+          4.25,
+          3005000,
+          0,
+          5500,
+          2750,
+          225280,
+          28160
+        ],
+        [
+          1796377500,
+          4.5,
+          3006000,
+          0,
+          6600,
+          3300,
+          270336,
+          33792
+        ],
+        [
+          1796378400,
+          4.75,
+          3007000,
+          0,
+          7700,
+          3850,
+          315392,
+          39424
+        ],
+        [
+          1796379300,
+          5,
+          3008000,
+          0,
+          8800,
+          4400,
+          360448,
+          45056
+        ],
+        [
+          1796380200,
+          5.25,
+          3009000,
+          0,
+          9900,
+          4950,
+          405504,
+          50688
+        ],
+        [
+          1796381100,
+          5.5,
+          3010000,
+          0,
+          11000,
+          5500,
+          450560,
+          56320
+        ],
+        [
+          1796382000,
+          5.75,
+          3011000,
+          0,
+          12100,
+          6050,
+          495616,
+          61952
+        ],
+        [
+          1796382900,
+          6,
+          3012000,
+          0,
+          13200,
+          6600,
+          540672,
+          67584
+        ]
+      ]
+    }
+  },
+  {
+    "name": "ids-by-id-prefix-name-unknown",
+    "intervalSeconds": 30,
+    "historyHours": 24,
+    "ticks": [
+      {
+        "t": 1796382840,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 1,
+            "memoryBytes": 1000000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 0,
+            "netTxBytes": 0,
+            "blockReadBytes": 0,
+            "blockWriteBytes": 0
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 0,
+            "netTxBytes": 0,
+            "blockReadBytes": 0,
+            "blockWriteBytes": 0
+          },
+          {
+            "id": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "name": "cache",
+            "cpuPercent": 0.5,
+            "memoryBytes": 300000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 0,
+            "netTxBytes": 0,
+            "blockReadBytes": 0,
+            "blockWriteBytes": 0
+          },
+          {
+            "id": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "name": "worker",
+            "cpuPercent": 3,
+            "memoryBytes": 400000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 0,
+            "netTxBytes": 0,
+            "blockReadBytes": 0,
+            "blockWriteBytes": 0
+          }
+        ]
+      },
+      {
+        "t": 1796382870,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 2,
+            "memoryBytes": 1000000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 100,
+            "netTxBytes": 50,
+            "blockReadBytes": 4096,
+            "blockWriteBytes": 512
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 100,
+            "netTxBytes": 50,
+            "blockReadBytes": 4096,
+            "blockWriteBytes": 512
+          },
+          {
+            "id": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "name": "cache",
+            "cpuPercent": 0.5,
+            "memoryBytes": 300000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 100,
+            "netTxBytes": 50,
+            "blockReadBytes": 4096,
+            "blockWriteBytes": 512
+          },
+          {
+            "id": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "name": "worker",
+            "cpuPercent": 3,
+            "memoryBytes": 400000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 100,
+            "netTxBytes": 50,
+            "blockReadBytes": 4096,
+            "blockWriteBytes": 512
+          }
+        ]
+      },
+      {
+        "t": 1796382900,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 3,
+            "memoryBytes": 1000000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 200,
+            "netTxBytes": 100,
+            "blockReadBytes": 8192,
+            "blockWriteBytes": 1024
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 200,
+            "netTxBytes": 100,
+            "blockReadBytes": 8192,
+            "blockWriteBytes": 1024
+          },
+          {
+            "id": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "name": "cache",
+            "cpuPercent": 0.5,
+            "memoryBytes": 300000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 200,
+            "netTxBytes": 100,
+            "blockReadBytes": 8192,
+            "blockWriteBytes": 1024
+          },
+          {
+            "id": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "name": "worker",
+            "cpuPercent": 3,
+            "memoryBytes": 400000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 200,
+            "netTxBytes": 100,
+            "blockReadBytes": 8192,
+            "blockWriteBytes": 1024
+          }
+        ]
+      }
+    ],
+    "now": 1796382900,
+    "query": {
+      "ids": [
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "bbbbbbbbbbbb",
+        "cache",
+        "ddddddddddd",
+        "nope"
+      ]
+    },
+    "expected": {
+      "enabled": true,
+      "intervalSeconds": 30,
+      "from": 1796379300,
+      "to": 1796382900,
+      "step": 30,
+      "series": [
+        {
+          "id": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "name": "cache",
+          "points": [
+            [
+              1796382840,
+              0.5,
+              300000,
+              1073741824,
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              1796382870,
+              0.5,
+              300000,
+              1073741824,
+              100,
+              50,
+              4096,
+              512
+            ],
+            [
+              1796382900,
+              0.5,
+              300000,
+              1073741824,
+              200,
+              100,
+              8192,
+              1024
+            ]
+          ]
+        },
+        {
+          "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "name": "db",
+          "points": [
+            [
+              1796382840,
+              2,
+              2000000,
+              1073741824,
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              1796382870,
+              2,
+              2000000,
+              1073741824,
+              100,
+              50,
+              4096,
+              512
+            ],
+            [
+              1796382900,
+              2,
+              2000000,
+              1073741824,
+              200,
+              100,
+              8192,
+              1024
+            ]
+          ]
+        },
+        {
+          "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "name": "web",
+          "points": [
+            [
+              1796382840,
+              1,
+              1000000,
+              1073741824,
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              1796382870,
+              2,
+              1000000,
+              1073741824,
+              100,
+              50,
+              4096,
+              512
+            ],
+            [
+              1796382900,
+              3,
+              1000000,
+              1073741824,
+              200,
+              100,
+              8192,
+              1024
+            ]
+          ]
+        }
+      ],
+      "totals": [
+        [
+          1796382840,
+          6.5,
+          3700000,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          1796382870,
+          7.5,
+          3700000,
+          0,
+          400,
+          200,
+          16384,
+          2048
+        ],
+        [
+          1796382900,
+          8.5,
+          3700000,
+          0,
+          800,
+          400,
+          32768,
+          4096
+        ]
+      ]
+    }
+  },
+  {
+    "name": "totals-over-series-left-out",
+    "intervalSeconds": 30,
+    "historyHours": 24,
+    "ticks": [
+      {
+        "t": 1796382840,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 1,
+            "memoryBytes": 1000000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 0,
+            "netTxBytes": 0,
+            "blockReadBytes": 0,
+            "blockWriteBytes": 0
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 0,
+            "netTxBytes": 0,
+            "blockReadBytes": 0,
+            "blockWriteBytes": 0
+          },
+          {
+            "id": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "name": "cache",
+            "cpuPercent": 0.5,
+            "memoryBytes": 300000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 0,
+            "netTxBytes": 0,
+            "blockReadBytes": 0,
+            "blockWriteBytes": 0
+          }
+        ]
+      },
+      {
+        "t": 1796382870,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 2,
+            "memoryBytes": 1000000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 100,
+            "netTxBytes": 50,
+            "blockReadBytes": 4096,
+            "blockWriteBytes": 512
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 100,
+            "netTxBytes": 50,
+            "blockReadBytes": 4096,
+            "blockWriteBytes": 512
+          },
+          {
+            "id": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "name": "cache",
+            "cpuPercent": 0.5,
+            "memoryBytes": 300000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 100,
+            "netTxBytes": 50,
+            "blockReadBytes": 4096,
+            "blockWriteBytes": 512
+          }
+        ]
+      },
+      {
+        "t": 1796382900,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 3,
+            "memoryBytes": 1000000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 200,
+            "netTxBytes": 100,
+            "blockReadBytes": 8192,
+            "blockWriteBytes": 1024
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 200,
+            "netTxBytes": 100,
+            "blockReadBytes": 8192,
+            "blockWriteBytes": 1024
+          },
+          {
+            "id": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "name": "cache",
+            "cpuPercent": 0.5,
+            "memoryBytes": 300000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 200,
+            "netTxBytes": 100,
+            "blockReadBytes": 8192,
+            "blockWriteBytes": 1024
+          }
+        ]
+      }
+    ],
+    "now": 1796382900,
+    "query": {
+      "ids": [
+        "web"
+      ]
+    },
+    "expected": {
+      "enabled": true,
+      "intervalSeconds": 30,
+      "from": 1796379300,
+      "to": 1796382900,
+      "step": 30,
+      "series": [
+        {
+          "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "name": "web",
+          "points": [
+            [
+              1796382840,
+              1,
+              1000000,
+              1073741824,
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              1796382870,
+              2,
+              1000000,
+              1073741824,
+              100,
+              50,
+              4096,
+              512
+            ],
+            [
+              1796382900,
+              3,
+              1000000,
+              1073741824,
+              200,
+              100,
+              8192,
+              1024
+            ]
+          ]
+        }
+      ],
+      "totals": [
+        [
+          1796382840,
+          3.5,
+          3300000,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          1796382870,
+          4.5,
+          3300000,
+          0,
+          300,
+          150,
+          12288,
+          1536
+        ],
+        [
+          1796382900,
+          5.5,
+          3300000,
+          0,
+          600,
+          300,
+          24576,
+          3072
+        ]
+      ]
+    }
+  },
+  {
+    "name": "ids-match-nothing",
+    "intervalSeconds": 30,
+    "historyHours": 24,
+    "ticks": [
+      {
+        "t": 1796382840,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 1,
+            "memoryBytes": 1000000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 0,
+            "netTxBytes": 0,
+            "blockReadBytes": 0,
+            "blockWriteBytes": 0
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 0,
+            "netTxBytes": 0,
+            "blockReadBytes": 0,
+            "blockWriteBytes": 0
+          }
+        ]
+      },
+      {
+        "t": 1796382870,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 1.25,
+            "memoryBytes": 1001000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 100,
+            "netTxBytes": 50,
+            "blockReadBytes": 4096,
+            "blockWriteBytes": 512
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 1000,
+            "netTxBytes": 500,
+            "blockReadBytes": 40960,
+            "blockWriteBytes": 5120
+          }
+        ]
+      },
+      {
+        "t": 1796382900,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 1.5,
+            "memoryBytes": 1002000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 200,
+            "netTxBytes": 100,
+            "blockReadBytes": 8192,
+            "blockWriteBytes": 1024
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 2000,
+            "netTxBytes": 1000,
+            "blockReadBytes": 81920,
+            "blockWriteBytes": 10240
+          }
+        ]
+      }
+    ],
+    "now": 1796382900,
+    "query": {
+      "ids": [
+        "nope"
+      ]
+    },
+    "expected": {
+      "enabled": true,
+      "intervalSeconds": 30,
+      "from": 1796379300,
+      "to": 1796382900,
+      "step": 30,
+      "series": [],
+      "totals": [
+        [
+          1796382840,
+          3,
+          3000000,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          1796382870,
+          3.25,
+          3001000,
+          0,
+          1100,
+          550,
+          45056,
+          5632
+        ],
+        [
+          1796382900,
+          3.5,
+          3002000,
+          0,
+          2200,
+          1100,
+          90112,
+          11264
+        ]
+      ]
+    }
+  },
+  {
+    "name": "appears-and-disappears-and-renamed",
+    "intervalSeconds": 30,
+    "historyHours": 24,
+    "ticks": [
+      {
+        "t": 1796382750,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 1,
+            "memoryBytes": 1000000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 0,
+            "netTxBytes": 0,
+            "blockReadBytes": 0,
+            "blockWriteBytes": 0
+          }
+        ]
+      },
+      {
+        "t": 1796382780,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 1,
+            "memoryBytes": 1000000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 100,
+            "netTxBytes": 50,
+            "blockReadBytes": 4096,
+            "blockWriteBytes": 512
+          }
+        ]
+      },
+      {
+        "t": 1796382840,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 1,
+            "memoryBytes": 1000000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 200,
+            "netTxBytes": 100,
+            "blockReadBytes": 8192,
+            "blockWriteBytes": 1024
+          },
+          {
+            "id": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "name": "batch-old",
+            "cpuPercent": 7,
+            "memoryBytes": 900000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 0,
+            "netTxBytes": 0,
+            "blockReadBytes": 0,
+            "blockWriteBytes": 0
+          }
+        ]
+      },
+      {
+        "t": 1796382870,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 1,
+            "memoryBytes": 1000000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 300,
+            "netTxBytes": 150,
+            "blockReadBytes": 12288,
+            "blockWriteBytes": 1536
+          },
+          {
+            "id": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "name": "batch-new",
+            "cpuPercent": 9,
+            "memoryBytes": 950000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 100,
+            "netTxBytes": 50,
+            "blockReadBytes": 4096,
+            "blockWriteBytes": 512
+          }
+        ]
+      },
+      {
+        "t": 1796382900,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 1,
+            "memoryBytes": 1000000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 400,
+            "netTxBytes": 200,
+            "blockReadBytes": 16384,
+            "blockWriteBytes": 2048
+          }
+        ]
+      }
+    ],
+    "now": 1796382900,
+    "query": {},
+    "expected": {
+      "enabled": true,
+      "intervalSeconds": 30,
+      "from": 1796379300,
+      "to": 1796382900,
+      "step": 30,
+      "series": [
+        {
+          "id": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "name": "batch-new",
+          "points": [
+            [
+              1796382840,
+              7,
+              900000,
+              1073741824,
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              1796382870,
+              9,
+              950000,
+              1073741824,
+              100,
+              50,
+              4096,
+              512
+            ]
+          ]
+        },
+        {
+          "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "name": "web",
+          "points": [
+            [
+              1796382750,
+              1,
+              1000000,
+              1073741824,
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              1796382780,
+              1,
+              1000000,
+              1073741824,
+              100,
+              50,
+              4096,
+              512
+            ],
+            [
+              1796382840,
+              1,
+              1000000,
+              1073741824,
+              200,
+              100,
+              8192,
+              1024
+            ],
+            [
+              1796382870,
+              1,
+              1000000,
+              1073741824,
+              300,
+              150,
+              12288,
+              1536
+            ],
+            [
+              1796382900,
+              1,
+              1000000,
+              1073741824,
+              400,
+              200,
+              16384,
+              2048
+            ]
+          ]
+        }
+      ],
+      "totals": [
+        [
+          1796382750,
+          1,
+          1000000,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          1796382780,
+          1,
+          1000000,
+          0,
+          100,
+          50,
+          4096,
+          512
+        ],
+        [
+          1796382840,
+          8,
+          1900000,
+          0,
+          200,
+          100,
+          8192,
+          1024
+        ],
+        [
+          1796382870,
+          10,
+          1950000,
+          0,
+          400,
+          200,
+          16384,
+          2048
+        ],
+        [
+          1796382900,
+          1,
+          1000000,
+          0,
+          400,
+          200,
+          16384,
+          2048
+        ]
+      ]
+    }
+  },
+  {
+    "name": "rounding-half-up",
+    "intervalSeconds": 30,
+    "historyHours": 24,
+    "ticks": [
+      {
+        "t": 1796382870,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 0.25,
+            "memoryBytes": 1,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 100,
+            "netTxBytes": 50,
+            "blockReadBytes": 4096,
+            "blockWriteBytes": 512
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 0.125,
+            "memoryBytes": 3,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 100,
+            "netTxBytes": 50,
+            "blockReadBytes": 4096,
+            "blockWriteBytes": 512
+          }
+        ]
+      },
+      {
+        "t": 1796382900,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 0.5,
+            "memoryBytes": 2,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 200,
+            "netTxBytes": 100,
+            "blockReadBytes": 8192,
+            "blockWriteBytes": 1024
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 0.25,
+            "memoryBytes": 4,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 200,
+            "netTxBytes": 100,
+            "blockReadBytes": 8192,
+            "blockWriteBytes": 1024
+          }
+        ]
+      }
+    ],
+    "now": 1796382900,
+    "query": {
+      "step": 120
+    },
+    "expected": {
+      "enabled": true,
+      "intervalSeconds": 30,
+      "from": 1796379300,
+      "to": 1796382900,
+      "step": 120,
+      "series": [
+        {
+          "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "name": "db",
+          "points": [
+            [
+              1796382840,
+              0.19,
+              4,
+              1073741824,
+              200,
+              100,
+              8192,
+              1024
+            ]
+          ]
+        },
+        {
+          "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "name": "web",
+          "points": [
+            [
+              1796382840,
+              0.38,
+              2,
+              1073741824,
+              200,
+              100,
+              8192,
+              1024
+            ]
+          ]
+        }
+      ],
+      "totals": [
+        [
+          1796382840,
+          0.57,
+          6,
+          0,
+          400,
+          200,
+          16384,
+          2048
+        ]
+      ]
+    }
+  },
+  {
+    "name": "sampler-off",
+    "intervalSeconds": 0,
+    "historyHours": 24,
+    "ticks": [
+      {
+        "t": 1796382840,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 1,
+            "memoryBytes": 1000000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 0,
+            "netTxBytes": 0,
+            "blockReadBytes": 0,
+            "blockWriteBytes": 0
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 0,
+            "netTxBytes": 0,
+            "blockReadBytes": 0,
+            "blockWriteBytes": 0
+          }
+        ]
+      },
+      {
+        "t": 1796382870,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 1.25,
+            "memoryBytes": 1001000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 100,
+            "netTxBytes": 50,
+            "blockReadBytes": 4096,
+            "blockWriteBytes": 512
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 1000,
+            "netTxBytes": 500,
+            "blockReadBytes": 40960,
+            "blockWriteBytes": 5120
+          }
+        ]
+      },
+      {
+        "t": 1796382900,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 1.5,
+            "memoryBytes": 1002000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 200,
+            "netTxBytes": 100,
+            "blockReadBytes": 8192,
+            "blockWriteBytes": 1024
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 2000,
+            "netTxBytes": 1000,
+            "blockReadBytes": 81920,
+            "blockWriteBytes": 10240
+          }
+        ]
+      }
+    ],
+    "now": 1796382900,
+    "query": {},
+    "expected": {
+      "enabled": false,
+      "intervalSeconds": 0,
+      "from": 1796379300,
+      "to": 1796382900,
+      "step": 30,
+      "series": [],
+      "totals": []
+    }
+  },
+  {
+    "name": "interval-3-used-as-5",
+    "intervalSeconds": 3,
+    "historyHours": 24,
+    "ticks": [
+      {
+        "t": 1796382890,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 1,
+            "memoryBytes": 1000000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 0,
+            "netTxBytes": 0,
+            "blockReadBytes": 0,
+            "blockWriteBytes": 0
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 0,
+            "netTxBytes": 0,
+            "blockReadBytes": 0,
+            "blockWriteBytes": 0
+          }
+        ]
+      },
+      {
+        "t": 1796382895,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 1.25,
+            "memoryBytes": 1001000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 100,
+            "netTxBytes": 50,
+            "blockReadBytes": 4096,
+            "blockWriteBytes": 512
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 1000,
+            "netTxBytes": 500,
+            "blockReadBytes": 40960,
+            "blockWriteBytes": 5120
+          }
+        ]
+      },
+      {
+        "t": 1796382900,
+        "stats": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "web",
+            "cpuPercent": 1.5,
+            "memoryBytes": 1002000,
+            "memoryLimitBytes": 1073741824,
+            "netRxBytes": 200,
+            "netTxBytes": 100,
+            "blockReadBytes": 8192,
+            "blockWriteBytes": 1024
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "db",
+            "cpuPercent": 2,
+            "memoryBytes": 2000000,
+            "memoryLimitBytes": 0,
+            "netRxBytes": 2000,
+            "netTxBytes": 1000,
+            "blockReadBytes": 81920,
+            "blockWriteBytes": 10240
+          }
+        ]
+      }
+    ],
+    "now": 1796382900,
+    "query": {},
+    "expected": {
+      "enabled": true,
+      "intervalSeconds": 5,
+      "from": 1796379300,
+      "to": 1796382900,
+      "step": 60,
+      "series": [
+        {
+          "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "name": "db",
+          "points": [
+            [
+              1796382840,
+              2,
+              2000000,
+              0,
+              1000,
+              500,
+              40960,
+              5120
+            ],
+            [
+              1796382900,
+              2,
+              2000000,
+              0,
+              2000,
+              1000,
+              81920,
+              10240
+            ]
+          ]
+        },
+        {
+          "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "name": "web",
+          "points": [
+            [
+              1796382840,
+              1.13,
+              1000500,
+              1073741824,
+              100,
+              50,
+              4096,
+              512
+            ],
+            [
+              1796382900,
+              1.5,
+              1002000,
+              1073741824,
+              200,
+              100,
+              8192,
+              1024
+            ]
+          ]
+        }
+      ],
+      "totals": [
+        [
+          1796382840,
+          3.13,
+          3000500,
+          0,
+          1100,
+          550,
+          45056,
+          5632
+        ],
+        [
+          1796382900,
+          3.5,
+          3002000,
+          0,
+          2200,
+          1100,
+          90112,
+          11264
+        ]
+      ]
+    }
+  },
+  {
+    "name": "error-from-not-before-to",
+    "intervalSeconds": 30,
+    "historyHours": 24,
+    "ticks": [],
+    "now": 1796382900,
+    "query": {
+      "from": 1796382900,
+      "to": 1796382900
+    },
+    "expected": {
+      "status": 400,
+      "error": "from must be before to"
+    }
+  },
+  {
+    "name": "error-from-after-to",
+    "intervalSeconds": 30,
+    "historyHours": 24,
+    "ticks": [],
+    "now": 1796382900,
+    "query": {
+      "from": 1796382900,
+      "to": 1796382890
+    },
+    "expected": {
+      "status": 400,
+      "error": "from must be before to"
+    }
+  },
+  {
+    "name": "error-from-not-whole",
+    "intervalSeconds": 30,
+    "historyHours": 24,
+    "ticks": [],
+    "now": 1796382900,
+    "query": {
+      "from": "soon"
+    },
+    "expected": {
+      "status": 400,
+      "error": "from must be a whole number of seconds"
+    }
+  },
+  {
+    "name": "error-to-not-whole",
+    "intervalSeconds": 30,
+    "historyHours": 24,
+    "ticks": [],
+    "now": 1796382900,
+    "query": {
+      "to": 1.5
+    },
+    "expected": {
+      "status": 400,
+      "error": "to must be a whole number of seconds"
+    }
+  },
+  {
+    "name": "error-step-zero",
+    "intervalSeconds": 30,
+    "historyHours": 24,
+    "ticks": [],
+    "now": 1796382900,
+    "query": {
+      "step": 0
+    },
+    "expected": {
+      "status": 400,
+      "error": "step must be a whole number of seconds from 1 to 86400"
+    }
+  },
+  {
+    "name": "error-step-too-large",
+    "intervalSeconds": 30,
+    "historyHours": 24,
+    "ticks": [],
+    "now": 1796382900,
+    "query": {
+      "step": 86401
+    },
+    "expected": {
+      "status": 400,
+      "error": "step must be a whole number of seconds from 1 to 86400"
+    }
+  },
+  {
+    "name": "error-step-not-whole",
+    "intervalSeconds": 30,
+    "historyHours": 24,
+    "ticks": [],
+    "now": 1796382900,
+    "query": {
+      "step": "30s"
+    },
+    "expected": {
+      "status": 400,
+      "error": "step must be a whole number of seconds"
+    }
+  }
+]

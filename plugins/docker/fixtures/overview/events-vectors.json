@@ -1,0 +1,1922 @@
+[
+  {
+    "name": "every-counted-action",
+    "historyHours": 24,
+    "hidden": [],
+    "now": 1796383000,
+    "hours": 3,
+    "events": [
+      {
+        "time": 1796378500,
+        "type": "container",
+        "action": "start",
+        "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "attributes": {
+          "name": "web",
+          "image": "web:1"
+        }
+      },
+      {
+        "time": 1796378600,
+        "type": "container",
+        "action": "stop",
+        "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "attributes": {
+          "name": "web",
+          "image": "web:1"
+        }
+      },
+      {
+        "time": 1796378700,
+        "type": "container",
+        "action": "die",
+        "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "attributes": {
+          "name": "web",
+          "image": "web:1"
+        }
+      },
+      {
+        "time": 1796378800,
+        "type": "container",
+        "action": "restart",
+        "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "attributes": {
+          "name": "web",
+          "image": "web:1"
+        }
+      },
+      {
+        "time": 1796378900,
+        "type": "container",
+        "action": "oom",
+        "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "attributes": {
+          "name": "db",
+          "image": "db:1"
+        }
+      },
+      {
+        "time": 1796382010,
+        "type": "container",
+        "action": "start",
+        "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "attributes": {
+          "name": "web",
+          "image": "web:1"
+        }
+      },
+      {
+        "time": 1796382020,
+        "type": "container",
+        "action": "die",
+        "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "attributes": {
+          "name": "db",
+          "image": "db:1"
+        }
+      },
+      {
+        "time": 1796382030,
+        "type": "container",
+        "action": "health_status",
+        "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "attributes": {
+          "name": "db",
+          "image": "db:1"
+        }
+      }
+    ],
+    "expected": {
+      "hours": 3,
+      "from": 1796374800,
+      "to": 1796385600,
+      "step": 3600,
+      "actions": [
+        "start",
+        "stop",
+        "die",
+        "oom",
+        "restart",
+        "health_status"
+      ],
+      "buckets": [
+        {
+          "t": 1796374800,
+          "start": 0,
+          "stop": 0,
+          "die": 0,
+          "oom": 0,
+          "restart": 0,
+          "health_status": 0
+        },
+        {
+          "t": 1796378400,
+          "start": 1,
+          "stop": 1,
+          "die": 1,
+          "oom": 1,
+          "restart": 1,
+          "health_status": 0
+        },
+        {
+          "t": 1796382000,
+          "start": 1,
+          "stop": 0,
+          "die": 1,
+          "oom": 0,
+          "restart": 0,
+          "health_status": 1
+        }
+      ],
+      "containers": [
+        {
+          "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "name": "db",
+          "start": 0,
+          "stop": 0,
+          "die": 1,
+          "oom": 1,
+          "restart": 0,
+          "health_status": 1
+        },
+        {
+          "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "name": "web",
+          "start": 2,
+          "stop": 1,
+          "die": 1,
+          "oom": 0,
+          "restart": 1,
+          "health_status": 0
+        }
+      ]
+    }
+  },
+  {
+    "name": "health-status-healthy-and-unhealthy",
+    "historyHours": 24,
+    "hidden": [],
+    "now": 1796383000,
+    "hours": 3,
+    "events": [
+      {
+        "time": 1796382001,
+        "type": "container",
+        "action": "health_status: healthy",
+        "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "attributes": {
+          "name": "web",
+          "image": "web:1"
+        }
+      },
+      {
+        "time": 1796382002,
+        "type": "container",
+        "action": "health_status: unhealthy",
+        "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "attributes": {
+          "name": "web",
+          "image": "web:1"
+        }
+      },
+      {
+        "time": 1796382003,
+        "type": "container",
+        "action": "health_status: unhealthy",
+        "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "attributes": {
+          "name": "db",
+          "image": "db:1"
+        }
+      }
+    ],
+    "expected": {
+      "hours": 3,
+      "from": 1796374800,
+      "to": 1796385600,
+      "step": 3600,
+      "actions": [
+        "start",
+        "stop",
+        "die",
+        "oom",
+        "restart",
+        "health_status"
+      ],
+      "buckets": [
+        {
+          "t": 1796374800,
+          "start": 0,
+          "stop": 0,
+          "die": 0,
+          "oom": 0,
+          "restart": 0,
+          "health_status": 0
+        },
+        {
+          "t": 1796378400,
+          "start": 0,
+          "stop": 0,
+          "die": 0,
+          "oom": 0,
+          "restart": 0,
+          "health_status": 0
+        },
+        {
+          "t": 1796382000,
+          "start": 0,
+          "stop": 0,
+          "die": 0,
+          "oom": 0,
+          "restart": 0,
+          "health_status": 3
+        }
+      ],
+      "containers": [
+        {
+          "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "name": "db",
+          "start": 0,
+          "stop": 0,
+          "die": 0,
+          "oom": 0,
+          "restart": 0,
+          "health_status": 1
+        },
+        {
+          "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "name": "web",
+          "start": 0,
+          "stop": 0,
+          "die": 0,
+          "oom": 0,
+          "restart": 0,
+          "health_status": 2
+        }
+      ]
+    }
+  },
+  {
+    "name": "other-type-and-uncounted-actions",
+    "historyHours": 24,
+    "hidden": [],
+    "now": 1796383000,
+    "hours": 3,
+    "events": [
+      {
+        "time": 1796382001,
+        "type": "network",
+        "action": "connect",
+        "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "attributes": {
+          "name": "bridge",
+          "image": "bridge:1"
+        }
+      },
+      {
+        "time": 1796382002,
+        "type": "image",
+        "action": "start",
+        "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "attributes": {
+          "name": "web",
+          "image": "web:1"
+        }
+      },
+      {
+        "time": 1796382003,
+        "type": "container",
+        "action": "create",
+        "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "attributes": {
+          "name": "web",
+          "image": "web:1"
+        }
+      },
+      {
+        "time": 1796382004,
+        "type": "container",
+        "action": "exec_start: sh",
+        "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "attributes": {
+          "name": "web",
+          "image": "web:1"
+        }
+      },
+      {
+        "time": 1796382005,
+        "type": "container",
+        "action": "exec_die",
+        "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "attributes": {
+          "name": "web",
+          "image": "web:1"
+        }
+      },
+      {
+        "time": 1796382006,
+        "type": "container",
+        "action": "kill",
+        "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "attributes": {
+          "name": "web",
+          "image": "web:1"
+        }
+      },
+      {
+        "time": 1796382007,
+        "type": "container",
+        "action": "destroy",
+        "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "attributes": {
+          "name": "web",
+          "image": "web:1"
+        }
+      },
+      {
+        "time": 1796382008,
+        "type": "container",
+        "action": "start",
+        "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "attributes": {
+          "name": "web",
+          "image": "web:1"
+        }
+      }
+    ],
+    "expected": {
+      "hours": 3,
+      "from": 1796374800,
+      "to": 1796385600,
+      "step": 3600,
+      "actions": [
+        "start",
+        "stop",
+        "die",
+        "oom",
+        "restart",
+        "health_status"
+      ],
+      "buckets": [
+        {
+          "t": 1796374800,
+          "start": 0,
+          "stop": 0,
+          "die": 0,
+          "oom": 0,
+          "restart": 0,
+          "health_status": 0
+        },
+        {
+          "t": 1796378400,
+          "start": 0,
+          "stop": 0,
+          "die": 0,
+          "oom": 0,
+          "restart": 0,
+          "health_status": 0
+        },
+        {
+          "t": 1796382000,
+          "start": 1,
+          "stop": 0,
+          "die": 0,
+          "oom": 0,
+          "restart": 0,
+          "health_status": 0
+        }
+      ],
+      "containers": [
+        {
+          "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "name": "web",
+          "start": 1,
+          "stop": 0,
+          "die": 0,
+          "oom": 0,
+          "restart": 0,
+          "health_status": 0
+        }
+      ]
+    }
+  },
+  {
+    "name": "hidden-container",
+    "historyHours": 24,
+    "hidden": [
+      "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    ],
+    "now": 1796383000,
+    "hours": 3,
+    "events": [
+      {
+        "time": 1796382001,
+        "type": "container",
+        "action": "die",
+        "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "attributes": {
+          "name": "db",
+          "image": "db:1"
+        }
+      },
+      {
+        "time": 1796382002,
+        "type": "container",
+        "action": "oom",
+        "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "attributes": {
+          "name": "db",
+          "image": "db:1"
+        }
+      },
+      {
+        "time": 1796382003,
+        "type": "container",
+        "action": "die",
+        "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "attributes": {
+          "name": "web",
+          "image": "web:1"
+        }
+      }
+    ],
+    "expected": {
+      "hours": 3,
+      "from": 1796374800,
+      "to": 1796385600,
+      "step": 3600,
+      "actions": [
+        "start",
+        "stop",
+        "die",
+        "oom",
+        "restart",
+        "health_status"
+      ],
+      "buckets": [
+        {
+          "t": 1796374800,
+          "start": 0,
+          "stop": 0,
+          "die": 0,
+          "oom": 0,
+          "restart": 0,
+          "health_status": 0
+        },
+        {
+          "t": 1796378400,
+          "start": 0,
+          "stop": 0,
+          "die": 0,
+          "oom": 0,
+          "restart": 0,
+          "health_status": 0
+        },
+        {
+          "t": 1796382000,
+          "start": 0,
+          "stop": 0,
+          "die": 1,
+          "oom": 0,
+          "restart": 0,
+          "health_status": 0
+        }
+      ],
+      "containers": [
+        {
+          "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "name": "web",
+          "start": 0,
+          "stop": 0,
+          "die": 1,
+          "oom": 0,
+          "restart": 0,
+          "health_status": 0
+        }
+      ]
+    }
+  },
+  {
+    "name": "hour-boundaries-and-older-than-hours",
+    "historyHours": 24,
+    "hidden": [],
+    "now": 1796383000,
+    "hours": 3,
+    "events": [
+      {
+        "time": 1796374799,
+        "type": "container",
+        "action": "die",
+        "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "attributes": {
+          "name": "web",
+          "image": "web:1"
+        }
+      },
+      {
+        "time": 1796374800,
+        "type": "container",
+        "action": "die",
+        "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "attributes": {
+          "name": "web",
+          "image": "web:1"
+        }
+      },
+      {
+        "time": 1796378399,
+        "type": "container",
+        "action": "die",
+        "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "attributes": {
+          "name": "web",
+          "image": "web:1"
+        }
+      },
+      {
+        "time": 1796378400,
+        "type": "container",
+        "action": "die",
+        "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "attributes": {
+          "name": "web",
+          "image": "web:1"
+        }
+      },
+      {
+        "time": 1796381999,
+        "type": "container",
+        "action": "die",
+        "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "attributes": {
+          "name": "web",
+          "image": "web:1"
+        }
+      },
+      {
+        "time": 1796382000,
+        "type": "container",
+        "action": "die",
+        "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "attributes": {
+          "name": "web",
+          "image": "web:1"
+        }
+      }
+    ],
+    "expected": {
+      "hours": 3,
+      "from": 1796374800,
+      "to": 1796385600,
+      "step": 3600,
+      "actions": [
+        "start",
+        "stop",
+        "die",
+        "oom",
+        "restart",
+        "health_status"
+      ],
+      "buckets": [
+        {
+          "t": 1796374800,
+          "start": 0,
+          "stop": 0,
+          "die": 2,
+          "oom": 0,
+          "restart": 0,
+          "health_status": 0
+        },
+        {
+          "t": 1796378400,
+          "start": 0,
+          "stop": 0,
+          "die": 2,
+          "oom": 0,
+          "restart": 0,
+          "health_status": 0
+        },
+        {
+          "t": 1796382000,
+          "start": 0,
+          "stop": 0,
+          "die": 1,
+          "oom": 0,
+          "restart": 0,
+          "health_status": 0
+        }
+      ],
+      "containers": [
+        {
+          "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "name": "web",
+          "start": 0,
+          "stop": 0,
+          "die": 5,
+          "oom": 0,
+          "restart": 0,
+          "health_status": 0
+        }
+      ]
+    }
+  },
+  {
+    "name": "more-than-20-containers",
+    "historyHours": 24,
+    "hidden": [],
+    "now": 1796383000,
+    "hours": 3,
+    "events": [
+      {
+        "time": 1796382000,
+        "type": "container",
+        "action": "die",
+        "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "attributes": {
+          "name": "c00",
+          "image": "c00:1"
+        }
+      },
+      {
+        "time": 1796382100,
+        "type": "container",
+        "action": "oom",
+        "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "attributes": {
+          "name": "c00",
+          "image": "c00:1"
+        }
+      },
+      {
+        "time": 1796382001,
+        "type": "container",
+        "action": "die",
+        "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "attributes": {
+          "name": "c01",
+          "image": "c01:1"
+        }
+      },
+      {
+        "time": 1796382002,
+        "type": "container",
+        "action": "die",
+        "id": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "attributes": {
+          "name": "c02",
+          "image": "c02:1"
+        }
+      },
+      {
+        "time": 1796382003,
+        "type": "container",
+        "action": "die",
+        "id": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "attributes": {
+          "name": "c03",
+          "image": "c03:1"
+        }
+      },
+      {
+        "time": 1796382004,
+        "type": "container",
+        "action": "die",
+        "id": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "attributes": {
+          "name": "c04",
+          "image": "c04:1"
+        }
+      },
+      {
+        "time": 1796382005,
+        "type": "container",
+        "action": "die",
+        "id": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "attributes": {
+          "name": "c05",
+          "image": "c05:1"
+        }
+      },
+      {
+        "time": 1796382105,
+        "type": "container",
+        "action": "oom",
+        "id": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "attributes": {
+          "name": "c05",
+          "image": "c05:1"
+        }
+      },
+      {
+        "time": 1796382006,
+        "type": "container",
+        "action": "die",
+        "id": "gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg",
+        "attributes": {
+          "name": "c06",
+          "image": "c06:1"
+        }
+      },
+      {
+        "time": 1796382007,
+        "type": "container",
+        "action": "die",
+        "id": "hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh",
+        "attributes": {
+          "name": "c07",
+          "image": "c07:1"
+        }
+      },
+      {
+        "time": 1796382008,
+        "type": "container",
+        "action": "die",
+        "id": "iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii",
+        "attributes": {
+          "name": "c08",
+          "image": "c08:1"
+        }
+      },
+      {
+        "time": 1796382009,
+        "type": "container",
+        "action": "die",
+        "id": "jjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjj",
+        "attributes": {
+          "name": "c09",
+          "image": "c09:1"
+        }
+      },
+      {
+        "time": 1796382010,
+        "type": "container",
+        "action": "die",
+        "id": "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk",
+        "attributes": {
+          "name": "c10",
+          "image": "c10:1"
+        }
+      },
+      {
+        "time": 1796382110,
+        "type": "container",
+        "action": "oom",
+        "id": "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk",
+        "attributes": {
+          "name": "c10",
+          "image": "c10:1"
+        }
+      },
+      {
+        "time": 1796382011,
+        "type": "container",
+        "action": "die",
+        "id": "llllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllll",
+        "attributes": {
+          "name": "c11",
+          "image": "c11:1"
+        }
+      },
+      {
+        "time": 1796382012,
+        "type": "container",
+        "action": "die",
+        "id": "mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm",
+        "attributes": {
+          "name": "c12",
+          "image": "c12:1"
+        }
+      },
+      {
+        "time": 1796382013,
+        "type": "container",
+        "action": "die",
+        "id": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+        "attributes": {
+          "name": "c13",
+          "image": "c13:1"
+        }
+      },
+      {
+        "time": 1796382014,
+        "type": "container",
+        "action": "die",
+        "id": "oooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo",
+        "attributes": {
+          "name": "c14",
+          "image": "c14:1"
+        }
+      },
+      {
+        "time": 1796382015,
+        "type": "container",
+        "action": "die",
+        "id": "pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp",
+        "attributes": {
+          "name": "c15",
+          "image": "c15:1"
+        }
+      },
+      {
+        "time": 1796382115,
+        "type": "container",
+        "action": "oom",
+        "id": "pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp",
+        "attributes": {
+          "name": "c15",
+          "image": "c15:1"
+        }
+      },
+      {
+        "time": 1796382016,
+        "type": "container",
+        "action": "die",
+        "id": "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+        "attributes": {
+          "name": "c16",
+          "image": "c16:1"
+        }
+      },
+      {
+        "time": 1796382017,
+        "type": "container",
+        "action": "die",
+        "id": "rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr",
+        "attributes": {
+          "name": "c17",
+          "image": "c17:1"
+        }
+      },
+      {
+        "time": 1796382018,
+        "type": "container",
+        "action": "die",
+        "id": "ssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss",
+        "attributes": {
+          "name": "c18",
+          "image": "c18:1"
+        }
+      },
+      {
+        "time": 1796382019,
+        "type": "container",
+        "action": "die",
+        "id": "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt",
+        "attributes": {
+          "name": "c19",
+          "image": "c19:1"
+        }
+      },
+      {
+        "time": 1796382020,
+        "type": "container",
+        "action": "die",
+        "id": "uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu",
+        "attributes": {
+          "name": "c20",
+          "image": "c20:1"
+        }
+      },
+      {
+        "time": 1796382120,
+        "type": "container",
+        "action": "oom",
+        "id": "uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu",
+        "attributes": {
+          "name": "c20",
+          "image": "c20:1"
+        }
+      },
+      {
+        "time": 1796382021,
+        "type": "container",
+        "action": "die",
+        "id": "vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv",
+        "attributes": {
+          "name": "c21",
+          "image": "c21:1"
+        }
+      },
+      {
+        "time": 1796382022,
+        "type": "container",
+        "action": "die",
+        "id": "wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww",
+        "attributes": {
+          "name": "c22",
+          "image": "c22:1"
+        }
+      },
+      {
+        "time": 1796382023,
+        "type": "container",
+        "action": "die",
+        "id": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "attributes": {
+          "name": "c23",
+          "image": "c23:1"
+        }
+      },
+      {
+        "time": 1796382024,
+        "type": "container",
+        "action": "die",
+        "id": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+        "attributes": {
+          "name": "c24",
+          "image": "c24:1"
+        }
+      }
+    ],
+    "expected": {
+      "hours": 3,
+      "from": 1796374800,
+      "to": 1796385600,
+      "step": 3600,
+      "actions": [
+        "start",
+        "stop",
+        "die",
+        "oom",
+        "restart",
+        "health_status"
+      ],
+      "buckets": [
+        {
+          "t": 1796374800,
+          "start": 0,
+          "stop": 0,
+          "die": 0,
+          "oom": 0,
+          "restart": 0,
+          "health_status": 0
+        },
+        {
+          "t": 1796378400,
+          "start": 0,
+          "stop": 0,
+          "die": 0,
+          "oom": 0,
+          "restart": 0,
+          "health_status": 0
+        },
+        {
+          "t": 1796382000,
+          "start": 0,
+          "stop": 0,
+          "die": 25,
+          "oom": 5,
+          "restart": 0,
+          "health_status": 0
+        }
+      ],
+      "containers": [
+        {
+          "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "name": "c00",
+          "start": 0,
+          "stop": 0,
+          "die": 1,
+          "oom": 1,
+          "restart": 0,
+          "health_status": 0
+        },
+        {
+          "id": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+          "name": "c05",
+          "start": 0,
+          "stop": 0,
+          "die": 1,
+          "oom": 1,
+          "restart": 0,
+          "health_status": 0
+        },
+        {
+          "id": "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk",
+          "name": "c10",
+          "start": 0,
+          "stop": 0,
+          "die": 1,
+          "oom": 1,
+          "restart": 0,
+          "health_status": 0
+        },
+        {
+          "id": "pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp",
+          "name": "c15",
+          "start": 0,
+          "stop": 0,
+          "die": 1,
+          "oom": 1,
+          "restart": 0,
+          "health_status": 0
+        },
+        {
+          "id": "uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu",
+          "name": "c20",
+          "start": 0,
+          "stop": 0,
+          "die": 1,
+          "oom": 1,
+          "restart": 0,
+          "health_status": 0
+        },
+        {
+          "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "name": "c01",
+          "start": 0,
+          "stop": 0,
+          "die": 1,
+          "oom": 0,
+          "restart": 0,
+          "health_status": 0
+        },
+        {
+          "id": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "name": "c02",
+          "start": 0,
+          "stop": 0,
+          "die": 1,
+          "oom": 0,
+          "restart": 0,
+          "health_status": 0
+        },
+        {
+          "id": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "name": "c03",
+          "start": 0,
+          "stop": 0,
+          "die": 1,
+          "oom": 0,
+          "restart": 0,
+          "health_status": 0
+        },
+        {
+          "id": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "name": "c04",
+          "start": 0,
+          "stop": 0,
+          "die": 1,
+          "oom": 0,
+          "restart": 0,
+          "health_status": 0
+        },
+        {
+          "id": "gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg",
+          "name": "c06",
+          "start": 0,
+          "stop": 0,
+          "die": 1,
+          "oom": 0,
+          "restart": 0,
+          "health_status": 0
+        },
+        {
+          "id": "hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh",
+          "name": "c07",
+          "start": 0,
+          "stop": 0,
+          "die": 1,
+          "oom": 0,
+          "restart": 0,
+          "health_status": 0
+        },
+        {
+          "id": "iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii",
+          "name": "c08",
+          "start": 0,
+          "stop": 0,
+          "die": 1,
+          "oom": 0,
+          "restart": 0,
+          "health_status": 0
+        },
+        {
+          "id": "jjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjj",
+          "name": "c09",
+          "start": 0,
+          "stop": 0,
+          "die": 1,
+          "oom": 0,
+          "restart": 0,
+          "health_status": 0
+        },
+        {
+          "id": "llllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllll",
+          "name": "c11",
+          "start": 0,
+          "stop": 0,
+          "die": 1,
+          "oom": 0,
+          "restart": 0,
+          "health_status": 0
+        },
+        {
+          "id": "mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm",
+          "name": "c12",
+          "start": 0,
+          "stop": 0,
+          "die": 1,
+          "oom": 0,
+          "restart": 0,
+          "health_status": 0
+        },
+        {
+          "id": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+          "name": "c13",
+          "start": 0,
+          "stop": 0,
+          "die": 1,
+          "oom": 0,
+          "restart": 0,
+          "health_status": 0
+        },
+        {
+          "id": "oooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo",
+          "name": "c14",
+          "start": 0,
+          "stop": 0,
+          "die": 1,
+          "oom": 0,
+          "restart": 0,
+          "health_status": 0
+        },
+        {
+          "id": "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+          "name": "c16",
+          "start": 0,
+          "stop": 0,
+          "die": 1,
+          "oom": 0,
+          "restart": 0,
+          "health_status": 0
+        },
+        {
+          "id": "rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr",
+          "name": "c17",
+          "start": 0,
+          "stop": 0,
+          "die": 1,
+          "oom": 0,
+          "restart": 0,
+          "health_status": 0
+        },
+        {
+          "id": "ssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss",
+          "name": "c18",
+          "start": 0,
+          "stop": 0,
+          "die": 1,
+          "oom": 0,
+          "restart": 0,
+          "health_status": 0
+        }
+      ]
+    }
+  },
+  {
+    "name": "sort-order-with-ties",
+    "historyHours": 24,
+    "hidden": [],
+    "now": 1796383000,
+    "hours": 3,
+    "events": [
+      {
+        "time": 1796382001,
+        "type": "container",
+        "action": "oom",
+        "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "attributes": {
+          "name": "zeta",
+          "image": "zeta:1"
+        }
+      },
+      {
+        "time": 1796382002,
+        "type": "container",
+        "action": "oom",
+        "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "attributes": {
+          "name": "alpha",
+          "image": "alpha:1"
+        }
+      },
+      {
+        "time": 1796382003,
+        "type": "container",
+        "action": "die",
+        "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "attributes": {
+          "name": "alpha",
+          "image": "alpha:1"
+        }
+      },
+      {
+        "time": 1796382004,
+        "type": "container",
+        "action": "die",
+        "id": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "attributes": {
+          "name": "mid",
+          "image": "mid:1"
+        }
+      },
+      {
+        "time": 1796382005,
+        "type": "container",
+        "action": "die",
+        "id": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "attributes": {
+          "name": "mid",
+          "image": "mid:1"
+        }
+      },
+      {
+        "time": 1796382006,
+        "type": "container",
+        "action": "die",
+        "id": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "attributes": {
+          "name": "beta",
+          "image": "beta:1"
+        }
+      },
+      {
+        "time": 1796382007,
+        "type": "container",
+        "action": "die",
+        "id": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "attributes": {
+          "name": "beta",
+          "image": "beta:1"
+        }
+      },
+      {
+        "time": 1796382008,
+        "type": "container",
+        "action": "restart",
+        "id": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "attributes": {
+          "name": "beta",
+          "image": "beta:1"
+        }
+      },
+      {
+        "time": 1796382009,
+        "type": "container",
+        "action": "die",
+        "id": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "attributes": {
+          "name": "aaa",
+          "image": "aaa:1"
+        }
+      },
+      {
+        "time": 1796382010,
+        "type": "container",
+        "action": "die",
+        "id": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "attributes": {
+          "name": "aaa",
+          "image": "aaa:1"
+        }
+      },
+      {
+        "time": 1796382011,
+        "type": "container",
+        "action": "restart",
+        "id": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "attributes": {
+          "name": "aaa",
+          "image": "aaa:1"
+        }
+      },
+      {
+        "time": 1796382012,
+        "type": "container",
+        "action": "start",
+        "id": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "attributes": {
+          "name": "only-start",
+          "image": "only-start:1"
+        }
+      }
+    ],
+    "expected": {
+      "hours": 3,
+      "from": 1796374800,
+      "to": 1796385600,
+      "step": 3600,
+      "actions": [
+        "start",
+        "stop",
+        "die",
+        "oom",
+        "restart",
+        "health_status"
+      ],
+      "buckets": [
+        {
+          "t": 1796374800,
+          "start": 0,
+          "stop": 0,
+          "die": 0,
+          "oom": 0,
+          "restart": 0,
+          "health_status": 0
+        },
+        {
+          "t": 1796378400,
+          "start": 0,
+          "stop": 0,
+          "die": 0,
+          "oom": 0,
+          "restart": 0,
+          "health_status": 0
+        },
+        {
+          "t": 1796382000,
+          "start": 1,
+          "stop": 0,
+          "die": 7,
+          "oom": 2,
+          "restart": 2,
+          "health_status": 0
+        }
+      ],
+      "containers": [
+        {
+          "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "name": "alpha",
+          "start": 0,
+          "stop": 0,
+          "die": 1,
+          "oom": 1,
+          "restart": 0,
+          "health_status": 0
+        },
+        {
+          "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "name": "zeta",
+          "start": 0,
+          "stop": 0,
+          "die": 0,
+          "oom": 1,
+          "restart": 0,
+          "health_status": 0
+        },
+        {
+          "id": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "name": "aaa",
+          "start": 0,
+          "stop": 0,
+          "die": 2,
+          "oom": 0,
+          "restart": 1,
+          "health_status": 0
+        },
+        {
+          "id": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "name": "beta",
+          "start": 0,
+          "stop": 0,
+          "die": 2,
+          "oom": 0,
+          "restart": 1,
+          "health_status": 0
+        },
+        {
+          "id": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "name": "mid",
+          "start": 0,
+          "stop": 0,
+          "die": 2,
+          "oom": 0,
+          "restart": 0,
+          "health_status": 0
+        },
+        {
+          "id": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+          "name": "only-start",
+          "start": 1,
+          "stop": 0,
+          "die": 0,
+          "oom": 0,
+          "restart": 0,
+          "health_status": 0
+        }
+      ]
+    }
+  },
+  {
+    "name": "name-seen-last",
+    "historyHours": 24,
+    "hidden": [],
+    "now": 1796383000,
+    "hours": 3,
+    "events": [
+      {
+        "time": 1796382001,
+        "type": "container",
+        "action": "start",
+        "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "attributes": {
+          "name": "web-old",
+          "image": "web-old:1"
+        }
+      },
+      {
+        "time": 1796382002,
+        "type": "container",
+        "action": "start",
+        "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "attributes": {
+          "name": "web-new",
+          "image": "web-new:1"
+        }
+      }
+    ],
+    "expected": {
+      "hours": 3,
+      "from": 1796374800,
+      "to": 1796385600,
+      "step": 3600,
+      "actions": [
+        "start",
+        "stop",
+        "die",
+        "oom",
+        "restart",
+        "health_status"
+      ],
+      "buckets": [
+        {
+          "t": 1796374800,
+          "start": 0,
+          "stop": 0,
+          "die": 0,
+          "oom": 0,
+          "restart": 0,
+          "health_status": 0
+        },
+        {
+          "t": 1796378400,
+          "start": 0,
+          "stop": 0,
+          "die": 0,
+          "oom": 0,
+          "restart": 0,
+          "health_status": 0
+        },
+        {
+          "t": 1796382000,
+          "start": 2,
+          "stop": 0,
+          "die": 0,
+          "oom": 0,
+          "restart": 0,
+          "health_status": 0
+        }
+      ],
+      "containers": [
+        {
+          "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "name": "web-new",
+          "start": 2,
+          "stop": 0,
+          "die": 0,
+          "oom": 0,
+          "restart": 0,
+          "health_status": 0
+        }
+      ]
+    }
+  },
+  {
+    "name": "one-hour",
+    "historyHours": 24,
+    "hidden": [],
+    "now": 1796383000,
+    "hours": 1,
+    "events": [
+      {
+        "time": 1796381999,
+        "type": "container",
+        "action": "die",
+        "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "attributes": {
+          "name": "web",
+          "image": "web:1"
+        }
+      },
+      {
+        "time": 1796382001,
+        "type": "container",
+        "action": "die",
+        "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "attributes": {
+          "name": "web",
+          "image": "web:1"
+        }
+      }
+    ],
+    "expected": {
+      "hours": 1,
+      "from": 1796382000,
+      "to": 1796385600,
+      "step": 3600,
+      "actions": [
+        "start",
+        "stop",
+        "die",
+        "oom",
+        "restart",
+        "health_status"
+      ],
+      "buckets": [
+        {
+          "t": 1796382000,
+          "start": 0,
+          "stop": 0,
+          "die": 1,
+          "oom": 0,
+          "restart": 0,
+          "health_status": 0
+        }
+      ],
+      "containers": [
+        {
+          "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "name": "web",
+          "start": 0,
+          "stop": 0,
+          "die": 1,
+          "oom": 0,
+          "restart": 0,
+          "health_status": 0
+        }
+      ]
+    }
+  },
+  {
+    "name": "default-hours-24",
+    "historyHours": 24,
+    "hidden": [],
+    "now": 1796383000,
+    "events": [
+      {
+        "time": 1796299200,
+        "type": "container",
+        "action": "die",
+        "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "attributes": {
+          "name": "web",
+          "image": "web:1"
+        }
+      },
+      {
+        "time": 1796295600,
+        "type": "container",
+        "action": "die",
+        "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "attributes": {
+          "name": "web",
+          "image": "web:1"
+        }
+      }
+    ],
+    "expected": {
+      "hours": 24,
+      "from": 1796299200,
+      "to": 1796385600,
+      "step": 3600,
+      "actions": [
+        "start",
+        "stop",
+        "die",
+        "oom",
+        "restart",
+        "health_status"
+      ],
+      "buckets": [
+        {
+          "t": 1796299200,
+          "start": 0,
+          "stop": 0,
+          "die": 1,
+          "oom": 0,
+          "restart": 0,
+          "health_status": 0
+        },
+        {
+          "t": 1796302800,
+          "start": 0,
+          "stop": 0,
+          "die": 0,
+          "oom": 0,
+          "restart": 0,
+          "health_status": 0
+        },
+        {
+          "t": 1796306400,
+          "start": 0,
+          "stop": 0,
+          "die": 0,
+          "oom": 0,
+          "restart": 0,
+          "health_status": 0
+        },
+        {
+          "t": 1796310000,
+          "start": 0,
+          "stop": 0,
+          "die": 0,
+          "oom": 0,
+          "restart": 0,
+          "health_status": 0
+        },
+        {
+          "t": 1796313600,
+          "start": 0,
+          "stop": 0,
+          "die": 0,
+          "oom": 0,
+          "restart": 0,
+          "health_status": 0
+        },
+        {
+          "t": 1796317200,
+          "start": 0,
+          "stop": 0,
+          "die": 0,
+          "oom": 0,
+          "restart": 0,
+          "health_status": 0
+        },
+        {
+          "t": 1796320800,
+          "start": 0,
+          "stop": 0,
+          "die": 0,
+          "oom": 0,
+          "restart": 0,
+          "health_status": 0
+        },
+        {
+          "t": 1796324400,
+          "start": 0,
+          "stop": 0,
+          "die": 0,
+          "oom": 0,
+          "restart": 0,
+          "health_status": 0
+        },
+        {
+          "t": 1796328000,
+          "start": 0,
+          "stop": 0,
+          "die": 0,
+          "oom": 0,
+          "restart": 0,
+          "health_status": 0
+        },
+        {
+          "t": 1796331600,
+          "start": 0,
+          "stop": 0,
+          "die": 0,
+          "oom": 0,
+          "restart": 0,
+          "health_status": 0
+        },
+        {
+          "t": 1796335200,
+          "start": 0,
+          "stop": 0,
+          "die": 0,
+          "oom": 0,
+          "restart": 0,
+          "health_status": 0
+        },
+        {
+          "t": 1796338800,
+          "start": 0,
+          "stop": 0,
+          "die": 0,
+          "oom": 0,
+          "restart": 0,
+          "health_status": 0
+        },
+        {
+          "t": 1796342400,
+          "start": 0,
+          "stop": 0,
+          "die": 0,
+          "oom": 0,
+          "restart": 0,
+          "health_status": 0
+        },
+        {
+          "t": 1796346000,
+          "start": 0,
+          "stop": 0,
+          "die": 0,
+          "oom": 0,
+          "restart": 0,
+          "health_status": 0
+        },
+        {
+          "t": 1796349600,
+          "start": 0,
+          "stop": 0,
+          "die": 0,
+          "oom": 0,
+          "restart": 0,
+          "health_status": 0
+        },
+        {
+          "t": 1796353200,
+          "start": 0,
+          "stop": 0,
+          "die": 0,
+          "oom": 0,
+          "restart": 0,
+          "health_status": 0
+        },
+        {
+          "t": 1796356800,
+          "start": 0,
+          "stop": 0,
+          "die": 0,
+          "oom": 0,
+          "restart": 0,
+          "health_status": 0
+        },
+        {
+          "t": 1796360400,
+          "start": 0,
+          "stop": 0,
+          "die": 0,
+          "oom": 0,
+          "restart": 0,
+          "health_status": 0
+        },
+        {
+          "t": 1796364000,
+          "start": 0,
+          "stop": 0,
+          "die": 0,
+          "oom": 0,
+          "restart": 0,
+          "health_status": 0
+        },
+        {
+          "t": 1796367600,
+          "start": 0,
+          "stop": 0,
+          "die": 0,
+          "oom": 0,
+          "restart": 0,
+          "health_status": 0
+        },
+        {
+          "t": 1796371200,
+          "start": 0,
+          "stop": 0,
+          "die": 0,
+          "oom": 0,
+          "restart": 0,
+          "health_status": 0
+        },
+        {
+          "t": 1796374800,
+          "start": 0,
+          "stop": 0,
+          "die": 0,
+          "oom": 0,
+          "restart": 0,
+          "health_status": 0
+        },
+        {
+          "t": 1796378400,
+          "start": 0,
+          "stop": 0,
+          "die": 0,
+          "oom": 0,
+          "restart": 0,
+          "health_status": 0
+        },
+        {
+          "t": 1796382000,
+          "start": 0,
+          "stop": 0,
+          "die": 0,
+          "oom": 0,
+          "restart": 0,
+          "health_status": 0
+        }
+      ],
+      "containers": [
+        {
+          "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "name": "web",
+          "start": 0,
+          "stop": 0,
+          "die": 1,
+          "oom": 0,
+          "restart": 0,
+          "health_status": 0
+        }
+      ]
+    }
+  },
+  {
+    "name": "no-events",
+    "historyHours": 24,
+    "hidden": [],
+    "now": 1796383000,
+    "hours": 3,
+    "events": [],
+    "expected": {
+      "hours": 3,
+      "from": 1796374800,
+      "to": 1796385600,
+      "step": 3600,
+      "actions": [
+        "start",
+        "stop",
+        "die",
+        "oom",
+        "restart",
+        "health_status"
+      ],
+      "buckets": [
+        {
+          "t": 1796374800,
+          "start": 0,
+          "stop": 0,
+          "die": 0,
+          "oom": 0,
+          "restart": 0,
+          "health_status": 0
+        },
+        {
+          "t": 1796378400,
+          "start": 0,
+          "stop": 0,
+          "die": 0,
+          "oom": 0,
+          "restart": 0,
+          "health_status": 0
+        },
+        {
+          "t": 1796382000,
+          "start": 0,
+          "stop": 0,
+          "die": 0,
+          "oom": 0,
+          "restart": 0,
+          "health_status": 0
+        }
+      ],
+      "containers": []
+    }
+  },
+  {
+    "name": "error-hours-zero",
+    "historyHours": 24,
+    "hidden": [],
+    "now": 1796383000,
+    "hours": 0,
+    "events": [],
+    "expected": {
+      "status": 400,
+      "error": "hours must be a whole number from 1 to 24"
+    }
+  },
+  {
+    "name": "error-hours-above-history",
+    "historyHours": 48,
+    "hidden": [],
+    "now": 1796383000,
+    "hours": 49,
+    "events": [],
+    "expected": {
+      "status": 400,
+      "error": "hours must be a whole number from 1 to 48"
+    }
+  },
+  {
+    "name": "error-hours-not-whole",
+    "historyHours": 24,
+    "hidden": [],
+    "now": 1796383000,
+    "hours": "many",
+    "events": [],
+    "expected": {
+      "status": 400,
+      "error": "hours must be a whole number from 1 to 24"
+    }
+  }
+]
