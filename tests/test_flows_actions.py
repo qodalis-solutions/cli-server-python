@@ -13,11 +13,11 @@ from qodalis_cli_flows.actions.model import validate_action
 
 from .flows_actions_helpers import F, SECRET, actions_rig, flow_with
 
-GREET = {"name": "greet", "title": "Greet", "inputs": [{"name": "name", "type": "string", "required": True, "default": "world"}], "run": {"type": "command", "commands": ["echo Hello, {{ input.name }}"]}}
+GREET = {"name": "greet", "title": "Greet", "permissions": ["commands:execute"], "inputs": [{"name": "name", "type": "string", "required": True, "default": "world"}], "run": {"type": "command", "commands": ["echo Hello, {{ input.name }}"]}}
 
 
 def ticket(url: str) -> dict[str, Any]:
-    return {"name": "create_ticket", "title": "Create a ticket", "group": "Help desk",
+    return {"name": "create_ticket", "title": "Create a ticket", "permissions": ["http:request"], "group": "Help desk",
             "inputs": [{"name": "subject", "title": "Subject", "type": "string", "required": True}, {"name": "priority", "type": "select", "options": ["low", "normal", "high"], "default": "normal"}],
             "run": {"type": "http", "method": "POST", "url": f"{url}/api/tickets", "headers": {"Authorization": "Bearer {{ secrets.desk }}"}, "body": {"subject": "{{ input.subject }}", "priority": "{{ input.priority }}"}},
             "output": "result.body.id"}
@@ -50,7 +50,7 @@ def test_creating_one_adds_it_to_steps_and_schema_with_a_new_etag_and_deleting_r
 
 def test_defaults_group_custom_an_icon_and_the_name_as_title() -> None:
     with actions_rig() as r:
-        r.make({"name": "plain", "run": {"type": "command", "commands": ["echo x"]}})
+        r.make({"name": "plain", "permissions": ["commands:execute"], "run": {"type": "command", "commands": ["echo x"]}})
         entry = next(s for s in r.flows.registry.catalog() if s["type"] == "custom.plain")
         assert entry["title"] == "plain" and entry["group"] == "Custom" and entry["available"] is True and entry["icon"]
 
@@ -68,7 +68,7 @@ def test_a_command_action_runs_through_the_real_executor_as_the_flow() -> None:
 
 def test_a_failing_command_is_command_failed_and_a_command_the_flow_may_not_run_is_permission_denied() -> None:
     with actions_rig() as r:
-        r.make({"name": "broken", "run": {"type": "command", "commands": ["boom"]}})
+        r.make({"name": "broken", "permissions": ["commands:execute"], "run": {"type": "command", "commands": ["boom"]}})
         r.publish("fails", flow_with("custom.broken", {}, ["commands:execute"]))
         failed = r.run("fails")
         assert failed["status"] == "failed" and failed["error"]["code"] == "command_failed" and failed["error"]["nodeId"] == "act"
@@ -126,15 +126,15 @@ def test_an_http_status_failure_takes_the_error_branch_and_its_answer_is_readabl
 def test_a_flow_action_starts_the_flow_waits_or_answers_at_once_and_a_failing_inner_flow_fails_the_step() -> None:
     with actions_rig() as r:
         r.publish("inner", {"schema": 1, "nodes": [MANUAL(), {"id": "done", "type": "control.end", "config": {"output": {"echo": "{{ trigger.input.word }}"}}}], "edges": [{"id": "e1", "from": "trigger", "to": "done", "port": "out"}]})
-        r.make({"name": "call_inner", "inputs": [{"name": "word", "type": "string"}], "run": {"type": "flow", "flow": "inner", "input": {"word": "{{ input.word }}"}}})
-        r.make({"name": "fire_inner", "inputs": [{"name": "word", "type": "string"}], "run": {"type": "flow", "flow": "inner", "input": {"word": "{{ input.word }}"}, "wait": False}})
+        r.make({"name": "call_inner", "permissions": ["flows:run"], "inputs": [{"name": "word", "type": "string"}], "run": {"type": "flow", "flow": "inner", "input": {"word": "{{ input.word }}"}}})
+        r.make({"name": "fire_inner", "permissions": ["flows:run"], "inputs": [{"name": "word", "type": "string"}], "run": {"type": "flow", "flow": "inner", "input": {"word": "{{ input.word }}"}, "wait": False}})
         r.publish("outer-wait", flow_with("custom.call_inner", {"word": "hi"}, ["flows:run"]))
         r.publish("outer-fire", flow_with("custom.fire_inner", {"word": "hi"}, ["flows:run"]))
         waited = r.run("outer-wait")
         assert waited["status"] == "completed" and waited["output"]["out"]["status"] == "completed" and waited["output"]["out"]["output"] == {"echo": "hi"}
         assert r.run("outer-fire")["output"]["out"]["status"] == "started"
         r.publish("inner-bad", {"schema": 1, "nodes": [MANUAL(), {"id": "x", "type": "control.fail", "config": {"message": "nope"}}], "edges": [{"id": "e1", "from": "trigger", "to": "x", "port": "out"}]})
-        r.make({"name": "call_bad", "run": {"type": "flow", "flow": "inner-bad"}})
+        r.make({"name": "call_bad", "permissions": ["flows:run"], "run": {"type": "flow", "flow": "inner-bad"}})
         r.publish("outer-bad", flow_with("custom.call_bad", {}, ["flows:run"]))
         failed = r.run("outer-bad")
         assert failed["status"] == "failed" and failed["error"]["code"] == "step_error" and "the flow inner-bad failed: nope" in failed["error"]["message"]
@@ -163,7 +163,7 @@ def test_required_inputs_are_enforced_at_publish_and_at_run_and_defaults_fill_th
 
 def test_number_boolean_json_and_text_inputs_keep_their_types_in_the_templates() -> None:
     with actions_rig() as r:
-        r.make({"name": "typed", "inputs": [{"name": "count", "type": "number", "default": 3}, {"name": "flag", "type": "boolean", "default": False}, {"name": "data", "type": "json"}, {"name": "note", "type": "text"}],
+        r.make({"name": "typed", "permissions": ["http:request"], "inputs": [{"name": "count", "type": "number", "default": 3}, {"name": "flag", "type": "boolean", "default": False}, {"name": "data", "type": "json"}, {"name": "note", "type": "text"}],
                 "run": {"type": "http", "method": "POST", "url": f"{r.base_url}/typed", "body": {"count": "{{ input.count }}", "flag": "{{ input.flag }}", "data": "{{ input.data }}", "note": "{{ input.note }}"}}})
         r.publish("typed-flow", flow_with("custom.typed", {"flag": True, "data": {"a": [1, 2]}, "note": "line1\nline2"}, ["http:request"]))
         assert r.run("typed-flow")["status"] == "completed"
@@ -203,7 +203,7 @@ def test_deleting_an_action_a_flow_uses_is_in_use_force_deletes_publish_answers_
         assert e.code == "invalid_definition" and any(i["code"] == "unknown_type" for i in e.details["issues"])
         failed = r.run("uses-greet")
         assert failed["status"] == "failed" and failed["error"]["code"] == "step_unavailable" and failed["error"]["nodeId"] == "act"
-        r.make({"name": "unused", "run": {"type": "command", "commands": ["echo x"]}})
+        r.make({"name": "unused", "permissions": ["commands:execute"], "run": {"type": "command", "commands": ["echo x"]}})
         r.call(r.flows.actions.remove(SYSTEM_CALLER, "unused"))
         assert err(r, r.flows.actions.get, SYSTEM_CALLER, "unused").status == 404
 
@@ -340,3 +340,52 @@ def test_a_timestamp_is_built_from_one_clock_read() -> None:
     service = object.__new__(FlowActionsService)
     service.clock = lambda: next(reads)
     assert service._now() == "2026-12-25T10:00:00.999Z"
+
+
+def test_inside_an_action_a_permission_is_held_only_when_the_flow_and_the_action_both_list_it() -> None:
+    with actions_rig() as r:
+        r.make({"name": "noperm", "run": {"type": "command", "commands": ["echo x"]}})
+        r.publish("f-noperm", flow_with("custom.noperm", {}, ["commands:execute"]))
+        assert r.run("f-noperm")["error"]["code"] == "permission_denied"
+        # the action holds it, the flow does not
+        r.make({"name": "hasperm", "permissions": ["commands:execute"], "run": {"type": "command", "commands": ["echo x"]}})
+        r.publish("f-hasperm", flow_with("custom.hasperm", {}))
+        assert r.run("f-hasperm")["error"]["code"] == "permission_denied"
+        # an http action without http:request in its list is refused even when the flow grants it
+        r.make({**ticket(r.base_url), "name": "nohttp", "permissions": []})
+        r.publish("f-nohttp", flow_with("custom.nohttp", {"subject": "s"}, ["http:request"]))
+        assert r.run("f-nohttp")["error"]["code"] == "permission_denied"
+        assert len(r.requests) == 0
+        # both hold it
+        r.publish("f-both", flow_with("custom.hasperm", {}, ["commands:execute"]))
+        assert r.run("f-both")["status"] == "completed"
+
+
+def test_a_wildcard_on_one_side_is_cut_by_the_other_side() -> None:
+    from qodalis_cli_flows.actions.step import effective_permissions
+
+    assert effective_permissions(["*"], ["http:request"]) == ["http:request"]
+    assert effective_permissions(["users:*", "http:request"], ["users:read", "flows:run"]) == ["users:read"]
+    assert effective_permissions(["commands:execute"], []) == []
+    assert effective_permissions(None, ["x:y"]) == []
+
+
+def test_saving_an_action_needs_every_permission_it_lists_and_get_and_the_step_catalog_return_the_list() -> None:
+    from qodalis_cli_flows.service import FlowsCaller
+
+    with actions_rig() as r:
+        held = ["flows:edit", "flows:read", "http:request"]
+        editor = FlowsCaller(can=lambda p: p in held, user_id="e", user_name="eve", permissions=held)
+        with pytest.raises(FlowsError) as info:
+            r.call(r.flows.actions.create(editor, {"definition": GREET}))
+        assert (info.value.status, info.value.code) == (403, "permission_escalation")
+        with pytest.raises(FlowsError) as info:
+            r.call(r.flows.actions.create(editor, {"definition": {**GREET, "permissions": ["commands:execute", "users:*"]}}))
+        assert info.value.code == "permission_escalation"
+        made = r.call(r.flows.actions.create(editor, {"definition": {"name": "web", "permissions": ["http:request"], "run": {"type": "http", "url": "https://example.test/x"}}}))
+        assert r.call(r.flows.actions.get(editor, "web"))["definition"]["permissions"] == ["http:request"]
+        assert next(e for e in r.flows.registry.catalog() if e["type"] == "custom.web")["actionPermissions"] == ["http:request"]
+        with pytest.raises(FlowsError) as info:
+            r.call(r.flows.actions.update(editor, "web", {"definition": {"name": "web", "permissions": ["http:request", "commands:execute"], "run": {"type": "command", "commands": ["users delete bob"]}}, "expectedRevision": made["revision"]}))
+        assert info.value.code == "permission_escalation"
+        assert r.call(r.flows.actions.validate(editor, {"definition": {**GREET, "permissions": "x"}}))["issues"][0]["field"] == "permissions"

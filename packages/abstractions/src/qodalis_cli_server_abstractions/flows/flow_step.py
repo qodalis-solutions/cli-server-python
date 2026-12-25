@@ -114,6 +114,8 @@ class FlowStepType:
     output_schema: Optional[FlowJsonSchema] = None
     #: Permissions a flow using the step must grant (``permissions`` of the definition).
     required_permissions: list[str] = field(default_factory=list)
+    #: A custom action's own permission list (``None`` for other types).
+    action_permissions: Optional[list[str]] = None
     #: False hides the type from new flows (a plugin that is gone, a trigger that needs the jobs plugin).
     available: Optional[Callable[[], bool]] = None
     #: Why the type is not available (shown by the catalog).

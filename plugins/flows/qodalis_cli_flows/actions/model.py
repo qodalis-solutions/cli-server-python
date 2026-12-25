@@ -18,6 +18,8 @@ MAX_ACTION_INPUTS = MAX_PARAMETERS
 DEFAULT_ACTION_GROUP = "Custom"
 ACTION_PREFIX = "custom."
 RUN_KINDS = ("command", "http", "flow")
+MAX_ACTION_PERMISSIONS = 50
+_PERMISSION_PATTERN = re.compile(r"^(\*|[a-z][a-z0-9_.-]*(:([a-z0-9_.-]+|\*))*)\Z", re.IGNORECASE)
 
 Issue = dict[str, Any]
 RUN_ROOTS = ["input", "secrets", "run", "flow"]
@@ -44,6 +46,8 @@ def canonicalize_action(definition: dict[str, Any]) -> dict[str, Any]:
             out[key] = definition[key]
     if isinstance(definition.get("inputs"), list) and definition["inputs"]:
         out["inputs"] = canonicalize_parameters(definition["inputs"])
+    if isinstance(definition.get("permissions"), list) and definition["permissions"]:
+        out["permissions"] = list(definition["permissions"])
     run = definition.get("run") or {}
     out["run"] = {k: v for k, v in run.items() if v is not None and v != "" and not (isinstance(v, list) and len(v) == 0)}
     output = definition.get("output")
@@ -94,6 +98,11 @@ def validate_action(definition: Any) -> list[Issue]:
     group = d.get("group")
     if group is not None and (not _text(group, 60) or group == "" or re.match(r"^(trigger|control|action)$", group, re.I)):
         issues.append(_issue("invalid_field", "group", "group must be text of at most 60 characters, not trigger, control or action"))
+
+    permissions = d.get("permissions")
+    if permissions is not None:
+        if not isinstance(permissions, list) or len(permissions) > MAX_ACTION_PERMISSIONS or any(not isinstance(p, str) or not _PERMISSION_PATTERN.match(p) for p in permissions):
+            issues.append(_issue("invalid_field", "permissions", f"permissions must be a list of at most {MAX_ACTION_PERMISSIONS} permission names such as http:request or users:*"))
 
     def on_default(value: Any, at: str) -> list:
         found: list[Issue] = []

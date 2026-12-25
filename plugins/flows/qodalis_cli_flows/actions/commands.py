@@ -77,7 +77,8 @@ class _Show(_Processor):
             _json(out, action)
             return 0
         out.key_value([{"key": "Name", "value": action["name"]}, {"key": "Step type", "value": action["type"]}, {"key": "Title", "value": action["title"]},
-                       {"key": "Group", "value": action["group"]}, {"key": "Origin", "value": action["origin"]}, {"key": "Revision", "value": str(action["revision"])}])
+                       {"key": "Group", "value": action["group"]}, {"key": "Origin", "value": action["origin"]}, {"key": "Revision", "value": str(action["revision"])},
+                       {"key": "Permissions", "value": ", ".join(action["definition"].get("permissions") or []) or "(none)"}])
         out.text(json.dumps(action["definition"], indent=2, ensure_ascii=False))
         return 0
 

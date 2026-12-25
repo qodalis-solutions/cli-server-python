@@ -81,6 +81,8 @@ class FlowStepRegistry:
             if step.output_schema:
                 entry["outputSchema"] = step.output_schema
             entry["requiredPermissions"] = list(step.required_permissions or [])
+            if step.action_permissions is not None:
+                entry["actionPermissions"] = list(step.action_permissions)
             entry["available"] = step.available() if step.available else True
             reason = step.unavailable_reason() if step.unavailable_reason else None
             if reason:
