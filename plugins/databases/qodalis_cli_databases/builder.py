@@ -75,6 +75,13 @@ class CliDatabasesPlugin:
     _startup: list[str] = field(default_factory=list, repr=False)
 
     @property
+    def flow_steps(self) -> Any:
+        """The flow steps of this plugin for the flows plugin (shared as ``flows.steps:databases`` when mounted)."""
+        from .flow_steps import create_databases_flow_steps
+
+        return {"plugin": "databases", "steps": create_databases_flow_steps(lambda: self.databases)}
+
+    @property
     def dashboard_pages(self) -> list[Any]:
         """Deprecated: use ``console_pages`` (the same list; servers built before the rename read this name)."""
         return self.console_pages

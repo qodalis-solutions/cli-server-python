@@ -261,6 +261,13 @@ class CliUsersPlugin:
             self._seeded = True
 
     @property
+    def flow_steps(self) -> Any:
+        """The step ``users.notify`` for the flows plugin (shared as ``flows.steps:users`` when mounted); notifications come from the server."""
+        from .flow_steps import create_users_flow_steps
+
+        return {"plugin": "users", "steps": create_users_flow_steps(lambda: self.user_store, lambda: self.group_store, lambda: getattr(self, "_notifications", None))}
+
+    @property
     def dashboard_pages(self) -> list:
         """Deprecated: use ``console_pages`` (the same list; servers built before the rename read this name)."""
         return self.console_pages
@@ -338,6 +345,8 @@ class CliUsersPlugin:
         server unless disabled and owns access to the remote shell (``users``
         shell mode)."""
         options = getattr(server, "options", None)
+        # The server's notifications, for the flow step users.notify
+        self._notifications = getattr(getattr(server, "builder", None), "notifications", None)
         # Fail closed: guard-only installs no protection, so the CLI's routes
         # must not be served at all.
         if self.guard_only and getattr(options, "cli_routes", True) is not False:

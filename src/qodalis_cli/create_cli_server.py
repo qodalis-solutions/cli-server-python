@@ -528,6 +528,11 @@ class CliServerResult:
             services.set(f"portal.section.{section['kind']}", plugin)
         if callable(getattr(plugin, "require_host_token", None)) and not services.has("users"):
             services.set("users", plugin)
+        # Flow steps the plugin adds (``flow_steps``: ``{"plugin": id, "steps": [...]}``), for the flows plugin; a plugin mounted as a
+        # server plugin shares them itself as ``flows.steps:<id>`` (the first to set the service wins)
+        shared_steps = getattr(plugin, "flow_steps", None)
+        if isinstance(shared_steps, dict) and shared_steps.get("steps") and not services.has(f"flows.steps:{shared_steps.get('plugin')}"):
+            services.set(f"flows.steps:{shared_steps['plugin']}", shared_steps["steps"])
         job_filters = getattr(plugin, "job_filters", None)
         if isinstance(job_filters, list) and job_filters:
             services.set(JOB_FILTERS_SERVICE, list(job_filters))

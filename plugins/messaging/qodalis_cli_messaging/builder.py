@@ -103,6 +103,13 @@ class CliMessagingPlugin:
     dev_provider: Optional[str] = None
 
     @property
+    def flow_steps(self) -> Any:
+        """The flow steps of this plugin for the flows plugin (shared as ``flows.steps:messaging`` when mounted)."""
+        from .flow_steps import create_messaging_flow_steps
+
+        return {"plugin": "messaging", "steps": create_messaging_flow_steps(self.service)}
+
+    @property
     def dashboard_pages(self) -> list[Any]:
         return self.console_pages
 
