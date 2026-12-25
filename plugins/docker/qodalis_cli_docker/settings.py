@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 from typing import Any, Callable, Optional
 
 from qodalis_cli_server_abstractions.config import CliConfigSettingDefinition, CliConfigValidation
@@ -82,6 +83,15 @@ def docker_settings() -> list[CliConfigSettingDefinition]:
             description="Time limit of one compose up (down has 120 s)", validation=CliConfigValidation(min=10, max=3600),
         ),
         CliConfigSettingDefinition(
+            key="statsIntervalSeconds", label="Stats sampling interval (seconds)", type="number", default=30,
+            description="Seconds between two samples of the running containers (the Overview charts); 0 turns the sampler off, 1-4 are used as 5",
+            validation=CliConfigValidation(min=0, max=3600),
+        ),
+        CliConfigSettingDefinition(
+            key="statsHistoryHours", label="Stats history (hours)", type="number", default=24,
+            description="How long samples and event counts are kept in memory", validation=CliConfigValidation(min=1, max=168),
+        ),
+        CliConfigSettingDefinition(
             key="timeoutSeconds", label="Timeout (seconds)", type="number", default=15,
             description="Timeout of one Engine API call (not of streams, pulls or exec)",
             validation=CliConfigValidation(min=1, max=120),
@@ -98,7 +108,8 @@ class DockerSettings:
         hide: Optional[list[str]] = None, protect: Optional[list[str]] = None, timeout_seconds: float = 15,
         compose_roots: Optional[list[str]] = None, allow_unprotected: bool = False, compose_command: str = "docker compose",
         compose_timeout_seconds: float = 900, compose_hosts: Optional[list[str]] = None, compose_env: Optional[list[str]] = None,
-        bind_mounts: Optional[list[str]] = None, allow_privileged: bool = False,
+        bind_mounts: Optional[list[str]] = None, allow_privileged: bool = False, stats_interval_seconds: float = 30,
+        stats_history_hours: float = 24,
     ) -> None:
         self.endpoint = endpoint
         self.tls_ca = tls_ca
@@ -127,6 +138,10 @@ class DockerSettings:
         self.bind_mounts: list[str] = bind_mounts if bind_mounts is not None else []
         #: Allow the settings that give a container power over the host (privileged, capAdd, devices, host namespaces, ...).
         self.allow_privileged = allow_privileged
+        #: Seconds between two samples of the running containers (0 is off, 1-4 are used as 5).
+        self.stats_interval_seconds = stats_interval_seconds
+        #: Hours of samples and event counts kept in memory (1-168).
+        self.stats_history_hours = stats_history_hours
 
     def __repr__(self) -> str:  # never shows key paths
         return f"DockerSettings(endpoint={self.endpoint!r}, read_only={self.read_only!r})"
@@ -144,6 +159,19 @@ def _text(value: Any) -> str:
 
 def _list(value: Any) -> list[str]:
     return [s for s in (str(v).strip() for v in value) if s] if isinstance(value, (list, tuple)) else []
+
+
+def _bounded(raw: Any, fallback: int, low: int, high: int) -> int:
+    """A whole number within ``low`` and ``high`` (0 is a value); empty or not a number: ``fallback``."""
+    if raw is None or raw == "" or isinstance(raw, bool):
+        return fallback
+    try:
+        n = float(raw)
+    except (TypeError, ValueError):
+        return fallback
+    if n != n or n in (float("inf"), float("-inf")):
+        return fallback
+    return int(min(high, max(low, math.floor(n))))
 
 
 def read_docker_settings(value: Callable[[str], Any]) -> DockerSettings:
@@ -186,5 +214,7 @@ def read_docker_settings(value: Callable[[str], Any]) -> DockerSettings:
         compose_env=_list(value("composeEnv")),
         bind_mounts=_list(value("bindMounts")),
         allow_privileged=value("allowPrivileged") is True,
+        stats_interval_seconds=_bounded(value("statsIntervalSeconds"), 30, 0, 3600),
+        stats_history_hours=_bounded(value("statsHistoryHours"), 24, 1, 168),
         timeout_seconds=int(timeout) if timeout.is_integer() else timeout,
     )
