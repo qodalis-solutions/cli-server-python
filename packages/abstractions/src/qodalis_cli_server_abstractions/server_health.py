@@ -136,7 +136,7 @@ class CliAppInfo:
 
 
 class _Service:
-    def __init__(self, service_id: str, name: str, description: Optional[str]) -> None:
+    def __init__(self, service_id: str, name: str, description: Optional[str], since: float = 0.0) -> None:
         self.id = service_id
         self.name = name
         self.description = description
@@ -145,6 +145,8 @@ class _Service:
         self.last_error: Optional[str] = None
         self.failures_in_row = 0
         self.state = "unknown"
+        #: When the service entered its current state (registered, for ``unknown``).
+        self.since = since
         #: epoch hour -> [checks, failures]
         self.buckets: dict[int, list[int]] = {}
 
@@ -166,7 +168,7 @@ class CliServiceHealth:
         with self._lock:
             service = self._services.get(key)
             if service is None:
-                self._services[key] = _Service(key, name or key, description)
+                self._services[key] = _Service(key, name or key, description, self._clock())
                 return
             if name:
                 service.name = name
@@ -177,6 +179,8 @@ class CliServiceHealth:
         now = self._clock()
         with self._lock:
             service = self._get(service_id)
+            if service.state != "ok":
+                service.since = now
             service.state = "ok"
             service.last_ok_at = now
             service.failures_in_row = 0
@@ -187,6 +191,8 @@ class CliServiceHealth:
         text = _error_text(error)
         with self._lock:
             service = self._get(service_id)
+            if service.state != "failing":
+                service.since = now
             service.state = "failing"
             service.last_failure_at = now
             service.last_error = text
@@ -208,7 +214,7 @@ class CliServiceHealth:
         key = _id(service_id)
         service = self._services.get(key)
         if service is None:
-            service = self._services[key] = _Service(key, key, None)
+            service = self._services[key] = _Service(key, key, None, self._clock())
         return service
 
     def _count(self, service: _Service, now: float, *, failed: bool) -> None:
@@ -232,6 +238,7 @@ class CliServiceHealth:
             "lastFailureAt": iso_time(service.last_failure_at),
             "lastError": service.last_error,
             "failuresInRow": service.failures_in_row,
+            "since": iso_time(service.since),
             "checks24h": sum(b[0] for b in live),
             "failures24h": sum(b[1] for b in live),
         }

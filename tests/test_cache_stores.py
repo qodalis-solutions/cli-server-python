@@ -87,3 +87,15 @@ def test_the_cache_command_takes_store_for_stats_keys_get_and_clear():
         assert "unknown store" in run_command(c, cli, "cache stats --store nope", token).plain
         assert "Deleted 1" in run_command(c, cli, "cache clear --store local --namespace mine --yes", token).plain
         assert c.portal.call(cli.cache.get, "demo:a") == {"n": 1}
+
+
+def test_items_of_the_keys_list_carry_private_for_private_entries_only():
+    cli = create_cli_server()
+    protect(cli)
+    with TestClient(cli.app) as c:
+        h, _ = rig(c, cli)
+        main = {k["key"]: k for k in c.get(f"{C}/keys", params={"size": 100}, headers=h).json()["items"]}
+        assert main["users:principal:def"]["private"] is True and main["http:/x|token:7"]["private"] is True
+        assert "private" not in main["demo:a"]
+        local = {k["key"]: k for k in c.get(f"{C}/keys", params={"store": "local", "size": 100}, headers=h).json()["items"]}
+        assert local["users:principal:abc"]["private"] is True

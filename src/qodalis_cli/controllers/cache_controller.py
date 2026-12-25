@@ -64,7 +64,8 @@ def create_cache_router(cache: CliCache, audit: Optional[Callable[[str, str], No
         if isinstance(target, JSONResponse):
             return target
         items, total = await target.keys(namespace, request.query_params.get("q") or "", page, size)
-        return {"items": [k.to_dict() for k in items], "total": total}
+        # A private entry (a principal, an answer kept for one token) is marked so a list can badge it
+        return {"items": [{**k.to_dict(), **({"private": True} if is_private_cache_key(k.key) else {})} for k in items], "total": total}
 
     @router.get("/entry")
     async def entry(request: Request) -> Any:
