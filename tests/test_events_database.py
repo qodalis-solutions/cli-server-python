@@ -85,6 +85,8 @@ class Copy:
         self.received: list[CliEvent] = []
         self.logs: list[str] = []
         self.health: list[str] = []
+        #: What the transport told the bus about its deliveries (the event stats, contract 27.1): ``(group, outcome, event type, error)``.
+        self.observed: list[tuple] = []
 
 
 class Rig:
@@ -119,7 +121,8 @@ class Rig:
                 copy.received.append(event)
 
         host = CliEventTransportHost(instance_id=id_, deliver_broadcast=deliver, log_warn=lambda m, *a: copy.logs.append(f"warn: {m}"), log_error=lambda m, *a: copy.logs.append(f"error: {m}"),
-                                     health_ok=lambda: copy.health.append("ok"), health_failing=lambda m: copy.health.append(f"failing: {m}"))
+                                     health_ok=lambda: copy.health.append("ok"), health_failing=lambda m: copy.health.append(f"failing: {m}"),
+                                     observe=lambda g, outcome, e, error=None: copy.observed.append((g, outcome, e.type, error)))
         await copy.transport.ready()
         await copy.transport.start(host)
         self.copies.append(copy)
@@ -170,6 +173,24 @@ async def test_a_group_of_both_copies_delivers_each_event_once_in_total(backend)
         assert (stats.name, stats.durable, stats.instances) == ("database", True, 2)
         g = stats.groups[0]
         assert (g.group, g.pattern, g.source, g.pending, g.in_flight, g.dead) == ("test.work", "t:*", "test", 0, 0, 0) and g.last_delivered_at
+
+
+@pytest.mark.parametrize("backend", BACKENDS)
+async def test_the_transport_tells_the_bus_what_happened_to_each_delivery_for_the_event_stats(backend):
+    async with Rig(backend, {}) as rig:
+        a = await rig.make(0, "copy-a")
+
+        def broken(e: CliEvent) -> None:
+            raise RuntimeError("boom")
+
+        await a.transport.add_group(group("test.fail", "f:*", broken, 2))
+        await a.transport.add_group(group("test.fine", "f:*", lambda e: None, 2))
+        await a.transport.publish([event("f:one")])
+        await until(lambda: _dead(a.transport, 1))
+        await until(lambda: ("test.fine", "delivered", "f:one", None) in a.observed)
+        assert [o[1] for o in a.observed if o[0] == "test.fail"] == ["failed", "retried", "failed", "dead"]
+        assert all(o[3] == "boom" for o in a.observed if o[1] == "failed")
+        assert [o[1] for o in a.observed if o[0] == "test.fine"] == ["delivered"]
 
 
 @pytest.mark.parametrize("backend", BACKENDS)

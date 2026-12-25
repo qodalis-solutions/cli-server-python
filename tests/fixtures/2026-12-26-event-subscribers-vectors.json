@@ -715,5 +715,146 @@
         "total": 3
       }
     }
-  ]
+  ],
+  "dedupe": {
+    "description": "Contract 26.1: subscriptions that share a key (the same source and pattern, no group) are listed once: the first in input order, `count` = how many share the key. Own entries, run apart from `entries` above.",
+    "entries": [
+      {
+        "kind": "handler",
+        "pattern": "user:*",
+        "source": "cache",
+        "title": "Forgets cached sign-ins",
+        "system": true
+      },
+      {
+        "kind": "handler",
+        "pattern": "user:*",
+        "source": "cache",
+        "title": "Drops the cached user list",
+        "system": true
+      },
+      {
+        "kind": "handler",
+        "pattern": "user:*",
+        "source": "cache",
+        "system": true
+      },
+      {
+        "kind": "handler",
+        "pattern": "user:*",
+        "source": "content",
+        "title": "Drops the cached public answers",
+        "system": true
+      },
+      {
+        "kind": "handler",
+        "pattern": "order:*",
+        "source": "shop",
+        "group": "shop.orders"
+      },
+      {
+        "kind": "socket",
+        "pattern": "user:*",
+        "source": "core",
+        "count": 2
+      }
+    ],
+    "cases": [
+      {
+        "name": "one key, several subscriptions: listed once, the first title kept, count says how many share it",
+        "can": [],
+        "query": {
+          "page": 1,
+          "size": 20
+        },
+        "expected": {
+          "items": [
+            {
+              "kind": "handler",
+              "pattern": "order:*",
+              "source": "shop",
+              "group": "shop.orders",
+              "key": "shop.orders"
+            },
+            {
+              "kind": "handler",
+              "pattern": "user:*",
+              "source": "content",
+              "title": "Drops the cached public answers",
+              "system": true,
+              "key": "content~user%3A%2A"
+            },
+            {
+              "kind": "handler",
+              "pattern": "user:*",
+              "source": "cache",
+              "title": "Forgets cached sign-ins",
+              "system": true,
+              "key": "cache~user%3A%2A",
+              "count": 3
+            },
+            {
+              "kind": "socket",
+              "pattern": "user:*",
+              "source": "core",
+              "count": 2,
+              "key": "socket~user%3A%2A"
+            }
+          ],
+          "total": 4
+        }
+      },
+      {
+        "name": "the filters see the kept entry",
+        "can": [],
+        "query": {
+          "page": 1,
+          "size": 20,
+          "q": "cached user list"
+        },
+        "expected": {
+          "items": [],
+          "total": 0
+        }
+      },
+      {
+        "name": "a different source with the same pattern is another key; a socket keeps its own count",
+        "can": [],
+        "query": {
+          "page": 1,
+          "size": 20,
+          "type": "user:created"
+        },
+        "expected": {
+          "items": [
+            {
+              "kind": "handler",
+              "pattern": "user:*",
+              "source": "content",
+              "title": "Drops the cached public answers",
+              "system": true,
+              "key": "content~user%3A%2A"
+            },
+            {
+              "kind": "handler",
+              "pattern": "user:*",
+              "source": "cache",
+              "title": "Forgets cached sign-ins",
+              "system": true,
+              "key": "cache~user%3A%2A",
+              "count": 3
+            },
+            {
+              "kind": "socket",
+              "pattern": "user:*",
+              "source": "core",
+              "count": 2,
+              "key": "socket~user%3A%2A"
+            }
+          ],
+          "total": 3
+        }
+      }
+    ]
+  }
 }
