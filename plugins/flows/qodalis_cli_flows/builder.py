@@ -255,18 +255,11 @@ def _on_run_end(holder: dict[str, Any], logger: Any, run: dict[str, Any], flags:
     """A run ended: its open tasks are cancelled, the run that waits for it is told and the runs it waits for are cancelled."""
 
     async def go() -> None:
+        # Everything a run's end owes others, awaited before the final save and idempotent: a failure stops the end (the run is claimed again and ends again)
         if flags.get("task") and holder.get("tasks") is not None:
-            try:
-                await holder["tasks"].cancel_for_run(run["id"])
-            except Exception as err:  # noqa: BLE001
-                if logger:
-                    logger.warning("flows: closing the tasks of run %s: %s", run["id"], err)
+            await holder["tasks"].cancel_for_run(run["id"])
         if holder.get("subflows") is not None:
-            try:
-                await holder["subflows"].on_run_end(run, flags)
-            except Exception as err:  # noqa: BLE001
-                if logger:
-                    logger.warning("flows: after the run %s ended: %s", run["id"], err)
+            await holder["subflows"].on_run_end(run, flags)
 
     return go()
 
@@ -324,6 +317,7 @@ class _Impl:
         self.actions: FlowActionsService
         self.tasks: FlowTasksService
         self.waiters: EventWaiters
+        self.subflows: SubflowService
         self.task_sweep: float = 30.0
         self.task_directory_get: Callable[[], Optional[TaskDirectory]] = lambda: None
         self.task_directory_explicit = False
@@ -374,6 +368,7 @@ class _Impl:
             return
         await self.triggers.start()
         self.worker.start()
+        self.subflows.start()
         self._unsubscribe = self.bus.subscribe("server:plugins-changed", lambda _e: (self.plugin_steps.plugins_changed(), self.plugins_changed()))
         if self.scheduler is not None:
             await self._register_prune_job()
@@ -417,12 +412,14 @@ class _Impl:
         self.actions.dispose()
         self.tasks.dispose()
         self.waiters.dispose()
+        self.subflows.dispose()
         if self._start is not None:
             await asyncio.gather(self._start, return_exceptions=True)
             # A start that was past the store's readiness created its loops after the disposals above
             self.actions.dispose()
             self.tasks.dispose()
             self.waiters.dispose()
+            self.subflows.dispose()
         if self._unsubscribe:
             self._unsubscribe()
         timer = getattr(self, "_timer", None)
@@ -745,7 +742,7 @@ class CliFlowsBuilder:
             registry.register(replace(wait_type, execute=waiters.execute), "flows")
         service.set_actor_matcher(tasks.matches)
         registry.register(create_task_step(tasks), "flows")
-        impl.tasks, impl.waiters, impl.task_sweep = tasks, waiters, self._task_sweep_seconds
+        impl.tasks, impl.waiters, impl.task_sweep, impl.subflows = tasks, waiters, self._task_sweep_seconds, subflows
         sources = FlowSources(service, store, publish=lambda t, d, a: service.bus.publish(t, d, a), notifications=self._notifications, logger=self._logger, clock=self._clock,
                               state_dir=self._state_dir, watch_debounce_ms=self._source_debounce_ms, timer=self._source_timer)
         holder["sources"] = sources

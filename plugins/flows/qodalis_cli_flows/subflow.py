@@ -19,6 +19,7 @@ _FINISHED = ("completed", "failed", "cancelled", "timed_out")
 class SubflowService:
     def __init__(self, service: Any, store: FlowsStore, logger: Any = None) -> None:
         self.service, self.store, self.logger = service, store, logger
+        self._uses_subflow = {}
 
     async def execute(self, ctx: Any) -> Any:
         c = ctx.config
@@ -42,6 +43,70 @@ class SubflowService:
         if not wait:
             return FlowStepPort(port="out", output={"runId": started["runId"]})
         return FlowStepWait(signal=True, note={"runId": started["runId"]})
+
+    #: Whether a published version has a ``control.subflow`` step, by ``<flow>:<version>``.
+    _uses_subflow: dict[str, bool]
+    _sweeping: Optional["asyncio.Task[None]"] = None
+
+    def start(self, every_s: float = 300.0) -> None:
+        """Looks every 5 minutes for parents that wait on a child that ended unseen (the signal was lost), and leaves them by the child's result."""
+        if self._sweeping is not None or every_s <= 0:
+            return
+
+        async def loop() -> None:
+            while True:
+                await asyncio.sleep(every_s)
+                try:
+                    await self.sweep()
+                except asyncio.CancelledError:
+                    raise
+                except Exception as err:  # noqa: BLE001
+                    if self.logger is not None:
+                        self.logger.warning("flows: looking at the children of waiting runs: %s", err)
+
+        self._sweeping = asyncio.ensure_future(loop())
+
+    def dispose(self) -> None:
+        if self._sweeping is not None:
+            self._sweeping.cancel()
+            self._sweeping = None
+
+    async def _has_subflow_step(self, flow_id: str, version: int) -> bool:
+        if version == 0:
+            return False
+        key = f"{flow_id}:{version}"
+        if key not in self._uses_subflow:
+            found = await self.store.get_version(flow_id, version)
+            self._uses_subflow[key] = any(n["type"] == "control.subflow" for n in found["definition"]["nodes"]) if found else False
+        return self._uses_subflow[key]
+
+    async def sweep(self) -> int:
+        """One pass of the look; how many parents it signalled."""
+        signalled = 0
+        page = 1
+        while True:
+            runs = await self.store.list_runs(status="waiting", paging=PageRequest.of(page, 100))
+            for run in runs["items"]:
+                if not await self._has_subflow_step(run["flowId"], run["flowVersion"]):
+                    continue
+                for row in await self.store.steps_with_status(run["id"], ["waiting"]):
+                    output = row.get("output")
+                    child_id = output.get("runId") if row["type"] == "control.subflow" and isinstance(output, dict) else None
+                    if not isinstance(child_id, str):
+                        continue
+                    child = await self.store.get_run(child_id)
+                    parent = {"runId": run["id"], "nodeId": row["nodeId"], "visit": row["visit"]}
+                    if child is None:
+                        # The child was pruned or deleted: there is nothing left to wait for
+                        if await self.service().signal(parent["runId"], parent["nodeId"], parent["visit"], {"port": "error", "error": {"code": "subflow_failed", "message": "the flow it started is gone"}}):
+                            signalled += 1
+                    elif child["status"] in _FINISHED:
+                        await self._tell_parent(child, parent)
+                        signalled += 1
+            if page * 100 >= runs["total"]:
+                break
+            page += 1
+        return signalled
 
     async def on_run_end(self, run: Record, flags: dict[str, bool]) -> None:
         """A run ended: tell the run that waits for it, and cancel the runs it was still waiting for."""
