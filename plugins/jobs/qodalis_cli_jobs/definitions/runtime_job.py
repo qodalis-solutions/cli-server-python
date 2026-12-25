@@ -141,7 +141,7 @@ class RuntimeJob(ICliJob):
         templates: dict[str, Any] = {"params": context.params or {}, "job": {"id": self.job_id, "name": d["name"]}, "run": {"id": context.execution_id or self.job_id}}
         if event:
             templates["event"] = {"type": event["type"], "id": event.get("id"), "data": event.get("data") or {}, "timestamp": event.get("timestamp"), "source": event.get("source")}
-        if scope:
+        if scope and d["run"].get("type") in ("command", "http"):
             templates["secrets"] = scope["secrets"]
 
         def render(value: Any, schema: Optional[dict] = None) -> Any:

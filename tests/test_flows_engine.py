@@ -675,15 +675,24 @@ async def test_a_state_over_4_mb_fails_the_run_with_state_too_large():
     assert (done["status"], done["error"]["code"]) == ("failed", "state_too_large")
 
 
-async def test_control_if_reads_secrets_in_its_condition_a_missing_secret_is_null():
+async def test_control_if_cannot_read_secrets_validation_says_secret_not_allowed_and_the_root_is_absent_when_the_condition_is_rendered():
+    from qodalis_cli_flows.validate import FlowValidationContext, validate_definition
+
     e = Env(secrets={"TOKEN": "xyz12"})
-    flow = await e.add_flow({
+    definition = {
         "schema": 1,
-        "nodes": [{"id": "trigger", "type": "trigger.manual", "config": {}}, {"id": "c", "type": "control.if", "config": {"condition": "secrets.TOKEN == 'xyz12' && secrets.NOPE == null"}},
+        "nodes": [{"id": "trigger", "type": "trigger.manual", "config": {}}, {"id": "c", "type": "control.if", "config": {"condition": "secrets.TOKEN"}},
                   {"id": "t", "type": "control.set", "config": {"values": {"ok": True}}}],
-        "edges": [{"id": "e1", "from": "trigger", "to": "c", "port": "out"}, {"id": "e2", "from": "c", "to": "t", "port": "true"}]})
+        "edges": [{"id": "e1", "from": "trigger", "to": "c", "port": "out"}, {"id": "e2", "from": "c", "to": "t", "port": "true"}]}
+    context = FlowValidationContext(has_permission=lambda _p: True)
+    assert [(i["code"], i["nodeId"], i["field"]) for i in validate_definition(definition, e.registry, context)] == [("secret_not_allowed", "c", "condition")]
+    flow = await e.add_flow(definition)
     done = await e.run_to_end((await e.add_run(flow))["id"])
-    assert done["state"]["vars"] == {"ok": True}
+    # the secret was never read: the condition saw null
+    assert done["state"]["vars"] == {}
+    # anything but a bare reference is secret_expression, here and at run time
+    wrapped = {**definition, "nodes": [{**n, "config": {"condition": "upper(secrets.TOKEN) == 'XYZ12'"}} if n["id"] == "c" else n for n in definition["nodes"]]}
+    assert [i["code"] for i in validate_definition(wrapped, e.registry, context)] == ["secret_expression"]
 
 
 async def test_secrets_are_rendered_into_the_config_and_masked_in_step_rows_and_run_errors_a_3_character_secret_is_not_masked():
@@ -818,14 +827,14 @@ async def test_secret_values_leave_the_saved_state_and_the_output_and_later_step
         return FlowStepPort(port="out", output={"echoed": str(ctx.config["command"])})
 
     e.executors["a"] = a
-    definition = chain([("s", "control.set", {"values": {"key": "{{ secrets.API_KEY }}", "note": "x"}}), ("a", "action.command", {"command": "use {{ secrets.API_KEY }}"}),
-                        ("done", "control.end", {"output": "out {{ vars.key }} / {{ steps.a.output.echoed }}"})], **CMD)
+    definition = chain([("s", "control.set", {"values": {"note": "x"}}), ("a", "action.command", {"command": "use {{ secrets.API_KEY }}"}),
+                        ("done", "control.end", {"output": "out {{ steps.a.output.echoed }}"})], **CMD)
     flow = await e.add_flow(definition)
     done = await e.run_to_end((await e.add_run(flow))["id"])
     assert "sekret-value-123" not in json.dumps(done)
-    assert done["state"]["vars"] == {"key": "***", "note": "x"}
+    assert done["state"]["vars"] == {"note": "x"}
     assert done["state"]["steps"]["a"] == {"output": {"echoed": "use ***"}}
-    assert done["output"] == "out *** / use ***"
+    assert done["output"] == "out use ***"
 
 
 async def test_a_failed_step_error_with_a_secret_in_it_is_masked_in_the_saved_state():

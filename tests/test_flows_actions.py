@@ -389,3 +389,10 @@ def test_saving_an_action_needs_every_permission_it_lists_and_get_and_the_step_c
             r.call(r.flows.actions.update(editor, "web", {"definition": {"name": "web", "permissions": ["http:request", "commands:execute"], "run": {"type": "command", "commands": ["users delete bob"]}}, "expectedRevision": made["revision"]}))
         assert info.value.code == "permission_escalation"
         assert r.call(r.flows.actions.validate(editor, {"definition": {**GREET, "permissions": "x"}}))["issues"][0]["field"] == "permissions"
+
+
+def test_the_run_of_an_action_reads_secrets_only_as_bare_references() -> None:
+    ok = {"name": "web", "permissions": ["http:request"], "run": {"type": "http", "url": "https://example.test/x", "headers": {"A": "{{ secrets.desk }}"}}}
+    assert validate_action(ok) == []
+    bad = validate_action({**ok, "run": {**ok["run"], "headers": {"A": "{{ upper(secrets.desk) }}"}}})
+    assert [(i["code"], i["field"]) for i in bad] == [("secret_expression", "run.headers.A")]

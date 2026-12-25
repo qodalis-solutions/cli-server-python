@@ -9,7 +9,7 @@ from typing import Any, Callable, Optional
 from croniter import croniter
 
 from qodalis_cli_server_abstractions import canonicalize_parameters, validate_parameters, validate_run_kind
-from qodalis_cli_server_abstractions.expressions import check_template, expression_roots, parse_template
+from qodalis_cli_server_abstractions.expressions import SECRET_EXPRESSION_MESSAGE, check_template, expression_roots, is_bare_secret_reference, parse_template, reads_secrets
 from qodalis_cli_server_abstractions.js_compat import utf16_length
 
 from ..cli_job_scheduler import is_valid_time_zone, normalize_job_tags
@@ -323,7 +323,11 @@ def _validate_run(run: dict[str, Any], issues: list[dict[str, Any]], flows: Any,
 
 def _template_roots(d: dict[str, Any], flows: Any) -> list[str]:
     """The names a template of this job may read: ``secrets`` only when the flows plugin is there, ``event`` only for an ``on_event`` job."""
-    return ["params", "job", "run", *(["event"] if "onEvent" in d else []), *(["secrets"] if flows is not None else [])]
+    return ["params", "job", "run", *(["event"] if "onEvent" in d else []), *(["secrets"] if flows is not None and kind_of(d) in SECRET_KINDS else [])]
+
+
+#: The kinds of job whose templates may read ``secrets`` (contract section 22.2): the two that send a value out of the process.
+SECRET_KINDS = ("command", "http")
 
 
 def _check_templates(value: Any, field: str, allowed: list[str], issues: list[dict[str, Any]], flows: Any, defer_flows: bool) -> None:
@@ -339,10 +343,14 @@ def _check_templates(value: Any, field: str, allowed: list[str], issues: list[di
         for text_, node in parse_template(value)[0]:
             if node is not None:
                 expression_roots(node, roots)
+                if reads_secrets(node) and not is_bare_secret_reference(node):
+                    issues.append(_issue("secret_expression", field, f"{field}: {SECRET_EXPRESSION_MESSAGE}"))
         for root in roots:
             if root in allowed:
                 continue
-            if root == "secrets" and flows is None:
+            if root == "secrets" and flows is not None:
+                issues.append(_issue("secret_not_allowed", field, f"{field}: only a command or an HTTP job can read secrets"))
+            elif root == "secrets" and flows is None:
                 if not defer_flows:
                     issues.append(_issue("flows_required", field, f"{field}: secrets need the flows plugin"))
             else:

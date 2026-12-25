@@ -41,7 +41,7 @@ def create_messaging_flow_steps(service: Any) -> list[FlowStepType]:
         return FlowStepPort(port="out", output={"messageId": result["id"]})
 
     return [FlowStepType(
-        type="messaging.send", title="Send a message", group="Messaging", icon="✉️",
+        type="messaging.send", secrets=True, title="Send a message", group="Messaging", icon="✉️",
         description="Sends an email, SMS, push or chat message through the messaging plugin (queued; the delivery log shows what happened)",
         ports=["out"],
         config_schema={"type": "object", "properties": {

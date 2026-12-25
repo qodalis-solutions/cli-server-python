@@ -381,7 +381,8 @@ class FlowEngine:
         else:
             try:
                 context = self._context(w).to_dict()
-                context["secrets"] = w.masker.reader(self.secrets)
+                if step.secrets:
+                    context["secrets"] = w.masker.reader(self.secrets)
                 rendered = node.render(context, self._now)
                 problems = [i for i in check_rendered_config(node.schema, rendered) if i.get("severity") == "error"] if node.schema else []
                 if problems:

@@ -28,6 +28,7 @@ from .model import (
     issue,
     parse_duration,
 )
+from .secret_rules import secret_issues, webhook_secret_issue
 from .steps.check_config import check_config
 from .steps.registry import FlowStepRegistry
 from .tasks.model import validate_task_config
@@ -47,6 +48,8 @@ class FlowValidationContext:
     command_permissions: Optional[Callable[[str], list[str]]] = None
     #: The setting ``maxRunDays``: a task's due time, a wait or an event wait longer than this can never finish inside the run's life.
     max_run_days: Optional[float] = None
+    #: True for an event type another plugin declares without ``publishable``: a literal one in ``publish_event`` is the issue ``reserved_event_type``.
+    reserved_event_type: Optional[Callable[[str], bool]] = None
 
 
 def _is_object(value: Any) -> bool:
@@ -250,6 +253,12 @@ def validate_definition(definition: Any, registry: FlowStepRegistry, context: Fl
         config = node["config"] if _is_object(node.get("config")) else {}
         for found in check_config(step.config_schema, config):
             out.append({**found, "nodeId": node_id})
+        for found in secret_issues(step.config_schema, config, step.secrets, "secret" if node["type"] == "trigger.webhook" else None):
+            out.append({**found, "nodeId": node_id})
+        if node["type"] == "trigger.webhook":
+            literal = webhook_secret_issue(config.get("secret"))
+            if literal:
+                out.append({**literal, "nodeId": node_id})
 
         if node["type"] == "control.waitForEvent" and isinstance(config.get("filter"), str) and config["filter"].strip() and "{{" not in config["filter"]:
             error = check_expression(config["filter"])
