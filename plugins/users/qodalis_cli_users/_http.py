@@ -108,6 +108,10 @@ def is_same_origin(origin: str | None, scope: Any, trust_proxy: bool | int = Fal
             host = fwd_host.split(",")[0].strip()
     if not host:
         return False
+    # Whatever the Host header says is not proof of the server's own origin: on a server without sign-in the name must be a known one (contract 21.2)
+    policy = getattr(getattr(scope.get("app"), "state", None), "qcli_host_policy", None)
+    if policy is not None and not policy.knows(o.hostname or ""):
+        return False
     return actual == _normalize_origin(scheme, host)
 
 

@@ -597,7 +597,6 @@ class AuthService:
             "userId": session.user_id,
             "username": session.user_name or None,
             "sessionId": session.id,
-            "actor": actor,
         }, permission=SESSIONS_READ)
 
     async def notify_user(self, user_id: str, message: dict[str, Any]) -> None:
@@ -633,11 +632,12 @@ class AuthService:
         """Delete a session, notify the user's sockets and audit it."""
         await self.session_store.delete_session_by_id(session.id)
         self._drop_tickets(session.id)
-        await self.publish_session_closed(session, actor=actor)
+        # The user's sockets learn of it first: the closed-session event makes the sockets of the session close at once
         await self.notify_user(session.user_id, {
             "type": "session-kicked",
             "data": {"sessionId": session.id, "userId": session.user_id, "reason": reason},
         })
+        await self.publish_session_closed(session, actor=actor)
         await self.audit(
             "session_revoked",
             username or session.user_name,
@@ -712,6 +712,33 @@ class AuthService:
         if access is not None and not self.server_access.has_user_access(user, await self.user_permissions(user)):
             return "permission removed"
         return True
+
+    async def revalidate_context(self, ctx: Any) -> Any:
+        """The socket's principal as it is now (its groups and permissions read again), or ``None`` when it cannot be resolved any more (session
+        ended or expired, user disabled or deleted, API token revoked or expired).  Never extends the session.  Adapter identities have no
+        stored session and are kept: the adapter re-checks them (:meth:`is_external_socket_active`)."""
+        if not isinstance(ctx, AuthContext) or ctx.external:
+            return ctx
+        if ctx.is_host_token:
+            return None
+        if ctx.api_token is not None:
+            record = await self.api_token_store.get_token(ctx.api_token.id)
+            if record is None:
+                return None
+            try:
+                return await self.context_for_api_token(record)
+            except Exception:  # noqa: BLE001 - expired, or its user is gone
+                return None
+        if ctx.session is None:
+            return None
+        session = await self.session_store.get_session_by_id(ctx.session.id)
+        if session is None or session.user_id != ctx.user.id or self.is_expired(session):
+            return None
+        user = await self.user_store.get_user(ctx.user.id)
+        if user is None or user.id != ctx.user.id or user.disabled:
+            return None
+        groups = list(user.groups or [])
+        return AuthContext(user=user, groups=groups, permissions=await self.effective_permissions(groups), session=session, token=ctx.token)
 
     def session_payload(
         self, session: Session, user: User, permissions: list[str],

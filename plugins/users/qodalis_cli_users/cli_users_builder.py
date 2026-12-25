@@ -364,6 +364,8 @@ class CliUsersPlugin:
         # sockets without a user (read on every event).
         if manager is not None and hasattr(manager, "set_authentication_required"):
             manager.set_authentication_required(lambda: True)
+        if manager is not None and hasattr(manager, "set_login_required"):
+            manager.set_login_required(lambda: self.protect_server and not self.guard_only)
         # The host application signs users in (read by the Qodalis Console).
         if self.auth_service.external_auth and hasattr(options, "external_authentication"):
             options.external_authentication = True
@@ -411,6 +413,9 @@ class CliUsersPlugin:
             sockets = getattr(server, name, None)
             if sockets is not None and hasattr(sockets, "set_session_check"):
                 sockets.set_session_check(self.auth_service.is_context_active)
+                if hasattr(sockets, "set_revalidate"):
+                    # What an events socket may receive follows its principal's permissions as they are now (contract 21.1)
+                    sockets.set_revalidate(self.auth_service.revalidate_context, lambda ctx: self.auth_service.server_access.has_access(ctx))
                 self.auth_service.add_change_listener(sockets.request_recheck)
                 if hasattr(sockets, "close_ended_sessions") and not any(
                     s is sockets for s, _ in self._session_sockets

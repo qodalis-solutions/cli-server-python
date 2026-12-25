@@ -2,14 +2,31 @@
 
 from __future__ import annotations
 
-from qodalis_cli_server_abstractions import CliEventDeclaration
+from qodalis_cli_server_abstractions import CliEventDeclaration, event_fields
 
 ADMIN_EVENTS: list[CliEventDeclaration] = [
     CliEventDeclaration(
-        'log:entry', 'A server log line was captured', 'Admin', 'logs:read',
+        'log:entry', 'A server log line was captured', 'Admin',
+        audience={'permission': 'logs:read'},
+        schema=event_fields({'level': 'string', 'message': 'string', 'source': 'string'}),
         sample={'level': 'information', 'message': 'started'},
+        local=True,
+        triggers=False,
     ),
-    CliEventDeclaration('console:extensions-changed', 'A Console plugin was installed, updated or removed', 'Admin', 'admin:access'),
-    CliEventDeclaration('dashboard:extensions-changed', 'Deprecated alias of console:extensions-changed (same data), published for Consoles before the rename', 'Admin', 'admin:access'),
-    CliEventDeclaration('server:plugins-changed', 'A server plugin was installed, updated or removed', 'Admin', 'admin:access'),
+    CliEventDeclaration(
+        'console:extensions-changed', 'A Console plugin was installed, updated or removed', 'Admin',
+        audience={'permission': 'admin:access'},
+        schema=event_fields({'action': 'string', 'name': 'string', 'version': 'string', 'id': 'string', 'previousVersion': 'string'}),
+    ),
+    CliEventDeclaration(
+        'dashboard:extensions-changed', 'Legacy name of console:extensions-changed, still published for old Console builds', 'Admin',
+        audience={'permission': 'admin:access'},
+        schema=event_fields({'action': 'string', 'name': 'string', 'version': 'string', 'id': 'string', 'previousVersion': 'string'}),
+    ),
+    CliEventDeclaration(
+        'server:plugins-changed', 'A server plugin was installed, updated or removed', 'Admin',
+        audience={'permission': 'admin:access'},
+        schema=event_fields({'action': 'string', 'name': 'string', 'version': 'string', 'id': 'string', 'previousVersion': 'string'}),
+        local=True,
+    ),
 ]
