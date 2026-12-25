@@ -191,6 +191,8 @@ class CliPluginContext:
     #: The deployment this server belongs to (``QCLI_DEPLOYMENT_ID``): plugins that share a broker or a Redis between deployments (events-rabbitmq,
     #: cache-redis) name their exchange and key prefix with it.  Empty without one.
     deployment_id: str = ""
+    #: The server's cache, already the namespace of this plugin's id (contract section 11); ``None`` on servers before it.
+    cache: Any = None
 
     def __post_init__(self) -> None:
         if self.audit is None:
