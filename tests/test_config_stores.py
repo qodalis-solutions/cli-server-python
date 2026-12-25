@@ -603,6 +603,15 @@ async def test_postgres_writes_reads_and_refuses_stale_version():
 
     pool = await asyncpg.create_pool(PG, min_size=1, max_size=6)
     table = f"QcliConfigTest{int(time.time() * 1000)}"
+
+    async def forget_migration() -> None:
+        # The migration runner remembers ``qcli-config`` as applied in the shared database: a table dropped by an earlier run would then never be created again
+        try:
+            await pool.execute('DELETE FROM "QcliMigrations" WHERE "Source" = $1', "qcli-config")
+        except asyncpg.UndefinedTableError:
+            pass
+
+    await forget_migration()
     try:
         store = CliDatabaseConfigStore(postgres_connection(pool), tables={"Config": table})
         await store.ready()
@@ -617,6 +626,7 @@ async def test_postgres_writes_reads_and_refuses_stale_version():
     finally:
         try:
             await pool.execute(f'DROP TABLE IF EXISTS "{table}"')
+            await forget_migration()
         except Exception:  # noqa: BLE001
             pass
         await pool.close()
