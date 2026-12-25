@@ -109,7 +109,8 @@ async def test_etag_and_conditional_requests(env):
     assert (await env.c.get(f"{PUBLIC}/articles/public-one", headers={"If-None-Match": detail.headers["etag"]})).status_code == 304
     for path in ("/feed.xml", "/atom.xml", "/sitemap.xml", "/articles/public-one/comments"):
         res = await env.c.get(f"{PUBLIC}{path}")
-        assert res.headers["cache-control"] == "public, max-age=60"
+        # the feeds also hold their own address (rel="self"): without a public API URL they are not shared (contract 22)
+        assert res.headers["cache-control"] == ("no-store" if path in ("/feed.xml", "/atom.xml") else "public, max-age=60")
         assert (await env.c.get(f"{PUBLIC}{path}", headers={"If-None-Match": res.headers["etag"]})).status_code == 304, path
 
 
