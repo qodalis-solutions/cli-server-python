@@ -89,7 +89,9 @@ async def test_statements_per_run_50_inline_steps_are_one_checkpoint_transaction
     # The start of the run, its claim and the checkpoint at the end: the 50 pure steps cost no round trip of their own
     assert begins(pure_statements) == 3
     # (the polls of the idle worker, which the 20 ms interval makes between the claim and the end, are not the run's own)
-    own = [x for x in pure_statements if not x.lstrip().startswith('SELECT * FROM (SELECT "Id", "FlowId", "Status", "CancelRequested"')]
+    # (nor are the reads that answer "what is it waiting for" while a polling client sees the run queued: the run view counts the flow's active runs)
+    own = [x for x in pure_statements if not x.lstrip().startswith('SELECT * FROM (SELECT "Id", "FlowId", "Status", "CancelRequested"')
+           and not (x.lstrip().startswith('SELECT "FlowId", COUNT(*)') and '"Status" IN (?, ?)' in x)]
     assert len(own) <= 30
     assert len([s for s in pure_statements if s.lstrip().startswith("INSERT INTO") and "QcliFlowRunSteps" in s]) == 1
     # A step with side effects: a checkpoint before it (its running row) and one when it finishes, the last two merge with the end
