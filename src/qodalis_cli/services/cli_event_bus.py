@@ -194,8 +194,15 @@ class CliEventBus:
     async def _do_start(self) -> None:
         transport = self._transport
         await transport.start(self._host())
-        for group in list(self._groups.values()):
-            await transport.add_group(group)
+        # A group subscribed while the others are being added is added too: look again until none is left, then flip the flag with no await in between
+        added: set = set()
+        while True:
+            pending = [g for name, g in self._groups.items() if name not in added]
+            if not pending:
+                break
+            for group in pending:
+                added.add(group.name)
+                await transport.add_group(group)
         self._transport_started = True
         held, self._held = self._held, []
         if held:
@@ -466,10 +473,18 @@ class CliEventBus:
         self._spawn(later)
 
     async def _add_group_quietly(self, group: CliEventGroup) -> None:
-        try:
-            await self._transport.add_group(group)
-        except Exception as err:  # noqa: BLE001
-            logger.error("adding the event group %s failed: %s", group.name, err)
+        # A failed add is tried again (a store blip must not leave the group without deliveries); after the last try it is logged as an error
+        for attempt, wait in enumerate((0.0, 0.5, 1.0, 2.0)):
+            if wait:
+                await asyncio.sleep(wait)
+            if self._stopped or group.name not in self._groups:
+                return
+            try:
+                await self._transport.add_group(group)
+                return
+            except Exception as err:  # noqa: BLE001
+                if attempt == 3:
+                    logger.error("adding the event group %s failed: %s", group.name, err)
 
     async def _remove_group_quietly(self, name: str) -> None:
         try:
