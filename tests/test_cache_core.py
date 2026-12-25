@@ -442,3 +442,19 @@ async def test_one_owner_per_plugin_cache_namespace_a_second_owner_is_an_error_n
     cache.namespace_for("reports", "pkg-a")
     with pytest.raises(ValueError, match="pkg-a and pkg-b"):
         cache.namespace_for("reports", "pkg-b")
+
+
+async def test_a_store_set_after_the_cache_started_is_started():
+    import asyncio
+
+    started: list = []
+
+    class Late(MemoryCacheStore):
+        async def start(self, host):
+            started.append(host.instance_id)
+
+    cache = CliCache(MemoryCacheStore())
+    await cache.start("copy-1", None)
+    cache.use_store(Late())
+    await asyncio.sleep(0.05)
+    assert started == ["copy-1"]
