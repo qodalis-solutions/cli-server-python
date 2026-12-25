@@ -15,7 +15,7 @@ from qodalis_cli_server_abstractions import (
 )
 
 from .data_explorer_executor import DataExplorerExecutor, DataExplorerRunOptions
-from .data_explorer_policy import filter_schema, missing_permissions
+from .data_explorer_policy import missing_permissions
 from .data_explorer_registry import DataExplorerRegistry
 
 #: Where the service finds what the server builds: read on every call, so it works before the sources are added.
@@ -54,11 +54,10 @@ class DataExplorerService(ICliDataExplorerService):
         entry = shared[0].get(name) if shared is not None else None
         if entry is None:
             raise ValueError(f"Unknown data source: '{name}'")
-        provider, options = entry
-        schema = await provider.get_schema_async(options)
+        schema = await shared[0].schema_of(entry)
         if schema is None:
             raise ValueError(f"Data source '{name}' has no schema support")
-        return filter_schema(schema, options)
+        return schema
 
     async def execute(self, request: CliDataExplorerRequest) -> DataExplorerResult:
         shared = self._host()

@@ -53,6 +53,7 @@ from qodalis_cli_server_abstractions.plugin_dependencies import (
     satisfies_plugin_version_range,
 )
 
+from .store_list_cache import StoreListCache
 from .plugins_folder import DATA_DIR_HINT, plugins_folder_error
 from .console_marketplace import (
     DEFAULT_MARKETPLACE_URL,
@@ -675,6 +676,7 @@ class ServerPluginMarketplace:
     """Server plugins from the marketplace (see the module's docstring)."""
 
     def __init__(self, options: ServerPluginMarketplaceOptions, deps: ServerPluginMarketplaceDeps) -> None:
+        self.lists = StoreListCache("server")
         url = (options.url or DEFAULT_MARKETPLACE_URL).strip().rstrip("/")
         if not re.match(r"^https?://[^/\s]+", url, re.IGNORECASE):
             raise ValueError(f"invalid plugin store url: {options.url}")
@@ -748,7 +750,8 @@ class ServerPluginMarketplace:
             qs["page"] = str(page)
         if page_size is not None:
             qs["pageSize"] = str(page_size)
-        body = await self._get_json(f"{self.url}{MARKETPLACE_API_PATH}/plugins?{urlencode(qs)}")
+        query_string = urlencode(qs)
+        body = await self.lists.read(f"search:{query_string}", lambda: self._get_json(f"{self.url}{MARKETPLACE_API_PATH}/plugins?{query_string}"))
         if not isinstance(body, dict) or not isinstance(body.get("items"), list):
             raise ConsoleMarketplaceError(502, "plugin store unreachable")
         everything = body["items"]
@@ -763,7 +766,7 @@ class ServerPluginMarketplace:
 
     async def details(self, name: Any) -> dict[str, Any]:
         """``GET /plugins/{name}``: one plugin with its platforms and versions (this platform's with ``allowed``)."""
-        plugin = await self._fetch_plugin(name)
+        plugin = await self.lists.read(f"details:{name}", lambda: self._fetch_plugin(name))
         own = _platforms_of(plugin).get(SERVER_PLUGIN_PLATFORM)
         out = dict(plugin)
         if isinstance(plugin.get("versions"), list):

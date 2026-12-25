@@ -2,19 +2,28 @@
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import json
 from dataclasses import asdict
 from typing import Any, NamedTuple
+from urllib.parse import quote
 
+from qodalis_cli_server_abstractions.cache import CliCacheOptions, CliRefreshGate
 from qodalis_cli_server_abstractions import (
     DataExplorerProviderOptions,
+    DataExplorerSchemaColumn,
     DataExplorerSchemaResult,
+    DataExplorerSchemaTable,
     IDataExplorerProvider,
 )
 
 from .data_explorer_capabilities import DataExplorerCapabilityExtras, capabilities_of, kind_of, terms_of
 from .data_explorer_policy import MASKING_MODES, can_export, can_use_source, filter_schema, is_read_only, masking_mode
 from .data_explorer_sets import row_limit_of
+
+#: Seconds a source's schema is kept.
+SCHEMA_CACHE_SECONDS = 600
 
 
 class DataExplorerRegistryEntry(NamedTuple):
@@ -33,6 +42,9 @@ class DataExplorerRegistry:
 
     def __init__(self) -> None:
         self._providers: dict[str, DataExplorerRegistryEntry] = {}
+        #: The server's cache (the namespace ``data-explorer``): a source's schema is kept in it for :data:`SCHEMA_CACHE_SECONDS`.
+        self.schema_cache: Any = None
+        self._refresh_gate = CliRefreshGate()
 
     def register(
         self,
@@ -55,11 +67,31 @@ class DataExplorerRegistry:
         """Return the entry (provider and options) for *source*, or ``None``."""
         return self._providers.get(source)
 
-    async def schema_of(self, entry: DataExplorerRegistryEntry) -> DataExplorerSchemaResult | None:
-        """The source's schema as its callers see it (allowed objects only, without dropped columns), read from the
-        provider; ``None`` when the provider has no schema.  Errors of the provider are raised."""
-        schema = await entry.provider.get_schema_async(entry.options)
-        return filter_schema(schema, entry.options) if schema is not None else None
+    async def schema_of(self, entry: DataExplorerRegistryEntry, refresh: bool = False) -> DataExplorerSchemaResult | None:
+        """The source's schema as its callers see it (allowed objects only, without dropped columns); ``None`` when the
+        provider has no schema.  Errors of the provider are raised.  It is kept in the server's cache when the registry has
+        one (key ``data-explorer:schema:<source>:<hash of the filters>``, 600 seconds, one introspection at a time per source);
+        ``refresh`` reads the source again and replaces it, at most once every 10 seconds per source.  Without a cache each
+        call introspects."""
+        provider, options = entry.provider, entry.options
+
+        async def read() -> dict[str, Any] | None:
+            schema = await provider.get_schema_async(options)
+            return asdict(filter_schema(schema, options)) if schema is not None else None
+
+        cache = self.schema_cache
+        if cache is None:
+            schema = await provider.get_schema_async(options)
+            return filter_schema(schema, options) if schema is not None else None
+        # The key has a hash of what filters the schema (allowed objects, dropped columns): hiding a table changes the key,
+        # so a kept schema of the old options is never served
+        raw = json.dumps([getattr(options, "allowed_objects", None) or [], getattr(options, "drop_columns", None) or []], sort_keys=True, default=str)
+        digest = base64.urlsafe_b64encode(hashlib.sha256(raw.encode("utf-8")).digest()).decode("ascii").rstrip("=")[:16]
+        name = quote(options.name, safe="!~*'()")
+        if refresh and self._refresh_gate.allow(f"schema:{options.name}"):
+            await cache.delete_by_prefix(f"schema:{name}:")
+        kept = await cache.get_or_create(f"schema:{name}:{digest}", read, CliCacheOptions(ttl=SCHEMA_CACHE_SECONDS))
+        return _schema_from_dict(kept) if kept is not None else None
 
     def get_sources(self, caller: Any = None, extras: DataExplorerCapabilityExtras | None = None) -> list[dict[str, Any]]:
         """Summary information of the sources ``caller`` may use (every source without a caller), with ``read_only``,
@@ -104,3 +136,17 @@ _POLICY_FIELDS = frozenset({
     "export_permissions",
     "export_max_rows",
 })
+
+
+def _schema_from_dict(data: dict[str, Any]) -> DataExplorerSchemaResult:
+    """A schema kept in the cache as plain data, as the provider's types again."""
+    return DataExplorerSchemaResult(
+        source=data["source"],
+        tables=[
+            DataExplorerSchemaTable(
+                name=t["name"], type=t["type"], namespace=t.get("namespace"),
+                columns=[DataExplorerSchemaColumn(**c) for c in t.get("columns", [])],
+            )
+            for t in data.get("tables", [])
+        ],
+    )

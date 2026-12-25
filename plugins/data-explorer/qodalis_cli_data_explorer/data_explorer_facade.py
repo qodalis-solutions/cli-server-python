@@ -49,7 +49,7 @@ from .data_explorer_operations import (
     DataExplorerRelationsCall,
     is_failure,
 )
-from .data_explorer_policy import filter_schema, missing_permissions
+from .data_explorer_policy import missing_permissions
 from .data_explorer_registry import DataExplorerRegistry
 from .saved_queries.controller import SavedQueriesOptions, source_views
 from .saved_queries.service import (
@@ -278,11 +278,10 @@ class DataExplorerFacade:
             if missing:
                 message = f"forbidden: missing permission {', '.join(missing)}"
                 return self._fail(403, message, "forbidden", {}, {"error": message, "errorCode": "forbidden"})
-            schema = await provider.get_schema_async(options)
-            if schema is None:
+            filtered = await parts[0].schema_of(entry)
+            if filtered is None:
                 message = "Schema introspection is not supported by this data source."
                 return self._fail(404, message, "not_supported", {}, {"error": message, "errorCode": "not_supported"})
-            filtered = filter_schema(schema, options)
             return self._success(wire_json({"source": filtered.source, "tables": [schema_table_wire(t) for t in filtered.tables]}))
 
         return await self._guard(go)

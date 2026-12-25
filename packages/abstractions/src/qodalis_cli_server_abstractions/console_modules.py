@@ -119,6 +119,9 @@ def _content_hash(path: str) -> Optional[str]:
         return hashlib.sha256(f.read()).hexdigest()[:12]
 
 
+from .http_cache import CliCacheControl  # noqa: E402
+
+
 def console_module_page(directory: str, prefix: str, extension: Mapping[str, Any]) -> ConsoleModulePage:
     """Serves the build in ``directory`` at ``prefix`` and completes ``extension`` (``id``, ``title``, ``titles``,
     ``icon``, ``group``, ``order``, ``permission``, ``widgets``, ``search``) with ``entry`` and ``styles``, whose
@@ -126,10 +129,18 @@ def console_module_page(directory: str, prefix: str, extension: Mapping[str, Any
     from the build (:func:`console_module_identity`) unless ``extension`` gives them."""
     from starlette.staticfiles import StaticFiles
 
-    class _NoCacheStaticFiles(StaticFiles):
-        def file_response(self, *args: Any, **kwargs: Any):  # type: ignore[override]
-            response = super().file_response(*args, **kwargs)
-            response.headers["Cache-Control"] = "no-cache"
+    hashes = {"extension.js": _content_hash(os.path.join(directory, "extension.js")), "extension.css": _content_hash(os.path.join(directory, "extension.css"))}
+
+    class _ModuleFiles(StaticFiles):
+        async def get_response(self, path: str, scope: Any):  # type: ignore[override]
+            response = await super().get_response(path, scope)
+            # The file is asked for with its content hash (``?v=``): immutable only when ``v`` is the hash of the file this copy serves.  During a rolling
+            # update one copy can get the URL of the new build and hold the old file: that answer must not be kept for a year.
+            from urllib.parse import parse_qs
+
+            asked = (parse_qs(scope.get("query_string", b"").decode("latin-1")).get("v") or [None])[0]
+            current = hashes.get(path.lstrip("/"))
+            response.headers["Cache-Control"] = CliCacheControl.IMMUTABLE if asked and current and asked == current else "no-cache"
             return response
 
     prefix = "/" + prefix.strip("/")
@@ -143,7 +154,7 @@ def console_module_page(directory: str, prefix: str, extension: Mapping[str, Any
     css = _content_hash(os.path.join(directory, "extension.css"))
     if css:
         out["styles"] = [f"{prefix}/extension.css?v={css}"]
-    return ConsoleModulePage(prefix=prefix, app=_NoCacheStaticFiles(directory=directory), extension=out)
+    return ConsoleModulePage(prefix=prefix, app=_ModuleFiles(directory=directory), extension=out)
 
 
 def module_page_of(

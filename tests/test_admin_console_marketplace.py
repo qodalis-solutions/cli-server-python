@@ -141,7 +141,7 @@ def test_a_marketplace_that_ignores_the_kind_filter_only_its_dashboard_plugins_c
     assert res.json()["total"] == 1
     # Only web plugins: an empty list with nothing counted (the live marketplace today)
     del net.plugins[JOBS]
-    none = h.get(f"{BASE}/plugins").json()
+    none = h.get(f"{BASE}/plugins?refresh=1").json()  # the store's lists are kept for 300 seconds: a refresh asks again
     assert (none["items"], none["total"]) == ([], 0)
 
 

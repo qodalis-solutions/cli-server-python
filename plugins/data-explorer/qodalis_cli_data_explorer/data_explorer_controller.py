@@ -253,11 +253,11 @@ def create_data_explorer_router(
             return json_response({"error": f"forbidden: missing permission {', '.join(missing)}", "errorCode": "forbidden"}, 403)
         try:
             paging = parse_page(params)
-            schema = await provider.get_schema_async(options)
-            if schema is None:
+            # Kept in the server's cache for 600 seconds; ``refresh=1`` reads the source again (at most once every 10 seconds)
+            filtered = await registry.schema_of(entry, params.get("refresh") in ("1", "true"))
+            if filtered is None:
                 return json_response({"error": "Schema introspection is not supported by this data source.", "errorCode": "not_supported"}, 404)
             # Three levels: schema → tables → columns (``primaryKey``)
-            filtered = filter_schema(schema, options)
 
             if paging is None:
                 return json_response({"source": filtered.source, "tables": [schema_table_wire(t) for t in filtered.tables]})

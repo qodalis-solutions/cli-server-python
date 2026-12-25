@@ -162,6 +162,12 @@ class CliAdminPlugin:
         """Deprecated: use ``console_app`` (the same app; servers built before the rename read this name)."""
         return self.console_app
 
+    def set_cache(self, cache: Any) -> None:
+        """The server's cache, the namespace ``admin``: the Plugin store's lists and details are kept in it for 300 seconds (``?refresh=1`` asks the store again)."""
+        for marketplace in (self.marketplace, self.server_marketplace):
+            if marketplace is not None:
+                marketplace.lists.cache = cache
+
     def on_mount(self, server: Any) -> None:
         """Hook called by ``CliServerResult.mount_plugin``: the sign-in mode
         follows the server's ``options.external_authentication`` and the log

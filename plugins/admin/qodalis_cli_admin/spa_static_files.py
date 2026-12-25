@@ -11,6 +11,7 @@ import os
 
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.responses import FileResponse, Response
+from qodalis_cli_server_abstractions.http_cache import CliCacheControl
 from starlette.staticfiles import StaticFiles
 from starlette.types import Scope
 
@@ -47,11 +48,17 @@ class SPAStaticFiles(StaticFiles):
                 headers={"Cache-Control": "no-cache"},
             )
         try:
-            return await super().get_response(path, scope)
+            response = await super().get_response(path, scope)
+            # Hashed assets never change under their name; the page that names them is looked at every time
+            if path.startswith("assets/"):
+                response.headers["Cache-Control"] = CliCacheControl.IMMUTABLE
+            elif path in ("", ".", "index.html") or path.endswith("index.html"):
+                response.headers["Cache-Control"] = "no-cache"
+            return response
         except StarletteHTTPException as exc:
             if exc.status_code != 404:
                 raise
             index = os.path.join(self.directory, "index.html")  # type: ignore[arg-type]
             if os.path.isfile(index):
-                return FileResponse(index, media_type="text/html")
+                return FileResponse(index, media_type="text/html", headers={"Cache-Control": "no-cache"})
             raise
