@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import re
 
+from qodalis_cli_server_abstractions.definitions.definition_yaml import camel_to_snake, snake_to_camel  # noqa: F401
+
 #: The built-in step types by their short name.
 SHORT_STEP_TYPES = {
     "set": "control.set", "if": "control.if", "switch": "control.switch", "wait": "control.wait", "command": "action.command", "http": "action.http",
@@ -32,16 +34,6 @@ def short_type_name(full: str) -> str:
 def is_built_in_type(full: str) -> bool:
     """True for the types whose settings are written on the step itself (the built-in ones)."""
     return full in _FULL_TO_SHORT
-
-
-def camel_to_snake(name: str) -> str:
-    """``expectStatus`` -> ``expect_status``."""
-    return re.sub(r"[A-Z]", lambda m: "_" + m.group(0).lower(), name)
-
-
-def snake_to_camel(name: str) -> str:
-    """``expect_status`` -> ``expectStatus``."""
-    return re.sub(r"_([a-z0-9])", lambda m: m.group(1).upper(), name)
 
 
 def wiring_keys(full: str) -> list[str]:
