@@ -175,3 +175,13 @@ async def test_a_job_reads_secrets_only_as_bare_references_and_only_in_its_comma
         await create("s2", {"type": "flow", "flow": "x", "input": {"k": "{{ secrets.desk }}"}})
     assert "secret_not_allowed" in json.dumps(getattr(info.value, "details", {}), default=str)
     await create("s3", {"type": "http", "url": "https://example.test/x", "headers": {"A": "{{ secrets.desk }}"}})
+
+
+async def test_a_command_job_puts_a_parameter_into_its_word_and_refuses_one_that_would_be_a_flag():
+    h = await build(True)
+    await h.definitions.create(SYSTEM_JOBS_CALLER, {"definition": job("j-words", {"type": "command", "commands": ["echo {{ params.who }}"]}, params=[{"name": "who", "type": "string", "default": "Ana Maria"}])})
+    result = await h.definitions.test(SYSTEM_JOBS_CALLER, "j-words")
+    assert result["status"] == "completed"
+    await h.definitions.create(SYSTEM_JOBS_CALLER, {"definition": job("j-flag", {"type": "command", "commands": ["echo {{ params.who }}"]}, params=[{"name": "who", "type": "string", "default": "--all"}])})
+    flag = await h.definitions.test(SYSTEM_JOBS_CALLER, "j-flag")
+    assert flag["status"] == "failed" and "cannot be a flag" in json.dumps(flag)
