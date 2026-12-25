@@ -137,25 +137,61 @@ def split_sqlite_script(script: str) -> list[str]:
 # ---------------------------------------------------------------------------
 
 
+class _SqliteThread:
+    """The one thread a ``sqlite3`` connection's statements run on, so a slow statement does not stall the event loop (the driver is
+    synchronous).  A connection that was opened with ``check_same_thread=True`` cannot be used from another thread: the first
+    refusal switches it to running its statements on the loop, as before."""
+
+    def __init__(self) -> None:
+        self._executor: Optional[ThreadPoolExecutor] = None
+        self.inline = False
+
+    async def run(self, fn: Callable[[], Any]) -> Any:
+        if self.inline:
+            return fn()
+        if self._executor is None:
+            self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="qcli-sqlite")
+        future = asyncio.get_running_loop().run_in_executor(self._executor, fn)
+        try:
+            return await asyncio.shield(future)
+        except asyncio.CancelledError:
+            # The statement is already running on the thread: let it finish, so the connection is never shared mid-way
+            await asyncio.wait({future})
+            raise
+        except sqlite3.ProgrammingError as exc:
+            if "thread" not in str(exc):
+                raise
+            self.inline = True
+            return fn()
+
+
 class _SqliteSession:
     dialect = "sqlite"
 
-    def __init__(self, conn: sqlite3.Connection) -> None:
+    def __init__(self, conn: sqlite3.Connection, thread: Optional[_SqliteThread] = None) -> None:
         self._conn = conn
+        self._thread = thread or _SqliteThread()
 
     async def query(self, sql: str, params: Sequence[Any] = ()) -> list[Row]:
         values = [
             v.isoformat() if isinstance(v, datetime) else int(v) if isinstance(v, bool) else v for v in params
         ]
-        cursor = self._conn.execute(sql, values)
-        if cursor.description is None:
-            return []
-        names = [d[0] for d in cursor.description]
-        return [dict(zip(names, row)) for row in cursor.fetchall()]
+
+        def run() -> list[Row]:
+            cursor = self._conn.execute(sql, values)
+            if cursor.description is None:
+                return []
+            names = [d[0] for d in cursor.description]
+            return [dict(zip(names, row)) for row in cursor.fetchall()]
+
+        return await self._thread.run(run)
 
     async def exec(self, script: str) -> None:
-        for statement in split_sqlite_script(script):
-            self._conn.execute(statement)
+        def run() -> None:
+            for statement in split_sqlite_script(script):
+                self._conn.execute(statement)
+
+        await self._thread.run(run)
 
 
 class _SqliteConnection:
@@ -167,11 +203,12 @@ class _SqliteConnection:
         conn.isolation_level = None
         self._conn = conn
         self._lock = asyncio.Lock()
+        self._thread = _SqliteThread()
 
     @asynccontextmanager
     async def session(self) -> AsyncIterator[_SqliteSession]:
         async with self._lock:
-            yield _SqliteSession(self._conn)
+            yield _SqliteSession(self._conn, self._thread)
 
 
 def sqlite_connection(conn: sqlite3.Connection, database: Optional[str] = None) -> CliSqlConnection:

@@ -5,7 +5,6 @@ Times are ISO 8601 UTC text (fixed width, so they sort and compare as text), doc
 from __future__ import annotations
 
 import asyncio
-import threading
 import json
 from typing import Any, Callable, Optional
 
@@ -191,34 +190,6 @@ Quote = Callable[[str], str]
 Table = Callable[[str], str]
 
 
-_DB_LOOP: Optional[asyncio.AbstractEventLoop] = None
-_DB_LOOP_LOCK = threading.Lock()
-
-
-def _db_loop() -> asyncio.AbstractEventLoop:
-    """The event loop of the one worker thread that runs the operations on a synchronous driver (started on first use, a daemon)."""
-    global _DB_LOOP
-    with _DB_LOOP_LOCK:
-        if _DB_LOOP is None:
-            loop = asyncio.new_event_loop()
-            threading.Thread(target=loop.run_forever, name="flows-db", daemon=True).start()
-            _DB_LOOP = loop
-        return _DB_LOOP
-
-
-async def _on_db_thread(call: Any) -> Any:
-    """Runs a coroutine on the database thread and waits for it without blocking this loop.  When the caller is cancelled the operation
-    is cancelled there (its transaction rolls back) and finished before this returns, so the connection is never shared mid-way."""
-    future = asyncio.run_coroutine_threadsafe(call, _db_loop())
-    wrapped = asyncio.wrap_future(future)
-    try:
-        return await asyncio.shield(wrapped)
-    except asyncio.CancelledError:
-        future.cancel()
-        await asyncio.wait({wrapped})
-        raise
-
-
 class SqlFlowsStore(FlowsStore):
     """:meth:`ready` applies the migration source ``qcli-flows`` (or let the databases plugin apply it: ``store.migration_source``)."""
 
@@ -259,12 +230,7 @@ class SqlFlowsStore(FlowsStore):
     async def _run(self, fn: Callable[..., Any]) -> Any:
         await self.ready()
         async with self.connection.session() as db:
-            call = fn(db, lambda b, d=db.dialect: quote_table(d, self.names[b], self.schema), lambda n, d=db.dialect: quote_ident(d, n))
-            # A driver that is not asynchronous (sqlite3) would stall the whole event loop for each statement: the whole operation (one
-            # transaction) runs on a worker thread, under the connection's session lock, which orders it with every other user
-            if db.dialect == "sqlite":
-                return await _on_db_thread(call)
-            return await call
+            return await fn(db, lambda b, d=db.dialect: quote_table(d, self.names[b], self.schema), lambda n, d=db.dialect: quote_ident(d, n))
 
     async def _tx(self, fn: Callable[..., Any]) -> Any:
         async def inner(db: CliSqlSession, t: Table, q: Quote) -> Any:
