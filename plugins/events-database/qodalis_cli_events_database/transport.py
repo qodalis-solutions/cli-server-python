@@ -763,10 +763,21 @@ class DatabaseEventTransport:
             return
         await self._with_timeout(lambda: g.group.handler(c.event))  # type: ignore[union-attr]
 
+    def _observe(self, group: str, outcome: str, event: CliEvent, error: Optional[str] = None) -> None:
+        """Tells the bus what happened to a delivery (the event stats, contract 27.1); never waits and never fails a delivery."""
+        observe = self._host.observe if self._host else None
+        if observe is None:
+            return
+        try:
+            observe(group, outcome, event, error)
+        except Exception:  # noqa: BLE001
+            pass
+
     async def _complete(self, g: _Local, c: _Claimed) -> None:
         """A delivery that was handled is deleted: with the others that finished within a few milliseconds, in one statement."""
         if not g.instance:
             g.last_delivered_at = self._iso()
+            self._observe(g.name, "delivered", c.event)
         future: "asyncio.Future[None]" = asyncio.get_running_loop().create_future()
         self._done.append((c.delivery_id, g, future))
         self._flush_done(0 if len(self._done) >= DONE_BATCH else DONE_WINDOW_MS)
@@ -823,6 +834,8 @@ class DatabaseEventTransport:
                 self._host.log_warn(f"a broadcast subscriber failed for {c.event.type}: {message}")
             await self._complete(g, c)
             return
+        self._observe(g.name, "failed", c.event, message)
+        self._observe(g.name, "dead" if c.attempts >= g.group.max_attempts else "retried", c.event)  # type: ignore[union-attr]
 
         async def work(db: CliSqlSession, t: Callable, q: Callable) -> None:
             if c.attempts >= g.group.max_attempts:  # type: ignore[union-attr]

@@ -213,6 +213,16 @@ class MemoryEventTransport:
 
     # ---------------------------------------------------------------- deliveries
 
+    def _observe(self, state: _GroupState, outcome: str, event: CliEvent, error: Optional[str] = None) -> None:
+        """Tells the bus what happened to a delivery (the event stats, contract 27.1); never waits and never fails a delivery."""
+        observe = self._host.observe if self._host else None
+        if observe is None:
+            return
+        try:
+            observe(state.name, outcome, event, error)
+        except Exception:  # noqa: BLE001
+            pass
+
     def _track(self, task: "asyncio.Task") -> None:
         self._running.add(task)
         task.add_done_callback(self._running.discard)
@@ -241,13 +251,16 @@ class MemoryEventTransport:
 
         def succeeded() -> None:
             state.last_delivered_at = _now()
+            self._observe(state, "delivered", entry.event)
 
         def failed(err: BaseException) -> None:
             entry.attempts += 1
             entry.error = (str(err) or err.__class__.__name__)[:MAX_ERROR_CHARS]
+            self._observe(state, "failed", entry.event, entry.error)
             if entry.attempts >= state.max_attempts:
                 self._bury(state, entry)
             elif not self._stopped:
+                self._observe(state, "retried", entry.event)
                 self._schedule(state, entry, self._retry_delay(entry.attempts))
 
         try:
@@ -296,15 +309,19 @@ class MemoryEventTransport:
 
         def succeeded() -> None:
             state.last_delivered_at = _now()
+            for entry in take:
+                self._observe(state, "delivered", entry.event)
 
         def failed(err: BaseException) -> None:
             # Every event of the call is delivered again by the group's rules, each counting an attempt
             for entry in take:
                 entry.attempts += 1
                 entry.error = (str(err) or err.__class__.__name__)[:MAX_ERROR_CHARS]
+                self._observe(state, "failed", entry.event, entry.error)
                 if entry.attempts >= state.max_attempts:
                     self._bury(state, entry)
                 elif not self._stopped:
+                    self._observe(state, "retried", entry.event)
                     self._schedule_batch_retry(state, entry, self._retry_delay(entry.attempts))
 
         try:
@@ -338,6 +355,7 @@ class MemoryEventTransport:
         )
         while len(state.dead) > MAX_DEAD_LETTERS:
             del state.dead[next(iter(state.dead))]
+        self._observe(state, "dead", entry.event)
         if self._host:
             self._host.log_error(f"event {entry.event.type} ({entry.event.id}) is a dead letter of {state.name}: {entry.error}")
 

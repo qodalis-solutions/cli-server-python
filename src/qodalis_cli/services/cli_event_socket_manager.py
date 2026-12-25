@@ -125,6 +125,8 @@ class CliEventSocketManager(SessionBoundSockets):
         #: Sockets that passed the limit check and are being accepted (slot -> user id).
         self._reserved: dict = {}
         self._bus: Optional[ICliEventBus] = None
+        #: The event numbers (``set_stats``): frames sent and dropped are counted there.
+        self._stats: Any = None
         self._schema_of: Callable[[str], Optional[dict]] = lambda type: None
         self._revalidate: Optional[Callable[[Any], Any]] = None
         self._has_server_access: Optional[Callable[[Any], bool]] = None
@@ -156,6 +158,10 @@ class CliEventSocketManager(SessionBoundSockets):
         except Exception:
             logger.debug("Authentication check failed", exc_info=True)
             return True
+
+    def set_stats(self, stats: Any) -> None:
+        """The event numbers, when the server keeps them (frames sent and dropped, contract 27.1): any object with ``sockets_sent`` and ``sockets_dropped``."""
+        self._stats = stats
 
     def set_event_bus(self, bus: Optional[ICliEventBus]) -> None:
         """The bus the raw ``broadcast_message`` path publishes through."""
@@ -286,11 +292,15 @@ class CliEventSocketManager(SessionBoundSockets):
         if not control and (client.inflight >= self._limits["queueEvents"] or client.inflight_bytes + size > self._limits["queueBytes"]):
             client.dropped += 1
             client.dropped_total += 1
+            if self._stats is not None:
+                self._stats.sockets_dropped += 1
             if client.lag_since is None:
                 client.lag_since = time.monotonic()
             return False
         client.inflight += 1
         client.inflight_bytes += size
+        if self._stats is not None and not control:
+            self._stats.sockets_sent += 1
         client.outbox.put_nowait((frame, size))
         return True
 

@@ -19,6 +19,6 @@ from .transport import (  # noqa: F401
 )
 from .wire import NOT_A_CLOUD_EVENT, cloud_event_to_event, event_binding_key, event_routing_key, event_to_cloud_event  # noqa: F401
 from .subscribers import (  # noqa: F401
-    EVENT_SUBSCRIBER_KINDS, EVENTS_SUBSCRIBERS_SERVICE, CliEventSubscriberDraft, CliEventSubscribersProvider, CliEventSubscribersRegistrar,
+    EVENT_SUBSCRIBER_KINDS, EVENT_SUBSCRIBER_OUTCOMES, EVENTS_SUBSCRIBERS_SERVICE, CliEventSubscriberDraft, CliEventSubscribersProvider, CliEventSubscribersRegistrar,
     draft_to_dict, event_subscriber_key, is_official_source, query_event_subscribers,
 )
