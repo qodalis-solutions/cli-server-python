@@ -39,7 +39,7 @@ from .model import (
 )
 from .steps.check_config import check_input, check_rendered_config
 from .steps.registry import FlowStepRegistry
-from .store import ACTIVE_RUN_STATUSES, FINISHED_RUN_STATUSES, FlowNameTakenError, FlowsStore, PageRequest, Record
+from .store import ACTIVE_RUN_STATUSES, VersionCache, FINISHED_RUN_STATUSES, FlowNameTakenError, FlowsStore, PageRequest, Record
 from .validate import FlowValidationContext, is_valid, validate_definition
 
 __all__ = ["FlowsCaller", "FlowsPermissions", "FlowsService", "SYSTEM_CALLER", "limits_of", "stable", "trigger_of"]
@@ -129,6 +129,7 @@ class FlowsService:
                  logger: Any = None, command_permissions: Optional[Callable[[str], list[str]]] = None, settings: Optional[dict[str, Any]] = None,
                  on_run_queued: Optional[Callable[[], None]] = None, origin_title: Optional[Callable[[str], Optional[str]]] = None) -> None:
         self.store = store
+        self.version_cache = VersionCache(store)
         self.registry = registry
         self.bus = cli_event_bus_with_source(event_bus, "flows")
         #: ``has(name)``: the permission catalog knows the permission.
@@ -246,7 +247,7 @@ class FlowsService:
         """True when the draft is not the published definition (or nothing is published): definitions only."""
         if flow["publishedVersion"] is None:
             return True
-        published = await self.store.get_version(flow["id"], flow["publishedVersion"])
+        published = await self.version_cache.get(flow["id"], flow["publishedVersion"])
         return published is None or stable(published["definition"]) != stable(draft)
 
     # -- flows ------------------------------------------------------------------------------------------------------------
@@ -465,7 +466,7 @@ class FlowsService:
         else:
             if flow["publishedVersion"] is None:
                 raise FlowsError.not_published()
-            found = await self.store.get_version(flow["id"], flow["publishedVersion"])
+            found = await self.version_cache.get(flow["id"], flow["publishedVersion"])
             if found is None:
                 raise FlowsError.not_published()
             definition, flow_version = found["definition"], found["version"]
@@ -545,7 +546,7 @@ class FlowsService:
         run.pop("leaseUntil", None)
         definition = draft
         if definition is None:
-            version = await self.store.get_version(run["flowId"], run["flowVersion"])
+            version = await self.version_cache.get(run["flowId"], run["flowVersion"])
             definition = version["definition"] if version else None
         return {**run, "definition": definition}
 

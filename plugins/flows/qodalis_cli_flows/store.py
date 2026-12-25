@@ -68,6 +68,27 @@ class FlowNameTakenError(Exception):
         self.flow_name = flow_name
 
 
+class VersionCache:
+    """Published versions never change, so a version row is read once: the service (start, run view) and the engine (claim) share this cache."""
+
+    def __init__(self, store: "FlowsStore", size: int = 256) -> None:
+        self.store = store
+        self.size = size
+        self._rows: dict[tuple[str, int], Record] = {}
+
+    async def get(self, flow_id: str, version: int) -> Optional[Record]:
+        key = (flow_id, version)
+        row = self._rows.get(key)
+        if row is None:
+            row = await self.store.get_version(flow_id, version)
+            if row is None:
+                return None
+            if len(self._rows) >= self.size:
+                self._rows.pop(next(iter(self._rows)))
+            self._rows[key] = row
+        return row
+
+
 class FlowsStore(ABC):
     kind = "memory"
 

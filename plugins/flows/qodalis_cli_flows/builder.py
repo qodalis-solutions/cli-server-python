@@ -612,6 +612,7 @@ class CliFlowsBuilder:
             sources.use_plugin_sources(self._plugin_definition_sources)
         impl.sources = sources
 
+        engine.versions = service.version_cache
         impl.plugin_steps, impl.store, impl.service, impl.worker, impl.triggers = plugin_steps, store, service, worker, triggers
         impl.settings, impl.scheduler, impl.logger, impl.clock, impl.background = settings, scheduler, self._logger, self._clock, self._background
 

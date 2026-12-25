@@ -5,6 +5,7 @@ of them installed."""
 from __future__ import annotations
 
 import asyncio
+import logging
 import re
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor
@@ -162,6 +163,8 @@ class _SqliteThread:
             if "thread" not in str(exc):
                 raise
             self.inline = True
+            logging.getLogger("qodalis_cli.databases").debug(
+                "a SQLite connection opened with check_same_thread=True cannot run its statements on a thread: they run on the event loop (%s)", exc)
             return fn()
 
 
