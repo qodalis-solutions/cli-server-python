@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable, Optional
 
+from qodalis_cli_server_abstractions.expressions import whole_numbers
 from qodalis_cli_server_abstractions import (
     CliCaller,
     FlowContext,
@@ -545,11 +546,11 @@ class FlowsService:
         trigger_node = next((n for n in definition["nodes"] if n["id"] == TRIGGER_NODE_ID), None)
         manual = trigger_node["config"] if trigger_node and trigger_node["type"] == "trigger.manual" and _is_object(trigger_node.get("config")) else None
         schema = manual.get("inputSchema") if manual else None
-        run_input = {} if "input" not in body or body["input"] is None else body["input"]
+        run_input = {} if "input" not in body or body["input"] is None else whole_numbers(body["input"])
         if manual is not None and isinstance(manual.get("params"), list):
             # Parameters: the shared check, defaults applied, no value the list does not name
             try:
-                run_input = check_parameter_values(manual["params"], body.get("input"))
+                run_input = whole_numbers(check_parameter_values(manual["params"], body.get("input")))
             except ParameterValuesError as err:
                 raise FlowsError.invalid_input(err.field or None, str(err)) from None
         elif _is_object(schema):

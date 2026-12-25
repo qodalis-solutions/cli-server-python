@@ -339,3 +339,45 @@ def test_every_reserved_flow_name_is_refused(name: str) -> None:
     with tasks_rig() as r:
         made = r.api("post", "", "cara", {"name": name, "definition": {"schema": 1, "nodes": [{"id": "trigger", "type": "trigger.manual", "config": {}}], "edges": []}})
         assert made.status_code == 400 and "reserved" in made.json()["message"]
+
+
+def test_error_bodies_match_the_reference_key_for_key() -> None:
+    with tasks_rig() as r:
+        r.make("refunds", form=[])
+        r.start("refunds")
+        task = r.first_task()
+        tid = task["id"]
+        assert r.api("post", f"/tasks/{tid}/complete", "ann", {"outcome": "maybe"}).json() == {"error": "invalid_input", "message": "outcome must be one of approve, reject", "field": "outcome"}
+        assert r.api("post", f"/tasks/{tid}/claim", "bob").json() == {"error": "not_actor", "message": "this task is not for you"}
+        r.api("post", f"/tasks/{tid}/claim", "ann")
+        r.api("post", f"/tasks/{tid}/reassign", "cara", {"actors": {"groups": ["anns"], "users": ["bob"]}})
+        r.api("post", f"/tasks/{tid}/claim", "ann")
+        assert r.api("post", f"/tasks/{tid}/claim", "bob").json() == {"error": "conflict", "message": "the task is claimed by ann", "claimedBy": "ann"}
+        r.api("post", f"/tasks/{tid}/complete", "ann", {"outcome": "approve"})
+        assert r.api("post", f"/tasks/{tid}/complete", "ann", {"outcome": "approve"}).json() == {"error": "task_closed", "message": "the task is completed", "status": "completed"}
+
+
+def test_whole_numbers_leave_the_server_without_a_fraction_in_outputs_vars_steps_and_templates() -> None:
+    from .flows_actions_helpers import F, actions_rig
+    from qodalis_cli_flows import SYSTEM_CALLER
+
+    definition = {"schema": 1, "nodes": [
+        {"id": "trigger", "type": "trigger.manual", "config": {"params": [{"name": "items", "type": "json"}]}},
+        {"id": "each", "type": "control.loop", "config": {"items": "trigger.input.items", "as": "item"}},
+        {"id": "add", "type": "control.set", "config": {"values": {"total": "{{ coalesce(vars.total, 0) + vars.item * 2 }}", "title": "Total {{ coalesce(vars.total, 0) + vars.item * 2 }}", "ratio": "{{ 7 / 2 }}", "same": "{{ 1400.0 }}", "half": "{{ 1.5 * 2 }}"}}},
+        {"id": "done", "type": "control.end", "config": {"output": {"total": "{{ vars.total }}", "title": "{{ vars.title }}", "ratio": "{{ vars.ratio }}", "same": "{{ vars.same }}", "half": "{{ vars.half }}", "parsed": "{{ parseJson('[1, 2.0, 2.5]') }}"}}}],
+        "edges": [{"id": "e1", "from": "trigger", "to": "each", "port": "out"}, {"id": "e2", "from": "each", "to": "add", "port": "each"}, {"id": "e3", "from": "add", "to": "each", "port": "out"},
+                  {"id": "e4", "from": "each", "to": "done", "port": "done"}]}
+    with actions_rig() as r:
+        r.publish("sum", definition)
+        run = r.run("sum", {"items": [700.0, 700]})
+        import json as _json
+
+        text = _json.dumps({"output": run["output"], "state": run["state"]})
+        assert run["status"] == "completed", run.get("error")
+        assert run["output"] == {"total": 2800, "title": "Total 2800", "ratio": 3.5, "same": 1400, "half": 3, "parsed": [1, 2, 2.5]}
+        import json
+
+        assert json.dumps(run["output"], sort_keys=True) == '{"half": 3, "parsed": [1, 2, 2.5], "ratio": 3.5, "same": 1400, "title": "Total 2800", "total": 2800}'
+        assert '1400.0' not in text and '2800.0' not in text and '.0,' not in text and '.0}' not in text
+        assert r.client.get(f"{F}/runs/{run['id']}/steps").text.count(".0,") == 0

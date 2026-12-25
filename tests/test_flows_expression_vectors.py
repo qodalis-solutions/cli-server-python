@@ -9,6 +9,8 @@ from datetime import datetime
 
 import pytest
 
+from .json_text import same_json
+
 from qodalis_cli_server_abstractions.expressions import FlowExpressionError, evaluate, render_template
 
 _DOC = json.load(open(os.path.join(os.path.dirname(__file__), "fixtures", "flows", "2026-12-24-flows-expression-vectors.json"), encoding="utf-8"))
@@ -16,15 +18,7 @@ _NOW = datetime.fromisoformat(_DOC["now"].replace("Z", "+00:00"))
 
 
 def same(actual, expected) -> bool:
-    if isinstance(expected, bool) or expected is None or isinstance(expected, str):
-        return type(actual) is type(expected) and actual == expected
-    if isinstance(expected, (int, float)):
-        return isinstance(actual, (int, float)) and not isinstance(actual, bool) and float(actual) == float(expected)
-    if isinstance(expected, list):
-        return isinstance(actual, list) and len(actual) == len(expected) and all(same(a, e) for a, e in zip(actual, expected))
-    if isinstance(expected, dict):
-        return isinstance(actual, dict) and set(actual) == set(expected) and all(same(actual[k], expected[k]) for k in expected)
-    return False
+    return same_json(actual, expected)
 
 
 @pytest.mark.parametrize("case", _DOC["cases"], ids=[c["name"] for c in _DOC["cases"]])

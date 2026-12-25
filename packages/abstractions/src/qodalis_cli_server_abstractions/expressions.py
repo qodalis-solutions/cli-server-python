@@ -140,7 +140,7 @@ def _tokenize(src: _Source) -> list[_Token]:
             value = float(source[start:i])
             if not math.isfinite(value):
                 raise _syntax(src, "the number is too large", start)
-            tokens.append(_Token("number", source[start:i], start, value))
+            tokens.append(_Token("number", source[start:i], start, whole_number(value)))
             continue
         if _is_name_start(c):
             while i < n and _is_name_char(source[i]):
@@ -556,8 +556,30 @@ def _deep_equal(a: Any, b: Any) -> bool:
     return True
 
 
-def _finite(n: float) -> Optional[float]:
-    return n if math.isfinite(n) else None
+MAX_SAFE_INTEGER = 9007199254740991
+
+
+def whole_number(n: Any) -> Any:
+    """A float that is integral and within the safe integer range as an ``int`` (JavaScript has one number type: ``1400`` is never ``1400.0``);
+    anything else as it is."""
+    if isinstance(n, float) and n.is_integer() and abs(n) <= MAX_SAFE_INTEGER:
+        return int(n)
+    return n
+
+
+def whole_numbers(value: Any) -> Any:
+    """:func:`whole_number` through the lists and objects of a JSON value."""
+    if isinstance(value, float):
+        return whole_number(value)
+    if isinstance(value, list):
+        return [whole_numbers(v) for v in value]
+    if isinstance(value, dict):
+        return {k: whole_numbers(v) for k, v in value.items()}
+    return value
+
+
+def _finite(n: float) -> Any:
+    return whole_number(n) if math.isfinite(n) else None
 
 
 _TRIM = "\t\n\v\f\r "
@@ -617,7 +639,7 @@ def _reject_constant(name: str) -> Any:
 
 def _parse_json(text: str) -> Any:
     """``JSON.parse``: RFC 8259, white space around the value allowed; numbers are doubles, ``NaN`` and ``Infinity`` are errors."""
-    return json.loads(text, parse_int=float, parse_constant=_reject_constant)
+    return whole_numbers(json.loads(text, parse_int=float, parse_constant=_reject_constant))
 
 
 def iso_utc(moment: datetime) -> str:

@@ -13,6 +13,8 @@ from urllib.parse import urlparse
 
 import pytest
 
+from .json_text import same_json
+
 from qodalis_cli import CliServerOptions, create_cli_server
 from qodalis_cli_flows import SYSTEM_CALLER, CliFlowsBuilder
 from qodalis_cli_server_abstractions import COMMANDS_EXECUTOR_SERVICE, CliCommandProcessor, FlowStepType, FlowStepWait
@@ -173,11 +175,11 @@ async def test_engine_vector_2(index: int) -> None:
         assert got == want["error"], c["name"]
     else:
         assert "error" not in actual, c["name"]
-    assert actual["output"] == want["output"], c["name"]
-    assert actual["vars"] == want["vars"], c["name"]
+    assert same_json(actual["output"], want["output"]), c["name"]
+    assert same_json(actual["vars"], want["vars"]), c["name"]
     assert actual["steps"] == want["steps"], c["name"]
     assert actual["tasks"] == want["tasks"], c["name"]
-    assert actual["runs"] == want["runs"], c["name"]
+    assert same_json(actual["runs"], want["runs"]), c["name"]
     if want.get("requests") is not None:
         assert actual["requests"] == want["requests"], c["name"]
     if want.get("leaked") is not None:
