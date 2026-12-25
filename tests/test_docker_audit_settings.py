@@ -146,7 +146,7 @@ def test_no_audit_log_no_entries_and_a_failing_sink_never_fails_the_action(docke
 # -- settings ----------------------------------------------------------------------------------------------------------
 
 
-def test_declares_the_eighteen_settings_of_the_contract_with_their_types_and_defaults() -> None:
+def test_declares_the_twenty_settings_of_the_contract_with_their_types_and_defaults() -> None:
     settings = docker_settings()
     assert [(s.key, s.type, s.default, s.required is True) for s in settings] == [
         ("endpoint", "string", None, True), ("tlsCa", "string", None, False), ("tlsCert", "string", None, False), ("tlsKey", "string", None, False), ("tlsVerify", "boolean", True, False),
@@ -154,10 +154,14 @@ def test_declares_the_eighteen_settings_of_the_contract_with_their_types_and_def
         ("composeRoots", "string[]", [], False), ("allowUnprotected", "boolean", False, False),
         ("bindMounts", "string[]", [], False), ("allowPrivileged", "boolean", False, False),
         ("composeCommand", "string", "docker compose", False), ("composeHosts", "string[]", ["local"], False), ("composeEnv", "string[]", [], False),
-        ("composeTimeoutSeconds", "number", 900, False), ("timeoutSeconds", "number", 15, False),
+        ("composeTimeoutSeconds", "number", 900, False), ("statsIntervalSeconds", "number", 30, False), ("statsHistoryHours", "number", 24, False),
+        ("timeoutSeconds", "number", 15, False),
     ]
     timeout = next(s for s in settings if s.key == "timeoutSeconds")
     assert (timeout.validation.min, timeout.validation.max) == (1, 120)
+    for key, low, high in (("statsIntervalSeconds", 0, 3600), ("statsHistoryHours", 1, 168)):
+        setting = next(s for s in settings if s.key == key)
+        assert (setting.validation.min, setting.validation.max) == (low, high)
 
 
 def test_reads_the_values_trimmed_strings_a_hosts_object_or_its_json_text_lists_a_clamped_timeout() -> None:
@@ -173,6 +177,15 @@ def test_reads_the_values_trimmed_strings_a_hosts_object_or_its_json_text_lists_
     d = read_docker_settings(lambda k: None)
     assert (d.endpoint, d.tls_verify, d.hosts, d.read_only, d.hide, d.protect, d.timeout_seconds) == ("", True, {}, False, [], [], 15)
     assert read_docker_settings(lambda k: "{nope" if k == "hosts" else None).hosts == {}
+    assert (s.stats_interval_seconds, s.stats_history_hours) == (30, 24)
+    # the stats settings: 0 is a value (off), clamped to their ranges, an empty or invalid value is the default
+    def stats(values: dict[str, Any]) -> tuple[Any, Any]:
+        read = read_docker_settings(lambda k: values.get(k))
+        return read.stats_interval_seconds, read.stats_history_hours
+
+    assert stats({"statsIntervalSeconds": 0, "statsHistoryHours": 500}) == (0, 168)
+    assert stats({"statsIntervalSeconds": 9999, "statsHistoryHours": 0}) == (3600, 1)
+    assert stats({"statsIntervalSeconds": "", "statsHistoryHours": "x"}) == (30, 24)
 
 
 def test_parses_endpoints_unix_tcp_tls_on_2376_or_with_a_certificate_https_a_bare_path_and_no_credentials_in_the_display() -> None:
