@@ -95,6 +95,7 @@ def test_declare_only_what_was_verified_in_their_code():
         "data-explorer-postgres": source,
         "data-explorer-redis": source,
         "identity": {"requires": {"users": "*"}},
+        "jobs": {"optional": {"databases": "*"}},
         "identity-github": {"requires": {"identity": "*"}},
         "messaging": {"optional": {"databases": "*"}},
         "data-explorer-sql": source,

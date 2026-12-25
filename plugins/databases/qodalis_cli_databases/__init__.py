@@ -41,7 +41,7 @@ from .dialects import (
     rename_table,
     table_exists,
 )
-from .databases import MIGRATION_RUN_EVENT, DATABASES_READ, DATABASES_MIGRATE, CliDatabases
+from .databases import MIGRATION_RUN_EVENT, DATABASES_READ, DATABASES_MIGRATE, DATABASES_QUERY, CliDatabases
 from .stats import collect_size, collect_stats
 from .runner import (
     CliMigrationDatabaseOptions,
@@ -85,6 +85,7 @@ __all__ = [
     "MIGRATION_RUN_EVENT",
     "DATABASES_READ",
     "DATABASES_MIGRATE",
+    "DATABASES_QUERY",
     "CliDatabases",
     "collect_size",
     "collect_stats",

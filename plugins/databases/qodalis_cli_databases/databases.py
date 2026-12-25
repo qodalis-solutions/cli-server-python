@@ -18,6 +18,7 @@ MIGRATION_RUN_EVENT = "databases:migration-run"
 
 DATABASES_READ = "databases:read"
 DATABASES_MIGRATE = "databases:migrate"
+DATABASES_QUERY = "databases:query"
 
 
 class CliDatabases:
