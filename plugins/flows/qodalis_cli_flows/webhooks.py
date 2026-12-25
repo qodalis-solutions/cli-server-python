@@ -10,12 +10,13 @@ import re
 import secrets as _secrets
 import uuid
 from datetime import datetime
-from typing import Any, Callable, Optional
+from typing import Any, Awaitable, Callable, Optional
 
 from qodalis_cli_server_abstractions.expressions import whole_numbers
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
+from .bodies import parse_json, read_limited
 from .clock import iso_utc
 from .errors import FlowsError
 from .model import TRIGGER_NODE_ID
@@ -37,6 +38,7 @@ class FlowWebhooks:
                  on_drop: Optional[Callable[[str], None]] = None, logger: Any = None) -> None:
         self.store, self.clock, self.secrets, self.wake, self.on_drop, self.logger = store, clock, secrets, wake, on_drop, logger
         self._calls: dict[str, list[int]] = {}
+        self._swept = -1
 
     async def token_of(self, flow_id: str) -> str:
         """The flow's token: made on first use, so a flow without a webhook trigger never gets one."""
@@ -53,12 +55,13 @@ class FlowWebhooks:
 
     def _limited(self, token: str) -> bool:
         minute = int(self.clock().timestamp() // 60)
+        if self._swept != minute:
+            # Once a minute the entries of earlier minutes go
+            self._swept = minute
+            for key in [k for k, v in self._calls.items() if v[0] != minute]:
+                del self._calls[key]
         entry = self._calls.get(token)
-        if entry is None or entry[0] != minute:
-            # The map holds one entry per token that was called this minute at most (older ones are replaced or swept)
-            if len(self._calls) > 10_000:
-                for key in [k for k, v in self._calls.items() if v[0] != minute]:
-                    del self._calls[key]
+        if entry is None:
             self._calls[token] = [minute, 1]
             return False
         entry[1] += 1
@@ -75,36 +78,35 @@ class FlowWebhooks:
             raise FlowsError(500, "secret_missing", f"the secret {ref.group(1)} of the webhook is not set")
         return found
 
-    async def receive(self, token: str, headers: dict[str, str], body: Any, raw: Optional[bytes]) -> tuple[int, dict[str, Any]]:
-        """Handles one call: the HTTP status and body."""
+    async def receive(self, token: str, headers: dict[str, str], read: Callable[[], Awaitable[bytes]]) -> tuple[int, dict[str, Any]]:
+        """Handles one call: the HTTP status and body.  ``read`` returns the body (it raises a 413 :class:`FlowsError` over the limit) and is
+        awaited only after the token and the flow checks passed."""
         not_found = (404, {"error": "not_found", "message": "webhook not found"})
         if not _TOKEN.match(token):
             return not_found
-        if self._limited(token):
-            return 429, {"error": "rate_limited", "message": f"at most {HOOK_CALLS_PER_MINUTE} calls a minute"}
         store = self.store
         flow_id = await store.flow_of_hook(token)
         if not flow_id:
             return not_found
+        if self._limited(token):
+            return 429, {"error": "rate_limited", "message": f"at most {HOOK_CALLS_PER_MINUTE} calls a minute"}
         flow = await store.get_flow(flow_id)
         if not flow or not flow["enabled"] or flow["publishedVersion"] is None or flow["trigger"]["type"] != "trigger.webhook":
             return not_found
-        size = len(raw) if raw is not None else len(json.dumps(body, separators=(",", ":")).encode()) if body is not None else 4
-        if size > MAX_HOOK_BODY_BYTES:
-            return 413, {"error": "too_large", "message": f"the body is at most {MAX_HOOK_BODY_BYTES // 1024} KB"}
+        raw = await read()
         version = await store.get_version(flow["id"], flow["publishedVersion"])
         config = next((n for n in (version["definition"]["nodes"] if version else []) if n.get("id") == TRIGGER_NODE_ID), {}).get("config") or {}
         secret = self._secret_of(config.get("secret"))
         if secret:
             given = headers.get("x-signature", "")
-            payload = raw if raw is not None else (b"" if body is None else json.dumps(body, separators=(",", ":")).encode())
-            expected = "sha256=" + hmac.new(secret.encode(), payload, hashlib.sha256).hexdigest()
+            expected = "sha256=" + hmac.new(secret.encode(), raw, hashlib.sha256).hexdigest()
             if not hmac.compare_digest(given.encode(), expected.encode()):
                 return 401, {"error": "bad_signature", "message": "X-Signature does not match the body"}
-        if raw is not None and raw.strip():
+        body: Any = None
+        if raw.strip():
             try:
-                json.loads(raw)
-            except ValueError:
+                body = whole_numbers(parse_json(raw))
+            except (ValueError, RecursionError):
                 return 400, {"error": "invalid_json", "message": "the body is not JSON"}
         counts = (await store.run_counts([flow["id"]])).get(flow["id"]) or {"queued": 0, "active": 0}
         limits = flow["limits"]
@@ -134,15 +136,11 @@ def create_hooks_router(hooks: FlowWebhooks) -> APIRouter:
 
     @router.post("/{token}")
     async def receive(token: str, request: Request) -> JSONResponse:
-        raw = await request.body()
-        body: Any = None
-        if raw.strip():
-            try:
-                body = whole_numbers(json.loads(raw))
-            except ValueError:
-                body = None  # refused by ``receive`` (after the token and signature checks): 400 invalid_json
+        async def read() -> bytes:
+            return await read_limited(request, MAX_HOOK_BODY_BYTES, f"the body is at most {MAX_HOOK_BODY_BYTES // 1024} KB")
+
         try:
-            status, answer = await hooks.receive(token, dict(request.headers), body, raw or None)
+            status, answer = await hooks.receive(token, dict(request.headers), read)
         except FlowsError as err:
             return JSONResponse(err.to_body(), status_code=err.status)
         except Exception as err:  # noqa: BLE001
