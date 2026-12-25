@@ -109,11 +109,14 @@ class Rig:
     def transport(self, index: int, **options: Any) -> DatabaseEventTransport:
         return DatabaseEventTransport(self.connections[index], table_prefix=self.prefix, **{**FAST, **self.extra, **options})
 
-    async def make(self, index: int, id_: str, **options: Any) -> Copy:
+    async def make(self, index: int, id_: str, deliver_with: Callable | None = None, **options: Any) -> Copy:
         copy = Copy(self.transport(index, **options), id_)
 
         async def deliver(event: CliEvent) -> None:
-            copy.received.append(event)
+            if deliver_with is not None:
+                await deliver_with(event)
+            else:
+                copy.received.append(event)
 
         host = CliEventTransportHost(instance_id=id_, deliver_broadcast=deliver, log_warn=lambda m, *a: copy.logs.append(f"warn: {m}"), log_error=lambda m, *a: copy.logs.append(f"error: {m}"),
                                      health_ok=lambda: copy.health.append("ok"), health_failing=lambda m: copy.health.append(f"failing: {m}"))
@@ -455,3 +458,33 @@ async def test_a_copy_another_copy_declared_dead_notices_its_instance_group_is_g
         assert a.health[-1] == "ok"
         await b.transport.publish([create_cli_event("t:after", {}, None, CliEventPublishOptions(source="test"))])
         await until(lambda: "t:after" in [e.type for e in a.received])
+
+
+@pytest.mark.parametrize("backend", BACKENDS)
+async def test_broadcasts_are_not_rationed_a_copy_whose_handlers_are_stuck_still_takes_every_pending_broadcast(backend):
+    async with Rig(backend, {}) as rig:
+        delivered: list[str] = []
+        stuck = asyncio.Event()
+
+        async def hold(e: CliEvent) -> None:
+            delivered.append(e.id)
+            await stuck.wait()  # every handler of the first ten never ends
+
+        a = await rig.make(0, "copy-a")
+        await rig.make(1, "copy-b", deliver_with=hold)
+        await a.transport.publish([event("b:n", i) for i in range(40)])
+        await until(lambda: len(delivered) == 40)
+        stuck.set()
+
+
+@pytest.mark.parametrize("backend", BACKENDS)
+async def test_a_stopped_transport_refuses_a_publish_and_a_publish_still_waiting_for_its_batch_fails_when_the_copy_stops(backend):
+    async with Rig(backend, {}) as rig:
+        a = await rig.make(0, "copy-a", batch_window_ms=60_000)
+        waiting = asyncio.ensure_future(a.transport.publish([event("s:waiting")]))
+        await asyncio.sleep(0.03)
+        await a.transport.stop()
+        with pytest.raises(Exception, match="stop"):
+            await waiting
+        with pytest.raises(Exception, match="stop"):
+            await a.transport.publish([event("s:late")])
