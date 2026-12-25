@@ -180,3 +180,13 @@ async def test_databases_query_cannot_write_on_sqlite_by_keyword_check_or_by_the
             await run_read_only(session, "delete from t", [])
         assert (await session.query("PRAGMA query_only"))[0]["query_only"] == 0
     assert count() == 3
+
+
+@pytest.mark.asyncio
+async def test_databases_query_fetches_at_most_max_rows_plus_one() -> None:
+    conn = sqlite3.connect(":memory:")
+    conn.executescript("create table t(a integer); " + "".join(f"insert into t values ({i});" for i in range(10)))
+    db = NS(options=NS(connection=sqlite_connection(conn)))
+    step = create_databases_flow_steps(lambda: NS(database=lambda name: db if name == "main" else None))[0]
+    out = await step.execute(ctx({"connection": "main", "sql": "select a from t order by a", "maxRows": 2}, "databases:query"))
+    assert out.output["truncated"] is True and len(out.output["rows"]) == 2 and out.output["rowCount"] == 3

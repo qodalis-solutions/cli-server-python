@@ -26,9 +26,9 @@ class CliSqlSession(Protocol):
 
     dialect: str
 
-    async def query(self, sql: str, params: Sequence[Any] = ()) -> list[Row]:
+    async def query(self, sql: str, params: Sequence[Any] = (), max_rows: Optional[int] = None) -> list[Row]:
         """One statement with positional parameters written ``?`` (converted to the driver's style); its
-        rows as dicts."""
+        rows as dicts, at most ``max_rows`` of them when given (the rest is not read)."""
         ...
 
     async def exec(self, script: str) -> None:
@@ -175,7 +175,7 @@ class _SqliteSession:
         self._conn = conn
         self._thread = thread or _SqliteThread()
 
-    async def query(self, sql: str, params: Sequence[Any] = ()) -> list[Row]:
+    async def query(self, sql: str, params: Sequence[Any] = (), max_rows: Optional[int] = None) -> list[Row]:
         values = [
             v.isoformat() if isinstance(v, datetime) else int(v) if isinstance(v, bool) else v for v in params
         ]
@@ -185,7 +185,8 @@ class _SqliteSession:
             if cursor.description is None:
                 return []
             names = [d[0] for d in cursor.description]
-            return [dict(zip(names, row)) for row in cursor.fetchall()]
+            fetched = cursor.fetchall() if max_rows is None else cursor.fetchmany(max_rows)
+            return [dict(zip(names, row)) for row in fetched]
 
         return await self._thread.run(run)
 
@@ -232,9 +233,18 @@ class _PostgresSession:
     def __init__(self, conn: Any) -> None:
         self._conn = conn
 
-    async def query(self, sql: str, params: Sequence[Any] = ()) -> list[Row]:
-        rows = await self._conn.fetch(number_placeholders(sql, lambda n: f"${n}"), *params)
-        return [dict(r) for r in rows]
+    async def query(self, sql: str, params: Sequence[Any] = (), max_rows: Optional[int] = None) -> list[Row]:
+        text = number_placeholders(sql, lambda n: f"${n}")
+        if max_rows is None:
+            return [dict(r) for r in await self._conn.fetch(text, *params)]
+        # A cursor reads only what is asked for (it lives in a transaction, which the caller may already have open)
+        statement = await self._conn.prepare(text)
+        if self._conn.is_in_transaction():
+            cursor = await statement.cursor(*params)
+            return [dict(r) for r in await cursor.fetch(max_rows)]
+        async with self._conn.transaction():
+            cursor = await statement.cursor(*params)
+            return [dict(r) for r in await cursor.fetch(max_rows)]
 
     async def exec(self, script: str) -> None:
         await self._conn.execute(script)
@@ -286,13 +296,14 @@ class _MysqlSession:
     def __init__(self, conn: Any) -> None:
         self._conn = conn
 
-    async def query(self, sql: str, params: Sequence[Any] = ()) -> list[Row]:
+    async def query(self, sql: str, params: Sequence[Any] = (), max_rows: Optional[int] = None) -> list[Row]:
         async with self._conn.cursor() as cursor:
             await cursor.execute(_percent_style(sql), [_naive_utc(p) for p in params] if params else None)
             if cursor.description is None:
                 return []
             names = [d[0] for d in cursor.description]
-            return [dict(zip(names, row)) for row in await cursor.fetchall()]
+            fetched = await cursor.fetchall() if max_rows is None else await cursor.fetchmany(max_rows)
+            return [dict(zip(names, row)) for row in fetched]
 
     async def exec(self, script: str) -> None:
         async with self._conn.cursor() as cursor:
@@ -352,7 +363,7 @@ class _MssqlSession:
     async def _run(self, fn: Callable[[], Any]) -> Any:
         return await asyncio.get_running_loop().run_in_executor(self._executor, fn)
 
-    async def query(self, sql: str, params: Sequence[Any] = ()) -> list[Row]:
+    async def query(self, sql: str, params: Sequence[Any] = (), max_rows: Optional[int] = None) -> list[Row]:
         def run() -> list[Row]:
             cursor = self._conn.cursor()
             try:
@@ -365,7 +376,8 @@ class _MssqlSession:
                     if not cursor.nextset():
                         return []
                 names = [d[0] for d in cursor.description]
-                rows = [dict(zip(names, row)) for row in cursor.fetchall()]
+                fetched = cursor.fetchall() if max_rows is None else cursor.fetchmany(max_rows)
+                rows = [dict(zip(names, row)) for row in fetched]
                 while cursor.nextset():
                     pass
                 return rows

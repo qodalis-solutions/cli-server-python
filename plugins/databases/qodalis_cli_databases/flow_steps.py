@@ -67,14 +67,14 @@ def not_one_statement(sql: str) -> Optional[str]:
     return "only one statement is allowed" if ";" in text else None
 
 
-async def run_read_only(session: Any, sql: str, values: list[Any]) -> list[dict[str, Any]]:
+async def run_read_only(session: Any, sql: str, values: list[Any], max_rows: Optional[int] = None) -> list[dict[str, Any]]:
     """Runs a read where the database itself refuses to write, as a second guard behind the keyword check: a read-only transaction on PostgreSQL and MySQL,
     ``PRAGMA query_only`` on SQLite (restored afterwards).  SQL Server has no such mode: there the keyword check is the only guard."""
     dialect = session.dialect
     if dialect in ("postgres", "mysql"):
         await session.exec("BEGIN READ ONLY" if dialect == "postgres" else "START TRANSACTION READ ONLY")
         try:
-            return await session.query(sql, values)
+            return await session.query(sql, values, max_rows)
         finally:
             try:
                 await session.exec("ROLLBACK")
@@ -85,13 +85,13 @@ async def run_read_only(session: Any, sql: str, values: list[Any]) -> list[dict[
         before = (rows[0].get("query_only") if rows else 0) or 0
         await session.exec("PRAGMA query_only = 1")
         try:
-            return await session.query(sql, values)
+            return await session.query(sql, values, max_rows)
         finally:
             try:
                 await session.exec(f"PRAGMA query_only = {1 if before else 0}")
             except Exception:  # noqa: BLE001
                 pass
-    return await session.query(sql, values)
+    return await session.query(sql, values, max_rows)
 
 
 def create_databases_flow_steps(databases: Callable[[], Any]) -> list[FlowStepType]:
@@ -130,7 +130,7 @@ def create_databases_flow_steps(databases: Callable[[], Any]) -> list[FlowStepTy
                 raise FlowStepError("config_error", str(err)) from None
         try:
             async with db.options.connection.session() as session:
-                rows = await (session.query(text, values) if write else run_read_only(session, text, values))
+                rows = await (session.query(text, values, limit + 1) if write else run_read_only(session, text, values, limit + 1))
         except Exception as err:  # noqa: BLE001
             raise FlowStepError("step_error", str(err)) from None
         rows = list(rows) if isinstance(rows, list) else []
