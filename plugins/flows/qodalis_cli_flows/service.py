@@ -149,7 +149,7 @@ def _row(flow: Record) -> Record:
 class FlowsService:
     def __init__(self, store: FlowsStore, registry: FlowStepRegistry, event_bus: ICliEventBus, permissions: Any,
                  audit: Optional[Callable[[dict[str, Any]], Awaitable[None]]] = None, clock: Optional[Callable[[], datetime]] = None,
-                 logger: Any = None, command_permissions: Optional[Callable[[str], list[str]]] = None, reserved_event_type: Optional[Callable[[str], bool]] = None, settings: Optional[dict[str, Any]] = None,
+                 logger: Any = None, command_permissions: Optional[Callable[[str], list[str]]] = None, reserved_event_type: Optional[Callable[[str], bool]] = None, close_run_tasks: Optional[Callable[[str], Awaitable[Any]]] = None, settings: Optional[dict[str, Any]] = None,
                  on_run_queued: Optional[Callable[[], None]] = None, origin_title: Optional[Callable[[str], Optional[str]]] = None, secrets: Any = None) -> None:
         self.store = store
         self.version_cache = VersionCache(store)
@@ -162,6 +162,8 @@ class FlowsService:
         self.logger = logger
         self.command_permissions = command_permissions
         self.reserved_event_type = reserved_event_type
+        #: Closes the open tasks of a run (their notifications too): deleting a flow with ``force`` does it for every run it cancels, before the runs are deleted.
+        self.close_run_tasks = close_run_tasks
         self.settings = settings or {}
         #: Called after a run is queued, so the worker looks for it now instead of at its next tick.
         self.on_run_queued = on_run_queued
@@ -406,9 +408,17 @@ class FlowsService:
         if unfinished > 0:
             if not force:
                 raise FlowsError.has_active_runs(unfinished)
-            active = await self.store.list_runs(flow_id=flow["id"], status=list(ACTIVE_RUN_STATUSES), paging=PageRequest(1, 100, 0))
-            for run in active["items"]:
-                await self.store.request_cancel(run["id"])
+            # Every active run, not the first page: each is cancelled and its open tasks closed (with their notifications) before the runs are deleted
+            page = 1
+            while True:
+                active = await self.store.list_runs(flow_id=flow["id"], status=list(ACTIVE_RUN_STATUSES), paging=PageRequest.of(page, 100))
+                for run in active["items"]:
+                    await self.store.request_cancel(run["id"])
+                    if self.close_run_tasks is not None:
+                        await self.close_run_tasks(run["id"])
+                if page * 100 >= active["total"]:
+                    break
+                page += 1
         await self.store.delete_flow(flow["id"])
         await self._audit("flows.delete", caller, f"flow:{flow['name']}", f"Deleted flow {flow['name']}", {"flowId": flow["id"], "force": force is True})
         await self._emit("flow:deleted", flow)

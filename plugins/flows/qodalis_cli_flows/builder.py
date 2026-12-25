@@ -719,7 +719,7 @@ class CliFlowsBuilder:
         service = FlowsService(
             store, registry, bus, impl.permissions, audit=self._audit, clock=self._clock, logger=self._logger,
             command_permissions=lambda command: list(executor_get().required_permissions(command)) if executor_get() is not None else [],
-            reserved_event_type=reserved_event_type, settings=live, on_run_queued=lambda: worker.wake(), origin_title=lambda source: holder["sources"].title_of(source), secrets=secrets)
+            reserved_event_type=reserved_event_type, close_run_tasks=lambda run_id: holder["tasks"].cancel_for_run(run_id) if holder.get("tasks") is not None else asyncio.sleep(0), settings=live, on_run_queued=lambda: worker.wake(), origin_title=lambda source: holder["sources"].title_of(source), secrets=secrets)
         flows_port = _ActionFlows(service)
         actions = FlowActionsService(store, registry, bus, ActionStepDeps(executor=executor_get, http_fetch=self._fetch, http_hosts=lambda: list(settings()["httpAllowedHosts"]), flows=lambda: flows_port),
                                      audit=self._audit, secrets=secrets, logger=self._logger, clock=self._clock, may_run=service.may_run)

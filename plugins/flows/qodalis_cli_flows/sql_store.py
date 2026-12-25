@@ -369,11 +369,17 @@ class SqlFlowsStore(FlowsStore):
         async def go(db: CliSqlSession, t: Table, qi: Quote) -> bool:
             if await db.query(f"SELECT {qi('Id')} FROM {t('FlowTasks')} WHERE {qi('RunId')} = ? AND {qi('NodeId')} = ? AND {qi('Visit')} = ?", [task["runId"], task["nodeId"], task["visit"]]):
                 return False
+            # A task made for a run that ended meanwhile is closed at once (the run is read under its lock, so the end cannot slip between)
+            hint, suffix = _lock(db.dialect)
+            owner = await db.query(f"SELECT {qi('Status')} FROM {t('FlowRuns')}{hint} WHERE {qi('Id')} = ?{suffix}", [task["runId"]])
+            row = {**task, "status": "cancelled", "completedAt": task["createdAt"], "remindAt": None} if owner and str(owner[0]["Status"]) in FINISHED_RUN_STATUSES else task
             cols = ["Id", "RunId", "FlowId", "FlowName", "NodeId", "Visit", "Title", "Description", "FormJson", "OutcomesJson", "ActorsJson", "Status", "DueAt", "RemindAt", "CreatedAt"]
             await db.query(f"INSERT INTO {t('FlowTasks')} ({self._cols(qi, cols)}) VALUES ({_marks(len(cols))})",
-                           [task["id"], task["runId"], task["flowId"], task["flowName"], task["nodeId"], task["visit"], task["title"], task["description"], _dump(task["form"]),
-                            _dump(task["outcomes"]), _dump(task["actors"]), task["status"], task["dueAt"], task["remindAt"], task["createdAt"]])
-            await self._write_actors(db, t, qi, task["id"], task["actors"])
+                           [row["id"], row["runId"], row["flowId"], row["flowName"], row["nodeId"], row["visit"], row["title"], row["description"], _dump(row["form"]),
+                            _dump(row["outcomes"]), _dump(row["actors"]), row["status"], row["dueAt"], row["remindAt"], row["createdAt"]])
+            if row["status"] != "open":
+                await db.query(f"UPDATE {t('FlowTasks')} SET {qi('CompletedAt')} = ? WHERE {qi('Id')} = ?", [row["completedAt"], row["id"]])
+            await self._write_actors(db, t, qi, row["id"], row["actors"])
             return True
 
         try:
@@ -502,7 +508,9 @@ class SqlFlowsStore(FlowsStore):
 
     async def close_tasks_of_run(self, run_id: str, at: str) -> list[Record]:
         async def go(db: CliSqlSession, t: Table, qi: Quote) -> list[Record]:
-            rows = await db.query(f"SELECT * FROM {t('FlowTasks')} WHERE {qi('RunId')} = ? AND {qi('Status')} = 'open'", [run_id])
+            # Read under a lock, so a task answered meanwhile is not reported as closed by the run's end
+            hint, suffix = _lock(db.dialect)
+            rows = await db.query(f"SELECT * FROM {t('FlowTasks')}{hint} WHERE {qi('RunId')} = ? AND {qi('Status')} = 'open'{suffix}", [run_id])
             if not rows:
                 return []
             await db.query(f"UPDATE {t('FlowTasks')} SET {qi('Status')} = 'cancelled', {qi('CompletedAt')} = ?, {qi('RemindAt')} = NULL WHERE {qi('RunId')} = ? AND {qi('Status')} = 'open'", [at, run_id])
@@ -825,9 +833,16 @@ class SqlFlowsStore(FlowsStore):
 
         return await self._tx(go)
 
+    @staticmethod
+    async def _delete_tasks_of(db: CliSqlSession, t: Table, qi: Quote, run_ids: str, params: list[Any]) -> None:
+        """Deletes the tasks (and their actors) of the runs a sub-select or a list of marks names."""
+        await db.query(f"DELETE FROM {t('FlowTaskActors')} WHERE {qi('TaskId')} IN (SELECT {qi('Id')} FROM {t('FlowTasks')} WHERE {qi('RunId')} IN ({run_ids}))", params)
+        await db.query(f"DELETE FROM {t('FlowTasks')} WHERE {qi('RunId')} IN ({run_ids})", params)
+
     async def delete_flow(self, flow_id):
         async def go(db: CliSqlSession, t: Table, qi: Quote) -> None:
             await db.query(f"DELETE FROM {t('FlowRunSteps')} WHERE {qi('RunId')} IN (SELECT {qi('Id')} FROM {t('FlowRuns')} WHERE {qi('FlowId')} = ?)", [flow_id])
+            await self._delete_tasks_of(db, t, qi, f"SELECT {qi('Id')} FROM {t('FlowRuns')} WHERE {qi('FlowId')} = ?", [flow_id])
             await db.query(f"DELETE FROM {t('FlowRuns')} WHERE {qi('FlowId')} = ?", [flow_id])
             await db.query(f"DELETE FROM {t('FlowVersions')} WHERE {qi('FlowId')} = ?", [flow_id])
             await db.query(f"DELETE FROM {t('FlowHooks')} WHERE {qi('FlowId')} = ?", [flow_id])
@@ -1307,6 +1322,7 @@ class SqlFlowsStore(FlowsStore):
                     return 0
                 ids = [str(r["Id"]) for r in rows]
                 await db.query(f"DELETE FROM {t('FlowRunSteps')} WHERE {q('RunId')} IN ({_marks(len(ids))})", ids)
+                await self._delete_tasks_of(db, t, q, _marks(len(ids)), ids)
                 await db.query(f"DELETE FROM {t('FlowRuns')} WHERE {q('Id')} IN ({_marks(len(ids))})", ids)
                 return len(ids)
 
