@@ -34,6 +34,7 @@ __all__ = [
     "parse_expression",
     "parse_template",
     "render_config",
+    "render_command_template",
     "render_template",
     "to_text",
 ]
@@ -902,6 +903,32 @@ def render_template(template: str, context: Any, now: Optional[Clock] = None) ->
     return "".join(text if node is None else to_text(evaluate(node, context, now)) for text, node in parts)
 
 
+def render_command_template(template: str, context: Any, now: Optional[Clock] = None) -> str:
+    """Renders a command line (a field with ``format: command``): the line is split into words before any value is put in, so a value never adds a word, and a
+    word that is one value alone cannot be a flag (contract section 22.3).  Raises when it would be one."""
+    from .command_line import COMMAND_FLAG_MESSAGE, COMMAND_MARK, assemble_command_line
+
+    if "{{" not in template and "\\" not in template:
+        return template
+    parts, _whole = parse_template(template)
+    skeleton = ""
+    values: list[str] = []
+    for text, node in parts:
+        if node is None:
+            if COMMAND_MARK in (text or ""):
+                raise ValueError("the command contains a control character")
+            skeleton += text or ""
+        else:
+            skeleton += COMMAND_MARK
+            values.append(to_text(evaluate(node, context, now)))
+    if not values:
+        return skeleton
+    line, flag = assemble_command_line(skeleton, values)
+    if flag:
+        raise ValueError(COMMAND_FLAG_MESSAGE)
+    return line
+
+
 # ---------------------------------------------------------------------------------------------------------------------
 # Rendering a step's config
 
@@ -911,6 +938,8 @@ def render_config(config: Any, schema: Optional[dict[str, Any]], context: Any, n
     if isinstance(config, str):
         if isinstance(schema, dict) and schema.get("format") == "expression":
             return evaluate(config, context, now)
+        if isinstance(schema, dict) and schema.get("format") == "command":
+            return render_command_template(config, context, now)
         return render_template(config, context, now)
     if isinstance(config, list):
         items = schema.get("items") if isinstance(schema, dict) else None

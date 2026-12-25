@@ -31,6 +31,10 @@ class ActionStepDeps:
     flows: Callable[[], Any] = lambda: None
 
 
+#: The commands of a run are command lines: split into words before a value goes in (contract section 22.3).
+COMMAND_RUN_SCHEMA = {"properties": {"commands": {"items": {"format": "command"}}}}
+
+
 def effective_permissions(using: Optional[list[str]], own: Optional[list[str]]) -> list[str]:
     """What the action holds while it runs: a permission only when the flow or job that uses it and the action's own list both hold it (each entry of
     either list that the other list grants; an action with no list holds nothing)."""
@@ -61,7 +65,7 @@ def create_action_step(definition: dict[str, Any], deps: ActionStepDeps) -> Flow
         inputs = _input_of(definition, ctx.config)
         context = {"input": inputs, "secrets": ctx.secrets if ctx.secrets is not None else {}, "run": ctx.context.run, "flow": ctx.flow}
         try:
-            run = render_config(definition["run"], None, context, clock)
+            run = render_config(definition["run"], COMMAND_RUN_SCHEMA, context, clock)
         except Exception as err:  # noqa: BLE001
             raise FlowStepError("config_error", f"the action {name}: {err}") from None
         caller = dataclasses.replace(ctx.caller, permissions=effective_permissions(ctx.caller.permissions, definition.get("permissions")))

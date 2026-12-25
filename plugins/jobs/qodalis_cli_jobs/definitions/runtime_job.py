@@ -152,7 +152,7 @@ class RuntimeJob(ICliJob):
 
         with_settings = d["run"].get("with")
         rest = {k: v for k, v in d["run"].items() if k != "with"}
-        run = dict(render(rest))
+        run = dict(render(rest, {"properties": {"commands": {"items": {"format": "command"}}}}))
         if with_settings:
             kind = flows.step_kind(d["run"]["type"]) if flows is not None else None
             run["with"] = render(with_settings, kind["configSchema"] if kind else None)

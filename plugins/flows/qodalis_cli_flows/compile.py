@@ -7,7 +7,7 @@ from collections import OrderedDict
 from dataclasses import dataclass
 from typing import Any, Callable, Optional
 
-from qodalis_cli_server_abstractions.expressions import FlowExpressionError, evaluate, parse_expression, parse_template, to_text
+from qodalis_cli_server_abstractions.expressions import FlowExpressionError, evaluate, parse_expression, parse_template, render_command_template, to_text
 from qodalis_cli_server_abstractions.js_compat import is_number
 
 from .model import DEFAULT_LIMITS, DEFAULT_POLICY, TRIGGER_NODE_ID, default_timeout, parse_duration
@@ -65,6 +65,8 @@ def _compile_value(value: Any, schema: Optional[dict[str, Any]]) -> ConfigRender
                 return lambda context, now: ""
             node = parse_expression(value)
             return lambda context, now: evaluate(node, context, now)
+        if schema and schema.get("format") == "command":
+            return lambda context, now: render_command_template(value, context, now)
         parts, single = parse_template(value)
         if all(node is None for _, node in parts):
             text = "".join(t or "" for t, _ in parts)
