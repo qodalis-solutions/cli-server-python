@@ -1144,7 +1144,7 @@ class SqlFlowsStore(FlowsStore):
     async def save_run(self, run, claim_token, insert_steps=None, update_steps=None):
         async def go(db: CliSqlSession, t: Table, q: Quote) -> bool:
             hint, suffix = _lock(db.dialect)
-            held = await db.query(f"SELECT {q('Id')}, {q('PendingJson')}, {q('CancelRequested')} FROM {t('FlowRuns')}{hint} WHERE {q('Id')} = ? AND {q('ClaimToken')} = ?{suffix}", [run["id"], claim_token])
+            held = await db.query(f"SELECT {q('Id')}, {q('PendingJson')}, {q('CancelRequested')}, {q('StartedAt')} FROM {t('FlowRuns')}{hint} WHERE {q('Id')} = ? AND {q('ClaimToken')} = ?{suffix}", [run["id"], claim_token])
             if not held:
                 return False
             # A cancel asked for while the step ran: a run that parks is due at once (the epoch), whatever it waits for
@@ -1174,7 +1174,9 @@ class SqlFlowsStore(FlowsStore):
                 await self._insert_steps(db, t, q, inserts)
             for step in update_steps or []:
                 await self._update_step(db, t, q, step)
-            await self._touch_last_run(db, t, q, run)
+            # The flow's row is written when a run starts and when it ends, not at every checkpoint (it is one row all the runs of a flow would queue on)
+            if (held[0].get("StartedAt") is None and run.get("startedAt")) or run["status"] in FINISHED_RUN_STATUSES:
+                await self._touch_last_run(db, t, q, run)
             return True
 
         return await self._tx(go)
