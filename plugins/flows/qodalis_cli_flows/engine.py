@@ -629,6 +629,11 @@ class FlowEngine:
 
     async def _park(self, w: _Work, wake_at: str) -> bool:
         """The run waits: one checkpoint with the buffered rows, the claim released, and a wake-up when it is due soon."""
+        # maxRunDays bounds every wait: a run is due at the latest the moment it is older than the days it may live (then it ends timed_out)
+        started = parse_iso(w.run["startedAt"]) if w.run.get("startedAt") else self._now().timestamp() * 1000
+        life_end = self._iso(datetime.fromtimestamp((started + self.settings.get("maxRunDays", DEFAULT_MAX_RUN_DAYS) * 86_400_000 + 1) / 1000, tz=timezone.utc))
+        if life_end < wake_at:
+            wake_at = life_end
         if not await self._checkpoint(w, status="waiting", wakeAt=wake_at, claimToken=None, leaseUntil=None):
             return False
         await self._emit(w, "flow:run-waiting")

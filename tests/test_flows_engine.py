@@ -945,3 +945,25 @@ async def test_a_step_that_finishes_in_the_moment_its_timeout_fires_keeps_its_re
     e.executors["c"] = c
     done = await e.run_to_end(run["id"])
     assert (done["status"], calls["n"]) == ("completed", 1)
+
+
+async def test_max_run_days_bounds_a_signal_wait_with_no_deadline():
+    from qodalis_cli_server_abstractions import FlowStepWait
+
+    async def ask(ctx):
+        return FlowStepWait(signal=True)
+
+    def register(r):
+        r.register(FlowStepType(type="demo.ask", title="Ask", group="demo", ports=["out", "timeout"], config_schema={"type": "object"}), "demo")
+
+    e = Env(max_run_days=30, register=register, executors={"ask": ask})
+    flow = await e.add_flow(chain([("ask", "demo.ask", {}), ("s", "control.set", {"values": {"a": 1}})]))
+    run = await e.add_run(flow)
+    await e.worker.tick()
+    await e.time.drive(e.worker.settle())
+    parked = await e.raw.get_run(run["id"])
+    assert parked["status"] == "waiting"
+    assert parse_iso(parked["wakeAt"]) == parse_iso(parked["startedAt"]) + 30 * 86_400_000 + 1
+    done = await e.run_to_end(run["id"])
+    assert (done["status"], done["error"]["code"], done["error"]["message"]) == ("timed_out", "run_timeout", "the run is older than 30 days")
+    assert [r["status"] for r in await rows_of(e, run["id"], 5)] == ["timed_out"]
