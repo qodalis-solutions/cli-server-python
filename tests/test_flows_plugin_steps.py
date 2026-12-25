@@ -6,6 +6,7 @@ import sqlite3
 from types import SimpleNamespace as NS
 from typing import Any
 
+import os
 import pytest
 
 from qodalis_cli_databases.connection import sqlite_connection
@@ -190,3 +191,35 @@ async def test_databases_query_fetches_at_most_max_rows_plus_one() -> None:
     step = create_databases_flow_steps(lambda: NS(database=lambda name: db if name == "main" else None))[0]
     out = await step.execute(ctx({"connection": "main", "sql": "select a from t order by a", "maxRows": 2}, "databases:query"))
     assert out.output["truncated"] is True and len(out.output["rows"]) == 2 and out.output["rowCount"] == 3
+
+
+@pytest.mark.skipif(not os.environ.get("FLOWS_TEST_PG"), reason="needs FLOWS_TEST_PG")
+@pytest.mark.asyncio
+async def test_on_a_real_postgres_a_write_in_the_read_only_transaction_is_refused_by_the_server_and_the_connection_is_clean_afterwards() -> None:  # pragma: no cover
+    from qodalis_cli_databases.flow_steps import run_read_only
+    from qodalis_cli_databases.plugin import open_connection
+
+    connection, close = await open_connection("postgres", os.environ["FLOWS_TEST_PG"], "")
+    table = f"ro_{os.urandom(3).hex()}"
+    try:
+        async with connection.session() as s:
+            await s.exec(f"CREATE TABLE {table} (id int)")
+            await s.exec(f"INSERT INTO {table} VALUES (1), (2)")
+        attempts = [f"DELETE FROM {table}", f"WITH x AS (DELETE FROM {table} RETURNING id) SELECT * FROM x", f"/* SELECT */ INSERT INTO {table} VALUES (3)",
+                    f"UPDATE {table} SET id = id + 1", f"DROP TABLE {table}", f"SELECT 1; DELETE FROM {table}", f"SELECT $$'$$; COMMIT; DROP TABLE {table}; --'",
+                    f"SELECT E'\\''; COMMIT; DELETE FROM {table}; --'"]
+        for sql in attempts:
+            with pytest.raises(Exception, match="(?i)read-only|multiple commands|syntax"):
+                async with connection.session() as s:
+                    await run_read_only(s, sql, [])
+        async with connection.session() as s:
+            assert (await s.query(f"SELECT count(*)::int AS n FROM {table}"))[0]["n"] == 2
+            assert await run_read_only(s, f"SELECT id FROM {table} ORDER BY id", []) == [{"id": 1}, {"id": 2}]
+            await s.exec(f"INSERT INTO {table} VALUES (9)")
+            assert (await s.query(f"SELECT count(*)::int AS n FROM {table}"))[0]["n"] == 3
+    finally:
+        async with connection.session() as s:
+            await s.exec(f"DROP TABLE IF EXISTS {table}")
+        result = close()
+        if hasattr(result, "__await__"):
+            await result
