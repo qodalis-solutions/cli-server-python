@@ -198,7 +198,7 @@ def cmd(output: Any = None):
 
 
 class Env:
-    def __init__(self, start: str = "2026-12-24T10:00:00.000Z", max_run_seconds: int = 86_400, max_parallel_runs: int = 10, secrets: Optional[dict] = None,
+    def __init__(self, start: str = "2026-12-24T10:00:00.000Z", max_run_seconds: int = 86_400, max_run_days: Optional[int] = None, max_run_steps: Optional[int] = None, max_parallel_runs: int = 10, secrets: Optional[dict] = None,
                  executors: Optional[dict] = None, store: Optional[MemoryFlowsStore] = None, register: Optional[Callable[[FlowStepRegistry], None]] = None) -> None:
         self.time = FakeTime(start)
         self.raw = store or MemoryFlowsStore()
@@ -211,7 +211,7 @@ class Env:
         self.compiled = CompiledCache(self.registry)
         self.bus = RecordingBus()
         self.executors: dict = executors if executors is not None else {}
-        self.engine = FlowEngine(self.store, self.registry, self.compiled, self.time.now, self.bus, {"maxRunSeconds": max_run_seconds, "workerIntervalMs": 2000},
+        self.engine = FlowEngine(self.store, self.registry, self.compiled, self.time.now, self.bus, {"maxRunSeconds": max_run_seconds, "workerIntervalMs": 2000, **({"maxRunDays": max_run_days} if max_run_days else {}), **({"maxRunSteps": max_run_steps} if max_run_steps else {})},
                                  secrets=create_secret_resolver(host=secrets, env={}) if secrets else None, executors=self.executors, timer=self.time.timer,
                                  wake=lambda ms: self.worker.wake(ms))
         self.worker = FlowWorker(self.store, self.engine, self.time.now, {"workerIntervalMs": 2000, "maxParallelRuns": max_parallel_runs},

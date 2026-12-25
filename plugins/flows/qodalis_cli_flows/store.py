@@ -11,6 +11,8 @@ fixed width, so they sort and compare as text):
 * run list row: ``id, flowId, flowName, flowVersion (0 for a run of the draft), status, error ({code, message, nodeId?}|None),
   correlationId, hops, cancelRequested, startedBy ({userId, userName}|None), createdAt, startedAt, completedAt``; a run record adds
   ``trigger, input, state {tokens, vars, steps, visits, stepCount}, output, draftDefinition, dedupKey, wakeAt, claimToken, leaseUntil``;
+* task: ``id, runId, flowId, flowName, nodeId, visit, title, description, form, outcomes, actors, status, claimedBy, claimedAt, completedBy, completedAt,
+  outcome, values, comment, dueAt, remindAt, createdAt``;
 * action: ``id, name, title, group, definition, revision, createdAt, createdBy, updatedAt, updatedBy``;
 * step: ``runId, seq, nodeId, type, status, visit, attempt, port, input, output, error, startedAt, completedAt``.
 
@@ -251,3 +253,78 @@ class FlowsStore(ABC):
     @abstractmethod
     async def action_stamp(self) -> dict[str, Any]:
         """One query: ``{count, latest}``: how many actions there are and the latest ``updatedAt`` (another instance's change moves it)."""
+
+    # -- signals, tasks for people (contract section 7c) ----------------------------------------------------------------------
+
+    @abstractmethod
+    async def signal_run(self, run_id: str, node_id: str, visit: int, result: Record, wake_at: str) -> str:
+        """Delivers a result to a run that waits for a signal at ``node_id`` and ``visit``: the result goes into its token and the run is due at
+        ``wake_at``.  ``"delivered"``; ``"not_waiting"`` when the run is not parked there (or is gone, or got a result already)."""
+
+    @abstractmethod
+    async def insert_task(self, task: Record) -> bool:
+        """False when a task of that run, node and visit exists already (a step runs once per visit)."""
+
+    @abstractmethod
+    async def get_task(self, task_id: str) -> Optional[Record]: ...
+
+    @abstractmethod
+    async def get_task_by_visit(self, run_id: str, node_id: str, visit: int) -> Optional[Record]: ...
+
+    @abstractmethod
+    async def list_tasks(self, status: Optional[list[str]] = None, flow: Optional[str] = None, run: Optional[str] = None, mine: Optional[Record] = None,
+                         paging: Optional[PageRequest] = None) -> dict[str, Any]:
+        """Newest first.  ``mine`` is ``{userId, keys: [{kind, value}]}``: tasks whose actors hold one of the keys, plus those the user claimed."""
+
+    @abstractmethod
+    async def count_tasks(self, mine: Record) -> Record:
+        """``{open, claimedByMe}``."""
+
+    @abstractmethod
+    async def open_task_permissions(self) -> list[str]:
+        """The distinct permissions named by the actors of open tasks."""
+
+    @abstractmethod
+    async def claim_task(self, task_id: str, by: Record, at: str) -> bool:
+        """Takes an open task nobody else claimed."""
+
+    @abstractmethod
+    async def release_task(self, task_id: str, by_id: Optional[str]) -> bool:
+        """Gives a claim up: only ``by_id``'s, or any claim when ``by_id`` is None (an administrator)."""
+
+    @abstractmethod
+    async def complete_task(self, task_id: str, by: Record, done: Record, at: str) -> bool:
+        """Completes an open task that is unclaimed or claimed by ``by`` (``done``: ``{outcome, values, comment}``)."""
+
+    @abstractmethod
+    async def close_task(self, task_id: str, status: str, at: str) -> bool:
+        """Closes an open task as ``cancelled`` or ``expired``."""
+
+    @abstractmethod
+    async def close_tasks_of_run(self, run_id: str, at: str) -> list[Record]:
+        """Cancels the open tasks of a run and answers them."""
+
+    @abstractmethod
+    async def reassign_task(self, task_id: str, actors: Record) -> bool:
+        """Replaces the actors of an open task and drops its claim."""
+
+    @abstractmethod
+    async def due_tasks(self, now: str, limit: int) -> list[Record]: ...
+
+    @abstractmethod
+    async def remindable_tasks(self, now: str, limit: int) -> list[Record]: ...
+
+    @abstractmethod
+    async def clear_remind(self, task_id: str) -> None: ...
+
+    # -- webhook tokens (one per flow) ---------------------------------------------------------------------------------------
+
+    @abstractmethod
+    async def flow_of_hook(self, token: str) -> Optional[str]: ...
+
+    @abstractmethod
+    async def hook_of_flow(self, flow_id: str) -> Optional[str]: ...
+
+    @abstractmethod
+    async def set_hook(self, flow_id: str, token: str, at: str) -> bool:
+        """Gives the flow this token (replacing its old one).  False when the token is taken by another flow."""

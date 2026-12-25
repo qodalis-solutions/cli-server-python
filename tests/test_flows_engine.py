@@ -8,6 +8,7 @@ import json
 
 import pytest
 
+from qodalis_cli_flows.clock import parse_iso
 from qodalis_cli_flows.engine import retry_delay_ms
 from qodalis_cli_flows.memory_store import MemoryFlowsStore
 from qodalis_cli_flows.secrets import SecretMasker, create_secret_resolver
@@ -123,18 +124,64 @@ async def test_a_run_cancelled_while_queued_ends_cancelled_without_a_row():
     assert (await e.raw.list_steps(run["id"], page(5)))["total"] == 0
 
 
-async def test_a_run_past_max_run_seconds_ends_timed_out_and_is_announced_as_failed():
+async def test_a_run_that_was_active_past_max_run_seconds_ends_timed_out_and_is_announced_as_failed():
     e = Env(max_run_seconds=100)
-    flow = await e.add_flow(chain([("w", "control.wait", {"duration": "1h"}), ("s", "control.set", {"values": {"a": 1}})]))
+
+    async def slow(ctx):
+        e.time.ms += 200_000
+        return FlowStepPort(port="out", output={})
+
+    e.executors["a"] = slow
+    flow = await e.add_flow(chain([("a", "action.command", {"command": "x"}), ("s", "control.set", {"values": {"a": 1}})], **CMD))
     run = await e.add_run(flow)
     done = await e.run_to_end(run["id"])
-    assert (done["status"], done["error"]["code"]) == ("timed_out", "run_timeout")
+    assert (done["status"], done["error"]["code"], done["error"]["message"]) == ("timed_out", "run_timeout", "the run was active for more than 100 seconds")
     last = e.events[-1]
     assert last["type"] == "flow:run-failed" and last["data"]["status"] == "timed_out" and last["data"]["error"]["code"] == "run_timeout"
 
 
-async def test_step_limit_fails_a_loop_at_1000_steps():
+async def test_a_wait_does_not_use_up_max_run_seconds():
+    e = Env(max_run_seconds=86_400)
+    flow = await e.add_flow(chain([("w", "control.wait", {"duration": "3d"}), ("s", "control.set", {"values": {"a": 1}})]))
+    done = await e.run_to_end((await e.add_run(flow))["id"])
+    assert done["status"] == "completed"
+    assert parse_iso(done["completedAt"]) - parse_iso(done["startedAt"]) >= 3 * 86_400_000
+
+
+async def test_max_run_days_bounds_the_whole_life_waits_included():
+    e = Env(max_run_days=30)
+    flow = await e.add_flow(chain([("w1", "control.wait", {"duration": "16d"}), ("w2", "control.wait", {"duration": "16d"}), ("s", "control.set", {"values": {"a": 1}})]))
+    done = await e.run_to_end((await e.add_run(flow))["id"])
+    assert done["status"] == "timed_out" and done["error"]["code"] == "run_timeout" and done["error"]["message"] == "the run is older than 30 days"
+    ok = Env(max_run_days=30)
+    fine = await ok.add_flow(chain([("w1", "control.wait", {"duration": "14d"}), ("w2", "control.wait", {"duration": "14d"}), ("s", "control.set", {"values": {"a": 1}})]))
+    assert (await ok.run_to_end((await ok.add_run(fine))["id"]))["status"] == "completed"
+
+
+async def test_run_error_is_the_failure_that_led_to_an_error_branch_and_stays_the_last_failure_of_the_run():
     e = Env()
+
+    async def boom(ctx):
+        raise FlowStepError("http_status", "the server said 500")
+
+    e.executors["a"] = boom
+    definition = {
+        "schema": 1,
+        "nodes": [{"id": "trigger", "type": "trigger.manual", "config": {}}, {"id": "before", "type": "control.set", "config": {"values": {"seen": "{{ run.error }}"}}},
+                  {"id": "a", "type": "action.command", "config": {"command": "x"}},
+                  {"id": "alert", "type": "control.set", "config": {"values": {"says": "{{ run.error.step }}: {{ run.error.code }}: {{ run.error.message }}"}}},
+                  {"id": "done", "type": "control.end", "config": {"output": {"says": "{{ vars.says }}", "later": "{{ run.error.step }}"}}}],
+        "edges": [{"id": "e1", "from": "trigger", "to": "before", "port": "out"}, {"id": "e2", "from": "before", "to": "a", "port": "out"}, {"id": "e3", "from": "a", "to": "alert", "port": "error"},
+                  {"id": "e4", "from": "alert", "to": "done", "port": "out"}],
+        "permissions": ["commands:execute"],
+    }
+    done = await e.run_to_end((await e.add_run(await e.add_flow(definition)))["id"])
+    assert done["status"] == "completed"
+    assert done["output"] == {"says": "a: http_status: the server said 500", "later": "a"}
+
+
+async def test_step_limit_fails_a_loop_at_max_run_steps():
+    e = Env(max_run_steps=1000)
     definition = {
         "schema": 1, "variables": {"n": 0},
         "nodes": [{"id": "trigger", "type": "trigger.manual", "config": {}}, {"id": "a", "type": "control.set", "config": {"values": {"n": "{{ vars.n + 1 }}"}}},
@@ -146,6 +193,7 @@ async def test_step_limit_fails_a_loop_at_1000_steps():
     done = await e.run_to_end(run["id"])
     assert (done["status"], done["error"]["code"], done["state"]["stepCount"]) == ("failed", "step_limit", 1000)
     assert (await e.raw.list_steps(run["id"], page(1)))["total"] == 1000
+    assert done["error"]["message"] == "a run may enter at most 1000 steps"
 
 
 async def test_inline_steps_buffered_before_a_crash_are_written_again_on_resume_without_duplicating_rows():
@@ -347,10 +395,12 @@ async def test_the_lease_is_renewed_every_20_seconds_while_a_long_step_runs_and_
     await flush()
     assert e.calls.count("renew_lease") == 0
     started = e.time.ms
-    e.time.fire_next()
-    await flush()
-    e.time.fire_next()
-    await flush()
+    # The cancel look-out (every 2 seconds) ticks in between: fire timers until the lease was renewed twice
+    for _ in range(100):
+        if e.calls.count("renew_lease") >= 2:
+            break
+        e.time.fire_next()
+        await flush()
     await flush()
     assert e.calls.count("renew_lease") == 2
     assert (await e.raw.get_run(run["id"]))["leaseUntil"] == iso(started + 40_000 + 60_000)
@@ -739,7 +789,7 @@ async def test_a_run_waiting_30_days_ends_cancelled_on_the_next_tick_after_cance
     await e.time.drive(e.worker.settle())
     assert (await e.raw.get_run(run["id"]))["status"] == "cancelled"
     assert e.time.ms == start
-    assert [(r["nodeId"], r["status"]) for r in await rows_of(e, run["id"], 5)] == [("w", "waiting")]
+    assert [(r["nodeId"], r["status"]) for r in await rows_of(e, run["id"], 5)] == [("w", "cancelled")]
 
 
 async def test_a_queued_run_behind_a_full_flow_ends_cancelled_without_waiting_for_a_slot():

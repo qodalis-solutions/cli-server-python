@@ -6,6 +6,8 @@ from __future__ import annotations
 import copy
 from typing import Any, Callable, Optional
 
+from qodalis_cli_server_abstractions.definitions import actor_keys
+
 from .store import (
     ACTIVE_RUN_STATUSES,
     CLAIM_CANDIDATE_FACTOR,
@@ -47,6 +49,124 @@ def _run_list_row(run: Record) -> Record:
 
 class MemoryFlowsStore(FlowsStore):
     kind = "memory"
+
+    # -- tasks for people ---------------------------------------------------------------------------------------------------
+
+    @staticmethod
+    def _mine(task: Record, mine: Record) -> bool:
+        if task["claimedBy"] and task["claimedBy"]["id"] == mine["userId"]:
+            return True
+        have = {f"{k['kind']}:{k['value']}" for k in mine["keys"]}
+        return any(f"{k['kind']}:{k['value']}" in have for k in actor_keys(task["actors"]))
+
+    async def insert_task(self, task: Record) -> bool:
+        if any(t["runId"] == task["runId"] and t["nodeId"] == task["nodeId"] and t["visit"] == task["visit"] for t in self._tasks.values()):
+            return False
+        self._tasks[task["id"]] = copy.deepcopy(task)
+        return True
+
+    async def get_task(self, task_id: str) -> Optional[Record]:
+        t = self._tasks.get(task_id)
+        return copy.deepcopy(t) if t else None
+
+    async def get_task_by_visit(self, run_id: str, node_id: str, visit: int) -> Optional[Record]:
+        t = next((x for x in self._tasks.values() if x["runId"] == run_id and x["nodeId"] == node_id and x["visit"] == visit), None)
+        return copy.deepcopy(t) if t else None
+
+    async def list_tasks(self, status=None, flow=None, run=None, mine=None, paging=None) -> dict[str, Any]:
+        statuses = None if status is None else list(status) if isinstance(status, (list, tuple)) else [status]
+        rows = [t for t in self._tasks.values() if (statuses is None or t["status"] in statuses) and (not flow or flow in (t["flowId"], t["flowName"]))
+                and (not run or t["runId"] == run) and (not mine or self._mine(t, mine))]
+        rows.sort(key=lambda t: (t["createdAt"], t["id"]), reverse=True)
+        return _page([copy.deepcopy(t) for t in rows], paging)
+
+    async def count_tasks(self, mine: Record) -> Record:
+        open_ = [t for t in self._tasks.values() if t["status"] == "open" and self._mine(t, mine)]
+        return {"open": len(open_), "claimedByMe": sum(1 for t in open_ if t["claimedBy"] and t["claimedBy"]["id"] == mine["userId"])}
+
+    async def open_task_permissions(self) -> list[str]:
+        return list(dict.fromkeys(t["actors"]["permission"] for t in self._tasks.values() if t["status"] == "open" and t["actors"].get("permission")))
+
+    async def claim_task(self, task_id: str, by: Record, at: str) -> bool:
+        t = self._tasks.get(task_id)
+        if t is None or t["status"] != "open" or (t["claimedBy"] and t["claimedBy"]["id"] != by["id"]):
+            return False
+        t["claimedBy"], t["claimedAt"] = dict(by), at
+        return True
+
+    async def release_task(self, task_id: str, by_id: Optional[str]) -> bool:
+        t = self._tasks.get(task_id)
+        if t is None or t["status"] != "open" or not t["claimedBy"] or (by_id is not None and t["claimedBy"]["id"] != by_id):
+            return False
+        t["claimedBy"], t["claimedAt"] = None, None
+        return True
+
+    async def complete_task(self, task_id: str, by: Record, done: Record, at: str) -> bool:
+        t = self._tasks.get(task_id)
+        if t is None or t["status"] != "open" or (t["claimedBy"] and t["claimedBy"]["id"] != by["id"]):
+            return False
+        t.update(status="completed", completedBy=dict(by), completedAt=at, outcome=done["outcome"], values=copy.deepcopy(done.get("values")), comment=done.get("comment"), remindAt=None)
+        return True
+
+    async def close_task(self, task_id: str, status: str, at: str) -> bool:
+        t = self._tasks.get(task_id)
+        if t is None or t["status"] != "open":
+            return False
+        t.update(status=status, completedAt=at, remindAt=None)
+        return True
+
+    async def close_tasks_of_run(self, run_id: str, at: str) -> list[Record]:
+        closed = []
+        for t in self._tasks.values():
+            if t["runId"] == run_id and t["status"] == "open":
+                t.update(status="cancelled", completedAt=at, remindAt=None)
+                closed.append(copy.deepcopy(t))
+        return closed
+
+    async def reassign_task(self, task_id: str, actors: Record) -> bool:
+        t = self._tasks.get(task_id)
+        if t is None or t["status"] != "open":
+            return False
+        t["actors"], t["claimedBy"], t["claimedAt"] = copy.deepcopy(actors), None, None
+        return True
+
+    async def due_tasks(self, now: str, limit: int) -> list[Record]:
+        rows = sorted((t for t in self._tasks.values() if t["status"] == "open" and t["dueAt"] is not None and t["dueAt"] <= now), key=lambda t: t["dueAt"])
+        return [copy.deepcopy(t) for t in rows[:limit]]
+
+    async def remindable_tasks(self, now: str, limit: int) -> list[Record]:
+        return [copy.deepcopy(t) for t in [t for t in self._tasks.values() if t["status"] == "open" and t["remindAt"] is not None and t["remindAt"] <= now][:limit]]
+
+    async def clear_remind(self, task_id: str) -> None:
+        t = self._tasks.get(task_id)
+        if t:
+            t["remindAt"] = None
+
+    async def signal_run(self, run_id: str, node_id: str, visit: int, result: Record, wake_at: str) -> str:
+        run = self._runs.get(run_id)
+        tok = run["state"]["tokens"][0] if run and run["state"]["tokens"] else None
+        if run is None or run["status"] != "waiting" or tok is None or tok["nodeId"] != node_id or tok["visit"] != visit or not tok.get("signal") or tok.get("result"):
+            return "not_waiting"
+        tok["result"] = copy.deepcopy(result)
+        run["wakeAt"] = wake_at
+        return "delivered"
+
+    # -- webhook tokens -----------------------------------------------------------------------------------------------------
+
+    async def flow_of_hook(self, token: str) -> Optional[str]:
+        return self._hooks.get(token)
+
+    async def hook_of_flow(self, flow_id: str) -> Optional[str]:
+        return next((t for t, f in self._hooks.items() if f == flow_id), None)
+
+    async def set_hook(self, flow_id: str, token: str, at: str) -> bool:
+        owner = self._hooks.get(token)
+        if owner is not None and owner != flow_id:
+            return False
+        for t in [t for t, f in self._hooks.items() if f == flow_id]:
+            del self._hooks[t]
+        self._hooks[token] = flow_id
+        return True
 
     # -- custom actions -----------------------------------------------------------------------------------------------------
 
@@ -91,6 +211,8 @@ class MemoryFlowsStore(FlowsStore):
         self._steps: dict[str, dict[int, Record]] = {}
         self._dedup: dict[str, str] = {}
         self._actions: dict[str, Record] = {}
+        self._tasks: dict[str, Record] = {}
+        self._hooks: dict[str, str] = {}
 
     async def ready(self) -> None:
         return None
@@ -158,6 +280,8 @@ class MemoryFlowsStore(FlowsStore):
             flow["trigger"] = copy.deepcopy(patch["trigger"])
         if "limits" in patch:
             flow["limits"] = dict(patch["limits"])
+        if "runners" in patch:
+            flow["runners"] = copy.deepcopy(patch["runners"]) if patch["runners"] else None
         flow["updatedAt"] = updated_at
         if updated_by is not ...:
             flow["updatedBy"] = updated_by
@@ -166,6 +290,8 @@ class MemoryFlowsStore(FlowsStore):
     async def delete_flow(self, flow_id):
         self._flows.pop(flow_id, None)
         self._versions.pop(flow_id, None)
+        for token in [t for t, f in self._hooks.items() if f == flow_id]:
+            del self._hooks[token]
         for run in [r for r in self._runs.values() if r["flowId"] == flow_id]:
             self._remove_run(run["id"])
 

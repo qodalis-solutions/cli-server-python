@@ -135,7 +135,11 @@ def register_built_in_steps(registry: FlowStepRegistry, schedule_available: Opti
 
     trigger(type="trigger.manual", title="Manual", icon="▶️",
             description="Starts when someone runs the flow: the Console, `flows run`, the API, MCP or a job",
-            config_schema=_object({"inputSchema": {"type": "object", "title": "Input schema", "description": "The schema (subset) the run input is checked against"}}))
+            config_schema=_object({
+                "params": {"type": "array", "title": "Parameters", "description": "What a run is asked for (name, title, type, required, default, options): the values arrive as trigger.input. Instead of an input schema",
+                           "items": {"type": "object", "additionalProperties": True}},
+                "inputSchema": {"type": "object", "title": "Input schema", "description": "The schema (subset) the run input is checked against; not together with parameters"},
+            }))
     trigger(type="trigger.event", title="Event", icon="⚡", description="Starts when a matching event is published and the filter is true",
             config_schema=_object({
                 "event": _string("Event", format="event-type", description="An exact event type, or `ns:*`"),
@@ -145,8 +149,12 @@ def register_built_in_steps(registry: FlowStepRegistry, schedule_available: Opti
             config_schema=_object({
                 "cron": _string("Cron", format="cron", description="5 fields: minute hour day-of-month month day-of-week"),
                 "timeZone": _string("Time zone", format="time-zone", description="An IANA time zone, UTC by default"),
+                "input": {"type": "object", "title": "Input", "description": "Fixed values passed to every run as trigger.input (the run also gets scheduledAt)"},
             }, ["cron"]),
             available=schedule_available)
+    trigger(type="trigger.webhook", title="Webhook", icon="🪝",
+            description="Starts when `POST /api/qcli/flows/hooks/<token>` is called (the token is the credential; `GET /flows/{id}/webhook` shows it to who may edit). The JSON body is trigger.data, the headers trigger.headers",
+            config_schema=_object({"secret": _string("Secret", description="Optional: calls must carry X-Signature: sha256=<hmac of the body>. Write {{ secrets.NAME }} to use a secret of the server")}))
 
     registry.register(FlowStepType(
         type="control.set", title="Set variables", group="control", icon="📝", description="Sets variables: the rendered values are merged into `vars`",
@@ -177,6 +185,48 @@ def register_built_in_steps(registry: FlowStepRegistry, schedule_available: Opti
         type="control.fail", title="Fail", group="control", icon="🛑", description='Fails the run with `{ code: "failed", message }`', ports=[], inline=True,
         config_schema=_object({"message": _string("Message")}, ["message"])))
 
+    registry.register(FlowStepType(
+        type="action.log", title="Write to the log", group="action", icon="📜", description="Writes a line to the server log (source flows) and to the run's step row",
+        ports=["out"], inline=True,
+        config_schema=_object({
+            "level": _string("Level", enum=["debug", "info", "warning", "error"], default="info"),
+            "message": _string("Message", description="A template"),
+            "data": {"type": "object", "title": "Data", "description": "Values to log with the message; strings are templates"},
+        }, ["message"]),
+        output_schema=_object({"level": {"type": "string"}, "message": {"type": "string"}, "data": {"type": "object"}})))
+    registry.register(FlowStepType(
+        type="control.assert", title="Check", group="control", icon="✅",
+        description="Continues when the condition is true; otherwise fails the step with `check_failed` (the error branch or the run decides)", ports=["out"], inline=True,
+        config_schema=_object({"condition": _string("Condition", format="expression"), "message": _string("Message", description="What a failure says")}, ["condition"]),
+        output_schema=_object({"result": {"type": "boolean"}})))
+    registry.register(FlowStepType(
+        type="control.subflow", title="Run a flow", group="control", icon="🔁",
+        description="Starts another flow with this input. With `wait` (default) the step ends with that run's output, or fails with `subflow_failed`; cancelling this run cancels it. "
+                    "Counts against the depth limit of flows that start flows",
+        ports=["out"], required_permissions=["flows:run"],
+        config_schema=_object({"flow": _string("Flow", format="flow"), "input": {"type": "object", "title": "Input", "description": "Strings are templates"},
+                               "wait": {"type": "boolean", "title": "Wait", "default": True}}, ["flow"]),
+        output_schema={"type": "object"}))
+    registry.register(FlowStepType(
+        type="control.loop", title="For each", group="control", icon="🔂",
+        description="Goes through a list, one item at a time: leaves by `each` with `vars.<as>` and `vars.<as>_index` set (lead the body back to this step), then by `done` with `{ count }`. "
+                    "At most 1,000 items; every pass counts toward the run's step limit",
+        ports=["each", "done"], inline=True,
+        config_schema=_object({"items": _string("Items", format="expression", description="An expression giving a list"),
+                               "as": _string("Variable", description="The variable name of the current item (default item)", default="item")}, ["items"]),
+        output_schema=_object({"index": {"type": "integer"}, "count": {"type": "integer"}})))
+    registry.register(FlowStepType(
+        type="control.waitForEvent", title="Wait for an event", group="control", icon="📡",
+        description="Waits until an event matches (a type or `ns:*`, the `match` values and the filter, an expression over `event`), at most `timeout` (30 days at most); then leaves by `out` with `{ event }`, or by `timeout`",
+        ports=["out", "timeout"],
+        config_schema=_object({
+            "event": _string("Event", format="event-type", description="An exact event type, or `ns:*`"),
+            "match": {"type": "object", "title": "Match", "additionalProperties": True,
+                      "description": "Event paths and the values they must equal, for example data.jobId: abc; the values are templates rendered when the wait starts, compared by equality when an event arrives"},
+            "filter": _string("Filter", format="event-filter", description="An expression over { event: { type, id, data, timestamp, source }, data }; written without braces"),
+            "timeout": _string("Timeout", format="duration", description="How long to wait, for example 30m or 2d (at most 30 days)"),
+        }, ["event", "timeout"]),
+        output_schema=_object({"event": {"type": "object"}})))
     registry.register(FlowStepType(
         type="action.command", title="Run a command", group="action", icon="💻",
         description="Runs a terminal command as the flow; a non-zero exit is the error `command_failed`", ports=["out"],

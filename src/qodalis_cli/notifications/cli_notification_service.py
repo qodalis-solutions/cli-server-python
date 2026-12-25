@@ -34,8 +34,8 @@ DEFAULT_NOTIFICATIONS_MAX_AGE_DAYS = 30
 #: The reader id of every caller on a server without sign-in (one shared read state).
 ANONYMOUS_NOTIFICATION_READER = "anonymous"
 
-_CONTENT = ("kind", "severity", "title", "message", "link", "requiredPermission", "data")
-_OPTIONAL = ("link", "requiredPermission", "data")
+_CONTENT = ("kind", "severity", "title", "message", "link", "requiredPermission", "audienceUsers", "data")
+_OPTIONAL = ("link", "requiredPermission", "audienceUsers", "data")
 
 
 @dataclass(frozen=True)
@@ -280,12 +280,15 @@ class CliNotificationService:
     @staticmethod
     def _can_see(viewer: CliNotificationViewer, n: dict[str, Any]) -> bool:
         permission = n.get("requiredPermission")
-        if not permission:
-            return True
-        try:
-            return bool(viewer.can(permission))
-        except Exception:  # noqa: BLE001 - a failing check hides it
-            return False
+        if permission:
+            try:
+                if not viewer.can(permission):
+                    return False
+            except Exception:  # noqa: BLE001 - a failing check hides it
+                return False
+        # A server without sign-in has one shared reader, who sees everything
+        audience = n.get("audienceUsers")
+        return not audience or viewer.user_id == ANONYMOUS_NOTIFICATION_READER or viewer.user_id in audience
 
     def _visible_to(self, viewer: CliNotificationViewer) -> list[dict[str, Any]]:
         if self._prune():
@@ -323,6 +326,11 @@ class CliNotificationService:
             if action not in ("resolved", "cleared"):
                 data["item"] = self._base(n)
         # Read and dismiss concern one user; the rest everyone who may see the notification
+        if user_id is None and n is not None and n.get("audienceUsers"):
+            # Only the named accounts hear of it (and of its resolution)
+            for account in n["audienceUsers"]:
+                self._publish(bus, data, CliEventAudience(user_id=account))
+            return
         if user_id is not None:
             audience = CliEventAudience(user_id=user_id)
         elif n is not None and n.get("requiredPermission"):

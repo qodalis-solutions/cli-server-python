@@ -14,6 +14,8 @@ from qodalis_cli_databases.dialects import TRANSACTION
 from qodalis_cli_databases.runner import CliMigrationDatabaseOptions, CliMigrationRunner, CliMigrationRunOptions
 from qodalis_cli_server_abstractions import CliTableNameOptions, qcli_table_name
 
+from qodalis_cli_server_abstractions.definitions import actor_keys
+
 from .db_errors import is_unique_violation
 from .store import (
     ACTIVE_RUN_STATUSES,
@@ -32,7 +34,7 @@ __all__ = ["FLOWS_MIGRATION_SOURCE", "FLOWS_TABLES", "SqlFlowsStore", "flows_mig
 #: The migration source of the flows tables.
 FLOWS_MIGRATION_SOURCE = "qcli-flows"
 #: Base names of the tables; the full name is the prefix (default ``Qcli``) + ``Flows``, ``FlowVersions``, ...
-FLOWS_TABLES = ("Flows", "FlowVersions", "FlowRuns", "FlowRunSteps", "FlowActions")
+FLOWS_TABLES = ("Flows", "FlowVersions", "FlowRuns", "FlowRunSteps", "FlowActions", "FlowTasks", "FlowTaskActors", "FlowHooks")
 
 _TYPES = {
     "postgres": {"key": "varchar(64)", "short": "varchar(200)", "title": "varchar(500)", "long": "text", "time": "varchar(30)", "int": "integer"},
@@ -47,7 +49,7 @@ _EPOCH = "1970-01-01T00:00:00.000Z"
 #: The columns of a flow row that are not documents (a list reads these).
 _FLOW_LIST_COLUMNS = (
     "Id", "Name", "Title", "Description", "Enabled", "PublishedVersion", "DraftChanged", "TriggerType", "TriggerEvent", "TriggerCron", "TriggerTimeZone",
-    "TriggerFilter", "MaxConcurrentRuns", "Overlap", "MaxQueued", "Origin", "OriginSource", "OriginDetail", "ContentHash", "Missing", "EnabledBySource",
+    "TriggerFilter", "MaxConcurrentRuns", "Overlap", "MaxQueued", "RunnersJson", "Origin", "OriginSource", "OriginDetail", "ContentHash", "Missing", "EnabledBySource",
     "LastRunId", "LastRunStatus", "LastRunAt", "CreatedAt", "CreatedBy", "UpdatedAt", "UpdatedBy",
 )
 #: The columns of a run row that are not documents (``ErrorJson`` is small and shown).
@@ -140,7 +142,63 @@ def flows_migrations(names: dict[str, str], schema: Optional[str] = None) -> Cod
         if await table_exists(db, names["FlowActions"], schema):
             await db.exec(f"DROP TABLE {quote_table(db.dialect, names['FlowActions'], schema)}")
 
-    return code_source(FLOWS_MIGRATION_SOURCE, [CliMigration(id="1", name="flows tables", up=up, down=down), CliMigration(id="2", name="custom actions", up=up_actions, down=down_actions)])
+    async def up_tasks(db: CliSqlSession) -> None:
+        d = db.dialect
+        t = _TYPES[d]
+        q = lambda name: quote_ident(d, name)  # noqa: E731
+        qt = lambda table: quote_table(d, table, schema)  # noqa: E731
+        col = lambda name, kind, null=False: f"{q(name)} {t[kind]} {'NULL' if null else 'NOT NULL'}"  # noqa: E731
+        table = names["FlowTasks"]
+        if not await table_exists(db, table, schema):
+            columns = [col("Id", "key"), col("RunId", "key"), col("FlowId", "key"), col("FlowName", "short"), col("NodeId", "key"), col("Visit", "int"), col("Title", "title"),
+                       col("Description", "long", True), col("FormJson", "long", True), col("OutcomesJson", "long"), col("ActorsJson", "long"), col("Status", "key"), col("ClaimedBy", "short", True),
+                       col("ClaimedByName", "short", True), col("ClaimedAt", "time", True), col("CompletedBy", "short", True), col("CompletedByName", "short", True), col("CompletedAt", "time", True),
+                       col("Outcome", "short", True), col("ValuesJson", "long", True), col("Comment", "long", True), col("DueAt", "time", True), col("RemindAt", "time", True), col("CreatedAt", "time"),
+                       f"CONSTRAINT {q('PK_' + table)} PRIMARY KEY ({q('Id')})"]
+            await db.exec(f"CREATE TABLE {qt(table)} ({', '.join(columns)})")
+            await db.exec(f"CREATE UNIQUE INDEX {q('UX_' + table + '_Visit')} ON {qt(table)} ({q('RunId')}, {q('NodeId')}, {q('Visit')})")
+            await db.exec(f"CREATE INDEX {q('IX_' + table + '_Status_DueAt')} ON {qt(table)} ({q('Status')}, {q('DueAt')})")
+            await db.exec(f"CREATE INDEX {q('IX_' + table + '_Status_CreatedAt')} ON {qt(table)} ({q('Status')}, {q('CreatedAt')})")
+            await db.exec(f"CREATE INDEX {q('IX_' + table + '_RunId')} ON {qt(table)} ({q('RunId')})")
+            await db.exec(f"CREATE INDEX {q('IX_' + table + '_ClaimedBy')} ON {qt(table)} ({q('ClaimedBy')})")
+        actors = names["FlowTaskActors"]
+        if not await table_exists(db, actors, schema):
+            pk_actors = f"CONSTRAINT {q('PK_' + actors)} PRIMARY KEY ({q('TaskId')}, {q('Kind')}, {q('Value')})"
+            await db.exec(f"CREATE TABLE {qt(actors)} ({', '.join([col('TaskId', 'key'), col('Kind', 'key'), col('Value', 'short'), pk_actors])})")
+            await db.exec(f"CREATE INDEX {q('IX_' + actors + '_Kind_Value')} ON {qt(actors)} ({q('Kind')}, {q('Value')})")
+
+    async def down_tasks(db: CliSqlSession) -> None:
+        for base in ("FlowTaskActors", "FlowTasks"):
+            if await table_exists(db, names[base], schema):
+                await db.exec(f"DROP TABLE {quote_table(db.dialect, names[base], schema)}")
+
+    async def up_runners(db: CliSqlSession) -> None:
+        d = db.dialect
+        await db.exec(f"ALTER TABLE {quote_table(d, names['Flows'], schema)} ADD {'' if d == 'mssql' else 'COLUMN '}{quote_ident(d, 'RunnersJson')} {_TYPES[d]['long']} NULL")
+
+    async def down_runners(db: CliSqlSession) -> None:
+        d = db.dialect
+        await db.exec(f"ALTER TABLE {quote_table(d, names['Flows'], schema)} DROP COLUMN {quote_ident(d, 'RunnersJson')}")
+
+    async def up_hooks(db: CliSqlSession) -> None:
+        d = db.dialect
+        t = _TYPES[d]
+        q = lambda name: quote_ident(d, name)  # noqa: E731
+        table = names["FlowHooks"]
+        if await table_exists(db, table, schema):
+            return
+        qt = quote_table(d, table, schema)
+        await db.exec(f"CREATE TABLE {qt} ({q('Token')} {t['key']} NOT NULL, {q('FlowId')} {t['key']} NOT NULL, {q('CreatedAt')} {t['time']} NOT NULL, CONSTRAINT {q('PK_' + table)} PRIMARY KEY ({q('Token')}))")
+        await db.exec(f"CREATE UNIQUE INDEX {q('UX_' + table + '_FlowId')} ON {qt} ({q('FlowId')})")
+
+    async def down_hooks(db: CliSqlSession) -> None:
+        if await table_exists(db, names["FlowHooks"], schema):
+            await db.exec(f"DROP TABLE {quote_table(db.dialect, names['FlowHooks'], schema)}")
+
+    return code_source(FLOWS_MIGRATION_SOURCE, [
+        CliMigration(id="1", name="flows tables", up=up, down=down), CliMigration(id="2", name="custom actions", up=up_actions, down=down_actions),
+        CliMigration(id="3", name="tasks for people", up=up_tasks, down=down_tasks), CliMigration(id="4", name="who may start a flow", up=up_runners, down=down_runners),
+        CliMigration(id="5", name="webhook tokens", up=up_hooks, down=down_hooks)])
 
 
 # -- value helpers ---------------------------------------------------------------------------------------------------------
@@ -271,6 +329,228 @@ class SqlFlowsStore(FlowsStore):
     def _cols(q: Quote, names: tuple[str, ...] | list[str]) -> str:
         return ", ".join(q(n) for n in names)
 
+    # -- tasks for people -------------------------------------------------------------------------------------------------
+
+    @staticmethod
+    def _task(r: Record) -> Record:
+        def who(i: Any, n: Any) -> Optional[Record]:
+            return None if i is None else {"id": str(i), "name": str(n if n is not None else i)}
+
+        return {"id": str(r["Id"]), "runId": str(r["RunId"]), "flowId": str(r["FlowId"]), "flowName": str(r["FlowName"]), "nodeId": str(r["NodeId"]), "visit": _num(r["Visit"]),
+                "title": str(r["Title"]), "description": _str(r.get("Description")), "form": _json(r.get("FormJson"), []), "outcomes": _json(r.get("OutcomesJson"), []),
+                "actors": _json(r.get("ActorsJson"), {}), "status": str(r["Status"]), "claimedBy": who(r.get("ClaimedBy"), r.get("ClaimedByName")), "claimedAt": _str(r.get("ClaimedAt")),
+                "completedBy": who(r.get("CompletedBy"), r.get("CompletedByName")), "completedAt": _str(r.get("CompletedAt")), "outcome": _str(r.get("Outcome")),
+                "values": _json(r.get("ValuesJson"), None), "comment": _str(r.get("Comment")), "dueAt": _str(r.get("DueAt")), "remindAt": _str(r.get("RemindAt")), "createdAt": str(r["CreatedAt"])}
+
+    @staticmethod
+    async def _write_actors(db: CliSqlSession, t: Table, qi: Quote, task_id: str, actors: Record) -> None:
+        await db.query(f"DELETE FROM {t('FlowTaskActors')} WHERE {qi('TaskId')} = ?", [task_id])
+        for k in actor_keys(actors):
+            await db.query(f"INSERT INTO {t('FlowTaskActors')} ({qi('TaskId')}, {qi('Kind')}, {qi('Value')}) VALUES (?, ?, ?)", [task_id, k["kind"], k["value"]])
+
+    async def insert_task(self, task: Record) -> bool:
+        async def go(db: CliSqlSession, t: Table, qi: Quote) -> bool:
+            if await db.query(f"SELECT {qi('Id')} FROM {t('FlowTasks')} WHERE {qi('RunId')} = ? AND {qi('NodeId')} = ? AND {qi('Visit')} = ?", [task["runId"], task["nodeId"], task["visit"]]):
+                return False
+            cols = ["Id", "RunId", "FlowId", "FlowName", "NodeId", "Visit", "Title", "Description", "FormJson", "OutcomesJson", "ActorsJson", "Status", "DueAt", "RemindAt", "CreatedAt"]
+            await db.query(f"INSERT INTO {t('FlowTasks')} ({self._cols(qi, cols)}) VALUES ({_marks(len(cols))})",
+                           [task["id"], task["runId"], task["flowId"], task["flowName"], task["nodeId"], task["visit"], task["title"], task["description"], _dump(task["form"]),
+                            _dump(task["outcomes"]), _dump(task["actors"]), task["status"], task["dueAt"], task["remindAt"], task["createdAt"]])
+            await self._write_actors(db, t, qi, task["id"], task["actors"])
+            return True
+
+        try:
+            return await self._tx(go)
+        except Exception as err:  # noqa: BLE001
+            if is_unique_violation(err):
+                return False
+            raise
+
+    async def get_task(self, task_id: str) -> Optional[Record]:
+        async def go(db: CliSqlSession, t: Table, qi: Quote) -> Optional[Record]:
+            rows = await db.query(f"SELECT * FROM {t('FlowTasks')} WHERE {qi('Id')} = ?", [task_id])
+            return self._task(rows[0]) if rows else None
+
+        return await self._run(go)
+
+    async def get_task_by_visit(self, run_id: str, node_id: str, visit: int) -> Optional[Record]:
+        async def go(db: CliSqlSession, t: Table, qi: Quote) -> Optional[Record]:
+            rows = await db.query(f"SELECT * FROM {t('FlowTasks')} WHERE {qi('RunId')} = ? AND {qi('NodeId')} = ? AND {qi('Visit')} = ?", [run_id, node_id, visit])
+            return self._task(rows[0]) if rows else None
+
+        return await self._run(go)
+
+    @staticmethod
+    def _task_where(qi: Quote, t: Table, status: Optional[list[str]], flow: Optional[str], mine: Optional[Record], run: Optional[str] = None) -> tuple[str, list[Any]]:
+        where: list[str] = []
+        params: list[Any] = []
+        if status:
+            where.append(f"{qi('Status')} IN ({_marks(len(status))})")
+            params += status
+        if flow:
+            where.append(f"({qi('FlowId')} = ? OR {qi('FlowName')} = ?)")
+            params += [flow, flow]
+        if run:
+            where.append(f"{qi('RunId')} = ?")
+            params.append(run)
+        if mine:
+            tests = [f"({qi('Kind')} = ? AND {qi('Value')} = ?)" for _ in mine["keys"]]
+            named = f"{qi('Id')} IN (SELECT {qi('TaskId')} FROM {t('FlowTaskActors')} WHERE {' OR '.join(tests)}) OR " if tests else ""
+            where.append(f"({named}{qi('ClaimedBy')} = ?)")
+            params += [v for k in mine["keys"] for v in (k["kind"], k["value"])] + [mine["userId"]]
+        return (f" WHERE {' AND '.join(where)}" if where else ""), params
+
+    async def list_tasks(self, status=None, flow=None, run=None, mine=None, paging=None) -> dict[str, Any]:
+        statuses = None if status is None else list(status) if isinstance(status, (list, tuple)) else [status]
+
+        async def go(db: CliSqlSession, t: Table, qi: Quote) -> dict[str, Any]:
+            clause, params = self._task_where(qi, t, statuses, flow, mine, run)
+            total = _num((await db.query(f"SELECT COUNT(*) AS {qi('N')} FROM {t('FlowTasks')}{clause}", params))[0]["N"])
+            sql, extra = _paging(db.dialect, paging)
+            rows = await db.query(f"SELECT * FROM {t('FlowTasks')}{clause} ORDER BY {qi('CreatedAt')} DESC, {qi('Id')} DESC{sql}", [*params, *extra])
+            return {"items": [self._task(r) for r in rows], "total": total}
+
+        return await self._run(go)
+
+    async def count_tasks(self, mine: Record) -> Record:
+        async def go(db: CliSqlSession, t: Table, qi: Quote) -> Record:
+            clause, params = self._task_where(qi, t, ["open"], None, mine)
+            row = (await db.query(f"SELECT COUNT(*) AS {qi('N')}, SUM(CASE WHEN {qi('ClaimedBy')} = ? THEN 1 ELSE 0 END) AS {qi('C')} FROM {t('FlowTasks')}{clause}", [mine["userId"], *params]))[0]
+            return {"open": _num(row["N"]), "claimedByMe": _num(row["C"])}
+
+        return await self._run(go)
+
+    async def open_task_permissions(self) -> list[str]:
+        async def go(db: CliSqlSession, t: Table, qi: Quote) -> list[str]:
+            rows = await db.query(f"SELECT DISTINCT a.{qi('Value')} AS {qi('V')} FROM {t('FlowTaskActors')} a WHERE a.{qi('Kind')} = 'permission'")
+            return [str(r["V"]) for r in rows]
+
+        return await self._run(go)
+
+    async def _change_open_task(self, task_id: str, allow: Callable[[Record], bool], change: Callable[..., Any]) -> bool:
+        async def go(db: CliSqlSession, t: Table, qi: Quote) -> bool:
+            hint, suffix = _lock(db.dialect)
+            rows = await db.query(f"SELECT {qi('Status')}, {qi('ClaimedBy')} FROM {t('FlowTasks')}{hint} WHERE {qi('Id')} = ?{suffix}", [task_id])
+            if not rows or rows[0]["Status"] != "open" or not allow(rows[0]):
+                return False
+            await change(db, t, qi)
+            return True
+
+        return await self._tx(go)
+
+    async def claim_task(self, task_id: str, by: Record, at: str) -> bool:
+        async def change(db: CliSqlSession, t: Table, qi: Quote) -> None:
+            await db.query(f"UPDATE {t('FlowTasks')} SET {qi('ClaimedBy')} = ?, {qi('ClaimedByName')} = ?, {qi('ClaimedAt')} = ? WHERE {qi('Id')} = ?", [by["id"], by["name"], at, task_id])
+
+        return await self._change_open_task(task_id, lambda r: r["ClaimedBy"] is None or r["ClaimedBy"] == by["id"], change)
+
+    async def release_task(self, task_id: str, by_id: Optional[str]) -> bool:
+        async def change(db: CliSqlSession, t: Table, qi: Quote) -> None:
+            await db.query(f"UPDATE {t('FlowTasks')} SET {qi('ClaimedBy')} = NULL, {qi('ClaimedByName')} = NULL, {qi('ClaimedAt')} = NULL WHERE {qi('Id')} = ?", [task_id])
+
+        return await self._change_open_task(task_id, lambda r: r["ClaimedBy"] is not None and (by_id is None or r["ClaimedBy"] == by_id), change)
+
+    async def complete_task(self, task_id: str, by: Record, done: Record, at: str) -> bool:
+        async def change(db: CliSqlSession, t: Table, qi: Quote) -> None:
+            await db.query(f"UPDATE {t('FlowTasks')} SET {qi('Status')} = 'completed', {qi('CompletedBy')} = ?, {qi('CompletedByName')} = ?, {qi('CompletedAt')} = ?, {qi('Outcome')} = ?, "
+                           f"{qi('ValuesJson')} = ?, {qi('Comment')} = ?, {qi('RemindAt')} = NULL WHERE {qi('Id')} = ?",
+                           [by["id"], by["name"], at, done["outcome"], _dump_or_none(done.get("values")), done.get("comment"), task_id])
+
+        return await self._change_open_task(task_id, lambda r: r["ClaimedBy"] is None or r["ClaimedBy"] == by["id"], change)
+
+    async def close_task(self, task_id: str, status: str, at: str) -> bool:
+        async def change(db: CliSqlSession, t: Table, qi: Quote) -> None:
+            await db.query(f"UPDATE {t('FlowTasks')} SET {qi('Status')} = ?, {qi('CompletedAt')} = ?, {qi('RemindAt')} = NULL WHERE {qi('Id')} = ?", [status, at, task_id])
+
+        return await self._change_open_task(task_id, lambda _r: True, change)
+
+    async def close_tasks_of_run(self, run_id: str, at: str) -> list[Record]:
+        async def go(db: CliSqlSession, t: Table, qi: Quote) -> list[Record]:
+            rows = await db.query(f"SELECT * FROM {t('FlowTasks')} WHERE {qi('RunId')} = ? AND {qi('Status')} = 'open'", [run_id])
+            if not rows:
+                return []
+            await db.query(f"UPDATE {t('FlowTasks')} SET {qi('Status')} = 'cancelled', {qi('CompletedAt')} = ?, {qi('RemindAt')} = NULL WHERE {qi('RunId')} = ? AND {qi('Status')} = 'open'", [at, run_id])
+            return [{**self._task(r), "status": "cancelled", "completedAt": at, "remindAt": None} for r in rows]
+
+        return await self._tx(go)
+
+    async def reassign_task(self, task_id: str, actors: Record) -> bool:
+        async def change(db: CliSqlSession, t: Table, qi: Quote) -> None:
+            await db.query(f"UPDATE {t('FlowTasks')} SET {qi('ActorsJson')} = ?, {qi('ClaimedBy')} = NULL, {qi('ClaimedByName')} = NULL, {qi('ClaimedAt')} = NULL WHERE {qi('Id')} = ?", [_dump(actors), task_id])
+            await self._write_actors(db, t, qi, task_id, actors)
+
+        return await self._change_open_task(task_id, lambda _r: True, change)
+
+    async def due_tasks(self, now: str, limit: int) -> list[Record]:
+        async def go(db: CliSqlSession, t: Table, qi: Quote) -> list[Record]:
+            sql, extra = _paging(db.dialect, PageRequest(1, limit, 0))
+            rows = await db.query(f"SELECT * FROM {t('FlowTasks')} WHERE {qi('Status')} = 'open' AND {qi('DueAt')} <= ? ORDER BY {qi('DueAt')}{sql}", [now, *extra])
+            return [self._task(r) for r in rows]
+
+        return await self._run(go)
+
+    async def remindable_tasks(self, now: str, limit: int) -> list[Record]:
+        async def go(db: CliSqlSession, t: Table, qi: Quote) -> list[Record]:
+            sql, extra = _paging(db.dialect, PageRequest(1, limit, 0))
+            rows = await db.query(f"SELECT * FROM {t('FlowTasks')} WHERE {qi('Status')} = 'open' AND {qi('RemindAt')} <= ? ORDER BY {qi('RemindAt')}{sql}", [now, *extra])
+            return [self._task(r) for r in rows]
+
+        return await self._run(go)
+
+    async def clear_remind(self, task_id: str) -> None:
+        async def go(db: CliSqlSession, t: Table, qi: Quote) -> None:
+            await db.query(f"UPDATE {t('FlowTasks')} SET {qi('RemindAt')} = NULL WHERE {qi('Id')} = ?", [task_id])
+
+        await self._run(go)
+
+    async def signal_run(self, run_id: str, node_id: str, visit: int, result: Record, wake_at: str) -> str:
+        async def go(db: CliSqlSession, t: Table, qi: Quote) -> str:
+            hint, suffix = _lock(db.dialect)
+            rows = await db.query(f"SELECT {qi('Status')}, {qi('StateJson')} FROM {t('FlowRuns')}{hint} WHERE {qi('Id')} = ?{suffix}", [run_id])
+            if not rows or rows[0]["Status"] != "waiting":
+                return "not_waiting"
+            state = _json(rows[0]["StateJson"], {"tokens": [], "vars": {}, "steps": {}, "visits": {}, "stepCount": 0})
+            tok = state["tokens"][0] if state["tokens"] else None
+            if tok is None or tok["nodeId"] != node_id or tok["visit"] != visit or not tok.get("signal") or tok.get("result"):
+                return "not_waiting"
+            tok["result"] = result
+            await db.query(f"UPDATE {t('FlowRuns')} SET {qi('StateJson')} = ?, {qi('WakeAt')} = ? WHERE {qi('Id')} = ? AND {qi('Status')} = 'waiting'", [_dump(state), wake_at, run_id])
+            return "delivered"
+
+        return await self._tx(go)
+
+    # -- webhook tokens ---------------------------------------------------------------------------------------------------
+
+    async def flow_of_hook(self, token: str) -> Optional[str]:
+        async def go(db: CliSqlSession, t: Table, qi: Quote) -> Optional[str]:
+            rows = await db.query(f"SELECT {qi('FlowId')} FROM {t('FlowHooks')} WHERE {qi('Token')} = ?", [token])
+            return _str(rows[0]["FlowId"]) if rows else None
+
+        return await self._run(go)
+
+    async def hook_of_flow(self, flow_id: str) -> Optional[str]:
+        async def go(db: CliSqlSession, t: Table, qi: Quote) -> Optional[str]:
+            rows = await db.query(f"SELECT {qi('Token')} FROM {t('FlowHooks')} WHERE {qi('FlowId')} = ?", [flow_id])
+            return _str(rows[0]["Token"]) if rows else None
+
+        return await self._run(go)
+
+    async def set_hook(self, flow_id: str, token: str, at: str) -> bool:
+        async def go(db: CliSqlSession, t: Table, qi: Quote) -> bool:
+            rows = await db.query(f"SELECT {qi('FlowId')} FROM {t('FlowHooks')} WHERE {qi('Token')} = ?", [token])
+            if rows and str(rows[0]["FlowId"]) != flow_id:
+                return False
+            await db.query(f"DELETE FROM {t('FlowHooks')} WHERE {qi('FlowId')} = ?", [flow_id])
+            await db.query(f"INSERT INTO {t('FlowHooks')} ({qi('Token')}, {qi('FlowId')}, {qi('CreatedAt')}) VALUES (?, ?, ?)", [token, flow_id, at])
+            return True
+
+        try:
+            return await self._tx(go)
+        except Exception as err:  # noqa: BLE001
+            if is_unique_violation(err):
+                return False
+            raise
+
     # -- custom actions ---------------------------------------------------------------------------------------------------
 
     @staticmethod
@@ -369,6 +649,7 @@ class SqlFlowsStore(FlowsStore):
             "id": str(r["Id"]), "name": str(r["Name"]), "title": str(r.get("Title") or ""), "description": str(r.get("Description") or ""),
             "enabled": _flag(r["Enabled"]), "publishedVersion": None if r.get("PublishedVersion") is None else _num(r["PublishedVersion"]),
             "hasDraftChanges": _flag(r["DraftChanged"]), "trigger": SqlFlowsStore._trigger(r), "limits": SqlFlowsStore._limits(r),
+            "runners": _json(r.get("RunnersJson"), None),
             "origin": "code" if str(r["Origin"]) == "code" else "ui", "originSource": _str(r.get("OriginSource")), "originDetail": _str(r.get("OriginDetail")),
             "contentHash": _str(r.get("ContentHash")), "missing": _flag(r["Missing"]), "enabledBySource": _flag(r["EnabledBySource"]),
             "lastRun": {"id": last, "status": str(r.get("LastRunStatus")), "startedAt": _iso(r.get("LastRunAt")) or ""} if last else None,
@@ -386,7 +667,7 @@ class SqlFlowsStore(FlowsStore):
             ("Name", f["name"]), ("Title", f["title"]), ("Description", f["description"]), ("Enabled", _bit(f["enabled"])), ("DraftJson", _dump(f["draft"])),
             ("PublishedVersion", f["publishedVersion"]), ("DraftChanged", _bit(f["hasDraftChanges"])), ("TriggerType", trigger["type"]), ("TriggerEvent", trigger.get("event")),
             ("TriggerFilter", trigger.get("filter")), ("MaxConcurrentRuns", limits["maxConcurrentRuns"]), ("Overlap", limits["overlap"]), ("MaxQueued", limits["maxQueued"]),
-            ("TriggerCron", trigger.get("cron")), ("TriggerTimeZone", trigger.get("timeZone")), ("Origin", f["origin"]), ("OriginSource", f["originSource"]),
+            ("RunnersJson", _dump_or_none(f.get("runners"))), ("TriggerCron", trigger.get("cron")), ("TriggerTimeZone", trigger.get("timeZone")), ("Origin", f["origin"]), ("OriginSource", f["originSource"]),
             ("OriginDetail", f["originDetail"]), ("ContentHash", f["contentHash"]), ("Missing", _bit(f["missing"])), ("EnabledBySource", _bit(f["enabledBySource"])),
             ("UpdatedAt", f["updatedAt"]), ("UpdatedBy", f["updatedBy"]),
         ]
@@ -484,6 +765,8 @@ class SqlFlowsStore(FlowsStore):
         if "limits" in patch:
             limits = patch["limits"]
             sets += [("MaxConcurrentRuns", limits["maxConcurrentRuns"]), ("Overlap", limits["overlap"]), ("MaxQueued", limits["maxQueued"])]
+        if "runners" in patch:
+            sets.append(("RunnersJson", _dump_or_none(patch["runners"] or None)))
         sets.append(("UpdatedAt", updated_at))
         if updated_by is not ...:
             sets.append(("UpdatedBy", updated_by))
@@ -502,6 +785,7 @@ class SqlFlowsStore(FlowsStore):
             await db.query(f"DELETE FROM {t('FlowRunSteps')} WHERE {qi('RunId')} IN (SELECT {qi('Id')} FROM {t('FlowRuns')} WHERE {qi('FlowId')} = ?)", [flow_id])
             await db.query(f"DELETE FROM {t('FlowRuns')} WHERE {qi('FlowId')} = ?", [flow_id])
             await db.query(f"DELETE FROM {t('FlowVersions')} WHERE {qi('FlowId')} = ?", [flow_id])
+            await db.query(f"DELETE FROM {t('FlowHooks')} WHERE {qi('FlowId')} = ?", [flow_id])
             await db.query(f"DELETE FROM {t('Flows')} WHERE {qi('Id')} = ?", [flow_id])
 
         await self._tx(go)
