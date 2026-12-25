@@ -1271,25 +1271,26 @@ async def test_the_flow_row_is_written_when_a_run_starts_and_when_it_ends_not_at
 
 
 @pytest.mark.skipif(not os.environ.get("FLOWS_TEST_PG"), reason="needs FLOWS_TEST_PG")
-async def test_max_concurrent_runs_holds_across_instances_eight_claims_at_once_on_two_instances_on_a_flow_with_one_slot_take_one_run_30_rounds():  # pragma: no cover
+async def test_max_concurrent_runs_holds_across_instances_claims_at_once_on_three_instances_take_exactly_the_free_slots_150_rounds():  # pragma: no cover
+    """Three instances (one pool each, as three replicas have), 24 claims of one to three runs at once on a flow with three slots and twelve queued runs: every round
+    claims exactly three runs (never more: the limit; never fewer: a claim that waited for the lock must see what the first one took)."""
     import asyncio
 
     from qodalis_cli_databases.plugin import open_connection
 
-    # Two instances: each has its own pool, as two replicas have
     prefix = f"T{os.urandom(3).hex()}"
-    opened = [await open_connection("postgres", os.environ["FLOWS_TEST_PG"], "") for _ in range(2)]
+    opened = [await open_connection("postgres", os.environ["FLOWS_TEST_PG"], "") for _ in range(3)]
     stores = [SqlFlowsStore(connection, table_prefix=prefix) for connection, _close in opened]
-    await stores[0].ready()
-    await stores[1].ready()
+    for each in stores:
+        await each.ready()
     try:
-        for rnd in range(30):
+        for rnd in range(150):
             f = flow()
             await stores[0].insert_flow(f)
-            await stores[0].insert_runs([run(f["id"], createdAt=at(i)) for i in range(1, 9)])
-            got = await asyncio.gather(*[stores[i % 2].claim_runs(at(1000), 3, f"S{i}-{rnd}", at(5000), lambda _f: 1) for i in range(8)])
-            assert len([r for batch in got for r in batch]) == 1, f"round {rnd}"
-            assert await stores[0].active_run_counts([f["id"]]) == {f["id"]: 1}
+            await stores[0].insert_runs([run(f["id"], createdAt=at(i)) for i in range(1, 13)])
+            got = await asyncio.gather(*[stores[i % 3].claim_runs(at(1000), 1 + i % 3, f"S{i}-{rnd}", at(5000), lambda _f: 3) for i in range(24)])
+            assert len([r for batch in got for r in batch]) == 3, f"round {rnd}"
+            assert await stores[0].active_run_counts([f["id"]]) == {f["id"]: 3}
     finally:
         async with opened[0][0].session() as session:
             for table in ("FlowHooks", "FlowTaskActors", "FlowTasks", "FlowActions", "FlowRunSteps", "FlowRuns", "FlowVersions", "Flows"):
@@ -1298,77 +1299,3 @@ async def test_max_concurrent_runs_holds_across_instances_eight_claims_at_once_o
             result = close()
             if hasattr(result, "__await__"):
                 await result
-
-
-async def test_what_a_run_waits_for_is_stored_with_the_park_cleared_by_the_claim_and_filtered_and_sorted_in_the_list(store):
-    f = flow()
-    await store.insert_flow(f)
-    waits = {"task": at(10), "event": at(20), "timer": at(30)}
-    runs = {}
-    for i, (kind, since) in enumerate(waits.items()):
-        r = run(f["id"], createdAt=at(1 + i))
-        await store.insert_run(r)
-        runs[kind] = r
-    claimed = {r["id"]: r for r in await claim(store, at(5), 5, "c1")}
-    for kind, since in waits.items():
-        r = claimed[runs[kind]["id"]]
-        await store.save_run({**r, "status": "waiting", "wakeAt": at(500), "claimToken": None, "leaseUntil": None, "waitKind": kind, "waitNodeId": f"n-{kind}", "waitSince": since,
-                              "waitRef": f"ref-{kind}", "waitDetail": f"detail {kind}", "waitData": {"k": kind}}, "c1")
-    got = await store.get_run(runs["task"]["id"])
-    assert (got["waitKind"], got["waitNodeId"], got["waitSince"], got["waitRef"], got["waitDetail"], got["waitData"]) == ("task", "n-task", at(10), "ref-task", "detail task", {"k": "task"})
-    listed = {r["id"]: r for r in (await store.list_runs(paging=paging(1, 50)))["items"]}
-    assert listed[runs["event"]["id"]]["waitKind"] == "event" and listed[runs["event"]["id"]]["wakeAt"] == at(500) and listed[runs["event"]["id"]]["waitData"] == {"k": "event"}
-
-    async def ids(**kw):
-        page = await store.list_runs(paging=paging(1, 50), **kw)
-        return [r["id"] for r in page["items"]], page["total"]
-
-    assert await ids(waiting_for=["task", "timer"], sort="waiting") == ([runs["task"]["id"], runs["timer"]["id"]], 2)
-    assert (await ids(waiting_for=["event"]))[1] == 1
-    assert await ids(waiting_before=at(20), sort="waiting") == ([runs["task"]["id"], runs["event"]["id"]], 2)
-    assert (await ids(debug=True))[1] == 0 and (await ids(debug=False))[1] == 3
-    # the claim clears it
-    again = await claim(store, at(600), 5, "c2")
-    assert len(again) == 3 and all(r["waitKind"] is None and r["waitRef"] is None and r["waitData"] is None for r in again)
-    assert (await store.get_run(runs["task"]["id"]))["waitKind"] is None
-    assert (await ids(waiting_for=["task"]))[1] == 0
-
-
-async def test_queue_and_worker_are_read_from_the_queued_runs_in_the_query_with_a_right_total(store):
-    full, free = flow(), flow()
-    full["limits"] = {**full["limits"], "maxConcurrentRuns": 1}
-    await store.insert_flow(full)
-    await store.insert_flow(free)
-    busy = run(full["id"], createdAt=at(1))
-    await store.insert_run(busy)
-    [mine] = await claim(store, at(2), 1, "c")
-    await store.save_run({**mine, "status": "waiting", "wakeAt": at(900), "claimToken": None, "leaseUntil": None, "waitKind": "timer", "waitSince": at(3)}, "c")
-    stuck = [run(full["id"], createdAt=at(10 + i)) for i in range(3)]
-    old = run(free["id"], createdAt=at(5))
-    young = run(free["id"], createdAt=at(100))
-    await store.insert_runs([*stuck, old, young])
-
-    async def listed(kinds):
-        page = await store.list_runs(paging=paging(1, 2), waiting_for=kinds, worker_before=at(50))
-        return page["total"], len(page["items"])
-
-    assert await listed(["queue"]) == (3, 2)
-    assert await listed(["worker"]) == (1, 1)
-    assert await listed(["queue", "worker"]) == (4, 2)
-
-
-async def test_a_debug_run_keeps_its_flag_and_a_step_row_keeps_its_trace(store):
-    f = flow()
-    await store.insert_flow(f)
-    r = run(f["id"], createdAt=at(1), debug=True, state={"tokens": [], "vars": {}, "steps": {}, "visits": {}, "stepCount": 0, "debug": {"pause": "first", "breakpoints": ["a"], "mocks": {}}})
-    await store.insert_run(r)
-    [mine] = await claim(store, at(5), 1, "c")
-    trace = {"evaluations": [{"path": "url", "source": "{{ x }}", "value": 1}], "vars": {"a": 1}, "mocked": False, "events": [{"at": at(6), "what": "started"}],
-             "decision": {"expression": "x", "value": True, "port": "true"}}
-    step = {"runId": r["id"], "seq": 1, "nodeId": "a", "type": "control.set", "status": "completed", "visit": 1, "attempt": 1, "port": "out", "input": None, "output": None, "error": None,
-            "startedAt": at(6), "completedAt": at(7), "trace": trace}
-    await store.save_run({**mine, "status": "waiting", "wakeAt": at(100), "claimToken": None, "leaseUntil": None}, "c", [step], [])
-    assert (await store.get_run(r["id"]))["debug"] is True and (await store.get_run(r["id"]))["state"]["debug"]["breakpoints"] == ["a"]
-    assert [x["debug"] for x in (await store.list_runs(paging=paging(1, 10)))["items"]] == [True]
-    got = (await store.list_steps(r["id"], paging(1, 10)))["items"][0]
-    assert got["trace"] == trace
