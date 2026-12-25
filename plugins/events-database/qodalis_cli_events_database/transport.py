@@ -328,6 +328,11 @@ class DatabaseEventTransport:
                 pass
             self._registered = False
         # What was still waiting to be written is refused: the publisher keeps its event
+        self._queued = 0
+        for _events, future in self._queue:
+            if not future.done():
+                future.set_exception(RuntimeError("the events database transport is stopped"))
+        self._queue.clear()
         for _events, future in self._queue:
             if not future.done():
                 future.set_exception(RuntimeError("the events database transport stopped"))
@@ -415,8 +420,11 @@ class DatabaseEventTransport:
     # -- publish ------------------------------------------------------------------------------------------------------------
 
     async def publish(self, events: list) -> None:
-        if not events or self._stopped:
+        if not events:
             return
+        # A publish that was not stored fails (contract 22): the outbox keeps its row and tries again
+        if self._stopped:
+            raise RuntimeError("the events database transport is stopped")
         future: "asyncio.Future[None]" = asyncio.get_running_loop().create_future()
         self._queue.append((list(events), future))
         self._queued += len(events)
@@ -594,25 +602,32 @@ class DatabaseEventTransport:
                 return
         targets = [g for g in list(self._local.values()) if (everything or g.name in only) and (g.instance or g.group)]
         for g in targets:
-            if g.group and g.group.batch:
-                capacity = g.group.batch[0] if g.running == 0 else 0
-            else:
-                capacity = min(CLAIM_MAX, self._parallel_of(g) - g.running)
-            if capacity <= 0:
-                continue
-            try:
-                claimed = await self._claim(g, capacity)
-                self._healthy(True)
-            except Exception as err:  # noqa: BLE001
-                self._healthy(False, f"events database: {err}")
-                if self._host:
-                    self._host.log_warn(f"reading the deliveries of {g.name} failed: {err}")
-                continue
-            if claimed and g.group and g.group.batch:
-                self._run_batch(g, claimed)
-            else:
-                for c in claimed:
-                    self._run(g, c)
+            # A broadcast (an instance group) is never rationed: every pending one is taken at each poll, in pages, so a kick, a revocation or a cache drop
+            # is not delayed behind a backlog or a stuck handler (contract 22).  A group is limited by ``parallel``; a batch group has one call at a time.
+            while True:
+                if g.instance:
+                    capacity = CLAIM_MAX
+                elif g.group and g.group.batch:
+                    capacity = g.group.batch[0] if g.running == 0 else 0
+                else:
+                    capacity = min(CLAIM_MAX, self._parallel_of(g) - g.running)
+                if capacity <= 0:
+                    break
+                try:
+                    claimed = await self._claim(g, capacity)
+                    self._healthy(True)
+                except Exception as err:  # noqa: BLE001
+                    self._healthy(False, f"events database: {err}")
+                    if self._host:
+                        self._host.log_warn(f"reading the deliveries of {g.name} failed: {err}")
+                    break
+                if claimed and g.group and g.group.batch:
+                    self._run_batch(g, claimed)
+                else:
+                    for c in claimed:
+                        self._run(g, c)
+                if not g.instance or len(claimed) < capacity:
+                    break
 
     async def _claim(self, g: _Local, limit: int) -> list[_Claimed]:
         now = self._iso()
