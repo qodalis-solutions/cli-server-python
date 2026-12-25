@@ -21,7 +21,7 @@ from .store import (
     Record,
 )
 
-_RUN_LIST_DROP = ("trigger", "input", "state", "output", "draftDefinition", "dedupKey", "wakeAt", "claimToken", "leaseUntil")
+_RUN_LIST_DROP = ("trigger", "input", "state", "output", "draftDefinition", "dedupKey", "claimToken", "leaseUntil")
 _PATCH_FIELDS = {
     "enabled": "enabled", "missing": "missing", "enabledBySource": "enabledBySource", "publishedVersion": "publishedVersion",
     "draftChanged": "hasDraftChanges", "contentHash": "contentHash", "origin": "origin", "originSource": "originSource", "originDetail": "originDetail",
@@ -44,6 +44,9 @@ def _run_list_row(run: Record) -> Record:
     row = copy.deepcopy(run)
     for key in _RUN_LIST_DROP:
         row.pop(key, None)
+    row["debug"] = row.get("debug") is True
+    for key in ("wakeAt", "waitKind", "waitNodeId", "waitSince", "waitRef", "waitDetail", "waitData"):
+        row[key] = row.get(key)
     return row
 
 
@@ -435,6 +438,9 @@ class MemoryFlowsStore(FlowsStore):
             run["status"] = "running"
             run["claimToken"] = token
             run["leaseUntil"] = lease_until
+            # The run resumes: it waits for nothing now
+            for key in ("waitKind", "waitNodeId", "waitSince", "waitRef", "waitDetail", "waitData"):
+                run[key] = None
             out.append(copy.deepcopy(run))
         return out
 
@@ -495,14 +501,37 @@ class MemoryFlowsStore(FlowsStore):
         run = self._runs.get(run_id)
         return copy.deepcopy(run) if run else None
 
-    async def list_runs(self, flow_id=None, status=None, from_=None, to=None, paging=None):
+    async def list_runs(self, flow_id=None, status=None, from_=None, to=None, paging=None, waiting_for=None, worker_before=None, waiting_before=None, debug=None, sort=None):
         statuses = None if status is None else list(status) if isinstance(status, (list, tuple)) else [status]
+        # The flows whose active runs fill their ``maxConcurrentRuns`` (for the kinds ``queue`` and ``worker``)
+        at_limit: set[str] = set()
+        if waiting_for and any(k in ("queue", "worker") for k in waiting_for):
+            for fid, n in (await self.active_run_counts()).items():
+                flow = self._flows.get(fid)
+                if n >= (flow["limits"]["maxConcurrentRuns"] if flow else float("inf")):
+                    at_limit.add(fid)
+
+        def waits(r: Record) -> bool:
+            if r.get("waitKind") and r["waitKind"] in waiting_for:
+                return True
+            if r["status"] != "queued":
+                return False
+            if "queue" in waiting_for and r["flowId"] in at_limit:
+                return True
+            return "worker" in waiting_for and r["flowId"] not in at_limit and (worker_before is None or r["createdAt"] < worker_before)
+
         rows = [
             r for r in self._runs.values()
             if (not flow_id or r["flowId"] == flow_id) and (statuses is None or r["status"] in statuses)
             and (not from_ or r["createdAt"] >= from_) and (not to or r["createdAt"] < to)
+            and (not waiting_for or waits(r))
+            and (not waiting_before or (bool(r.get("waitSince")) and r["waitSince"] <= waiting_before))
+            and (debug is None or (r.get("debug") is True) == debug)
         ]
-        rows.sort(key=lambda r: (r["createdAt"], r["id"]), reverse=True)
+        if sort == "waiting":
+            rows.sort(key=lambda r: (r.get("waitSince") or "9999", r["id"]))
+        else:
+            rows.sort(key=lambda r: (r["createdAt"], r["id"]), reverse=True)
         return _page([_run_list_row(r) for r in rows], paging)
 
     async def request_cancel(self, run_id):

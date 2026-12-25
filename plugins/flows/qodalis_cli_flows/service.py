@@ -7,7 +7,7 @@ import copy
 import re
 import uuid
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Awaitable, Callable, Optional
 
 from qodalis_cli_server_abstractions.expressions import whole_numbers
@@ -40,12 +40,14 @@ from .model import (
     RESERVED_FLOW_NAMES,
     TRIGGER_NODE_ID,
     canonicalize,
+    parse_duration,
 )
 from .secrets import SecretMasker
 from .steps.check_config import check_config, check_input, check_rendered_config
 from .steps.registry import FlowStepRegistry
 from .store import ACTIVE_RUN_STATUSES, VersionCache, FINISHED_RUN_STATUSES, FlowNameTakenError, FlowsStore, PageRequest, Record
 from .validate import FlowValidationContext, is_valid, validate_definition
+from .waiting import STORED_WAIT_KINDS, WAIT_KINDS, WORKER_WAIT_MS, waiting_for
 
 __all__ = ["FlowsCaller", "FlowsPermissions", "FlowsService", "SYSTEM_CALLER", "limits_of", "manual_input_schema", "runners_of", "stable", "trigger_of"]
 
@@ -639,7 +641,33 @@ class FlowsService:
             except ValueError:
                 raise FlowsError.invalid_field(name, f"{name} must be an ISO date and time") from None
 
-        return await self.store.list_runs(flow_id=flow_id, status=status, from_=moment("from"), to=moment("to"), paging=paging)
+        kinds = [k for k in query["waitingFor"].split(",")] if isinstance(query.get("waitingFor"), str) and query["waitingFor"] else []
+        if any(k not in WAIT_KINDS for k in kinds):
+            raise FlowsError.invalid_field("waitingFor", f"waitingFor must be some of {', '.join(WAIT_KINDS)}")
+        waiting_before: Optional[str] = None
+        if isinstance(query.get("waitingOver"), str) and query["waitingOver"]:
+            ms = parse_duration(query["waitingOver"])
+            if ms is None:
+                raise FlowsError.invalid_field("waitingOver", "waitingOver must be a duration such as 30m, 1h or 2d")
+            waiting_before = iso_utc(self.clock() - timedelta(milliseconds=ms))
+        debug_filter = True if query.get("debug") in ("true", True) else False if query.get("debug") in ("false", False) else None
+        if query.get("sort") not in (None, "", "waiting"):
+            raise FlowsError.invalid_field("sort", "sort must be waiting")
+        # ``queue`` and ``worker`` are read from the queued runs inside the query, so ``total`` is right for paging
+        result = await self.store.list_runs(flow_id=flow_id, status=status, from_=moment("from"), to=moment("to"), paging=paging, waiting_for=kinds or None,
+                                            worker_before=iso_utc(self.clock() - timedelta(milliseconds=WORKER_WAIT_MS)), waiting_before=waiting_before, debug=debug_filter,
+                                            sort="waiting" if query.get("sort") == "waiting" else None)
+        queued_flows = list({r["flowId"] for r in result["items"] if r["status"] == "queued"})
+        active = await self.store.active_run_counts(queued_flows) if queued_flows else {}
+        limits: dict[str, float] = {}
+        for fid in queued_flows:
+            flow = await self.store.get_flow(fid)
+            limits[fid] = flow["limits"]["maxConcurrentRuns"] if flow else float("inf")
+        items = []
+        for r in result["items"]:
+            waiting = await waiting_for(r, self.store, self.clock, active, lambda fid: limits.get(fid, float("inf")))
+            items.append({**r, **({"waitingFor": waiting} if waiting else {})})
+        return {"items": items, "total": result["total"]}
 
     async def _load_run(self, run_id: str) -> Record:
         run = await self.store.get_run(run_id)
@@ -657,7 +685,11 @@ class FlowsService:
         if definition is None:
             version = await self.version_cache.get(run["flowId"], run["flowVersion"])
             definition = version["definition"] if version else None
-        return {**run, "definition": definition}
+        active = await self.store.active_run_counts([run["flowId"]]) if run["status"] == "queued" else None
+        flow = await self.store.get_flow(run["flowId"]) if run["status"] == "queued" else None
+        limit = flow["limits"]["maxConcurrentRuns"] if flow else float("inf")
+        waiting = await waiting_for(run, self.store, self.clock, active, lambda _fid: limit, with_child=True)
+        return {**run, "definition": definition, **({"waitingFor": waiting} if waiting else {})}
 
     async def steps(self, caller: FlowsCaller, run_id: str, query: Optional[dict[str, Any]] = None) -> Record:
         self._require(caller, FlowsPermissions.read)

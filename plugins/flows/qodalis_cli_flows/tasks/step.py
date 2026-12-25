@@ -14,7 +14,8 @@ __all__ = ["create_task_step"]
 def create_task_step(tasks: Any) -> FlowStepType:
     async def execute(ctx: Any) -> Any:
         task = await tasks.create_for_step(ctx)
-        return FlowStepWait(signal=True, until=task["dueAt"]) if task["dueAt"] else FlowStepWait(signal=True)
+        note = {"taskId": task["id"], "title": task["title"], "actors": task["actors"]}
+        return FlowStepWait(signal=True, until=task["dueAt"], note=note) if task["dueAt"] else FlowStepWait(signal=True, note=note)
 
     return FlowStepType(
         type="human.task", title="Ask a person", group="People", icon="🙋",

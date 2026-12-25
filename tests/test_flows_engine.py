@@ -1099,3 +1099,116 @@ async def test_max_run_seconds_counts_the_active_time_across_claims():
     slow = await make(50)
     assert slow["status"] == "timed_out" and slow["error"]["code"] == "run_timeout" and slow["error"]["message"] == "the run was active for more than 100 seconds"
     assert (await make(20))["status"] == "completed"
+
+
+# -- why a run waits (contract 23.1) ---------------------------------------------------------------------------------------
+
+def _stub_types(registry) -> None:
+    from qodalis_cli_server_abstractions import FlowStepType
+
+    registry.register(FlowStepType(type="human.task", title="Task", group="People", ports=["approve", "reject", "timeout"], config_schema={"type": "object", "properties": {}}, execute=None))
+
+
+async def _parked(e: Env, steps: list, **extra) -> dict:
+    flow = await e.add_flow(chain(steps, **extra))
+    run = await e.add_run(flow)
+    await e.worker.tick()
+    await e.time.drive(e.worker.settle())
+    return await e.raw.get_run(run["id"])
+
+
+async def test_a_parked_run_says_what_it_waits_for_by_kind_and_the_claim_clears_it():
+    from qodalis_cli_flows.waiting import waiting_for
+    from qodalis_cli_server_abstractions import FlowStepWait
+
+    e = Env(register=_stub_types)
+
+    async def task(ctx):
+        return FlowStepWait(signal=True, note={"taskId": "t-1", "title": "Review the order", "actors": {"users": ["ann"], "groups": ["finance"]}})
+
+    async def event(ctx):
+        return FlowStepWait(signal=True, until="2026-12-26T10:00:00.000Z", note={"event": "order:paid", "match": {"data.id": 7}})
+
+    async def child(ctx):
+        return FlowStepWait(signal=True, note={"runId": "child-1", "flow": "billing"})
+
+    for node_id, kind, executor in (("review", "task", task), ("wait", "event", event), ("sub", "subflow", child)):
+        e.executors[node_id] = executor
+    cases = [("review", "human.task", {}, "task"), ("wait", "control.waitForEvent", {"event": "order:paid", "timeout": "1d"}, "event"), ("sub", "control.subflow", {"flow": "billing"}, "subflow")]
+    seen = {}
+    for node_id, type_, config, kind in cases:
+        run = await _parked(e, [(node_id, type_, config)], permissions=["flows:run"])
+        assert run["status"] == "waiting" and run["waitKind"] == kind and run["waitNodeId"] == node_id, run["error"]
+        seen[kind] = await waiting_for(run, e.raw, e.time.now)
+    assert seen["task"]["ref"] == "t-1" and seen["task"]["detail"] == "Review the order: users ann; groups finance"
+    assert seen["task"]["data"] == {"title": "Review the order", "actors": {"users": ["ann"], "groups": ["finance"]}}
+    assert seen["event"]["ref"] == "order:paid" and seen["event"]["data"] == {"type": "order:paid", "match": {"data.id": 7}} and seen["event"]["until"] == "2026-12-26T10:00:00.000Z"
+    assert seen["subflow"]["ref"] == "child-1" and seen["subflow"]["data"] == {"flow": "billing"}
+    # a timer; the wait row of the clock
+    timer = await _parked(e, [("w", "control.wait", {"duration": "5m"})])
+    answer = await waiting_for(timer, e.raw, e.time.now)
+    assert (answer["kind"], answer["nodeId"], answer["until"], answer["detail"]) == ("timer", "w", "2026-12-24T10:05:00.000Z", "until 2026-12-24T10:05:00.000Z") and "data" not in answer
+    # the claim clears it
+    e.time.ms += 400_000
+    await e.worker.tick()
+    await e.time.drive(e.worker.settle())
+    after = await e.raw.get_run(timer["id"])
+    assert after["status"] == "completed" and after["waitKind"] is None and after["waitRef"] is None and after["waitData"] is None
+
+
+async def test_a_failed_step_waiting_for_its_next_attempt_is_a_retry_wait_with_the_error():
+    from qodalis_cli_flows.waiting import waiting_for
+
+    e = Env()
+
+    async def fail(ctx):
+        raise FlowStepError("http_status", "the server answered 503 " + "x" * 400)
+
+    e.executors["a"] = fail
+    definition = chain([("a", "action.command", {"command": "x"})], **CMD)
+    definition["nodes"][1]["policy"] = {"retries": 3, "retryDelay": "1m"}
+    flow = await e.add_flow(definition)
+    await e.add_run(flow)
+    await e.worker.tick()
+    await e.time.drive(e.worker.settle())
+    run = (await e.raw.list_runs(flow_id=flow["id"]))["items"][0]
+    run = await e.raw.get_run(run["id"])
+    flow_id = run["flowId"]
+    assert run["status"] == "waiting" and run["waitKind"] == "retry"
+    answer = await waiting_for(run, e.raw, e.time.now)
+    assert answer["data"]["attempt"] == 1 and answer["data"]["maxAttempts"] == 4 and len(answer["data"]["error"]) <= 200
+    assert answer["detail"].startswith("attempt 1 of 4: the server answered 503") and len(answer["detail"]) <= 200
+    assert flow_id
+
+
+async def test_a_queued_run_waits_for_a_slot_or_for_a_worker_and_other_runs_say_nothing():
+    from qodalis_cli_flows.waiting import waiting_for
+
+    e = Env()
+    flow = await e.add_flow(chain([("a", "control.wait", {"duration": "1h"})]))
+    busy = await e.add_run(flow, status="waiting", wakeAt="2026-12-24T11:00:00.000Z")
+    queued = await e.add_run(flow)
+    row = {**queued}
+    slot = await waiting_for(row, e.raw, e.time.now, {flow["id"]: 1}, lambda _f: 1)
+    assert slot["kind"] == "queue" and slot["detail"] == "1 of 1 runs of this flow are active" and slot["data"] == {"active": 1, "max": 1}
+    assert await waiting_for(row, e.raw, e.time.now, {flow["id"]: 0}, lambda _f: 1) is None
+    e.time.ms += 11_000
+    worker = await waiting_for(row, e.raw, e.time.now, {flow["id"]: 0}, lambda _f: 1)
+    assert worker["kind"] == "worker" and worker["detail"] == "no worker picked it up"
+    assert await waiting_for({**busy, "status": "completed"}, e.raw, e.time.now) is None
+
+
+def test_wait_data_is_at_most_2_kb_a_long_match_or_actors_are_replaced_and_the_error_is_cut_never_dropped():
+    from qodalis_cli_flows.waiting import MAX_WAIT_DATA_BYTES, seal_wait_data
+
+    big_match = {f"data.field{i}": "v" * 50 for i in range(80)}
+    sealed = seal_wait_data({"type": "order:paid", "match": big_match})
+    assert sealed == {"type": "order:paid", "match": {"truncated": True}}
+    small = {"type": "order:paid", "match": {"data.id": 7}}
+    assert seal_wait_data(small) == small
+    many = {"title": "Review", "actors": {"users": [f"user{i}" for i in range(400)], "groups": []}}
+    assert seal_wait_data(many) == {"title": "Review", "actors": {"truncated": True}}
+    retry = seal_wait_data({"attempt": 1, "maxAttempts": 3, "error": "e" * 900})
+    assert len(retry["error"]) == 200 and retry["attempt"] == 1
+    assert len(json.dumps(seal_wait_data({"type": "t", "match": big_match})).encode()) <= MAX_WAIT_DATA_BYTES
+    assert seal_wait_data(None) is None and seal_wait_data({}) is None

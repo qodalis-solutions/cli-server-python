@@ -53,7 +53,8 @@ _FLOW_LIST_COLUMNS = (
     "LastRunId", "LastRunStatus", "LastRunAt", "CreatedAt", "CreatedBy", "UpdatedAt", "UpdatedBy",
 )
 #: The columns of a run row that are not documents (``ErrorJson`` is small and shown).
-_RUN_LIST_COLUMNS = ("Id", "FlowId", "FlowName", "FlowVersion", "Status", "ErrorJson", "CorrelationId", "Hops", "CancelRequested", "StartedBy", "CreatedAt", "StartedAt", "CompletedAt")
+_RUN_LIST_COLUMNS = ("Id", "FlowId", "FlowName", "FlowVersion", "Status", "ErrorJson", "CorrelationId", "Hops", "CancelRequested", "StartedBy", "CreatedAt", "StartedAt", "CompletedAt",
+                     "Debug", "WaitKind", "WaitNodeId", "WaitSince", "WakeAt", "WaitRef", "WaitDetail", "WaitDataJson")
 _VERSION_LIST_COLUMNS = ("FlowId", "Version", "Note", "PublishedAt", "PublishedBy")
 
 
@@ -203,11 +204,34 @@ def flows_migrations(names: dict[str, str], schema: Optional[str] = None) -> Cod
         d = db.dialect
         await db.exec(f"ALTER TABLE {quote_table(d, names['FlowRuns'], schema)} DROP COLUMN {quote_ident(d, 'PendingJson')}")
 
+    async def up_waiting(db: CliSqlSession) -> None:
+        d = db.dialect
+        t = _TYPES[d]
+
+        async def add(table: str, name: str, type_: str) -> None:
+            await db.exec(f"ALTER TABLE {quote_table(d, names[table], schema)} ADD {'' if d == 'mssql' else 'COLUMN '}{quote_ident(d, name)} {type_} NULL")
+
+        await add("FlowRuns", "Debug", t["int"])
+        await add("FlowRuns", "WaitKind", t["key"])
+        await add("FlowRuns", "WaitNodeId", t["key"])
+        await add("FlowRuns", "WaitSince", t["time"])
+        await add("FlowRuns", "WaitRef", t["short"])
+        await add("FlowRuns", "WaitDetail", t["title"])
+        await add("FlowRuns", "WaitDataJson", t["title"])
+        await add("FlowRunSteps", "TraceJson", t["long"])
+
+    async def down_waiting(db: CliSqlSession) -> None:
+        d = db.dialect
+        for table, name in (("FlowRuns", "Debug"), ("FlowRuns", "WaitKind"), ("FlowRuns", "WaitNodeId"), ("FlowRuns", "WaitSince"), ("FlowRuns", "WaitRef"),
+                            ("FlowRuns", "WaitDetail"), ("FlowRuns", "WaitDataJson"), ("FlowRunSteps", "TraceJson")):
+            await db.exec(f"ALTER TABLE {quote_table(d, names[table], schema)} DROP COLUMN {quote_ident(d, name)}")
+
     return code_source(FLOWS_MIGRATION_SOURCE, [
         CliMigration(id="1", name="flows tables", up=up, down=down), CliMigration(id="2", name="custom actions", up=up_actions, down=down_actions),
         CliMigration(id="3", name="tasks for people", up=up_tasks, down=down_tasks), CliMigration(id="4", name="who may start a flow", up=up_runners, down=down_runners),
         CliMigration(id="5", name="webhook tokens", up=up_hooks, down=down_hooks),
-        CliMigration(id="6", name="signals that came before their step parked", up=up_pending, down=down_pending)])
+        CliMigration(id="6", name="signals that came before their step parked", up=up_pending, down=down_pending),
+        CliMigration(id="7", name="why a run waits, and debug runs", up=up_waiting, down=down_waiting)])
 
 
 # -- value helpers ---------------------------------------------------------------------------------------------------------
@@ -280,6 +304,7 @@ def _step_row(r: dict[str, Any]) -> Record:
         "runId": str(r["RunId"]), "seq": _num(r["Seq"]), "nodeId": str(r["NodeId"]), "type": str(r["Type"]), "status": str(r["Status"]), "visit": _num(r["Visit"]),
         "attempt": _num(r["Attempt"]), "port": _str(r.get("Port")), "input": _json(r.get("InputJson"), None), "output": _json(r.get("OutputJson"), None),
         "error": _json(r.get("ErrorJson"), None), "startedAt": _iso(r.get("StartedAt")) or "", "completedAt": _iso(r.get("CompletedAt")),
+        "trace": _json(r.get("TraceJson"), None),
     }
 
 
@@ -898,6 +923,8 @@ class SqlFlowsStore(FlowsStore):
             ("DraftDefinitionJson", _dump_or_none(r.get("draftDefinition"))), ("CorrelationId", r["correlationId"]), ("Hops", r["hops"]), ("DedupKey", r.get("dedupKey")),
             ("CancelRequested", _bit(r["cancelRequested"])), ("StartedBy", _dump_or_none(r.get("startedBy"))), ("CreatedAt", r["createdAt"]), ("StartedAt", r.get("startedAt")),
             ("CompletedAt", r.get("completedAt")), ("WakeAt", r.get("wakeAt")), ("ClaimToken", r.get("claimToken")), ("LeaseUntil", r.get("leaseUntil")),
+            ("Debug", _bit(r.get("debug") is True)), ("WaitKind", r.get("waitKind")), ("WaitNodeId", r.get("waitNodeId")), ("WaitSince", r.get("waitSince")),
+            ("WaitRef", r.get("waitRef")), ("WaitDetail", r.get("waitDetail")), ("WaitDataJson", _dump_or_none(r.get("waitData"))),
         ]
 
     @staticmethod
@@ -906,6 +933,8 @@ class SqlFlowsStore(FlowsStore):
             "id": str(r["Id"]), "flowId": str(r["FlowId"]), "flowName": str(r["FlowName"]), "flowVersion": _num(r["FlowVersion"]), "status": str(r["Status"]),
             "error": _json(r.get("ErrorJson"), None), "correlationId": str(r["CorrelationId"]), "hops": _num(r["Hops"]), "cancelRequested": _flag(r["CancelRequested"]),
             "startedBy": _json(r.get("StartedBy"), None), "createdAt": _iso(r["CreatedAt"]) or "", "startedAt": _iso(r.get("StartedAt")), "completedAt": _iso(r.get("CompletedAt")),
+            "debug": _flag(r.get("Debug")), "waitKind": _str(r.get("WaitKind")), "waitNodeId": _str(r.get("WaitNodeId")), "waitSince": _iso(r.get("WaitSince")),
+            "wakeAt": _iso(r.get("WakeAt")), "waitRef": _str(r.get("WaitRef")), "waitDetail": _str(r.get("WaitDetail")), "waitData": _json(r.get("WaitDataJson"), None),
         }
 
     @staticmethod
@@ -913,7 +942,7 @@ class SqlFlowsStore(FlowsStore):
         return {
             **SqlFlowsStore._run_list(r), "trigger": _json(r.get("TriggerJson"), None), "input": _json(r.get("InputJson"), None),
             "state": _json(r.get("StateJson"), {"tokens": [], "vars": {}, "steps": {}, "visits": {}, "stepCount": 0}), "output": _json(r.get("OutputJson"), None),
-            "draftDefinition": _json(r.get("DraftDefinitionJson"), None), "dedupKey": _str(r.get("DedupKey")), "wakeAt": _iso(r.get("WakeAt")),
+            "draftDefinition": _json(r.get("DraftDefinitionJson"), None), "dedupKey": _str(r.get("DedupKey")),
             "claimToken": _str(r.get("ClaimToken")), "leaseUntil": _iso(r.get("LeaseUntil")),
         }
 
@@ -1122,7 +1151,8 @@ class SqlFlowsStore(FlowsStore):
                 return []
             # One conditional update for all of them: a run another instance took meanwhile no longer matches
             await db.query(
-                f"UPDATE {t('FlowRuns')} SET {q('Status')} = 'running', {q('ClaimToken')} = ?, {q('LeaseUntil')} = ? WHERE {q('Id')} IN ({_marks(len(ids))}) AND {self._due_condition(q)}",
+                f"UPDATE {t('FlowRuns')} SET {q('Status')} = 'running', {q('ClaimToken')} = ?, {q('LeaseUntil')} = ?, {q('WaitKind')} = NULL, {q('WaitNodeId')} = NULL, {q('WaitSince')} = NULL, "
+                f"{q('WaitRef')} = NULL, {q('WaitDetail')} = NULL, {q('WaitDataJson')} = NULL WHERE {q('Id')} IN ({_marks(len(ids))}) AND {self._due_condition(q)}",
                 [token, lease_until, *ids, now, now],
             )
             rows = await db.query(f"SELECT * FROM {t('FlowRuns')} WHERE {q('ClaimToken')} = ? AND {q('Id')} IN ({_marks(len(ids))}) ORDER BY {q('CreatedAt')}, {q('Id')}", [token, *ids])
@@ -1150,7 +1180,7 @@ class SqlFlowsStore(FlowsStore):
         return [
             ("NodeId", s["nodeId"]), ("Type", s["type"]), ("Status", s["status"]), ("Visit", s["visit"]), ("Attempt", s["attempt"]), ("Port", s.get("port")),
             ("InputJson", _dump_or_none(s.get("input"))), ("OutputJson", _dump_or_none(s.get("output"))), ("ErrorJson", _dump_or_none(s.get("error"))),
-            ("StartedAt", s["startedAt"]), ("CompletedAt", s.get("completedAt")),
+            ("StartedAt", s["startedAt"]), ("CompletedAt", s.get("completedAt")), ("TraceJson", _dump_or_none(s.get("trace"))),
         ]
 
     async def _insert_steps(self, db: CliSqlSession, t: Table, q: Quote, steps: list[Record]) -> None:
@@ -1235,7 +1265,7 @@ class SqlFlowsStore(FlowsStore):
 
         return await self._run(go)
 
-    async def list_runs(self, flow_id=None, status=None, from_=None, to=None, paging=None):
+    async def list_runs(self, flow_id=None, status=None, from_=None, to=None, paging=None, waiting_for=None, worker_before=None, waiting_before=None, debug=None, sort=None):
         async def go(db: CliSqlSession, t: Table, q: Quote) -> Record:
             where: list[str] = []
             params: list[Any] = []
@@ -1248,10 +1278,33 @@ class SqlFlowsStore(FlowsStore):
             if to:
                 where.append(f"{q('CreatedAt')} < ?")
                 params.append(to)
+            if waiting_for:
+                # Stored kinds, and the two read from the queued runs: the flows whose active runs fill their limit are found by one grouped count
+                stored = [k for k in waiting_for if k not in ("queue", "worker")]
+                full = (f"{q('FlowId')} IN (SELECT f.{q('Id')} FROM {t('Flows')} f WHERE f.{q('MaxConcurrentRuns')} <= "
+                        f"(SELECT COUNT(*) FROM {t('FlowRuns')} a WHERE a.{q('FlowId')} = f.{q('Id')} AND a.{q('Status')} IN ({_marks(len(SLOT_RUN_STATUSES))})))")
+                parts: list[str] = []
+                ps: list[Any] = []
+                if stored:
+                    parts.append(f"{q('WaitKind')} IN ({_marks(len(stored))})")
+                    ps.extend(stored)
+                if "queue" in waiting_for:
+                    parts.append(f"({q('Status')} = 'queued' AND {full})")
+                    ps.extend(SLOT_RUN_STATUSES)
+                if "worker" in waiting_for:
+                    parts.append(f"({q('Status')} = 'queued' AND NOT {full}{(' AND ' + q('CreatedAt') + ' < ?') if worker_before else ''})")
+                    ps.extend([*SLOT_RUN_STATUSES, *([worker_before] if worker_before else [])])
+                where.append(f"({' OR '.join(parts)})")
+                params.extend(ps)
+            if waiting_before:
+                where.append(f"{q('WaitSince')} <= ?")
+                params.append(waiting_before)
+            if debug is not None:
+                where.append(f"{q('Debug')} = 1" if debug else f"({q('Debug')} IS NULL OR {q('Debug')} = 0)")
             statuses = [] if status is None else list(status) if isinstance(status, (list, tuple)) else [status]
             paging_ = paging or PageRequest()
             sql, page = _paging(db.dialect, paging_)
-            order = f"{q('CreatedAt')} DESC, {q('Id')} DESC"
+            order = f"{q('WaitSince')} ASC, {q('Id')} ASC" if sort == "waiting" else f"{q('CreatedAt')} DESC, {q('Id')} DESC"
             cols = self._cols(q, _RUN_LIST_COLUMNS)
             if len(statuses) >= 2:
                 # One query per status, each on the (Status, CreatedAt) index and cut at what the page can need, then the cut of the
