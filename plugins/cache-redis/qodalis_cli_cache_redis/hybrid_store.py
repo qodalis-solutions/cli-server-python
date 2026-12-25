@@ -38,6 +38,8 @@ class HybridCacheStore:
         self._off: Optional[Callable[[], None]] = None
         #: Raised by every drop of this copy's memory: a read that started before cannot fill the memory after.
         self._drops = 0
+        #: Deletes in progress (memory dropped, Redis not yet answered): a read meanwhile does not fill the memory.
+        self._deleting = 0
         self.pending: dict[str, set] = {"keys": set(), "tags": set(), "prefixes": set()}
         self._retry_task: Optional["asyncio.Task"] = None
         self._attempts = 0
@@ -140,7 +142,7 @@ class HybridCacheStore:
         if stored is None or self._is_pending(key, stored.tags):
             return None
         # At most 30 seconds in memory, whatever the entry's own time; not at all when a delete happened while Redis was being read
-        if drops_before == self._drops:
+        if drops_before == self._drops and self._deleting == 0:
             await self.front.set(key, replace(stored, stale_until=min(stored.stale_until, self._now() + HYBRID_FRONT_SECONDS * 1000)))
         return stored
 
@@ -156,14 +158,18 @@ class HybridCacheStore:
     async def _drop(self, local: Callable[[], Awaitable[Any]], remote: Callable[[], Awaitable[Any]], fallback: Any, pend: Callable[[], None]) -> Any:
         """Memory of this copy first, then Redis; a refusal keeps the target pending and retried."""
         self._drops += 1
+        self._deleting += 1
         await local()
-        self._drops += 1
         try:
             return await remote()
         except Exception:  # noqa: BLE001
             pend()
             self._schedule_retry()
             return fallback
+        finally:
+            # Raised again once Redis answered: a read that started while it was still deleting cannot refill the memory with the old value
+            self._deleting -= 1
+            self._drops += 1
 
     async def delete(self, key: str) -> bool:
         existed = await self._drop(lambda: self.front.delete(key), lambda: self.back.delete(key), False, lambda: self.pending["keys"].add(key))
