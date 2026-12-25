@@ -1268,3 +1268,31 @@ async def test_the_flow_row_is_written_when_a_run_starts_and_when_it_ends_not_at
     [again] = await claim(store, at(600), 5, "again")
     await store.save_run({**again, "startedAt": at(11), "status": "completed", "completedAt": at(601), "claimToken": None, "leaseUntil": None}, "again")
     assert (await store.get_flow(f["id"]))["lastRun"]["status"] == "completed"
+
+
+@pytest.mark.skipif(not os.environ.get("FLOWS_TEST_PG"), reason="needs FLOWS_TEST_PG")
+async def test_max_concurrent_runs_holds_across_instances_eight_claims_at_once_on_two_instances_on_a_flow_with_one_slot_take_one_run_30_rounds():  # pragma: no cover
+    import asyncio
+
+    from qodalis_cli_databases.plugin import open_connection
+
+    prefix = f"T{os.urandom(3).hex()}"
+    connection, close = await open_connection("postgres", os.environ["FLOWS_TEST_PG"], "")
+    stores = [SqlFlowsStore(connection, table_prefix=prefix), SqlFlowsStore(connection, table_prefix=prefix)]
+    await stores[0].ready()
+    await stores[1].ready()
+    try:
+        for rnd in range(60):
+            f = flow()
+            await stores[0].insert_flow(f)
+            await stores[0].insert_runs([run(f["id"], createdAt=at(i)) for i in range(1, 9)])
+            got = await asyncio.gather(*[stores[i % 2].claim_runs(at(1000), 3, f"S{i}-{rnd}", at(5000), lambda _f: 1) for i in range(24)])
+            assert len([r for batch in got for r in batch]) == 1
+            assert await stores[0].active_run_counts([f["id"]]) == {f["id"]: 1}
+    finally:
+        async with connection.session() as session:
+            for table in ("FlowHooks", "FlowTaskActors", "FlowTasks", "FlowActions", "FlowRunSteps", "FlowRuns", "FlowVersions", "Flows"):
+                await session.exec(f'DROP TABLE IF EXISTS "{prefix}{table}"')
+        result = close()
+        if hasattr(result, "__await__"):
+            await result
