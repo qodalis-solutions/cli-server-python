@@ -533,39 +533,69 @@ def _read_files(files: list[str], base_dir: str) -> list[FileItem]:
     return out
 
 
-def _signature(roots: list[tuple[str, bool]]) -> tuple:
-    """What changes when a file under the roots is added, removed or edited: names, sizes and modification times."""
-    out = []
-    for root, recursive in roots:
-        files: list[str] = []
-        _walk(root, float("inf") if recursive else 0, files)
-        for f in files:
-            try:
-                st = os.stat(f)
-            except OSError:
-                continue
-            out.append((f, st.st_mtime_ns, st.st_size))
-    return tuple(sorted(out))
+#: What a watcher looks at: a directory, how deep below it, and which files count (``None``: every file)
+_WatchRoot = tuple[str, float, Optional[Callable[[str], bool]]]
 
 
-def _poll_watch(roots: list[tuple[str, bool]], poll_ms: float, timer: DefinitionTimer) -> Callable[[Callable[[], None]], Callable[[], None]]:
+def _walk_files(directory: str, max_depth: float, accept: Optional[Callable[[str], bool]], out: list[tuple[str, int, int]], depth: int = 0) -> None:
+    """The (path, mtime, size) of the files that ``accept`` takes; a symlinked directory is not entered."""
+    try:
+        entries = sorted(os.scandir(directory), key=lambda e: e.name)
+    except OSError:
+        return
+    for entry in entries:
+        try:
+            if entry.is_dir(follow_symlinks=False):
+                if depth < max_depth:
+                    _walk_files(entry.path, max_depth, accept, out, depth + 1)
+            elif entry.is_file() and (accept is None or accept(_posix(entry.path))):
+                st = entry.stat()
+                out.append((entry.path, st.st_mtime_ns, st.st_size))
+        except OSError:
+            continue
+
+
+def _signature(roots: list[_WatchRoot]) -> tuple:
+    """What changes when a file the roots can match is added, removed or edited: names, sizes and modification times."""
+    out: list[tuple[str, int, int]] = []
+    for root, max_depth, accept in roots:
+        _walk_files(root, max_depth, accept, out)
+    return tuple(sorted(set(out)))
+
+
+def _poll_watch(roots: list[_WatchRoot], poll_ms: float, timer: DefinitionTimer) -> Callable[[Callable[[], None]], Callable[[], None]]:
     def watch(on_change: Callable[[], None]) -> Callable[[], None]:
-        state: dict[str, Any] = {"signature": _signature(roots), "handle": None, "stopped": False}
+        # The tree is read in a thread, never on the event loop; the baseline is taken when the watch starts and the first poll waits for it
+        state: dict[str, Any] = {"signature": None, "handle": None, "stopped": False, "task": None}
+        baseline = asyncio.ensure_future(asyncio.to_thread(_signature, roots))
+
+        async def poll() -> None:
+            try:
+                if state["signature"] is None:
+                    state["signature"] = await baseline
+                current = await asyncio.to_thread(_signature, roots)
+                if not state["stopped"] and current != state["signature"]:
+                    state["signature"] = current
+                    on_change()
+            except asyncio.CancelledError:
+                raise
+            except Exception:  # noqa: BLE001 - a failed poll is tried again at the next tick
+                pass
+            if not state["stopped"]:
+                state["handle"] = timer.set(tick, poll_ms)
 
         def tick() -> None:
-            if state["stopped"]:
-                return
-            current = _signature(roots)
-            if current != state["signature"]:
-                state["signature"] = current
-                on_change()
-            state["handle"] = timer.set(tick, poll_ms)
+            if not state["stopped"]:
+                state["task"] = asyncio.ensure_future(poll())
 
         state["handle"] = timer.set(tick, poll_ms)
 
         def stop() -> None:
             state["stopped"] = True
             timer.clear(state["handle"])
+            baseline.cancel()
+            if state["task"] is not None:
+                state["task"].cancel()
 
         return stop
 
@@ -601,13 +631,20 @@ class _FilesSource(_FileSource):
         return await asyncio.to_thread(read)
 
     def watch(self, on_change: Callable[[], None]) -> Callable[[], None]:
-        roots: dict[str, bool] = {}
+        roots: list[_WatchRoot] = []
         for pattern in self.patterns:
             absolute = _absolute(pattern, self.base_dir)
-            root = _static_root(absolute) if _GLOB.search(pattern) else os.path.dirname(absolute)
-            deeper = bool(_GLOB.search(pattern)) and len([p for p in absolute[len(root):].split("/") if p]) > 1
-            roots[root] = roots.get(root, False) or deeper
-        return _poll_watch(list(roots.items()), self._poll_ms, self._timer)(on_change)
+            if _GLOB.search(pattern):
+                root = _static_root(absolute)
+                rest = [p for p in absolute[len(root):].split("/") if p]
+                matcher = glob_regexp(absolute)
+                extensions = self.extensions
+                roots.append((root, float("inf") if "**" in absolute else len(rest) - 1,
+                              lambda f, m=matcher, x=extensions: bool(m.match(f)) and _has_extension(f, x)))
+            else:
+                target = absolute
+                roots.append((os.path.dirname(target), 0, lambda f, t=target, x=self.extensions: f == t and _has_extension(f, x)))
+        return _poll_watch(roots, self._poll_ms, self._timer)(on_change)
 
 
 def _head(id_: Optional[str], title: Optional[str], default_id: str, default_title: str, kind: str, mode: Optional[str], fail_on_error: Optional[bool]) -> dict[str, Any]:
@@ -638,7 +675,8 @@ class _DirectorySource(_FileSource):
         return await asyncio.to_thread(read)
 
     def watch(self, on_change: Callable[[], None]) -> Callable[[], None]:
-        return _poll_watch([(self.root, self.recursive)], self._poll_ms, self._timer)(on_change)
+        extensions = self.extensions
+        return _poll_watch([(self.root, float("inf") if self.recursive else 0, lambda f: _has_extension(f, extensions))], self._poll_ms, self._timer)(on_change)
 
 
 def directory_source(directory: str, extensions: Sequence[str], *, recursive: bool = False, base_dir: Optional[str] = None, id: Optional[str] = None,  # noqa: A002
