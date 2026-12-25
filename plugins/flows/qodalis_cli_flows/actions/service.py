@@ -114,7 +114,8 @@ class FlowActionsService:
     # -- helpers ------------------------------------------------------------------------------------------------------------
 
     def _now(self) -> str:
-        return self.clock().astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.") + f"{self.clock().microsecond // 1000:03d}Z"
+        moment = self.clock().astimezone(timezone.utc)
+        return moment.strftime("%Y-%m-%dT%H:%M:%S.") + f"{moment.microsecond // 1000:03d}Z"
 
     async def _check_runner(self, caller: Any, definition: dict[str, Any]) -> None:
         """An action of kind flow starts its flow as the flow's caller: the saver must be allowed to start it themselves."""

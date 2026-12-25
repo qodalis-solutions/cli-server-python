@@ -80,7 +80,8 @@ class JobDefinitionsService:
     # -- helpers ------------------------------------------------------------------------------------------------------------
 
     def _now(self) -> str:
-        return self.clock().astimezone(datetime.UTC).strftime("%Y-%m-%dT%H:%M:%S.") + f"{self.clock().microsecond // 1000:03d}Z"
+        moment = self.clock().astimezone(datetime.UTC)
+        return moment.strftime("%Y-%m-%dT%H:%M:%S.") + f"{moment.microsecond // 1000:03d}Z"
 
     @staticmethod
     def _require(caller: JobsCaller, permission: str) -> None:
