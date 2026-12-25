@@ -85,7 +85,8 @@ async def run_case(c: dict[str, Any]) -> dict[str, Any]:
 
     builder = (CliFlowsBuilder().use_memory().set_console_dir(False).set_task_sweep(0).set_secrets(c.get("secrets") or {}).set_http_client(fetch).set_clock(now)
                .set_settings(lambda: {"httpAllowedHosts": ["stub.test"], "maxRunSeconds": 86_400, "maxRunDays": 30, "maxRunSteps": 10_000, **(c.get("settings") or {})})
-               .set_task_directory(lambda: TaskDirectory(groups_of)).set_executor(lambda: cli.builder.plugin_services.get(COMMANDS_EXECUTOR_SERVICE)).add_step(PARK).add_step(PARK_EARLY))
+               .set_task_directory(lambda: TaskDirectory(groups_of)).set_executor(lambda: cli.builder.plugin_services.get(COMMANDS_EXECUTOR_SERVICE)).add_step(PARK).add_step(PARK_EARLY)
+               .set_event_catalog(lambda: cli.builder.plugin_services.get("events.catalog")))
     flows = builder.build()
     cli.mount_plugin(flows)
     await flows.start()
