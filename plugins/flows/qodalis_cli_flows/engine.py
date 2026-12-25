@@ -630,8 +630,10 @@ class FlowEngine:
             return False
         await self._emit(w, "flow:run-waiting")
         delay = parse_iso(wake_at) - self._now().timestamp() * 1000
-        if self.wake is not None and delay <= self.settings["workerIntervalMs"]:
-            self.wake(max(0.0, delay))
+        # A signal wait may have been handed a signal that came before the park (the store did it in the checkpoint): look at once
+        signalled = bool(w.state["tokens"] and w.state["tokens"][0].get("signal"))
+        if self.wake is not None and (signalled or delay <= self.settings["workerIntervalMs"]):
+            self.wake(0.0 if signalled else max(0.0, delay))
         return False
 
     # -- the end ----------------------------------------------------------------------------------------------------------

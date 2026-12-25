@@ -17,9 +17,8 @@ _FINISHED = ("completed", "failed", "cancelled", "timed_out")
 
 
 class SubflowService:
-    def __init__(self, service: Any, store: FlowsStore, logger: Any = None, retry_ms: Optional[list[int]] = None) -> None:
+    def __init__(self, service: Any, store: FlowsStore, logger: Any = None) -> None:
         self.service, self.store, self.logger = service, store, logger
-        self.retry_ms = retry_ms if retry_ms is not None else [0, 250, 1000, 3000, 10_000, 30_000]
 
     async def execute(self, ctx: Any) -> Any:
         c = ctx.config
@@ -59,17 +58,8 @@ class SubflowService:
             error = child.get("error")
             tail = f" ({error['code']}: {error['message']})" if error else ""
             result = {"port": "error", "error": {"code": "subflow_failed", "message": f"the flow {child['flowName']} {status}{tail}"}}
-        # The parent may still be parking its step when a quick child ends: try again a few times
-        for delay in self.retry_ms:
-            if delay:
-                await asyncio.sleep(delay / 1000)
-            if await self.service().signal(parent["runId"], parent["nodeId"], parent["visit"], result):
-                return
-            run = await self.store.get_run(parent["runId"])
-            if run is None or run["status"] in _FINISHED:
-                return
-        if self.logger is not None:
-            self.logger.warning("flows: the run %s did not take the result of its subflow %s", parent["runId"], child["id"])
+        # A parent that has not parked yet keeps the signal for its park (the store does it); False means the parent ended or moved on
+        await self.service().signal(parent["runId"], parent["nodeId"], parent["visit"], result)
 
     async def _cancel_children(self, run_id: str) -> None:
         """The child a step of this run waits for (its row is ``waiting``, or closed with the run: ``cancelled`` or ``timed_out``)."""

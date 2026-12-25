@@ -648,11 +648,12 @@ class FlowsService:
     async def signal(self, run_id: str, node_id: str, visit: int, result: dict[str, Any]) -> bool:
         """Delivers a result to a run that waits for a signal at ``node_id`` and ``visit`` (a step that answered ``FlowStepWait(signal=True)``): the run is due
         at once and the node completes by ``result["port"]``.  For plugins and the tasks of people, not an API route.  False when the run is not parked there
-        (finished, cancelled, already signalled, another visit)."""
-        delivered = (await self.store.signal_run(run_id, node_id, visit, result, self._now())) == "delivered"
-        if delivered and self.on_run_queued:
+        (finished, cancelled, already signalled, another visit); True when it was delivered, or kept for the step to take as it parks (the store hands it over in the
+        write that parks the run)."""
+        outcome = await self.store.signal_run(run_id, node_id, visit, result, self._now())
+        if outcome == "delivered" and self.on_run_queued:
             self.on_run_queued()
-        return delivered
+        return outcome != "not_waiting"
 
     async def retry(self, caller: FlowsCaller, run_id: str) -> Record:
         self._require(caller, FlowsPermissions.run)

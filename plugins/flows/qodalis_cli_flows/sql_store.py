@@ -195,10 +195,19 @@ def flows_migrations(names: dict[str, str], schema: Optional[str] = None) -> Cod
         if await table_exists(db, names["FlowHooks"], schema):
             await db.exec(f"DROP TABLE {quote_table(db.dialect, names['FlowHooks'], schema)}")
 
+    async def up_pending(db: CliSqlSession) -> None:
+        d = db.dialect
+        await db.exec(f"ALTER TABLE {quote_table(d, names['FlowRuns'], schema)} ADD {'' if d == 'mssql' else 'COLUMN '}{quote_ident(d, 'PendingJson')} {_TYPES[d]['long']} NULL")
+
+    async def down_pending(db: CliSqlSession) -> None:
+        d = db.dialect
+        await db.exec(f"ALTER TABLE {quote_table(d, names['FlowRuns'], schema)} DROP COLUMN {quote_ident(d, 'PendingJson')}")
+
     return code_source(FLOWS_MIGRATION_SOURCE, [
         CliMigration(id="1", name="flows tables", up=up, down=down), CliMigration(id="2", name="custom actions", up=up_actions, down=down_actions),
         CliMigration(id="3", name="tasks for people", up=up_tasks, down=down_tasks), CliMigration(id="4", name="who may start a flow", up=up_runners, down=down_runners),
-        CliMigration(id="5", name="webhook tokens", up=up_hooks, down=down_hooks)])
+        CliMigration(id="5", name="webhook tokens", up=up_hooks, down=down_hooks),
+        CliMigration(id="6", name="signals that came before their step parked", up=up_pending, down=down_pending)])
 
 
 # -- value helpers ---------------------------------------------------------------------------------------------------------
@@ -506,16 +515,25 @@ class SqlFlowsStore(FlowsStore):
     async def signal_run(self, run_id: str, node_id: str, visit: int, result: Record, wake_at: str) -> str:
         async def go(db: CliSqlSession, t: Table, qi: Quote) -> str:
             hint, suffix = _lock(db.dialect)
-            rows = await db.query(f"SELECT {qi('Status')}, {qi('StateJson')} FROM {t('FlowRuns')}{hint} WHERE {qi('Id')} = ?{suffix}", [run_id])
-            if not rows or rows[0]["Status"] != "waiting":
+            rows = await db.query(f"SELECT {qi('Status')}, {qi('StateJson')}, {qi('PendingJson')} FROM {t('FlowRuns')}{hint} WHERE {qi('Id')} = ?{suffix}", [run_id])
+            if not rows or rows[0]["Status"] in FINISHED_RUN_STATUSES:
                 return "not_waiting"
             state = _json(rows[0]["StateJson"], {"tokens": [], "vars": {}, "steps": {}, "visits": {}, "stepCount": 0})
             tok = state["tokens"][0] if state["tokens"] else None
-            if tok is None or tok["nodeId"] != node_id or tok["visit"] != visit or not tok.get("signal") or tok.get("result"):
+            if tok is None or tok["nodeId"] != node_id or tok["visit"] != visit or tok.get("result"):
                 return "not_waiting"
-            tok["result"] = result
-            await db.query(f"UPDATE {t('FlowRuns')} SET {qi('StateJson')} = ?, {qi('WakeAt')} = ? WHERE {qi('Id')} = ? AND {qi('Status')} = 'waiting'", [_dump(state), wake_at, run_id])
-            return "delivered"
+            if rows[0]["Status"] == "waiting" and tok.get("signal"):
+                tok["result"] = result
+                await db.query(f"UPDATE {t('FlowRuns')} SET {qi('StateJson')} = ?, {qi('WakeAt')} = ? WHERE {qi('Id')} = ? AND {qi('Status')} = 'waiting'", [_dump(state), wake_at, run_id])
+                return "delivered"
+            if tok.get("wait"):
+                return "not_waiting"
+            # The step made something answerable and has not parked yet: keep the signal for the park (``save_run`` hands it over)
+            kept = _json(rows[0]["PendingJson"], [])
+            if not any(k["nodeId"] == node_id and k["visit"] == visit for k in kept):
+                kept.append({"nodeId": node_id, "visit": visit, "result": result})
+            await db.query(f"UPDATE {t('FlowRuns')} SET {qi('PendingJson')} = ? WHERE {qi('Id')} = ?", [_dump(kept), run_id])
+            return "recorded"
 
         return await self._tx(go)
 
@@ -1077,11 +1095,27 @@ class SqlFlowsStore(FlowsStore):
     async def save_run(self, run, claim_token, insert_steps=None, update_steps=None):
         async def go(db: CliSqlSession, t: Table, q: Quote) -> bool:
             hint, suffix = _lock(db.dialect)
-            held = await db.query(f"SELECT {q('Id')} FROM {t('FlowRuns')}{hint} WHERE {q('Id')} = ? AND {q('ClaimToken')} = ?{suffix}", [run["id"], claim_token])
+            held = await db.query(f"SELECT {q('Id')}, {q('PendingJson')} FROM {t('FlowRuns')}{hint} WHERE {q('Id')} = ? AND {q('ClaimToken')} = ?{suffix}", [run["id"], claim_token])
             if not held:
                 return False
+            # A signal that came while the step executed is handed to it as it parks, in this same write (one order of the two always sees the other);
+            # kept signals go with a finished run
+            kept = _json(held[0]["PendingJson"], [])
+            row = run
+            pending: Any = "unchanged"
+            if kept and run["status"] in FINISHED_RUN_STATUSES:
+                pending = None
+            elif kept and run["status"] == "waiting":
+                tok = run["state"]["tokens"][0] if run["state"]["tokens"] else None
+                at = next((i for i, k in enumerate(kept) if k["nodeId"] == tok["nodeId"] and k["visit"] == tok["visit"]), -1) if tok and tok.get("signal") and not tok.get("result") else -1
+                if at >= 0:
+                    tok["result"] = kept.pop(at)["result"]
+                    row = {**run, "wakeAt": "1970-01-01T00:00:00.000Z"}
+                    pending = _dump(kept) if kept else None
             # CancelRequested is written only by request_cancel: a cancel made while the run works is not overwritten
-            fields = [(n, v) for n, v in self._run_fields(run) if n != "CancelRequested"]
+            fields = [(n, v) for n, v in self._run_fields(row) if n != "CancelRequested"]
+            if pending != "unchanged":
+                fields.append(("PendingJson", pending))
             await db.query(f"UPDATE {t('FlowRuns')} SET {', '.join(f'{q(n)} = ?' for n, _ in fields)} WHERE {q('Id')} = ?", [*(v for _, v in fields), run["id"]])
             inserts = insert_steps or []
             if inserts:
