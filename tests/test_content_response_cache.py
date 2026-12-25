@@ -102,3 +102,33 @@ def test_the_cache_key_uses_the_forwarded_host_only_when_the_proxy_is_trusted():
     assert CliResponseCacheMiddleware.request_host(scope, headers) == "site.example"
     App.state.qcli_trust_proxy = False
     assert CliResponseCacheMiddleware.request_host(scope, headers) == "internal"
+
+
+async def test_an_answer_that_will_not_be_stored_is_streamed_at_once_not_held_until_its_end():
+    import asyncio
+
+    from qodalis_cli_server_abstractions import CliResponseCacheMiddleware
+    from qodalis_cli_server_abstractions.cache import MemoryCacheStore
+    from qodalis_cli.cache import CliCache
+
+    release = asyncio.Event()
+
+    async def app(scope, receive, send):
+        await send({"type": "http.response.start", "status": 200, "headers": [(b"content-type", b"text/event-stream"), (b"cache-control", b"no-store")]})
+        await send({"type": "http.response.body", "body": b"data: 1\n\n", "more_body": True})
+        await release.wait()
+        await send({"type": "http.response.body", "body": b"", "more_body": False})
+
+    sent: list = []
+
+    async def send(message):
+        sent.append(message)
+
+    cache = CliCache(MemoryCacheStore())
+    middleware = CliResponseCacheMiddleware(app, cache=cache, ttl=60)
+    scope = {"type": "http", "method": "GET", "path": "/events", "raw_path": b"/events", "query_string": b"", "headers": [(b"host", b"h")]}
+    task = asyncio.ensure_future(middleware(scope, None, send))
+    await asyncio.sleep(0.05)
+    assert [m["type"] for m in sent] == ["http.response.start", "http.response.body"]  # before the answer ended
+    release.set()
+    await task
