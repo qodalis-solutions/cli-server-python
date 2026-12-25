@@ -75,6 +75,7 @@ class JobDefinitionsService:
         #: Starts skipped for lack of a permission (counted, each job and type warned once).
         self.skipped = 0
         self._warned_skips: set[str] = set()
+        self._event_locks: dict[str, asyncio.Lock] = {}
         self.audit_log = audit
         self.clock = clock or (lambda: datetime.datetime.now(datetime.UTC))
         self.runtimes: dict[str, _Registered] = {}
@@ -288,13 +289,22 @@ class JobDefinitionsService:
                 except Exception as err:  # noqa: BLE001
                     logger.warning("jobs: the filter of %s failed on %s: %s", name, event.type, err)
                     continue
-            registered.job.last_event = {"type": event.type, **({"id": event.id} if event.id else {}), "data": data, "timestamp": event.timestamp, "source": event.source}
-            try:
-                await self.scheduler.trigger(jid)
-            except (KeyError, InvalidOperationError, InvalidInputError) as err:
-                logger.debug("jobs: %s was not started by %s: %s", name, event.type, err)
-            except Exception as err:  # noqa: BLE001
-                failure = failure or err
+            # The event reaches its own run: starts for one job are taken one at a time, each waits until its run took the event
+            lock = self._event_locks.setdefault(jid, asyncio.Lock())
+            async with lock:
+                registered.job.last_event = {"type": event.type, **({"id": event.id} if event.id else {}), "data": data, "timestamp": event.timestamp, "source": event.source}
+                try:
+                    await self.scheduler.trigger(jid)
+                    for _ in range(200):
+                        if registered.job.last_event is None:
+                            break
+                        await asyncio.sleep(0.01)
+                except (KeyError, InvalidOperationError, InvalidInputError) as err:
+                    logger.debug("jobs: %s was not started by %s: %s", name, event.type, err)
+                except Exception as err:  # noqa: BLE001
+                    failure = failure or err
+                finally:
+                    registered.job.last_event = None
         if failure is not None:
             raise failure
 
