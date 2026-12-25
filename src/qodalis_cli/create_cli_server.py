@@ -216,6 +216,8 @@ class CliServerOptions:
     #: ``{"transport": "memory" | "database" | "rabbitmq"}``: the transport events travel over (env ``QCLI_EVENTS_TRANSPORT``); the last two need
     #: their plugin mounted.
     events: dict[str, Any] | None = None
+    #: Keep the event numbers behind ``GET /events/stats`` (per type and per subscriber, a history; default true; env ``QCLI_EVENT_STATS=0`` turns them off).
+    event_stats: bool | None = None
     #: The cache (contract section 11): ``{"backend": "memory" | "redis" | "hybrid", "max_entries", "max_bytes", "default_ttl", "max_entry_bytes"}``.  The backend
     #: is the mounted store plugin (``cache-redis``) when unset, else memory (env ``QCLI_CACHE_BACKEND``, ``QCLI_CACHE_MAX_ENTRIES``,
     #: ``QCLI_CACHE_MAX_BYTES``, ``QCLI_CACHE_DEFAULT_TTL``).
@@ -943,7 +945,10 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
         _keep(asyncio.ensure_future(sink(AuditEntry(event=event, username=name, details=details, actor=name))))
 
     custom_event_types = CustomEventTypes(event_catalog, lambda: builder.config_registry.default_store, audit_event)
-    event_bus = CliEventBus(catalog=lambda: event_catalog, instance_id=instance_id, health=_EventsHealth())
+    event_bus = CliEventBus(
+        catalog=lambda: event_catalog, instance_id=instance_id, health=_EventsHealth(),
+        stats=opts.event_stats if opts.event_stats is not None else os.environ.get("QCLI_EVENT_STATS", "").strip() != "0",
+    )
     event_socket_manager = CliEventSocketManager(sockets=opts.sockets, instance_id=instance_id)
     cache_options = opts.cache or {}
     wanted_cache_backend = (cache_options.get("backend") or os.environ.get("QCLI_CACHE_BACKEND", "")).strip().lower()
@@ -980,8 +985,12 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
     event_socket_manager.set_event_bus(event_bus)
     event_socket_manager.set_schema_lookup(lambda type_: (lambda e: e.schema if e else None)(event_catalog.find(type_)))
     event_socket_manager.attach(event_bus)
+    event_socket_manager.set_stats(event_bus.stats)
     # Who reacts to events (contract 26): plugins register what their catch-all groups do; the bus and the sockets give the rest
-    event_subscribers = CliEventSubscribersRegistry(lambda: event_bus, event_socket_manager.get_subscription_patterns)
+    event_subscribers = CliEventSubscribersRegistry(
+        lambda: event_bus, event_socket_manager.get_subscription_patterns,
+        counter=lambda source, kind, id_, outcome: event_bus.count_subscriber(source, kind, id_, outcome),
+    )
     # A user, group, token or session changed: the sockets of that user resolve their permissions again now (and every 30 s anyway)
     for pattern in ("user:*", "group:*", "token:*", "session:*"):
         event_bus.subscribe(
