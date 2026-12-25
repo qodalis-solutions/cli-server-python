@@ -24,6 +24,11 @@ from .test_flows_steps import e2e
 from .test_flows_store import Recording
 
 
+# One xdist worker runs the whole file, one test after the other (``--dist loadgroup``, set in conftest.py): the timing bounds below are wide
+# enough for a machine that is loaded by the other workers.
+pytestmark = pytest.mark.xdist_group("flows-performance")
+
+
 def kind(sql: str) -> str:
     return sql.strip().split()[0].upper()
 
@@ -77,7 +82,9 @@ async def run_once(e, flow_id: str) -> list[str]:
 
 
 async def test_statements_per_run_50_inline_steps_are_one_checkpoint_transaction_10_steps_with_side_effects_a_checkpoint_before_and_after_each():
-    e = await rig()
+    # The idle worker polls once per interval, and a poll is some statements: with a short interval the count of a run grows with the time it takes on a
+    # loaded machine.  A long interval keeps the polls out; the start of a run wakes the worker (see the backlog test), so the run itself needs none.
+    e = await rig(interval=3_600_000)
     pure = await e.publish("pure", steps_chain("perf.pure", 50), False)
     slow = await e.publish("slow", steps_chain("perf.touch", 10), False)
     pure_statements = await run_once(e, pure["id"])
@@ -91,7 +98,9 @@ async def test_statements_per_run_50_inline_steps_are_one_checkpoint_transaction
     # (the polls of the idle worker, which the 20 ms interval makes between the claim and the end, are not the run's own)
     # (nor are the reads that answer "what is it waiting for" while a polling client sees the run queued: the run view counts the flow's active runs)
     own = [x for x in pure_statements if not x.lstrip().startswith('SELECT * FROM (SELECT "Id", "FlowId", "Status", "CancelRequested"')
-           and not (x.lstrip().startswith('SELECT "FlowId", COUNT(*)') and '"Status" IN (?, ?)' in x)]
+           and not (x.lstrip().startswith('SELECT "FlowId", COUNT(*)') and '"Status" IN (?, ?)' in x)
+           # (nor the polling client's own reads of the run row, one every 10 ms in run_once: their number is the time the run took)
+           and x.strip() != 'SELECT * FROM "QcliFlowRuns" WHERE "Id" = ?']
     assert len(own) <= 30
     assert len([s for s in pure_statements if s.lstrip().startswith("INSERT INTO") and "QcliFlowRunSteps" in s]) == 1
     # A step with side effects: a checkpoint before it (its running row) and one when it finishes, the last two merge with the end
@@ -144,6 +153,8 @@ async def test_the_trigger_path_reads_no_document_matching_events_cost_one_dedup
     await until(lambda: _run_total(e, 500))
     await e.triggers.flush()
     assert e.triggers.dropped == 0
+    # the counter read of the last batch follows its insert inside the same delivery: let that delivery end before counting
+    await until(lambda: _counted_every_batch(e))
     # (without the test's own polling of the run count)
     statements = [s for s in e.rec.statements if not re.match(r'^SELECT COUNT\(\*\) AS "N" FROM "QcliFlowRuns"', s.strip()) and 'ORDER BY "CreatedAt" DESC, "Id" DESC LIMIT' not in s]
     # Reads: the dedup keys of a batch, and the grouped counters of the flows it touched; never a flow, version or run row
@@ -164,6 +175,11 @@ async def test_the_trigger_path_reads_no_document_matching_events_cost_one_dedup
     # one transaction per delivered batch
     assert len([s for s in statements if kind(s) == "BEGIN"]) <= batches + 2
     await e.stop()
+
+
+def _counted_every_batch(e) -> bool:
+    reads = [s.strip() for s in e.rec.statements if kind(s) == "SELECT"]
+    return len([r for r in reads if r.startswith('SELECT "FlowId", "Status", COUNT')]) >= len([r for r in reads if r.startswith('SELECT "DedupKey"')])
 
 
 async def _run_total(e, n: int) -> bool:
@@ -209,7 +225,7 @@ async def test_a_backlog_is_drained_without_waiting_for_the_poll_200_queued_runs
         return True if total == 200 else None
 
     await e.wait_for(done, 20_000)
-    assert loop.time() - began < 10
+    assert loop.time() - began < 30  # the poll interval is a minute: a loaded machine is slow, a missed wake-up is 60 s
     await e.stop()
 
 
@@ -323,7 +339,7 @@ class _SlowSqlite(sqlite3.Connection):
         if self.slow:
             import time
 
-            time.sleep(0.2)
+            time.sleep(0.4)
         return super().execute(*args, **kwargs)
 
 
@@ -351,13 +367,13 @@ async def test_a_slow_database_call_does_not_stall_the_event_loop_during_a_claim
     db.slow = True
     began = time.monotonic()
     claimed = await store.claim_runs(iso(e.time.ms), 5, "t", iso(e.time.ms + 60_000), lambda _f: 10)
-    assert len(claimed) == 1 and time.monotonic() - began >= 0.2  # the claim really was slow
+    assert len(claimed) == 1 and time.monotonic() - began >= 0.4  # the claim really was slow
     began = time.monotonic()
     saved = await store.save_run({**claimed[0], "status": "running", "claimToken": "t"}, "t", [], [])
     assert saved and time.monotonic() - began >= 0.0
     # the claim and the checkpoint each made at least one slow statement; the loop kept ticking through them
     stop.set()
     await task
-    assert len(gaps) > 10 and max(gaps) < 0.05, max(gaps)
+    assert len(gaps) > 10 and max(gaps) < 0.3, max(gaps)  # a blocked loop would stall for the 0.4 s of one statement
     assert run["id"] == claimed[0]["id"]
     db.close()
