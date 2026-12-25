@@ -291,9 +291,14 @@ output: result.body.id         # optional; default: the whole result
   list whose texts are templates over the same (`output: { id: "{{ result.body.id }}" }`): the expression language has no object
   literal. `result` is `{ exitCode, outputs, text }` (command), `{ status, headers, body }` (http) or `{ runId, status, output }`
   (flow; `wait: false` answers `{ runId, status: started }`).
-- **Permissions**: an action has no identity, it runs as the flow that uses it. The step needs `http:request` (http) or
-  `flows:run` (flow) in the flow's `permissions`; a command is checked against them when it runs. `POST /actions/{id}/test` runs
-  the action as the caller and needs `flows:run` and the same permission, so a test cannot do what the caller may not.
+- **Permissions**: an action has no identity, it runs as the flow (or job) that uses it, and has a permission list of its own,
+  `permissions` (default none; `permissions: [http:request]` in YAML). Inside the action a permission is held only when the flow
+  or job **and** the action's list both hold it, so an action with an empty list runs nothing that needs a permission, and editing
+  an action never does more than its editor may: creating or updating one needs every permission it lists (403
+  `permission_escalation`). The step also needs `http:request` (http) or `flows:run` (flow) in the flow's `permissions`.
+  `POST /actions/{id}/test` runs the action as the caller (needs `flows:run` and the same permission; for the flow kind the caller
+  must be a runner of the target flow), so a test cannot do what the caller may not. `GET /actions` and the step catalog
+  (`actionPermissions`) return the list.
 - A failure keeps its code (`http_status`, `command_failed`, `permission_denied`, ...) and output, so the error branch works as for
   the built-in actions. A flow may use an action before it is saved on this server: the type is then `unknown_type`.
 - Not versioned with the flow: a run uses the action as it is when the step runs. Deleting one a flow uses answers 409 `in_use`
@@ -310,6 +315,34 @@ output: result.body.id         # optional; default: the whole result
   other instances look at one cheap stamp every 30 seconds (`setActionRefresh(ms)`).
 - **In code**: `CliFlowsBuilder().add_action({"name": "greet", "inputs": [...], "run": {"type": "command", "commands": ["echo Hello, {{ input.name }}"]}})`.
   It has origin `code`: listed, usable, read-only (409 `code_action` on update and delete) and its name cannot be taken by a stored one.
+
+## Rules of the code review (2026-12-25)
+
+- **Drafts and runners**: running a draft needs every permission the draft declares (403 `permission_escalation`), as publishing
+  does. Runners are those of the latest published version whatever version is run, and retry checks them (403 `not_runner`). A
+  flow named by a template (`run_flow`, an action or job of kind flow) cannot be checked when saved, so at run time it only starts
+  a flow that names no runners (`permission_denied` otherwise).
+- **Secrets**: `secrets.NAME` (or `secrets["NAME"]`) is read only as that bare reference, alone inside its `{{ }}`: a function,
+  operator or index around it is `secret_expression` (and the evaluator refuses it at run time). Only steps that send a value out
+  can read it (`action.http`, `action.command`, `messaging.send`, `databases.query`, a custom action's `run`, the HTTP and command
+  kinds of runtime jobs); anywhere else it is `secret_not_allowed` and the root is absent. A webhook's `secret` is exactly
+  `{{ secrets.NAME }}` (`secret_literal` otherwise); a missing one answers 503 `not_configured`.
+- **Commands**: the command line is split into words before values go in, each value stays inside its word, and a word that is
+  one value and renders to text starting with `-` (not a number) fails the step with `config_error` ("a value cannot be a flag").
+- **SQL**: the `sql` of `databases.query` is never a template (`sql_template`); values go in `parameters`. The read-only check
+  reads each dialect's quoting (PostgreSQL `$$` and `E'...'`, MySQL backslashes and comments, SQL Server brackets) and refuses what
+  it cannot read with certainty; PostgreSQL reads go as one statement (extended protocol); SQL Server refuses `openquery`,
+  `openrowset`, `opendatasource` and `xp_`/`sp_` names.
+- **Events**: `events publish` and `publish_event` cannot publish a type another plugin declares unless the declaration says
+  `publishable=True` (`reserved_event_type`).
+- **Webhook**: an unknown token leaves no rate-limit entry (the map is swept of expired entries), the body is read only after the
+  token and flow checks passed and at most 256 KB (413), and text that is not JSON, nested too deep included, is 400 `invalid_json`.
+- **Engine**: `maxRunDays` bounds every wait (a signal wait without a deadline times out); a cancel is never lost when a step
+  parks; `maxRunSeconds` counts active time across claims (`state.activeMs`); what a run's end owes others (tasks, children,
+  parent) is done before its final save and a parent also looks at its child every 5 minutes; a subflow is started once per step
+  visit (key `<parent run>:<step>:<visit>`); a loop entered from outside its own body starts over; tasks go with their runs; the
+  flow's row is written at a run's start and end only; on PostgreSQL, MySQL and SQL Server the claim counts the slots under a lock
+  on the flows concerned, so `maxConcurrentRuns` holds across instances. Event waits still live in the memory of one instance.
 
 ## Flows from files and code
 
