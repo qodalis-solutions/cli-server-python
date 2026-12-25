@@ -13,7 +13,7 @@ from qodalis_cli_server_abstractions import CliModule, CliRoutePermission, IAudi
 from .commands import CliDatabasesCommandProcessor
 from .console_page import databases_page
 from .controller import create_databases_router
-from .databases import DATABASES_READ, DATABASES_MIGRATE, CliDatabases
+from .databases import DATABASES_READ, DATABASES_MIGRATE, DATABASES_QUERY, CliDatabases
 from .runner import CliMigrationDatabaseOptions, CliMigrationRun, CliMigrationRunner, CliMigrationRunOptions
 from .sources import CliMigration, CliMigrationSource, code_source, sql_folder_source
 from .events import DATABASES_EVENTS
@@ -24,6 +24,7 @@ DATABASES_PREFIX = "/api/v1/qcli/databases"
 DATABASES_PERMISSION_ENTRIES: list[dict[str, str]] = [
     {"name": DATABASES_READ, "description": "See databases, their stats and migrations", "group": "Databases"},
     {"name": DATABASES_MIGRATE, "description": "Apply and roll back database migrations", "group": "Databases"},
+    {"name": DATABASES_QUERY, "description": "Run read-only queries on a connection", "group": "Databases"},
 ]
 
 _DATABASE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
