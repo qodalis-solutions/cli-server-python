@@ -117,3 +117,32 @@ async def test_a_plugin_reaches_only_its_own_namespace_of_cache_local_too():
     assert await root.local.get("plug:k") == 1 and await view.local.get("k") == 1
     await root.local.set("other:k", 2)
     assert await view.local.get("other:k") is CACHE_MISS and await view.local.get("../other:k") is CACHE_MISS
+
+
+# ------------------------------------------------------------------ sockets (23)
+
+
+def _closed_with(client, path, headers):
+    from starlette.websockets import WebSocketDisconnect
+
+    try:
+        with client.websocket_connect(path, headers=headers) as ws:
+            ws.receive_text()
+    except WebSocketDisconnect as err:
+        return err.code
+    except Exception as err:  # noqa: BLE001 - a refused upgrade (HTTP 403)
+        return getattr(err, "code", "refused")
+    return None
+
+
+def test_a_cross_site_upgrade_to_the_logs_and_shell_sockets_is_refused_on_a_server_without_sign_in_or_allowed_origins():
+    from qodalis_cli import CliServerOptions, create_cli_server
+    from qodalis_cli.services.cli_shell_session_manager import CliShellOptions
+
+    cli = create_cli_server(CliServerOptions(enable_shell=True, shell=CliShellOptions(allow_anonymous=True)))
+    with TestClient(cli.app) as c:
+        for path in ("/ws/v1/qcli/logs", "/ws/v1/qcli/shell"):
+            assert _closed_with(c, path, {"Origin": "https://evil.example"}) == 4403, path
+        # the server's own origin and a client that sends no Origin are not cross-site
+        assert _closed_with(c, "/ws/v1/qcli/logs", {"Origin": "http://testserver"}) != 4403
+        assert _closed_with(c, "/ws/v1/qcli/logs", {}) != 4403
