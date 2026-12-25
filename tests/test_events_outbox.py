@@ -12,6 +12,9 @@ from qodalis_cli.services.cli_event_bus import CliEventBus
 from qodalis_cli_databases import CliDatabases, CliMigrationDatabaseOptions, CliMigrationRunner, postgres_connection, sqlite_connection
 from qodalis_cli_server_abstractions import CliEventAudience, CliEventPublishOptions
 
+# One xdist worker runs the whole file (``--dist loadgroup``): the PostgreSQL relay takes an advisory lock of the whole database: two workers running these tests at once make relay_once answer 0 for the one that lost it.
+pytestmark = pytest.mark.xdist_group("events-outbox")
+
 PG = os.environ.get("QCLI_TEST_POSTGRES")
 
 
