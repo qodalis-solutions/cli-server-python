@@ -411,3 +411,23 @@ async def test_an_unsigned_message_with_an_attempts_header_that_is_not_a_number_
         await until(lambda: handled == ["t:after"])
     finally:
         await connection.close()
+
+
+def test_a_broadcast_stamped_in_the_future_is_not_fresh_and_an_old_one_is_a_replay():
+    from qodalis_cli_events_rabbitmq.transport import broadcast_age_problem
+
+    assert broadcast_age_problem(1_000, 300_000) is None
+    assert broadcast_age_problem(-30_000, 300_000) is None  # clock skew
+    assert broadcast_age_problem(-3_600_000, 300_000) == "future"
+    assert broadcast_age_problem(301_000, 300_000) == "old"
+
+
+def test_decoding_refuses_a_time_that_is_not_iso_8601_and_hops_beyond_the_bound():
+    from qodalis_cli_server_abstractions.events.wire import cloud_event_to_event
+
+    good = {"specversion": "1.0", "id": "1", "type": "a:b", "time": "2026-12-25T10:00:00.000Z", "source": "qcli/x", "data": {}}
+    assert cloud_event_to_event(good)[0] is not None
+    assert cloud_event_to_event({**good, "time": "yesterday"})[0] is None
+    assert cloud_event_to_event({**good, "time": "2026-12-25"})[0] is None
+    assert cloud_event_to_event({**good, "qclihops": 2000})[0] is None
+    assert cloud_event_to_event({**good, "qclihops": 16})[0] is not None

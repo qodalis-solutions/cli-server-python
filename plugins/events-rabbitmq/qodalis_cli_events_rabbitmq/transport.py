@@ -54,6 +54,23 @@ def _cut(err: Any) -> str:
     return (str(err) or err.__class__.__name__)[:MAX_ERROR_CHARS]
 
 
+#: How far ahead of this clock a broadcast may be stamped (clock skew between copies).
+BROADCAST_FUTURE_SKEW_MS = 60_000
+#: Broadcasts waiting for this copy's subscribers; beyond it a broadcast is dropped and counted.
+MAX_PENDING_BROADCASTS = 10_000
+#: How long one broadcast subscriber may take.
+BROADCAST_HANDLER_SECONDS = 30.0
+
+
+def broadcast_age_problem(age_ms: float, max_age_ms: float) -> Optional[str]:
+    """Why a signed broadcast is not delivered by its ``time``: too old (a replay), or stamped in the future beyond the clock skew; ``None`` when it is fresh."""
+    if not age_ms <= max_age_ms:
+        return "old"
+    if age_ms < -BROADCAST_FUTURE_SKEW_MS:
+        return "future"
+    return None
+
+
 def _attempts_of(msg: Any) -> int:
     """The attempts a message has had; a header that is missing or not a whole number counts as 0 (the publisher may be hostile)."""
     try:
@@ -104,6 +121,8 @@ class RabbitEventTransport:
         self._running: set = set()
         self._stopped = False
         self._tasks: set = set()
+        self._broadcasts: asyncio.Queue = asyncio.Queue(MAX_PENDING_BROADCASTS)
+        self._broadcast_worker: Optional[asyncio.Task] = None
         #: Broadcast messages dropped for a bad signature (counted, never delivered).
         self.dropped_broadcasts = 0
 
@@ -167,7 +186,7 @@ class RabbitEventTransport:
         self._admin = await connection.channel()
         self._exchange = await self._publisher.declare_exchange(self.exchange_name, "topic", durable=True)
         await self._open_instance_queue(connection)
-        for runtime in self._groups.values():
+        for runtime in list(self._groups.values()):
             await self._attach(runtime)
         if self._host:
             self._host.health_ok()
@@ -198,18 +217,27 @@ class RabbitEventTransport:
         self._stopped = True
         for task in list(self._tasks):
             task.cancel()
-        for runtime in self._groups.values():
+        if self._broadcast_worker is not None:
+            self._broadcast_worker.cancel()
+            self._running.discard(self._broadcast_worker)
+        for runtime in list(self._groups.values()):
             await self._cancel(runtime)
         if self._running:
             await asyncio.wait(list(self._running), timeout=self.stop_wait_ms / 1000)
         await asyncio.gather(*self._tasks, return_exceptions=True)
-        for runtime in self._groups.values():
+        for runtime in list(self._groups.values()):
             runtime.channel = runtime.queue = runtime.consumer_tag = None
         await self._close_connection()
 
     async def idle(self) -> None:
-        while self._running:
-            await asyncio.gather(*list(self._running), return_exceptions=True)
+        while True:
+            others = [t for t in self._running if t is not self._broadcast_worker]
+            if not others and self._broadcasts.empty():
+                return
+            if others:
+                await asyncio.gather(*others, return_exceptions=True)
+            else:
+                await asyncio.sleep(0.01)
 
     def _track(self, coroutine: Any) -> "asyncio.Task":
         task = asyncio.get_running_loop().create_task(coroutine)
@@ -278,20 +306,32 @@ class RabbitEventTransport:
                 age = datetime.now(timezone.utc).timestamp() * 1000 - datetime.fromisoformat(event.timestamp.replace("Z", "+00:00")).timestamp() * 1000
             except ValueError:
                 age = float("inf")
-            if not age <= self.max_broadcast_age_ms:
+            problem = broadcast_age_problem(age, self.max_broadcast_age_ms)
+            if problem is not None:
                 self.dropped_broadcasts += 1
-                self._host.log_warn(f"a broadcast event older than {self.max_broadcast_age_ms / 1000:g} seconds was dropped ({self.dropped_broadcasts} dropped so far)")  # type: ignore[union-attr]
+                what = f"older than {self.max_broadcast_age_ms / 1000:g} seconds" if problem == "old" else "stamped in the future"
+                self._host.log_warn(f"a broadcast event {what} was dropped ({self.dropped_broadcasts} dropped so far)")  # type: ignore[union-attr]
                 return
+            # In order, one at a time, with a bound: a slow subscriber makes the queue grow only to a limit, beyond it a broadcast is dropped and counted
+            try:
+                self._broadcasts.put_nowait(event)
+            except asyncio.QueueFull:
+                self.dropped_broadcasts += 1
+                self._host.log_warn(f"a broadcast event was dropped: {MAX_PENDING_BROADCASTS} wait for the subscribers ({self.dropped_broadcasts} dropped so far)")  # type: ignore[union-attr]
 
-            async def deliver() -> None:
-                try:
-                    await self._host.deliver_broadcast(event)  # type: ignore[union-attr]
-                except Exception as err:  # noqa: BLE001
-                    self._host.log_warn(f"a broadcast subscriber failed for {event.type}: {_cut(err)}")  # type: ignore[union-attr]
-
-            self._track(deliver())
-
+        if self._broadcast_worker is None or self._broadcast_worker.done():
+            self._broadcast_worker = self._track(self._deliver_broadcasts())
         self._instance_consumer = await queue.consume(on_message, no_ack=True)
+
+    async def _deliver_broadcasts(self) -> None:
+        while True:
+            event = await self._broadcasts.get()
+            try:
+                await asyncio.wait_for(self._host.deliver_broadcast(event), BROADCAST_HANDLER_SECONDS)  # type: ignore[union-attr]
+            except asyncio.CancelledError:
+                raise
+            except Exception as err:  # noqa: BLE001
+                self._host.log_warn(f"a broadcast subscriber failed for {event.type}: {_cut(err)}")  # type: ignore[union-attr]
 
     # -- groups -------------------------------------------------------------------------------------------------------------
 
