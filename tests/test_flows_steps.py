@@ -249,7 +249,13 @@ async def test_http_the_policy_timeout_of_the_node_reaches_the_call(server):
 
 
 async def test_http_a_network_failure_is_http_error(server):
-    dead = f"http://127.0.0.1:{server.server_address[1] + 1}/"
+    # a local port nobody listens on: bound once to get a free number, then closed, so the connection is refused on this machine only
+    import socket
+
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    dead = f"http://127.0.0.1:{port}/"
     assert (await fails(http_step()(step_ctx({"url": dead})))).code == "http_error"
 
 
