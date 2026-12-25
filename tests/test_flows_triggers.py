@@ -536,7 +536,9 @@ async def test_dispose_unsubscribes_drops_what_is_queued_and_leaves_no_timer():
     await e.emit("a:b")
     await e.triggers.dispose()
     assert e.time.pending == 0
-    await e.emit("a:b")
+    # a delivery that still arrives is refused (the transport delivers it again after a restart), never acknowledged as done
+    with pytest.raises(RuntimeError, match="stopping"):
+        await e.emit("a:b")
     await e.time.advance(60_000)
     # the first was stored with its delivery; nothing starts after dispose
     assert len(await e.runs(flow["id"])) == 1
@@ -664,3 +666,12 @@ async def test_the_service_reads_the_limits_from_the_flow_columns_overlap_skip_a
     with pytest.raises(FlowsError) as info:
         await e.service.start_run(flow["id"], {}, SYSTEM_CALLER)
     assert (info.value.status, info.value.code) == (409, "flow_busy")
+
+
+async def test_a_batch_that_arrives_while_the_triggers_are_disposed_raises_so_the_transport_delivers_it_again_never_returns_as_if_done():
+    e = await env()
+    await e.event_flow("a:b")
+    await e.triggers.start()
+    await e.triggers.dispose()
+    with pytest.raises(RuntimeError, match="stopping"):
+        await e.triggers._start_from_events([])

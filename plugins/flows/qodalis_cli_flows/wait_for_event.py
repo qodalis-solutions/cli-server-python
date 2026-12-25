@@ -147,9 +147,10 @@ class EventWaiters:
     # -- events -------------------------------------------------------------------------------------------------------------
 
     async def _collect(self, events: list[Any]) -> None:
-        """One call of the batch group: what the transport had ready (at most 200 events), in one read of the waits.  No timer."""
+        """One call of the batch group: what the transport had ready (at most 200 events), in one read of the waits.  No timer.  A handler that is
+        stopping raises, so the events are delivered again (contract 22)."""
         if self._disposed:
-            return
+            raise RuntimeError("flows is stopping: the events are delivered again")
         relevant = []
         for event in events:
             declared = self.events(event.type) if self.events else None
