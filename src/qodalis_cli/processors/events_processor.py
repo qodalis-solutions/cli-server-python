@@ -270,8 +270,8 @@ class EventsTailProcessor(CliCommandProcessor, ICliStreamCommandProcessor):
     value_required: Optional[bool] = False
     required_permissions = [READ]
 
-    #: How often the tailing caller is resolved again (seconds): a session that ended, a user disabled or a permission removed reaches the stream by then.
-    refresh_seconds = 30.0
+    #: How often the tailing caller is resolved again (seconds), and again on every user, group, token and session event: a session that ended, a user disabled or a permission removed reaches the stream by then.
+    refresh_seconds = 60.0
 
     def __init__(self, catalog: CliEventCatalog, bus: Callable[[], Optional[CliEventBus]], revalidate: Optional[Callable[[], Optional[Callable[[Any], Any]]]] = None) -> None:
         self._catalog = catalog
@@ -309,30 +309,43 @@ class EventsTailProcessor(CliCommandProcessor, ICliStreamCommandProcessor):
         stop = cancellation_event if cancellation_event is not None else asyncio.Event()
         revalidate = self._revalidate() if self._revalidate else None
 
-        async def refresh() -> None:
-            """The caller is resolved again every ``refresh_seconds``: the stream follows its permissions as they are now and ends with its session."""
+        async def resolve_again() -> bool:
+            """Resolves the caller again: the stream follows its permissions as they are now and ends with its session.  False when it ended."""
+            try:
+                fresh = await revalidate(auth)  # type: ignore[misc]
+            except Exception:  # noqa: BLE001 - a store that fails is tried again next time
+                return True
+            if fresh is None:
+                emit({"type": "text", "value": "Error: the session ended"})
+                stop.set()
+                return False
+            apply(fresh)
+            return True
+
+        def apply(fresh: Any) -> None:
+            user = getattr(fresh, "user", None)
+            state["tailer"] = CliCaller(user_id=getattr(user, "id", None) or (tailer.user_id if tailer else ""), user_name=getattr(user, "name", "") or (tailer.user_name if tailer else ""),
+                                        permissions=list(getattr(fresh, "permissions", None) or []), session_id=tailer.session_id if tailer else None)
+            state["admin"] = has_cli_permission(state["tailer"].permissions, ADMIN)
+
+        async def every() -> None:
             while True:
                 await asyncio.sleep(self.refresh_seconds)
-                try:
-                    fresh = await revalidate(auth)  # type: ignore[misc]
-                except Exception:  # noqa: BLE001 - a store that fails is tried again next time
-                    continue
-                if fresh is None:
-                    emit({"type": "text", "value": "Error: the session ended"})
-                    stop.set()
+                if not await resolve_again():
                     return
-                user = getattr(fresh, "user", None)
-                state["tailer"] = CliCaller(user_id=getattr(user, "id", None) or (tailer.user_id if tailer else ""), user_name=getattr(user, "name", "") or (tailer.user_name if tailer else ""),
-                                            permissions=list(getattr(fresh, "permissions", None) or []), session_id=tailer.session_id if tailer else None)
-                state["admin"] = has_cli_permission(state["tailer"].permissions, ADMIN)
 
-        refresher = asyncio.ensure_future(refresh()) if revalidate is not None and auth is not None else None
+        def on_change(event: CliEvent) -> None:
+            asyncio.ensure_future(resolve_again())
+
+        active = revalidate is not None and auth is not None
+        refresher = asyncio.ensure_future(every()) if active else None
+        changes = [bus.subscribe(p, on_change) for p in ("user:*", "group:*", "token:*", "session:*")] if active else []
         try:
             await stop.wait()
         finally:
             if refresher is not None:
                 refresher.cancel()
-            for off in offs:
+            for off in [*offs, *changes]:
                 off()
         return 0
 

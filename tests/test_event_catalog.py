@@ -209,3 +209,43 @@ def test_tail_refuses_more_than_20_patterns():
     command = CliProcessCommand(command="tail", value=" ".join(f"a{i}:*" for i in range(21)), chain_commands=[], args={"_": [f"a{i}:*" for i in range(21)]}, data=None)
     assert asyncio.run(tail.handle_stream_async(command, emitted.append, asyncio.Event())) == 1
     assert "at most 20" in emitted[0]["value"]
+
+
+def test_events_tail_resolves_its_caller_again_on_a_user_event_without_waiting_for_the_timer():
+    import asyncio
+
+    from qodalis_cli.processors.events_processor import EventsTailProcessor
+    from qodalis_cli.services.cli_command_executor_service import command_auth
+    from qodalis_cli_server_abstractions import CliProcessCommand
+
+    async def scenario():
+        emitted: list = []
+        handlers: dict = {}
+
+        class Bus:
+            def subscribe(self, pattern, handler):
+                handlers[pattern] = handler
+                return lambda: None
+
+        async def revalidate(auth):
+            return None
+
+        class Auth:
+            class user:
+                id, name = "u1", "ann"
+
+            permissions = ["events:read"]
+            session = None
+
+        tail = EventsTailProcessor(CliEventCatalog(), lambda: Bus(), lambda: revalidate)
+        tail.refresh_seconds = 3600
+        command_auth.set(Auth())
+        stop = asyncio.Event()
+        command = CliProcessCommand(command="tail", value="", chain_commands=[], args={}, data=None)
+        task = asyncio.ensure_future(tail.handle_stream_async(command, emitted.append, stop))
+        await asyncio.sleep(0.05)
+        handlers["user:*"](CliEvent(id="e", type="user:updated", timestamp="2026-12-25T10:00:00.000Z", data={}, source="users"))
+        return await asyncio.wait_for(task, 2), emitted
+
+    code, emitted = asyncio.run(scenario())
+    assert code == 0 and any("session ended" in e["value"] for e in emitted)
