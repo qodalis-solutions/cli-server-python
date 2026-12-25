@@ -746,7 +746,8 @@ class FlowsService:
         active = await self.store.active_run_counts(queued_flows) if queued_flows else {}
         limits: dict[str, float] = {}
         for fid in queued_flows:
-            flow = await self.store.get_flow(fid)
+            # A flow with no active run has a free slot whatever its limit: its definition is not read
+            flow = await self.store.get_flow(fid) if active.get(fid, 0) > 0 else None
             limits[fid] = flow["limits"]["maxConcurrentRuns"] if flow else float("inf")
         items = []
         for r in result["items"]:
@@ -771,7 +772,7 @@ class FlowsService:
             version = await self.version_cache.get(run["flowId"], run["flowVersion"])
             definition = version["definition"] if version else None
         active = await self.store.active_run_counts([run["flowId"]]) if run["status"] == "queued" else None
-        flow = await self.store.get_flow(run["flowId"]) if run["status"] == "queued" else None
+        flow = await self.store.get_flow(run["flowId"]) if active and active.get(run["flowId"], 0) > 0 else None
         limit = flow["limits"]["maxConcurrentRuns"] if flow else float("inf")
         waiting = await waiting_for(run, self.store, self.clock, active, lambda _fid: limit, with_child=True)
         return {**run, "debug": run.get("debug") is True, "definition": definition, **({"waitingFor": waiting} if waiting else {})}
