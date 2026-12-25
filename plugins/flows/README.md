@@ -344,6 +344,35 @@ output: result.body.id         # optional; default: the whole result
   flow's row is written at a run's start and end only; on PostgreSQL, MySQL and SQL Server the claim counts the slots under a lock
   on the flows concerned, so `maxConcurrentRuns` holds across instances. Event waits still live in the memory of one instance.
 
+## Tracing and debugging a run
+
+- **Why a run waits** (every run): `GET /runs/{id}` and each item of `GET /runs` carry `waitingFor` while a run is `queued` or
+  `waiting`: `{ kind, nodeId?, since, until?, ref?, detail?, data? }` with `kind` one of `task`, `event`, `timer`, `retry`,
+  `subflow`, `debugger`, `queue` (the flow has `maxConcurrentRuns` active runs) and `worker` (queued for more than 10 seconds for no
+  other reason). The kind, the step, `since`, the reference, the line and the facts are columns of the run row (`WaitKind`,
+  `WaitNodeId`, `WaitSince`, `WaitRef`, `WaitDetail`, `WaitDataJson`, migration 7), written when the run parks and cleared by the claim
+  that resumes it; `queue` and `worker` are worked out when the answer is built. `detail` is an English line for terminals and logs;
+  `data` holds the same facts as fields, for a client that writes its own sentence: `task` `{ title, actors }`, `event`
+  `{ type, match }`, `retry` `{ attempt, maxAttempts, error }`, `subflow` `{ flow, status? }` (`status` on the single run only),
+  `debugger` `{ step }`, `queue` `{ active, max }`. It is at most 2 KB: `error` is cut at 200 characters, a long `match` or `actors`
+  becomes `{ "truncated": true }`. `GET /runs` filters with `waitingFor=<kinds>` (comma separated; `queue` and `worker` read the
+  queued runs in the query, so the total is right), `waitingOver=<duration>` and `debug=true|false`, and sorts the longest-waiting
+  first with `sort=waiting`.
+- **Debug runs**: `POST /flows/{id}/run` with `debug: true` (needs `flows:edit` besides `flows:run`) makes a run that records a
+  `trace` on each step row (column `TraceJson`, at most 64 KB; secrets masked): `evaluations` (each template or expression of the
+  step's config with the value it gave, at most 50), `vars`, `decision` (`if`, `switch`, a loop's turn, a task's outcome), `mocked`
+  and `events` (`started`, `retry scheduled`, `parked`, `resumed`, `timed out`, `aborted`, `mocked`). An ordinary run records
+  nothing and costs nothing more. The run has `debug: true` and the lists filter on it.
+- **Pause, step, mock**: the start also takes `pause` (`first` or `each`), `breakpoints` (step ids) and `mocks`
+  (`{ "<step>": { "port": "out", "output": {} } }`: the step is not executed and ends by that port with that output; an unknown
+  step or port is 400 `invalid_request`, a trigger, `end` and `fail` cannot be mocked); `fromRun` (also without `debug`) takes the
+  input and trigger payload of another run. A paused run is `waiting` with `waitingFor.kind = "debugger"`, nothing of the step has
+  run; the pause is a signal wait (it survives a restart and works across server copies) that ends by itself after one hour: the
+  run is cancelled with the error `debug_timeout`. `POST /runs/{id}/debug` (`flows:edit` and `flows:run`) with
+  `{ action: step | continue | stop, breakpoints?, mocks? }` answers it (409 `not_paused`, 409 `not_debug`); `step` runs the
+  step and pauses before the next, `continue` runs to the next breakpoint, a wait or the end, `stop` cancels. The options are kept in
+  the run's state (`state.debug`). The demo has `debug-me` to try it on.
+
 ## Flows from files and code
 
 A flow can live in a file, a folder, a package or code instead of the Console. Such a flow has `origin: code`: its source owns it and the Console
@@ -383,7 +412,9 @@ flows publish <name> [--note text] | flows enable <name> | flows disable <name>
 flows duplicate <name> --as <new-name>
 flows delete <name> --yes [--force]
 flows run <name> [--input '<json>'] [--draft] [--wait]     # --wait: the final status; exit code 1 unless completed
-flows runs [--flow name] [--status s] [--skip n] [--take n] | flows runs show|cancel|retry <id>
+flows run <name> --debug [--pause first|each] [--break <step>] [--mock '<step>=<port>[:<json>]'] [--from-run <id>]
+flows run show <id> | flows run trace <id> [--step <id>] | flows run debug <id> step|continue|stop
+flows runs [--flow name] [--status s] [--waiting-for kind] [--waiting-over 1h] [--debug] [--skip n] [--take n] | flows runs show|cancel|retry <id>
 flows runs prune --older 30d --yes
 flows sources | flows sources reload
 flows tasks [--all] [--status s] | flows tasks show|claim|release <id> | flows tasks complete <id> --outcome <name> [--values '<json>'] [--comment text]
@@ -400,7 +431,7 @@ list and are checked by the service.
 With MCP enabled on the server the plugin adds: `flows_list`, `flows_get`, `flows_steps`, `flows_sources`, `flows_schema`,
 `flows_check_yaml`, `flows_import`, `flows_export`, `flows_validate`, `flows_save_draft` (a definition object),
 `flows_publish`, `flows_set_enabled`, `flows_run` (`wait: true` waits up to 60 seconds and returns the steps' statuses),
-`flows_runs`, `flows_run_get` (with its first 100 steps), `flows_run_retry`, `flows_run_cancel`, the custom actions
+`flows_runs`, `flows_run_get` (with its first 100 steps), `flows_run_explain` (why a run failed or where it is stuck), `flows_run_retry`, `flows_run_cancel`, the custom actions
 (`flows_actions_list`, `flows_action_get`, `flows_action_save`, `flows_action_delete`, `flows_action_test`) and the tasks
 (`flows_tasks`, `flows_task_get`, `flows_task_complete`). They need the permissions of the matching API routes; there is no delete tool.
 
