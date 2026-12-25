@@ -61,6 +61,8 @@ def demo_rig():
     abs_demo = os.path.abspath(DEMO)
     jobs = (CliJobsBuilder().add_job_directory(os.path.join(abs_demo, "jobs"), base_dir=abs_demo, id="demo-jobs", title="demo/jobs")
             .set_http_allowed_hosts(lambda: HOSTS).set_notifications(lambda: cli.builder.notifications).build())
+    # The permissions the users plugin registers in the demo (the example flows name them)
+    cli.builder.add_permissions([{"name": "users:read", "description": "Read users", "group": "Users"}], surface="cli")
     cli.mount_plugin(jobs)
     cli.mount_plugin(CliMessagingBuilder().dev_provider("capture").secret("demo-secret").build())
     flows = (CliFlowsBuilder().use_memory().set_console_dir(False).add_step(ROLL_DICE_STEP).add_flow(HELLO_FROM_CODE_FLOW).add_action(GREET_ACTION).add_action(CREATE_ACCOUNT_ACTION)

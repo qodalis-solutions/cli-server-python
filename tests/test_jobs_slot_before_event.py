@@ -31,7 +31,7 @@ async def until(check, seconds: float = 5) -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("event_type,fail", [("job:completed", False), ("job:failed", True)])
-async def test_a_handler_that_triggers_the_job_again_is_never_skipped_50_times(event_type: str, fail: bool) -> None:
+async def test_a_handler_that_triggers_the_job_again_is_never_skipped_10_times_a_chain_of_events_is_cut_at_16_hops(event_type: str, fail: bool) -> None:
     scheduler = CliJobScheduler(InMemoryJobStorageProvider(), event_bus=(bus := CliEventBus()))
     job = Quick(fail)
     scheduler.register(job, CliJobOptions(id="j", name="j", max_retries=0, interval="1h"))
@@ -39,7 +39,7 @@ async def test_a_handler_that_triggers_the_job_again_is_never_skipped_50_times(e
     state = {"again": 0, "skipped": 0}
 
     async def handler(event) -> None:
-        if event.data.get("jobId") != "j" or state["again"] >= 50:
+        if event.data.get("jobId") != "j" or state["again"] >= 10:
             return
         state["again"] += 1
         try:
@@ -50,8 +50,8 @@ async def test_a_handler_that_triggers_the_job_again_is_never_skipped_50_times(e
     bus.subscribe(event_type, handler)
     try:
         await scheduler.trigger("j")
-        await until(lambda: state["again"] >= 50 and job.runs >= 51)
-        assert state["skipped"] == 0 and job.runs == 51
+        await until(lambda: state["again"] >= 10 and job.runs >= 11)
+        assert state["skipped"] == 0 and job.runs == 11
     finally:
         await scheduler.stop()
 

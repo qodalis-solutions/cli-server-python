@@ -563,8 +563,13 @@ async def test_every_change_publishes_its_flow_event_source_flows_audience_flows
 async def test_the_source_of_the_events_is_flows_on_the_real_bus():
     from qodalis_cli.services.cli_event_bus import CliEventBus
 
+    from qodalis_cli.events import CliEventCatalog
+    from qodalis_cli_server_abstractions import CliEventDeclaration
+
     seen = []
-    bus = CliEventBus()
+    catalog = CliEventCatalog()
+    catalog.add("flows", [CliEventDeclaration("flow:created", "A flow was created", "Flows", audience={"permission": "flows:read"})])
+    bus = CliEventBus(catalog=lambda: catalog)
     bus.subscribe("*", lambda e: seen.append(e))
     registry = FlowStepRegistry()
     register_built_in_steps(registry)

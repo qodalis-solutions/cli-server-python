@@ -34,7 +34,7 @@ __all__ = ["FLOWS_MIGRATION_SOURCE", "FLOWS_TABLES", "SqlFlowsStore", "flows_mig
 #: The migration source of the flows tables.
 FLOWS_MIGRATION_SOURCE = "qcli-flows"
 #: Base names of the tables; the full name is the prefix (default ``Qcli``) + ``Flows``, ``FlowVersions``, ...
-FLOWS_TABLES = ("Flows", "FlowVersions", "FlowRuns", "FlowRunSteps", "FlowActions", "FlowTasks", "FlowTaskActors", "FlowHooks")
+FLOWS_TABLES = ("Flows", "FlowVersions", "FlowRuns", "FlowRunSteps", "FlowActions", "FlowTasks", "FlowTaskActors", "FlowHooks", "FlowEventWaits")
 
 _TYPES = {
     "postgres": {"key": "varchar(64)", "short": "varchar(200)", "title": "varchar(500)", "long": "text", "time": "varchar(30)", "int": "integer"},
@@ -204,34 +204,63 @@ def flows_migrations(names: dict[str, str], schema: Optional[str] = None) -> Cod
         d = db.dialect
         await db.exec(f"ALTER TABLE {quote_table(d, names['FlowRuns'], schema)} DROP COLUMN {quote_ident(d, 'PendingJson')}")
 
-    async def up_waiting(db: CliSqlSession) -> None:
+    async def add_columns(db: CliSqlSession, columns: list[tuple[str, str, str]]) -> None:
         d = db.dialect
-        t = _TYPES[d]
-
-        async def add(table: str, name: str, type_: str) -> None:
+        for table, name, type_ in columns:
             await db.exec(f"ALTER TABLE {quote_table(d, names[table], schema)} ADD {'' if d == 'mssql' else 'COLUMN '}{quote_ident(d, name)} {type_} NULL")
 
-        await add("FlowRuns", "Debug", t["int"])
-        await add("FlowRuns", "WaitKind", t["key"])
-        await add("FlowRuns", "WaitNodeId", t["key"])
-        await add("FlowRuns", "WaitSince", t["time"])
-        await add("FlowRuns", "WaitRef", t["short"])
-        await add("FlowRuns", "WaitDetail", t["title"])
-        await add("FlowRuns", "WaitDataJson", t["title"])
-        await add("FlowRunSteps", "TraceJson", t["long"])
+    async def drop_columns(db: CliSqlSession, columns: list[tuple[str, str]]) -> None:
+        d = db.dialect
+        for table, name in columns:
+            await db.exec(f"ALTER TABLE {quote_table(d, names[table], schema)} DROP COLUMN {quote_ident(d, name)}")
+
+    # Migrations 7, 8, 10 and 9 are the ones the Node server has under these ids, so a database two servers share is migrated once
+    async def up_waiting(db: CliSqlSession) -> None:
+        t = _TYPES[db.dialect]
+        await add_columns(db, [("FlowRuns", "Debug", t["int"]), ("FlowRuns", "WaitKind", t["key"]), ("FlowRuns", "WaitNodeId", t["key"]), ("FlowRuns", "WaitSince", t["time"]),
+                               ("FlowRunSteps", "TraceJson", t["long"])])
 
     async def down_waiting(db: CliSqlSession) -> None:
+        await drop_columns(db, [("FlowRuns", "Debug"), ("FlowRuns", "WaitKind"), ("FlowRuns", "WaitNodeId"), ("FlowRuns", "WaitSince"), ("FlowRunSteps", "TraceJson")])
+
+    async def up_wait_text(db: CliSqlSession) -> None:
+        t = _TYPES[db.dialect]
+        await add_columns(db, [("FlowRuns", "WaitRef", t["short"]), ("FlowRuns", "WaitDetail", t["title"])])
+
+    async def down_wait_text(db: CliSqlSession) -> None:
+        await drop_columns(db, [("FlowRuns", "WaitRef"), ("FlowRuns", "WaitDetail")])
+
+    async def up_wait_data(db: CliSqlSession) -> None:
+        await add_columns(db, [("FlowRuns", "WaitDataJson", _TYPES[db.dialect]["long"])])
+
+    async def down_wait_data(db: CliSqlSession) -> None:
+        await drop_columns(db, [("FlowRuns", "WaitDataJson")])
+
+    async def up_event_waits(db: CliSqlSession) -> None:
         d = db.dialect
-        for table, name in (("FlowRuns", "Debug"), ("FlowRuns", "WaitKind"), ("FlowRuns", "WaitNodeId"), ("FlowRuns", "WaitSince"), ("FlowRuns", "WaitRef"),
-                            ("FlowRuns", "WaitDetail"), ("FlowRuns", "WaitDataJson"), ("FlowRunSteps", "TraceJson")):
-            await db.exec(f"ALTER TABLE {quote_table(d, names[table], schema)} DROP COLUMN {quote_ident(d, name)}")
+        t = _TYPES[d]
+        q = lambda name: quote_ident(d, name)  # noqa: E731
+        table = names["FlowEventWaits"]
+        if await table_exists(db, table, schema):
+            return
+        qt = quote_table(d, table, schema)
+        await db.exec(f"CREATE TABLE {qt} ({q('Id')} {t['key']} NOT NULL, {q('RunId')} {t['key']} NOT NULL, {q('StepId')} {t['key']} NOT NULL, {q('TokenId')} {t['key']} NOT NULL, {q('Type')} {t['short']} NOT NULL, {q('MatchJson')} {t['long']} NOT NULL, {q('CreatedAt')} {t['time']} NOT NULL, CONSTRAINT {q('PK_' + table)} PRIMARY KEY ({q('Id')}))")
+        await db.exec(f"CREATE INDEX {q('IX_' + table + '_Type')} ON {qt} ({q('Type')})")
+        await db.exec(f"CREATE INDEX {q('IX_' + table + '_RunId')} ON {qt} ({q('RunId')})")
+
+    async def down_event_waits(db: CliSqlSession) -> None:
+        if await table_exists(db, names["FlowEventWaits"], schema):
+            await db.exec(f"DROP TABLE {quote_table(db.dialect, names['FlowEventWaits'], schema)}")
 
     return code_source(FLOWS_MIGRATION_SOURCE, [
         CliMigration(id="1", name="flows tables", up=up, down=down), CliMigration(id="2", name="custom actions", up=up_actions, down=down_actions),
         CliMigration(id="3", name="tasks for people", up=up_tasks, down=down_tasks), CliMigration(id="4", name="who may start a flow", up=up_runners, down=down_runners),
         CliMigration(id="5", name="webhook tokens", up=up_hooks, down=down_hooks),
         CliMigration(id="6", name="signals that came before their step parked", up=up_pending, down=down_pending),
-        CliMigration(id="7", name="why a run waits, and debug runs", up=up_waiting, down=down_waiting)])
+        CliMigration(id="7", name="why a run waits, and debug runs", up=up_waiting, down=down_waiting),
+        CliMigration(id="8", name="what a waiting run waits for, kept for the list", up=up_wait_text, down=down_wait_text),
+        CliMigration(id="9", name="runs waiting for an event", up=up_event_waits, down=down_event_waits),
+        CliMigration(id="10", name="the facts of a wait as data", up=up_wait_data, down=down_wait_data)])
 
 
 # -- value helpers ---------------------------------------------------------------------------------------------------------
@@ -868,6 +897,7 @@ class SqlFlowsStore(FlowsStore):
         async def go(db: CliSqlSession, t: Table, qi: Quote) -> None:
             await db.query(f"DELETE FROM {t('FlowRunSteps')} WHERE {qi('RunId')} IN (SELECT {qi('Id')} FROM {t('FlowRuns')} WHERE {qi('FlowId')} = ?)", [flow_id])
             await self._delete_tasks_of(db, t, qi, f"SELECT {qi('Id')} FROM {t('FlowRuns')} WHERE {qi('FlowId')} = ?", [flow_id])
+            await db.query(f"DELETE FROM {t('FlowEventWaits')} WHERE {qi('RunId')} IN (SELECT {qi('Id')} FROM {t('FlowRuns')} WHERE {qi('FlowId')} = ?)", [flow_id])
             await db.query(f"DELETE FROM {t('FlowRuns')} WHERE {qi('FlowId')} = ?", [flow_id])
             await db.query(f"DELETE FROM {t('FlowVersions')} WHERE {qi('FlowId')} = ?", [flow_id])
             await db.query(f"DELETE FROM {t('FlowHooks')} WHERE {qi('FlowId')} = ?", [flow_id])
@@ -1391,6 +1421,52 @@ class SqlFlowsStore(FlowsStore):
 
         return await self._run(go)
 
+    # -- runs waiting for an event ------------------------------------------------------------------------------------------
+
+    @staticmethod
+    def _event_wait(r: Record) -> Record:
+        return {"id": str(r["Id"]), "runId": str(r["RunId"]), "stepId": str(r["StepId"]), "tokenId": str(r["TokenId"]), "type": str(r["Type"]),
+                "matchJson": str(r["MatchJson"]), "createdAt": str(r["CreatedAt"])}
+
+    async def insert_event_wait(self, row: Record) -> None:
+        async def go(db: CliSqlSession, t: Table, q: Quote) -> None:
+            # A second row of the same run, step and token replaces the first
+            await db.query(f"DELETE FROM {t('FlowEventWaits')} WHERE {q('RunId')} = ? AND {q('StepId')} = ? AND {q('TokenId')} = ?", [row["runId"], row["stepId"], row["tokenId"]])
+            await db.query(f"INSERT INTO {t('FlowEventWaits')} ({q('Id')}, {q('RunId')}, {q('StepId')}, {q('TokenId')}, {q('Type')}, {q('MatchJson')}, {q('CreatedAt')}) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                           [row["id"], row["runId"], row["stepId"], row["tokenId"], row["type"], row["matchJson"], row["createdAt"]])
+
+        await self._tx(go)
+
+    async def event_waits_of_types(self, types):
+        if not types:
+            return []
+
+        async def go(db: CliSqlSession, t: Table, q: Quote) -> list[Record]:
+            rows = await db.query(f"SELECT * FROM {t('FlowEventWaits')} WHERE {q('Type')} IN ({_marks(len(types))})", list(types))
+            return [self._event_wait(r) for r in rows]
+
+        return await self._tx(go)
+
+    async def delete_event_waits(self, *, ids=None, run_id=None, created_before=None):
+        criteria: list[tuple[str, list[Any]]] = []
+        if ids:
+            criteria.append(("Id", list(ids)))
+        if run_id is not None:
+            criteria.append(("RunId", [run_id]))
+        if created_before is not None:
+            criteria.append(("CreatedAt", [created_before]))
+
+        async def go(db: CliSqlSession, t: Table, q: Quote) -> int:
+            gone: set[str] = set()
+            for column, params in criteria:
+                where = f"{q(column)} IN ({_marks(len(params))})" if column == "Id" else (f"{q(column)} < ?" if column == "CreatedAt" else f"{q(column)} = ?")
+                found = await db.query(f"SELECT {q('Id')} FROM {t('FlowEventWaits')} WHERE {where}", params)
+                gone.update(str(r["Id"]) for r in found)
+                await db.query(f"DELETE FROM {t('FlowEventWaits')} WHERE {where}", params)
+            return len(gone)
+
+        return await self._tx(go)
+
     async def prune_runs(self, before, batch_size=PRUNE_BATCH_SIZE):
         removed = 0
         while True:
@@ -1405,6 +1481,7 @@ class SqlFlowsStore(FlowsStore):
                 ids = [str(r["Id"]) for r in rows]
                 await db.query(f"DELETE FROM {t('FlowRunSteps')} WHERE {q('RunId')} IN ({_marks(len(ids))})", ids)
                 await self._delete_tasks_of(db, t, q, _marks(len(ids)), ids)
+                await db.query(f"DELETE FROM {t('FlowEventWaits')} WHERE {q('RunId')} IN ({_marks(len(ids))})", ids)
                 await db.query(f"DELETE FROM {t('FlowRuns')} WHERE {q('Id')} IN ({_marks(len(ids))})", ids)
                 return len(ids)
 

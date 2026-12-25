@@ -16,7 +16,7 @@ EVENT_TYPE = re.compile(r"^[A-Za-z][A-Za-z0-9_.-]*:[A-Za-z0-9_.:-]+$")
 
 
 def create_publish_event_step(event_bus: ICliEventBus, catalog: Optional[Callable[[str], Any]] = None) -> Callable[[FlowStepContext], Awaitable[Any]]:
-    """``catalog(type)``: the catalog entry of a declared event type (``permission`` is its audience, ``publishable`` says a flow may publish it), or ``None``."""
+    """``catalog(type)``: the catalog entry of a declared event type (``publishable`` says a flow may publish it; the declaration, not the step, decides the audience), or ``None``."""
 
     async def execute(ctx: FlowStepContext) -> Any:
         event_type = str(ctx.config.get("event") if ctx.config.get("event") is not None else "")
@@ -27,13 +27,12 @@ def create_publish_event_step(event_bus: ICliEventBus, catalog: Optional[Callabl
         # A type another plugin declares is its own: a flow cannot forge it (a literal one is refused when saving as well)
         if declared is not None and getattr(declared, "publishable", False) is not True:
             raise FlowStepError("config_error", f"the event type {event_type} is reserved: only the plugin that declares it publishes it")
-        permission = getattr(declared, "permission", None) if declared is not None else None
         trigger = ctx.context.trigger if isinstance(ctx.context.trigger, dict) else {}
         event_id = str(uuid.uuid4())
         cause = trigger.get("id") if trigger.get("kind") == "event" and isinstance(trigger.get("id"), str) else None
         run = ctx.context.run
         await event_bus.publish(
-            event_type, data, CliEventAudience(permission=permission) if permission else None,
+            event_type, data, None,
             options=CliEventPublishOptions(id=event_id, source="jobs" if trigger.get("kind") == "job" else "flows", correlation_id=run.get("correlationId"), causation_id=cause, hops=(run.get("hops") or 0) + 1))
         return FlowStepPort(port="out", output={"id": event_id})
 

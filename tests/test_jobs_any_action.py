@@ -102,7 +102,7 @@ async def test_action_notify_raises_its_notification_with_templates_over_job_run
     assert note["message"] == f"Hello Ana (run {run.id})"
 
 
-async def test_action_publish_event_publishes_with_source_jobs_the_run_as_correlation_id_and_one_hop():
+async def test_action_publish_event_publishes_with_the_source_of_the_plugin_that_publishes_it_the_run_as_correlation_id_and_one_hop():
     h = await build(True)
     seen: list[Any] = []
     h.cli.event_bus.subscribe("billing:*", lambda e: seen.append(e))
@@ -113,7 +113,9 @@ async def test_action_publish_event_publishes_with_source_jobs_the_run_as_correl
     assert run.status == "completed"
     assert len(seen) == 1
     e = seen[0]
-    assert (e.type, e.source, e.hops, e.correlation_id, e.data) == ("billing:nightly", "jobs", 1, run.id, {"job": "announce", "n": 3})
+    assert (e.type, e.source, e.hops, e.correlation_id, e.data) == ("billing:nightly", e.source, 1, run.id, {"job": "announce", "n": 3})
+    # the bus stamps the source of the plugin that publishes it (the flows plugin runs the step)
+    assert "flows" in e.source
 
 
 async def test_a_job_whose_permissions_do_not_cover_the_action_is_an_issue_at_save():

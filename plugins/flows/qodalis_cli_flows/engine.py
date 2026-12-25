@@ -160,7 +160,7 @@ def _node_kinds(graph: CompiledGraph) -> dict[str, bool]:
     kinds = getattr(graph, "_kinds", None)
     if kinds is None:
         types = {n.type for n in graph.nodes.values()}
-        kinds = {"task": "human.task" in types, "subflow": "control.subflow" in types}
+        kinds = {"task": "human.task" in types, "subflow": "control.subflow" in types, "eventWait": "control.waitForEvent" in types}
         try:
             graph._kinds = kinds  # type: ignore[attr-defined]
         except AttributeError:  # pragma: no cover - a frozen graph
@@ -786,7 +786,7 @@ class FlowEngine:
             flags = _node_kinds(w.graph)
             trigger = w.run.get("trigger")
             child = _is_object(trigger) and trigger.get("kind") == "flow"
-            if flags["task"] or flags["subflow"] or child:
+            if flags["task"] or flags["subflow"] or flags["eventWait"] or child:
                 result = self.on_run_end({**w.run, "status": status, "output": output, "error": err, "completedAt": completed_at, "state": w.state}, flags)
                 if asyncio.iscoroutine(result):
                     await result

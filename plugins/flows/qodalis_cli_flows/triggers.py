@@ -8,7 +8,8 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any, Callable, Optional
 
-from qodalis_cli_server_abstractions import CliAttentionItem, ICliEventBus
+from qodalis_cli_server_abstractions import CliAttentionItem, ICliEventBus, has_cli_permission
+from qodalis_cli_server_abstractions.events import CliEventSubscribeOptions, event_triggers, trigger_requirement
 from qodalis_cli_server_abstractions.expressions import evaluate, is_truthy, parse_expression
 
 from .clock import REAL_TIMER, FlowTimer, iso_utc, spawn
@@ -97,6 +98,8 @@ class FlowTriggerIndex:
 class _Pending:
     flow_id: str
     run: Record
+    #: The permission the event's data needs (a declared type with a permission in its audience): checked against the flow's as the start is written.
+    needs: Optional[str] = None
 
 
 @dataclass
@@ -112,7 +115,8 @@ class FlowTriggers:
     def __init__(self, store: FlowsStore, event_bus: ICliEventBus, clock: Callable[[], Any], index: Optional[FlowTriggerIndex] = None, scheduler: Any = None,
                  logger: Any = None, audit: Optional[Callable[[dict[str, Any]], Any]] = None, wake: Optional[Callable[[], None]] = None, timer: Optional[FlowTimer] = None,
                  max_pending: int = MAX_PENDING_STARTS, batch_size: int = INSERT_BATCH_SIZE, index_check_ms: float = INDEX_CHECK_MS,
-                 full_reconcile_ms: float = FULL_RECONCILE_MS) -> None:
+                 full_reconcile_ms: float = FULL_RECONCILE_MS,
+                 events: Optional[Callable[[str], Any]] = None, permissions_of: Optional[Callable[[str, int], Any]] = None) -> None:
         self.store = store
         self.bus = event_bus
         self.clock = clock
@@ -126,6 +130,11 @@ class FlowTriggers:
         self.batch_size = batch_size
         self.index_check_ms = index_check_ms
         self.full_reconcile_ms = full_reconcile_ms
+        #: The declaration of an event type (the server's catalog), and the permissions a published flow version declares.
+        self.events = events
+        self.permissions_of = permissions_of
+        self._permission_cache: dict[str, list[str]] = {}
+        self._warned: set[str] = set()
         self._queue: list[_Pending] = []
         self._pending: dict[str, int] = {}
         self._counts: dict[str, dict[str, int]] = {}
@@ -164,7 +173,12 @@ class FlowTriggers:
         await self.sync()
         if self._disposed:
             return
-        self._unsubscribe = self.bus.subscribe("*", self._on_event)
+        # One copy of the server starts the runs of each event (the runs keep their dedup key, so a repeated delivery starts nothing twice).
+        # A batch group: every event passes through here, the few that match start runs; one call takes what is ready
+        if hasattr(self.bus, "subscribe_batch"):
+            self._unsubscribe = self.bus.subscribe_batch("*", self._start_from_events, CliEventSubscribeOptions(group="flows.triggers", max_batch=200, max_attempts=5))
+        else:
+            self._unsubscribe = self.bus.subscribe("*", lambda event: self._start_from_events([event]), CliEventSubscribeOptions(group="flows.triggers", max_attempts=5))
         self._schedule_check()
 
     async def dispose(self) -> None:
@@ -246,15 +260,51 @@ class FlowTriggers:
 
     # -- events -----------------------------------------------------------------------------------------------------------
 
-    def _on_event(self, event: Any) -> None:
-        """The handler of every event: no store call, no await."""
+    async def _start_from_events(self, events: list[Any]) -> None:
+        """The handler of the group ``flows.triggers`` (contract 21.4): returns when the runs its events start are stored, and raises when the store fails, so
+        the transport delivers the events again (the runs keep their dedup key: a repeat starts nothing twice).  Most events match no trigger and cost no
+        store call; the rest are written in one insert per batch, inside the delivery."""
         if self._disposed:
             return
-        if event.type in _LOCAL_CHANGE_EVENTS and event.source == "flows":
+        mine: list[_Pending] = []
+        for event in events:
+            self._on_event(event, mine)
+        if not mine:
+            return
+        try:
+            for i in range(0, len(mine), self.batch_size):
+                if self._disposed:
+                    return
+                batch = await self._permitted(mine[i:i + self.batch_size], True)
+                flow_ids = list(dict.fromkeys(s.flow_id for s in batch))
+                if batch:
+                    await self.store.insert_runs([s.run for s in batch])
+                try:
+                    fresh = await self.store.run_counts(flow_ids)
+                    for flow_id in flow_ids:
+                        self._counts[flow_id] = fresh.get(flow_id) or {"queued": 0, "active": 0}
+                except Exception as err:  # noqa: BLE001
+                    self._warn("refreshing the run counters", err)
+                if self.wake:
+                    self.wake()
+        finally:
+            for start in mine:
+                left = self._pending.get(start.flow_id, 1) - 1
+                if left > 0:
+                    self._pending[start.flow_id] = left
+                else:
+                    self._pending.pop(start.flow_id, None)
+
+    def _on_event(self, event: Any, sink: Optional[list[_Pending]] = None) -> None:
+        """What the handler does for one event: no store call, no await.  ``sink`` takes the starts (the batch handler writes them); without one they are queued for the writer."""
+        if self._disposed:
+            return
+        # ``flow:*`` types belong to the flows plugin (the bus refuses another source), so no source check is needed
+        if event.type in _LOCAL_CHANGE_EVENTS:
             self._schedule_sync()
         matches = self.index.match(event.type)
         for trigger in matches:
-            self._consider(trigger, event)
+            self._consider(trigger, event, sink)
 
     def _schedule_count_refresh(self, flow_id: str) -> None:
         self._stale.add(flow_id)
@@ -291,7 +341,7 @@ class FlowTriggers:
 
         self._sync_handle = self.timer.set(fire, 0)
 
-    def _consider(self, trigger: Record, event: Any) -> None:
+    def _consider(self, trigger: Record, event: Any, sink: Optional[list[_Pending]] = None) -> None:
         # A flow never starts from its own run events
         if event.type.startswith("flow:run-") and event.data.get("flowId") == trigger["id"]:
             return
@@ -302,21 +352,33 @@ class FlowTriggers:
                     return
             except Exception:  # noqa: BLE001
                 return
+        # A type that never triggers, or never for a flow, starts nothing; one that needs a permission is checked as the start is written
+        needs: Optional[str] = None
+        declared = self.events(event.type) if self.events else None
+        if declared is not None:
+            if not event_triggers(declared):
+                return
+            need = trigger_requirement(declared)
+            if not need["ok"]:
+                return
+            needs = need.get("permission")
         hops = event.hops or 0
         if hops >= MAX_TRIGGER_HOPS:
             return self._refuse(trigger, event)
         if not self._admit(trigger):
             return
-        if len(self._queue) >= self.max_pending:
+        if len(self._queue) + len(sink or ()) >= self.max_pending:
             self._drop(trigger)
             return
         run = self._new_run(trigger, iso_utc(self.clock()), f"event:{trigger['id']}:{event.id}",
                             {"kind": "event", "event": event.type, "data": event.data, "id": event.id, "timestamp": event.timestamp, "source": event.source},
                             event.data, event.correlation_id or str(uuid.uuid4()), hops)
-        self._queue.append(_Pending(trigger["id"], run))
-        self.peak_pending = max(self.peak_pending, len(self._queue))
+        start = _Pending(trigger["id"], run, needs)
+        (sink if sink is not None else self._queue).append(start)
+        self.peak_pending = max(self.peak_pending, len(self._queue) + len(sink or ()))
         self._pending[trigger["id"]] = self._pending.get(trigger["id"], 0) + 1
-        self._schedule_drain()
+        if sink is None:
+            self._schedule_drain()
 
     def _admit(self, trigger: Record) -> bool:
         """``overlap: skip`` and ``maxQueued`` against the counters (the store's counts as of the last batch plus the starts still queued here)."""
@@ -420,7 +482,8 @@ class FlowTriggers:
         self._draining = True
         try:
             while self._queue and not self._disposed:
-                batch, self._queue = self._queue[: self.batch_size], self._queue[self.batch_size:]
+                taken, self._queue = self._queue[: self.batch_size], self._queue[self.batch_size:]
+                batch = await self._permitted(taken)
                 flow_ids = list(dict.fromkeys(s.flow_id for s in batch))
                 try:
                     await self.store.insert_runs([s.run for s in batch])
@@ -434,7 +497,8 @@ class FlowTriggers:
                         self._counts[flow_id] = fresh.get(flow_id) or {"queued": 0, "active": 0}
                 except Exception as err:  # noqa: BLE001
                     self._warn("refreshing the run counters", err)
-                for start in batch:
+                # Every start taken is released, also the ones that were not started (a flow without the permission, a failed read)
+                for start in taken:
                     left = self._pending.get(start.flow_id, 1) - 1
                     if left > 0:
                         self._pending[start.flow_id] = left
@@ -446,6 +510,47 @@ class FlowTriggers:
             self._draining = False
             if self._queue and not self._disposed:
                 self._schedule_drain()
+
+    async def _permitted(self, starts: list[_Pending], strict: bool = False) -> list[_Pending]:
+        """The starts whose flow holds the permission their event's data needs (a start without such a need is kept as is)."""
+        if not any(s.needs for s in starts):
+            return starts
+        kept: list[_Pending] = []
+        for start in starts:
+            if not start.needs:
+                kept.append(start)
+                continue
+            key = f"{start.run['flowId']}:{start.run['flowVersion']}"
+            held = self._permission_cache.get(key)
+            if held is None:
+                # A failed read is not remembered (contract 21.4): the batch handler raises (the event is delivered again), the writer asks again next time
+                read: Optional[list[str]] = None
+                try:
+                    if self.permissions_of is not None:
+                        read = await self.permissions_of(start.run["flowId"], start.run["flowVersion"])
+                except Exception as err:  # noqa: BLE001
+                    if strict:
+                        raise
+                    self._warn(f"reading the permissions of {start.run['flowName']}", err)
+                    continue
+                held = list(read or [])
+                if len(self._permission_cache) > 1000:
+                    self._permission_cache.clear()
+                self._permission_cache[key] = held
+            if has_cli_permission(held, start.needs):
+                kept.append(start)
+            else:
+                # Never started: the counters are released by the caller with the rest of the batch
+                event = (start.run.get("trigger") or {}).get("event")
+                self._warn_once(f"{start.run['flowName']} is not started by {event}: its data needs {start.needs}, which the flow does not declare")
+        return kept
+
+    def _warn_once(self, message: str) -> None:
+        if message in self._warned:
+            return
+        self._warned.add(message)
+        if self.logger is not None:
+            self.logger.warning("flows: %s", message)
 
     async def flush(self) -> None:
         """Resolves when the queue is empty and the writer is idle (tests and shutdown)."""

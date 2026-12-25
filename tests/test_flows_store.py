@@ -878,7 +878,7 @@ async def test_the_migration_source_is_qcli_flows_and_the_tables_follow_the_pref
     sql = SqlFlowsStore(sqlite_connection(db), table_prefix="Acme")
     await sql.ready()
     assert sql.migration_source.name == "qcli-flows"
-    assert sql.names == {"Flows": "AcmeFlows", "FlowVersions": "AcmeFlowVersions", "FlowRuns": "AcmeFlowRuns", "FlowRunSteps": "AcmeFlowRunSteps", "FlowActions": "AcmeFlowActions", "FlowTasks": "AcmeFlowTasks", "FlowTaskActors": "AcmeFlowTaskActors", "FlowHooks": "AcmeFlowHooks"}
+    assert sql.names == {"Flows": "AcmeFlows", "FlowVersions": "AcmeFlowVersions", "FlowRuns": "AcmeFlowRuns", "FlowRunSteps": "AcmeFlowRunSteps", "FlowActions": "AcmeFlowActions", "FlowTasks": "AcmeFlowTasks", "FlowTaskActors": "AcmeFlowTaskActors", "FlowHooks": "AcmeFlowHooks", "FlowEventWaits": "AcmeFlowEventWaits"}
     tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'Acme%'")}
     assert set(sql.names.values()) <= tables  # and the databases plugin's history tables (the same prefix)
     await sql.ready()  # idempotent

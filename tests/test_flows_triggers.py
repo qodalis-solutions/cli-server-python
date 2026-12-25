@@ -14,7 +14,7 @@ from qodalis_cli_flows.steps.registry import FlowStepRegistry, register_built_in
 from qodalis_cli_flows.store import PageRequest
 from qodalis_cli_flows.triggers import FlowTriggerIndex, FlowTriggers
 from qodalis_cli_flows.worker import FlowWorker
-from qodalis_cli_server_abstractions.events import CliEventPublishOptions
+from qodalis_cli_server_abstractions.events import CliEventPublishOptions, create_cli_event
 
 from .flows_helpers import Counting, FakeTime, flush
 
@@ -55,6 +55,27 @@ class FakeScheduler:
         return props
 
 
+class GroupBus:
+    """A real bus whose batch group ``flows.triggers`` is called by hand, as a transport would (no transport between publish and the group): a publish reaches
+    the group as a one-event delivery that the publisher waits for."""
+
+    def __init__(self) -> None:
+        self.real = CliEventBus()
+        self.handler = None
+
+    def subscribe(self, pattern, handler, options=None):
+        return self.real.subscribe(pattern, handler, options)
+
+    def subscribe_batch(self, pattern, handler, options=None):
+        self.handler = handler
+        return lambda: None
+
+    async def publish(self, type, data=None, audience=None, *, options=None):  # noqa: A002
+        await self.real.publish(type, data, audience, options=options)
+        if self.handler is not None:
+            await self.handler([create_cli_event(type, data, audience, options)])
+
+
 class Perm:
     def has(self, name):
         return True
@@ -73,7 +94,7 @@ async def env(scheduler: bool = True, store: MemoryFlowsStore | None = None, max
     registry = FlowStepRegistry()
     register_built_in_steps(registry, schedule_available=lambda: scheduler)
     t.registry = registry
-    t.bus = CliEventBus()
+    t.bus = GroupBus()
     t.scheduler = FakeScheduler() if scheduler else None
     t.audits = []
     t.wake_count = 0
@@ -120,6 +141,13 @@ async def env(scheduler: bool = True, store: MemoryFlowsStore | None = None, max
         await t.time.advance(0)
         await t.triggers.flush()
 
+    async def deliver(events):
+        await t.bus.handler(events)
+
+    def event_of(type_, data=None, id_=None):
+        return create_cli_event(type_, data or {}, None, CliEventPublishOptions(id=id_) if id_ else None)
+
+    t.deliver, t.event_of = deliver, event_of
     t.event_flow, t.schedule_flow, t.runs, t.emit, t.settle = event_flow, schedule_flow, runs, emit, settle
     return t
 
@@ -328,54 +356,35 @@ async def test_an_event_that_matches_no_flow_makes_no_store_call():
     await e.triggers.dispose()
 
 
-async def test_1000_matching_events_make_at_most_10_insert_batches_and_never_delay_publish():
-    import asyncio
-
+async def test_1000_matching_events_in_one_delivery_make_at_most_10_insert_batches_and_the_handler_returns_when_they_are_stored():
     e = await env()
     flow = await e.event_flow("a:b", limits={"maxQueued": 100_000})
     await e.triggers.start()
-    held = asyncio.Event()
     real = e.raw.insert_runs
-    state = {"batches": 0, "sizes": []}
+    sizes: list[int] = []
 
-    async def slow(runs):
-        state["batches"] += 1
-        state["sizes"].append(len(runs))
-        await held.wait()
+    async def counting(runs):
+        sizes.append(len(runs))
         return await real(runs)
 
-    e.raw.insert_runs = slow
+    e.raw.insert_runs = counting
     e.calls.clear()
-    # All 1,000 publishes resolve while the first insert is still held
-    for i in range(1000):
-        await e.emit("a:b", {"i": i})
-    assert [c for c in e.calls if c == "insert_runs"] == []
-    assert state["batches"] == 0
-    await e.time.advance(0)
-    await flush()
-    assert state["batches"] == 1
-    assert len(await e.runs(flow["id"])) == 0
-    held.set()
-    await e.triggers.flush()
-    assert state["batches"] <= 10
-    assert all(n <= 100 for n in state["sizes"])
-    assert sum(state["sizes"]) == 1000
-    assert len(await e.runs(flow["id"])) == 100
+    await e.deliver([e.event_of("a:b", {"i": i}) for i in range(1000)])
+    # stored when the handler returned: nothing is left to a background writer
     assert (await e.raw.list_runs(flow_id=flow["id"], paging=PageRequest(1, 1, 0)))["total"] == 1000
+    assert len(sizes) <= 10 and all(n <= 100 for n in sizes) and sum(sizes) == 1000
     await e.triggers.dispose()
 
 
-async def test_a_full_start_queue_drops_and_counts_and_raises_one_attention_item():
+async def test_a_delivery_that_overflows_the_start_limit_drops_and_counts_the_rest_and_raises_one_attention_item():
     e = await env(max_pending=50)
     flow = await e.event_flow("a:b", name="big-orders", limits={"maxQueued": 100_000})
     await e.triggers.start()
-    for i in range(1240):
-        await e.emit("a:b", {"i": i})
+    await e.deliver([e.event_of("a:b", {"i": i}) for i in range(1240)])
     assert e.triggers.dropped == 1190
     items = e.triggers.attention_items()
     assert len(items) == 1
     assert (items[0].id, items[0].level, items[0].count, items[0].title) == (f"flows.dropped:{flow['id']}", "warning", 1190, "big-orders dropped 1,190 starts in the last hour")
-    await e.settle()
     assert (await e.raw.list_runs(flow_id=flow["id"], paging=PageRequest(1, 1, 0)))["total"] == 50
     # The item fades after an hour
     await e.time.advance(61 * 60_000)
@@ -383,19 +392,52 @@ async def test_a_full_start_queue_drops_and_counts_and_raises_one_attention_item
     await e.triggers.dispose()
 
 
-async def test_a_failing_insert_drops_its_batch_and_counts_it_instead_of_throwing_into_the_bus():
+async def test_a_failing_insert_makes_the_handler_raise_counts_no_drop_and_the_repeat_starts_the_run_once():
     e = await env()
     flow = await e.event_flow("a:b")
     await e.triggers.start()
+    real = e.raw.insert_runs
 
     async def broken(runs):
         raise RuntimeError("database away")
 
     e.raw.insert_runs = broken
-    await e.emit("a:b")
-    await e.settle()
+    event = e.event_of("a:b", {}, "delivered-twice")
+    with pytest.raises(RuntimeError, match="database away"):
+        await e.deliver([event])
     assert len(await e.runs(flow["id"])) == 0
-    assert e.triggers.dropped == 1
+    assert e.triggers.dropped == 0
+    # The store is back: the transport delivers it again, and once more after a crash between the write and the acknowledgement
+    e.raw.insert_runs = real
+    await e.deliver([event])
+    await e.deliver([event])
+    assert len(await e.runs(flow["id"])) == 1
+    await e.triggers.dispose()
+
+
+async def test_a_failed_read_of_a_flows_permissions_is_not_remembered_the_handler_raises_and_the_next_delivery_asks_again():
+    from types import SimpleNamespace
+
+    state = {"reads": 0, "failing": True}
+
+    async def permissions_of(flow_id, version):
+        state["reads"] += 1
+        if state["failing"]:
+            raise RuntimeError("read failed")
+        return ["jobs:read"]
+
+    e = await env()
+    e.triggers.permissions_of = permissions_of
+    e.triggers.events = lambda t: SimpleNamespace(type=t, source="jobs", audience={"permission": "jobs:read"}) if t == "job:failed" else None
+    flow = await e.event_flow("job:failed")
+    await e.triggers.start()
+    event = e.event_of("job:failed", {"jobId": "j"}, "job-1")
+    with pytest.raises(RuntimeError, match="read failed"):
+        await e.deliver([event])
+    state["failing"] = False
+    await e.deliver([event])
+    assert state["reads"] == 2
+    assert len(await e.runs(flow["id"])) == 1
     await e.triggers.dispose()
 
 
@@ -496,7 +538,8 @@ async def test_dispose_unsubscribes_drops_what_is_queued_and_leaves_no_timer():
     assert e.time.pending == 0
     await e.emit("a:b")
     await e.time.advance(60_000)
-    assert len(await e.runs(flow["id"])) == 0
+    # the first was stored with its delivery; nothing starts after dispose
+    assert len(await e.runs(flow["id"])) == 1
     assert e.time.pending == 0
     assert len(e.scheduler.jobs) == 0
 
