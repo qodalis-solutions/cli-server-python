@@ -576,6 +576,20 @@ class MemoryFlowsStore(FlowsStore):
     async def event_waits_of_types(self, types):
         return [dict(w) for w in self._event_waits.values() if w["type"] in types]
 
+    async def event_wait_counts(self, limit):
+        counts: dict[tuple, Record] = {}
+        for w in self._event_waits.values():
+            run = self._runs.get(w["runId"])
+            flow = self._flows.get(run["flowId"]) if run else None
+            if run is None or flow is None:
+                continue
+            known = counts.get((flow["id"], w["type"]))
+            if known is not None:
+                known["count"] += 1
+            else:
+                counts[(flow["id"], w["type"])] = {"flowId": flow["id"], "flowName": flow["name"], "type": w["type"], "count": 1}
+        return sorted(counts.values(), key=lambda c: (c["flowName"], c["type"]))[:limit]
+
     async def delete_event_waits(self, *, ids=None, run_id=None, created_before=None):
         gone = [i for i, w in self._event_waits.items() if (ids and i in ids) or (run_id is not None and w["runId"] == run_id) or (created_before is not None and w["createdAt"] < created_before)]
         for wait_id in gone:

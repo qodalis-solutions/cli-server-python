@@ -12,12 +12,13 @@ from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable, Optional
 
 from qodalis_cli_server_abstractions import CliEventAudience, CliEventSubscribeOptions, ICliEventBus, cli_event_pattern_matches, has_cli_permission
-from qodalis_cli_server_abstractions.events import check_event_trigger, event_triggers, trigger_requirement
+from qodalis_cli_server_abstractions.events import CliEventSubscriberDraft, check_event_trigger, event_triggers, trigger_requirement
+from urllib.parse import quote
 from qodalis_cli_server_abstractions.definitions import ParameterValuesError, check_parameter_values
 from qodalis_cli_server_abstractions.paging import PagingError, parse_page_required
 
 from ..cli_job_execution_context import CliJobExecutionContext
-from ..cli_job_scheduler import InvalidInputError, InvalidOperationError
+from ..cli_job_scheduler import JOBS_READ, InvalidInputError, InvalidOperationError
 from ..interval_parser import parse_interval
 from .errors import JobDefinitionError
 from .job_yaml import MAX_YAML_BYTES, read_job_yaml, write_job_yaml
@@ -228,6 +229,17 @@ class JobDefinitionsService:
         except ValueError as err:
             # A second jobs plugin on one bus: the first one acts for the group
             logger.warning("jobs: on_event jobs are not subscribed: %s", err)
+
+    def event_subscribers(self) -> list:
+        """What the group ``jobs.events`` does, for ``GET /events/subscribers``: one entry per enabled job with an event trigger (read on every request)."""
+        out = []
+        for name, registered in self.runtimes.items():
+            d = registered.job.definition
+            if not d.get("onEvent") or d.get("enabled") is False:
+                continue
+            jid = job_id_of(name)
+            out.append(CliEventSubscriberDraft("job", d["onEvent"], id=jid, title=d.get("title") or name, link=f"/jobs/{quote(jid, safe='')}", read_permission=JOBS_READ))
+        return out
 
     def _stop_listening(self) -> None:
         if self._unsubscribe is not None:

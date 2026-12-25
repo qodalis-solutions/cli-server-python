@@ -344,6 +344,11 @@ class FlowsStore(ABC):
         """The waits for these event types, all at once."""
 
     @abstractmethod
+    async def event_wait_counts(self, limit: int) -> list[Record]:
+        """The waits there are, per flow and awaited type, at most ``limit`` (by flow name, then type): ``{flowId, flowName, type, count}``
+        (``GET /events/subscribers``)."""
+
+    @abstractmethod
     async def delete_event_waits(self, *, ids: Optional[Sequence[str]] = None, run_id: Optional[str] = None, created_before: Optional[str] = None) -> int:
         """Deletes waits by id, by run, or older than a time; answers how many went."""
 

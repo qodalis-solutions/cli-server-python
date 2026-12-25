@@ -121,6 +121,30 @@ async def store(request):
         await result  # pragma: no cover
 
 
+async def test_event_wait_counts_group_the_waits_per_flow_and_awaited_type_by_flow_name_then_type_and_honour_the_limit(store):
+    """``GET /events/subscribers``: runs waiting for an event, counted per flow and type (a wait whose run or flow is gone is not counted)."""
+    zed, alpha = flow(name="zed"), flow(name="alpha")
+    await store.insert_flow(zed)
+    await store.insert_flow(alpha)
+    runs = [run(zed["id"]), run(zed["id"]), run(alpha["id"])]
+    for r in runs:
+        await store.insert_run(r)
+
+    def wait(n: int, run_row: dict, type_: str) -> dict:
+        return {"id": f"w{n}", "runId": run_row["id"], "stepId": "w", "tokenId": str(n), "type": type_, "matchJson": "{}", "createdAt": at(n)}
+
+    for n, (r, type_) in enumerate([(runs[0], "acme:ping"), (runs[1], "acme:ping"), (runs[1], "acme:pong"), (runs[2], "acme:ping")], start=1):
+        await store.insert_event_wait(wait(n, r, type_))
+    expected = [
+        {"flowId": alpha["id"], "flowName": "alpha", "type": "acme:ping", "count": 1},
+        {"flowId": zed["id"], "flowName": "zed", "type": "acme:ping", "count": 2},
+        {"flowId": zed["id"], "flowName": "zed", "type": "acme:pong", "count": 1},
+    ]
+    assert await store.event_wait_counts(10) == expected
+    assert await store.event_wait_counts(2) == expected[:2]
+    assert await store.event_wait_counts(0) == []
+
+
 async def test_get_flow_finds_a_flow_by_id_and_by_name_and_answers_none_for_neither(store):
     f = flow(name="big-orders")
     await store.insert_flow(f)

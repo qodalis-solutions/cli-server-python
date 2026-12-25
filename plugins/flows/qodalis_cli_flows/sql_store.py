@@ -1447,6 +1447,17 @@ class SqlFlowsStore(FlowsStore):
 
         return await self._tx(go)
 
+    async def event_wait_counts(self, limit):
+        async def go(db: CliSqlSession, t: Table, q: Quote) -> list[Record]:
+            rows = await db.query(
+                f"SELECT r.{q('FlowId')} AS {q('FlowId')}, f.{q('Name')} AS {q('FlowName')}, w.{q('Type')} AS {q('Type')}, COUNT(*) AS {q('N')} FROM {t('FlowEventWaits')} w "
+                f"JOIN {t('FlowRuns')} r ON r.{q('Id')} = w.{q('RunId')} JOIN {t('Flows')} f ON f.{q('Id')} = r.{q('FlowId')} GROUP BY r.{q('FlowId')}, f.{q('Name')}, w.{q('Type')}"
+            )
+            found = [{"flowId": str(r["FlowId"]), "flowName": str(r["FlowName"]), "type": str(r["Type"]), "count": _num(r["N"])} for r in rows]
+            return sorted(found, key=lambda c: (c["flowName"], c["type"]))[:limit]
+
+        return await self._tx(go)
+
     async def delete_event_waits(self, *, ids=None, run_id=None, created_before=None):
         criteria: list[tuple[str, list[Any]]] = []
         if ids:
