@@ -228,6 +228,7 @@ async def test_a_failed_schema_check_is_tried_again_and_a_failed_cycle_is_logged
         with caplog.at_level(logging.WARNING):
             assert await rig.outbox.relay_once() == 1 and published == ["o:one"]
         # the loop logs a failing cycle and goes on
+        rig.outbox.stop()
         rig.outbox.relay_ms = 20
         original = rig.outbox._cycle
         calls = {"n": 0}
