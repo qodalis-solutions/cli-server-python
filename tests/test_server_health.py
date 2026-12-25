@@ -394,7 +394,7 @@ def test_the_routes_return_services_and_attention():
     items = services.json()["items"]
     assert [s["id"] for s in items] == ["mail", "push"]
     assert set(items[0]) == {"id", "name", "description", "state", "lastOkAt", "lastFailureAt", "lastError",
-                             "failuresInRow", "checks24h", "failures24h"}
+                             "failuresInRow", "since", "checks24h", "failures24h"}
     body = attention.json()
     assert set(body) == {"items", "generatedAt"}
     assert body["items"][0]["title"] == "Mail failing"
@@ -436,3 +436,21 @@ def test_the_attention_command_lists_items_or_says_nothing():
         result.attention.invalidate()
         out = run_command(client, result, "attention").plain
     assert "mail failing" in out and "smtp down" in out and "error" in out
+
+
+def test_since_is_when_the_entry_entered_its_current_state():
+    clock = Clock()
+    health = CliServiceHealth(clock)
+    health.register("db", "Database")
+    [db] = health.state()
+    assert db["since"] == "2027-01-15T08:00:00.000Z"
+    clock.now += 1
+    health.report_ok("db")
+    clock.now += 1
+    health.report_ok("db")
+    assert health.state()[0]["since"] == "2027-01-15T08:00:01.000Z"
+    clock.now += 1
+    health.report_failure("db", "down")
+    clock.now += 1
+    health.report_failure("db", "still down")
+    assert health.state()[0]["since"] == "2027-01-15T08:00:03.000Z"
