@@ -284,11 +284,12 @@ class FlowTasksService:
             if st not in ("open", "completed", "cancelled", "expired"):
                 raise FlowsError.invalid_field("status", "status must be open, completed, cancelled or expired")
         return await self.store.list_tasks(statuses, query["flow"] if isinstance(query.get("flow"), str) and query["flow"] else None,
-                                           query["run"] if isinstance(query.get("run"), str) and query["run"] else None, None if everyone else await self._mine_of(caller), self._paging(query))
+                                           query["run"] if isinstance(query.get("run"), str) and query["run"] else None, None if everyone else await self._mine_of(caller), self._paging(query),
+                                           now=self._now())
 
     async def count(self, caller: Any) -> Record:
         self._require(caller, TASKS_PERMISSION)
-        return await self.store.count_tasks(await self._mine_of(caller))
+        return await self.store.count_tasks(await self._mine_of(caller), self._now())
 
     async def _load(self, task_id: str) -> Record:
         task = await self.store.get_task(task_id)
@@ -301,15 +302,25 @@ class FlowTasksService:
         task = await self._load(task_id)
         if not caller.can(ADMIN) and not await self._can_act(caller, task):
             raise FlowsError.not_found("task")
+        # A read never writes: an open task past its due time reads as expired (the sweep or an action makes it so in the store)
+        if task["status"] == "open" and task["dueAt"] and task["dueAt"] <= self._now():
+            return {**task, "status": "expired"}
         return task
+
+    async def _open_or_expire(self, task: Record) -> None:
+        """An open task whose due time passed is expired first (the worker's transition) and then refused: 409 ``task_closed``, status ``expired``."""
+        if task["status"] != "open":
+            raise FlowsError.task_closed(task["status"])
+        if task["dueAt"] and task["dueAt"] <= self._now():
+            await self._expire(task)
+            raise FlowsError.task_closed("expired")
 
     async def _actable(self, caller: Any, task_id: str) -> Record:
         self._require(caller, TASKS_PERMISSION)
         task = await self._load(task_id)
         if not await self._can_act(caller, task):
             raise FlowsError.not_an_actor()
-        if task["status"] != "open":
-            raise FlowsError.task_closed(task["status"])
+        await self._open_or_expire(task)
         return task
 
     async def claim(self, caller: Any, task_id: str) -> Record:
@@ -326,8 +337,7 @@ class FlowTasksService:
     async def release(self, caller: Any, task_id: str) -> Record:
         self._require(caller, TASKS_PERMISSION)
         task = await self._load(task_id)
-        if task["status"] != "open":
-            raise FlowsError.task_closed(task["status"])
+        await self._open_or_expire(task)
         admin = caller.can(ADMIN)
         if not admin and (task["claimedBy"] or {}).get("id") != self._who(caller)["id"]:
             raise FlowsError.task_claimed(task["claimedBy"]["name"]) if task["claimedBy"] else FlowsError.not_an_actor()
@@ -342,9 +352,6 @@ class FlowTasksService:
         if task["claimedBy"] and task["claimedBy"]["id"] != who["id"]:
             raise FlowsError.task_claimed(task["claimedBy"]["name"])
         now = self._now()
-        if task["dueAt"] and task["dueAt"] <= now:
-            await self._expire(task)
-            raise FlowsError.task_closed("expired")
         outcome = body.get("outcome") if isinstance(body.get("outcome"), str) else ""
         if not any(o["name"] == outcome for o in task["outcomes"]):
             raise FlowsError.invalid_input("outcome", f"outcome must be one of {', '.join(o['name'] for o in task['outcomes'])}")
@@ -373,8 +380,7 @@ class FlowTasksService:
         self._require(caller, TASKS_PERMISSION)
         self._require(caller, ADMIN)
         task = await self._load(task_id)
-        if task["status"] != "open":
-            raise FlowsError.task_closed(task["status"])
+        await self._open_or_expire(task)
         issues = validate_actors(body.get("actors"), "actors")
         if issues:
             raise FlowsError.invalid_input(issues[0]["field"], issues[0]["message"])
@@ -392,8 +398,7 @@ class FlowTasksService:
         self._require(caller, TASKS_PERMISSION)
         self._require(caller, ADMIN)
         task = await self._load(task_id)
-        if task["status"] != "open":
-            raise FlowsError.task_closed(task["status"])
+        await self._open_or_expire(task)
         if not await self.store.close_task(task_id, "cancelled", self._now()):
             raise FlowsError.task_closed("closed")
         closed = await self._load(task_id)

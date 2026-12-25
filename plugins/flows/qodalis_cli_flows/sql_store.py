@@ -390,12 +390,26 @@ class SqlFlowsStore(FlowsStore):
         return await self._run(go)
 
     @staticmethod
-    def _task_where(qi: Quote, t: Table, status: Optional[list[str]], flow: Optional[str], mine: Optional[Record], run: Optional[str] = None) -> tuple[str, list[Any]]:
+    def _task_where(qi: Quote, t: Table, status: Optional[list[str]], flow: Optional[str], mine: Optional[Record], run: Optional[str] = None, now: Optional[str] = None) -> tuple[str, list[Any]]:
         where: list[str] = []
         params: list[Any] = []
-        if status:
+        if status and not now:
             where.append(f"{qi('Status')} IN ({_marks(len(status))})")
             params += status
+        elif status:
+            # Reads never write: an open task past its due time is ``expired`` here, one statement, served by (Status, DueAt)
+            parts: list[str] = []
+            for s in status:
+                if s == "open":
+                    parts.append(f"({qi('Status')} = 'open' AND ({qi('DueAt')} IS NULL OR {qi('DueAt')} > ?))")
+                    params.append(now)
+                elif s == "expired":
+                    parts.append(f"({qi('Status')} = 'expired' OR ({qi('Status')} = 'open' AND {qi('DueAt')} <= ?))")
+                    params.append(now)
+                else:
+                    parts.append(f"{qi('Status')} = ?")
+                    params.append(s)
+            where.append(f"({' OR '.join(parts)})")
         if flow:
             where.append(f"({qi('FlowId')} = ? OR {qi('FlowName')} = ?)")
             params += [flow, flow]
@@ -409,21 +423,26 @@ class SqlFlowsStore(FlowsStore):
             params += [v for k in mine["keys"] for v in (k["kind"], k["value"])] + [mine["userId"]]
         return (f" WHERE {' AND '.join(where)}" if where else ""), params
 
-    async def list_tasks(self, status=None, flow=None, run=None, mine=None, paging=None) -> dict[str, Any]:
+    async def list_tasks(self, status=None, flow=None, run=None, mine=None, paging=None, now=None) -> dict[str, Any]:
         statuses = None if status is None else list(status) if isinstance(status, (list, tuple)) else [status]
 
         async def go(db: CliSqlSession, t: Table, qi: Quote) -> dict[str, Any]:
-            clause, params = self._task_where(qi, t, statuses, flow, mine, run)
+            clause, params = self._task_where(qi, t, statuses, flow, mine, run, now)
             total = _num((await db.query(f"SELECT COUNT(*) AS {qi('N')} FROM {t('FlowTasks')}{clause}", params))[0]["N"])
             sql, extra = _paging(db.dialect, paging)
             rows = await db.query(f"SELECT * FROM {t('FlowTasks')}{clause} ORDER BY {qi('CreatedAt')} DESC, {qi('Id')} DESC{sql}", [*params, *extra])
-            return {"items": [self._task(r) for r in rows], "total": total}
+            return {"items": [self._as_read(self._task(r), now) for r in rows], "total": total}
 
         return await self._run(go)
 
-    async def count_tasks(self, mine: Record) -> Record:
+    @staticmethod
+    def _as_read(task: Record, now: Optional[str]) -> Record:
+        """An open task past its due time reads as ``expired`` (the transition itself is written by the sweep or an action)."""
+        return {**task, "status": "expired"} if now and task["status"] == "open" and task.get("dueAt") and task["dueAt"] <= now else task
+
+    async def count_tasks(self, mine: Record, now=None) -> Record:
         async def go(db: CliSqlSession, t: Table, qi: Quote) -> Record:
-            clause, params = self._task_where(qi, t, ["open"], None, mine)
+            clause, params = self._task_where(qi, t, ["open"], None, mine, None, now)
             row = (await db.query(f"SELECT COUNT(*) AS {qi('N')}, SUM(CASE WHEN {qi('ClaimedBy')} = ? THEN 1 ELSE 0 END) AS {qi('C')} FROM {t('FlowTasks')}{clause}", [mine["userId"], *params]))[0]
             return {"open": _num(row["N"]), "claimedByMe": _num(row["C"])}
 

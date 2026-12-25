@@ -13,6 +13,8 @@ from urllib.parse import urlparse
 
 import pytest
 
+from qodalis_cli_flows.errors import FlowsError
+
 from .json_text import same_json
 
 from qodalis_cli import CliServerOptions, create_cli_server
@@ -129,6 +131,7 @@ async def run_case(c: dict[str, Any]) -> dict[str, Any]:
         async def task_of(node_id: str) -> Any:
             return next((t for t in await all_tasks() if t["nodeId"] == node_id), None)
 
+        refusals: list[dict[str, Any]] = []
         await idle()
         for step in c.get("timeline") or []:
             if "advance" in step:
@@ -144,14 +147,19 @@ async def run_case(c: dict[str, Any]) -> dict[str, Any]:
                 by = step["completeTask"].get("by") or "ann"
                 from qodalis_cli_flows.service import FlowsCaller
 
-                await flows.tasks.complete(FlowsCaller(can=lambda p: True, user_id=by, user_name=by, permissions=["flows:tasks"]), t["id"],
-                                           {"outcome": step["completeTask"].get("outcome"), "values": step["completeTask"].get("values")})
+                try:
+                    await flows.tasks.complete(FlowsCaller(can=lambda p: True, user_id=by, user_name=by, permissions=["flows:tasks"]), t["id"],
+                                               {"outcome": step["completeTask"].get("outcome"), "values": step["completeTask"].get("values")})
+                except FlowsError as err:
+                    # an answer the server refuses (a task past its due time): listed in ``refusals``, the run goes on
+                    refusals.append({"nodeId": step["completeTask"]["nodeId"], "code": err.code, **({"status": err.details["status"]} if err.details and err.details.get("status") else {})})
             elif "cancelTask" in step:
                 t = await task_of(step["cancelTask"]["nodeId"])
                 await flows.tasks.cancel(SYSTEM_CALLER, t["id"])
             elif "cancelRun" in step:
                 await service.cancel(SYSTEM_CALLER, run_id)
-            await idle()
+            if not step.get("noSettle"):
+                await idle()
         run = await service.run(SYSTEM_CALLER, run_id)
         rows = (await service.steps(SYSTEM_CALLER, run_id, {"size": 100}))["items"]
         tasks = await all_tasks()
@@ -163,6 +171,8 @@ async def run_case(c: dict[str, Any]) -> dict[str, Any]:
         out["vars"] = (run.get("state") or {}).get("vars") or {}
         out["steps"] = [{"nodeId": r["nodeId"], "status": r["status"], "attempt": r["attempt"], **({"port": r["port"]} if r.get("port") else {}),
                         **({"error": {"code": r["error"]["code"]}} if r["status"] == "timed_out" and r.get("error") else {})} for r in rows]
+        if refusals:
+            out["refusals"] = refusals
         out["tasks"] = [{"nodeId": t["nodeId"], "status": t["status"], **({"outcome": t["outcome"]} if t.get("outcome") else {})} for t in tasks]
         out["requests"] = [{"method": r["method"], "url": r["url"], "headers": {k: v for k, v in r["headers"].items() if k.lower() != "idempotency-key"}} for r in requests]
         blob = json.dumps({"rows": rows, "run": run.get("state"), "output": run.get("output")})
@@ -189,6 +199,8 @@ async def test_engine_vector_2(index: int) -> None:
     assert same_json(actual["output"], want["output"]), c["name"]
     assert same_json(actual["vars"], want["vars"]), c["name"]
     assert actual["steps"] == want["steps"], c["name"]
+    if want.get("refusals"):
+        assert actual.get("refusals") == want["refusals"], c["name"]
     assert actual["tasks"] == want["tasks"], c["name"]
     assert same_json(actual["runs"], want["runs"]), c["name"]
     if want.get("requests") is not None:

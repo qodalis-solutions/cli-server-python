@@ -73,15 +73,16 @@ class MemoryFlowsStore(FlowsStore):
         t = next((x for x in self._tasks.values() if x["runId"] == run_id and x["nodeId"] == node_id and x["visit"] == visit), None)
         return copy.deepcopy(t) if t else None
 
-    async def list_tasks(self, status=None, flow=None, run=None, mine=None, paging=None) -> dict[str, Any]:
+    async def list_tasks(self, status=None, flow=None, run=None, mine=None, paging=None, now=None) -> dict[str, Any]:
         statuses = None if status is None else list(status) if isinstance(status, (list, tuple)) else [status]
-        rows = [t for t in self._tasks.values() if (statuses is None or t["status"] in statuses) and (not flow or flow in (t["flowId"], t["flowName"]))
+        seen = [{**t, "status": "expired"} if now and t["status"] == "open" and t.get("dueAt") and t["dueAt"] <= now else t for t in self._tasks.values()]
+        rows = [t for t in seen if (statuses is None or t["status"] in statuses) and (not flow or flow in (t["flowId"], t["flowName"]))
                 and (not run or t["runId"] == run) and (not mine or self._mine(t, mine))]
         rows.sort(key=lambda t: (t["createdAt"], t["id"]), reverse=True)
         return _page([copy.deepcopy(t) for t in rows], paging)
 
-    async def count_tasks(self, mine: Record) -> Record:
-        open_ = [t for t in self._tasks.values() if t["status"] == "open" and self._mine(t, mine)]
+    async def count_tasks(self, mine: Record, now=None) -> Record:
+        open_ = [t for t in self._tasks.values() if t["status"] == "open" and not (now and t.get("dueAt") and t["dueAt"] <= now) and self._mine(t, mine)]
         return {"open": len(open_), "claimedByMe": sum(1 for t in open_ if t["claimedBy"] and t["claimedBy"]["id"] == mine["userId"])}
 
     async def open_task_permissions(self) -> list[str]:
