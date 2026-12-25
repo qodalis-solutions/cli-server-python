@@ -345,12 +345,12 @@ class AuthService:
             return [f"{prefix}:{value}"] if isinstance(value, str) and value else []
 
         self._principal_offs += [
-            local.invalidate_on("user:*", lambda e: one("user", e.data.get("userId"))),
-            local.invalidate_on("session:*", lambda e: [*one("session", e.data.get("sessionId")), *one("user", e.data.get("userId"))]),
-            local.invalidate_on("token:*", lambda e: [*one("token", e.data.get("tokenId")), *one("user", e.data.get("userId"))]),
+            local.invalidate_on("user:*", lambda e: one("user", e.data.get("userId")), title="Forgets cached sign-ins"),
+            local.invalidate_on("session:*", lambda e: [*one("session", e.data.get("sessionId")), *one("user", e.data.get("userId"))], title="Forgets cached sign-ins"),
+            local.invalidate_on("token:*", lambda e: [*one("token", e.data.get("tokenId")), *one("user", e.data.get("userId"))], title="Forgets cached sign-ins"),
             # An event naming no user, and a group's permissions or members changing, may touch everyone
-            local.invalidate_prefix_on("group:*", lambda e: ["principal:"]),
-            local.invalidate_prefix_on("user:*", lambda e: [] if isinstance(e.data.get("userId"), str) and e.data.get("userId") else ["principal:"]),
+            local.invalidate_prefix_on("group:*", lambda e: ["principal:"], title="Forgets cached sign-ins"),
+            local.invalidate_prefix_on("user:*", lambda e: [] if isinstance(e.data.get("userId"), str) and e.data.get("userId") else ["principal:"], title="Forgets cached sign-ins"),
         ]
 
     @staticmethod

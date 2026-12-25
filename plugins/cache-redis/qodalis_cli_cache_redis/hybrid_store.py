@@ -14,6 +14,7 @@ from dataclasses import replace
 from typing import Any, Awaitable, Callable, Optional
 
 from qodalis_cli_server_abstractions.cache import CACHE_INVALIDATED_EVENT, CliCacheStored, CliCacheStoreHost, CliCacheStoreStats
+from qodalis_cli_server_abstractions.events import CliEventSubscribeOptions
 
 from .redis_store import RedisCacheStore
 
@@ -86,7 +87,7 @@ class HybridCacheStore:
                 await self.front.delete_by_prefix(prefix)
             self._drops += 1
 
-        self._off = host.bus.subscribe(CACHE_INVALIDATED_EVENT, on_invalidated)
+        self._off = host.bus.subscribe(CACHE_INVALIDATED_EVENT, on_invalidated, CliEventSubscribeOptions(source="cache-redis", title="Drops the entries another copy invalidated"))
 
     async def stop(self) -> None:
         task, self._retry_task = self._retry_task, None

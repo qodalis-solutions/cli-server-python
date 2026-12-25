@@ -391,10 +391,12 @@ class _SourceStampedEventBus:
         await self._bus.publish(type, data, audience, options=stamped)
 
     def subscribe(self, pattern: str, handler: CliEventHandler, options: Any = None) -> Callable[[], None]:
-        if options is not None and getattr(options, "group", None):
-            from dataclasses import replace
+        from dataclasses import replace
 
-            options = replace(options, source=self._source)
+        from .transport import CliEventSubscribeOptions
+
+        # Every subscription carries its plugin's source (a group's, and a plain handler's for ``GET /events/subscribers``)
+        options = replace(options, source=self._source) if options is not None else CliEventSubscribeOptions(source=self._source)
         return self._bus.subscribe(pattern, handler, options)
 
     def subscribe_batch(self, pattern: str, handler: CliEventBatchHandler, options: Any) -> Callable[[], None]:

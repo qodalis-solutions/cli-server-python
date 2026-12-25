@@ -57,7 +57,7 @@ from qodalis_cli_server_abstractions import (
     CliServiceHealth,
     DATA_EXPLORER_SERVICE,
 )
-from qodalis_cli_server_abstractions.events import CliEventPublishOptions
+from qodalis_cli_server_abstractions.events import EVENTS_SUBSCRIBERS_SERVICE, CliEventPublishOptions, CliEventSubscribeOptions
 from qodalis_cli_server_abstractions.config import create_custom_config_provider
 from qodalis_cli_filesystem.providers.os_provider import OsFileStorageProvider, OsProviderOptions
 
@@ -67,7 +67,7 @@ from .services.cli_command_executor_service import get_cli_caller
 from .controllers.cache_controller import create_cache_router
 from .controllers.events_controller import create_events_router
 from qodalis_cli_server_abstractions.cache import CACHE_SERVICE, DEFAULT_CACHE_MAX_BYTES, DEFAULT_CACHE_MAX_ENTRIES, DEFAULT_CACHE_MAX_ENTRY_BYTES, DEFAULT_CACHE_TTL_SECONDS, MemoryCacheStore
-from .events import CORE_EVENT_DECLARATIONS, EVENTS_CATALOG_SERVICE, CliEventCatalog, CliEventCatalogReader
+from .events import CORE_EVENT_DECLARATIONS, EVENTS_CATALOG_SERVICE, CliEventCatalog, CliEventCatalogReader, CliEventSubscribersRegistry
 from .events.custom_types import CustomEventTypes
 from .hosts import AllowedHostsMiddleware, HostPolicy, parse_allowed_hosts
 from .models.cli_installed_plugin import distribution_of
@@ -338,6 +338,8 @@ class CliServerResult:
     event_transport_owner: list = field(default_factory=list)
     #: The event catalog the host declares types in (plugins get a read-only view as the service ``events.catalog``).
     event_catalog: Any = None
+    #: Who reacts to events (the plugin service ``events.subscribers``): plugins register what their catch-all groups do; ``GET /events/subscribers``.
+    event_subscribers: Any = None
     #: The server's cache (the plugin service ``cache``): JSON values, namespaces, tags, single-flight ``get_or_create``.
     cache: Any = None
     #: The plugin that set the cache store (at most one) and the backend the options or ``QCLI_CACHE_BACKEND`` name.
@@ -654,6 +656,10 @@ class CliServerResult:
         set_event_bus = getattr(plugin, "set_event_bus", None)
         if callable(set_event_bus):
             set_event_bus(plugin_bus)
+        # What the plugin's catch-all groups do, for ``GET /events/subscribers``: a handle that stamps the plugin's source
+        set_event_subscribers = getattr(plugin, "set_event_subscribers", None)
+        if callable(set_event_subscribers) and self.event_subscribers is not None:
+            set_event_subscribers(self.event_subscribers.for_source(plugin_source))
         # A plugin that must see a refusal (an outbox relay) gets a relay that stamps its own source; the databases plugin's relay publishes each outbox row as
         # the source stamped when it was enqueued, bound by ownership (the row of a source that does not own the type is refused for good and removed)
         set_event_relay = getattr(plugin, "set_event_relay", None)
@@ -974,12 +980,15 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
     event_socket_manager.set_event_bus(event_bus)
     event_socket_manager.set_schema_lookup(lambda type_: (lambda e: e.schema if e else None)(event_catalog.find(type_)))
     event_socket_manager.attach(event_bus)
+    # Who reacts to events (contract 26): plugins register what their catch-all groups do; the bus and the sockets give the rest
+    event_subscribers = CliEventSubscribersRegistry(lambda: event_bus, event_socket_manager.get_subscription_patterns)
     # A user, group, token or session changed: the sockets of that user resolve their permissions again now (and every 30 s anyway)
     for pattern in ("user:*", "group:*", "token:*", "session:*"):
         event_bus.subscribe(
             pattern,
             # Not awaited: a group event revalidates every socket, which must not make the publisher (or the transport's consume path) wait for one read each
             lambda event: event_socket_manager._spawn(event_socket_manager.principal_changed(event.data.get("userId") if isinstance(event.data.get("userId"), str) else None)),
+            CliEventSubscribeOptions(title="Makes the events sockets check again who they belong to", system=True),
         )
     wanted_transport = ((opts.events or {}).get("transport") or os.environ.get("QCLI_EVENTS_TRANSPORT", "")).strip().lower()
     transport_owner: list[str] = []
@@ -1010,7 +1019,7 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
         _keep(asyncio.ensure_future(event_bus.publish("events:types-changed", {})))
 
     custom_event_types.on_changed = changed_types
-    event_bus.subscribe("events:types-changed", lambda _event: reload_custom_types())
+    event_bus.subscribe("events:types-changed", lambda _event: reload_custom_types(), CliEventSubscribeOptions(title="Reloads the custom event types", system=True))
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -1030,7 +1039,7 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
         await event_bus.start()
         if wanted_cache_backend in ("redis", "hybrid") and cache.store.name != wanted_cache_backend:
             raise RuntimeError(f"cache.backend is {wanted_cache_backend} but no plugin provides that store: mount the cache-redis plugin")
-        await cache.start(instance_id, event_bus)
+        await cache.start(instance_id, event_bus.system_view("cache"))
         reload_task = asyncio.ensure_future(_reload_custom_types_every_minute())
         if server_ref:
             for start_hook in list(server_ref[0].start_hooks):  # plugins' background work starts with the server
@@ -1107,6 +1116,7 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
     ))
     # Plugins read the catalog; only the host (``result.event_catalog``) declares and removes types
     builder.plugin_services.set(EVENTS_CATALOG_SERVICE, CliEventCatalogReader(event_catalog))
+    builder.plugin_services.set(EVENTS_SUBSCRIBERS_SERVICE, event_subscribers)
     # Plugins get the cache without its local view and the server's own namespaces; the host keeps the whole of it (``result.cache``)
     builder.plugin_services.set(CACHE_SERVICE, CliCachePluginService(cache))
     # Notifications: set up before the host's code (configure) and the plugins publish
@@ -1193,7 +1203,7 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
             create_events_router(
                 event_catalog, event_bus, custom_event_types, event_socket_manager.get_connections,
                 sign_in_required=lambda: _requires_authentication(server_ref[0]) if server_ref else False,
-                audit=audit_event,
+                audit=audit_event, subscribers=event_subscribers,
             ),
             prefix="/api/v1/qcli/events",
         )
@@ -1381,6 +1391,7 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
         cache=cache,
         wanted_cache_backend=wanted_cache_backend,
         event_catalog=event_catalog,
+        event_subscribers=event_subscribers,
     )
     result.add_cli_route_prefix(opts.base_path)
     if opts.cli_routes:
@@ -1439,7 +1450,7 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
         mount=mount_late, after_load=after_plugins_loaded,
         # Plugins that failed to load or need configuration, once this start loaded them
         on_ready=lambda states: sync_plugin_notifications(notifications, states), deployment_id=deployment_id, cache=cache,
-        cache_backend=wanted_cache_backend,
+        cache_backend=wanted_cache_backend, event_subscribers=event_subscribers,
     ))
 
     if opts.cli_routes and result.registry.find_processor("notifications") is None:
@@ -1450,7 +1461,7 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
         if registry.find_processor("cache") is None:
             builder.add_processor(CliCacheCommandProcessor(cache, lambda details: audit_event("cache.clear", f"{(getattr(get_cli_caller(), 'user_name', None) or 'anonymous')}: {details}")))
         builder.add_processor(CliEventsCommandProcessor(event_catalog, lambda: event_bus, custom_event_types, event_socket_manager.get_connections,
-                                                  lambda: event_socket_manager._revalidate))
+                                                  lambda: event_socket_manager._revalidate, event_subscribers))
     if opts.cli_routes and result.registry.find_processor("attention") is None:
         builder.add_processor(CliAttentionCommandProcessor(builder.attention))
     # The server's own sources: the security warning, restart required (now and on every change)
@@ -1458,6 +1469,7 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
     sync_restart_notification(notifications, restart.pending())
     event_bus.subscribe(
         CLI_SERVER_RESTART_REQUIRED_EVENT, lambda _event: sync_restart_notification(notifications, restart.pending()),
+        CliEventSubscribeOptions(title="Shows or clears the restart notice", system=True),
     )
     return result
 

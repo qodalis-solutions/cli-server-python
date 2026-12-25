@@ -23,6 +23,11 @@ class CliEventSubscribeOptions:
     parallel: Optional[int] = None
     #: Stamped by the plugin's view of the bus (the id of the plugin that subscribes); a plugin cannot set it.
     source: Optional[str] = None
+    #: What this subscription does, in a sentence (``GET /events/subscribers``).
+    title: Optional[str] = None
+    #: Plumbing of the server rather than a reaction a person set up.  Honoured for the core and the official plugins only; any other plugin's
+    #: claim is dropped (the title stays).
+    system: Optional[bool] = None
 
 
 #: A group name: ``<plugin>.<purpose>``.

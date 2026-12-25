@@ -18,6 +18,8 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable, Dict, Iterator, List, Optional
 
+from qodalis_cli_server_abstractions.events import CliEventSubscribeOptions
+
 from .definition_sources import DefinitionSourceManager
 from .exporters import BUILTIN_EXPORTERS, export_file_name
 from .formatting import format_stat
@@ -1489,7 +1491,7 @@ class ReportsService:
             except Exception as e:  # noqa: BLE001
                 self.warn("reloading schedules failed", e)
 
-        self._unsubscribe = bus.subscribe(SCHEDULES_CHANGED_EVENT, on_event)
+        self._unsubscribe = bus.subscribe(SCHEDULES_CHANGED_EVENT, on_event, CliEventSubscribeOptions(title="Reloads the report schedules", system=True))
 
     async def _guard(self, coro: Any, message: str) -> None:
         try:

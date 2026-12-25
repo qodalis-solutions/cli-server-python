@@ -37,6 +37,7 @@ from qodalis_cli_server_abstractions.events import (
     cli_event_limit_problem,
     cli_event_pattern_matches,
     create_cli_event,
+    is_official_source,
     resolve_event_audience,
     utc_timestamp,
 )
@@ -90,6 +91,17 @@ def _wrap_chain(event: CliEvent, call: Callable[[], Any]) -> Any:
     return None
 
 
+@dataclass
+class _Subscription:
+    pattern: str
+    handler: Any
+    source: str = "core"
+    title: Optional[str] = None
+    system: bool = False
+    #: Works like any subscription but is not listed (the socket fan-out, ``events tail``).
+    unlisted: bool = False
+
+
 class CliEventBus:
     """Publishes events to subscribers (implements ``ICliEventBus``)."""
 
@@ -113,6 +125,8 @@ class CliEventBus:
         self._trusted: dict[str, set] = {}
         self._held: list = []
         self._groups: dict[str, CliEventGroup] = {}
+        #: Title and system flag of each group, for ``GET /events/subscribers``.
+        self._group_meta: dict[str, tuple] = {}
         self._history: list = []
         self._stopped = False
         self._starting: Optional["asyncio.Future"] = None
@@ -300,7 +314,8 @@ class CliEventBus:
         return await self._transport.discard(group, ids)
 
     async def _run_broadcast(self, event: CliEvent) -> None:
-        for pattern, handler in list(self._handlers):
+        for sub in list(self._handlers):
+            pattern, handler = sub.pattern, sub.handler
             if not cli_event_pattern_matches(event.type, pattern):
                 continue
             try:
@@ -418,7 +433,56 @@ class CliEventBus:
     def subscribe(self, pattern: str, handler: CliEventHandler, options: Optional[CliEventSubscribeOptions] = None) -> Callable[[], None]:
         if options is not None and options.group is not None:
             return self._subscribe_group(pattern, handler, options)
-        entry = (pattern, handler)
+        source = (options.source if options is not None else None) or "core"
+        return self._subscribe_plain(pattern, handler, source, options.title if options is not None else None, bool(options and options.system) and is_official_source(source))
+
+    def subscribe_unlisted(self, pattern: str, handler: CliEventHandler) -> Callable[[], None]:
+        """The single fan-out of every event to the sockets, and the tails of ``events tail``: they work like any subscription but are not listed
+        as handlers (the ``socket`` entries are the fan-out).  Only the host's own reference has it."""
+        return self._subscribe_plain(pattern, handler, "core", None, True, unlisted=True)
+
+    def system_view(self, source: str) -> Any:
+        """The bus for a built-in service (the cache): its subscriptions are listed with ``source`` (or the ``source`` they name) and are system
+        plumbing.  Only the host has it, never a plugin."""
+        bus = self
+
+        class _SystemView:
+            async def publish(self, type, data=None, audience=None, *, options=None):  # noqa: A002
+                await bus.publish(type, data, audience, options=options)
+
+            def subscribe(self, pattern, handler, options=None):
+                named = (options.source if options is not None else None) or source
+                if options is not None and options.group is not None:
+                    return bus.subscribe(pattern, handler, replace(options, source=named, system=True))
+                return bus._subscribe_plain(pattern, handler, named, options.title if options is not None else None, True)
+
+        return _SystemView()
+
+    def subscriptions(self) -> list:
+        """What is subscribed through this bus, for ``GET /events/subscribers``: plain handlers and groups, with their source, title, group and whether
+        they are system plumbing."""
+        out = []
+        for h in self._handlers:
+            if h.unlisted:
+                continue
+            row: dict[str, Any] = {"pattern": h.pattern, "source": h.source}
+            if h.title:
+                row["title"] = h.title
+            if h.system:
+                row["system"] = True
+            out.append(row)
+        for g in self._groups.values():
+            title, system = self._group_meta.get(g.name, (None, False))
+            row = {"pattern": g.pattern, "source": g.source, "group": g.name}
+            if title:
+                row["title"] = title
+            if system:
+                row["system"] = True
+            out.append(row)
+        return out
+
+    def _subscribe_plain(self, pattern: str, handler: CliEventHandler, source: str, title: Optional[str], system: bool, unlisted: bool = False) -> Callable[[], None]:
+        entry = _Subscription(pattern, handler, source, title or None, system, unlisted)
         self._handlers.append(entry)
 
         def unsubscribe() -> None:
@@ -459,6 +523,7 @@ class CliEventBus:
             batch=(options.max_batch, lambda events: _wrap_chain(events[0], lambda: batch(events))) if batch is not None else None,
         )
         self._groups[name] = group
+        self._group_meta[name] = (options.title or None, bool(options.system) and is_official_source(group.source))
         if self._transport_started:
             self._apply_group(lambda t: t.add_group_now(group), self._add_group_quietly(group))
 
@@ -466,6 +531,7 @@ class CliEventBus:
             if self._groups.get(name) is not group:
                 return
             del self._groups[name]
+            self._group_meta.pop(name, None)
             if self._transport_started:
                 self._apply_group(lambda t: t.remove_group_now(name), self._remove_group_quietly(name))
 
