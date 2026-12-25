@@ -12,6 +12,7 @@ import pytest
 
 from qodalis_cli.services.cli_event_bus import CliEventBus
 from qodalis_cli_events_rabbitmq import RETRY_SUFFIXES, SIGNATURE_HEADER, RabbitEventTransport, binding_key, decode_event, encode_event, routing_key, sign, valid_signature
+from qodalis_cli_events_rabbitmq.codec import ATTEMPTS_HEADER
 from qodalis_cli_server_abstractions import CliEventAudience, CliEventPublishOptions, CliEventSubscribeOptions
 from qodalis_cli_server_abstractions.events import CliEvent, CliEventGroup, CliEventTransportHost, create_cli_event
 
@@ -390,3 +391,23 @@ async def test_a_transport_that_stopped_refuses_a_publish_contract_22(broker):
     await a.transport.stop()
     with pytest.raises(Exception):
         await a.transport.publish([event("t:late")])
+
+
+@pytestmark_broker
+async def test_an_unsigned_message_with_an_attempts_header_that_is_not_a_number_is_settled_and_the_group_keeps_consuming(broker):
+    import aio_pika
+
+    a = await broker.make("copy-a")
+    handled: list[str] = []
+    await a.transport.add_group(broker.group("test.hdr", "t:*", lambda e: handled.append(e.type), parallel=2))
+    connection = await aio_pika.connect(URL)
+    try:
+        channel = await connection.channel(publisher_confirms=True)
+        exchange = await channel.get_exchange(broker.exchange)
+        for i in range(5):  # more than the group's prefetch: a message left unacknowledged would hold a slot for good
+            await exchange.publish(aio_pika.Message(body=b"junk", headers={ATTEMPTS_HEADER: "x", SIGNATURE_HEADER: "f" * 64}), routing_key="t.junk")
+        await until(lambda: _dead(a.transport, 5))
+        await a.transport.publish([event("t:after")])
+        await until(lambda: handled == ["t:after"])
+    finally:
+        await connection.close()

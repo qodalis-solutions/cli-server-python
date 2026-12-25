@@ -54,6 +54,14 @@ def _cut(err: Any) -> str:
     return (str(err) or err.__class__.__name__)[:MAX_ERROR_CHARS]
 
 
+def _attempts_of(msg: Any) -> int:
+    """The attempts a message has had; a header that is missing or not a whole number counts as 0 (the publisher may be hostile)."""
+    try:
+        return max(0, int((getattr(msg, "headers", None) or {}).get(ATTEMPTS_HEADER) or 0))
+    except (TypeError, ValueError):
+        return 0
+
+
 @dataclass(eq=False)
 class _Runtime:
     group: CliEventGroup
@@ -435,7 +443,7 @@ class RabbitEventTransport:
 
     async def _failed(self, runtime: _Runtime, msg: Any, event: CliEvent, err: BaseException) -> None:
         """A failed delivery is republished (confirmed) to the retry queue of its attempt, or to the dead queue, then acknowledged."""
-        attempts = int((msg.headers or {}).get(ATTEMPTS_HEADER) or 0) + 1
+        attempts = _attempts_of(msg) + 1
         error = _cut(err)
         headers = {ATTEMPTS_HEADER: attempts, ERROR_HEADER: error, FAILED_AT_HEADER: _now()}
         group = runtime.group
@@ -451,11 +459,14 @@ class RabbitEventTransport:
             # The broker did not take it: it stays with the broker and is delivered again
             if self._host:
                 self._host.log_warn(f"could not move the failed delivery of {event.type} to its retry queue: {republish_error}")
+            # Not at once: a publisher channel that is down would make this a hot redelivery loop
+            await asyncio.sleep(1.0)
             await self._safely(msg.nack(requeue=True))
 
     async def _dead_raw(self, runtime: _Runtime, msg: Any, error: str) -> None:
         """A message that is not ours to deliver goes to the group's dead queue with the reason."""
-        attempts = int((msg.headers or {}).get(ATTEMPTS_HEADER) or 0)
+        # A message that cannot be parsed is always settled (contract 23): an attempts header that is not a number counts as 0
+        attempts = _attempts_of(msg)
         try:
             await self._to_queue(self._dead_queue(runtime.group.name), msg, {ATTEMPTS_HEADER: attempts, ERROR_HEADER: error, FAILED_AT_HEADER: _now()})
             await self._safely(msg.ack())
