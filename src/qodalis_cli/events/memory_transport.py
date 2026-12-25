@@ -31,6 +31,8 @@ MAX_ERROR_CHARS = 2000
 MAX_DEAD_LETTERS = 1000
 #: Events kept for a group nobody consumes in this process.
 MAX_HELD_EVENTS = 10_000
+#: Deliveries a group holds for a slow handler (waiting or queued for a batch); beyond it the oldest becomes a dead letter.
+MAX_PENDING_EVENTS = 100_000
 
 
 def _now() -> str:
@@ -62,6 +64,8 @@ class _GroupState:
     #: Events of a group this copy does not consume: they wait without timers (at most 10,000, the oldest dropped).
     held: list = field(default_factory=list)
     in_flight: int = 0
+    #: ``_pump`` is running (a handler that ends at once does not start another pump inside it).
+    pumping: bool = False
     dead: dict = field(default_factory=dict)
     last_delivered_at: Optional[str] = None
 
@@ -115,6 +119,7 @@ class MemoryEventTransport:
                     continue
                 if state.group.batch is not None:
                     state.queue.append(_Entry(event))
+                    self._limit_pending(state, state.queue)
                     if state not in touched:
                         touched.append(state)
                     continue
@@ -230,6 +235,7 @@ class MemoryEventTransport:
         # ``parallel`` deliveries of the group at once; the rest wait their turn
         if state.in_flight >= (group.parallel or DEFAULT_EVENT_PARALLEL):
             state.waiting.append(entry)
+            self._limit_pending(state, state.waiting)
             return
         state.in_flight += 1
 
@@ -335,8 +341,25 @@ class MemoryEventTransport:
         if self._host:
             self._host.log_error(f"event {entry.event.type} ({entry.event.id}) is a dead letter of {state.name}: {entry.error}")
 
+    def _limit_pending(self, state: _GroupState, queue: list) -> None:
+        """A handler slower than the publishers must not grow memory for ever: past the bound the oldest delivery is dead-lettered."""
+        while len(queue) > MAX_PENDING_EVENTS:
+            entry = queue.pop(0)
+            entry.error = "the group's queue is full: the handler is slower than the events"
+            self._bury(state, entry)
+
     def _pump(self, state: _GroupState) -> None:
-        """Starts the waiting deliveries of a plain group while it has room under ``parallel``."""
+        """Starts the waiting deliveries of a plain group while it has room under ``parallel``.  Not re-entered: a handler that ends at once would otherwise
+        nest one call per waiting entry (a ``RecursionError`` past a few hundred)."""
+        if state.pumping:
+            return
+        state.pumping = True
+        try:
+            self._pump_waiting(state)
+        finally:
+            state.pumping = False
+
+    def _pump_waiting(self, state: _GroupState) -> None:
         limit = (state.group.parallel if state.group else None) or DEFAULT_EVENT_PARALLEL
         while not self._stopped and state.group is not None and state.group.batch is None and state.waiting and state.in_flight < limit:
             self._deliver(state, state.waiting.pop(0))

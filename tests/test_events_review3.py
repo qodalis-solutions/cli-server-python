@@ -324,3 +324,37 @@ async def test_a_group_subscribed_while_the_bus_starts_is_added_and_a_failed_run
     await asyncio.sleep(0.9)
     assert "t.runtime" in transport.added
     await bus.stop()
+
+
+async def test_the_memory_transport_delivers_a_thousand_waiting_entries_to_a_synchronous_handler_without_recursing():
+    import asyncio
+
+    from qodalis_cli.services.cli_event_bus import CliEventBus
+    from qodalis_cli_server_abstractions.events import CliEventSubscribeOptions
+
+    bus = CliEventBus()
+    seen: list = []
+    gate = asyncio.Event()
+
+    async def first(event):
+        await gate.wait()
+
+    handled = []
+
+    def handler(event):
+        if not handled:
+            handled.append(1)
+            return first(event)
+        seen.append(event.id)
+
+    bus.subscribe("m:*", handler, CliEventSubscribeOptions(group="t.mem", parallel=1))
+    await bus.start()
+    for i in range(1000):
+        await bus.publish("m:one", {"i": i})
+    gate.set()
+    for _ in range(100):
+        if len(seen) == 999:
+            break
+        await asyncio.sleep(0.02)
+    assert len(seen) == 999
+    await bus.stop()
