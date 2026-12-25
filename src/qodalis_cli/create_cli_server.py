@@ -1447,7 +1447,8 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
     if opts.cli_routes and result.registry.find_processor("events") is None:
         if registry.find_processor("cache") is None:
             builder.add_processor(CliCacheCommandProcessor(cache, lambda details: audit_event("cache.clear", f"{(getattr(get_cli_caller(), 'user_name', None) or 'anonymous')}: {details}")))
-        builder.add_processor(CliEventsCommandProcessor(event_catalog, lambda: event_bus, custom_event_types, event_socket_manager.get_connections))
+        builder.add_processor(CliEventsCommandProcessor(event_catalog, lambda: event_bus, custom_event_types, event_socket_manager.get_connections,
+                                                  lambda: event_socket_manager._revalidate))
     if opts.cli_routes and result.registry.find_processor("attention") is None:
         builder.add_processor(CliAttentionCommandProcessor(builder.attention))
     # The server's own sources: the security warning, restart required (now and on every change)

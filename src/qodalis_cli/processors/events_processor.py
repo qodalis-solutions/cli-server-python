@@ -18,6 +18,7 @@ from qodalis_cli_server_abstractions import (
     col,
     get_positionals,
 )
+from qodalis_cli_server_abstractions.cli_caller import CliCaller
 from qodalis_cli_server_abstractions.config import has_cli_permission
 from qodalis_cli_server_abstractions.events import (
     CliEvent,
@@ -32,7 +33,7 @@ from qodalis_cli_server_abstractions.events import (
 
 from ..events import CliEventCatalog
 from ..events.custom_types import CustomEventTypes, CustomTypeError
-from ..services.cli_command_executor_service import get_cli_caller
+from ..services.cli_command_executor_service import command_auth, get_cli_caller
 from ..services.cli_event_bus import CliEventBus
 
 READ = "events:read"
@@ -269,9 +270,13 @@ class EventsTailProcessor(CliCommandProcessor, ICliStreamCommandProcessor):
     value_required: Optional[bool] = False
     required_permissions = [READ]
 
-    def __init__(self, catalog: CliEventCatalog, bus: Callable[[], Optional[CliEventBus]]) -> None:
+    #: How often the tailing caller is resolved again (seconds): a session that ended, a user disabled or a permission removed reaches the stream by then.
+    refresh_seconds = 30.0
+
+    def __init__(self, catalog: CliEventCatalog, bus: Callable[[], Optional[CliEventBus]], revalidate: Optional[Callable[[], Optional[Callable[[Any], Any]]]] = None) -> None:
         self._catalog = catalog
         self._bus = bus
+        self._revalidate = revalidate
 
     async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
         out.info("events tail streams: run it from a terminal that supports streaming")
@@ -289,8 +294,11 @@ class EventsTailProcessor(CliCommandProcessor, ICliStreamCommandProcessor):
         # Who is tailing is fixed now: a handler runs in the publisher's context (or the transport's), so the ambient caller at delivery is someone else
         tailer = get_cli_caller()
         admin = _holds(ADMIN)
+        auth = command_auth.get()
+        state = {"tailer": tailer, "admin": admin}
 
         def handler(event: CliEvent) -> None:
+            tailer, admin = state["tailer"], state["admin"]
             if not _visible_to(event, tailer, anonymous=tailer is None):
                 return
             entry = self._catalog.find(event.type)
@@ -298,12 +306,32 @@ class EventsTailProcessor(CliCommandProcessor, ICliStreamCommandProcessor):
             emit({"type": "text", "value": _printable(f"{event.timestamp} {event.type} [{event.source}] {json.dumps(data, default=str)}")})
 
         offs = [bus.subscribe(p, handler) for p in patterns]
+        stop = cancellation_event if cancellation_event is not None else asyncio.Event()
+        revalidate = self._revalidate() if self._revalidate else None
+
+        async def refresh() -> None:
+            """The caller is resolved again every ``refresh_seconds``: the stream follows its permissions as they are now and ends with its session."""
+            while True:
+                await asyncio.sleep(self.refresh_seconds)
+                try:
+                    fresh = await revalidate(auth)  # type: ignore[misc]
+                except Exception:  # noqa: BLE001 - a store that fails is tried again next time
+                    continue
+                if fresh is None:
+                    emit({"type": "text", "value": "Error: the session ended"})
+                    stop.set()
+                    return
+                user = getattr(fresh, "user", None)
+                state["tailer"] = CliCaller(user_id=getattr(user, "id", None) or (tailer.user_id if tailer else ""), user_name=getattr(user, "name", "") or (tailer.user_name if tailer else ""),
+                                            permissions=list(getattr(fresh, "permissions", None) or []), session_id=tailer.session_id if tailer else None)
+                state["admin"] = has_cli_permission(state["tailer"].permissions, ADMIN)
+
+        refresher = asyncio.ensure_future(refresh()) if revalidate is not None and auth is not None else None
         try:
-            if cancellation_event is not None:
-                await cancellation_event.wait()
-            else:
-                await asyncio.Event().wait()
+            await stop.wait()
         finally:
+            if refresher is not None:
+                refresher.cancel()
             for off in offs:
                 off()
         return 0
@@ -523,10 +551,11 @@ class CliEventsCommandProcessor(CliCommandProcessor):
     def __init__(
         self, catalog: CliEventCatalog, bus: Callable[[], Optional[CliEventBus]],
         custom: Optional[CustomEventTypes] = None, connections: Optional[Callable[[], list]] = None,
+        revalidate: Optional[Callable[[], Optional[Callable[[Any], Any]]]] = None,
     ) -> None:
         self._list = EventsCatalogProcessor(catalog)
         processors: list[ICliCommandProcessor] = [
-            self._list, EventsPublishProcessor(catalog, bus), EventsListProcessor(catalog, bus), EventsTailProcessor(catalog, bus),
+            self._list, EventsPublishProcessor(catalog, bus), EventsListProcessor(catalog, bus), EventsTailProcessor(catalog, bus, revalidate),
             EventsTransportProcessor(bus), EventsConnectionsProcessor(connections or (lambda: [])),
         ]
         if custom is not None:
