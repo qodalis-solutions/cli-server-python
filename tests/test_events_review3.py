@@ -278,3 +278,49 @@ async def test_upgrades_that_arrive_together_cannot_pass_the_total_limit_between
     gate.set()
     await asyncio.gather(first, second, return_exceptions=True)
     assert len(accepted) == 1
+
+
+async def test_a_group_subscribed_while_the_bus_starts_is_added_and_a_failed_runtime_add_is_tried_again():
+    import asyncio
+
+    from qodalis_cli.services.cli_event_bus import CliEventBus
+    from qodalis_cli_server_abstractions.events import CliEventSubscribeOptions
+
+    class Slow:
+        name = "slow"
+
+        def __init__(self, bus):
+            self.bus, self.added, self.fail = bus, [], 0
+
+        async def start(self, host):
+            pass
+
+        async def stop(self):
+            pass
+
+        async def publish(self, events):
+            pass
+
+        async def remove_group(self, name):
+            pass
+
+        async def add_group(self, group):
+            if group.name == "t.runtime" and self.fail:
+                self.fail -= 1
+                raise RuntimeError("store blip")
+            await asyncio.sleep(0.02)
+            self.added.append(group.name)
+            if group.name == "t.first":
+                self.bus.subscribe("x:*", lambda e: None, CliEventSubscribeOptions(group="t.late"))
+
+    bus = CliEventBus()
+    transport = Slow(bus)
+    bus.use_transport(transport)
+    bus.subscribe("y:*", lambda e: None, CliEventSubscribeOptions(group="t.first"))
+    await bus.start()
+    assert transport.added == ["t.first", "t.late"]
+    transport.fail = 1
+    bus.subscribe("w:*", lambda e: None, CliEventSubscribeOptions(group="t.runtime"))
+    await asyncio.sleep(0.9)
+    assert "t.runtime" in transport.added
+    await bus.stop()
