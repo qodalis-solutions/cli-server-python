@@ -111,7 +111,8 @@ async def _loop(ctx: FlowStepContext) -> Any:
     key = f"_loop_{ctx.node_id}"
     name = ctx.config["as"] if isinstance(ctx.config.get("as"), str) and ctx.config["as"] else "item"
     kept = ctx.context.vars.get(key)
-    if isinstance(kept, dict) and isinstance(kept.get("items"), list) and isinstance(kept.get("index"), int):
+    # The cursor is followed only when the token comes back from the loop's own body; entered from anywhere else the loop starts over with the items rendered now
+    if ctx.from_body is not False and isinstance(kept, dict) and isinstance(kept.get("items"), list) and isinstance(kept.get("index"), int):
         items, index = kept["items"], kept["index"] + 1
     else:
         if not isinstance(ctx.config.get("items"), list):

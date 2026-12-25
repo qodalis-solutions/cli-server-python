@@ -121,6 +121,11 @@ class _Failure:
     has_output: bool = False
 
 
+def _origin_of(tok: Record) -> Record:
+    """The node a token came from and the port it left by (a loop tells its own body from the outside by them), kept when the token waits or retries."""
+    return {"from": tok["from"], "via": tok.get("via")} if tok.get("from") is not None else {}
+
+
 @dataclass
 class _Work:
     """What one ``advance`` of a run holds."""
@@ -322,7 +327,7 @@ class FlowEngine:
     @staticmethod
     def _move(w: _Work, tok: Record, node_id: str, port: str) -> None:
         nxt = w.graph.next(node_id, port)
-        w.state["tokens"] = [{"id": tok["id"], "nodeId": nxt, "visit": w.state["visits"].get(nxt, 0) + 1, "attempt": 1}] if nxt else []
+        w.state["tokens"] = [{"id": tok["id"], "nodeId": nxt, "visit": w.state["visits"].get(nxt, 0) + 1, "attempt": 1, "from": node_id, "via": port}] if nxt else []
 
     # -- rows -------------------------------------------------------------------------------------------------------------
 
@@ -424,6 +429,16 @@ class FlowEngine:
             return _Failure(err.code, err.message, err.output, err.output is not None)
         return _Failure("step_error", str(err) or type(err).__name__)
 
+    @staticmethod
+    def _from_body(w: _Work, node: CompiledNode) -> bool:
+        """Whether the token of a loop comes back from the loop's own body.  Not when it comes from outside it, nor over the ``each`` port of another loop
+        (the loop is then inside that one, and starts over with each of its iterations)."""
+        tok = w.state["tokens"][0] if w.state["tokens"] else None
+        if not tok or not tok.get("from") or node.body is None or tok["from"] not in node.body:
+            return False
+        other = w.graph.nodes.get(tok["from"])
+        return not (tok.get("via") == "each" and tok["from"] != node.id and other is not None and other.type == "control.loop")
+
     def _step_context(self, w: _Work, node: CompiledNode, config: dict[str, Any], cancellation: asyncio.Event) -> FlowStepContext:
         name = f"flow:{w.run['flowName']}"
         return FlowStepContext(
@@ -432,6 +447,7 @@ class FlowEngine:
             caller=CliCaller(user_id=name, user_name=name, permissions=list(w.graph.permissions)),
             logger=_MaskedLogger(self.logger, w.masker), now=self._now,
             flow={"id": w.run["flowId"], "name": w.run["flowName"], "version": w.run["flowVersion"]}, run_id=w.run["id"], node_id=node.id,
+            **({"from_body": self._from_body(w, node)} if node.body is not None else {}),
         )
 
     async def _run_step(self, w: _Work, node: CompiledNode, execute: FlowStepExecutor, config: dict[str, Any]) -> Any:
@@ -541,7 +557,7 @@ class FlowEngine:
             if result.note is not None:
                 row["output"] = _limit_row(w.masker.value(result.note))
             self._set_row(w, row)
-            parked = {"id": tok["id"], "nodeId": node.id, "visit": tok["visit"], "attempt": tok["attempt"], "wait": True}
+            parked = {"id": tok["id"], "nodeId": node.id, "visit": tok["visit"], "attempt": tok["attempt"], "wait": True, **_origin_of(tok)}
             if result.signal:
                 parked["signal"] = True
             state["tokens"] = [parked]
@@ -584,7 +600,7 @@ class FlowEngine:
         if not end_run and failure.code not in _NEVER_RETRIED and tok["attempt"] <= policy.retries:
             row.update(status="waiting", completedAt=None)
             self._set_row(w, row)
-            w.state["tokens"] = [{"id": tok["id"], "nodeId": node.id, "visit": tok["visit"], "attempt": tok["attempt"] + 1}]
+            w.state["tokens"] = [{"id": tok["id"], "nodeId": node.id, "visit": tok["visit"], "attempt": tok["attempt"] + 1, **_origin_of(tok)}]
             delay = retry_delay_ms(policy.retry_strategy, policy.retry_delay_ms, tok["attempt"])
             return await self._park(w, self._iso(self._now() + timedelta(milliseconds=delay)))
         row.update(status="failed", port=None, completedAt=self._iso())

@@ -3,6 +3,8 @@ expressions parsed once, the policy with its defaults.  A small cache keeps the 
 
 from __future__ import annotations
 
+import dataclasses
+
 from collections import OrderedDict
 from dataclasses import dataclass
 from typing import Any, Callable, Optional
@@ -41,6 +43,8 @@ class CompiledNode:
     policy: CompiledPolicy
     #: Renders the config (templates and expressions parsed once); raises the text of a problem a parse found.
     render: ConfigRenderer
+    #: For a ``control.loop``: the nodes of its body (reachable from its ``each`` port without passing through the loop and able to get back to it).
+    body: Optional[frozenset] = None
 
 
 class CompiledGraph:
@@ -125,6 +129,32 @@ def _compile_node(node: dict[str, Any], has_error_edge: bool, registry: FlowStep
     )
 
 
+def _body_of(loop_id: str, edges: dict[tuple[str, str], str]) -> frozenset:
+    """The body of a loop: the nodes on a path that leaves its ``each`` port and comes back to the loop without passing through it (the nodes reachable from
+    ``each`` that can reach the loop).  A token coming back from one of them continues the loop; from anywhere else it starts it over."""
+    forward: dict[str, list[str]] = {}
+    backward: dict[str, list[str]] = {}
+    for (source, _port), target in edges.items():
+        forward.setdefault(source, []).append(target)
+        backward.setdefault(target, []).append(source)
+
+    def reach(starts: list[str], nxt: dict[str, list[str]]) -> set[str]:
+        seen: set[str] = set()
+        queue = list(starts)
+        while queue:
+            node_id = queue.pop(0)
+            if node_id == loop_id or node_id in seen:
+                continue
+            seen.add(node_id)
+            queue.extend(nxt.get(node_id, []))
+        return seen
+
+    each = edges.get((loop_id, "each"))
+    out = reach([each], forward) if each else set()
+    back = reach(backward.get(loop_id, []), backward)
+    return frozenset(out & back)
+
+
 def compile_definition(definition: dict[str, Any], registry: FlowStepRegistry) -> CompiledGraph:
     """An immutable graph of a definition."""
     edges: dict[tuple[str, str], str] = {}
@@ -134,6 +164,9 @@ def compile_definition(definition: dict[str, Any], registry: FlowStepRegistry) -
         if edge["port"] == "error":
             error_from.add(edge["from"])
     nodes = {node["id"]: _compile_node(node, node["id"] in error_from, registry) for node in definition.get("nodes", [])}
+    for node_id, compiled in list(nodes.items()):
+        if compiled.type == "control.loop":
+            nodes[node_id] = dataclasses.replace(compiled, body=_body_of(node_id, edges))
     return CompiledGraph(definition, nodes, edges)
 
 
