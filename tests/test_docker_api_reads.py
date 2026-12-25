@@ -367,7 +367,7 @@ def test_operations_list_and_get(docker: Any) -> None:
 
 def test_an_unknown_host_is_404_on_every_route_family(docker: Any) -> None:
     a = docker()
-    for path in ("/info", "/containers", "/images", "/volumes", "/networks", "/stacks", "/stats", "/df"):
+    for path in ("/info", "/containers", "/images", "/volumes", "/networks", "/stacks", "/stats", "/stats/history", "/events/summary", "/df"):
         assert a.get(f"{path}?host=nope").json() == {"error": "unknown Docker host: nope"}
     assert a.post("/containers/web/stop?host=nope").status_code == 404
     assert a.delete("/admin/volumes/x?host=nope").status_code == 404

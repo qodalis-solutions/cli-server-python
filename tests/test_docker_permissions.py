@@ -57,7 +57,7 @@ def test_the_four_permissions_are_in_the_catalog_group_docker_with_their_texts(s
 
 def test_reads_need_docker_read_401_without_a_session_403_without_the_permission(server: Any) -> None:
     h = server()
-    reads = ["/hosts", "/info", "/df", "/events", "/containers", "/containers/web", "/containers/web/logs", "/stats", "/images", "/stacks", "/stacks/shop", "/volumes", "/networks", "/operations"]
+    reads = ["/hosts", "/info", "/df", "/events", "/containers", "/containers/web", "/containers/web/logs", "/stats", "/stats/history", "/events/summary", "/images", "/stacks", "/stacks/shop", "/volumes", "/networks", "/operations"]
     for path in reads:
         assert (path, _call(h, "get", path).status_code) == (path, 401)
         for role in ("none", "exec", "admin"):
