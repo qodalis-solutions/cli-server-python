@@ -182,3 +182,47 @@ def test_commands_executor_round_trip_quotes_and_json_with_spaces_survive_the_pa
         assert call(r, r.flows.service.get, SYSTEM_CALLER, "nightly")["name"] == "nightly"
         assert call(r, executor.execute, "flows delete nightly --yes", caller).exit_code == 0
         assert cmd(r, "flows show nightly").exit_code == 1
+
+
+YAML = "name: shout\ntitle: Shout\ntrigger:\n  type: manual\nsteps:\n  - id: a\n    type: set\n    values: {n: 1}\n  - id: done\n    type: end\n"
+
+
+def test_check_prints_line_column_code_message_and_exits_1_on_problems_json_is_the_api_answer() -> None:
+    with rig() as r:
+        s = r.flows.service
+        ok = cmd(r, f"flows check --definition '{YAML}'")
+        assert ok.exit_code == 0 and "shout" in ok.text
+        bad = cmd(r, "flows check --definition 'name: x\ntrigger:\n  type: manual\n  foo: 1\nsteps:\n  - id: a\n    type: end'")
+        assert bad.exit_code == 1 and "4:3 unknown_key " in bad.text
+        as_json = json.loads(cmd(r, f"flows check --definition '{YAML}' --json").text)
+        assert as_json == json.loads(json.dumps(call(r, s.yaml_check, SYSTEM_CALLER, {"yaml": YAML})))
+        assert call(r, s.list, SYSTEM_CALLER, {})["total"] == 0
+
+
+def test_import_export_and_show_yaml_a_round_trip_overwrite_problems_print_and_import_nothing() -> None:
+    with rig() as r:
+        s = r.flows.service
+        imported = cmd(r, f"flows import --definition '{YAML}'")
+        assert imported.exit_code == 0 and "shout created" in imported.text
+        flow = call(r, s.get, SYSTEM_CALLER, "shout")
+        assert flow["title"] == "Shout" and flow["enabled"] is False
+        exported = cmd(r, "flows export shout")
+        assert exported.exit_code == 0
+        assert exported.text == call(r, s.to_yaml, SYSTEM_CALLER, {"ids": ["shout"]})["yaml"].rstrip("\n")
+        assert json.loads(cmd(r, "flows export shout --json").text) == call(r, s.to_yaml, SYSTEM_CALLER, {"ids": ["shout"]})
+        assert cmd(r, "flows show shout --yaml").text == exported.text
+        assert cmd(r, f"flows import --definition '{YAML}'").exit_code == 1
+        assert '"created": false' in cmd(r, f"flows import --definition '{YAML}' --overwrite --json").text
+        bad = cmd(r, "flows import --definition 'name: y\ntrigger: manual'")
+        assert bad.exit_code == 1 and "2:10 invalid_type" in bad.text
+        assert cmd(r, "flows show y").exit_code == 1
+
+
+def test_yaml_commands_permissions_check_and_export_need_flows_read_import_flows_edit() -> None:
+    users = {"reader": ["commands:execute", "flows:read"], "editor": ["commands:execute", "flows:edit"], "none": ["commands:execute"]}
+    with rig(users) as r:
+        assert cmd(r, f"flows check --definition '{YAML}'", "none").status == 403
+        assert cmd(r, f"flows check --definition '{YAML}'", "reader").status == 200
+        assert cmd(r, "flows export x", "none").status == 403
+        assert cmd(r, f"flows import --definition '{YAML}'", "reader").status == 403
+        assert cmd(r, f"flows import --definition '{YAML}'", "editor").status == 200

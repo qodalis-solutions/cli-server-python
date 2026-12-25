@@ -611,6 +611,104 @@ class FlowsService:
                 return run
             await pause(poll_ms / 1000)
 
+    # -- YAML ---------------------------------------------------------------------------------------------------------------
+
+    def _read_yaml(self, yaml_text: Any, defaults: Optional[dict[str, Any]] = None) -> dict[str, Any]:
+        if not isinstance(yaml_text, str):
+            raise FlowsError.invalid_field("yaml", "yaml must be text")
+        from .flow_yaml import read_flow_yaml
+
+        return read_flow_yaml(yaml_text, self.registry, {
+            "has_permission": lambda n: bool(self.permissions.has(n)), "command_permissions": self.command_permissions, "defaults": defaults,
+        })
+
+    async def yaml_check(self, caller: FlowsCaller, body: dict[str, Any]) -> Record:
+        """The reader's result for a text: the flows it gives and the problems with line and column.  Writes nothing."""
+        self._require(caller, FlowsPermissions.read)
+        raw = body.get("defaults")
+        defaults = ({"name": raw["name"] if isinstance(raw.get("name"), str) else None, "title": raw["title"] if isinstance(raw.get("title"), str) else None}
+                    if _is_object(raw) else None)
+        return self._read_yaml(body.get("yaml"), defaults)
+
+    async def to_yaml(self, caller: FlowsCaller, body: dict[str, Any]) -> Record:
+        """YAML text of the given flows (``ids``: stored flows, by id or name) or of one definition given in the body."""
+        from .flow_yaml import write_flow_yaml
+
+        self._require(caller, FlowsPermissions.read)
+        if body.get("ids") is not None:
+            ids = body["ids"]
+            if not isinstance(ids, list) or not ids or any(not isinstance(i, str) for i in ids):
+                raise FlowsError.invalid_field("ids", "ids must be a list of flow ids or names")
+            flows = []
+            for flow_id in ids:
+                flow = await self._load(flow_id)
+                flows.append({"name": flow["name"], "title": flow["title"], "description": flow.get("description"), "enabled": flow["enabled"], "definition": flow["draft"]})
+            return {"yaml": write_flow_yaml(flows, self.registry)}
+        definition = self._definition_of(body.get("definition"))
+        name = body["name"] if isinstance(body.get("name"), str) and body["name"] else "flow"
+        title = body["title"] if isinstance(body.get("title"), str) and body["title"] else name
+        flow: Record = {"name": name, "title": title, "definition": definition}
+        if isinstance(body.get("description"), str):
+            flow["description"] = body["description"]
+        if isinstance(body.get("enabled"), bool):
+            flow["enabled"] = body["enabled"]
+        return {"yaml": write_flow_yaml([flow], self.registry)}
+
+    async def import_yaml(self, caller: FlowsCaller, body: dict[str, Any]) -> Record:
+        """Imports every flow of a text, or none: the text is read (any problem is 400 ``invalid_yaml`` with ``errors``), the names are
+        checked against the store, then the flows are written as drafts (disabled; ``enabled: true`` publishes and enables them, with the
+        publisher's permission check).  ``overwrite`` replaces the draft of an existing flow of the Console; a flow of a file or of code is
+        never overwritten."""
+        self._require(caller, FlowsPermissions.edit)
+        overwrite = body.get("overwrite") is True
+        if body.get("overwrite") is not None and not isinstance(body["overwrite"], bool):
+            raise FlowsError.invalid_field("overwrite", "overwrite must be true or false")
+        read = self._read_yaml(body.get("yaml"))
+        if read["errors"]:
+            raise FlowsError.invalid_yaml(read["errors"])
+        if not read["flows"]:
+            raise FlowsError.invalid_field("yaml", "the text holds no flow")
+        seen: set[str] = set()
+        existing: dict[str, Record] = {}
+        for flow in read["flows"]:
+            if flow["name"] in seen:
+                raise FlowsError.name_taken(flow["name"])
+            seen.add(flow["name"])
+            found = await self.store.get_flow(flow["name"])
+            if found is not None:
+                if self._is_code(found):
+                    raise FlowsError.code_flow()
+                if not overwrite:
+                    raise FlowsError.name_taken(flow["name"])
+                existing[flow["name"]] = found
+        publishing = [f for f in read["flows"] if f.get("enabled") is True]
+        if publishing:
+            self._require(caller, FlowsPermissions.publish)
+            for flow in publishing:
+                lacking = [p for p in flow["definition"].get("permissions") or [] if not caller.can(p)]
+                if lacking:
+                    raise FlowsError.permission_escalation(lacking)
+        result: list[Record] = []
+        for flow in read["flows"]:
+            before = existing.get(flow["name"])
+            if before is not None:
+                view = await self.save_draft(caller, before["id"], {"title": flow["title"], "description": flow.get("description") or "", "definition": flow["definition"],
+                                                                     "expectedRevision": before["draftRevision"]}, audit=False)
+            else:
+                view = await self.create(caller, {"name": flow["name"], "title": flow["title"], "description": flow.get("description"), "definition": flow["definition"]}, audit=False)
+            if flow.get("enabled") is True:
+                try:
+                    await self.publish(caller, view["id"], {"note": "Imported from YAML"})
+                except FlowsError as err:
+                    # an overwrite that changed nothing has nothing new to publish
+                    if err.code != "nothing_to_publish":
+                        raise
+                await self.set_enabled(caller, view["id"], True)
+            await self._audit("flows.import", caller, f"flow:{flow['name']}", f"{'Replaced the draft of' if before else 'Imported'} flow {flow['name']} from YAML",
+                              {"flowId": view["id"], "overwrite": before is not None})
+            result.append({"id": view["id"], "name": flow["name"], "created": before is None})
+        return {"flows": result}
+
     # -- steps as jobs and other plugins use them -------------------------------------------------------------------------
 
     def check_expression(self, expression: str) -> Optional[str]:
