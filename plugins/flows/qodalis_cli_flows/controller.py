@@ -14,6 +14,7 @@ from fastapi.responses import JSONResponse
 
 from qodalis_cli_server_abstractions import has_cli_permission
 
+from .bodies import parse_json, read_limited
 from .errors import FlowsError
 from .webhooks import HOOKS_PREFIX
 from .service import SYSTEM_CALLER, FlowsCaller, FlowsPermissions, FlowsService
@@ -83,14 +84,12 @@ MAX_YAML_BODY_BYTES = 256 * 1024
 async def _body(request: Request, limit: int = 2 * 1024 * 1024) -> dict[str, Any]:
     """The body of a request: ``{}`` when empty, the JSON object, 400 for invalid JSON, 413 over ``limit`` (2 MB; 256 KB on the YAML
     routes); anything else than an object is ``{}``."""
-    raw = await request.body()
-    if len(raw) > limit:
-        raise FlowsError(413, "too_large", "the body is too large" if limit > MAX_YAML_BODY_BYTES else f"the body is at most {MAX_YAML_BODY_BYTES // 1024} KB")
+    raw = await read_limited(request, limit, "the body is too large" if limit > MAX_YAML_BODY_BYTES else f"the body is at most {MAX_YAML_BODY_BYTES // 1024} KB")
     if not raw.strip():
         return {}
     try:
-        value = whole_numbers(json.loads(raw))
-    except ValueError:
+        value = whole_numbers(parse_json(raw))
+    except (ValueError, RecursionError):
         raise FlowsError(400, "invalid_json", "the body is not valid JSON") from None
     return value if isinstance(value, dict) else {}
 

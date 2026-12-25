@@ -117,3 +117,57 @@ def test_the_signature_covers_the_raw_bytes_the_body_is_json_whatever_the_conten
         # empty body: a run with empty data
         run = run_of(r.client.post(f"{HOOK}/{token}", content=b"", headers=sign(b"")))
         assert run["output"] == {"got": {}}
+
+
+def test_a_deeply_nested_body_is_400_invalid_json_never_500() -> None:
+    with actions_rig() as r:
+        r.publish("hook", webhook_flow())
+        token = token_of(r, "hook")
+        answer = r.client.post(f"{HOOK}/{token}", content=b"[" * 200_000)
+        assert answer.status_code == 400 and answer.json()["error"] == "invalid_json"
+
+
+def test_an_unknown_token_leaves_no_rate_limit_entry_and_its_body_is_never_read() -> None:
+    with actions_rig() as r:
+        r.publish("hook", webhook_flow())
+        token_of(r, "hook")
+        hooks = r.flows.webhooks
+        for i in range(5):
+            assert r.client.post(f"{HOOK}/{i:064x}", content=b"x" * (300 * 1024)).status_code == 404
+        assert hooks._calls == {}
+
+
+def test_the_rate_limit_map_is_swept_of_expired_entries() -> None:
+    with actions_rig() as r:
+        r.publish("hook", webhook_flow())
+        hooks = r.flows.webhooks
+        hooks._calls.update({f"old{i}": [0, 1] for i in range(50)})
+        token = token_of(r, "hook")
+        assert r.client.post(f"{HOOK}/{token}", json={}).status_code == 202
+        assert list(hooks._calls) == [token]
+
+
+def test_an_oversized_body_is_refused_without_reading_past_the_limit() -> None:
+    import asyncio
+
+    from qodalis_cli_flows.bodies import read_limited
+
+    class Fake:
+        headers: dict = {}
+        pulled = 0
+
+        async def stream(self):
+            for _ in range(1000):
+                Fake.pulled += 1
+                yield b"x" * 1024
+
+    async def go() -> None:
+        try:
+            await read_limited(Fake(), 4096)
+        except Exception as err:
+            assert getattr(err, "status", None) == 413
+        else:
+            raise AssertionError("no 413")
+
+    asyncio.run(go())
+    assert Fake.pulled <= 6
