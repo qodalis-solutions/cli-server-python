@@ -16,6 +16,10 @@ from qodalis_cli_events_rabbitmq.codec import ATTEMPTS_HEADER
 from qodalis_cli_server_abstractions import CliEventAudience, CliEventPublishOptions, CliEventSubscribeOptions
 from qodalis_cli_server_abstractions.events import CliEvent, CliEventGroup, CliEventTransportHost, create_cli_event
 
+# One xdist worker runs the whole file (run the suite with ``-n N --dist loadgroup``): the reconnect test closes every connection of the broker (rabbitmqctl
+# close_all_connections), which cuts the tests that run at that moment on another worker.
+pytestmark = pytest.mark.xdist_group("events-rabbitmq")
+
 URL = os.environ.get("QCLI_TEST_RABBITMQ")
 SECRET = "a-secret-that-is-at-least-32-characters-long"
 
