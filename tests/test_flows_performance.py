@@ -11,7 +11,6 @@ import sqlite3
 
 import pytest
 
-from qodalis_cli_databases import sqlite_connection
 from qodalis_cli_flows.service import SYSTEM_CALLER
 from qodalis_cli_flows.sql_store import SqlFlowsStore
 from qodalis_cli_flows.store import PageRequest
@@ -21,7 +20,7 @@ from qodalis_cli_server_abstractions.events import CliEventPublishOptions
 
 from .flows_helpers import Env, chain, flush, iso
 from .test_flows_steps import e2e
-from .test_flows_store import Recording
+from .test_flows_store import Recording, close_db, sqlite_adapter
 
 
 # One xdist worker runs the whole file, one test after the other (``--dist loadgroup``, set in conftest.py): the timing bounds below are wide
@@ -57,7 +56,7 @@ def steps_chain(step_type: str, count: int, trigger: dict | None = None, **extra
 async def rig(interval=20, parallel=10):
     """A real server on SQLite in memory with a recording connection: ``(e, rec)``."""
     db = sqlite3.connect(":memory:", check_same_thread=False)
-    rec = Recording(sqlite_connection(db))
+    rec = Recording(sqlite_adapter(db))
     store = SqlFlowsStore(rec)
     await store.ready()
     e = await e2e(store=store, register=lambda r: (r.register(TOUCH, "perf"), r.register(PURE, "perf")), interval=interval, parallel=parallel)
@@ -66,7 +65,7 @@ async def rig(interval=20, parallel=10):
 
     async def stop():
         await close()
-        db.close()
+        await close_db(db)
 
     e.stop = stop
     return e
@@ -249,7 +248,7 @@ async def test_the_lists_of_flows_and_runs_read_no_definition_state_trigger_inpu
 async def test_two_workers_on_one_sqlite_file_run_every_run_exactly_once(tmp_path):
     path = str(tmp_path / "flows.db")
     dbs = [sqlite3.connect(path, check_same_thread=False) for _ in range(2)]
-    stores = [SqlFlowsStore(sqlite_connection(db)) for db in dbs]
+    stores = [SqlFlowsStore(sqlite_adapter(db)) for db in dbs]
     for store in stores:
         await store.ready()
     a = Env(store=stores[0], max_parallel_runs=7)
@@ -286,12 +285,12 @@ async def test_two_workers_on_one_sqlite_file_run_every_run_exactly_once(tmp_pat
     assert by_worker["a"] > 0 and by_worker["b"] > 0 and by_worker["a"] + by_worker["b"] == 100
     assert (await stores[0].list_runs(status="completed", paging=PageRequest(1, 1, 0)))["total"] == 100
     for db in dbs:
-        db.close()
+        await close_db(db)
 
 
 async def test_a_crash_is_resumed_from_its_checkpoint_after_the_lease_expires_on_the_fake_clock_on_sqlite():
     db = sqlite3.connect(":memory:", check_same_thread=False)
-    store = SqlFlowsStore(sqlite_connection(db))
+    store = SqlFlowsStore(sqlite_adapter(db))
     await store.ready()
     e = Env(store=store)
     keys: list[str] = []
@@ -325,7 +324,7 @@ async def test_a_crash_is_resumed_from_its_checkpoint_after_the_lease_expires_on
     await asyncio.gather(crashed, return_exceptions=True)
     rows = (await e.raw.list_steps(run["id"], PageRequest(1, 50, 0)))["items"]
     assert [(r["seq"], r["nodeId"], r["status"]) for r in rows] == [(1, "s", "completed"), (2, "a", "completed"), (3, "done", "completed")]
-    db.close()
+    await close_db(db)
 
 
 # -- the event loop is never blocked by the database -------------------------------------------------------------------------
@@ -347,7 +346,7 @@ async def test_a_slow_database_call_does_not_stall_the_event_loop_during_a_claim
     import time
 
     db = sqlite3.connect(":memory:", check_same_thread=False, factory=_SlowSqlite)
-    store = SqlFlowsStore(sqlite_connection(db))
+    store = SqlFlowsStore(sqlite_adapter(db))
     await store.ready()
     e = Env(store=store)
     flow = await e.add_flow(chain([("s", "control.set", {"values": {"a": 1}}), ("c", "action.command", {"command": "x"})], permissions=["commands:execute"]))
@@ -376,4 +375,4 @@ async def test_a_slow_database_call_does_not_stall_the_event_loop_during_a_claim
     await task
     assert len(gaps) > 10 and max(gaps) < 0.3, max(gaps)  # a blocked loop would stall for the 0.4 s of one statement
     assert run["id"] == claimed[0]["id"]
-    db.close()
+    await close_db(db)

@@ -101,10 +101,10 @@ async def store(request):
         return
     if request.param == "sqlite":
         db = sqlite3.connect(":memory:", check_same_thread=False)
-        sql = SqlFlowsStore(sqlite_connection(db))
+        sql = SqlFlowsStore(sqlite_adapter(db))
         await sql.ready()
         yield sql
-        db.close()
+        await close_db(db)
         return
     from qodalis_cli_databases.plugin import open_connection  # pragma: no cover - needs a PostgreSQL
 
@@ -653,6 +653,24 @@ async def test_memory_keeps_the_1000_newest_finished_runs_and_their_steps():
 # ---------------------------------------------------------------------------------------------------------------------
 # The SQL store: counted statements (section 9a) and two instances on one database
 
+_ADAPTERS: dict = {}
+
+
+def sqlite_adapter(db):
+    """``sqlite_connection(db)``, remembered so that :func:`close_db` can wait for the statements that still run on its thread."""
+    adapter = _ADAPTERS[id(db)] = sqlite_connection(db)
+    return adapter
+
+
+async def close_db(db) -> None:
+    """Closes a connection made with :func:`sqlite_adapter` after its statements finished: ``sqlite3`` crashes the whole process (a segmentation fault) when
+    a connection is closed while a statement runs on another thread."""
+    adapter = _ADAPTERS.pop(id(db), None)
+    if adapter is not None:
+        await adapter.drain()
+    db.close()
+
+
 class Recording:
     """A ``CliSqlConnection`` that records every statement a store sends; ``after(sql, rows)`` runs once a statement answered and may
     replace its rows (to let another store act, or to hide a row)."""
@@ -703,14 +721,14 @@ class _RecordingSession:
 @pytest.fixture
 async def counted():
     db = sqlite3.connect(":memory:", check_same_thread=False)
-    rec = Recording(sqlite_connection(db))
+    rec = Recording(sqlite_adapter(db))
     sql = SqlFlowsStore(rec)
     await sql.ready()
     f = flow()
     await sql.insert_flow(f)
     rec.reset()
     yield rec, sql, f
-    db.close()
+    await close_db(db)
 
 
 async def test_listing_flows_and_runs_reads_no_document_column(counted):
@@ -795,7 +813,7 @@ async def test_the_active_run_count_is_one_grouped_query(counted):
 
 async def test_the_runs_table_has_the_indexes_of_the_contract_including_created_at_for_the_newest_first_listing():
     db = sqlite3.connect(":memory:", check_same_thread=False)
-    sql = SqlFlowsStore(sqlite_connection(db))
+    sql = SqlFlowsStore(sqlite_adapter(db))
     await sql.ready()
     names = sorted(r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'QcliFlowRuns' AND name LIKE 'IX_%'"))
     assert names == ["IX_QcliFlowRuns_CompletedAt", "IX_QcliFlowRuns_CreatedAt", "IX_QcliFlowRuns_FlowId_CreatedAt", "IX_QcliFlowRuns_Status_CreatedAt", "IX_QcliFlowRuns_Status_FlowId", "IX_QcliFlowRuns_Status_WakeAt"]
@@ -803,7 +821,7 @@ async def test_the_runs_table_has_the_indexes_of_the_contract_including_created_
     assert uniques == ["UX_QcliFlowActions_Name", "UX_QcliFlowHooks_FlowId", "UX_QcliFlowRuns_DedupKey", "UX_QcliFlowTasks_Visit", "UX_QcliFlows_Name"]
     plan = " ".join(r[3] for r in db.execute('EXPLAIN QUERY PLAN SELECT "Id" FROM "QcliFlowRuns" ORDER BY "CreatedAt" DESC, "Id" DESC LIMIT 20'))
     assert "IX_QcliFlowRuns_CreatedAt" in plan
-    db.close()
+    await close_db(db)
 
 
 async def test_a_batch_of_runs_is_one_transaction_multi_row_inserts_of_50_and_one_last_run_update_per_flow(counted):
@@ -828,7 +846,7 @@ async def test_a_batch_of_runs_is_one_transaction_multi_row_inserts_of_50_and_on
 
 async def test_a_runs_list_filtered_by_statuses_is_a_union_of_one_indexed_query_per_status_same_answers_as_memory():
     db = sqlite3.connect(":memory:", check_same_thread=False)
-    rec = Recording(sqlite_connection(db))
+    rec = Recording(sqlite_adapter(db))
     sql = SqlFlowsStore(rec)
     await sql.ready()
     memory = MemoryFlowsStore()
@@ -858,7 +876,7 @@ async def test_a_runs_list_filtered_by_statuses_is_a_union_of_one_indexed_query_
         plan = [r[3] for r in db.execute("EXPLAIN QUERY PLAN " + statement, ["queued"] * statement.count("?"))]
         assert not any(d.startswith("SCAN QcliFlowRuns") and "USING" not in d for d in plan), plan
         assert len([d for d in plan if d.startswith("SEARCH QcliFlowRuns USING")]) >= statement.count("UNION ALL"), plan
-    db.close()
+    await close_db(db)
 
 
 async def test_cancelling_a_waiting_run_sets_its_wake_at_to_the_epoch(store):
@@ -875,14 +893,14 @@ async def test_cancelling_a_waiting_run_sets_its_wake_at_to_the_epoch(store):
 
 async def test_the_migration_source_is_qcli_flows_and_the_tables_follow_the_prefix_options():
     db = sqlite3.connect(":memory:", check_same_thread=False)
-    sql = SqlFlowsStore(sqlite_connection(db), table_prefix="Acme")
+    sql = SqlFlowsStore(sqlite_adapter(db), table_prefix="Acme")
     await sql.ready()
     assert sql.migration_source.name == "qcli-flows"
     assert sql.names == {"Flows": "AcmeFlows", "FlowVersions": "AcmeFlowVersions", "FlowRuns": "AcmeFlowRuns", "FlowRunSteps": "AcmeFlowRunSteps", "FlowActions": "AcmeFlowActions", "FlowTasks": "AcmeFlowTasks", "FlowTaskActors": "AcmeFlowTaskActors", "FlowHooks": "AcmeFlowHooks", "FlowEventWaits": "AcmeFlowEventWaits"}
     tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'Acme%'")}
     assert set(sql.names.values()) <= tables  # and the databases plugin's history tables (the same prefix)
     await sql.ready()  # idempotent
-    db.close()
+    await close_db(db)
 
 
 # -- two stores on one SQLite file ---------------------------------------------------------------------------------------
@@ -890,7 +908,7 @@ async def test_the_migration_source_is_qcli_flows_and_the_tables_follow_the_pref
 async def open_store(path: str, after: Optional[Callable] = None):
     db = sqlite3.connect(path, check_same_thread=False)
     db.execute("PRAGMA busy_timeout = 5000")
-    rec = Recording(sqlite_connection(db), after)
+    rec = Recording(sqlite_adapter(db), after)
     sql = SqlFlowsStore(rec)
     await sql.ready()
     return db, sql
@@ -966,7 +984,7 @@ async def test_a_unique_violation_on_a_dedup_key_a_race_the_check_missed_is_the_
     assert await a.insert_run(run(f["id"], dedupKey=key)) is False
     assert await a.insert_runs([run(f["id"], dedupKey=key), run(f["id"], dedupKey="event:f:2"), run(f["id"])]) == 2
     assert (await a.list_runs(paging=paging()))["total"] == 3
-    db.close()
+    await close_db(db)
 
 
 async def test_the_same_claim_made_by_two_stores_at_the_same_moment_is_won_by_exactly_one(tmp_path):
