@@ -1137,7 +1137,11 @@ class SqlFlowsStore(FlowsStore):
             flows = sorted({str(r["FlowId"]) for r in candidates if r["Status"] == "queued" and not _flag(r["CancelRequested"])})
             hint, suffix = _lock(db.dialect)
             await db.query(f"SELECT {q('Id')} FROM {t('Flows')}{hint} WHERE {q('Id')} IN ({_marks(len(flows))}) ORDER BY {q('Id')}{suffix}", flows)
-            return await take(db, t, q, await self._pick_runs(db, t, q, candidates, limit, max_concurrent))
+            # The candidates were read before the lock: what another instance took meanwhile is not offered again (it would use up a slot of this pick)
+            still = {str(r["Id"]) for r in await db.query(
+                f"SELECT {q('Id')} FROM {t('FlowRuns')} WHERE {q('Id')} IN ({_marks(len(candidates))}) AND {self._due_condition(q)}", [*(str(r["Id"]) for r in candidates), now, now])}
+            fresh = [r for r in candidates if str(r["Id"]) in still]
+            return await take(db, t, q, await self._pick_runs(db, t, q, fresh, limit, max_concurrent))
 
         return await self._tx(counted)
 
