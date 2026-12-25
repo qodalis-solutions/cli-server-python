@@ -6,7 +6,7 @@ import asyncio
 import logging
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any, Callable, Optional, Sequence
+from typing import Any, Awaitable, Callable, Optional, Sequence
 
 from fastapi import APIRouter
 
@@ -67,6 +67,33 @@ CONTENT_EVENTS = [CliEventDeclaration(
     CONTENT_CHANGED_EVENT, "Content changed (an article, category or comment): cached public answers are dropped", "Content", audience="internal", triggers=False,
     sample={"kind": "article", "action": "publish", "slug": "hello"}, schema=event_fields({"kind": "string", "action": "string", "slug": "string"}),
 )]
+
+
+#: The store methods that change content: after each of them the cached public answers are dropped.
+_STORE_WRITES = frozenset({
+    "save_article", "set_comment_count", "delete_article", "save_category", "delete_category", "save_source", "delete_source", "save_comment",
+    "add_report", "update_comment", "set_settings",
+})
+
+
+class _NotifyingStore:
+    """The content store with a hook after every write (see ``written`` in ``CliContentBuilder.build``)."""
+
+    def __init__(self, inner: Any, hook: list) -> None:
+        self._inner, self._hook = inner, hook
+
+    def __getattr__(self, name: str) -> Any:
+        attr = getattr(self._inner, name)
+        if name not in _STORE_WRITES or not callable(attr):
+            return attr
+
+        async def wrapped(*args: Any, **kwargs: Any) -> Any:
+            result = await attr(*args, **kwargs)
+            for hook in self._hook:
+                await hook(name)
+            return result
+
+        return wrapped
 
 
 @dataclass
@@ -399,7 +426,8 @@ class CliContentBuilder:
     # -- build ------------------------------------------------------------------------------------------------------
 
     def build(self) -> CliContentPlugin:
-        store = self._store or MemoryContentStore()
+        write_hook: list[Callable[[str], Awaitable[None]]] = []
+        store = _NotifyingStore(self._store or MemoryContentStore(), write_hook)
         service = ContentService(
             store, audit=self._audit, notifications=self._notifications, now=self._now, log=self._log,
             public_base_url=self._public_base_url, cache_max_age=self._cache_max_age,
@@ -470,4 +498,20 @@ class CliContentBuilder:
                     pass
 
         service.changed = changed
+
+        async def written(method: str) -> None:
+            """Cached public answers are dropped where the content changes, in the store's write path (imports and comments write no audit entry): this
+            copy drops them before the write is reported done, and the event tells the other copies (contract 22)."""
+            if plugin.cache is not None:
+                try:
+                    await plugin.cache.delete_by_tag("content:articles")
+                except Exception:  # noqa: BLE001
+                    pass
+            if plugin.event_bus is not None:
+                try:
+                    await plugin.event_bus.publish(CONTENT_CHANGED_EVENT, {"kind": "content", "action": method})
+                except Exception:  # noqa: BLE001
+                    pass
+
+        write_hook.append(written)
         return plugin

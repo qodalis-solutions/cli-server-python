@@ -39,7 +39,7 @@ def test_public_answers_are_hits_until_a_change_drops_them_and_credentials_are_n
         assert c.get(one).headers["x-cache"] == "MISS"
         assert c.get(url).headers["x-cache"] == "HIT"
         c.portal.call(asyncio.sleep, 0.05)
-        assert seen and seen[0].data["kind"] == "article"
+        assert any(e.data["kind"] == "article" for e in seen)
 
 
 def test_the_feeds_and_the_sitemap_hold_the_requests_own_address_unless_the_server_has_public_urls_without_them_they_are_no_store():
@@ -58,3 +58,16 @@ def test_the_feeds_and_the_sitemap_hold_the_requests_own_address_unless_the_serv
     assert all(v[0] == "no-store" and v[1] != "HIT" for v in without.values()), without
     with_urls = run(lambda b: b.public_base_url("https://example.com/blog").public_api_base_url("https://api.example.com"))
     assert all(v[0].startswith("public") and v[1] == "HIT" for v in with_urls.values()), with_urls
+
+
+def test_a_comment_posted_by_a_reader_which_writes_no_audit_entry_drops_the_cached_public_answers():
+    cli, plugin = make()
+    with TestClient(cli.app) as c:
+        article = c.post(f"{CONTENT_PREFIX}/articles", json={"kind": "article", "title": "Commented", "status": "published"}).json()
+        c.put(f"{CONTENT_PREFIX}/settings", json={"allowGuests": True})
+        listing = f"{CONTENT_PUBLIC_PREFIX}/articles"
+        c.get(listing)
+        assert c.get(listing).headers["x-cache"] == "HIT"
+        posted = c.post(f"{CONTENT_PUBLIC_PREFIX}/articles/{article['slug']}/comments", json={"body": "hello", "authorName": "Ann"})
+        assert posted.status_code == 201
+        assert c.get(listing).headers["x-cache"] == "MISS"
