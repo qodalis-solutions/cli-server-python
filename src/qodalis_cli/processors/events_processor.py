@@ -28,6 +28,7 @@ from qodalis_cli_server_abstractions.events import (
     cli_event_limit_problem,
     cli_event_pattern_matches,
     limit_wire_data,
+    query_event_subscribers,
     validate_event_data,
 )
 
@@ -70,6 +71,11 @@ def _int_arg(command: CliProcessCommand, name: str, fallback: int, low: int, hig
     else:
         number = None
     return number if number is not None and low <= number <= high else fallback
+
+
+def _unlisted(bus: Any) -> Callable:
+    """A tail is a client like a socket: its subscriptions are not listed as handlers (a bus without ``subscribe_unlisted`` lists them)."""
+    return getattr(bus, "subscribe_unlisted", None) or bus.subscribe
 
 
 def _flag(command: CliProcessCommand, name: str) -> bool:
@@ -305,7 +311,7 @@ class EventsTailProcessor(CliCommandProcessor, ICliStreamCommandProcessor):
             data = event.data if admin else limit_wire_data(entry.schema if entry else None, event.data)
             emit({"type": "text", "value": _printable(f"{event.timestamp} {event.type} [{event.source}] {json.dumps(data, default=str)}")})
 
-        offs = [bus.subscribe(p, handler) for p in patterns]
+        offs = [_unlisted(bus)(p, handler) for p in patterns]
         stop = cancellation_event if cancellation_event is not None else asyncio.Event()
         revalidate = self._revalidate() if self._revalidate else None
 
@@ -339,7 +345,7 @@ class EventsTailProcessor(CliCommandProcessor, ICliStreamCommandProcessor):
 
         active = revalidate is not None and auth is not None
         refresher = asyncio.ensure_future(every()) if active else None
-        changes = [bus.subscribe(p, on_change) for p in ("user:*", "group:*", "token:*", "session:*")] if active else []
+        changes = [_unlisted(bus)(p, on_change) for p in ("user:*", "group:*", "token:*", "session:*")] if active else []
         try:
             await stop.wait()
         finally:
@@ -401,6 +407,45 @@ class EventsConnectionsProcessor(CliCommandProcessor):
             [col.code("Id"), col.text("Connected"), col.text("Protocol"), col.text("User"), col.text("Address"), col.number("Subs"), col.number("Sent"), col.number("Dropped")],
             page={"skip": (page - 1) * size, "take": size}, total=len(found),
         )
+        return 0
+
+
+class EventsSubscribersProcessor(CliCommandProcessor):
+    command = "subscribers"
+    description = "Who reacts to events: flows, jobs, handlers and sockets (events subscribers [--type <type>] [--kind <kind>])"
+    required_permissions = [ADMIN]
+    parameters = [
+        CliCommandParameterDescriptor("type", "Only what reacts to this event type", False, "string"),
+        CliCommandParameterDescriptor("kind", "flow, flow-wait, job, handler or socket", False, "string"),
+        CliCommandParameterDescriptor("q", "Text in the pattern, title, id, source or group", False, "string"),
+        CliCommandParameterDescriptor("page", "Page, from 1", False, "number", None, 1),
+        CliCommandParameterDescriptor("size", "Rows per page (1 to 500)", False, "number", None, 20),
+        _JSON,
+    ]
+
+    def __init__(self, subscribers: Any) -> None:
+        self._subscribers = subscribers
+
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        page = _int_arg(command, "page", 1, 1, 1_000_000)
+        size = _int_arg(command, "size", 20, 1, 500)
+        entries, incomplete = await self._subscribers.collect()
+        result = query_event_subscribers(
+            entries, {"type": _text(command, "type"), "kind": _text(command, "kind"), "q": _text(command, "q"), "page": page, "size": size}, _holds,
+        )
+        if _flag(command, "json"):
+            out.text(json.dumps({**result, **({"incomplete": True} if incomplete else {})}, indent=2))
+            return 0
+        if not result["items"]:
+            out.info("No subscribers.")
+        else:
+            out.table(
+                [[s["kind"], s["pattern"], _printable(s.get("title") or s.get("id") or s.get("group") or ""), s["source"], s.get("count", "")] for s in result["items"]],
+                [col.text("Kind"), col.code("Pattern"), col.text("Title"), col.text("Source"), col.number("Count")],
+                page={"skip": (page - 1) * size, "take": size}, total=result["total"],
+            )
+        if incomplete:
+            out.warning("Incomplete: a plugin did not answer in time or failed.")
         return 0
 
 
@@ -564,13 +609,15 @@ class CliEventsCommandProcessor(CliCommandProcessor):
     def __init__(
         self, catalog: CliEventCatalog, bus: Callable[[], Optional[CliEventBus]],
         custom: Optional[CustomEventTypes] = None, connections: Optional[Callable[[], list]] = None,
-        revalidate: Optional[Callable[[], Optional[Callable[[Any], Any]]]] = None,
+        revalidate: Optional[Callable[[], Optional[Callable[[Any], Any]]]] = None, subscribers: Any = None,
     ) -> None:
         self._list = EventsCatalogProcessor(catalog)
         processors: list[ICliCommandProcessor] = [
             self._list, EventsPublishProcessor(catalog, bus), EventsListProcessor(catalog, bus), EventsTailProcessor(catalog, bus, revalidate),
             EventsTransportProcessor(bus), EventsConnectionsProcessor(connections or (lambda: [])),
         ]
+        if subscribers is not None:
+            processors.append(EventsSubscribersProcessor(subscribers))
         if custom is not None:
             processors.append(EventsTypesProcessor(custom))
         processors += [

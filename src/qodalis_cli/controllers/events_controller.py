@@ -19,6 +19,7 @@ from qodalis_cli_server_abstractions.events import (
     cli_event_limit_problem,
     cli_event_pattern_matches,
     limit_wire_data,
+    query_event_subscribers,
     validate_event_data,
 )
 
@@ -67,6 +68,7 @@ def create_events_router(
     connections: Optional[Callable[[], list]] = None,
     sign_in_required: Callable[[], bool] = lambda: False,
     audit: Optional[Callable[[str, str], None]] = None,
+    subscribers: Any = None,
 ) -> APIRouter:
     router = APIRouter()
 
@@ -238,6 +240,33 @@ def create_events_router(
         page, size = parse_page_required(request.query_params)
         rows = sorted(connections() if connections else [], key=lambda c: c["connectedAt"], reverse=True)
         return slice_page(rows, page, size)
+
+    @router.get("/subscribers")
+    async def list_subscribers(request: Request) -> Any:
+        """Who reacts to events (contract 26.2): flows, runs waiting for an event, jobs, handlers and sockets.  ``size`` is up to 500 here."""
+        if not can(request, ADMIN):
+            return refuse(ADMIN)
+
+        def whole(name: str, fallback: int, high: int) -> Any:
+            raw = request.query_params.get(name)
+            if raw is None or raw == "":
+                return fallback
+            number = int(raw) if re.fullmatch(r"\d+", raw) else 0
+            if number < 1 or number > high:
+                return JSONResponse({"error": f"{name} must be a whole number from 1 to {high}", "field": name}, status_code=400)
+            return number
+
+        page = whole("page", 1, 1_000_000)
+        if isinstance(page, JSONResponse):
+            return page
+        size = whole("size", 20, 500)
+        if isinstance(size, JSONResponse):
+            return size
+        entries, incomplete = await subscribers.collect() if subscribers is not None else ([], False)
+        query = {"type": request.query_params.get("type") or None, "kind": request.query_params.get("kind") or None,
+                 "q": request.query_params.get("q") or None, "page": page, "size": size}
+        answer = query_event_subscribers(entries, query, lambda permission: can(request, permission))
+        return {**answer, **({"incomplete": True} if incomplete else {})}
 
     async def known_group(group: str) -> bool:
         if bus is None:

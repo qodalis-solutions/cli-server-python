@@ -125,6 +125,8 @@ class CliServerPluginsHost:
     cache_backend: str = ""
     #: The server's cache: each plugin gets the namespace of its id (``context.cache``).
     cache: Any = None
+    #: The subscribers registry (``events.subscribers``): each plugin gets a handle stamped with its own id (``context.event_subscribers``).
+    event_subscribers: Any = None
 
 
 class _Skipped(Exception):
@@ -604,6 +606,7 @@ class CliServerPlugins:
             config=host.config, logger=plugin_logger, data_dir=data_dir,
             server_data_dir=self.data_dir, restart=host.restart, settings=settings,
             event_bus=cli_event_bus_with_source(host.event_bus, candidate.package) if host.event_bus is not None else None,
+            event_subscribers=host.event_subscribers.for_source(candidate.package) if host.event_subscribers is not None else None,
             needs_configuration=needs_configuration, options=dict(options), source=candidate.source,
             services=self._services, settings_file=self.settings_file(),
             notifications=getattr(host.builder, "notifications", None),

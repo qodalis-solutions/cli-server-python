@@ -129,7 +129,7 @@ class CliContentPlugin:
         """Public answers are kept in the cache and dropped when ``content:changed`` arrives (any copy's change)."""
         self.cache = cache
         # Any change drops every cached public answer (they all carry the tag ``content:articles``)
-        cache.invalidate_on(CONTENT_CHANGED_EVENT, lambda _e: ["content:articles"])
+        cache.invalidate_on(CONTENT_CHANGED_EVENT, lambda _e: ["content:articles"], title="Drops the cached public answers")
 
     @property
     def dashboard_pages(self) -> list[Any]:

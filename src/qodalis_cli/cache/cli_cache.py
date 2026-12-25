@@ -152,7 +152,7 @@ class CliCache:
             self.local.attach_bus(bus)
         for sub in self._subscriptions:
             if sub.get("off") is None:
-                sub["off"] = bus.subscribe(sub["pattern"], sub["handler"])
+                sub["off"] = self._listen(bus, sub)
 
     def _spawn(self, coroutine: Any) -> None:
         try:
@@ -425,10 +425,21 @@ class CliCache:
             raise ValueError("a namespace is text without `:` or control characters")
         return CliCacheView(self, f"{name}:")
 
-    def _subscribe(self, pattern: str, handler: Callable[[Any], None]) -> Callable[[], None]:
-        sub: dict = {"pattern": pattern, "handler": handler, "off": None}
+    @staticmethod
+    def _listen(bus: Any, sub: dict) -> Callable[[], None]:
+        """Subscribes through the bus the cache got; its title says what it does in ``GET /events/subscribers`` (a bus without options is called plainly)."""
+        from qodalis_cli_server_abstractions.events import CliEventSubscribeOptions
+
+        try:
+            return bus.subscribe(sub["pattern"], sub["handler"], CliEventSubscribeOptions(title=sub["title"]))
+        except TypeError:
+            return bus.subscribe(sub["pattern"], sub["handler"])
+
+    def _subscribe(self, pattern: str, handler: Callable[[Any], None], title: Optional[str], under: str) -> Callable[[], None]:
+        sub: dict = {"pattern": pattern, "handler": handler, "off": None,
+                     "title": title or f"Drops cached entries{f' of {under[:-1]}' if under else ''} when this event happens"}
         if self._bus is not None:
-            sub["off"] = self._bus.subscribe(pattern, handler)
+            sub["off"] = self._listen(self._bus, sub)
         self._subscriptions.append(sub)
 
         def unsubscribe() -> None:
@@ -440,7 +451,8 @@ class CliCache:
 
         return unsubscribe
 
-    def invalidate_on(self, pattern: str, tags: Callable[[Any], list], prefix: str = "") -> Callable[[], None]:
+    def invalidate_on(self, pattern: str, tags: Callable[[Any], list], prefix: str = "", title: Optional[str] = None) -> Callable[[], None]:
+        """Deletes tags when an event arrives (a broadcast subscription); ``title`` says what it does in ``GET /events/subscribers``."""
         def handler(event: Any) -> None:
             try:
                 names = tags(event)
@@ -449,9 +461,9 @@ class CliCache:
             for tag in names:
                 self._spawn(self._quiet(self._delete_tag(f"{prefix}{tag}", True)))
 
-        return self._subscribe(pattern, handler)
+        return self._subscribe(pattern, handler, title, prefix)
 
-    def invalidate_prefix_on(self, pattern: str, prefixes: Callable[[Any], list], base: str = "") -> Callable[[], None]:
+    def invalidate_prefix_on(self, pattern: str, prefixes: Callable[[Any], list], base: str = "", title: Optional[str] = None) -> Callable[[], None]:
         """Deletes the entries under the prefixes an event names (the views prepend their own)."""
         def handler(event: Any) -> None:
             try:
@@ -461,7 +473,7 @@ class CliCache:
             for p in names:
                 self._spawn(self._quiet(self._delete_prefix(f"{base}{p}", True)))
 
-        return self._subscribe(pattern, handler)
+        return self._subscribe(pattern, handler, title, base)
 
     @staticmethod
     async def _quiet(awaitable: Awaitable[Any]) -> None:
@@ -633,11 +645,11 @@ class CliCacheView:
     def namespace(self, name: str) -> "CliCacheView":
         return CliCacheView(self._root, f"{self._prefix}{name}:")
 
-    def invalidate_on(self, pattern: str, tags: Callable[[Any], list]) -> Callable[[], None]:
-        return self._root.invalidate_on(pattern, tags, self._prefix)
+    def invalidate_on(self, pattern: str, tags: Callable[[Any], list], title: Optional[str] = None) -> Callable[[], None]:
+        return self._root.invalidate_on(pattern, tags, self._prefix, title)
 
-    def invalidate_prefix_on(self, pattern: str, prefixes: Callable[[Any], list]) -> Callable[[], None]:
-        return self._root.invalidate_prefix_on(pattern, prefixes, self._prefix)
+    def invalidate_prefix_on(self, pattern: str, prefixes: Callable[[Any], list], title: Optional[str] = None) -> Callable[[], None]:
+        return self._root.invalidate_prefix_on(pattern, prefixes, self._prefix, title)
 
     @property
     def local(self) -> "CliCacheView":

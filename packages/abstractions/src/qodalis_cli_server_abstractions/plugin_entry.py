@@ -193,6 +193,10 @@ class CliPluginContext:
     deployment_id: str = ""
     #: The cache backend the server was asked for (option ``cache={"backend": ...}`` or ``QCLI_CACHE_BACKEND``): ``memory``, ``redis``, ``hybrid`` or empty.
     cache_backend: str = ""
+    #: A handle on the subscribers registry (``GET /events/subscribers``), stamped with this plugin's source: ``register(group, provider)`` tells the
+    #: server what the plugin's catch-all event groups do.  A plugin that returns a result with ``set_event_subscribers`` gets the same handle when the
+    #: server mounts it.  ``None`` on servers before it.
+    event_subscribers: Any = None
     #: ``outbox(database)``: the event outbox of a database (databases plugin) as this plugin's handle: every event it enqueues is stamped with the plugin's own id.
     outbox: Any = None
     #: The server's cache, already the namespace of this plugin's id (contract section 11); ``None`` on servers before it.

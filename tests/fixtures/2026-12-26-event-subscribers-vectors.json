@@ -1,0 +1,719 @@
+{
+  "description": "GET /events/subscribers over collected subscribers (contract 26.2): `entries` carry the plugin read permission; `can` is what the caller holds; `expected` is the answer body (items, total). `key` is computed by the query (contract 26.1).",
+  "entries": [
+    {
+      "kind": "flow",
+      "pattern": "user:*",
+      "source": "flows",
+      "id": "f1",
+      "title": "welcome",
+      "link": "/flows/f1",
+      "readPermission": "flows:read"
+    },
+    {
+      "kind": "flow",
+      "pattern": "user:created",
+      "source": "flows",
+      "id": "f2",
+      "title": "audit",
+      "link": "/flows/f2",
+      "readPermission": "flows:read"
+    },
+    {
+      "kind": "flow-wait",
+      "pattern": "order:paid",
+      "source": "flows",
+      "id": "f1",
+      "title": "welcome",
+      "link": "/flows/f1",
+      "count": 2,
+      "readPermission": "flows:read"
+    },
+    {
+      "kind": "job",
+      "pattern": "order:*",
+      "source": "jobs",
+      "id": "def:nightly",
+      "title": "Nightly",
+      "link": "/jobs/def%3Anightly",
+      "readPermission": "jobs:read"
+    },
+    {
+      "kind": "handler",
+      "pattern": "*",
+      "source": "core",
+      "group": "cache.sync"
+    },
+    {
+      "kind": "handler",
+      "pattern": "user:created",
+      "source": "reports"
+    },
+    {
+      "kind": "handler",
+      "pattern": "cache:invalidated",
+      "source": "cache-redis",
+      "title": "Drops the entries another copy invalidated",
+      "system": true
+    },
+    {
+      "kind": "handler",
+      "pattern": "user:*",
+      "source": "cache",
+      "title": "Forgets cached sign-ins",
+      "system": true
+    },
+    {
+      "kind": "handler",
+      "pattern": "events:types-changed",
+      "source": "core",
+      "title": "Reloads the custom event types",
+      "system": true
+    },
+    {
+      "kind": "socket",
+      "pattern": "*",
+      "source": "core",
+      "count": 3
+    },
+    {
+      "kind": "socket",
+      "pattern": "user:*",
+      "source": "core",
+      "count": 1
+    }
+  ],
+  "cases": [
+    {
+      "name": "everything, ordered by kind then pattern then title; system handlers are listed with their title",
+      "can": [
+        "flows:read",
+        "jobs:read"
+      ],
+      "query": {
+        "page": 1,
+        "size": 20
+      },
+      "expected": {
+        "items": [
+          {
+            "kind": "flow",
+            "pattern": "user:*",
+            "source": "flows",
+            "id": "f1",
+            "title": "welcome",
+            "link": "/flows/f1",
+            "key": "flow~f1"
+          },
+          {
+            "kind": "flow",
+            "pattern": "user:created",
+            "source": "flows",
+            "id": "f2",
+            "title": "audit",
+            "link": "/flows/f2",
+            "key": "flow~f2"
+          },
+          {
+            "kind": "flow-wait",
+            "pattern": "order:paid",
+            "source": "flows",
+            "id": "f1",
+            "title": "welcome",
+            "link": "/flows/f1",
+            "count": 2,
+            "key": "flow-wait~f1~order%3Apaid"
+          },
+          {
+            "kind": "job",
+            "pattern": "order:*",
+            "source": "jobs",
+            "id": "def:nightly",
+            "title": "Nightly",
+            "link": "/jobs/def%3Anightly",
+            "key": "job~def%3Anightly"
+          },
+          {
+            "kind": "handler",
+            "pattern": "*",
+            "source": "core",
+            "group": "cache.sync",
+            "key": "cache.sync"
+          },
+          {
+            "kind": "handler",
+            "pattern": "cache:invalidated",
+            "source": "cache-redis",
+            "title": "Drops the entries another copy invalidated",
+            "system": true,
+            "key": "cache-redis~cache%3Ainvalidated"
+          },
+          {
+            "kind": "handler",
+            "pattern": "events:types-changed",
+            "source": "core",
+            "title": "Reloads the custom event types",
+            "system": true,
+            "key": "core~events%3Atypes-changed"
+          },
+          {
+            "kind": "handler",
+            "pattern": "user:*",
+            "source": "cache",
+            "title": "Forgets cached sign-ins",
+            "system": true,
+            "key": "cache~user%3A%2A"
+          },
+          {
+            "kind": "handler",
+            "pattern": "user:created",
+            "source": "reports",
+            "key": "reports~user%3Acreated"
+          },
+          {
+            "kind": "socket",
+            "pattern": "*",
+            "source": "core",
+            "count": 3,
+            "key": "socket~%2A"
+          },
+          {
+            "kind": "socket",
+            "pattern": "user:*",
+            "source": "core",
+            "count": 1,
+            "key": "socket~user%3A%2A"
+          }
+        ],
+        "total": 11
+      }
+    },
+    {
+      "name": "type user:created: exact, namespace and catch-all patterns match",
+      "can": [
+        "flows:read",
+        "jobs:read"
+      ],
+      "query": {
+        "page": 1,
+        "size": 20,
+        "type": "user:created"
+      },
+      "expected": {
+        "items": [
+          {
+            "kind": "flow",
+            "pattern": "user:*",
+            "source": "flows",
+            "id": "f1",
+            "title": "welcome",
+            "link": "/flows/f1",
+            "key": "flow~f1"
+          },
+          {
+            "kind": "flow",
+            "pattern": "user:created",
+            "source": "flows",
+            "id": "f2",
+            "title": "audit",
+            "link": "/flows/f2",
+            "key": "flow~f2"
+          },
+          {
+            "kind": "handler",
+            "pattern": "*",
+            "source": "core",
+            "group": "cache.sync",
+            "key": "cache.sync"
+          },
+          {
+            "kind": "handler",
+            "pattern": "user:*",
+            "source": "cache",
+            "title": "Forgets cached sign-ins",
+            "system": true,
+            "key": "cache~user%3A%2A"
+          },
+          {
+            "kind": "handler",
+            "pattern": "user:created",
+            "source": "reports",
+            "key": "reports~user%3Acreated"
+          },
+          {
+            "kind": "socket",
+            "pattern": "*",
+            "source": "core",
+            "count": 3,
+            "key": "socket~%2A"
+          },
+          {
+            "kind": "socket",
+            "pattern": "user:*",
+            "source": "core",
+            "count": 1,
+            "key": "socket~user%3A%2A"
+          }
+        ],
+        "total": 7
+      }
+    },
+    {
+      "name": "type order:paid",
+      "can": [
+        "flows:read",
+        "jobs:read"
+      ],
+      "query": {
+        "page": 1,
+        "size": 20,
+        "type": "order:paid"
+      },
+      "expected": {
+        "items": [
+          {
+            "kind": "flow-wait",
+            "pattern": "order:paid",
+            "source": "flows",
+            "id": "f1",
+            "title": "welcome",
+            "link": "/flows/f1",
+            "count": 2,
+            "key": "flow-wait~f1~order%3Apaid"
+          },
+          {
+            "kind": "job",
+            "pattern": "order:*",
+            "source": "jobs",
+            "id": "def:nightly",
+            "title": "Nightly",
+            "link": "/jobs/def%3Anightly",
+            "key": "job~def%3Anightly"
+          },
+          {
+            "kind": "handler",
+            "pattern": "*",
+            "source": "core",
+            "group": "cache.sync",
+            "key": "cache.sync"
+          },
+          {
+            "kind": "socket",
+            "pattern": "*",
+            "source": "core",
+            "count": 3,
+            "key": "socket~%2A"
+          }
+        ],
+        "total": 4
+      }
+    },
+    {
+      "name": "type cache:invalidated: an internal type is listed like any other",
+      "can": [
+        "flows:read",
+        "jobs:read"
+      ],
+      "query": {
+        "page": 1,
+        "size": 20,
+        "type": "cache:invalidated"
+      },
+      "expected": {
+        "items": [
+          {
+            "kind": "handler",
+            "pattern": "*",
+            "source": "core",
+            "group": "cache.sync",
+            "key": "cache.sync"
+          },
+          {
+            "kind": "handler",
+            "pattern": "cache:invalidated",
+            "source": "cache-redis",
+            "title": "Drops the entries another copy invalidated",
+            "system": true,
+            "key": "cache-redis~cache%3Ainvalidated"
+          },
+          {
+            "kind": "socket",
+            "pattern": "*",
+            "source": "core",
+            "count": 3,
+            "key": "socket~%2A"
+          }
+        ],
+        "total": 3
+      }
+    },
+    {
+      "name": "kind job",
+      "can": [
+        "flows:read",
+        "jobs:read"
+      ],
+      "query": {
+        "page": 1,
+        "size": 20,
+        "kind": "job"
+      },
+      "expected": {
+        "items": [
+          {
+            "kind": "job",
+            "pattern": "order:*",
+            "source": "jobs",
+            "id": "def:nightly",
+            "title": "Nightly",
+            "link": "/jobs/def%3Anightly",
+            "key": "job~def%3Anightly"
+          }
+        ],
+        "total": 1
+      }
+    },
+    {
+      "name": "kind handler: the keys are the group, or source~pattern with * and : percent-encoded",
+      "can": [
+        "flows:read",
+        "jobs:read"
+      ],
+      "query": {
+        "page": 1,
+        "size": 20,
+        "kind": "handler"
+      },
+      "expected": {
+        "items": [
+          {
+            "kind": "handler",
+            "pattern": "*",
+            "source": "core",
+            "group": "cache.sync",
+            "key": "cache.sync"
+          },
+          {
+            "kind": "handler",
+            "pattern": "cache:invalidated",
+            "source": "cache-redis",
+            "title": "Drops the entries another copy invalidated",
+            "system": true,
+            "key": "cache-redis~cache%3Ainvalidated"
+          },
+          {
+            "kind": "handler",
+            "pattern": "events:types-changed",
+            "source": "core",
+            "title": "Reloads the custom event types",
+            "system": true,
+            "key": "core~events%3Atypes-changed"
+          },
+          {
+            "kind": "handler",
+            "pattern": "user:*",
+            "source": "cache",
+            "title": "Forgets cached sign-ins",
+            "system": true,
+            "key": "cache~user%3A%2A"
+          },
+          {
+            "kind": "handler",
+            "pattern": "user:created",
+            "source": "reports",
+            "key": "reports~user%3Acreated"
+          }
+        ],
+        "total": 5
+      }
+    },
+    {
+      "name": "q searches the title (case-insensitive) of what the caller may read",
+      "can": [
+        "flows:read",
+        "jobs:read"
+      ],
+      "query": {
+        "page": 1,
+        "size": 20,
+        "q": "WELCOME"
+      },
+      "expected": {
+        "items": [
+          {
+            "kind": "flow",
+            "pattern": "user:*",
+            "source": "flows",
+            "id": "f1",
+            "title": "welcome",
+            "link": "/flows/f1",
+            "key": "flow~f1"
+          },
+          {
+            "kind": "flow-wait",
+            "pattern": "order:paid",
+            "source": "flows",
+            "id": "f1",
+            "title": "welcome",
+            "link": "/flows/f1",
+            "count": 2,
+            "key": "flow-wait~f1~order%3Apaid"
+          }
+        ],
+        "total": 2
+      }
+    },
+    {
+      "name": "q searches the title of a system handler",
+      "can": [
+        "flows:read",
+        "jobs:read"
+      ],
+      "query": {
+        "page": 1,
+        "size": 20,
+        "q": "sign-ins"
+      },
+      "expected": {
+        "items": [
+          {
+            "kind": "handler",
+            "pattern": "user:*",
+            "source": "cache",
+            "title": "Forgets cached sign-ins",
+            "system": true,
+            "key": "cache~user%3A%2A"
+          }
+        ],
+        "total": 1
+      }
+    },
+    {
+      "name": "q searches the group",
+      "can": [
+        "flows:read",
+        "jobs:read"
+      ],
+      "query": {
+        "page": 1,
+        "size": 20,
+        "q": "cache.sync"
+      },
+      "expected": {
+        "items": [
+          {
+            "kind": "handler",
+            "pattern": "*",
+            "source": "core",
+            "group": "cache.sync",
+            "key": "cache.sync"
+          }
+        ],
+        "total": 1
+      }
+    },
+    {
+      "name": "q searches the source",
+      "can": [
+        "flows:read",
+        "jobs:read"
+      ],
+      "query": {
+        "page": 1,
+        "size": 20,
+        "q": "reports"
+      },
+      "expected": {
+        "items": [
+          {
+            "kind": "handler",
+            "pattern": "user:created",
+            "source": "reports",
+            "key": "reports~user%3Acreated"
+          }
+        ],
+        "total": 1
+      }
+    },
+    {
+      "name": "a caller who may not read flows or jobs gets those entries without id, title, link and key, and cannot find them by what is hidden",
+      "can": [],
+      "query": {
+        "page": 1,
+        "size": 20,
+        "q": "welcome"
+      },
+      "expected": {
+        "items": [],
+        "total": 0
+      }
+    },
+    {
+      "name": "the same caller, kind flow",
+      "can": [],
+      "query": {
+        "page": 1,
+        "size": 20,
+        "kind": "flow"
+      },
+      "expected": {
+        "items": [
+          {
+            "kind": "flow",
+            "pattern": "user:*",
+            "source": "flows"
+          },
+          {
+            "kind": "flow",
+            "pattern": "user:created",
+            "source": "flows"
+          }
+        ],
+        "total": 2
+      }
+    },
+    {
+      "name": "a caller who may read flows but not jobs",
+      "can": [
+        "flows:read"
+      ],
+      "query": {
+        "page": 1,
+        "size": 20,
+        "kind": "job"
+      },
+      "expected": {
+        "items": [
+          {
+            "kind": "job",
+            "pattern": "order:*",
+            "source": "jobs"
+          }
+        ],
+        "total": 1
+      }
+    },
+    {
+      "name": "kind flow-wait and socket have their keys",
+      "can": [
+        "flows:read",
+        "jobs:read"
+      ],
+      "query": {
+        "page": 1,
+        "size": 20,
+        "type": "order:paid",
+        "kind": "flow-wait"
+      },
+      "expected": {
+        "items": [
+          {
+            "kind": "flow-wait",
+            "pattern": "order:paid",
+            "source": "flows",
+            "id": "f1",
+            "title": "welcome",
+            "link": "/flows/f1",
+            "count": 2,
+            "key": "flow-wait~f1~order%3Apaid"
+          }
+        ],
+        "total": 1
+      }
+    },
+    {
+      "name": "paging: second page of 3",
+      "can": [
+        "flows:read",
+        "jobs:read"
+      ],
+      "query": {
+        "page": 2,
+        "size": 3
+      },
+      "expected": {
+        "items": [
+          {
+            "kind": "job",
+            "pattern": "order:*",
+            "source": "jobs",
+            "id": "def:nightly",
+            "title": "Nightly",
+            "link": "/jobs/def%3Anightly",
+            "key": "job~def%3Anightly"
+          },
+          {
+            "kind": "handler",
+            "pattern": "*",
+            "source": "core",
+            "group": "cache.sync",
+            "key": "cache.sync"
+          },
+          {
+            "kind": "handler",
+            "pattern": "cache:invalidated",
+            "source": "cache-redis",
+            "title": "Drops the entries another copy invalidated",
+            "system": true,
+            "key": "cache-redis~cache%3Ainvalidated"
+          }
+        ],
+        "total": 11
+      }
+    },
+    {
+      "name": "paging: past the end",
+      "can": [
+        "flows:read",
+        "jobs:read"
+      ],
+      "query": {
+        "page": 9,
+        "size": 3
+      },
+      "expected": {
+        "items": [],
+        "total": 11
+      }
+    },
+    {
+      "name": "type and kind together",
+      "can": [
+        "flows:read",
+        "jobs:read"
+      ],
+      "query": {
+        "page": 1,
+        "size": 20,
+        "type": "user:created",
+        "kind": "handler"
+      },
+      "expected": {
+        "items": [
+          {
+            "kind": "handler",
+            "pattern": "*",
+            "source": "core",
+            "group": "cache.sync",
+            "key": "cache.sync"
+          },
+          {
+            "kind": "handler",
+            "pattern": "user:*",
+            "source": "cache",
+            "title": "Forgets cached sign-ins",
+            "system": true,
+            "key": "cache~user%3A%2A"
+          },
+          {
+            "kind": "handler",
+            "pattern": "user:created",
+            "source": "reports",
+            "key": "reports~user%3Acreated"
+          }
+        ],
+        "total": 3
+      }
+    }
+  ]
+}

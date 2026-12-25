@@ -177,7 +177,8 @@ class CliEventSocketManager(SessionBoundSockets):
     def attach(self, bus: ICliEventBus) -> Callable[[], None]:
         """Deliver every event of ``bus`` to the connected sockets of its audience; returns the unsubscribe function."""
         self._bus = bus
-        return bus.subscribe("*", self.deliver_event)
+        # The fan-out to the sockets is not a handler: the ``socket`` entries of ``GET /events/subscribers`` are it
+        return (getattr(bus, "subscribe_unlisted", None) or bus.subscribe)("*", self.deliver_event)
 
     def set_personalizer(self, type: str, personalizer: CliEventPersonalizer | None, owner: str = "server") -> None:  # noqa: A002
         """Personalizes every message of ``type`` per socket (one per type; the server's ``notification:changed``).  The first owner of a type keeps
@@ -566,6 +567,11 @@ class CliEventSocketManager(SessionBoundSockets):
                 await client.websocket.send_text(text)
             except Exception:  # noqa: BLE001
                 logger.debug("User-scoped send failed")
+
+    def get_subscription_patterns(self) -> list:
+        """The patterns each open events socket holds, for ``GET /events/subscribers``: ``(protocol, patterns)`` per socket, counted by pattern, never
+        who.  A version-1 socket holds none of its own (it gets everything it may see)."""
+        return [(2, [p for patterns in c.protocol.subs.values() for p in patterns]) if c.v2 else (1, []) for c in self._clients if not c.closing]
 
     def get_connections(self) -> list:
         """The open events sockets (``GET /events/connections``): protocol, who, where from (``X-Forwarded-For`` only with ``trust_proxy``),
