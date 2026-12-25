@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 import dataclasses
 import datetime
 import json
@@ -68,6 +69,15 @@ class JobRun:
     task: asyncio.Task[Any] | None = None
     #: The checked values of the job's ``params`` this run was started with.
     params: dict[str, Any] | None = None
+
+
+@dataclass
+class _Attempt:
+    """One attempt that ran but is not saved or announced yet."""
+
+    execution: JobExecution
+    ctx: CliJobExecutionContext
+    event: dict[str, Any] | None = None
 
 
 @dataclass
@@ -884,17 +894,22 @@ class CliJobScheduler:
 
     async def _run(self, reg: JobRegistration, run: JobRun) -> None:
         """One run: the attempt, and its retries while it fails; the slot is
-        held until the end, the delays between attempts included."""
+        held until the end, the delays between attempts included.  The last
+        attempt is saved and announced after the slot is released."""
         attempt = 0
+        last: _Attempt | None = None
         try:
             while True:
-                execution = await self._execute_attempt(reg, run, attempt)
+                last = await self._execute_attempt(reg, run, attempt)
+                execution = last.execution
                 if (
                     execution.status != "failed"
                     or attempt >= reg.options.max_retries
                     or run.cancellation.is_set()
                 ):
                     return
+                await self._finish_attempt(reg, run, last)
+                last = None
                 delay = self._retry_delay(reg, attempt)
                 logger.info(
                     "Retrying job %s in %.1fs (attempt %d/%d)",
@@ -921,6 +936,11 @@ class CliJobScheduler:
             logger.exception("Run of job %s failed", reg.id)
         finally:
             self._release(reg, run)
+            if last is not None:
+                try:
+                    await self._finish_attempt(reg, run, last)
+                except Exception:
+                    logger.exception("Finishing the run of job %s failed", reg.id)
 
     @staticmethod
     def _retry_delay(reg: JobRegistration, retry_attempt: int) -> float:
@@ -934,7 +954,7 @@ class CliJobScheduler:
 
     async def _execute_attempt(
         self, reg: JobRegistration, run: JobRun, retry_attempt: int,
-    ) -> JobExecution:
+    ) -> _Attempt:
         exec_id = str(uuid.uuid4())
         cancel_event = run.cancellation
         now = datetime.datetime.now(datetime.UTC)
@@ -949,7 +969,8 @@ class CliJobScheduler:
             started_at=now,
             retry_attempt=retry_attempt,
         )
-        await self._storage.save_execution(execution)
+        # A copy: a store that keeps what it is given (the in-memory one) must not show the final status before the run has released its slot
+        await self._storage.save_execution(copy.copy(execution))
 
         await self._broadcast({
             "type": "job:started",
@@ -963,6 +984,7 @@ class CliJobScheduler:
         if run.params:
             ctx.properties["params"] = run.params
 
+        event: dict[str, Any] | None = None
         try:
             timeout_seconds: float | None = None
             if reg.options.timeout:
@@ -979,11 +1001,11 @@ class CliJobScheduler:
             # Check if cancellation was requested (cooperative)
             if cancel_event.is_set():
                 execution.status = "cancelled"
-                await self._broadcast({
+                event = {
                     "type": "job:cancelled",
                     "jobId": reg.id,
                     "executionId": exec_id,
-                })
+                }
             else:
                 execution.status = "completed"
 
@@ -993,39 +1015,46 @@ class CliJobScheduler:
                 # timeout ran out: a job that ignores its cancellation is
                 # still a cancelled run, not a timed-out one.
                 execution.status = "cancelled"
-                await self._broadcast({
+                event = {
                     "type": "job:cancelled",
                     "jobId": reg.id,
                     "executionId": exec_id,
-                })
+                }
             else:
                 cancel_event.set()
                 execution.status = "timed_out"
                 execution.error = f"Timed out after {reg.options.timeout}"
-                await self._broadcast({
+                event = {
                     "type": "job:timed_out",
                     "jobId": reg.id,
                     "executionId": exec_id,
                     "timeout": reg.options.timeout,
-                })
+                }
         except asyncio.CancelledError:
             execution.status = "cancelled"
-            await self._broadcast({
+            event = {
                 "type": "job:cancelled",
                 "jobId": reg.id,
                 "executionId": exec_id,
-            })
+            }
         except Exception as exc:
             execution.status = "failed"
             execution.error = str(exc)
-            await self._broadcast({
+            event = {
                 "type": "job:failed",
                 "jobId": reg.id,
                 "executionId": exec_id,
                 "error": str(exc),
-            })
+            }
 
-        # Finalize
+        return _Attempt(execution, ctx, event)
+
+    async def _finish_attempt(self, reg: JobRegistration, run: JobRun, attempt: "_Attempt") -> None:
+        """Saves the finished attempt, records it on the job and announces it.  The last attempt of a run comes here
+        after the slot is released, so whoever hears that the run ended can trigger the job again without the overlap
+        policy skipping it."""
+        execution, ctx, event = attempt.execution, attempt.ctx, attempt.event
+        exec_id = execution.id
         end_time = datetime.datetime.now(datetime.UTC)
         execution.completed_at = end_time
         execution.duration = round((end_time - execution.started_at).total_seconds() * 1000)
@@ -1045,7 +1074,9 @@ class CliJobScheduler:
         except Exception:
             logger.exception("Saving the state of job %s failed", reg.id)
 
-        if execution.status == "completed":
+        if event is not None:
+            await self._broadcast(event)
+        elif execution.status == "completed":
             await self._broadcast({
                 "type": "job:completed",
                 "jobId": reg.id,
@@ -1053,7 +1084,7 @@ class CliJobScheduler:
                 "duration": execution.duration,
             })
 
-        return execution
+
 
     async def _save_finished(self, execution: JobExecution, discard: bool) -> None:
         """Save the finished run, or delete a discarded one (a store that
