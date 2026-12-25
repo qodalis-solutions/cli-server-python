@@ -6,6 +6,8 @@ PEP 440 for `1.0.0-beta.19`).
 
 ## Unreleased
 
+- **Jobs: a finished run releases its slot before anyone hears of it.** The last attempt of a run is saved and announced (`job:completed`, `job:failed`, ...) after the slot is released, so a handler or a waiter that triggers the job again is not skipped by the overlap policy.
+- **Flows: a signal that arrives before its step is parked is kept** (task answered, child finished or event received before the run parks); numbers that are whole leave the server without a fraction.
 - **Flows plugin: the whole scope of spec `2026-12-24-flows-and-events-design.md`** (the same behaviour as the Node server; the shared vectors `flows-engine-vectors(-2)`, `flows-validation-vectors(-2)`, `flows-yaml-vectors(-2)`, `parameters-vectors` and `jobs-definition-vectors` pass):
   - **Flows engine, API, terminal, MCP and Console page**: drafts and published versions, durable runs with retries, waits, cancel (a running step is aborted: the worker looks for a cancel every `cancelPollMs`, 2 s) and history; triggers manual (with `params`), event, schedule (with fixed `input`) and `webhook`; the YAML format, definition sources (code, files, folders, packages, other plugins) and `flows sources`.
   - **Custom actions** (7a): step types a person defines without code, `custom.<name>` (inputs, a command, HTTP call or flow, output templates, secrets masked); `/flows/actions`, `flows actions`, MCP `flows_action*`, events `flow:action-created|updated|deleted`.
