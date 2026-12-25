@@ -525,6 +525,11 @@ class FlowsService:
             definition = flow["draft"]
             flow_version = 0
             draft_copy = copy.deepcopy(flow["draft"])
+            # The draft runs with the permissions it declares: the caller must hold them all, as for publishing
+            lacking = [p for p in flow["draft"].get("permissions") or [] if not caller.can(p)]
+            if lacking:
+                raise FlowsError.permission_escalation(lacking)
+            await self._check_subflow_runners(caller, flow["draft"])
         elif requested is not None:
             found = await self.store.get_version(flow["id"], requested) if isinstance(requested, int) and not isinstance(requested, bool) else None
             if found is None:
@@ -538,10 +543,10 @@ class FlowsService:
                 raise FlowsError.not_published()
             definition, flow_version = found["definition"], found["version"]
 
-        # Who may start it by hand: the version's runners.  Triggers start runs by themselves and are not checked; a job, a custom action or a subflow
+        # Who may start it by hand: the runners of the latest published version, whatever version is run.  Triggers start runs by themselves and are not checked; a job, a custom action or a subflow
         # step is checked when it is saved (``may_run``), not here.
         checked_at_save = origin["kind"] == "flow" or origin.get("checkedAtSave") is True
-        if not checked_at_save and not await self.can_run(caller, flow.get("runners") if requested is None else runners_of(definition)):
+        if not checked_at_save and not await self.can_run(caller, flow.get("runners")):
             raise FlowsError.not_runner()
         trigger_node = next((n for n in definition["nodes"] if n["id"] == TRIGGER_NODE_ID), None)
         manual = trigger_node["config"] if trigger_node and trigger_node["type"] == "trigger.manual" and _is_object(trigger_node.get("config")) else None
@@ -660,6 +665,9 @@ class FlowsService:
         run = await self._load_run(run_id)
         if run["status"] not in ("failed", "timed_out"):
             raise FlowsError.not_retryable()
+        owner = await self.store.get_flow(run["flowId"])
+        if owner and not await self.can_run(caller, owner.get("runners")):
+            raise FlowsError.not_runner()
         steps = (await self.store.list_steps(run_id, PageRequest(1, 100, 0)))["items"]
         failed = next((s for s in reversed(steps) if s["status"] == "failed"), None)
         tokens = run["state"]["tokens"]
