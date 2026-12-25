@@ -686,11 +686,12 @@ class FlowEngine:
     async def _close_waiting_row(self, w: _Work, status: str, error: Optional[Record]) -> None:
         """A run that ends while a step waits closes that step with it: ``cancelled`` for a cancelled run, ``timed_out`` (with the run's error) for a limit."""
         tok = w.state["tokens"][0] if w.state["tokens"] else None
-        node = w.graph.nodes.get(tok["nodeId"]) if tok and tok.get("wait") else None
+        node = w.graph.nodes.get(tok["nodeId"]) if tok else None
         if tok is None or node is None:
             return
+        # A step waits for a signal or a time (``wait``), or for its next attempt after a failure: either way its row is the latest one, still ``waiting``
         row = dict(await self._load_row(w, w.state["stepCount"], node, tok["attempt"]))
-        if row["status"] != "waiting" or row["nodeId"] != node.id:
+        if row["status"] != "waiting" or row["nodeId"] != node.id or row["visit"] != tok["visit"]:
             return
         row.update(status=status, completedAt=self._iso())
         if status == "timed_out" and error:

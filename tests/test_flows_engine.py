@@ -1012,3 +1012,24 @@ async def test_the_runs_in_flight_are_held_by_claim_token_and_run_id():
     gate.set()
     await e.time.drive(e.worker.settle())
     assert e.worker.running == 0
+
+
+async def test_a_step_waiting_for_its_next_attempt_is_closed_with_its_run_cancelled_for_a_cancel():
+    e = Env(max_run_days=30)
+
+    async def a(ctx):
+        raise FlowStepError("http_status", "no")
+
+    e.executors["a"] = a
+    definition = chain([("a", "action.command", {"command": "x"}), ("s", "control.set", {"values": {"a": 1}})], **CMD)
+    definition["nodes"][1]["policy"] = {"retries": 2, "retryDelay": "10m"}
+    flow = await e.add_flow(definition)
+    run = await e.add_run(flow)
+    await e.worker.tick()
+    await e.time.drive(e.worker.settle())
+    assert (await e.raw.get_run(run["id"]))["status"] == "waiting"
+    assert [r["status"] for r in await rows_of(e, run["id"], 5)] == ["waiting"]
+    await e.raw.request_cancel(run["id"])
+    done = await e.run_to_end(run["id"])
+    assert done["status"] == "cancelled"
+    assert [r["status"] for r in await rows_of(e, run["id"], 5)] == ["cancelled"]
