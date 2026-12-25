@@ -312,3 +312,17 @@ def test_the_mcp_tools_their_permissions_and_what_they_answer() -> None:
         assert refused.is_error is True and refused.structured["error"] == "permission_escalation"
         assert call("jobs_definitions_delete", {"name": "m"}).is_error is False
         assert call("jobs_definitions_get", {"name": "m"}).is_error is True
+
+
+def test_a_job_named_test_is_written_with_jobs_edit_like_any_other_only_post_name_test_is_a_test_run() -> None:
+    with jobs_rig(USERS) as r:
+        api = r.api
+        assert api("post", "", "author", {"definition": definition("test")}).status_code == 201
+        saved = api("get", "/test", "reader")
+        assert saved.status_code == 200
+        assert api("put", "/test", "author", {"definition": definition("test"), "expectedRevision": saved.json()["revision"]}).status_code == 200
+        assert api("put", "/test", "manager", {"definition": definition("test"), "expectedRevision": 2}).status_code == 403
+        assert api("delete", "/test", "manager").status_code == 403
+        assert api("delete", "/test", "author").status_code == 204
+        # a write method on .../<name>/test is not a test run either: jobs:edit
+        assert api("delete", "/x/test", "manager").status_code == 403
