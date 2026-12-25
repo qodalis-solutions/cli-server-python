@@ -67,15 +67,18 @@ class FlowWebhooks:
         entry[1] += 1
         return entry[1] > HOOK_CALLS_PER_MINUTE
 
-    def _secret_of(self, value: Any) -> Optional[str]:
+    def _secret_of(self, value: Any, flow_name: str) -> Optional[str]:
+        """The signature secret: a reference ``{{ secrets.NAME }}`` to a server secret.  A secret that is missing, or written out as a literal (a definition
+        older than that rule), makes the webhook unusable: 503 ``not_configured`` with no detail for the caller, the name in the log."""
         if not isinstance(value, str) or value == "":
             return None
         ref = _SECRET_REF.match(value.strip())
-        if ref is None:
-            return value
-        found = self.secrets(ref.group(1)) if self.secrets else None
+        found = self.secrets(ref.group(1)) if ref is not None and self.secrets else None
         if not isinstance(found, str) or found == "":
-            raise FlowsError(500, "secret_missing", f"the secret {ref.group(1)} of the webhook is not set")
+            if self.logger is not None:
+                self.logger.warning("flows: the webhook of flow %s is not configured: %s", flow_name,
+                                    f"the secret {ref.group(1)} is not set" if ref is not None else "its secret is not a reference {{ secrets.NAME }}")
+            raise FlowsError(503, "not_configured", "the webhook is not configured")
         return found
 
     async def receive(self, token: str, headers: dict[str, str], read: Callable[[], Awaitable[bytes]]) -> tuple[int, dict[str, Any]]:
@@ -93,10 +96,10 @@ class FlowWebhooks:
         flow = await store.get_flow(flow_id)
         if not flow or not flow["enabled"] or flow["publishedVersion"] is None or flow["trigger"]["type"] != "trigger.webhook":
             return not_found
-        raw = await read()
         version = await store.get_version(flow["id"], flow["publishedVersion"])
         config = next((n for n in (version["definition"]["nodes"] if version else []) if n.get("id") == TRIGGER_NODE_ID), {}).get("config") or {}
-        secret = self._secret_of(config.get("secret"))
+        secret = self._secret_of(config.get("secret"), flow["name"])
+        raw = await read()
         if secret:
             given = headers.get("x-signature", "")
             expected = "sha256=" + hmac.new(secret.encode(), raw, hashlib.sha256).hexdigest()

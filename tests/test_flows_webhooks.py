@@ -171,3 +171,11 @@ def test_an_oversized_body_is_refused_without_reading_past_the_limit() -> None:
 
     asyncio.run(go())
     assert Fake.pulled <= 6
+
+
+def test_a_webhook_whose_secret_is_not_set_is_503_not_configured_with_no_detail_and_its_body_is_not_read() -> None:
+    with actions_rig() as r:
+        r.publish("hook", webhook_flow(secret="{{ secrets.not_set }}"))
+        token = token_of(r, "hook")
+        answer = r.client.post(f"{HOOK}/{token}", content=b"x" * (300 * 1024))
+        assert answer.status_code == 503 and answer.json() == {"error": "not_configured", "message": "the webhook is not configured"}
