@@ -1026,7 +1026,7 @@ class SqlFlowsStore(FlowsStore):
     def _due_condition(q: Quote) -> str:
         """``queued``, ``waiting`` and due, or ``running`` with an expired or released lease (parameters: now, now)."""
         return (f"({q('Status')} = 'queued' OR ({q('Status')} = 'waiting' AND {q('WakeAt')} <= ?) OR "
-                f"({q('Status')} = 'running' AND ({q('LeaseUntil')} IS NULL OR {q('LeaseUntil')} < ?)) OR ({q('CancelRequested')} = 1 AND {q('Status')} = 'waiting'))")
+                f"({q('Status')} = 'running' AND ({q('LeaseUntil')} IS NULL OR {q('LeaseUntil')} < ?)))")
 
     async def claim_runs(self, now, limit, token, lease_until, max_concurrent):
         async def pick(db: CliSqlSession, t: Table, q: Quote) -> list[str]:
@@ -1114,13 +1114,15 @@ class SqlFlowsStore(FlowsStore):
     async def save_run(self, run, claim_token, insert_steps=None, update_steps=None):
         async def go(db: CliSqlSession, t: Table, q: Quote) -> bool:
             hint, suffix = _lock(db.dialect)
-            held = await db.query(f"SELECT {q('Id')}, {q('PendingJson')} FROM {t('FlowRuns')}{hint} WHERE {q('Id')} = ? AND {q('ClaimToken')} = ?{suffix}", [run["id"], claim_token])
+            held = await db.query(f"SELECT {q('Id')}, {q('PendingJson')}, {q('CancelRequested')} FROM {t('FlowRuns')}{hint} WHERE {q('Id')} = ? AND {q('ClaimToken')} = ?{suffix}", [run["id"], claim_token])
             if not held:
                 return False
+            # A cancel asked for while the step ran: a run that parks is due at once (the epoch), whatever it waits for
+            cancel_asked = bool(held[0]["CancelRequested"])
             # A signal that came while the step executed is handed to it as it parks, in this same write (one order of the two always sees the other);
             # kept signals go with a finished run
             kept = _json(held[0]["PendingJson"], [])
-            row = run
+            row = {**run, "wakeAt": "1970-01-01T00:00:00.000Z"} if run["status"] == "waiting" and cancel_asked else run
             pending: Any = "unchanged"
             if kept and run["status"] in FINISHED_RUN_STATUSES:
                 pending = None
