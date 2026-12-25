@@ -12,6 +12,7 @@ import uuid
 from datetime import datetime
 from typing import Any, Callable, Optional
 
+from qodalis_cli_server_abstractions.expressions import whole_numbers
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
@@ -137,7 +138,7 @@ def create_hooks_router(hooks: FlowWebhooks) -> APIRouter:
         body: Any = None
         if raw.strip():
             try:
-                body = json.loads(raw)
+                body = whole_numbers(json.loads(raw))
             except ValueError:
                 body = None  # refused by ``receive`` (after the token and signature checks): 400 invalid_json
         try:

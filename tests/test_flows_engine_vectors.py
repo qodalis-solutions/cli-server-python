@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import pytest
 
+from .json_text import same_json
+
 from qodalis_cli_server_abstractions import FlowStepError, FlowStepPort
 
 from .flows_helpers import Env, fixture, hang
@@ -49,9 +51,9 @@ async def test_vector(case):
         for key, value in want["error"].items():
             assert done["error"][key] == value, key
     if "output" in want:
-        assert done["output"] == want["output"]
+        assert same_json(done["output"], want["output"]), (done["output"], want["output"])
     if "vars" in want:
-        assert done["state"]["vars"] == want["vars"]
+        assert same_json(done["state"]["vars"], want["vars"]), (done["state"]["vars"], want["vars"])
     rows = await e.steps(run["id"])
     assert [{"nodeId": r["nodeId"], "status": r["status"], "attempt": r["attempt"], "port": r["port"]} for r in rows] == [
         {"nodeId": s["nodeId"], "status": s["status"], "attempt": s["attempt"], "port": s.get("port")} for s in want["steps"]]

@@ -8,6 +8,7 @@ import hashlib
 import json
 from typing import Any, Awaitable, Callable, Optional
 
+from qodalis_cli_server_abstractions.expressions import whole_numbers
 from fastapi import APIRouter, Request, Response
 from fastapi.responses import JSONResponse
 
@@ -88,7 +89,7 @@ async def _body(request: Request, limit: int = 2 * 1024 * 1024) -> dict[str, Any
     if not raw.strip():
         return {}
     try:
-        value = json.loads(raw)
+        value = whole_numbers(json.loads(raw))
     except ValueError:
         raise FlowsError(400, "invalid_json", "the body is not valid JSON") from None
     return value if isinstance(value, dict) else {}

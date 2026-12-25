@@ -7,6 +7,7 @@ import urllib.parse
 from dataclasses import dataclass, field
 from typing import Any, Optional, Sequence, Union
 
+from ..expressions import whole_numbers
 from ..guarded_http import GuardedBlockedError, GuardedFetchFn, GuardedResponse, guarded_fetch
 from .action_error import CliActionError
 
@@ -154,7 +155,7 @@ async def run_http_action(
     content_type = answer.headers.get("content-type", "")
     if not answer.truncated and re.search("json", content_type, re.IGNORECASE):
         try:
-            parsed = json.loads(text)
+            parsed = whole_numbers(json.loads(text))
         except ValueError:
             parsed = text
     result = HttpActionResult(
