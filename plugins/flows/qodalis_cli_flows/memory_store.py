@@ -518,6 +518,10 @@ class MemoryFlowsStore(FlowsStore):
         rows = sorted(self._steps.get(run_id, {}).values(), key=lambda s: s["seq"])
         return _page([copy.deepcopy(s) for s in rows], paging)
 
+    async def steps_with_status(self, run_id, statuses):
+        rows = sorted((s for s in self._steps.get(run_id, {}).values() if s["status"] in statuses), key=lambda s: s["seq"])
+        return [copy.deepcopy(s) for s in rows]
+
     async def prune_runs(self, before, batch_size=PRUNE_BATCH_SIZE):
         old = sorted((r for r in self._runs.values() if r["status"] in FINISHED_RUN_STATUSES and r["completedAt"] is not None and r["completedAt"] < before),
                      key=lambda r: r["completedAt"])

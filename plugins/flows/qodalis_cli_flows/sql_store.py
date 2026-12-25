@@ -275,6 +275,14 @@ Quote = Callable[[str], str]
 Table = Callable[[str], str]
 
 
+def _step_row(r: dict[str, Any]) -> Record:
+    return {
+        "runId": str(r["RunId"]), "seq": _num(r["Seq"]), "nodeId": str(r["NodeId"]), "type": str(r["Type"]), "status": str(r["Status"]), "visit": _num(r["Visit"]),
+        "attempt": _num(r["Attempt"]), "port": _str(r.get("Port")), "input": _json(r.get("InputJson"), None), "output": _json(r.get("OutputJson"), None),
+        "error": _json(r.get("ErrorJson"), None), "startedAt": _iso(r.get("StartedAt")) or "", "completedAt": _iso(r.get("CompletedAt")),
+    }
+
+
 class SqlFlowsStore(FlowsStore):
     """:meth:`ready` applies the migration source ``qcli-flows`` (or let the databases plugin apply it: ``store.migration_source``)."""
 
@@ -1265,12 +1273,17 @@ class SqlFlowsStore(FlowsStore):
             total = _num((await db.query(f"SELECT COUNT(*) AS {q('N')} FROM {t('FlowRunSteps')} WHERE {q('RunId')} = ?", [run_id]))[0]["N"])
             sql, page = _paging(db.dialect, paging)
             rows = await db.query(f"SELECT * FROM {t('FlowRunSteps')} WHERE {q('RunId')} = ? ORDER BY {q('Seq')}{sql}", [run_id, *page])
-            items = [{
-                "runId": str(r["RunId"]), "seq": _num(r["Seq"]), "nodeId": str(r["NodeId"]), "type": str(r["Type"]), "status": str(r["Status"]), "visit": _num(r["Visit"]),
-                "attempt": _num(r["Attempt"]), "port": _str(r.get("Port")), "input": _json(r.get("InputJson"), None), "output": _json(r.get("OutputJson"), None),
-                "error": _json(r.get("ErrorJson"), None), "startedAt": _iso(r.get("StartedAt")) or "", "completedAt": _iso(r.get("CompletedAt")),
-            } for r in rows]
-            return {"items": items, "total": total}
+            return {"items": [_step_row(r) for r in rows], "total": total}
+
+        return await self._run(go)
+
+    async def steps_with_status(self, run_id, statuses):
+        if not statuses:
+            return []
+
+        async def go(db: CliSqlSession, t: Table, q: Quote) -> list[Record]:
+            rows = await db.query(f"SELECT * FROM {t('FlowRunSteps')} WHERE {q('RunId')} = ? AND {q('Status')} IN ({_marks(len(statuses))}) ORDER BY {q('Seq')}", [run_id, *statuses])
+            return [_step_row(r) for r in rows]
 
         return await self._run(go)
 

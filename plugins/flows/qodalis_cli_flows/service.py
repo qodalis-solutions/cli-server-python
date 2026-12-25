@@ -671,8 +671,7 @@ class FlowsService:
         owner = await self.store.get_flow(run["flowId"])
         if owner and not await self.can_run(caller, owner.get("runners")):
             raise FlowsError.not_runner()
-        steps = (await self.store.list_steps(run_id, PageRequest(1, 100, 0)))["items"]
-        failed = next((s for s in reversed(steps) if s["status"] == "failed"), None)
+        failed = next(iter(reversed(await self.store.steps_with_status(run_id, ["failed"]))), None)
         tokens = run["state"]["tokens"]
         node_id = (run.get("error") or {}).get("nodeId") or (tokens[0]["nodeId"] if tokens else None) or (failed["nodeId"] if failed else None)
         if not node_id:

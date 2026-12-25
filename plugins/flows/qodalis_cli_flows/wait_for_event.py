@@ -154,8 +154,7 @@ class EventWaiters:
         while True:
             runs = await self.store.list_runs(status="waiting", paging=PageRequest.of(page, 100))
             for run in runs["items"]:
-                steps = await self.store.list_steps(run["id"], PageRequest(1, 100, 0))
-                for row in steps["items"]:
+                for row in await self.store.steps_with_status(run["id"], ["waiting"]):
                     note = row.get("output")
                     if row["type"] != "control.waitForEvent" or row["status"] != "waiting" or not isinstance(note, dict) or not isinstance(note.get("event"), str):
                         continue
