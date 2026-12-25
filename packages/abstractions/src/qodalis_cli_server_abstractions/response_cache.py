@@ -94,9 +94,13 @@ class CliResponseCacheMiddleware:
             return True
         now = time.time()
         keys = self._variants.get(path)
-        if keys is None:
+        if keys is not None:
+            # Most recently used last: the table drops the path unused the longest, so a new path is always cached
+            self._variants.pop(path)
+            self._variants[path] = keys
+        else:
             if len(self._variants) >= 10_000:
-                return False
+                del self._variants[next(iter(self._variants))]
             keys = self._variants[path] = {}
         if key in keys:
             return True
@@ -217,7 +221,7 @@ class CliResponseCacheMiddleware:
             headers.append((b"etag", etag.encode("ascii")))
             by_name["etag"] = etag
         if store_ok:
-            kept = [[k.decode("latin-1").lower(), v.decode("latin-1")] for k, v in headers if k.decode("latin-1").lower() not in NOT_REPLAYED and k != b"x-cache"]
+            kept = [[k.decode("latin-1").lower(), v.decode("latin-1")] for k, v in headers if k.decode("latin-1").lower() not in NOT_REPLAYED and k != b"x-cache" and not k.decode("latin-1").lower().startswith("access-control-")]
             try:
                 text = body.decode("utf-8")
                 stored = {"status": status, "headers": kept, "body": text, "encoding": "utf8", "storedAt": time.time() * 1000}
