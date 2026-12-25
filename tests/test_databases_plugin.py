@@ -260,3 +260,39 @@ def test_serves_the_dashboards_databases_page_to_anyone_and_registers_it(tmp_pat
 
     assert extension.widgets == ("overview",)
     assert CliDatabasesBuilder().set_console_dir(False).build().console_pages == []
+
+
+async def test_drain_waits_for_a_statement_on_the_sqlite_thread_before_the_connection_may_be_closed():
+    import asyncio
+    import sqlite3
+    import time
+
+    class Slow(sqlite3.Connection):
+        def execute(self, *args, **kwargs):
+            time.sleep(0.3)
+            return super().execute(*args, **kwargs)
+
+    db = sqlite3.connect(":memory:", check_same_thread=False, factory=Slow)
+    connection = sqlite_connection(db)
+    finished = []
+
+    async def query():
+        async with connection.session() as session:
+            await session.query("SELECT 1 AS x")
+        finished.append(1)
+
+    task = asyncio.ensure_future(query())
+    await asyncio.sleep(0.1)  # the statement is running on the thread
+    await connection.drain()
+    # the session lock is held by the running statement, so drain came after it
+    assert finished == [1]
+    await task
+    db.close()
+    # and the adapter still works for a later connection use (a new thread)
+    db2 = sqlite3.connect(":memory:", check_same_thread=False)
+    c2 = sqlite_connection(db2)
+    await c2.drain()
+    async with c2.session() as s:
+        assert await s.query("SELECT 2 AS x") == [{"x": 2}]
+    await c2.drain()
+    db2.close()

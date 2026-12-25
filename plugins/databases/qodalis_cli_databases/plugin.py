@@ -64,7 +64,14 @@ async def open_connection(dialect: str, connection: str, data_dir: str) -> tuple
     if dialect == "sqlite":
         path = connection if connection == ":memory:" or os.path.isabs(connection) else os.path.join(data_dir, connection)
         conn = sqlite3.connect(path, check_same_thread=False)
-        return sqlite_connection(conn), conn.close
+        adapter = sqlite_connection(conn)
+
+        async def close_sqlite() -> None:
+            # A statement may still run on the adapter's thread: closing the connection under it would crash the process
+            await adapter.drain()
+            conn.close()
+
+        return adapter, close_sqlite
     if dialect == "postgres":
         pool = await _driver("asyncpg").create_pool(connection)
         return postgres_connection(pool), pool.close
