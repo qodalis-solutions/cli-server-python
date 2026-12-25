@@ -63,7 +63,7 @@ async def cleanup():
 
 
 def test_the_key_prefix_has_the_deployment_id_unless_a_setting_gives_one():
-    assert cache_key_prefix("", "") == "qcli:cache:" and cache_key_prefix("qcli:cache:", "prod") == "qcli:cache:prod:"
+    assert cache_key_prefix("", "") == "qcli:cache:default:" and cache_key_prefix("qcli:cache:", "prod") == "qcli:cache:prod:"
     assert cache_key_prefix("mine:", "prod") == "mine:"
 
 
@@ -496,3 +496,24 @@ async def test_a_failed_redis_delete_is_announced_as_pending_every_copy_treats_t
             break
         await asyncio.sleep(0.02)
     assert await b.cache.get("app:k") == "new"
+
+
+def test_the_deployment_id_always_exists_so_the_redis_prefix_and_the_rabbitmq_exchange_always_carry_it(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from qodalis_cli import CliServerOptions, create_cli_server
+    from qodalis_cli_events_rabbitmq.plugin import events_exchange
+    from qodalis_cli_server_abstractions import CliPluginEntryInfo
+
+    assert events_exchange("", "") == "qcli.events.default" and events_exchange("", "prod") == "qcli.events.prod"
+    monkeypatch.delenv("QCLI_DEPLOYMENT_ID", raising=False)
+    seen: list = []
+
+    def entry(context):
+        seen.append(context.deployment_id)
+
+    entry.plugin = CliPluginEntryInfo(id="probe", package="acme-probe", version="1.0.0")  # type: ignore[attr-defined]
+    result = create_cli_server(CliServerOptions(configure=lambda b: b.add_plugin(entry)))
+    with TestClient(result.app):
+        pass
+    assert seen == ["default"]

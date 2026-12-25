@@ -28,7 +28,7 @@ def settings() -> list[CliConfigSettingDefinition]:
                                    description="Signs every event message (HMAC-SHA256) so a copy never acts on a message it did not get from a copy of this server; at least 32 characters, "
                                                "the same on every copy. Default: the environment variable QCLI_EVENTS_SECRET"),
         CliConfigSettingDefinition(key="exchange", label="Exchange", type="string", default="qcli.events", validation=CliConfigValidation(max=100), **restart,
-                                   description="The topic exchange (and the prefix of the queues). Default qcli.events, or qcli.events.<id> with a deployment id (QCLI_DEPLOYMENT_ID). "
+                                   description="The topic exchange (and the prefix of the queues). Default qcli.events.<id> (the deployment id, QCLI_DEPLOYMENT_ID, is `default` when not set). "
                                                "Every deployment that shares this broker needs its own"),
         CliConfigSettingDefinition(key="prefetch", label="Prefetch", type="number", default=10, validation=CliConfigValidation(min=1, max=200), **restart,
                                    description="Deliveries of a group one copy handles at the same time when the group sets no limit of its own"),
@@ -36,10 +36,10 @@ def settings() -> list[CliConfigSettingDefinition]:
 
 
 def events_exchange(setting: str, deployment_id: str = "") -> str:
-    """The exchange: the setting when given, else ``qcli.events`` with the deployment id (``qcli.events.<id>``) when there is one."""
+    """The exchange: the setting when given, else ``qcli.events.<id>`` (the deployment id is ``default`` without the option, contract 25)."""
     if setting and setting != "qcli.events":
         return setting
-    return f"qcli.events.{deployment_id}" if deployment_id else "qcli.events"
+    return f"qcli.events.{deployment_id or 'default'}"
 
 
 class _TransportPlugin:

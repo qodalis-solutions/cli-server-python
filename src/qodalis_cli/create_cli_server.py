@@ -903,6 +903,8 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
     deployment_id = (opts.deployment_id if opts.deployment_id is not None else os.environ.get("QCLI_DEPLOYMENT_ID", "")).strip()
     if deployment_id and not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", deployment_id):
         raise ValueError("deployment_id is letters, digits, - and _, at most 32 characters")
+    # The deployment id always exists (``default`` without the option): the Redis key prefix and the RabbitMQ exchange always carry it (contract 25)
+    deployment_id = deployment_id or "default"
     # The live list of allowed origins (CORS, sockets, MCP, CSRF): the ``cors`` config provider changes its items
     allowed_origins: list[str] = list(opts.allowed_origins or [])
     origins_configured = opts.allowed_origins is not None

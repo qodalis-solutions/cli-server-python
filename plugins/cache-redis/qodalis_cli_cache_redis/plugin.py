@@ -35,7 +35,7 @@ def settings() -> list[CliConfigSettingDefinition]:
         CliConfigSettingDefinition(key="url", label="Redis URL", type="secret", required=True, **restart,
                                    description="redis://[:password@]host:6379/0 (rediss:// for TLS); kept as a secret, never returned. Default: the environment variable QCLI_CACHE_REDIS_URL"),
         CliConfigSettingDefinition(key="keyPrefix", label="Key prefix", type="string", default=DEFAULT_REDIS_CACHE_KEY_PREFIX, validation=CliConfigValidation(max=200), **restart,
-                                   description="Prepended to every key: <prefix><key>. Default qcli:cache:, or qcli:cache:<id>: with a deployment id (QCLI_DEPLOYMENT_ID). "
+                                   description="Prepended to every key: <prefix><key>. Default qcli:cache:<id>: (the deployment id, QCLI_DEPLOYMENT_ID, is `default` when not set). "
                                                "Every deployment that shares this Redis needs its own"),
         CliConfigSettingDefinition(key="mode", label="Mode", type="enum", default="hybrid", validation=CliConfigValidation(options=["hybrid", "redis"]), **restart,
                                    description="`hybrid`: Redis with a small memory in front (other copies empty it through the event cache:invalidated); `redis`: Redis only. "
@@ -44,10 +44,10 @@ def settings() -> list[CliConfigSettingDefinition]:
 
 
 def cache_key_prefix(setting: str, deployment_id: str = "") -> str:
-    """The key prefix: the setting when given, else ``qcli:cache:`` with the deployment id (``qcli:cache:<id>:``) when there is one."""
+    """The key prefix: the setting when given, else ``qcli:cache:<id>:`` (the deployment id is ``default`` without the option, contract 25)."""
     if setting and setting != DEFAULT_REDIS_CACHE_KEY_PREFIX:
         return setting
-    return f"{DEFAULT_REDIS_CACHE_KEY_PREFIX}{deployment_id}:" if deployment_id else DEFAULT_REDIS_CACHE_KEY_PREFIX
+    return f"{DEFAULT_REDIS_CACHE_KEY_PREFIX}{deployment_id or 'default'}:"
 
 
 class _StorePlugin:
