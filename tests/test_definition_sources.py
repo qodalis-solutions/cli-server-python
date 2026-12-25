@@ -41,6 +41,13 @@ def put(directory: Any, rel: str, text: str) -> None:
         f.write(text)
 
 
+async def _settle() -> None:
+    """Lets the loop and the threads the polls use finish."""
+    for _ in range(30):
+        await asyncio.sleep(0)
+    await asyncio.sleep(0.02)
+
+
 class FakeTimer:
     """Timers that only fire when the test moves the clock."""
 
@@ -68,11 +75,9 @@ class FakeTimer:
             self.now = t
             _, callback = self.pending.pop(h)
             callback()
-            for _ in range(30):
-                await asyncio.sleep(0)
+            await _settle()
         self.now = target
-        for _ in range(30):
-            await asyncio.sleep(0)
+        await _settle()
 
 
 # -- file sources ---------------------------------------------------------------------------------------------------------------
@@ -159,6 +164,50 @@ async def test_the_file_source_watch_signals_a_change_by_polling_through_the_tim
     put(tmp_path, "c.flow.yaml", "three")
     await timer.advance(500)
     assert seen == [1]
+
+
+async def test_the_watch_ignores_files_the_patterns_cannot_match_and_does_not_follow_symlinked_directories(tmp_path):
+    import os
+    import threading
+
+    put(tmp_path, "flows/a.flow.yaml", "one")
+    os.symlink(str(tmp_path), str(tmp_path / "flows" / "loop"), target_is_directory=True)
+    timer = FakeTimer()
+    source = files_source(["flows/**/*.flow.yaml"], EXT, base_dir=str(tmp_path), poll_ms=100, timer=timer)
+    seen: list[int] = []
+    stop = source.watch(lambda: seen.append(1))
+    await timer.advance(200)
+    put(tmp_path, "flows/data.sqlite", "db")  # not a definition file
+    put(tmp_path, "elsewhere/b.flow.yaml", "two")  # outside the pattern's root
+    await timer.advance(300)
+    assert seen == []
+    put(tmp_path, "flows/c.flow.yaml", "three")
+    await timer.advance(100)
+    assert seen == [1]
+    stop()
+
+
+async def test_the_watch_reads_the_tree_in_a_thread_not_on_the_event_loop(tmp_path):
+    import threading
+    from qodalis_cli_server_abstractions.definitions import definition_sources as mod
+
+    put(tmp_path, "a.flow.yaml", "one")
+    threads: list[int] = []
+    real = mod._walk_files
+
+    def spy(*args: Any, **kwargs: Any) -> None:
+        threads.append(threading.get_ident())
+        real(*args, **kwargs)
+
+    mod._walk_files = spy
+    try:
+        timer = FakeTimer()
+        stop = directory_source(".", EXT, base_dir=str(tmp_path), poll_ms=100, timer=timer).watch(lambda: None)
+        await timer.advance(300)
+        stop()
+    finally:
+        mod._walk_files = real
+    assert threads and threading.get_ident() not in threads
 
 
 # -- DefinitionSourceSync -------------------------------------------------------------------------------------------------------
