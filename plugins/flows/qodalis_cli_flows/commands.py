@@ -321,6 +321,49 @@ class _Steps(_Processor):
         return 0
 
 
+class _SourcesReload(_Processor):
+    command = "reload"
+    description = "Reloads a definition source now (flows sources reload <id>); a fault keeps the previous flows and exits 1"
+    required_permissions = [P.admin]
+    parameters = [JSON_FLAG]
+
+    async def run(self, command: CliProcessCommand, out: CliOutput) -> Optional[int]:
+        positional = get_positionals(command)
+        if not positional:
+            return _fail(out, "name the source: flows sources reload <id>")
+        info = await self.service.reload_source(terminal_caller(), positional[0])
+        if flag(command, "json"):
+            _json(out, info)
+        else:
+            out.success(f"Source {positional[0]} reloaded: {info.get('flows', 0)} flow(s).")
+        return 0
+
+
+class _Sources(_Processor):
+    command = "sources"
+    description = "The flow definition sources (code, files, directory, package, plugins) with their state; `sources reload <id>` reloads one"
+    required_permissions = [P.admin]
+    parameters = [JSON_FLAG]
+
+    def __init__(self, service: FlowsService) -> None:
+        super().__init__(service)
+        self._processors = [_SourcesReload(service)]
+
+    @property
+    def processors(self) -> list:
+        return self._processors
+
+    async def run(self, command: CliProcessCommand, out: CliOutput) -> Optional[int]:
+        sources = self.service.list_sources(terminal_caller())
+        if flag(command, "json"):
+            _json(out, sources)
+            return 0
+        out.table([[x["id"], x["title"], x["kind"], x["mode"], x["flows"], x.get("lastLoadedAt", ""), x.get("error", "")] for x in sources],
+                  [col.code("Id"), col.text("Title"), col.text("Kind"), col.text("Mode"), col.number("Flows"), col.text("Loaded"), col.text("Error")],
+                  row_command=[f"flows sources reload {x['id']}" if x["reloadable"] else "flows sources" for x in sources])
+        return 0
+
+
 DEFINITION_FLAG = Param("definition", "The flow as YAML or JSON text", True, "string")
 
 
@@ -513,7 +556,7 @@ class CliFlowsCommandProcessor(CliCommandProcessor):
     def __init__(self, service: FlowsService) -> None:
         self._list = _List(service)
         self._processors = [self._list, _Show(service), _Validate(service), _Publish(service), _Enable(service, "enable"), _Enable(service, "disable"),
-                            _Duplicate(service), _Delete(service), _Run(service), _Runs(service), _Steps(service), _Check(service), _Export(service), _Import(service)]
+                            _Duplicate(service), _Delete(service), _Run(service), _Runs(service), _Steps(service), _Sources(service), _Check(service), _Export(service), _Import(service)]
 
     @property
     def processors(self) -> list:

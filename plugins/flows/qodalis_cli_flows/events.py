@@ -25,4 +25,6 @@ FLOWS_EVENTS: list[CliEventDeclaration] = [
     _event("flow:run-failed", "A run failed or timed out (status failed or timed_out)",
            {**_RUN, "status": "failed", "error": {"code": "command_failed", "message": "exit 1", "nodeId": "notify"}}),
     _event("flow:run-cancelled", "A run was cancelled", {**_RUN, "status": "cancelled"}),
+    _event("flow:source-error", "A flow definition source failed to load",
+           {"source": "files", "detail": "flows/a.flow.yaml", "message": "line 3, column 1: bad key"}, "flows:admin"),
 ]

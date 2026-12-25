@@ -13,7 +13,7 @@ from qodalis_cli_flows.mcp_tools import FlowsMcpToolProvider
 
 from .flows_api_helpers import BOOM, HELLO, rig
 
-TOOLS = ["flows_list", "flows_get", "flows_steps", "flows_schema", "flows_check_yaml", "flows_import", "flows_export", "flows_validate", "flows_save_draft", "flows_publish", "flows_set_enabled", "flows_run", "flows_runs",
+TOOLS = ["flows_list", "flows_get", "flows_steps", "flows_sources", "flows_schema", "flows_check_yaml", "flows_import", "flows_export", "flows_validate", "flows_save_draft", "flows_publish", "flows_set_enabled", "flows_run", "flows_runs",
          "flows_run_get", "flows_run_retry", "flows_run_cancel"]
 USERS = {
     "none": ["commands:execute"], "reader": ["commands:execute", "flows:read"], "editor": ["commands:execute", "flows:read", "flows:edit"],
@@ -50,10 +50,10 @@ def test_every_tool_has_a_schema_its_permissions_and_the_right_hints_there_is_no
             assert len(t.description) > 20 and len(t.required_permissions) == 1
             assert not (t.annotations or {}).get("destructiveHint")
         perm = {t.name: t.required_permissions[0] for t in tools}
-        assert perm == {"flows_list": "flows:read", "flows_get": "flows:read", "flows_steps": "flows:read", "flows_schema": "flows:read", "flows_check_yaml": "flows:read", "flows_import": "flows:edit", "flows_export": "flows:read", "flows_validate": "flows:read", "flows_save_draft": "flows:edit",
+        assert perm == {"flows_list": "flows:read", "flows_get": "flows:read", "flows_steps": "flows:read", "flows_sources": "flows:admin", "flows_schema": "flows:read", "flows_check_yaml": "flows:read", "flows_import": "flows:edit", "flows_export": "flows:read", "flows_validate": "flows:read", "flows_save_draft": "flows:edit",
                         "flows_publish": "flows:publish", "flows_set_enabled": "flows:publish", "flows_run": "flows:run", "flows_runs": "flows:read",
                         "flows_run_get": "flows:read", "flows_run_retry": "flows:run", "flows_run_cancel": "flows:run"}
-        for name in ("flows_list", "flows_get", "flows_steps", "flows_schema", "flows_check_yaml", "flows_export", "flows_validate", "flows_runs", "flows_run_get"):
+        for name in ("flows_list", "flows_get", "flows_steps", "flows_sources", "flows_schema", "flows_check_yaml", "flows_export", "flows_validate", "flows_runs", "flows_run_get"):
             assert next(t for t in tools if t.name == name).annotations == {"readOnlyHint": True}
         import re
 

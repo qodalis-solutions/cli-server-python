@@ -22,6 +22,7 @@ from .plugin_steps import PluginSteps, step_name_problem
 from .secrets import create_secret_resolver
 from .service import FlowsPermissions as P
 from .service import FlowsService
+from .sources import FlowSources, flow_directory, flow_files, package_flows, plugin_sources_from_services
 from .steps.registry import BuiltInStepDeps, FlowStepRegistry, register_built_in_steps
 from .store import FlowsStore
 from .triggers import FlowTriggers
@@ -127,9 +128,10 @@ class FlowsAttentionProvider:
 
     source = "flows"
 
-    def __init__(self, store: FlowsStore, triggers: FlowTriggers) -> None:
+    def __init__(self, store: FlowsStore, triggers: FlowTriggers, sources: Optional[FlowSources] = None) -> None:
         self.store = store
         self.triggers = triggers
+        self.sources = sources
 
     async def get(self) -> List[Any]:
         items: List[Any] = []
@@ -140,6 +142,8 @@ class FlowsAttentionProvider:
             if not item.source:
                 item.source = "flows"
             items.append(item)
+        if self.sources is not None:
+            items.extend(self.sources.attention())
         return items
 
 
@@ -158,6 +162,8 @@ class CliFlowsPlugin:
     worker: FlowWorker
     triggers: FlowTriggers
     module: CliModule
+    #: The definition sources (code, files, directory, packages, other plugins').
+    sources: FlowSources = None  # type: ignore[assignment]
     #: Any signed-in caller with ``flows:read`` reaches the API; the service checks ``edit``, ``publish``, ``run`` and ``admin`` per action.
     route_permissions: List[Any] = field(default_factory=list)
     permissions: List[Dict[str, str]] = field(default_factory=list)
@@ -183,9 +189,14 @@ class CliFlowsPlugin:
     def use_services(self, services: Any) -> None:
         """The server's plugin services: the steps other plugins share (``flows.steps:<pluginId>``) are read from them."""
         self._impl.plugin_steps.use_services(services)
+        sources = self.sources
+        if sources is not None and not sources.has_plugin_sources:
+            # a host that mounts the plugin itself: the sources other plugins share are read from the same services
+            sources.use_plugin_sources(plugin_sources_from_services(services))
 
     def plugins_changed(self) -> None:
         self._impl.plugin_steps.plugins_changed()
+        self._impl.plugins_changed()
 
     def on_mount(self, server: Any) -> None:
         builder = getattr(server, "builder", None)
@@ -246,6 +257,15 @@ class _Impl:
         self._dispose: Optional["asyncio.Task[None]"] = None
         self._unsubscribe: Optional[Callable[[], None]] = None
         self._prune_job = False
+        self.sources: FlowSources
+
+    def plugins_changed(self) -> None:
+        """The steps and the definition sources other plugins share are read again (the sources load in the background)."""
+        if self._start is None or not self._start.done() or self._start.cancelled() or self._start.exception() is not None:
+            return
+        from .clock import spawn
+
+        spawn(self.sources.collect_plugin_sources(), lambda err: self.logger and self.logger.warning("flows: collecting definition sources: %s", err))
 
     def set_event_bus(self, bus: Any) -> None:
         self.bus.attach(bus)
@@ -261,11 +281,13 @@ class _Impl:
 
     async def _do_start(self) -> None:
         await self.store.ready()
+        # The definition sources load once the store is ready; a fault of a source with fail_on_error fails the start (nothing runs then)
+        await self.sources.start()
         if not self.background:
             return
         await self.triggers.start()
         self.worker.start()
-        self._unsubscribe = self.bus.subscribe("server:plugins-changed", lambda _e: self.plugin_steps.plugins_changed())
+        self._unsubscribe = self.bus.subscribe("server:plugins-changed", lambda _e: (self.plugin_steps.plugins_changed(), self.plugins_changed()))
         if self.scheduler is not None:
             await self._register_prune_job()
         else:
@@ -318,6 +340,7 @@ class _Impl:
                     await result
             except Exception:  # noqa: BLE001
                 pass
+        self.sources.dispose()
         await self.triggers.dispose()
         await self.worker.drain()
         await self.store.close()
@@ -350,6 +373,13 @@ class CliFlowsBuilder:
         self._background = True
         self._fetch: Any = None
         self._event_bus: Any = None
+        self._code_flows: list[Any] = []
+        self._definition_sources: list[Any] = []
+        self._state_dir: Optional[str] = None
+        self._settings_sources: Optional[Callable[[], dict[str, Any]]] = None
+        self._plugin_definition_sources: Optional[Callable[[], list[dict[str, Any]]]] = None
+        self._source_debounce_ms: Optional[float] = None
+        self._source_timer: Any = None
 
     def use_memory(self) -> "CliFlowsBuilder":
         """Keeps flows and runs in memory (the default; lost on a restart)."""
@@ -447,6 +477,59 @@ class CliFlowsBuilder:
         self._event_bus = bus
         return self
 
+    def add_flow(self, yaml_or_object: Any) -> "CliFlowsBuilder":
+        """A flow written in code: YAML text or an object in the document form (``name``, ``title``, ``steps``, ...).  Read-only in the
+        Console (origin ``code``, source ``code``)."""
+        self._code_flows.append(yaml_or_object)
+        return self
+
+    def add_flow_files(self, patterns: Sequence[str], **options: Any) -> "CliFlowsBuilder":
+        """Flow files (``*.flow.yaml``, ``*.flow.yml``, ``*.flow.json``) by path or glob (``*``, ``**``), relative to ``base_dir`` (default the
+        working directory).  Options: ``base_dir``, ``id``, ``title``, ``mode`` (``code`` | ``seed``), ``fail_on_error``.  Watched."""
+        return self.add_definition_source(flow_files(list(patterns), **options))
+
+    def add_flow_directory(self, directory: str, **options: Any) -> "CliFlowsBuilder":
+        """Every flow file of a directory (and its sub-directories with ``recursive=True``).  Watched."""
+        return self.add_definition_source(flow_directory(directory, **options))
+
+    def add_package_flows(self, package_or_dir: str, folder: str = "flows", **options: Any) -> "CliFlowsBuilder":
+        """The ``flows/`` folder of an installed Python package (``add_package_flows("pkg", "flows")``) or of a directory."""
+        return self.add_definition_source(package_flows(package_or_dir, folder, **options))
+
+    def add_definition_source(self, source: Any) -> "CliFlowsBuilder":
+        """Your own source: ``id``, optional ``title``, ``mode`` (``code`` | ``seed``), ``async load(ctx)`` answering ``{"text" | "definition",
+        "detail"}`` items, optional ``watch(on_change)`` returning the unsubscribe."""
+        if source is None or not isinstance(getattr(source, "id", None), str):
+            raise ValueError("a definition source needs an id")
+        FlowSources.check_id(source)
+        self._definition_sources.append(source)
+        return self
+
+    def state_dir(self, directory: str) -> "CliFlowsBuilder":
+        """Where the plugin keeps its state (the seeded names): a directory of its own."""
+        self._state_dir = directory
+        return self
+
+    def set_settings_sources(self, factory: Callable[[], dict[str, Any]]) -> "CliFlowsBuilder":
+        """The sources the plugin settings describe (``{"signature", "sources"}``); rebuilt by ``result.sources.refresh_settings_sources()``."""
+        self._settings_sources = factory
+        return self
+
+    def set_plugin_definition_sources(self, get: Callable[[], list[dict[str, Any]]]) -> "CliFlowsBuilder":
+        """Where the sources other plugins share (``flows.definitionSources:<pluginId>``) are read."""
+        self._plugin_definition_sources = get
+        return self
+
+    def set_source_debounce(self, ms: float) -> "CliFlowsBuilder":
+        """The debounce of file watching (500 ms by default; tests)."""
+        self._source_debounce_ms = ms
+        return self
+
+    def set_source_timer(self, timer: Any) -> "CliFlowsBuilder":
+        """The timers the debounce uses (a test passes a fake clock)."""
+        self._source_timer = timer
+        return self
+
     def set_console_dir(self, directory: "str | bool") -> "CliFlowsBuilder":
         """The Console page's build (default: the copy next to the package); ``False`` leaves the page out."""
         self._console_dir = directory
@@ -514,7 +597,20 @@ class CliFlowsBuilder:
         service = FlowsService(
             store, registry, bus, impl.permissions, audit=self._audit, clock=self._clock, logger=self._logger,
             command_permissions=lambda command: list(executor_get().required_permissions(command)) if executor_get() is not None else [],
-            settings=live, on_run_queued=lambda: worker.wake())
+            settings=live, on_run_queued=lambda: worker.wake(), origin_title=lambda source: holder["sources"].title_of(source))
+        sources = FlowSources(service, store, publish=lambda t, d, a: service.bus.publish(t, d, a), notifications=self._notifications, logger=self._logger, clock=self._clock,
+                              state_dir=self._state_dir, watch_debounce_ms=self._source_debounce_ms, timer=self._source_timer)
+        holder["sources"] = sources
+        service.set_sources(sources)
+        for flow in self._code_flows:
+            sources.add_code(flow)
+        for source in self._definition_sources:
+            sources.add(source)
+        if self._settings_sources is not None:
+            sources.use_settings_sources(self._settings_sources)
+        if self._plugin_definition_sources is not None:
+            sources.use_plugin_sources(self._plugin_definition_sources)
+        impl.sources = sources
 
         impl.plugin_steps, impl.store, impl.service, impl.worker, impl.triggers = plugin_steps, store, service, worker, triggers
         impl.settings, impl.scheduler, impl.logger, impl.clock, impl.background = settings, scheduler, self._logger, self._clock, self._background
@@ -522,8 +618,8 @@ class CliFlowsBuilder:
         page = flows_page(self._console_dir)
         return CliFlowsPlugin(
             prefix=FLOWS_PREFIX, router=create_flows_router(service, registry, store.ready), service=service, registry=registry, store=store,
-            worker=worker, triggers=triggers, module=_FlowsModule(CliFlowsCommandProcessor(service)),
+            worker=worker, triggers=triggers, sources=sources, module=_FlowsModule(CliFlowsCommandProcessor(service)),
             route_permissions=[CliRoutePermission(FLOWS_PREFIX, P.read, P.read)],
             permissions=[dict(p) for p in FLOWS_PERMISSION_ENTRIES], console_pages=[page] if page else [],
-            attention_providers=[FlowsAttentionProvider(store, triggers)], _impl=impl,
+            attention_providers=[FlowsAttentionProvider(store, triggers, sources)], _impl=impl,
         )

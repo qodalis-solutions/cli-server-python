@@ -7,9 +7,11 @@ from .builder import DEFAULT_FLOWS_SETTINGS, PRUNE_JOB_ID, CliFlowsBuilder, CliF
 from .controller import FLOWS_PERMISSION_ENTRIES, FLOWS_PREFIX
 from .events import FLOWS_EVENTS
 from .memory_store import MemoryFlowsStore
+from .sources import FLOW_FILE_EXTENSIONS, FlowSources, flow_directory, flow_files, package_flows, plugin_sources_from_services
 from .service import SYSTEM_CALLER, FlowsCaller, FlowsPermissions, FlowsService
 
 __all__ = [
+    "FLOW_FILE_EXTENSIONS", "FlowSources", "flow_directory", "flow_files", "package_flows", "plugin_sources_from_services",
     "CliFlowsBuilder", "CliFlowsPlugin", "DEFAULT_FLOWS_SETTINGS", "FLOWS_EVENTS", "FLOWS_PERMISSION_ENTRIES", "FLOWS_PREFIX", "FlowsCaller",
     "FlowsPermissions", "FlowsService", "MemoryFlowsStore", "PRUNE_JOB_ID", "SYSTEM_CALLER",
 ]
