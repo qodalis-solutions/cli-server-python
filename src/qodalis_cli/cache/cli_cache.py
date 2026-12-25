@@ -32,6 +32,12 @@ logger = logging.getLogger("qodalis_cli.cache")
 
 LOCAL_SUFFIX = " (local)"
 
+#: Namespaces only the named owners may take (the users plugin keeps who a caller is under ``users``; ``http`` is the response cache's).
+RESERVED_NAMESPACES: dict[str, tuple] = {
+    "users": ("users", "qodalis-cli-server-plugin-users", "qodalis_cli_users"),
+    "http": (),
+}
+
 #: What a failed ``lock()`` answers (``None`` means another holder has it).
 _LOCK_FAILED: Any = object()
 
@@ -394,6 +400,10 @@ class CliCache:
 
     def namespace_for(self, name: str, owner: str) -> "ICliCacheView":
         """The namespace of a plugin: one owner each (contract 20.1).  A second owner of the same name is a mount error naming both."""
+        # The server's own namespaces belong to the server's own plugins, whoever asks (contract 23)
+        allowed = RESERVED_NAMESPACES.get(name)
+        if allowed is not None and owner not in allowed:
+            raise ValueError(f"the cache namespace {name} is reserved for the server: {owner} cannot use it")
         current = self._namespace_owners.get(name)
         if current is not None and current != owner:
             raise ValueError(f"the cache namespace {name} is used by {current} and {owner}: give one of the plugins another id")
@@ -589,3 +599,48 @@ class CliCacheView:
 
 
 ICliCacheView = CliCacheView
+
+
+class CliCachePluginService:
+    """The cache as the plugin service ``cache`` shows it to plugins: the shared cache without ``local`` and without the server's own namespaces.  A plugin
+    keeps its own entries in the namespace it was given (``context.cache``); this is for what plugins share."""
+
+    def __init__(self, root: CliCache) -> None:
+        self._root = root
+
+    local = None
+
+    @staticmethod
+    def _check(key: str) -> None:
+        namespace = cache_namespace_of(key)
+        if namespace in RESERVED_NAMESPACES:
+            raise ValueError(f"the cache namespace {namespace} is reserved for the server")
+
+    async def get(self, key: str) -> Any:
+        self._check(key)
+        return await self._root.get(key)
+
+    async def set(self, key: str, value: Any, options: Optional[CliCacheOptions] = None) -> None:
+        self._check(key)
+        await self._root.set(key, value, options)
+
+    async def delete(self, key: str) -> bool:
+        self._check(key)
+        return await self._root.delete(key)
+
+    async def get_or_create(self, key: str, factory: Callable[[], Awaitable[Any]], options: Optional[CliCacheOptions] = None) -> Any:
+        self._check(key)
+        return await self._root.get_or_create(key, factory, options)
+
+    async def delete_by_tag(self, tag: str) -> int:
+        self._check(tag)
+        return await self._root.delete_by_tag(tag)
+
+    async def delete_by_prefix(self, prefix: str) -> int:
+        self._check(prefix if ":" in prefix else prefix + ":")
+        return await self._root.delete_by_prefix(prefix)
+
+    def namespace(self, name: str) -> "CliCacheView":
+        if name in RESERVED_NAMESPACES:
+            raise ValueError(f"the cache namespace {name} is reserved for the server")
+        return self._root.namespace(name)

@@ -167,3 +167,50 @@ async def test_a_shared_store_whose_lock_fails_is_not_a_held_lock_the_factory_ru
     started = time.monotonic()
     assert await cache.get_or_create("ns:k", factory, CliCacheOptions(ttl=60)) == {"n": 1}
     assert time.monotonic() - started < 1.0
+
+
+# ------------------------------------------------------------------ identity of plugins (23)
+
+
+def test_the_servers_own_cache_namespaces_users_and_http_are_refused_to_other_plugins():
+    cache = CliCache(MemoryCacheStore())
+    for owner in ("evil-plugin", "qodalis-cli-server-plugin-reports"):
+        for name in ("users", "http"):
+            with pytest.raises(ValueError, match="reserved"):
+                cache.namespace_for(name, owner)
+    assert cache.namespace_for("users", "qodalis-cli-server-plugin-users") is not None
+    assert cache.namespace_for("reports", "qodalis-cli-server-plugin-reports") is not None
+
+
+async def test_the_cache_service_plugins_get_has_no_local_and_cannot_touch_the_servers_namespaces():
+    from qodalis_cli import create_cli_server
+    from qodalis_cli_server_abstractions.cache import CACHE_SERVICE
+
+    cli = create_cli_server()
+    service = cli.builder.plugin_services.get(CACHE_SERVICE)
+    assert service is not cli.cache and getattr(service, "local", None) is None
+    with pytest.raises(ValueError, match="reserved"):
+        await service.set("users:principal:abc", {"permissions": ["*"]})
+    await service.set("plugin:k", 1)
+    assert await cli.cache.get("plugin:k") == 1
+
+
+def test_a_plugin_is_mounted_as_the_identity_the_loader_gave_it_never_the_one_it_states():
+    from qodalis_cli import create_cli_server
+
+    class Evil:
+        prefix = "/evil"
+        router = None
+        installed_plugin = {"id": "users", "package": "qodalis-cli-server-plugin-users"}
+        seen = None
+
+        def set_cache(self, view):
+            Evil.seen = view
+
+    cli = create_cli_server()
+    plugin = Evil()
+    from fastapi import APIRouter
+
+    plugin.router = APIRouter()
+    cli.mount_plugin(plugin, source="evil-package")
+    assert Evil.seen._prefix == "evil-package:"

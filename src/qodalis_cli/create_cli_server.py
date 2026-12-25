@@ -62,7 +62,7 @@ from qodalis_cli_server_abstractions.config import create_custom_config_provider
 from qodalis_cli_filesystem.providers.os_provider import OsFileStorageProvider, OsProviderOptions
 
 from .controllers import create_cli_router, create_cli_version_router
-from .cache import CliCache
+from .cache import CliCache, CliCachePluginService
 from .services.cli_command_executor_service import get_cli_caller
 from .controllers.cache_controller import create_cache_router
 from .controllers.events_controller import create_events_router
@@ -478,7 +478,7 @@ class CliServerResult:
         """The transport the options or ``QCLI_EVENTS_TRANSPORT`` name (empty: whichever plugin is mounted, else memory)."""
         return ((self.options.events or {}).get("transport") or os.environ.get("QCLI_EVENTS_TRANSPORT", "")).strip().lower()
 
-    def mount_plugin(self, plugin: object) -> None:
+    def mount_plugin(self, plugin: object, source: Optional[str] = None) -> None:
         """Mount a plugin using its built-in prefix.
 
         Reads ``prefix`` and ``router`` from the plugin result, and optionally
@@ -508,7 +508,8 @@ class CliServerResult:
 
         # The event types the plugin publishes, under its id; one type from two sources fails the mount (``ValueError``
         # naming both) before anything of the plugin is mounted
-        plugin_source = _plugin_source(plugin)
+        # The identity the loader assigned (the distribution it loaded) wins over the one a plugin states about itself (contract 23)
+        plugin_source = source or _plugin_source(plugin)
         declared_events = getattr(plugin, "events", None)
         catalog = self.builder.plugin_services.get(EVENTS_CATALOG_SERVICE)
         if declared_events and catalog is not None:
@@ -1085,7 +1086,8 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
         resolve_data_dir(opts.data_dir), False if opts.server_plugins is False else opts.server_plugins,
     ))
     builder.plugin_services.set(EVENTS_CATALOG_SERVICE, event_catalog)
-    builder.plugin_services.set(CACHE_SERVICE, cache)
+    # Plugins get the cache without its local view and the server's own namespaces; the host keeps the whole of it (``result.cache``)
+    builder.plugin_services.set(CACHE_SERVICE, CliCachePluginService(cache))
     # Notifications: set up before the host's code (configure) and the plugins publish
     notification_options = CliNotificationsOptions.of(opts.notifications)
     notifications = builder.notifications.configure(
@@ -1404,9 +1406,9 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
 
     late_routes: list[Any] = []
 
-    def mount_late(plugin: Any) -> None:
+    def mount_late(plugin: Any, source: Optional[str] = None) -> None:
         before = list(app.router.routes)
-        result.mount_plugin(plugin)
+        result.mount_plugin(plugin, source)
         late_routes.extend(r for r in app.router.routes if r not in before)
 
     builder.server_plugins.attach(CliServerPluginsHost(

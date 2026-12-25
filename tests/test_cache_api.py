@@ -140,7 +140,7 @@ def test_the_cache_command_stats_keys_get_and_clear_with_their_permissions_clear
 
 def test_the_cache_is_the_service_cache_and_the_result_option_and_environment_set_the_limits(monkeypatch):
     cli = create_cli_server(CliServerOptions(cache={"max_entries": 5, "default_ttl": 12}))
-    assert cli.builder.plugin_services.get(CACHE_SERVICE) is cli.cache
+    assert cli.builder.plugin_services.get(CACHE_SERVICE)._root is cli.cache
     assert cli.cache.store.limits[0] == 5 and cli.cache.default_ttl == 12
     monkeypatch.setenv("QCLI_CACHE_MAX_ENTRIES", "77")
     monkeypatch.setenv("QCLI_CACHE_MAX_BYTES", "1000")
