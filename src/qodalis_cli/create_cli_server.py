@@ -324,6 +324,9 @@ class CliServerResult:
     #: Plugin ``drain`` hooks: run on EVERY shutdown (a restart or a plain stop / SIGTERM), before the sockets close, so in-flight
     #: work (the messaging plugin's sends) can finish.
     stop_hooks: list = field(default_factory=list, repr=False)
+    #: Plugin ``on_server_start`` hooks (sync or async): run once when the app's lifespan starts, on the serving event loop, so a
+    #: plugin can start background tasks without waiting for a first request.  A failing hook is logged and never stops the server.
+    start_hooks: list = field(default_factory=list, repr=False)
     #: Permissions mounted plugins declared for their routes
     #: (``route_permissions``: :class:`CliRoutePermission`), enforced by the
     #: users plugin on a protected server: ``read`` for GET and HEAD,
@@ -573,6 +576,9 @@ class CliServerResult:
         drain = getattr(plugin, "drain", None)
         if callable(drain):
             self.stop_hooks.append(drain)
+        on_server_start = getattr(plugin, "on_server_start", None)
+        if callable(on_server_start):
+            self.start_hooks.append(on_server_start)
         dispose = getattr(plugin, "dispose", None)
         if callable(dispose):
             self.restart.on_shutdown(f"plugin {prefix or type(plugin).__name__}", dispose)
@@ -750,6 +756,14 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
         if server_ref:
             # Apply the stored settings before serving (a store that cannot be read fails startup)
             await server_ref[0].builder.config.ready()
+        if server_ref:
+            for start_hook in list(server_ref[0].start_hooks):  # plugins' background work starts with the server
+                try:
+                    started = start_hook()
+                    if hasattr(started, "__await__"):
+                        await started
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("A plugin's startup hook failed: %s", exc)
         yield
         if server_ref:
             for hook in reversed(server_ref[0].stop_hooks):  # every shutdown: let in-flight work finish
