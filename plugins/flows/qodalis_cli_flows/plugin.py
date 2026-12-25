@@ -39,7 +39,7 @@ def settings() -> list[CliConfigSettingDefinition]:
                                    type="string", default="", validation=CliConfigValidation(max=500)),
         CliConfigSettingDefinition(key="definitionMode", label="Definition mode", description="code: the flows of these files are read-only and follow the file; seed: new flows are imported once as editable flows",
                                    type="enum", default="code", validation=CliConfigValidation(options=["code", "seed"])),
-        CliConfigSettingDefinition(key="httpAllowedHosts", label="HTTP allowed hosts", description="Hosts the action.http step may call besides public addresses (private networks are blocked unless listed)",
+        CliConfigSettingDefinition(key="httpAllowedHosts", label="HTTP allowed hosts", description="Host names the HTTP step may call (entries may start with *.); empty: any public host",
                                    type="string[]", default=[]),
         CliConfigSettingDefinition(key="maxRunSeconds", label="Max run seconds", description="A run that was active (since it started or was last resumed after a wait or a task) for longer than this ends timed_out",
                                    type="number", default=DEFAULT_FLOWS_SETTINGS["maxRunSeconds"], validation=CliConfigValidation(min=1, max=31_536_000)),
