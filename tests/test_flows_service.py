@@ -667,3 +667,18 @@ async def test_a_subflow_is_started_once_per_parent_step_visit_the_child_has_the
     other = await t.service.start_run("child", {}, admin, {**origin, "parent": {**origin["parent"], "visit": 3}})
     assert other["runId"] != first["runId"]
     assert await t.store.queued_run_count(t.flow["id"]) == 2
+
+
+async def test_delete_with_force_closes_the_open_tasks_of_every_active_run_past_the_first_hundred_before_the_runs_are_deleted():
+    closed: list[str] = []
+
+    async def close_run_tasks(run_id: str) -> None:
+        closed.append(run_id)
+
+    t = T()
+    t.service.close_run_tasks = close_run_tasks
+    await published(t, "orders", simple(limits={"maxConcurrentRuns": 10, "maxQueued": 500}))
+    ids = [(await t.service.start_run("orders", {}, admin))["runId"] for _ in range(130)]
+    await t.service.remove(admin, "orders", force=True)
+    assert sorted(closed) == sorted(ids)
+    assert await t.store.get_run(ids[0]) is None

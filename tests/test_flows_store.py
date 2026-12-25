@@ -1219,3 +1219,33 @@ async def test_run_id_of_dedup_key_answers_the_run_that_holds_the_key(store):
     assert await store.insert_run(run(f["id"], dedupKey="parent:step:1")) is False
     assert await store.run_id_of_dedup_key("parent:step:1") == r["id"]
     assert await store.run_id_of_dedup_key("nope") is None
+
+
+async def test_tasks_go_with_their_runs_pruning_and_deleting_a_flow_delete_them_and_a_task_made_for_a_run_that_ended_is_closed_at_once(store):
+    f = flow()
+    await store.insert_flow(f)
+
+    def task(task_id: str, run_id: str) -> dict[str, Any]:
+        return {"id": task_id, "runId": run_id, "flowId": f["id"], "flowName": f["name"], "nodeId": "approve", "visit": 1, "title": task_id, "description": None, "form": [],
+                "outcomes": [{"name": "approve"}], "actors": {"users": ["ann"]}, "status": "open", "claimedBy": None, "claimedAt": None, "completedBy": None, "completedAt": None,
+                "outcome": None, "values": None, "comment": None, "dueAt": None, "remindAt": None, "createdAt": at(1)}
+
+    old = run(f["id"], status="completed", completedAt=at(2), createdAt=at(1))
+    live = run(f["id"], createdAt=at(3))
+    await store.insert_runs([old, live])
+    # the run ``old`` ended: a task made for it afterwards is closed on arrival
+    assert await store.insert_task(task("late", old["id"])) is True
+    closed = await store.get_task("late")
+    assert closed["status"] == "cancelled" and closed["completedAt"] == at(1)
+    await store.insert_task(task("mine", live["id"]))
+    assert (await store.get_task("mine"))["status"] == "open"
+    # pruning the finished run takes its tasks
+    assert await store.prune_runs(at(100)) == 1
+    assert await store.get_task("late") is None
+    assert await store.get_task("mine") is not None
+    mine = {"userId": "u", "keys": [{"kind": "user", "value": "ann"}]}
+    assert (await store.list_tasks(["open"], None, None, mine, paging(1, 50)))["total"] == 1
+    # deleting the flow takes the rest
+    await store.delete_flow(f["id"])
+    assert await store.get_task("mine") is None
+    assert (await store.list_tasks(["open", "cancelled"], None, None, None, paging(1, 50)))["total"] == 0

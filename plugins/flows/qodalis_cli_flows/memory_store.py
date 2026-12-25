@@ -62,7 +62,10 @@ class MemoryFlowsStore(FlowsStore):
     async def insert_task(self, task: Record) -> bool:
         if any(t["runId"] == task["runId"] and t["nodeId"] == task["nodeId"] and t["visit"] == task["visit"] for t in self._tasks.values()):
             return False
-        self._tasks[task["id"]] = copy.deepcopy(task)
+        # A task made for a run that ended meanwhile is closed at once
+        owner = self._runs.get(task["runId"])
+        ended = owner is not None and owner["status"] in FINISHED_RUN_STATUSES
+        self._tasks[task["id"]] = {**copy.deepcopy(task), "status": "cancelled", "completedAt": task["createdAt"], "remindAt": None} if ended else copy.deepcopy(task)
         return True
 
     async def get_task(self, task_id: str) -> Optional[Record]:
@@ -343,6 +346,9 @@ class MemoryFlowsStore(FlowsStore):
         if run and run.get("dedupKey"):
             self._dedup.pop(run["dedupKey"], None)
         self._steps.pop(run_id, None)
+        # The tasks go with their run
+        for task_id in [i for i, t in self._tasks.items() if t["runId"] == run_id]:
+            del self._tasks[task_id]
 
     def _trim(self) -> None:
         """Keeps the newest 1,000 finished runs (by completion)."""
