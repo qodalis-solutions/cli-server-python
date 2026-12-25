@@ -526,7 +526,7 @@ class CliEventSocketManager(SessionBoundSockets):
         from qodalis_cli_server_abstractions.events import CliEventPublishOptions
 
         await self._bus.publish(type_, fields, CliEventAudience(user_id=named) if isinstance(named, str) else None,
-                                options=CliEventPublishOptions(source=source) if source else None)
+                                options=CliEventPublishOptions(source=source or "broadcast_message"))
 
     async def send_to_user(self, user_id: str, message: str) -> None:
         """Send a message only to sockets authenticated as ``user_id`` (a v2 socket gets it as an event frame).  Written at once, not queued: the

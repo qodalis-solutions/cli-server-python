@@ -24,7 +24,7 @@ def bearer(token: str) -> dict[str, str]:
 
 def server():
     cli = create_cli_server(CliServerOptions(allow_anonymous_admin=True))
-    catalog = cli.builder.plugin_services.get(EVENTS_CATALOG_SERVICE)
+    catalog = cli.event_catalog
     catalog.add("test", [
         CliEventDeclaration("demo:open", "open", "Demo", audience="authenticated", publishable=True, schema={"type": "object", "properties": {"n": {"type": "number"}}, "required": ["n"]}),
         CliEventDeclaration("demo:closed", "closed", "Demo", audience="authenticated", schema=event_fields("n")),
@@ -139,7 +139,7 @@ class TestTransportHistoryCatalog:
 
     def test_catalog_source_filter_and_a_type_outside_the_callers_audience_is_listed_without_schema_and_sample(self):
         cli = create_cli_server()
-        cli.builder.plugin_services.get(EVENTS_CATALOG_SERVICE).add("test", [
+        cli.event_catalog.add("test", [
             CliEventDeclaration("demo:secret", "s", "D", audience={"permission": "demo:read"}, schema=event_fields("n"), sample={"n": 1}),
             CliEventDeclaration("demo:plain", "p", "D", audience="authenticated", schema=event_fields("n"), sample={"n": 1}),
         ])
@@ -161,7 +161,7 @@ class TestTransportHistoryCatalog:
 class TestPermissions:
     def test_events_admin_guards_connections_types_dead_letters_and_internal_history_events_publish_guards_publish(self):
         cli = create_cli_server()
-        cli.builder.plugin_services.get(EVENTS_CATALOG_SERVICE).add("test", [
+        cli.event_catalog.add("test", [
             CliEventDeclaration("demo:inner", "i", "D", audience="internal", schema=event_fields("a")),
             CliEventDeclaration("demo:mine", "m", "D", audience="authenticated", schema=event_fields("a")),
         ])

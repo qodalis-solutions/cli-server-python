@@ -9,7 +9,7 @@ from qodalis_cli_server_abstractions import CliEventDeclaration, event_fields
 
 
 def declare(result: Any, event_type: str, audience: Any = "authenticated", *fields: str, publishable: bool = True) -> None:
-    result.builder.plugin_services.get(EVENTS_CATALOG_SERVICE).add(
+    result.event_catalog.add(
         "tests", [CliEventDeclaration(event_type, event_type, "Tests", audience=audience, publishable=publishable, schema=event_fields(*fields))],
     )
 

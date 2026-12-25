@@ -21,7 +21,7 @@ E = f"{V1}/events"
 
 def server():
     cli = create_cli_server(CliServerOptions(allow_anonymous_admin=True))
-    cli.builder.plugin_services.get(EVENTS_CATALOG_SERVICE).add("test", [
+    cli.event_catalog.add("test", [
         CliEventDeclaration("demo:open", "open", "Demo", audience="authenticated", schema=event_fields("n")),
         CliEventDeclaration("demo:secret", "secret", "Demo", audience={"permission": "demo:read"}, schema=event_fields("n")),
         CliEventDeclaration("demo:inner", "inner", "Demo", audience="internal"),

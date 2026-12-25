@@ -593,6 +593,12 @@ class CliServerPlugins:
             except Exception as exc:  # noqa: BLE001 - an audit failure never breaks the action
                 plugin_logger.warning("audit failed: %s", exc)
 
+        def outbox(database: str) -> Any:
+            databases = self._services.get("databases")
+            if databases is None or not hasattr(databases, "outbox"):
+                raise RuntimeError("the databases plugin is not installed")
+            return databases.outbox(database).for_source(candidate.package)
+
         context = CliPluginContext(
             plugin_id=candidate.name, package_name=candidate.package, version=candidate.version, builder=host.builder,
             config=host.config, logger=plugin_logger, data_dir=data_dir,
@@ -601,7 +607,7 @@ class CliServerPlugins:
             needs_configuration=needs_configuration, options=dict(options), source=candidate.source,
             services=self._services, settings_file=self.settings_file(),
             notifications=getattr(host.builder, "notifications", None),
-            provide=provide, plugin=self._plugin_info, audit=audit, deployment_id=host.deployment_id, cache_backend=host.cache_backend,
+            outbox=outbox, provide=provide, plugin=self._plugin_info, audit=audit, deployment_id=host.deployment_id, cache_backend=host.cache_backend,
             cache=host.cache.namespace_for(_cache_namespace(candidate.name, candidate.package), candidate.package) if host.cache is not None else None,
         )
         try:
