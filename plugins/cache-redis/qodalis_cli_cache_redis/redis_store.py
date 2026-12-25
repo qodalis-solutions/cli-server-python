@@ -15,6 +15,8 @@ import time
 from datetime import datetime, timezone
 from typing import Any, AsyncIterator, Callable, Optional
 
+import redis.asyncio as aioredis
+
 from qodalis_cli_server_abstractions.cache import CliCacheKeyInfo, CliCacheStored, CliCacheStoreStats, cache_namespace_of
 
 DEFAULT_REDIS_CACHE_KEY_PREFIX = "qcli:cache:"
@@ -99,8 +101,6 @@ class RedisCacheStore:
         if client is not None:
             self.client, self._owns_client = client, False
         elif url:
-            import redis.asyncio as aioredis
-
             # Connects on the first command; errors surface on the commands
             self.client, self._owns_client = aioredis.from_url(url, decode_responses=True, socket_timeout=2, socket_connect_timeout=2), True
         else:

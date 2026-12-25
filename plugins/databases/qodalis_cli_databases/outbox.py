@@ -5,6 +5,7 @@ writer and needs none).  A row stays when the transport refuses."""
 from __future__ import annotations
 
 import asyncio
+import logging
 import json
 import time
 import uuid
@@ -115,6 +116,9 @@ class CliEventOutbox:
         self.refused = 0
 
     def ready(self) -> "asyncio.Future[None]":
+        # A failed schema check is never remembered (contract 23): the next cycle checks again
+        if self._ready is not None and self._ready.done() and (self._ready.cancelled() or self._ready.exception() is not None):
+            self._ready = None
         if self._ready is None:
             async def run() -> None:
                 own = CliMigrationRunner(f"{self.database}:outbox", CliMigrationDatabaseOptions(
@@ -154,12 +158,18 @@ class CliEventOutbox:
             return
 
         async def loop() -> None:
+            failures = 0
             while True:
-                await asyncio.sleep(self.relay_ms / 1000)
+                # A failing cycle backs off (up to a minute) and is logged; the loop never ends silently
+                await asyncio.sleep(min(self.relay_ms * (2 ** min(failures, 6)), 60_000) / 1000)
                 try:
                     await self.relay_once()
-                except Exception:  # noqa: BLE001
-                    pass
+                    failures = 0
+                except asyncio.CancelledError:
+                    raise
+                except Exception as err:  # noqa: BLE001
+                    failures += 1
+                    logging.getLogger(__name__).warning("event outbox %s: a relay cycle failed (attempt %d): %s", self.database, failures, err)
 
         self._task = asyncio.ensure_future(loop())
 
