@@ -30,6 +30,8 @@ from .console_marketplace_helpers import BASE, JOBS, TICKETS, FakeNet, start  # 
 
 V1 = "/api/v1/qcli"
 UPDATES = f"{V1}/updates"
+CONSOLE_MARKETPLACE = f"{V1}/dashboard/marketplace"
+SERVER_MARKETPLACE = f"{V1}/server/marketplace"
 PYPI = "https://pypi.test"
 CORE = "qodalis-cli-server"
 EVERYONE = CliNotificationViewer("u", lambda _p: True)
@@ -461,6 +463,9 @@ def test_the_marketplace_down_keeps_the_last_items_and_says_why(start):  # noqa:
     net.publish(TICKETS, [{"version": "1.0.0"}, {"version": "1.1.0"}])
     assert h.client.post(f"{UPDATES}/check", headers=h.auth()).json()["count"] == 1
     net.marketplace_down = True
+    # the store's lists are kept for 300 seconds: a refresh makes the check ask the store again
+    h.client.get(f"{CONSOLE_MARKETPLACE}/plugins?refresh=1", headers=h.auth())
+    h.client.get(f"{SERVER_MARKETPLACE}/plugins?refresh=1", headers=h.auth())
     res = h.client.post(f"{UPDATES}/check", headers=h.auth()).json()
     assert res["error"] == "Console plugins: plugin store unreachable; server plugins: plugin store unreachable"
     assert [i["name"] for i in res["consolePlugins"]] == [TICKETS]
