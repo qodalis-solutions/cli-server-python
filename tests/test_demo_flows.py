@@ -87,7 +87,7 @@ def wait_for_flows(r, count):
 
 def test_every_example_flow_loads_from_its_file() -> None:
     files = sorted(f[: -len(".flow.yaml")] for f in os.listdir(os.path.join(DEMO, "flows")) if f.endswith(".flow.yaml"))
-    assert len(files) == 11
+    assert len(files) == 12
     with demo_rig() as r:
         items = wait_for_flows(r, len(files) + 1)
         assert sorted(i["name"] for i in items) == sorted([*files, "hello-from-code"])
@@ -95,7 +95,7 @@ def test_every_example_flow_loads_from_its_file() -> None:
 
 def test_the_simple_examples_run() -> None:
     with demo_rig() as r:
-        wait_for_flows(r, 12)
+        wait_for_flows(r, 13)
         for name in ("hello", "roll-dice", "hello-from-code"):
             run = r.run(name)
             assert run["status"] == "completed", (name, run.get("error"))
@@ -128,3 +128,33 @@ async def test_the_demo_seeds_finance_it_ann_and_bob() -> None:
         assert {"finance", "it"} <= set((await users.user_store.get_user("root")).groups)
     finally:
         await users.shutdown()
+
+
+def test_debug_me_can_be_debugged_pause_first_step_trace_continue() -> None:
+    with demo_rig() as r:
+        wait_for_flows(r, 13)
+        service = r.flows.service
+
+        async def go():
+            run_id = (await service.start_run("debug-me", {"input": {"amount": 1500}, "debug": True, "pause": "first"}, SYSTEM_CALLER))["runId"]
+
+            async def wait_for(kind, node=None):
+                for _ in range(400):
+                    w = (await service.run(SYSTEM_CALLER, run_id)).get("waitingFor")
+                    if w and w["kind"] == kind and (not node or w.get("nodeId") == node):
+                        return w
+                    await asyncio.sleep(0.02)
+                raise AssertionError(f"never waited for {kind}")
+
+            assert (await wait_for("debugger", "quote"))["detail"] == "paused before quote"
+            await service.debug_action(SYSTEM_CALLER, run_id, {"action": "step"})
+            await wait_for("debugger", "big")
+            await service.debug_action(SYSTEM_CALLER, run_id, {"action": "continue"})
+            wait = await wait_for("timer", "pause")
+            assert wait.get("until")
+            explained = await service.explain_run(SYSTEM_CALLER, run_id)
+            quote = next(s for s in explained["steps"] if s["nodeId"] == "quote")["trace"]
+            assert [e["value"] for e in quote["evaluations"]] == [30, "Order of 1500"]
+            assert next(s for s in explained["steps"] if s["nodeId"] == "big")["trace"]["decision"]["port"] == "true"
+
+        r.client.portal.call(go)
