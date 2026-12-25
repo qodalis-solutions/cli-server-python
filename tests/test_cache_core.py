@@ -437,7 +437,7 @@ async def test_every_caller_of_one_flight_gets_its_own_copy_a_date_is_not_json()
 
 async def test_one_owner_per_plugin_cache_namespace_a_second_owner_is_an_error_naming_both():
     cache = CliCache(MemoryCacheStore())
-    cache.namespace_for("users", "pkg-a")
-    cache.namespace_for("users", "pkg-a")
+    cache.namespace_for("reports", "pkg-a")
+    cache.namespace_for("reports", "pkg-a")
     with pytest.raises(ValueError, match="pkg-a and pkg-b"):
-        cache.namespace_for("users", "pkg-b")
+        cache.namespace_for("reports", "pkg-b")
