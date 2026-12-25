@@ -132,3 +132,15 @@ async def test_an_answer_that_will_not_be_stored_is_streamed_at_once_not_held_un
     assert [m["type"] for m in sent] == ["http.response.start", "http.response.body"]  # before the answer ended
     release.set()
     await task
+
+
+def test_without_trust_proxy_a_forwarded_host_selects_and_poisons_nothing():
+    cli, plugin = make()
+    with TestClient(cli.app) as c:
+        c.post(f"{CONTENT_PREFIX}/articles", json={"kind": "article", "title": "Hello", "status": "published"})
+        url = f"{CONTENT_PUBLIC_PREFIX}/articles"
+        assert cli.app.state.qcli_trust_proxy is False
+        assert c.get(url).headers["x-cache"] == "MISS"
+        # the forged forwarded host is not the key's host: the answer for the real Host is a hit, and nothing is stored under the forged one
+        forged = c.get(url, headers={"X-Forwarded-Host": "evil.example"})
+        assert forged.status_code == 200 and forged.headers["x-cache"] == "HIT"
