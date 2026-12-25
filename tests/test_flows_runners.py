@@ -157,3 +157,43 @@ def test_a_caller_who_is_not_a_runner_is_refused_with_403_not_runner_and_the_per
             assert r.api("post", "/only-bob/run", "ann", {}).status_code == 202
     finally:
         h.PERMS = saved
+
+
+@pytest.mark.asyncio
+async def test_testing_an_action_of_kind_flow_checks_the_tester_against_the_runners_of_the_target_as_a_manual_start_would() -> None:
+    h = await setup()
+    try:
+        bob = caller("bob", "flows:edit", "flows:read", "flows:run")
+        ann = caller("ann", "flows:edit", "flows:read", "flows:run")
+        await h.flows.actions.create(bob, {"definition": {"name": "start_gated", "permissions": ["flows:run"], "run": {"type": "flow", "flow": "gated"}}})
+        with pytest.raises(FlowsError) as refused:
+            await h.flows.actions.test(ann, "start_gated", {})
+        assert (refused.value.status, refused.value.code) == (403, "not_runner")
+        assert (await h.flows.actions.test(bob, "start_gated", {}))["status"] == "completed"
+        # a templated name is checked as the flow starts: the tester is not a runner either
+        await h.flows.actions.create(bob, {"definition": {"name": "start_any", "permissions": ["flows:run"], "inputs": [{"name": "f", "type": "string"}], "run": {"type": "flow", "flow": "{{ input.f }}"}}})
+        result = await h.flows.actions.test(ann, "start_any", {"input": {"f": "gated"}})
+        assert result["status"] == "failed" and result["error"]["code"] == "not_runner"
+        assert (await h.flows.actions.test(ann, "start_any", {"input": {"f": "open"}}))["status"] == "completed"
+    finally:
+        await h.dispose()
+
+
+@pytest.mark.asyncio
+async def test_a_job_of_kind_flow_whose_flow_name_is_a_template_starts_only_a_flow_that_names_no_runners() -> None:
+    h = await setup()
+    try:
+        bob = jobs_caller("bob", "jobs:edit", "jobs:read", "flows:run")
+
+        def job(name, f):
+            return {"name": name, "interval": "1h", "permissions": ["flows:run"], "params": [{"name": "f", "type": "string", "default": f}], "run": {"type": "flow", "flow": "{{ params.f }}"}}
+
+        await h.jobs.definitions.create(bob, {"definition": job("any-gated", "gated")})
+        await h.jobs.definitions.create(bob, {"definition": job("any-open", "open")})
+        await h.jobs.scheduler.trigger("def:any-gated")
+        await h.jobs.scheduler.trigger("def:any-open")
+        await wait_until(lambda: _completed(h, "open"))
+        # the same job reaches the gated flow only when it names the flow itself; with a template it is permission_denied
+        assert (await h.flows.service.runs(SYSTEM_CALLER, {"flow": "gated"}))["total"] == 0
+    finally:
+        await h.dispose()

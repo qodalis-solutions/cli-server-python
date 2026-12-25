@@ -546,6 +546,8 @@ class FlowsService:
 
         # Who may start it by hand: the runners of the latest published version, whatever version is run.  Triggers start runs by themselves and are not checked; a job, a custom action or a subflow
         # step is checked when it is saved (``may_run``), not here.
+        if origin.get("templatedName") and flow.get("runners"):
+            raise FlowsError(403, "permission_denied", f"{flow['name']} limits who may start it; name it without a template")
         checked_at_save = origin["kind"] == "flow" or origin.get("checkedAtSave") is True
         if not checked_at_save and not await self.can_run(caller, flow.get("runners")):
             raise FlowsError.not_runner()

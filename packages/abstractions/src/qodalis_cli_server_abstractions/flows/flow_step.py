@@ -56,6 +56,8 @@ class FlowStepContext:
     flow: dict[str, Any]
     run_id: str
     node_id: str
+    #: The node's config as written, before the templates were rendered (a step that needs to know whether a setting was a template).
+    raw_config: Optional[dict[str, Any]] = None
     #: The visit of the node this run is on (``idempotency_key`` ends with it).
     visit: Optional[int] = None
     #: The policy timeout of the node in milliseconds (a step that makes a call passes it on).
