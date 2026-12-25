@@ -396,3 +396,17 @@ async def test_hybrid_a_read_that_starts_while_redis_is_still_deleting_does_not_
     gate.set()
     await deleting
     assert not await in_memory(a.front, "app:k") and await a.cache.get("app:k") is CACHE_MISS
+
+
+@needs_redis
+def test_the_cache_backend_option_of_the_server_decides_the_mode_like_the_environment_variable(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from qodalis_cli import CliServerOptions, create_cli_server
+    from qodalis_cli_cache_redis import plugin as entry
+
+    monkeypatch.setenv("QCLI_CACHE_REDIS_URL", URL)
+    monkeypatch.delenv("QCLI_CACHE_BACKEND", raising=False)
+    result = create_cli_server(CliServerOptions(cache={"backend": "redis"}, configure=lambda b: b.add_plugin(entry)))
+    with TestClient(result.app):
+        assert result.cache.store.name == "redis"

@@ -121,6 +121,8 @@ class CliServerPluginsHost:
     on_ready: Optional[Callable[[list[CliServerPluginState]], None]] = None
     #: ``QCLI_DEPLOYMENT_ID`` (or the option): handed to every plugin as ``context.deployment_id``.
     deployment_id: str = ""
+    #: The cache backend asked for (option or ``QCLI_CACHE_BACKEND``), handed to plugins as ``context.cache_backend``.
+    cache_backend: str = ""
     #: The server's cache: each plugin gets the namespace of its id (``context.cache``).
     cache: Any = None
 
@@ -599,7 +601,7 @@ class CliServerPlugins:
             needs_configuration=needs_configuration, options=dict(options), source=candidate.source,
             services=self._services, settings_file=self.settings_file(),
             notifications=getattr(host.builder, "notifications", None),
-            provide=provide, plugin=self._plugin_info, audit=audit, deployment_id=host.deployment_id,
+            provide=provide, plugin=self._plugin_info, audit=audit, deployment_id=host.deployment_id, cache_backend=host.cache_backend,
             cache=host.cache.namespace_for(_cache_namespace(candidate.name, candidate.package), candidate.package) if host.cache is not None else None,
         )
         try:

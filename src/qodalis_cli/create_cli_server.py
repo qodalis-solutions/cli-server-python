@@ -1416,6 +1416,7 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
         mount=mount_late, after_load=after_plugins_loaded,
         # Plugins that failed to load or need configuration, once this start loaded them
         on_ready=lambda states: sync_plugin_notifications(notifications, states), deployment_id=deployment_id, cache=cache,
+        cache_backend=wanted_cache_backend,
     ))
 
     if opts.cli_routes and result.registry.find_processor("notifications") is None:

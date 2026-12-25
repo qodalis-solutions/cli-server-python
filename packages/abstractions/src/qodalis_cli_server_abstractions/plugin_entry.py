@@ -191,6 +191,8 @@ class CliPluginContext:
     #: The deployment this server belongs to (``QCLI_DEPLOYMENT_ID``): plugins that share a broker or a Redis between deployments (events-rabbitmq,
     #: cache-redis) name their exchange and key prefix with it.  Empty without one.
     deployment_id: str = ""
+    #: The cache backend the server was asked for (option ``cache={"backend": ...}`` or ``QCLI_CACHE_BACKEND``): ``memory``, ``redis``, ``hybrid`` or empty.
+    cache_backend: str = ""
     #: The server's cache, already the namespace of this plugin's id (contract section 11); ``None`` on servers before it.
     cache: Any = None
 
