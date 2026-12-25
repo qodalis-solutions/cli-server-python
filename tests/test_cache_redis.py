@@ -373,3 +373,26 @@ def test_the_entry_with_a_url_mounts_the_store_of_the_mode_and_the_backend_envir
         result = create_cli_server(CliServerOptions(configure=lambda b: b.add_plugin(entry)))
         with TestClient(result.app):
             assert result.cache.store.name == name
+
+
+@needs_redis
+@pytest.mark.asyncio
+async def test_hybrid_a_read_that_starts_while_redis_is_still_deleting_does_not_refill_the_memory_with_the_old_value(cleanup):
+    things, prefixes = cleanup
+    (a,) = await copies(things, prefixes, 1)
+    await a.cache.set("app:k", 1)
+    real = a.back.delete
+    started, gate = asyncio.Event(), asyncio.Event()
+
+    async def slow(key):
+        started.set()
+        await gate.wait()
+        return await real(key)
+
+    a.back.delete = slow  # type: ignore[method-assign]
+    deleting = asyncio.ensure_future(a.cache.delete("app:k"))
+    await started.wait()
+    await a.cache.get("app:k")  # Redis still has it: this read must not put it back in memory
+    gate.set()
+    await deleting
+    assert not await in_memory(a.front, "app:k") and await a.cache.get("app:k") is CACHE_MISS
