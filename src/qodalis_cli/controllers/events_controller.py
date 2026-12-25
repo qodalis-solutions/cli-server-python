@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import re
 import uuid
+from urllib.parse import unquote
 from typing import Any, Callable, Optional
 
 from fastapi import APIRouter, Request
@@ -25,6 +26,8 @@ from qodalis_cli_server_abstractions.events import (
 
 from ..events import CliEventCatalog
 from ..events.custom_types import CustomEventTypes, CustomTypeError
+from ..events.stats import StatsInputError
+from ..events.stats_api import StatsContext, StatsLookupError, event_stats, event_stats_history, event_subscriber_stats, event_type_stats
 from ..paging import matches, parse_page_required, slice_page
 from ..security import auth_can, get_auth_context
 from ..services.cli_event_bus import CliEventBus
@@ -216,6 +219,20 @@ def create_events_router(
     async def history(request: Request) -> Any:
         page, size = parse_page_required(request.query_params)
         admin = can(request, ADMIN)
+        # What one subscriber received (contract 27.2): only a transport that records its deliveries can say; the others answer ``recorded: false``
+        subscriber = request.query_params.get("subscriber") or None
+        if subscriber is not None:
+            if not admin:
+                return refuse(ADMIN)
+            entries, _incomplete = await subscribers.collect() if subscribers is not None else ([], False)
+            found = query_event_subscribers(entries, {"page": 1, "size": 10**9}, lambda permission: can(request, permission))["items"]
+            item = next((i for i in found if i.get("key") == subscriber), None)
+            if item is None:
+                return JSONResponse({"error": f"no subscriber {subscriber}", "code": "unknown_subscriber"}, status_code=404)
+            delivered = await bus.delivered_to(item["group"], page, size) if bus is not None and item.get("group") else None
+            if delivered is None:
+                return {"items": [], "total": 0, "recorded": False}
+            return {"items": [e.to_dict() for e in delivered[0]], "total": delivered[1], "recorded": True}
         who = principal(request)
         type_ = request.query_params.get("type") or None
         correlation = request.query_params.get("correlationId")
@@ -240,6 +257,56 @@ def create_events_router(
         page, size = parse_page_required(request.query_params)
         rows = sorted(connections() if connections else [], key=lambda c: c["connectedAt"], reverse=True)
         return slice_page(rows, page, size)
+
+    def stats_context(request: Request) -> StatsContext:
+        return StatsContext(
+            bus, subscribers, lambda permission: can(request, permission), lambda: len(connections() if connections else []),
+            lambda type_: catalog.find(type_) is not None,
+        )
+
+    async def stats_route(request: Request, answer: Callable[[], Any]) -> Any:
+        if not can(request, ADMIN):
+            return refuse(ADMIN)
+        if bus is None:
+            return {"enabled": False}
+        try:
+            result = answer()
+            return await result if hasattr(result, "__await__") else result
+        except StatsInputError as err:
+            return JSONResponse({"error": str(err), "field": err.field, "code": "invalid_request"}, status_code=400)
+        except StatsLookupError as err:
+            return JSONResponse({"error": str(err), "code": err.code}, status_code=err.status)
+
+    # Numbers per type and per subscriber (contract 27.2)
+    @router.get("/stats")
+    async def get_stats(request: Request) -> Any:
+        return await stats_route(request, lambda: event_stats(stats_context(request), request.query_params))
+
+    @router.get("/stats/history")
+    async def get_stats_history(request: Request) -> Any:
+        return await stats_route(request, lambda: event_stats_history(stats_context(request), request.query_params))
+
+    @router.get("/types/{type}/stats")
+    async def get_type_stats(type: str, request: Request) -> Any:  # noqa: A002
+        return await stats_route(request, lambda: event_type_stats(stats_context(request), type))
+
+    @router.get("/subscribers/{key}/stats")
+    async def get_subscriber_stats(key: str, request: Request) -> Any:
+        # A key is already URL-safe (``user%3A%2A``): the raw segment is the key; a client that encoded it once more is understood too
+        raw_path = (request.scope.get("raw_path") or b"").decode("latin-1").split("?")[0]
+        found = re.search(r"/subscribers/([^/]+)/stats$", raw_path)
+        raw = found.group(1) if found else key
+
+        async def answer() -> Any:
+            try:
+                return await event_subscriber_stats(stats_context(request), raw)
+            except StatsLookupError as err:
+                decoded = unquote(raw)
+                if err.status == 404 and decoded != raw:
+                    return await event_subscriber_stats(stats_context(request), decoded)
+                raise
+
+        return await stats_route(request, answer)
 
     @router.get("/subscribers")
     async def list_subscribers(request: Request) -> Any:

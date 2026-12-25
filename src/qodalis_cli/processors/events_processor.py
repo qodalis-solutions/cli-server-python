@@ -34,6 +34,7 @@ from qodalis_cli_server_abstractions.events import (
 
 from ..events import CliEventCatalog
 from ..events.custom_types import CustomEventTypes, CustomTypeError
+from ..events.stats_api import StatsContext, StatsLookupError, event_stats, event_subscriber_stats, event_type_stats
 from ..services.cli_command_executor_service import command_auth, get_cli_caller
 from ..services.cli_event_bus import CliEventBus
 
@@ -449,6 +450,78 @@ class EventsSubscribersProcessor(CliCommandProcessor):
         return 0
 
 
+class EventsStatsProcessor(CliCommandProcessor):
+    command = "stats"
+    description = "Numbers of the events: totals, the busiest types and subscribers (events stats [--type <type>] [--subscriber <key>])"
+    required_permissions = [ADMIN]
+    parameters = [
+        CliCommandParameterDescriptor("type", "The numbers of one event type", False, "string"),
+        CliCommandParameterDescriptor("subscriber", "The numbers of one subscriber (its key, from `events subscribers --json`)", False, "string"),
+        CliCommandParameterDescriptor("top", "Rows of each table (1 to 100)", False, "number", None, 10),
+        _JSON,
+    ]
+
+    def __init__(self, bus: Callable[[], Optional[CliEventBus]], subscribers: Any, connections: Callable[[], list], declared: Callable[[str], bool]) -> None:
+        self._bus = bus
+        self._subscribers = subscribers
+        self._connections = connections
+        self._declared = declared
+
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        bus = self._bus()
+        if bus is None:
+            return _fail(out, "the events are not running")
+        ctx = StatsContext(bus, self._subscribers, _holds, lambda: len(self._connections()), self._declared)
+        type_, subscriber, top = _text(command, "type"), _text(command, "subscriber"), _int_arg(command, "top", 10, 1, 100)
+        try:
+            if type_:
+                answer = await event_type_stats(ctx, type_)
+            elif subscriber:
+                answer = await event_subscriber_stats(ctx, subscriber)
+            else:
+                answer = await event_stats(ctx, {"types": top, "subscribers": top})
+        except StatsLookupError as err:
+            return _fail(out, str(err))
+        if _flag(command, "json"):
+            out.text(json.dumps(answer, indent=2, ensure_ascii=False))
+            return 0
+        if not answer["enabled"]:
+            out.info("The event numbers are off (QCLI_EVENT_STATS=0).")
+            return 0
+        if "points" in answer and "type" in answer:
+            out.table([[answer["type"], answer["published"], answer["delivered"], answer["rate"], answer.get("lastPublishedAt", "")]],
+                      [col.code("Type"), col.number("Published"), col.number("Delivered"), col.number("Per second"), col.text("Last published")])
+        elif "points" in answer:
+            out.table(
+                [[answer["key"], answer["kind"], answer["delivered"], answer["failed"], answer["retried"], answer["deadLettered"], answer["pending"],
+                  answer["inFlight"], answer["dead"], answer["rate"]]],
+                [col.code("Key"), col.text("Kind"), col.number("Delivered"), col.number("Failed"), col.number("Retried"), col.number("Dead lettered"),
+                 col.number("Pending"), col.number("In flight"), col.number("Dead"), col.number("Per second")],
+            )
+            if answer.get("lastError"):
+                when = f" ({answer['lastFailedAt']})" if answer.get("lastFailedAt") else ""
+                out.warning(f"Last error{when}: {_printable(answer['lastError'])}")
+        else:
+            t = answer["totals"]
+            out.table(
+                [[t["published"], t["delivered"], t["failed"], t["pending"], t["inFlight"], t["dead"], t["socketsSent"], t["socketsDropped"], t["connections"],
+                  t["rates"]["published"], t["rates"]["delivered"], t["rates"]["failed"]]],
+                [col.number("Published"), col.number("Delivered"), col.number("Failed"), col.number("Pending"), col.number("In flight"), col.number("Dead"),
+                 col.number("Sockets sent"), col.number("Sockets dropped"), col.number("Connections"), col.number("Pub/s"), col.number("Del/s"), col.number("Fail/s")],
+            )
+            if answer["types"]:
+                out.table([[r["type"], r["published"], r["delivered"], r["rate"]] for r in answer["types"]],
+                          [col.code("Type"), col.number("Published"), col.number("Delivered"), col.number("Per second")])
+            if answer["subscribers"]:
+                out.table(
+                    [[r["key"], _printable(r.get("title", "")), r["delivered"], r["failed"], r["pending"], r["dead"], r["rate"]] for r in answer["subscribers"]],
+                    [col.code("Subscriber"), col.text("Title"), col.number("Delivered"), col.number("Failed"), col.number("Pending"), col.number("Dead"), col.number("Per second")],
+                )
+            n = answer["instances"]
+            out.info(f"Counting since {answer['since']} on this copy ({n} cop{'y' if n == 1 else 'ies'} in all).")
+        return 0
+
+
 class EventsTypesProcessor(CliCommandProcessor):
     command = "types"
     description = "Custom event types: events types [add|update|remove <type>]"
@@ -618,6 +691,7 @@ class CliEventsCommandProcessor(CliCommandProcessor):
         ]
         if subscribers is not None:
             processors.append(EventsSubscribersProcessor(subscribers))
+            processors.append(EventsStatsProcessor(bus, subscribers, connections or (lambda: []), lambda type_: catalog.find(type_) is not None))
         if custom is not None:
             processors.append(EventsTypesProcessor(custom))
         processors += [
