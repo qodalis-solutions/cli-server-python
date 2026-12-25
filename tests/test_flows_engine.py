@@ -878,3 +878,29 @@ def test_the_masker_replaces_values_of_4_or_more_characters_longest_first_deep()
     for value in ("abc", "pass", "password1"):
         masker.add(value)
     assert masker.value({"a": "my password1 and pass and abc", "b": ["pass"], "c": 5, "d": None}) == {"a": "my *** and *** and abc", "b": ["***"], "c": 5, "d": None}
+
+
+async def test_a_claim_that_completes_during_shutdown_starts_nothing_and_is_released():
+    e = Env()
+    flow = await e.add_flow(chain([("s", "control.set", {"values": {"a": 1}}), ("done", "control.end")]))
+    run = await e.add_run(flow)
+    gate = asyncio.Event()
+    real = e.raw.claim_runs
+
+    async def slow(*args, **kwargs):
+        got = await real(*args, **kwargs)
+        await gate.wait()
+        return got
+
+    e.raw.claim_runs = slow
+    ticking = asyncio.ensure_future(e.worker.tick())
+    await flush()
+    draining = asyncio.ensure_future(e.worker.drain())
+    await flush()
+    gate.set()
+    assert await ticking == 0
+    await draining
+    assert e.worker.running == 0
+    got = await e.raw.get_run(run["id"])
+    assert (got["status"], got["claimToken"], got["leaseUntil"]) == ("running", None, None)  # released, claimable by the next start
+    assert await rows_of(e, run["id"]) == []  # and no step ran

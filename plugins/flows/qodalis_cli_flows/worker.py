@@ -45,6 +45,7 @@ class FlowWorker:
         self._started = False
         self._draining = False
         self._ticking = False
+        self._tick_done: Optional[asyncio.Future] = None
         #: The last claim filled its batch: more runs are probably due, so the next claim does not wait for the poll.
         self._backlog = False
 
@@ -89,11 +90,20 @@ class FlowWorker:
         if free <= 0:
             return 0
         self._ticking = True
+        self._tick_done = asyncio.get_running_loop().create_future()
         try:
             now = self.clock()
             token = str(uuid.uuid4())
             wanted = min(free, MAX_CLAIM_PER_TICK)
             claimed = await self.store.claim_runs(iso_utc(now), wanted, token, iso_utc(now + timedelta(milliseconds=LEASE_MS)), self.limits)
+            if self._draining:
+                # Shutdown began while the claim was out: nothing of it is started, the claims go back
+                for run in claimed:
+                    try:
+                        await self.store.release_claim(run["id"], token)
+                    except Exception as err:  # noqa: BLE001
+                        self._log_error(err, run["id"])
+                return 0
             for run in claimed:
                 self._launch(run, token)
             self._backlog = len(claimed) >= wanted
@@ -103,6 +113,8 @@ class FlowWorker:
             return len(claimed)
         finally:
             self._ticking = False
+            if self._tick_done is not None and not self._tick_done.done():
+                self._tick_done.set_result(None)
 
     def _launch(self, run: Record, token: str) -> None:
         abort = asyncio.Event()
@@ -135,6 +147,12 @@ class FlowWorker:
         if self._wake_handle is not None:
             self.timer.clear(self._wake_handle)
         self._wake_handle = None
+        if self._ticking and self._tick_done is not None:
+            # A claim in flight finishes first (it releases what it claimed); only then are the runs in flight known
+            try:
+                await asyncio.shield(self._tick_done)
+            except Exception:  # noqa: BLE001
+                pass
         flights = list(self._in_flight.values())
         for flight in flights:
             flight.abort.set()
