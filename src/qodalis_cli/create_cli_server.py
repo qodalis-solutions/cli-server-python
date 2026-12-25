@@ -730,6 +730,21 @@ class _PluginServerView:
         setattr(self._server, name, value)
 
 
+_BACKGROUND: set = set()
+
+
+def _keep(task: "asyncio.Future") -> None:
+    """Holds a fire-and-forget task until it ends (the loop keeps only a weak reference) and logs what it raised."""
+    _BACKGROUND.add(task)
+
+    def done(t: "asyncio.Future") -> None:
+        _BACKGROUND.discard(t)
+        if not t.cancelled() and t.exception() is not None:
+            logger.warning("a background task failed: %s", t.exception())
+
+    task.add_done_callback(done)
+
+
 def _plugin_source(plugin: object) -> str:
     """The id a plugin goes by in the event catalog: its installed plugin's id (the distribution that ships it), else its prefix."""
     installed = getattr(plugin, "installed_plugin", None)
@@ -915,7 +930,7 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
         from qodalis_cli_server_abstractions.audit import AuditEntry
 
         name = details.split(":")[0]
-        asyncio.ensure_future(sink(AuditEntry(event=event, username=name, details=details, actor=name)))
+        _keep(asyncio.ensure_future(sink(AuditEntry(event=event, username=name, details=details, actor=name))))
 
     custom_event_types = CustomEventTypes(event_catalog, lambda: builder.config_registry.default_store, audit_event)
     event_bus = CliEventBus(catalog=lambda: event_catalog, instance_id=instance_id, health=_EventsHealth())
@@ -987,7 +1002,7 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
 
     def changed_types() -> None:
         # A type changed on any copy is read again by every copy at once (and every copy reads them once a minute anyway)
-        asyncio.ensure_future(event_bus.publish("events:types-changed", {}))
+        _keep(asyncio.ensure_future(event_bus.publish("events:types-changed", {})))
 
     custom_event_types.on_changed = changed_types
     event_bus.subscribe("events:types-changed", lambda _event: reload_custom_types())
