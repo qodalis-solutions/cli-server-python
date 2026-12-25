@@ -32,3 +32,52 @@ async def test_the_memory_transport_refuses_a_publish_once_it_is_stopped():
     await transport.stop()
     with pytest.raises(RuntimeError, match="stopped"):
         await transport.publish([create_cli_event("a:one", {}, None, CliEventPublishOptions(source="test"))])
+
+
+# ------------------------------------------------------------------ the response cache (22)
+
+from starlette.applications import Starlette  # noqa: E402
+from starlette.responses import JSONResponse  # noqa: E402
+from starlette.routing import Route  # noqa: E402
+from starlette.testclient import TestClient  # noqa: E402
+
+from qodalis_cli.cache import CliCache  # noqa: E402
+from qodalis_cli_server_abstractions import CliResponseCacheMiddleware  # noqa: E402
+from qodalis_cli_server_abstractions.cache import MemoryCacheStore  # noqa: E402
+
+
+def cached(tags=("t",)):
+    calls = {"n": 0}
+    cache = CliCache(MemoryCacheStore())
+
+    async def anything(request):
+        calls["n"] += 1
+        return JSONResponse({"n": calls["n"]}, headers={"Access-Control-Allow-Origin": "https://one.example", "Access-Control-Allow-Credentials": "true"})
+
+    app = Starlette(routes=[Route("/api/{rest:path}", anything)])
+    app.add_middleware(CliResponseCacheMiddleware, cache=cache, ttl=60, tags=list(tags))
+    return TestClient(app), calls
+
+
+def test_a_key_or_a_tag_over_the_length_limit_is_answered_uncached_never_an_error():
+    c, _ = cached()
+    q = "/api/x?q=" + "a" * 700
+    assert c.get(q).json() == {"n": 1} and c.get(q).json() == {"n": 2}
+    c2, _ = cached(tags=("t" * 600,))
+    assert c2.get("/api/y").status_code == 200 and c2.get("/api/y").json() == {"n": 2}
+
+
+def test_the_table_of_known_paths_never_stops_new_paths_from_being_cached():
+    c, calls = cached()
+    for i in range(10_000):
+        c.get(f"/api/p{i}")
+    c.get("/api/late")
+    before = calls["n"]
+    assert c.get("/api/late").headers["x-cache"] == "HIT" and calls["n"] == before
+
+
+def test_access_control_headers_are_never_stored_with_an_answer():
+    c, _ = cached()
+    c.get("/api/cors", headers={"Origin": "https://one.example"})
+    hit = c.get("/api/cors", headers={"Origin": "https://two.example"})
+    assert hit.headers["x-cache"] == "HIT" and [h for h in hit.headers if h.startswith("access-control-")] == []
