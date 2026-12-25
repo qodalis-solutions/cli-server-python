@@ -1154,3 +1154,29 @@ async def test_signal_run_keeps_a_signal_for_a_step_that_is_still_executing_and_
     k2 = await store.get_run("k2")
     assert await store.save_run({**k2, "status": "failed", "claimToken": None, "leaseUntil": None, "completedAt": at(70)}, "c-k2") is True
     assert await store.signal_run("k2", "ask", 1, {"port": "approve"}, at(80)) == "not_waiting"
+
+
+async def test_reads_at_a_time_an_open_task_past_its_due_time_is_not_open_is_expired_in_the_mapping_and_nothing_is_written(store: Any) -> None:
+    def task(task_id: str, **over: Any) -> dict[str, Any]:
+        return {"id": task_id, "runId": f"run-{task_id}", "flowId": "f", "flowName": "refunds", "nodeId": "approve", "visit": 1, "title": f"Task {task_id}", "description": None, "form": [],
+                "outcomes": [{"name": "approve"}], "actors": {"users": ["ann"]}, "status": "open", "claimedBy": None, "claimedAt": None, "completedBy": None, "completedAt": None,
+                "outcome": None, "values": None, "comment": None, "dueAt": None, "remindAt": None, "createdAt": at(1), **over}
+
+    await store.insert_task(task("t1", dueAt=at(10)))
+    await store.insert_task(task("t2", dueAt=at(50)))
+    await store.insert_task(task("t3"))
+    await store.insert_task(task("t4", status="expired", dueAt=at(5)))
+    mine = {"userId": "u-ann", "keys": [{"kind": "user", "value": "ann"}]}
+
+    async def ids(status: list[str], now: Optional[str] = None) -> list[str]:
+        page = await store.list_tasks(status, None, None, mine, paging(1, 50), now=now)
+        return sorted(f"{t['id']}:{t['status']}" for t in page["items"])
+
+    assert await ids(["open"], at(20)) == ["t2:open", "t3:open"]
+    assert await ids(["expired"], at(20)) == ["t1:expired", "t4:expired"]
+    assert await ids(["open", "expired"], at(20)) == ["t1:expired", "t2:open", "t3:open", "t4:expired"]
+    assert (await store.list_tasks(["open"], None, None, mine, paging(1, 50), now=at(20)))["total"] == 2
+    assert await store.count_tasks(mine, at(20)) == {"open": 2, "claimedByMe": 0}
+    assert await store.count_tasks(mine, at(60)) == {"open": 1, "claimedByMe": 0}
+    assert await store.count_tasks(mine) == {"open": 3, "claimedByMe": 0}
+    assert (await store.get_task("t1"))["status"] == "open"

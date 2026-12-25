@@ -6,6 +6,7 @@ PEP 440 for `1.0.0-beta.19`).
 
 ## Unreleased
 
+- **Flows: a task past its due time is closed to every action.** Claim, release, complete, reassign and cancel on an open task whose due time passed first expire it (the run leaves by `timeout` once) and answer 409 `task_closed` with status `expired`; reading tasks never writes (past-due open tasks read as `expired` in lists, the count and `GET /tasks/{id}`).
 - **Jobs: a finished run releases its slot before anyone hears of it.** The last attempt of a run is saved and announced (`job:completed`, `job:failed`, ...) after the slot is released, so a handler or a waiter that triggers the job again is not skipped by the overlap policy.
 - **Flows: a signal that arrives before its step is parked is kept** (task answered, child finished or event received before the run parks); numbers that are whole leave the server without a fraction.
 - **Flows plugin: the whole scope of spec `2026-12-24-flows-and-events-design.md`** (the same behaviour as the Node server; the shared vectors `flows-engine-vectors(-2)`, `flows-validation-vectors(-2)`, `flows-yaml-vectors(-2)`, `parameters-vectors` and `jobs-definition-vectors` pass):

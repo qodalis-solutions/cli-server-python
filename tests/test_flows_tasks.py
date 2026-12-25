@@ -381,3 +381,39 @@ def test_whole_numbers_leave_the_server_without_a_fraction_in_outputs_vars_steps
         assert json.dumps(run["output"], sort_keys=True) == '{"half": 3, "parsed": [1, 2, 2.5], "ratio": 3.5, "same": 1400, "title": "Total 2800", "total": 2800}'
         assert '1400.0' not in text and '2800.0' not in text and '.0,' not in text and '.0}' not in text
         assert r.client.get(f"{F}/runs/{run['id']}/steps").text.count(".0,") == 0
+
+
+def test_a_task_past_its_due_time_is_closed_to_every_action_lists_and_the_count_before_the_worker_ticked_and_reads_never_write() -> None:
+    with tasks_rig() as r:
+        r.make("overdue", due="1h", form=[])
+        actions = [("claim", "ann", None), ("release", "ann", None), ("complete", "ann", {"outcome": "approve"}), ("reassign", "cara", {"actors": {"users": ["bob"]}}), ("cancel", "cara", None)]
+        for action, who, body in actions:
+            run_id = r.start("overdue", amount=1)
+            task = r.wait_for(lambda: next((x for x in r.api("get", "/tasks", "ann").json()["items"] if x["runId"] == run_id), None))
+            r.clock.skew += timedelta(hours=2)
+            # the due time passed and nobody swept: the action expires the task and is refused
+            answer = r.api("post", f"/tasks/{task['id']}/{action}", who, body)
+            assert (action, answer.status_code, answer.json()["error"], answer.json()["status"]) == (action, 409, "task_closed", "expired")
+            assert r.api("get", f"/tasks/{task['id']}", "cara").json()["status"] == "expired"
+            r.wake()
+            assert r.run_done(run_id)["output"] == {"result": "late"}
+        assert r.events.count("flow:task-expired") == len(actions)
+        assert r.call(r.flows.tasks.sweep())["expired"] == 0
+        # reads: an open task past its due time is not open, reads as expired, and nothing is written
+        run_id = r.start("overdue", amount=2)
+        r.wait_for(lambda: next((x for x in r.api("get", "/tasks", "ann").json()["items"] if x["runId"] == run_id), None))
+        assert r.api("get", "/tasks/count", "ann").json()["open"] == 1
+        r.clock.skew += timedelta(hours=2)
+        before = r.events.count("flow:task-expired")
+        assert r.api("get", "/tasks/count", "ann").json()["open"] == 0
+        assert r.api("get", "/tasks?status=open", "ann").json()["total"] == 0
+        rows = r.api("get", "/tasks?status=expired&scope=all", "cara").json()["items"]
+        late = next(x for x in rows if x["runId"] == run_id)
+        assert late["status"] == "expired"
+        assert r.api("get", f"/tasks?scope=all&status=open,expired&run={run_id}", "cara").json()["items"][0]["status"] == "expired"
+        assert r.api("get", f"/tasks/{late['id']}", "cara").json()["status"] == "expired"
+        assert r.call(r.flows.store.get_task(late["id"]))["status"] == "open"
+        assert r.events.count("flow:task-expired") == before
+        assert r.call(r.flows.tasks.sweep())["expired"] == 1
+        assert r.events.count("flow:task-expired") == before + 1
+        assert r.call(r.flows.store.get_task(late["id"]))["status"] == "expired"

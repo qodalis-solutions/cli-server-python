@@ -273,11 +273,11 @@ class FlowsStore(ABC):
 
     @abstractmethod
     async def list_tasks(self, status: Optional[list[str]] = None, flow: Optional[str] = None, run: Optional[str] = None, mine: Optional[Record] = None,
-                         paging: Optional[PageRequest] = None) -> dict[str, Any]:
-        """Newest first.  ``mine`` is ``{userId, keys: [{kind, value}]}``: tasks whose actors hold one of the keys, plus those the user claimed."""
+                         paging: Optional[PageRequest] = None, now: Optional[str] = None) -> dict[str, Any]:
+        """Newest first.  With ``now``, an ``open`` task whose due time passed counts as ``expired`` (reads never write: the sweep and the actions do the transition).  ``mine`` is ``{userId, keys: [{kind, value}]}``: tasks whose actors hold one of the keys, plus those the user claimed."""
 
     @abstractmethod
-    async def count_tasks(self, mine: Record) -> Record:
+    async def count_tasks(self, mine: Record, now: Optional[str] = None) -> Record:
         """``{open, claimedByMe}``."""
 
     @abstractmethod
