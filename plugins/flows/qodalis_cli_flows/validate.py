@@ -50,6 +50,9 @@ class FlowValidationContext:
     max_run_days: Optional[float] = None
     #: True for an event type another plugin declares without ``publishable``: a literal one in ``publish_event`` is the issue ``reserved_event_type``.
     reserved_event_type: Optional[Callable[[str], bool]] = None
+    #: Why an event type may not start or resume a flow holding these permissions (``{"code", "message"}``), or ``None``: a literal type in a
+    #: ``trigger.event`` or ``control.waitForEvent`` step is the issue of that code (``event_permission``, ``event_not_triggerable``).
+    event_trigger: Optional[Callable[[str, list[str]], Optional[dict[str, Any]]]] = None
 
 
 def _is_object(value: Any) -> bool:
@@ -257,6 +260,12 @@ def validate_definition(definition: Any, registry: FlowStepRegistry, context: Fl
             out.append({**found, "nodeId": node_id})
         if node["type"] == "action.publishEvent" and isinstance(config.get("event"), str) and "{{" not in config["event"] and context.reserved_event_type and context.reserved_event_type(config["event"]):
             out.append(issue("reserved_event_type", f"{config['event']} is an event of another plugin: a flow cannot publish it", node_id=node_id, field="event"))
+        if node["type"] == "control.waitForEvent" and isinstance(config.get("event"), str) and "*" in config["event"]:
+            out.append(issue("invalid_field", "event is one event type, not a pattern", node_id=node_id, field="event"))
+        if node["type"] in ("trigger.event", "control.waitForEvent") and isinstance(config.get("event"), str) and "{{" not in config["event"] and "*" not in config["event"] and context.event_trigger:
+            refused = context.event_trigger(config["event"], list(definition.get("permissions") or []))
+            if refused:
+                out.append(issue(refused["code"], refused["message"], node_id=node_id, field="event"))
         if node["type"] == "databases.query" and isinstance(config.get("sql"), str) and "{{" in config["sql"]:
             out.append(issue("sql_template", "sql is not a template: write @name in the statement and give the value in parameters", node_id=node_id, field="sql"))
         if node["type"] == "trigger.webhook":

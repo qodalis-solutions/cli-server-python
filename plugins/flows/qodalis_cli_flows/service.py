@@ -151,7 +151,7 @@ def _row(flow: Record) -> Record:
 class FlowsService:
     def __init__(self, store: FlowsStore, registry: FlowStepRegistry, event_bus: ICliEventBus, permissions: Any,
                  audit: Optional[Callable[[dict[str, Any]], Awaitable[None]]] = None, clock: Optional[Callable[[], datetime]] = None,
-                 logger: Any = None, command_permissions: Optional[Callable[[str], list[str]]] = None, reserved_event_type: Optional[Callable[[str], bool]] = None, close_run_tasks: Optional[Callable[[str], Awaitable[Any]]] = None, settings: Optional[dict[str, Any]] = None,
+                 logger: Any = None, command_permissions: Optional[Callable[[str], list[str]]] = None, reserved_event_type: Optional[Callable[[str], bool]] = None, event_trigger: Optional[Callable[[str, list[str]], Optional[dict[str, Any]]]] = None, close_run_tasks: Optional[Callable[[str], Awaitable[Any]]] = None, settings: Optional[dict[str, Any]] = None,
                  on_run_queued: Optional[Callable[[], None]] = None, origin_title: Optional[Callable[[str], Optional[str]]] = None, secrets: Any = None) -> None:
         self.store = store
         self.version_cache = VersionCache(store)
@@ -164,6 +164,7 @@ class FlowsService:
         self.logger = logger
         self.command_permissions = command_permissions
         self.reserved_event_type = reserved_event_type
+        self.event_trigger = event_trigger
         #: Closes the open tasks of a run (their notifications too): deleting a flow with ``force`` does it for every run it cancels, before the runs are deleted.
         self.close_run_tasks = close_run_tasks
         self.settings = settings or {}
@@ -266,7 +267,7 @@ class FlowsService:
         return flow["origin"] == "code"
 
     def _issues_of(self, definition: dict[str, Any]) -> list[dict[str, Any]]:
-        return validate_definition(definition, self.registry, FlowValidationContext(has_permission=lambda n: bool(self.permissions.has(n)), command_permissions=self.command_permissions, reserved_event_type=self.reserved_event_type,
+        return validate_definition(definition, self.registry, FlowValidationContext(has_permission=lambda n: bool(self.permissions.has(n)), command_permissions=self.command_permissions, reserved_event_type=self.reserved_event_type, event_trigger=self.event_trigger,
                                                                                                     max_run_days=self.settings.get("maxRunDays")))
 
     def _titled(self, row: Record) -> Record:
@@ -881,7 +882,7 @@ class FlowsService:
         from .flow_yaml import read_flow_yaml
 
         return read_flow_yaml(yaml_text, self.registry, {
-            "has_permission": lambda n: bool(self.permissions.has(n)), "command_permissions": self.command_permissions, "reserved_event_type": self.reserved_event_type, "defaults": defaults,
+            "has_permission": lambda n: bool(self.permissions.has(n)), "command_permissions": self.command_permissions, "reserved_event_type": self.reserved_event_type, "event_trigger": self.event_trigger, "defaults": defaults,
         })
 
     async def yaml_check(self, caller: FlowsCaller, body: dict[str, Any]) -> Record:

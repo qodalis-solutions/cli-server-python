@@ -23,7 +23,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Optional, Sequence
 
 __all__ = [
     "ACTIVE_RUN_STATUSES",
@@ -331,6 +331,21 @@ class FlowsStore(ABC):
 
     @abstractmethod
     async def clear_remind(self, task_id: str) -> None: ...
+
+    # -- runs waiting for an event (``control.waitForEvent``) -----------------------------------------------------------------
+
+    @abstractmethod
+    async def insert_event_wait(self, row: Record) -> None:
+        """Records a run waiting for an event (``FlowEventWaits``: ``id, runId, stepId, tokenId, type, matchJson, createdAt``); a second row of the same
+        run, step and token replaces the first."""
+
+    @abstractmethod
+    async def event_waits_of_types(self, types: Sequence[str]) -> list[Record]:
+        """The waits for these event types, all at once."""
+
+    @abstractmethod
+    async def delete_event_waits(self, *, ids: Optional[Sequence[str]] = None, run_id: Optional[str] = None, created_before: Optional[str] = None) -> int:
+        """Deletes waits by id, by run, or older than a time; answers how many went."""
 
     # -- webhook tokens (one per flow) ---------------------------------------------------------------------------------------
 

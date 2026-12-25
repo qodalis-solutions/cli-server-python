@@ -129,7 +129,7 @@ def test_it_declares_its_events_and_permissions_in_the_catalog() -> None:
         types = [e for e in items if e["type"].startswith("flow:")]
         assert {"flow:created", "flow:published", "flow:run-completed", "flow:run-failed"} <= {e["type"] for e in types}
         assert all(e["group"] == "Flows" and e["source"] for e in types)
-        assert next(e for e in types if e["type"] == "flow:created")["permission"] == "flows:read"
+        assert next(e for e in types if e["type"] == "flow:created")["audience"] == {"permission": "flows:read"}
         perms = sorted(p.name for p in r.cli.builder.permissions.all() if p.name.startswith("flows:"))
         assert perms == sorted([*ALL, "flows:tasks"])
 

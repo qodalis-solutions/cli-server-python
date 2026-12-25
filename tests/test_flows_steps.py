@@ -281,11 +281,11 @@ async def test_publish_event_has_no_cause_for_a_manual_or_schedule_run_and_defau
     assert seen[0].data == {} and seen[0].hops == 1
 
 
-async def test_publish_event_takes_the_audience_from_the_catalog_entry_of_a_declared_type():
-    seen, step = publish_setup({"demo:done": SimpleNamespace(permission="jobs:read", publishable=True)})
+async def test_publish_event_leaves_the_audience_to_the_declaration_and_refuses_a_type_that_is_not_publishable():
+    seen, step = publish_setup({"demo:done": SimpleNamespace(publishable=True), "demo:mine": SimpleNamespace(publishable=False)})
     await step(step_ctx({"event": "demo:done"}))
-    await step(step_ctx({"event": "free:event"}))
-    assert seen[0].audience.permission == "jobs:read" and seen[1].audience.permission is None
+    assert seen[0].audience.permission is None
+    assert (await fails(step(step_ctx({"event": "demo:mine"})))).code == "config_error"
 
 
 async def test_publish_event_refuses_a_type_that_is_not_namespace_name_with_config_error_and_publishes_nothing():

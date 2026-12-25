@@ -225,6 +225,7 @@ class MemoryFlowsStore(FlowsStore):
         self._runs: dict[str, Record] = {}
         #: Signals that came before their step parked (see ``signal_run``): run id -> [{nodeId, visit, result}]
         self._pending: dict[str, list[Record]] = {}
+        self._event_waits: dict[str, Record] = {}
         self._steps: dict[str, dict[int, Record]] = {}
         self._dedup: dict[str, str] = {}
         self._actions: dict[str, Record] = {}
@@ -345,6 +346,8 @@ class MemoryFlowsStore(FlowsStore):
 
     def _remove_run(self, run_id: str) -> None:
         self._pending.pop(run_id, None)
+        for wait_id in [i for i, w in self._event_waits.items() if w["runId"] == run_id]:
+            del self._event_waits[wait_id]
         run = self._runs.pop(run_id, None)
         if run and run.get("dedupKey"):
             self._dedup.pop(run["dedupKey"], None)
@@ -561,6 +564,23 @@ class MemoryFlowsStore(FlowsStore):
     async def steps_with_status(self, run_id, statuses):
         rows = sorted((s for s in self._steps.get(run_id, {}).values() if s["status"] in statuses), key=lambda s: s["seq"])
         return [copy.deepcopy(s) for s in rows]
+
+    # -- runs waiting for an event ------------------------------------------------------------------------------------------
+
+    async def insert_event_wait(self, row):
+        # A second row of the same run, step and token replaces the first
+        for wait_id in [i for i, w in self._event_waits.items() if w["runId"] == row["runId"] and w["stepId"] == row["stepId"] and w["tokenId"] == row["tokenId"]]:
+            del self._event_waits[wait_id]
+        self._event_waits[row["id"]] = dict(row)
+
+    async def event_waits_of_types(self, types):
+        return [dict(w) for w in self._event_waits.values() if w["type"] in types]
+
+    async def delete_event_waits(self, *, ids=None, run_id=None, created_before=None):
+        gone = [i for i, w in self._event_waits.items() if (ids and i in ids) or (run_id is not None and w["runId"] == run_id) or (created_before is not None and w["createdAt"] < created_before)]
+        for wait_id in gone:
+            del self._event_waits[wait_id]
+        return len(gone)
 
     async def prune_runs(self, before, batch_size=PRUNE_BATCH_SIZE):
         old = sorted((r for r in self._runs.values() if r["status"] in FINISHED_RUN_STATUSES and r["completedAt"] is not None and r["completedAt"] < before),
