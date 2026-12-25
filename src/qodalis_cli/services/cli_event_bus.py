@@ -37,12 +37,14 @@ from qodalis_cli_server_abstractions.events import (
     cli_event_limit_problem,
     cli_event_pattern_matches,
     create_cli_event,
+    event_subscriber_key,
     is_official_source,
     resolve_event_audience,
     utc_timestamp,
 )
 
 from ..events.memory_transport import MemoryEventTransport
+from ..events.stats import CliEventStats
 
 logger = logging.getLogger(__name__)
 
@@ -100,6 +102,9 @@ class _Subscription:
     system: bool = False
     #: Works like any subscription but is not listed (the socket fan-out, ``events tail``).
     unlisted: bool = False
+    #: The key and the description the event numbers count this subscription under (contract 27.1).
+    stat_key: str = ""
+    stat_meta: Optional[dict] = None
 
 
 class CliEventBus:
@@ -111,11 +116,15 @@ class CliEventBus:
         instance_id: Optional[str] = None,
         transport: Any = None,
         health: Any = None,
+        stats: bool = True,
+        stats_clock: Optional[Callable[[], float]] = None,
     ) -> None:
         #: ``catalog()`` answers the event catalog (``find(type)``); without one every type is undeclared, so internal.
         self._catalog = catalog
         self.instance_id = instance_id or str(uuid.uuid4())
         self._health = health
+        #: The event numbers of this copy (contract 27.1); ``None`` when switched off (``stats=False``).
+        self.stats: Optional[CliEventStats] = CliEventStats(stats_clock) if stats else None
         self._handlers: list = []
         self._logged_at: dict[str, float] = {}
         self._transport_is_failing = False
@@ -153,7 +162,59 @@ class CliEventBus:
         return CliEventTransportHost(
             instance_id=self.instance_id, deliver_broadcast=self._deliver_from_other_copy, log_warn=warn, log_error=err,
             health_ok=self._transport_ok, health_failing=self._transport_failing,
+            observe=self._observe if self.stats is not None else None,
         )
+
+    def _observe(self, group: str, outcome: str, event: CliEvent, error: Optional[str] = None) -> None:
+        """What a transport tells about a delivery to one of this copy's groups (contract 27.1)."""
+        stats = self.stats
+        if stats is None:
+            return
+        g = self._groups.get(group)
+        source = g.source if g else "core"
+        key = event_subscriber_key({"kind": "handler", "pattern": g.pattern if g else "", "source": source, "group": group})
+        counter = stats.subscriber(key, {"kind": "handler", "source": source, "pattern": g.pattern if g else None, "group": group})  # type: ignore[arg-type]
+        if outcome == "delivered":
+            stats.delivered_to(counter)
+            stats.type_delivered(event.type)
+        elif outcome == "failed":
+            stats.failed_for(counter, error or "failed")
+        elif outcome == "retried":
+            stats.retried_for(counter)
+        else:
+            stats.dead_for(counter)
+
+    def count_subscriber(self, source: str, kind: str, id: str, outcome: str) -> None:  # noqa: A002
+        """Counts what one flow or job did with an event (the ``events.subscribers`` service's ``count``): a start and a resume are both an event
+        handed to the flow or job."""
+        stats = self.stats
+        if stats is None:
+            return
+        key = event_subscriber_key({"kind": kind, "pattern": "", "source": source, "id": id})
+        if key is None:
+            return
+        counter = stats.subscriber(key, {"kind": kind, "source": source, "id": id})
+        if outcome == "failed":
+            stats.failed_for(counter)
+        else:
+            stats.delivered_to(counter)
+
+    async def sample_input(self) -> dict:
+        """What the sampler records besides the counters: the transport's groups by subscriber key."""
+        gauges: dict = {}
+        try:
+            for g in (await self._transport.stats()).groups:
+                gauges[event_subscriber_key({"kind": "handler", "pattern": g.pattern, "source": g.source, "group": g.group})] = {
+                    "pending": g.pending, "inFlight": g.in_flight, "dead": g.dead,
+                }
+        except Exception:  # noqa: BLE001 - the transport does not answer: the gauges are left out of this point
+            pass
+        return {"now": self.stats.clock() if self.stats else time.time(), "gauges": gauges}
+
+    async def delivered_to(self, group: str, page: int, size: int) -> Optional[tuple]:
+        """The events delivered to a group, when the transport records deliveries (``GET /events/history?subscriber=``); ``None`` when it does not."""
+        fn = getattr(self._transport, "delivered_to", None)
+        return await fn(group, page, size) if fn else None
 
     def _start_memory_now(self) -> None:
         # The memory transport's start is synchronous in effect (it only keeps the host); run it without a loop
@@ -193,6 +254,8 @@ class CliEventBus:
     async def start(self) -> None:
         """Attaches to the transport: the groups subscribed so far are added, the held events sent in order.  Called by the server once mounting finished."""
         self._stopped = False
+        if self.stats is not None:
+            self.stats.start(self.sample_input)
         await self._start_transport()
 
     async def _start_transport(self) -> None:
@@ -226,6 +289,8 @@ class CliEventBus:
     async def stop(self) -> None:
         """Stops consuming, waits for running handlers (the transport waits up to 10 s) and stops the transport."""
         self._stopped = True
+        if self.stats is not None:
+            await self.stats.stop()
         if self._transport_started:
             self._transport_started = False
             self._starting = None
@@ -314,6 +379,7 @@ class CliEventBus:
         return await self._transport.discard(group, ids)
 
     async def _run_broadcast(self, event: CliEvent) -> None:
+        stats = self.stats
         for sub in list(self._handlers):
             pattern, handler = sub.pattern, sub.handler
             if not cli_event_pattern_matches(event.type, pattern):
@@ -322,7 +388,12 @@ class CliEventBus:
                 result = _wrap_chain(event, lambda h=handler: h(event))
                 if result is not None:
                     await result
+                if stats is not None and not sub.unlisted:
+                    stats.delivered_to(stats.subscriber(sub.stat_key, sub.stat_meta))  # type: ignore[arg-type]
+                    stats.type_delivered(event.type)
             except Exception as err:  # noqa: BLE001 - a failing subscriber never fails the publisher
+                if stats is not None and not sub.unlisted:
+                    stats.failed_for(stats.subscriber(sub.stat_key, sub.stat_meta), str(err) or err.__class__.__name__)  # type: ignore[arg-type]
                 if self._reporting or event.type.startswith("log:"):
                     continue
                 self._reporting = True
@@ -392,6 +463,8 @@ class CliEventBus:
         event = self._prepare(type, data, audience, options)
         if event is None:
             return
+        if self.stats is not None:
+            self.stats.publish(type)
         self._remember(event)
         await self._run_broadcast(event)
         # A local event never leaves this copy: no group, no transport
@@ -415,6 +488,8 @@ class CliEventBus:
         event = self._prepare(type, data, audience, options, strict)
         if event is None:
             return
+        if self.stats is not None:
+            self.stats.publish(type)
         if not event.local:
             if self._stopped or not self._transport_started:
                 raise RuntimeError("the events transport is not started")
@@ -482,7 +557,11 @@ class CliEventBus:
         return out
 
     def _subscribe_plain(self, pattern: str, handler: CliEventHandler, source: str, title: Optional[str], system: bool, unlisted: bool = False) -> Callable[[], None]:
-        entry = _Subscription(pattern, handler, source, title or None, system, unlisted)
+        entry = _Subscription(
+            pattern, handler, source, title or None, system, unlisted,
+            stat_key=event_subscriber_key({"kind": "handler", "pattern": pattern, "source": source}) or "",
+            stat_meta={"kind": "handler", "source": source, "pattern": pattern},
+        )
         self._handlers.append(entry)
 
         def unsubscribe() -> None:

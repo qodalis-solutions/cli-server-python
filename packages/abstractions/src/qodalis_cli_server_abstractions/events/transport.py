@@ -118,6 +118,11 @@ class CliEventTransportHost:
     log_error: Callable[..., None]
     health_ok: Callable[[], None]
     health_failing: Callable[[str], None]
+    #: Tells the bus what happened to a delivery to one of this copy's groups, for the event stats (contract 27.1): ``observe(group, outcome, event,
+    #: error=None)`` with ``outcome`` ``delivered``, ``failed`` (the handler raised or timed out; ``error`` is its message), ``retried`` (a failed one
+    #: will be delivered again) or ``dead`` (it became a dead letter).  A transport calls it once per outcome, never waits for it and never fails
+    #: because of it.  ``None`` when the server keeps no stats.
+    observe: Optional[Callable[..., None]] = None
 
 
 @runtime_checkable
@@ -138,6 +143,8 @@ class ICliEventTransport(Protocol):
     async def dead_letters(self, group: str, page: int, size: int) -> tuple: ...
     async def replay(self, group: str, ids: Optional[list] = None) -> int: ...
     async def discard(self, group: str, ids: Optional[list] = None) -> int: ...
+    # Optional: ``async def delivered_to(self, group, page, size) -> tuple`` (``(events, total)``, newest first) for ``GET /events/history?subscriber=``;
+    # only a transport that records its deliveries has it, the others leave it out and the route answers ``recorded: false``.
 
 
 @runtime_checkable

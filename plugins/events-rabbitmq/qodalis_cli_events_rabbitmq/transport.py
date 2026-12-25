@@ -427,6 +427,16 @@ class RabbitEventTransport:
         except asyncio.TimeoutError:
             raise RuntimeError(f"the handler took more than {self.handler_timeout_ms / 1000:g} seconds") from None
 
+    def _observe(self, group: str, outcome: str, event: CliEvent, error: Optional[str] = None) -> None:
+        """Tells the bus what happened to a delivery (the event stats, contract 27.1); never waits and never fails a delivery."""
+        observe = self._host.observe if self._host else None
+        if observe is None:
+            return
+        try:
+            observe(group, outcome, event, error)
+        except Exception:  # noqa: BLE001
+            pass
+
     async def _deliver(self, runtime: _Runtime, msg: Any, event: CliEvent) -> None:
         runtime.in_flight += 1
         try:
@@ -439,6 +449,7 @@ class RabbitEventTransport:
                 return
             await self._safely(msg.ack())
             runtime.last_delivered_at = _now()
+            self._observe(runtime.group.name, "delivered", event)
         finally:
             runtime.in_flight -= 1
 
@@ -475,6 +486,8 @@ class RabbitEventTransport:
                 for m, _ in taken:
                     await self._safely(m.ack())
                 runtime.last_delivered_at = _now()
+                for _, e in taken:
+                    self._observe(runtime.group.name, "delivered", e)
         finally:
             runtime.batch_running = False
             runtime.in_flight -= len(taken)
@@ -487,6 +500,8 @@ class RabbitEventTransport:
         error = _cut(err)
         headers = {ATTEMPTS_HEADER: attempts, ERROR_HEADER: error, FAILED_AT_HEADER: _now()}
         group = runtime.group
+        self._observe(group.name, "failed", event, error)
+        self._observe(group.name, "dead" if attempts >= group.max_attempts else "retried", event)
         try:
             if attempts >= group.max_attempts:
                 await self._to_queue(self._dead_queue(group.name), msg, headers)

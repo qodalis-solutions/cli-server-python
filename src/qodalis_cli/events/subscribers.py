@@ -39,13 +39,24 @@ class _Registrar:
 
         return unregister
 
+    def count(self, id: str, outcome: str, kind: Optional[str] = None) -> None:  # noqa: A002
+        """What one flow or job did with an event (contract 27.1); the kind is the plugin's to say, the official ones are known by their source."""
+        k = kind or ("flow" if self._source.endswith("flows") else "job" if self._source.endswith("jobs") else None)
+        if k:
+            self._registry._counter(self._source, k, id, outcome)
+
 
 class CliEventSubscribersRegistry:
     """``bus()`` answers the bus (``subscriptions()``), ``sockets()`` the open events sockets as ``(protocol, patterns)`` rows."""
 
-    def __init__(self, bus: Callable[[], Any], sockets: Callable[[], list], timeout_seconds: Callable[[], float] = lambda: SUBSCRIBERS_PROVIDER_TIMEOUT_SECONDS) -> None:
+    def __init__(
+        self, bus: Callable[[], Any], sockets: Callable[[], list], timeout_seconds: Callable[[], float] = lambda: SUBSCRIBERS_PROVIDER_TIMEOUT_SECONDS,
+        counter: Optional[Callable[[str, str, str, str], None]] = None,
+    ) -> None:
         self._bus = bus
         self._sockets = sockets
+        #: Counts what a flow or job did with an event (contract 27.1): the bus's ``count_subscriber(source, kind, id, outcome)``.
+        self._counter = counter or (lambda source, kind, id, outcome: None)  # noqa: A006
         self.timeout_seconds = timeout_seconds
         self._registrations: list[_Registration] = []
 

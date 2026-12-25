@@ -22,6 +22,9 @@ EVENT_SUBSCRIBER_KINDS = ("flow", "flow-wait", "job", "handler", "socket")
 
 Subscriber = dict
 
+#: What a flow or job reports through ``CliEventSubscribersRegistrar.count``.
+EVENT_SUBSCRIBER_OUTCOMES = ("started", "resumed", "failed")
+
 
 @dataclass
 class CliEventSubscriberDraft:
@@ -58,6 +61,12 @@ class CliEventSubscribersRegistrar(Protocol):
     replaces that group's ``handler`` entry.  Returns the function that removes it."""
 
     def register(self, group: Optional[str], provider: CliEventSubscribersProvider) -> Callable[[], None]: ...
+
+    def count(self, id: str, outcome: str, kind: Optional[str] = None) -> None:  # noqa: A002
+        """Reports what one flow or job did with an event (contract 27.1): ``started`` (an event started it), ``resumed`` (an event resumed a run of
+        the flow that waited), ``failed`` (it could not start or resume).  The server counts it under the key of that flow (``flow~<id>``) or job
+        (``job~<id>``), stamped with the plugin's source; ``kind`` is ``flow`` or ``job`` (default from the source: ending in ``flows`` or ``jobs``,
+        else ignored).  Counting is cheap (an integer increment): call it without checking whether stats are on."""
 
 
 def is_official_source(source: str) -> bool:
@@ -108,7 +117,7 @@ def query_event_subscribers(
 ) -> dict:
     """The list of ``GET /events/subscribers`` over entries already collected (contract 26.2).  An entry whose flow or job the caller may not read
     loses ``id``, ``title``, ``link`` and ``key`` first (so nothing hidden can be searched or ordered by); the others get their key, and
-    entries with the same key are listed once, with ``count`` = how many share it (the first one's fields are kept); then ``type`` (the bus's
+    handlers with the same key are listed once, with ``count`` = how many share it (the first one's fields are kept); then ``type`` (the bus's
     matching rule), ``kind`` and ``q`` (pattern, title, id, source, group) filter; the order is kind, pattern, title; then the page."""
     needle = (query.get("q") or "").strip().lower()
     visible: list[dict] = []
@@ -124,11 +133,13 @@ def query_event_subscribers(
         key = event_subscriber_key(rest)
         if key is not None:
             rest["key"] = key
-            known = by_key.get(key)
-            if known is not None:
-                shared[key] = shared.get(key, known.get("count", 1)) + rest.get("count", 1)
-                continue
-            by_key[key] = rest
+            # Only handlers share a key; sockets and the waits of a flow keep a ``count`` of their own
+            if rest.get("kind") == "handler":
+                known = by_key.get(key)
+                if known is not None:
+                    shared[key] = shared.get(key, known.get("count", 1)) + rest.get("count", 1)
+                    continue
+                by_key[key] = rest
         visible.append(rest)
     for key, total in shared.items():
         by_key[key]["count"] = total
