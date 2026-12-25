@@ -191,6 +191,15 @@ class CliResponseCacheMiddleware:
             if message["type"] == "http.response.start":
                 start.update(message)
                 start["headers"] = [*message.get("headers", []), (b"x-cache", b"MISS")]
+                # An answer that will not be stored is not held (a stream, an error, a private one): it goes out as it comes
+                names: dict[str, str] = {}
+                for k, v in message.get("headers", []):
+                    names[k.decode("latin-1").lower()] = v.decode("latin-1")
+                reason = cli_response_not_stored_reason(status=message["status"], headers={"set-cookie": names.get("set-cookie"), "cache-control": names.get("cache-control")}, bytes=0,
+                                                        max_entry_bytes=self.max_bytes)
+                if reason is not None:
+                    state["passthrough"] = True
+                    await flush_start()
                 return
             if message["type"] != "http.response.body":
                 await send(message)
