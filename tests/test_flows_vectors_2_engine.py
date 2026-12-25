@@ -108,7 +108,8 @@ async def run_case(c: dict[str, Any]) -> dict[str, Any]:
             from qodalis_cli_flows.service import FlowsCaller
 
             caller = FlowsCaller(can=lambda p: p in perms or p in ("flows:run", "flows:edit"), user_id="runner", user_name="runner", permissions=list(perms))
-        started = await service.start_run(flow_name, {"input": (c.get("trigger") or {}).get("input") or {}, **({"version": "draft"} if c.get("draft") else {})}, caller)
+        started = await service.start_run(flow_name, {"input": (c.get("trigger") or {}).get("input") or {}, **({"version": "draft"} if c.get("draft") else {}),
+                                                       **({"debug": True, **c["debug"]} if c.get("debug") is not None else {})}, caller)
         run_id = started["runId"]
 
         async def idle() -> None:
@@ -133,7 +134,16 @@ async def run_case(c: dict[str, Any]) -> dict[str, Any]:
             return next((t for t in await all_tasks() if t["nodeId"] == node_id), None)
 
         refusals: list[dict[str, Any]] = []
+        pauses: list[str] = []
+
+        async def note_pause() -> None:
+            waiting = (await service.run(SYSTEM_CALLER, run_id)).get("waitingFor")
+            if waiting and waiting["kind"] == "debugger" and waiting.get("nodeId"):
+                pauses.append(waiting["nodeId"])
+
         await idle()
+        if c.get("debug") is not None:
+            await note_pause()
         for step in c.get("timeline") or []:
             if "advance" in step:
                 skew += ms(step["advance"])
@@ -159,8 +169,12 @@ async def run_case(c: dict[str, Any]) -> dict[str, Any]:
                 await flows.tasks.cancel(SYSTEM_CALLER, t["id"])
             elif "cancelRun" in step:
                 await service.cancel(SYSTEM_CALLER, run_id)
+            elif "debugger" in step:
+                await service.debug_action(SYSTEM_CALLER, run_id, {"action": step["debugger"], "breakpoints": step.get("breakpoints"), "mocks": step.get("mocks")})
             if not step.get("noSettle"):
                 await idle()
+            if c.get("debug") is not None:
+                await note_pause()
         run = await service.run(SYSTEM_CALLER, run_id)
         rows = (await service.steps(SYSTEM_CALLER, run_id, {"size": 100}))["items"]
         tasks = await all_tasks()
@@ -178,6 +192,11 @@ async def run_case(c: dict[str, Any]) -> dict[str, Any]:
         out["requests"] = [{"method": r["method"], "url": r["url"], "headers": {k: v for k, v in r["headers"].items() if k.lower() != "idempotency-key"}} for r in requests]
         blob = json.dumps({"rows": rows, "run": run.get("state"), "output": run.get("output")})
         out["leaked"] = any(secret in blob for secret in (c.get("secrets") or {}).values())
+        if c.get("debug") is not None:
+            out["pauses"] = pauses
+            out["traces"] = [{"nodeId": r["nodeId"], "evaluations": [{"path": e["path"], "value": e["value"]} for e in ((r.get("trace") or {}).get("evaluations") or [])],
+                              **({"decision": r["trace"]["decision"]} if (r.get("trace") or {}).get("decision") else {}), **({"mocked": True} if (r.get("trace") or {}).get("mocked") else {}),
+                              "events": [e["what"] for e in ((r.get("trace") or {}).get("events") or [])]} for r in rows]
         out["runs"] = sorted(({"flow": r["flowName"], "status": r["status"], "output": r.get("output")} for r in everything if r["id"] != run_id), key=lambda r: r["flow"])
         return out
     finally:

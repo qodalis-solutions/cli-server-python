@@ -36,5 +36,9 @@ async def test_engine_vector_3(index: int) -> None:
     assert same_json(actual["runs"], want["runs"]), c["name"]
     if want.get("requests") is not None:
         assert actual["requests"] == want["requests"], c["name"]
+    if want.get("pauses") is not None:
+        assert actual["pauses"] == want["pauses"], c["name"]
+    if want.get("traces") is not None:
+        assert same_json(actual["traces"], want["traces"]), c["name"]
     if want.get("leaked") is not None:
         assert actual["leaked"] is want["leaked"], c["name"]

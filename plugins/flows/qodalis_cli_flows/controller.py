@@ -299,6 +299,12 @@ def create_flows_router(service: FlowsService, registry: Any, ready: Optional[Ca
         await started()
         return ok(await service.cancel(caller_of(request), run_id))
 
+    @router.post("/runs/{run_id}/debug")
+    @guarded
+    async def debug_run(run_id: str, request: Request) -> Any:
+        await started()
+        return ok(await service.debug_action(caller_of(request), run_id, await _body(request)))
+
     @router.post("/runs/{run_id}/retry")
     @guarded
     async def retry(run_id: str, request: Request) -> Any:
@@ -433,6 +439,19 @@ def create_flows_router(service: FlowsService, registry: Any, ready: Optional[Ca
         payload: dict[str, Any] = {"input": body.get("input")}
         if version is not None:
             payload["version"] = version
+        if body.get("fromRun") is not None:
+            if not isinstance(body["fromRun"], str):
+                raise FlowsError.invalid_field("fromRun", "fromRun must be text")
+            payload["fromRun"] = body["fromRun"]
+        if body.get("debug") is True:
+            payload["debug"] = True
+        if body.get("pause") is not None:
+            if not isinstance(body["pause"], str):
+                raise FlowsError.invalid_field("pause", "pause must be text")
+            payload["pause"] = body["pause"]
+        for key in ("breakpoints", "mocks"):
+            if body.get(key) is not None:
+                payload[key] = body[key]
         return ok(await service.start_run(flow_id, payload, caller_of(request)), 202)
 
     return router

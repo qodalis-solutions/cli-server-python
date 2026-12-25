@@ -1355,3 +1355,20 @@ async def test_queue_and_worker_are_read_from_the_queued_runs_in_the_query_with_
     assert await listed(["queue"]) == (3, 2)
     assert await listed(["worker"]) == (1, 1)
     assert await listed(["queue", "worker"]) == (4, 2)
+
+
+async def test_a_debug_run_keeps_its_flag_and_a_step_row_keeps_its_trace(store):
+    f = flow()
+    await store.insert_flow(f)
+    r = run(f["id"], createdAt=at(1), debug=True, state={"tokens": [], "vars": {}, "steps": {}, "visits": {}, "stepCount": 0, "debug": {"pause": "first", "breakpoints": ["a"], "mocks": {}}})
+    await store.insert_run(r)
+    [mine] = await claim(store, at(5), 1, "c")
+    trace = {"evaluations": [{"path": "url", "source": "{{ x }}", "value": 1}], "vars": {"a": 1}, "mocked": False, "events": [{"at": at(6), "what": "started"}],
+             "decision": {"expression": "x", "value": True, "port": "true"}}
+    step = {"runId": r["id"], "seq": 1, "nodeId": "a", "type": "control.set", "status": "completed", "visit": 1, "attempt": 1, "port": "out", "input": None, "output": None, "error": None,
+            "startedAt": at(6), "completedAt": at(7), "trace": trace}
+    await store.save_run({**mine, "status": "waiting", "wakeAt": at(100), "claimToken": None, "leaseUntil": None}, "c", [step], [])
+    assert (await store.get_run(r["id"]))["debug"] is True and (await store.get_run(r["id"]))["state"]["debug"]["breakpoints"] == ["a"]
+    assert [x["debug"] for x in (await store.list_runs(paging=paging(1, 10)))["items"]] == [True]
+    got = (await store.list_steps(r["id"], paging(1, 10)))["items"][0]
+    assert got["trace"] == trace

@@ -563,6 +563,18 @@ class FlowsService:
         checked_at_save = origin["kind"] == "flow" or origin.get("checkedAtSave") is True
         if not checked_at_save and not await self.can_run(caller, flow.get("runners")):
             raise FlowsError.not_runner()
+        # A start from another run takes its input and trigger payload; the debug options are checked against the definition that runs
+        from_data: Any = None
+        if body.get("fromRun") is not None:
+            if not isinstance(body["fromRun"], str) or not body["fromRun"]:
+                raise FlowsError.invalid_request("fromRun must be a run id")
+            self._require(caller, FlowsPermissions.read)
+            source = await self.store.get_run(body["fromRun"])
+            if source is None:
+                raise FlowsError.not_found("run")
+            body = {**body, "input": source.get("input")}
+            from_data = (source.get("trigger") or {}).get("data") if isinstance(source.get("trigger"), dict) else None
+        debug = self._debug_options(caller, body, definition)
         trigger_node = next((n for n in definition["nodes"] if n["id"] == TRIGGER_NODE_ID), None)
         manual = trigger_node["config"] if trigger_node and trigger_node["type"] == "trigger.manual" and _is_object(trigger_node.get("config")) else None
         schema = manual.get("inputSchema") if manual else None
@@ -597,11 +609,12 @@ class FlowsService:
         run: Record = {
             "id": str(uuid.uuid4()), "flowId": flow["id"], "flowName": flow["name"], "flowVersion": flow_version, "status": "queued", "error": None,
             "correlationId": origin["correlationId"] if origin["kind"] == "flow" else str(uuid.uuid4()), "hops": origin["hops"] if origin["kind"] == "flow" else 0, "cancelRequested": False, "startedBy": by, "createdAt": self._now(), "startedAt": None, "completedAt": None,
-            "trigger": {"kind": origin["kind"], "input": run_input, "data": run_input, "by": by,
+            "trigger": {"kind": origin["kind"], "input": run_input, "data": from_data if from_data is not None else run_input, "by": by,
                         **({"parent": origin["parent"], "wait": origin["wait"]} if origin["kind"] == "flow" else {})}, "input": run_input,
             "state": {"tokens": [{"id": str(uuid.uuid4()), "nodeId": TRIGGER_NODE_ID, "visit": 1, "attempt": 1}], "vars": copy.deepcopy(definition.get("variables") or {}),
-                      "steps": {}, "visits": {}, "stepCount": 0},
+                      "steps": {}, "visits": {}, "stepCount": 0, **({"debug": debug} if debug else {})},
             "output": None, "draftDefinition": draft_copy, "dedupKey": dedup_key, "wakeAt": None, "claimToken": None, "leaseUntil": None,
+            **({"debug": True} if debug else {}),
         }
         if not await self.store.insert_run(run):
             existing = await self.store.run_id_of_dedup_key(dedup_key) if dedup_key else None
@@ -613,6 +626,78 @@ class FlowsService:
         if self.on_run_queued:
             self.on_run_queued()
         return {"runId": run["id"]}
+
+    def _debug_options(self, caller: FlowsCaller, body: dict[str, Any], definition: dict[str, Any]) -> Optional[Record]:
+        """Checks the debug options of a start (23.3) and builds the state of a debug run; None for an ordinary run."""
+        wants = any(k in body and body[k] is not None for k in ("pause", "breakpoints", "mocks"))
+        if body.get("debug") is not True:
+            if wants:
+                raise FlowsError.invalid_request("pause, breakpoints and mocks need debug: true")
+            return None
+        self._require(caller, FlowsPermissions.edit)
+        pause = body.get("pause")
+        if pause is not None and pause not in ("first", "each"):
+            raise FlowsError.invalid_request("pause must be 'first' or 'each'")
+        return {**({"pause": pause} if pause else {}), "breakpoints": self._check_breakpoints(body.get("breakpoints"), definition), "mocks": self._check_mocks(body.get("mocks"), definition)}
+
+    @staticmethod
+    def _check_breakpoints(value: Any, definition: dict[str, Any]) -> list[str]:
+        if value is None:
+            return []
+        if not isinstance(value, list) or any(not isinstance(b, str) for b in value):
+            raise FlowsError.invalid_request("breakpoints must be a list of step ids")
+        unknown = [b for b in value if not any(n["id"] == b for n in definition["nodes"])]
+        if unknown:
+            raise FlowsError.invalid_request(f"no step {', '.join(unknown)} in the flow")
+        return list(dict.fromkeys(value))
+
+    def _check_mocks(self, value: Any, definition: dict[str, Any]) -> Record:
+        if value is None:
+            return {}
+        if not _is_object(value):
+            raise FlowsError.invalid_request("mocks must be an object of step id to { port, output }")
+        out: Record = {}
+        for node_id, mock in value.items():
+            node = next((n for n in definition["nodes"] if n["id"] == node_id), None)
+            if node is None:
+                raise FlowsError.invalid_request(f"no step {node_id} in the flow")
+            if node["type"].startswith("trigger.") or node["type"] in ("control.end", "control.fail"):
+                raise FlowsError.invalid_request(f"{node_id} ({node['type']}) cannot be mocked")
+            m = mock if _is_object(mock) else None
+            port = m["port"] if m and isinstance(m.get("port"), str) else "out"
+            ports = self.registry.node_ports(node["type"], node.get("config") if _is_object(node.get("config")) else {})
+            if port not in ports:
+                raise FlowsError.invalid_request(f"{node_id} has no port {port} (it has {', '.join(ports)})")
+            out[node_id] = {"port": port, **({"output": m["output"]} if m is not None and "output" in m else {})}
+        return out
+
+    async def debug_action(self, caller: FlowsCaller, run_id: str, body: dict[str, Any]) -> Record:
+        """The debugger's answer to a paused run (23.3): ``step``, ``continue`` or ``stop``, with the breakpoints and mocks that replace the run's."""
+        self._require(caller, FlowsPermissions.run)
+        self._require(caller, FlowsPermissions.edit)
+        run = await self._load_run(run_id)
+        if run.get("debug") is not True:
+            raise FlowsError.not_debug()
+        tok = run["state"]["tokens"][0] if run["state"]["tokens"] else None
+        if run["status"] != "waiting" or not tok or not tok.get("pause"):
+            raise FlowsError.not_paused()
+        action = body.get("action")
+        if action not in ("step", "continue", "stop"):
+            raise FlowsError.invalid_request("action must be 'step', 'continue' or 'stop'")
+        definition = run.get("draftDefinition")
+        if definition is None:
+            version = await self.store.get_version(run["flowId"], run["flowVersion"])
+            definition = version["definition"] if version else {"schema": 1, "nodes": [], "edges": []}
+        breakpoints = None if body.get("breakpoints") is None else self._check_breakpoints(body["breakpoints"], definition)
+        mocks = None if body.get("mocks") is None else self._check_mocks(body["mocks"], definition)
+        outcome = await self.store.signal_run(run_id, tok["nodeId"], tok["visit"], {"port": "out", "output": {"action": action, **({"breakpoints": breakpoints} if breakpoints is not None else {}),
+                                                                                                          **({"mocks": mocks} if mocks is not None else {})}}, self._now())
+        if outcome == "not_waiting":
+            raise FlowsError.not_paused()
+        await self._audit("flows.run.debug", caller, f"flow:{run['flowName']}", f"Debugger {action} on run {run_id} of flow {run['flowName']}", {"flowId": run["flowId"], "runId": run_id, "action": action})
+        if self.on_run_queued:
+            self.on_run_queued()
+        return {"runId": run_id, "action": action}
 
     async def runs(self, caller: FlowsCaller, query: Optional[dict[str, Any]] = None) -> Record:
         self._require(caller, FlowsPermissions.read)
@@ -689,7 +774,7 @@ class FlowsService:
         flow = await self.store.get_flow(run["flowId"]) if run["status"] == "queued" else None
         limit = flow["limits"]["maxConcurrentRuns"] if flow else float("inf")
         waiting = await waiting_for(run, self.store, self.clock, active, lambda _fid: limit, with_child=True)
-        return {**run, "definition": definition, **({"waitingFor": waiting} if waiting else {})}
+        return {**run, "debug": run.get("debug") is True, "definition": definition, **({"waitingFor": waiting} if waiting else {})}
 
     async def steps(self, caller: FlowsCaller, run_id: str, query: Optional[dict[str, Any]] = None) -> Record:
         self._require(caller, FlowsPermissions.read)
