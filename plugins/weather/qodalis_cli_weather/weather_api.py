@@ -77,6 +77,9 @@ def create_weather_router(
     async def lookup(place: str, mapper: Callable[[WeatherAnswer], Any]) -> Any:
         """The mapped answer for a place, or the error response; a mapping failure is a 502 like a fetch failure."""
         try:
+            if cache.shared is not None:
+                answer = await cache.fetch_shared(place, lambda: asyncio.to_thread(fetch_weather_answer, place, fetch))
+                return mapper(answer)
             answer = cache.get(place)
             if answer is None:
                 key = WeatherCache.key(place)

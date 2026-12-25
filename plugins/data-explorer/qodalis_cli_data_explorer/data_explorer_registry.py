@@ -2,15 +2,24 @@
 
 from __future__ import annotations
 
+import base64
+import hashlib
+import json
 from dataclasses import asdict
 from typing import Any
+from urllib.parse import quote
 
-from .data_explorer_policy import can_export, can_use_source, is_read_only
+from .data_explorer_policy import can_export, can_use_source, filter_schema, is_read_only
 
+from qodalis_cli_server_abstractions.cache import CliCacheOptions, CliRefreshGate
 from qodalis_cli_server_abstractions import (
     DataExplorerProviderOptions,
     IDataExplorerProvider,
 )
+
+
+#: Seconds a source's schema is kept.
+SCHEMA_CACHE_SECONDS = 600
 
 
 class _RegisteredProvider:
@@ -32,6 +41,29 @@ class DataExplorerRegistry:
 
     def __init__(self) -> None:
         self._providers: dict[str, _RegisteredProvider] = {}
+        #: The server's cache (the namespace ``data-explorer``): a source's schema is kept in it for :data:`SCHEMA_CACHE_SECONDS`.
+        self.schema_cache: Any = None
+        self._refresh_gate = CliRefreshGate()
+
+    async def schema_of(self, provider: Any, options: Any, refresh: bool = False) -> dict[str, Any] | None:
+        """The schema of a source as its callers see it (allowed tables, without dropped columns) as a dict, from the cache when it holds one (key
+        ``data-explorer:schema:<source>:<hash of the filters>``, 600 seconds; one introspection at a time per source); ``refresh`` reads the source again and
+        replaces it, at most once every 10 seconds per source.  ``None`` when the provider cannot give a schema.  Without a cache each call introspects."""
+        async def read() -> dict[str, Any] | None:
+            schema = await provider.get_schema_async(options)
+            return asdict(filter_schema(schema, options)) if schema is not None else None
+
+        cache = self.schema_cache
+        if cache is None:
+            return await read()
+        # The key has a hash of what filters the schema (allowed objects, dropped columns): hiding a table changes the key, so a kept schema of the old
+        # options is never served
+        raw = json.dumps([getattr(options, "allowed_objects", None) or [], getattr(options, "drop_columns", None) or []], sort_keys=True, default=str)
+        digest = base64.urlsafe_b64encode(hashlib.sha256(raw.encode("utf-8")).digest()).decode("ascii").rstrip("=")[:16]
+        name = quote(options.name, safe="!~*'()")
+        if refresh and self._refresh_gate.allow(f"schema:{options.name}"):
+            await cache.delete_by_prefix(f"schema:{name}:")
+        return await cache.get_or_create(f"schema:{name}:{digest}", read, CliCacheOptions(ttl=SCHEMA_CACHE_SECONDS))
 
     def register(
         self,

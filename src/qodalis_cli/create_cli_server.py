@@ -1241,6 +1241,7 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
             from qodalis_cli_data_explorer import DataExplorerExecutor, DataExplorerRegistry
 
             wired["de_registry"] = DataExplorerRegistry()
+            wired["de_registry"].schema_cache = cache.namespace("data-explorer")
             # The audit plugin can be mounted later (mount_plugin): read it per query
             wired["de_executor"] = DataExplorerExecutor(
                 wired["de_registry"],

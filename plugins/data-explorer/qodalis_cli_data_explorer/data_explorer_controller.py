@@ -96,17 +96,17 @@ def create_data_explorer_router(
         missing = missing_permissions(getattr(options, "required_permissions", None), caller_of(http_request))
         if missing:
             return JSONResponse(status_code=403, content={"error": f"forbidden: missing permission {', '.join(missing)}"})
-        schema = await provider.get_schema_async(options)
-        if schema is None:
+        # Kept in the server's cache for 600 seconds; ``refresh=1`` reads the source again (at most once every 10 seconds)
+        filtered = await registry.schema_of(provider, options, http_request.query_params.get("refresh") in ("1", "true"))
+        if filtered is None:
             raise HTTPException(status_code=404, detail="Schema introspection is not supported by this data source.")
 
         # Three levels: schema → tables → columns (``primaryKey``)
-        filtered = filter_schema(schema, options)
         if paging is None:
-            return _camel_keys(asdict(filtered), max_depth=3)
-        tables = sorted((t for t in filtered.tables if matches(q, t.name)), key=lambda t: t.name.lower())
+            return _camel_keys(filtered, max_depth=3)
+        tables = sorted((t for t in filtered["tables"] if matches(q, t["name"])), key=lambda t: t["name"].lower())
         result = slice_page(tables, *paging)
-        result["items"] = [_camel_keys(asdict(t), max_depth=3) for t in result["items"]]
+        result["items"] = [_camel_keys(t, max_depth=3) for t in result["items"]]
         return result
 
     return router

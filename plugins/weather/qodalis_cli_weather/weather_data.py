@@ -363,6 +363,30 @@ class WeatherCache:
         self._max = max_places
         self._clock = clock
         self._entries: OrderedDict[str, tuple[float, WeatherAnswer]] = OrderedDict()
+        self.shared: Any = None
+
+    def use_cache(self, shared: Any) -> None:
+        """Keeps the answers in the server's cache instead (the namespace ``weather``: key ``place:<lower-cased place>``, the same lifetime, one fetch at a
+        time per place, failures not kept; the server's limits apply).  Without it, the small cache below serves a standalone use of the router."""
+        self.shared = shared
+
+    async def fetch_shared(self, location: str, produce: Callable[[], Any]) -> WeatherAnswer:
+        """The answer from the server's cache, or made by ``produce()`` (an awaitable of a :class:`WeatherAnswer`) once for concurrent callers."""
+        from urllib.parse import quote
+
+        from qodalis_cli_server_abstractions.cache import CliCacheOptions
+
+        async def make() -> dict:
+            answer = await produce()
+            return {"name": answer.name, "country": answer.country, "data": answer.data, "fetchedAt": answer.fetched_at.isoformat()}
+
+        text = quote(self.key(location), safe="!~*()" + chr(39))
+        if len(text) > 400:  # a cache key is at most 512 characters: a long place goes by its hash
+            import hashlib
+
+            text = "sha256-" + hashlib.sha256(text.encode("utf-8")).hexdigest()
+        kept = await self.shared.get_or_create(f"place:{text}", make, CliCacheOptions(ttl=max(1, round(self._ttl))))
+        return WeatherAnswer(name=kept["name"], country=kept["country"], data=kept["data"], fetched_at=datetime.fromisoformat(kept["fetchedAt"]))
 
     @staticmethod
     def key(location: str) -> str:

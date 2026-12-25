@@ -42,6 +42,10 @@ class CliWeatherPlugin:
     #: The Console's Weather page, when the package carries its build (mounted with the plugin).
     console_pages: list[Any] = field(default_factory=list)
 
+    def set_cache(self, shared: Any) -> None:
+        """The server hands over its cache (the namespace ``weather``) when the plugin is mounted: the answers are kept there."""
+        self.cache.use_cache(shared)
+
 
 class CliWeatherBuilder:
     """Fluent builder for the weather plugin."""

@@ -55,6 +55,8 @@ def create_server_marketplace_router(marketplace: ServerPluginMarketplace, auth_
             q = request.query_params
             # ``platform=all&platform=node`` is ``all,node``: invalid
             platforms = q.getlist("platform")
+            if q.get("refresh") in ("1", "true"):
+                await marketplace.lists.refresh("search")
             return _json(await marketplace.search(
                 q.get("query"), _int_param(q.get("page"), "page", 1_000_000), _int_param(q.get("pageSize"), "pageSize", 100),
                 ",".join(platforms) if platforms else None,
@@ -63,8 +65,10 @@ def create_server_marketplace_router(marketplace: ServerPluginMarketplace, auth_
             return _error(exc)
 
     @router.get("/plugins/{name:path}")
-    async def details(name: str, _user: Any = Depends(auth_dependency)) -> JSONResponse:
+    async def details(name: str, request: Request, _user: Any = Depends(auth_dependency)) -> JSONResponse:
         try:
+            if request.query_params.get("refresh") in ("1", "true"):
+                await marketplace.lists.refresh(f"details:{name}")
             return _json(await marketplace.details(name))
         except Exception as exc:  # noqa: BLE001
             return _error(exc)

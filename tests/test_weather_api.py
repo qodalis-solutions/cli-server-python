@@ -414,7 +414,12 @@ async def test_concurrent_requests_for_a_place_share_one_lookup():
 def test_one_lookup_serves_both_routes_per_place_until_it_expires():
     fetch = FakeMeteo()
     now = [0.0]
-    with TestClient(_server(fetch, cache=WeatherCache(clock=lambda: now[0])).app) as c:
+    server = _server(fetch, cache=WeatherCache(clock=lambda: now[0]))
+    # the answers are kept in the server's cache (the namespace weather): its clock is the one to move
+    clock = lambda: 1_000_000 + now[0] * 1000  # noqa: E731
+    server.cache._now = clock
+    server.cache.store._now = clock
+    with TestClient(server.app) as c:
         first = c.get(f"{API}/current", params={"location": "Paris"}).json()
         again = c.get(f"{API}/current", params={"location": " paris "}).json()
         assert again["query"] == "paris" and again["observedAt"] == first["observedAt"]

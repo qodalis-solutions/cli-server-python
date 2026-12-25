@@ -10,7 +10,7 @@ from typing import Any, Callable, Optional, Sequence
 
 from fastapi import APIRouter
 
-from qodalis_cli_server_abstractions import CliModule, CliRoutePermission, ICliCommandProcessor
+from qodalis_cli_server_abstractions import CliEventDeclaration, CliModule, CliRoutePermission, ICliCommandProcessor, event_fields
 
 from .commands import CliContentCommandProcessor
 from .common import (
@@ -62,6 +62,13 @@ class _ContentModule(CliModule):
         return self._processors
 
 
+CONTENT_CHANGED_EVENT = "content:changed"
+CONTENT_EVENTS = [CliEventDeclaration(
+    CONTENT_CHANGED_EVENT, "Content changed (an article, category or comment): cached public answers are dropped", "Content", audience="internal", triggers=False,
+    sample={"kind": "article", "action": "publish", "slug": "hello"}, schema=event_fields({"kind": "string", "action": "string", "slug": "string"}),
+)]
+
+
 @dataclass
 class CliContentPlugin:
     """The built plugin: mount it with ``result.mount_plugin(plugin)``.  The admin API is at ``prefix``
@@ -82,6 +89,20 @@ class CliContentPlugin:
     public_cli_routes: list[str] = field(default_factory=list)
     _scheduler: Any = field(default=None, repr=False)
     _server: Any = field(default=None, repr=False)
+    #: The server's cache, the namespace ``content`` (``set_cache``), and the bus (``set_event_bus``).
+    cache: Any = field(default=None, repr=False)
+    event_bus: Any = field(default=None, repr=False)
+    #: The plugin's own events (the server's catalog gets them when it is mounted).
+    events: list[Any] = field(default_factory=lambda: list(CONTENT_EVENTS), repr=False)
+
+    def set_event_bus(self, bus: Any) -> None:
+        self.event_bus = bus
+
+    def set_cache(self, cache: Any) -> None:
+        """Public answers are kept in the cache and dropped when ``content:changed`` arrives (any copy's change)."""
+        self.cache = cache
+        # Any change drops every cached public answer (they all carry the tag ``content:articles``)
+        cache.invalidate_on(CONTENT_CHANGED_EVENT, lambda _e: ["content:articles"])
 
     @property
     def dashboard_pages(self) -> list[Any]:
@@ -105,11 +126,40 @@ class CliContentPlugin:
         """Hook called by ``CliServerResult.mount_plugin``: finds the jobs plugin's scheduler (mount it first) and
         registers ``content-publish-scheduled`` and a ``content-import:<id>`` job per source."""
         self._server = server
+        self._install_response_cache(server)
         services = getattr(getattr(server, "builder", None), "plugin_services", None)
         if services is not None and not services.has("content"):
             services.set("content", self)
         self.find_scheduler()
         self.start_in_background()
+
+    def _install_response_cache(self, server: Any) -> None:
+        """The public GET answers are cached (never for a request with credentials: the middleware's rule); the comments of a site that identifies its
+        readers through a hook differ per reader, so they are left out then."""
+        app = getattr(server, "app", None)
+        max_age = self.service.cache_max_age
+        if app is None or not max_age > 0:
+            return
+        from starlette.middleware import Middleware
+
+        from qodalis_cli_server_abstractions import CliResponseCacheMiddleware
+
+        def match(scope: dict) -> bool:
+            path = scope.get("path", "")
+            if not path.startswith(CONTENT_PUBLIC_PREFIX + "/"):
+                return False
+            return not (self.service.commenter is not None and path.rstrip("/").endswith("/comments"))
+
+        def tags(scope: dict) -> list:
+            import re
+            from urllib.parse import unquote
+
+            found = re.match(rf"^{re.escape(CONTENT_PUBLIC_PREFIX)}/articles/([^/]+)", scope.get("path", ""))
+            return ["content:articles", *([f"content:article:{unquote(found.group(1))}"] if found else [])]
+
+        # Not ``add_middleware``: a plugin installed from the marketplace is mounted after the app started, which Starlette refuses
+        app.user_middleware.insert(0, Middleware(CliResponseCacheMiddleware, cache=lambda: self.cache, ttl=max_age, tags=tags, match=match))
+        app.middleware_stack = None
 
     def find_scheduler(self) -> bool:
         """Binds the jobs plugin's scheduler when there is one (it may be mounted after this plugin: the startup looks again)."""
@@ -399,4 +449,25 @@ class CliContentBuilder:
             await startup()
 
         service.startup = start_with_jobs
+
+        async def changed(event: str, properties: dict) -> None:
+            parts = event.split(".")
+            kind = parts[1] if len(parts) > 1 else "content"
+            action = parts[2] if len(parts) > 2 else event
+            # This copy drops its answers before the change is reported done; the event tells the other copies
+            cache = plugin.cache
+            if cache is not None:
+                try:
+                    await cache.delete_by_tag("content:articles")
+                except Exception:  # noqa: BLE001
+                    pass
+            bus = plugin.event_bus
+            if bus is not None:
+                data = {"kind": kind, "action": action, **({"slug": properties["slug"]} if isinstance(properties.get("slug"), str) else {})}
+                try:
+                    await bus.publish(CONTENT_CHANGED_EVENT, data)
+                except Exception:  # noqa: BLE001
+                    pass
+
+        service.changed = changed
         return plugin

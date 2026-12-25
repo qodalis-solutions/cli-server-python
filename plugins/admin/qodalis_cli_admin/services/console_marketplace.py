@@ -41,6 +41,7 @@ from qodalis_cli_server_abstractions.permission_aliases import (
 )
 
 from .plugins_folder import DATA_DIR_HINT, plugins_folder_error
+from .store_list_cache import StoreListCache
 from .console_plugin_config import (
     CONSOLE_PLUGINS_CONFIG_PROVIDER_ID,
     ConsolePluginConfig,
@@ -474,6 +475,7 @@ class ConsoleMarketplace:
     """Console plugins from the marketplace (see the module's docstring)."""
 
     def __init__(self, options: ConsoleMarketplaceOptions, deps: ConsoleMarketplaceDeps) -> None:
+        self.lists = StoreListCache("console")
         url = (options.url or DEFAULT_MARKETPLACE_URL).strip().rstrip("/")
         if not re.match(r"^https?://[^/\s]+", url, re.IGNORECASE):
             raise ValueError(f"invalid plugin store url: {options.url}")
@@ -519,7 +521,8 @@ class ConsoleMarketplace:
             params["page"] = str(page)
         if page_size is not None:
             params["pageSize"] = str(page_size)
-        body = await self._get_json(f"/plugins?{urlencode(params)}")
+        qs = urlencode(params)
+        body = await self.lists.read(f"search:{qs}", lambda: self._get_json(f"/plugins?{qs}"))
         if not isinstance(body, dict) or not isinstance(body.get("items"), list):
             raise ConsoleMarketplaceError(502, "plugin store unreachable")
         everything = body["items"]
@@ -541,7 +544,7 @@ class ConsoleMarketplace:
 
     async def details(self, name: str) -> dict[str, Any]:
         """``GET /plugins/{name}``: one plugin with its versions, annotated.  404 or 502."""
-        plugin = await self._fetch_plugin(name)
+        plugin = await self.lists.read(f"details:{name}", lambda: self._fetch_plugin(name))
         versions = []
         for v in plugin.get("versions") or []:
             if not isinstance(v, dict):

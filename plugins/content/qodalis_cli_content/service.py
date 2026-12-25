@@ -167,6 +167,8 @@ class ContentService:
     ) -> None:
         self.store = store
         self._audit_fn = audit
+        #: ``await changed(event, properties)`` after every change (the plugin drops its cached public answers and publishes ``content:changed``).
+        self.changed: Optional[Callable[[str, dict], Any]] = None
         self.notifications = notifications
         self.now = now
         self.new_id = new_id_fn
@@ -222,6 +224,12 @@ class ContentService:
             raise ContentError(403, f"missing permission: {permission}")
 
     async def audit(self, actor: Actor, event: str, target: str, details: Optional[str] = None, properties: Optional[Record] = None) -> None:
+        # Every change is audited at the place it is made: the same place tells the cache and the other copies (``changed``)
+        if self.changed is not None:
+            try:
+                await self.changed(event, properties or {})
+            except Exception as exc:  # noqa: BLE001
+                self.log.warning("content: change notice failed: %s", exc)
         if self._audit_fn is None:
             return
         try:
