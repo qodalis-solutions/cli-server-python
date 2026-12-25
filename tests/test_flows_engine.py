@@ -1077,3 +1077,25 @@ async def test_what_the_end_of_a_run_owes_others_is_done_before_the_final_save_a
     done = await e.run_to_end(run["id"])
     assert done["status"] == "completed"
     assert seen == [{"saved": "running", "status": "completed"}, {"saved": "running", "status": "completed"}]
+
+
+async def test_max_run_seconds_counts_the_active_time_across_claims():
+    async def make(second: int):
+        e = Env(max_run_seconds=100)
+
+        async def a(ctx):
+            e.time.ms += 70_000
+            return FlowStepPort(port="out", output={})
+
+        async def b(ctx):
+            e.time.ms += second * 1000
+            return FlowStepPort(port="out", output={})
+
+        e.executors["a"], e.executors["b"] = a, b
+        flow = await e.add_flow(chain([("a", "action.command", {"command": "x"}), ("w", "control.wait", {"duration": "1h"}), ("b", "action.command", {"command": "y"}),
+                                       ("c", "control.set", {"values": {"done": True}})], **CMD))
+        return await e.run_to_end((await e.add_run(flow))["id"])
+
+    slow = await make(50)
+    assert slow["status"] == "timed_out" and slow["error"]["code"] == "run_timeout" and slow["error"]["message"] == "the run was active for more than 100 seconds"
+    assert (await make(20))["status"] == "completed"
