@@ -56,7 +56,7 @@ USERS_EVENTS: list[CliEventDeclaration] = [
     CliEventDeclaration(
         'session:opened', 'A user signed in', 'Users',
         audience={'permission': 'sessions:read'},
-        schema=event_fields({'userId': 'string', 'username': 'string', 'sessionId': 'string'}),
+        schema=event_fields({'userId': 'string', 'username': 'string', 'sessionId': 'string', 'actor': 'string'}),
         sample={'userId': 'u1', 'username': 'ann', 'sessionId': 's1'},
     ),
     CliEventDeclaration(
