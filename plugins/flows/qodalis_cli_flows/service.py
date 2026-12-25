@@ -27,6 +27,8 @@ from qodalis_cli_server_abstractions.js_compat import is_number, js_number_to_st
 from qodalis_cli_server_abstractions.paging import PagingError, parse_page_required
 
 from .clock import iso_utc
+from qodalis_cli_server_abstractions.definitions import actors_empty
+
 from .errors import FlowsError
 from .model import (
     DEFAULT_LIMITS,
@@ -192,6 +194,26 @@ class FlowsService:
         except PagingError as err:
             raise FlowsError.invalid_field(err.field, err.message) from err
         return PageRequest.of(page, size)
+
+    async def can_run(self, caller: FlowsCaller, runners: Optional[dict[str, Any]]) -> bool:
+        """Whether the caller may start a flow by hand: ``flows:run``, and when the flow names runners, one of them (or ``flows:admin``)."""
+        if not caller.can(FlowsPermissions.run):
+            return False
+        if not runners or actors_empty(runners) or caller.can(FlowsPermissions.admin):
+            return True
+        return await self.actor_matcher(caller, runners)
+
+    async def may_run(self, caller: FlowsCaller, id_or_name: str) -> Optional[bool]:
+        """Whether the caller may start the flow by hand; ``None`` when there is no such flow.  Jobs, custom actions and subflow steps are checked with
+        this when they are saved."""
+        try:
+            flow = await self._load(id_or_name)
+        except FlowsError:
+            return None
+        return await self.can_run(caller, flow.get("runners"))
+
+    async def actor_matcher(self, caller: FlowsCaller, actors: dict[str, Any]) -> bool:
+        return bool(actors.get("permission")) and caller.can(actors["permission"])
 
     async def _load(self, id_or_name: str) -> Record:
         flow = await self.store.get_flow(id_or_name)

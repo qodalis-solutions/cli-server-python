@@ -32,7 +32,7 @@ __all__ = ["FLOWS_MIGRATION_SOURCE", "FLOWS_TABLES", "SqlFlowsStore", "flows_mig
 #: The migration source of the flows tables.
 FLOWS_MIGRATION_SOURCE = "qcli-flows"
 #: Base names of the tables; the full name is the prefix (default ``Qcli``) + ``Flows``, ``FlowVersions``, ...
-FLOWS_TABLES = ("Flows", "FlowVersions", "FlowRuns", "FlowRunSteps")
+FLOWS_TABLES = ("Flows", "FlowVersions", "FlowRuns", "FlowRunSteps", "FlowActions")
 
 _TYPES = {
     "postgres": {"key": "varchar(64)", "short": "varchar(200)", "title": "varchar(500)", "long": "text", "time": "varchar(30)", "int": "integer"},
@@ -122,7 +122,25 @@ def flows_migrations(names: dict[str, str], schema: Optional[str] = None) -> Cod
             if await table_exists(db, names[base], schema):
                 await db.exec(f"DROP TABLE {quote_table(db.dialect, names[base], schema)}")
 
-    return code_source(FLOWS_MIGRATION_SOURCE, [CliMigration(id="1", name="flows tables", up=up, down=down)])
+    async def up_actions(db: CliSqlSession) -> None:
+        d = db.dialect
+        t = _TYPES[d]
+        q = lambda name: quote_ident(d, name)  # noqa: E731
+        table = names["FlowActions"]
+        if await table_exists(db, table, schema):
+            return
+        qt = quote_table(d, table, schema)
+        col = lambda name, kind, null=False: f"{q(name)} {t[kind]} {'NULL' if null else 'NOT NULL'}"  # noqa: E731
+        columns = [col("Id", "key"), col("Name", "short"), col("Title", "title"), col("GroupName", "short"), col("DefinitionJson", "long"), col("Revision", "int"), col("CreatedAt", "time"),
+                   col("CreatedBy", "short", True), col("UpdatedAt", "time"), col("UpdatedBy", "short", True), f"CONSTRAINT {q('PK_' + table)} PRIMARY KEY ({q('Id')})"]
+        await db.exec(f"CREATE TABLE {qt} ({', '.join(columns)})")
+        await db.exec(f"CREATE UNIQUE INDEX {q('UX_' + table + '_Name')} ON {qt} ({q('Name')})")
+
+    async def down_actions(db: CliSqlSession) -> None:
+        if await table_exists(db, names["FlowActions"], schema):
+            await db.exec(f"DROP TABLE {quote_table(db.dialect, names['FlowActions'], schema)}")
+
+    return code_source(FLOWS_MIGRATION_SOURCE, [CliMigration(id="1", name="flows tables", up=up, down=down), CliMigration(id="2", name="custom actions", up=up_actions, down=down_actions)])
 
 
 # -- value helpers ---------------------------------------------------------------------------------------------------------
@@ -252,6 +270,83 @@ class SqlFlowsStore(FlowsStore):
     @staticmethod
     def _cols(q: Quote, names: tuple[str, ...] | list[str]) -> str:
         return ", ".join(q(n) for n in names)
+
+    # -- custom actions ---------------------------------------------------------------------------------------------------
+
+    @staticmethod
+    def _action(r: Record) -> Record:
+        return {"id": str(r["Id"]), "name": str(r["Name"]), "title": str(r["Title"]), "group": str(r["GroupName"]),
+                "definition": _json(r["DefinitionJson"], {"name": str(r["Name"]), "run": {"type": "command"}}), "revision": _num(r["Revision"]), "createdAt": str(r["CreatedAt"]),
+                "createdBy": _str(r["CreatedBy"]), "updatedAt": str(r["UpdatedAt"]), "updatedBy": _str(r["UpdatedBy"])}
+
+    async def list_actions(self, q: Optional[str] = None, paging: Optional[PageRequest] = None) -> dict[str, Any]:
+        async def go(db: CliSqlSession, t: Table, qi: Quote) -> dict[str, Any]:
+            params: list[Any] = []
+            clause = ""
+            if q and q.strip():
+                like = _like(q.strip().lower())
+                clause = f" WHERE (LOWER({qi('Name')}) LIKE ? ESCAPE '!' OR LOWER({qi('Title')}) LIKE ? ESCAPE '!')"
+                params += [like, like]
+            total = _num((await db.query(f"SELECT COUNT(*) AS {qi('N')} FROM {t('FlowActions')}{clause}", params))[0]["N"])
+            sql, extra = _paging(db.dialect, paging)
+            rows = await db.query(f"SELECT * FROM {t('FlowActions')}{clause} ORDER BY {qi('Name')}{sql}", [*params, *extra])
+            return {"items": [self._action(r) for r in rows], "total": total}
+
+        return await self._run(go)
+
+    async def all_actions(self) -> list[Record]:
+        async def go(db: CliSqlSession, t: Table, qi: Quote) -> list[Record]:
+            return [self._action(r) for r in await db.query(f"SELECT * FROM {t('FlowActions')} ORDER BY {qi('Name')}")]
+
+        return await self._run(go)
+
+    async def get_action(self, id_or_name: str) -> Optional[Record]:
+        async def go(db: CliSqlSession, t: Table, qi: Quote) -> Optional[Record]:
+            rows = await db.query(f"SELECT * FROM {t('FlowActions')} WHERE {qi('Id')} = ? OR {qi('Name')} = ?", [id_or_name, id_or_name])
+            if not rows:
+                return None
+            return self._action(next((r for r in rows if r["Id"] == id_or_name), rows[0]))
+
+        return await self._run(go)
+
+    async def insert_action(self, action: Record) -> None:
+        async def go(db: CliSqlSession, t: Table, qi: Quote) -> None:
+            cols = self._cols(qi, ["Id", "Name", "Title", "GroupName", "DefinitionJson", "Revision", "CreatedAt", "CreatedBy", "UpdatedAt", "UpdatedBy"])
+            await db.query(f"INSERT INTO {t('FlowActions')} ({cols}) VALUES ({_marks(10)})", [action["id"], action["name"], action["title"], action["group"], _dump(action["definition"]),
+                                                                                         action["revision"], action["createdAt"], action["createdBy"], action["updatedAt"], action["updatedBy"]])
+
+        try:
+            await self._run(go)
+        except Exception as err:  # noqa: BLE001
+            if is_unique_violation(err):
+                raise FlowNameTakenError(action["name"]) from None
+            raise
+
+    async def update_action(self, action: Record, expected_revision: int) -> bool:
+        async def go(db: CliSqlSession, t: Table, qi: Quote) -> bool:
+            hint, suffix = _lock(db.dialect)
+            rows = await db.query(f"SELECT {qi('Revision')} FROM {t('FlowActions')}{hint} WHERE {qi('Id')} = ?{suffix}", [action["id"]])
+            if not rows or _num(rows[0]["Revision"]) != expected_revision:
+                return False
+            await db.query(f"UPDATE {t('FlowActions')} SET {qi('Title')} = ?, {qi('GroupName')} = ?, {qi('DefinitionJson')} = ?, {qi('Revision')} = ?, {qi('UpdatedAt')} = ?, {qi('UpdatedBy')} = ? "
+                           f"WHERE {qi('Id')} = ? AND {qi('Revision')} = ?", [action["title"], action["group"], _dump(action["definition"]), expected_revision + 1, action["updatedAt"], action["updatedBy"],
+                                                                              action["id"], expected_revision])
+            return True
+
+        return await self._tx(go)
+
+    async def delete_action(self, action_id: str) -> None:
+        async def go(db: CliSqlSession, t: Table, qi: Quote) -> None:
+            await db.query(f"DELETE FROM {t('FlowActions')} WHERE {qi('Id')} = ?", [action_id])
+
+        await self._run(go)
+
+    async def action_stamp(self) -> dict[str, Any]:
+        async def go(db: CliSqlSession, t: Table, qi: Quote) -> dict[str, Any]:
+            row = (await db.query(f"SELECT COUNT(*) AS {qi('N')}, MAX({qi('UpdatedAt')}) AS {qi('Latest')} FROM {t('FlowActions')}"))[0]
+            return {"count": _num(row["N"]), "latest": _str(row["Latest"])}
+
+        return await self._run(go)
 
     # -- flows ------------------------------------------------------------------------------------------------------------
 

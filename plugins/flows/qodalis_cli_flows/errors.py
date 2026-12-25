@@ -65,6 +65,44 @@ class FlowsError(Exception):
         return FlowsError(403, "permission_escalation", f"the flow grants permissions you do not hold: {', '.join(permissions)}", "permissions", {"permissions": permissions})
 
     @staticmethod
+    def runner_escalation(flow: str) -> "FlowsError":
+        """Saving something that starts a flow the saver may not start by hand (it names runners): the saver cannot lend what they lack."""
+        return FlowsError(403, "permission_escalation", f"you may not start the flow {flow}, so you cannot save something that starts it", "flow", {"flow": flow})
+
+    @staticmethod
+    def not_runner() -> "FlowsError":
+        return FlowsError(403, "not_runner", "you may not start this flow: it names who may")
+
+    @staticmethod
+    def not_an_actor() -> "FlowsError":
+        return FlowsError(403, "not_actor", "this task is not for you")
+
+    @staticmethod
+    def task_closed(status: str) -> "FlowsError":
+        return FlowsError(409, "task_closed", f"the task is {status}", None, {"status": status})
+
+    @staticmethod
+    def task_claimed(by: str) -> "FlowsError":
+        return FlowsError(409, "conflict", f"the task is claimed by {by}", None, {"claimedBy": by})
+
+    @staticmethod
+    def code_action() -> "FlowsError":
+        return FlowsError(409, "code_action", "this action comes from code: it cannot be changed here")
+
+    @staticmethod
+    def in_use(flows: list[str]) -> "FlowsError":
+        more = ", ..." if len(flows) > 10 else ""
+        return FlowsError(409, "in_use", f"the action is used by {len(flows)} flow(s): {', '.join(flows[:10])}{more}; use force to delete it anyway", None, {"flows": flows})
+
+    @staticmethod
+    def action_name_taken(name: str) -> "FlowsError":
+        return FlowsError(409, "name_taken", f"the action name {name} is taken", "name")
+
+    @staticmethod
+    def action_conflict(revision: int) -> "FlowsError":
+        return FlowsError(409, "conflict", "the action was changed by someone else", None, {"revision": revision})
+
+    @staticmethod
     def nothing_to_publish() -> "FlowsError":
         return FlowsError(400, "nothing_to_publish", "the draft is the published definition")
 

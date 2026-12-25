@@ -14,7 +14,7 @@ from qodalis_cli_flows.mcp_tools import FlowsMcpToolProvider
 from .flows_api_helpers import BOOM, HELLO, rig
 
 TOOLS = ["flows_list", "flows_get", "flows_steps", "flows_sources", "flows_schema", "flows_check_yaml", "flows_import", "flows_export", "flows_validate", "flows_save_draft", "flows_publish", "flows_set_enabled", "flows_run", "flows_runs",
-         "flows_run_get", "flows_run_retry", "flows_run_cancel"]
+         "flows_run_get", "flows_run_retry", "flows_run_cancel", "flows_actions_list", "flows_action_get", "flows_action_save", "flows_action_delete", "flows_action_test"]
 USERS = {
     "none": ["commands:execute"], "reader": ["commands:execute", "flows:read"], "editor": ["commands:execute", "flows:read", "flows:edit"],
     "publisher": ["commands:execute", "flows:read", "flows:publish"], "runner": ["commands:execute", "flows:read", "flows:run"],
@@ -48,12 +48,13 @@ def test_every_tool_has_a_schema_its_permissions_and_the_right_hints_there_is_no
         for t in tools:
             assert t.input_schema["type"] == "object" and t.input_schema["additionalProperties"] is False
             assert len(t.description) > 20 and len(t.required_permissions) == 1
-            assert not (t.annotations or {}).get("destructiveHint")
+            assert bool((t.annotations or {}).get("destructiveHint")) == (t.name == "flows_action_delete")
         perm = {t.name: t.required_permissions[0] for t in tools}
         assert perm == {"flows_list": "flows:read", "flows_get": "flows:read", "flows_steps": "flows:read", "flows_sources": "flows:admin", "flows_schema": "flows:read", "flows_check_yaml": "flows:read", "flows_import": "flows:edit", "flows_export": "flows:read", "flows_validate": "flows:read", "flows_save_draft": "flows:edit",
                         "flows_publish": "flows:publish", "flows_set_enabled": "flows:publish", "flows_run": "flows:run", "flows_runs": "flows:read",
-                        "flows_run_get": "flows:read", "flows_run_retry": "flows:run", "flows_run_cancel": "flows:run"}
-        for name in ("flows_list", "flows_get", "flows_steps", "flows_sources", "flows_schema", "flows_check_yaml", "flows_export", "flows_validate", "flows_runs", "flows_run_get"):
+                        "flows_run_get": "flows:read", "flows_run_retry": "flows:run", "flows_run_cancel": "flows:run",
+                        "flows_actions_list": "flows:read", "flows_action_get": "flows:read", "flows_action_save": "flows:edit", "flows_action_delete": "flows:edit", "flows_action_test": "flows:run"}
+        for name in ("flows_list", "flows_get", "flows_steps", "flows_sources", "flows_schema", "flows_check_yaml", "flows_export", "flows_validate", "flows_runs", "flows_run_get", "flows_actions_list", "flows_action_get"):
             assert next(t for t in tools if t.name == name).annotations == {"readOnlyHint": True}
         import re
 
@@ -73,8 +74,8 @@ def test_the_server_lists_them_per_permission_when_mcp_is_on() -> None:
 
         assert names(r.tokens["root"]) == sorted(TOOLS)
         assert names(r.tokens["none"]) == []
-        assert names(r.tokens["reader"]) == ["flows_check_yaml", "flows_export", "flows_get", "flows_list", "flows_run_get", "flows_runs", "flows_schema", "flows_steps", "flows_validate"]
-        assert names(r.tokens["runner"]) == ["flows_check_yaml", "flows_export", "flows_get", "flows_list", "flows_run", "flows_run_cancel", "flows_run_get", "flows_run_retry", "flows_runs", "flows_schema", "flows_steps", "flows_validate"]
+        assert names(r.tokens["reader"]) == ["flows_action_get", "flows_actions_list", "flows_check_yaml", "flows_export", "flows_get", "flows_list", "flows_run_get", "flows_runs", "flows_schema", "flows_steps", "flows_validate"]
+        assert names(r.tokens["runner"]) == ["flows_action_get", "flows_action_test", "flows_actions_list", "flows_check_yaml", "flows_export", "flows_get", "flows_list", "flows_run", "flows_run_cancel", "flows_run_get", "flows_run_retry", "flows_runs", "flows_schema", "flows_steps", "flows_validate"]
 
 
 def test_save_validate_publish_run_queued_and_with_wait_runs_run_get_retry_cancel_enable_they_call_the_service() -> None:

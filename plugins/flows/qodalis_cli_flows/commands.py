@@ -553,10 +553,14 @@ class CliFlowsCommandProcessor(CliCommandProcessor):
     value_required = False
     required_permissions: list = []
 
-    def __init__(self, service: FlowsService) -> None:
+    def __init__(self, service: FlowsService, actions: Any = None) -> None:
         self._list = _List(service)
         self._processors = [self._list, _Show(service), _Validate(service), _Publish(service), _Enable(service, "enable"), _Enable(service, "disable"),
                             _Duplicate(service), _Delete(service), _Run(service), _Runs(service), _Steps(service), _Sources(service), _Check(service), _Export(service), _Import(service)]
+        if actions is not None:
+            from .actions.commands import FlowsActionsProcessor
+
+            self._processors.append(FlowsActionsProcessor(actions))
 
     @property
     def processors(self) -> list:

@@ -50,8 +50,9 @@ class FlowsMcpToolProvider:
 
     name = "flows"
 
-    def __init__(self, service: FlowsService) -> None:
+    def __init__(self, service: FlowsService, actions: Any = None) -> None:
         self.service = service
+        self.actions = actions
 
     def get_tools(self, context: McpCallContext | None = None) -> list[McpTool]:
         s = self.service
@@ -173,7 +174,7 @@ class FlowsMcpToolProvider:
             return _json(await s.cancel(caller(ctx), str(args.get("id") or "")))
 
         run_id = {"id": {"type": "string", "description": "The run id"}}
-        return [
+        tools = [
             McpTool("flows_list", "Lists the flows (name, title, enabled, published version, trigger, last run), filtered by text or enabled state",
                     object_schema({"q": {"type": "string", "description": "Text in the name or title"}, "enabled": {"type": "boolean"}, **paging}), _guarded(list_), [P.read], READ_ONLY),
             McpTool("flows_get", "One flow with its draft definition (nodes and edges), draft revision and the problems of the draft",
@@ -213,4 +214,53 @@ class FlowsMcpToolProvider:
                     object_schema(run_id, ["id"]), _guarded(run_get), [P.read], READ_ONLY),
             McpTool("flows_run_retry", "Retries a failed or timed out run from the step that failed", object_schema(run_id, ["id"]), _guarded(retry), [P.run]),
             McpTool("flows_run_cancel", "Cancels a run that has not finished; a running step gets the abort signal", object_schema(run_id, ["id"]), _guarded(cancel), [P.run]),
+        ]
+        if self.actions is not None:
+            tools += self._action_tools(caller, paging)
+        return tools
+
+    def _action_tools(self, caller: Callable[[McpCallContext], Any], paging: Dict[str, Any]) -> list[McpTool]:
+        from .actions.parse import parse_action_text
+
+        a = self.actions
+        action_name = {"type": "string", "description": "The action name (or id)"}
+
+        async def list_(args: Dict[str, Any], ctx: McpCallContext) -> McpToolResult:
+            query = {k: v for k, v in {"q": args.get("q"), **_paging(args)}.items() if v is not None}
+            return _json(await a.list(caller(ctx), query))
+
+        async def get(args: Dict[str, Any], ctx: McpCallContext) -> McpToolResult:
+            return _json(await a.get(caller(ctx), str(args.get("name") or "")))
+
+        async def save(args: Dict[str, Any], ctx: McpCallContext) -> McpToolResult:
+            c = caller(ctx)
+            definition = parse_action_text(args["yaml"]) if isinstance(args.get("yaml"), str) else args.get("definition")
+            name = str(definition.get("name") or "") if isinstance(definition, dict) else ""
+            current = None
+            try:
+                current = await a.get(c, name)
+            except FlowsError as err:
+                if err.code != "not_found":
+                    raise
+            if current:
+                return _json(await a.update(c, name, {"definition": definition, "expectedRevision": current["revision"]}))
+            return _json(await a.create(c, {"definition": definition}))
+
+        async def delete(args: Dict[str, Any], ctx: McpCallContext) -> McpToolResult:
+            await a.remove(caller(ctx), str(args.get("name") or ""), args.get("force") is True)
+            return _json({"deleted": str(args.get("name") or "")})
+
+        async def test(args: Dict[str, Any], ctx: McpCallContext) -> McpToolResult:
+            return _json(await a.test(caller(ctx), str(args.get("name") or ""), {"input": args.get("input")}))
+
+        return [
+            McpTool("flows_actions_list", "Lists the custom actions (step types custom.<name> defined without code): name, title, group, origin (ui or code) and revision",
+                    object_schema({"q": {"type": "string", "description": "Text in the name or title"}, **paging}), _guarded(list_), [P.read], READ_ONLY),
+            McpTool("flows_action_get", "One custom action with its definition (inputs, run, output)", object_schema({"name": action_name}, ["name"]), _guarded(get), [P.read], READ_ONLY),
+            McpTool("flows_action_save", "Creates a custom action, or replaces it when it exists (the name cannot change). The definition is an object { name, title, inputs, run, output } or YAML/JSON text in `yaml`; nothing is saved when it has problems",
+                    object_schema({"definition": {"type": "object", "description": "The action definition"}, "yaml": {"type": "string", "description": "The action as YAML or JSON text (instead of definition)"}}), _guarded(save), [P.edit]),
+            McpTool("flows_action_delete", "Deletes a custom action; 409 in_use (with the flows) unless force is true, then flows that use it fail their step",
+                    object_schema({"name": action_name, "force": {"type": "boolean", "default": False}}, ["name"]), _guarded(delete), [P.edit], {"destructiveHint": True}),
+            McpTool("flows_action_test", "Runs a custom action once as the caller with the given input (not stored); needs flows:run and the permissions of the action kind (http:request for http, flows:run for flow)",
+                    object_schema({"name": action_name, "input": {"type": "object", "description": "The values of the inputs"}}, ["name"]), _guarded(test), [P.run]),
         ]

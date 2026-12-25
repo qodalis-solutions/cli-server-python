@@ -114,7 +114,7 @@ async def store(request):
     await sql.ready()  # pragma: no cover
     yield sql  # pragma: no cover
     async with connection.session() as session:  # pragma: no cover
-        for table in ("FlowRunSteps", "FlowRuns", "FlowVersions", "Flows"):  # pragma: no cover
+        for table in ("FlowActions", "FlowRunSteps", "FlowRuns", "FlowVersions", "Flows"):  # pragma: no cover
             await session.exec(f'DROP TABLE IF EXISTS "{prefix}{table}"')  # pragma: no cover
     result = close()  # pragma: no cover
     if hasattr(result, "__await__"):  # pragma: no cover
@@ -800,7 +800,7 @@ async def test_the_runs_table_has_the_indexes_of_the_contract_including_created_
     names = sorted(r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'QcliFlowRuns' AND name LIKE 'IX_%'"))
     assert names == ["IX_QcliFlowRuns_CompletedAt", "IX_QcliFlowRuns_CreatedAt", "IX_QcliFlowRuns_FlowId_CreatedAt", "IX_QcliFlowRuns_Status_CreatedAt", "IX_QcliFlowRuns_Status_FlowId", "IX_QcliFlowRuns_Status_WakeAt"]
     uniques = sorted(r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE 'UX_%'"))
-    assert uniques == ["UX_QcliFlowRuns_DedupKey", "UX_QcliFlows_Name"]
+    assert uniques == ["UX_QcliFlowActions_Name", "UX_QcliFlowRuns_DedupKey", "UX_QcliFlows_Name"]
     plan = " ".join(r[3] for r in db.execute('EXPLAIN QUERY PLAN SELECT "Id" FROM "QcliFlowRuns" ORDER BY "CreatedAt" DESC, "Id" DESC LIMIT 20'))
     assert "IX_QcliFlowRuns_CreatedAt" in plan
     db.close()
@@ -878,7 +878,7 @@ async def test_the_migration_source_is_qcli_flows_and_the_tables_follow_the_pref
     sql = SqlFlowsStore(sqlite_connection(db), table_prefix="Acme")
     await sql.ready()
     assert sql.migration_source.name == "qcli-flows"
-    assert sql.names == {"Flows": "AcmeFlows", "FlowVersions": "AcmeFlowVersions", "FlowRuns": "AcmeFlowRuns", "FlowRunSteps": "AcmeFlowRunSteps"}
+    assert sql.names == {"Flows": "AcmeFlows", "FlowVersions": "AcmeFlowVersions", "FlowRuns": "AcmeFlowRuns", "FlowRunSteps": "AcmeFlowRunSteps", "FlowActions": "AcmeFlowActions"}
     tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'Acme%'")}
     assert set(sql.names.values()) <= tables  # and the databases plugin's history tables (the same prefix)
     await sql.ready()  # idempotent
@@ -981,3 +981,34 @@ async def test_the_same_claim_made_by_two_stores_at_the_same_moment_is_won_by_ex
     assert sorted(winners) == [0, 1]
     db_a.close()
     db_b.close()
+
+
+# -- custom actions -------------------------------------------------------------------------------------------------------
+
+def _action(name: str, title: Optional[str] = None, at: str = "2026-12-24T10:00:00.000Z") -> dict[str, Any]:
+    return {"id": f"id-{name}", "name": name, "title": title or name, "group": "Custom", "definition": {"name": name, "run": {"type": "command", "commands": ["echo"]}}, "revision": 1,
+            "createdAt": at, "createdBy": "ann", "updatedAt": at, "updatedBy": "ann"}
+
+
+async def test_actions_insert_get_list_update_with_the_revision_guard_delete_and_the_stamp(store: Any) -> None:
+    assert await store.action_stamp() == {"count": 0, "latest": None}
+    await store.insert_action(_action("b", "Bee"))
+    await store.insert_action(_action("a", "100% sure_", "2026-12-24T11:00:00.000Z"))
+    with pytest.raises(FlowNameTakenError):
+        await store.insert_action({**_action("a"), "id": "other"})
+    assert [x["name"] for x in await store.all_actions()] == ["a", "b"]
+    assert (await store.get_action("id-b"))["name"] == "b" and (await store.get_action("b"))["id"] == "id-b" and await store.get_action("zzz") is None
+    listed = await store.list_actions(None, PageRequest.of(1, 1))
+    assert [x["name"] for x in listed["items"]] == ["a"] and listed["total"] == 2
+    assert [x["name"] for x in (await store.list_actions("BEE"))["items"]] == ["b"]
+    assert [x["name"] for x in (await store.list_actions("100%"))["items"]] == ["a"]  # the percent sign is not a wildcard
+    assert (await store.list_actions("%"))["total"] == 1 and (await store.list_actions("_"))["total"] == 1
+    assert await store.action_stamp() == {"count": 2, "latest": "2026-12-24T11:00:00.000Z"}
+    changed = {**_action("b", "Bee 2", "2026-12-24T12:00:00.000Z"), "createdBy": "mallory"}
+    assert await store.update_action(changed, 2) is False
+    assert await store.update_action(changed, 1) is True
+    got = await store.get_action("b")
+    assert got["revision"] == 2 and got["title"] == "Bee 2" and got["createdBy"] == "ann" and got["updatedAt"] == "2026-12-24T12:00:00.000Z"
+    assert await store.update_action(changed, 1) is False
+    await store.delete_action("id-b")
+    assert await store.get_action("b") is None and (await store.action_stamp())["count"] == 1

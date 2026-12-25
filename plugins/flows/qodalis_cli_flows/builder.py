@@ -12,6 +12,8 @@ from fastapi import APIRouter
 
 from qodalis_cli_server_abstractions import CliAttentionItem, CliModule, CliRoutePermission, FlowStepType, ICliCommandProcessor
 
+from .actions.service import FlowActionsService
+from .actions.step import ActionStepDeps
 from .compile import CompiledCache
 from .console_page import flows_page
 from .controller import FLOWS_PERMISSION_ENTRIES, FLOWS_PREFIX, create_flows_router
@@ -157,6 +159,7 @@ class CliFlowsPlugin:
     prefix: str
     router: APIRouter
     service: FlowsService
+    actions: FlowActionsService
     registry: FlowStepRegistry
     store: FlowsStore
     worker: FlowWorker
@@ -178,7 +181,7 @@ class CliFlowsPlugin:
             from .mcp_tools import FlowsMcpToolProvider
         except ImportError:  # without the server package
             return []
-        return [FlowsMcpToolProvider(self.service)]
+        return [FlowsMcpToolProvider(self.service, self.actions)]
 
     def set_event_bus(self, bus: Any) -> None:
         self._impl.set_event_bus(bus)
@@ -237,6 +240,31 @@ class CliFlowsPlugin:
         await self._impl.dispose()
 
 
+class _ActionFlows:
+    """What a custom action of kind ``flow`` uses of the flows service: start a run as the step's caller, follow it, cancel it."""
+
+    def __init__(self, service: FlowsService) -> None:
+        self.service = service
+
+    async def start(self, flow: str, input: Any, caller: Any) -> dict[str, Any]:  # noqa: A002
+        from .service import FlowsCaller
+        from qodalis_cli_server_abstractions import has_cli_permission
+
+        who = FlowsCaller(can=lambda p: has_cli_permission(caller.permissions, p), user_id=caller.user_id, user_name=caller.user_name, permissions=list(caller.permissions or []))
+        return await self.service.start_run(flow, {"input": input}, who, {"kind": "manual", "checkedAtSave": True})
+
+    async def wait(self, run_id: str, abort: Any) -> dict[str, Any]:
+        from .service import SYSTEM_CALLER
+
+        run = await self.service.wait_for_run(SYSTEM_CALLER, run_id, abort=abort, poll_ms=100)
+        return {"status": run["status"], "output": run.get("output"), "error": run.get("error")}
+
+    async def cancel(self, run_id: str) -> None:
+        from .service import SYSTEM_CALLER
+
+        await self.service.cancel(SYSTEM_CALLER, run_id)
+
+
 class _Impl:
     """What the result's methods share: start, prune, dispose."""
 
@@ -258,6 +286,8 @@ class _Impl:
         self._unsubscribe: Optional[Callable[[], None]] = None
         self._prune_job = False
         self.sources: FlowSources
+        self.actions: FlowActionsService
+        self.action_refresh: float = 30.0
 
     def plugins_changed(self) -> None:
         """The steps and the definition sources other plugins share are read again (the sources load in the background)."""
@@ -281,6 +311,8 @@ class _Impl:
 
     async def _do_start(self) -> None:
         await self.store.ready()
+        # The custom actions are registered before the sources load: a flow in a file may use one
+        await self.actions.start(self.action_refresh)
         # The definition sources load once the store is ready; a fault of a source with fail_on_error fails the start (nothing runs then)
         await self.sources.start()
         if not self.background:
@@ -326,6 +358,7 @@ class _Impl:
         await asyncio.shield(self._dispose)
 
     async def _do_dispose(self) -> None:
+        self.actions.dispose()
         if self._start is not None:
             await asyncio.gather(self._start, return_exceptions=True)
         if self._unsubscribe:
@@ -374,6 +407,8 @@ class CliFlowsBuilder:
         self._fetch: Any = None
         self._event_bus: Any = None
         self._code_flows: list[Any] = []
+        self._code_actions: list[Any] = []
+        self._action_refresh_seconds: float = 30.0
         self._definition_sources: list[Any] = []
         self._state_dir: Optional[str] = None
         self._settings_sources: Optional[Callable[[], dict[str, Any]]] = None
@@ -481,6 +516,16 @@ class CliFlowsBuilder:
         """A flow written in code: YAML text or an object in the document form (``name``, ``title``, ``steps``, ...).  Read-only in the
         Console (origin ``code``, source ``code``)."""
         self._code_flows.append(yaml_or_object)
+        return self
+
+    def add_action(self, definition: Any) -> "CliFlowsBuilder":
+        """A custom action written in code (contract section 7a): the step type ``custom.<name>``; read-only in the API."""
+        self._code_actions.append(definition)
+        return self
+
+    def set_action_refresh(self, seconds: float) -> "CliFlowsBuilder":
+        """How often the custom actions are looked at for another instance's change (30 s by default; tests).  0 turns the timer off."""
+        self._action_refresh_seconds = seconds
         return self
 
     def add_flow_files(self, patterns: Sequence[str], **options: Any) -> "CliFlowsBuilder":
@@ -598,6 +643,12 @@ class CliFlowsBuilder:
             store, registry, bus, impl.permissions, audit=self._audit, clock=self._clock, logger=self._logger,
             command_permissions=lambda command: list(executor_get().required_permissions(command)) if executor_get() is not None else [],
             settings=live, on_run_queued=lambda: worker.wake(), origin_title=lambda source: holder["sources"].title_of(source), secrets=secrets)
+        flows_port = _ActionFlows(service)
+        actions = FlowActionsService(store, registry, bus, ActionStepDeps(executor=executor_get, http_fetch=self._fetch, http_hosts=lambda: list(settings()["httpAllowedHosts"]), flows=lambda: flows_port),
+                                     audit=self._audit, secrets=secrets, logger=self._logger, clock=self._clock, may_run=service.may_run)
+        for action in self._code_actions:
+            actions.add_code(action)
+        impl.actions, impl.action_refresh = actions, self._action_refresh_seconds
         sources = FlowSources(service, store, publish=lambda t, d, a: service.bus.publish(t, d, a), notifications=self._notifications, logger=self._logger, clock=self._clock,
                               state_dir=self._state_dir, watch_debounce_ms=self._source_debounce_ms, timer=self._source_timer)
         holder["sources"] = sources
@@ -618,8 +669,8 @@ class CliFlowsBuilder:
 
         page = flows_page(self._console_dir)
         return CliFlowsPlugin(
-            prefix=FLOWS_PREFIX, router=create_flows_router(service, registry, store.ready), service=service, registry=registry, store=store,
-            worker=worker, triggers=triggers, sources=sources, module=_FlowsModule(CliFlowsCommandProcessor(service)),
+            prefix=FLOWS_PREFIX, router=create_flows_router(service, registry, store.ready, actions), service=service, actions=actions, registry=registry, store=store,
+            worker=worker, triggers=triggers, sources=sources, module=_FlowsModule(CliFlowsCommandProcessor(service, actions)),
             route_permissions=[CliRoutePermission(FLOWS_PREFIX, P.read, P.read)],
             permissions=[dict(p) for p in FLOWS_PERMISSION_ENTRIES], console_pages=[page] if page else [],
             attention_providers=[FlowsAttentionProvider(store, triggers, sources)], _impl=impl,

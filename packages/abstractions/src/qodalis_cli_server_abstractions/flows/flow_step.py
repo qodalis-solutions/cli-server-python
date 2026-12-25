@@ -57,6 +57,8 @@ class FlowStepContext:
     node_id: str
     #: The policy timeout of the node in milliseconds (a step that makes a call passes it on).
     timeout_ms: Optional[int] = None
+    #: ``secrets.<NAME>`` as a step reads them while it runs (a custom action renders its own templates); values read are masked in the stored run.
+    secrets: Optional[dict[str, Any]] = None
 
 
 @dataclass

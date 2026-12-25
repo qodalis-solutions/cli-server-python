@@ -48,12 +48,49 @@ def _run_list_row(run: Record) -> Record:
 class MemoryFlowsStore(FlowsStore):
     kind = "memory"
 
+    # -- custom actions -----------------------------------------------------------------------------------------------------
+
+    async def list_actions(self, q: Optional[str] = None, paging: Optional[PageRequest] = None) -> dict[str, Any]:
+        needle = (q or "").strip().lower()
+        rows = sorted((a for a in self._actions.values() if not needle or needle in a["name"].lower() or needle in a["title"].lower()), key=lambda a: a["name"])
+        return _page([copy.deepcopy(r) for r in rows], paging)
+
+    async def all_actions(self) -> list[Record]:
+        return [copy.deepcopy(a) for a in sorted(self._actions.values(), key=lambda a: a["name"])]
+
+    async def get_action(self, id_or_name: str) -> Optional[Record]:
+        found = self._actions.get(id_or_name) or next((a for a in self._actions.values() if a["name"] == id_or_name), None)
+        return copy.deepcopy(found) if found else None
+
+    async def insert_action(self, action: Record) -> None:
+        if any(a["name"] == action["name"] for a in self._actions.values()):
+            raise FlowNameTakenError(action["name"])
+        self._actions[action["id"]] = copy.deepcopy(action)
+
+    async def update_action(self, action: Record, expected_revision: int) -> bool:
+        current = self._actions.get(action["id"])
+        if current is None or current["revision"] != expected_revision:
+            return False
+        self._actions[action["id"]] = {**copy.deepcopy(action), "revision": expected_revision + 1, "createdAt": current["createdAt"], "createdBy": current["createdBy"]}
+        return True
+
+    async def delete_action(self, action_id: str) -> None:
+        self._actions.pop(action_id, None)
+
+    async def action_stamp(self) -> dict[str, Any]:
+        latest = None
+        for a in self._actions.values():
+            if latest is None or a["updatedAt"] > latest:
+                latest = a["updatedAt"]
+        return {"count": len(self._actions), "latest": latest}
+
     def __init__(self) -> None:
         self._flows: dict[str, Record] = {}
         self._versions: dict[str, dict[int, Record]] = {}
         self._runs: dict[str, Record] = {}
         self._steps: dict[str, dict[int, Record]] = {}
         self._dedup: dict[str, str] = {}
+        self._actions: dict[str, Record] = {}
 
     async def ready(self) -> None:
         return None
