@@ -58,6 +58,8 @@ class FlowStepContext:
     node_id: str
     #: The node's config as written, before the templates were rendered (a step that needs to know whether a setting was a template).
     raw_config: Optional[dict[str, Any]] = None
+    #: For a ``control.loop``: whether the token came back from the loop's own body (else the loop starts over with the items rendered now).
+    from_body: Optional[bool] = None
     #: The visit of the node this run is on (``idempotency_key`` ends with it).
     visit: Optional[int] = None
     #: The policy timeout of the node in milliseconds (a step that makes a call passes it on).
