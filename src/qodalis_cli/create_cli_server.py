@@ -1153,6 +1153,7 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
     ))
     # A server without sign-in answers only the hosts it knows (loopback names, IP addresses, the listed names)
     app.state.qcli_host_policy = host_policy
+    app.state.qcli_trust_proxy = bool(opts.shell.trust_proxy)
     app.add_middleware(AllowedHostsMiddleware, policy=host_policy, trust_proxy=opts.shell.trust_proxy)
     # In-flight requests, which a restart's graceful shutdown waits for (outermost)
     app.add_middleware(CliRestartRequestTracker, restart=restart)

@@ -38,6 +38,7 @@ from qodalis_cli_users import QcliCaller, QcliGuardError
 from qodalis_cli_users.errors import install_guard_error_handler
 from qodalis_cli_users.middleware.auth_middleware import authenticate_host_token, tag_guard
 
+from .route_cache import MARK, SKIP, install_route_cache, make_cached
 from .headers_middleware import STATE_KEY, RateLimitHeadersMiddleware
 from .openapi import PublicOpenApiDocument, check_source
 from .swagger_ui import ASSETS as SWAGGER_ASSETS
@@ -181,8 +182,18 @@ class CliPublicApiPlugin:
     module: Any = None
     _last_prune: Optional[datetime] = field(default=None, repr=False)
     _account_locks: Any = field(default_factory=weakref.WeakValueDictionary, repr=False)
+    _cache: Any = field(default=None, repr=False)
 
-    def guard(self, permission: str | None = None) -> Any:
+    def set_cache(self, cache: Any) -> None:
+        """Receives the server's cache when mounted (the namespace ``public-api``): the ``cache`` option of :meth:`guard` and :meth:`cached` keep answers in it."""
+        self._cache = cache
+
+    def cached(self, ttl: float, tags: Any = None, shared: bool = False) -> Any:
+        """Caches the answers of a route (a dependency placed after every guard of it): by default each token has its own entries, ``shared=True`` uses one entry
+        for every token; a request without a token id, or with a ``Cookie``, is not cached.  Each hit is counted in the quota like any request."""
+        return make_cached(lambda: self._cache, ttl, tags, shared)
+
+    def guard(self, permission: str | None = None, cache: dict | None = None) -> Any:
         """FastAPI dependency for a public route: a ``host`` API token
         holding ``permission`` (when given), within the account's quota.
         Returns the :class:`QcliCaller` (also ``request.state.qcli_caller``).
@@ -197,9 +208,17 @@ class CliPublicApiPlugin:
         # The caller is exposed only once the guard fully passed.
         authenticate = getattr(users, "authenticate", None) or users.require_auth
 
+        cache_step = make_cached(lambda: self._cache, cache["ttl"], cache.get("tags"), bool(cache.get("shared"))) if cache else None
+
         async def dependency(request: Request) -> QcliCaller:
+            # A guard that runs after a cache stops the answer from being stored (the cache would sit between two guards)
+            if request.scope.get(MARK) is not None:
+                request.scope[SKIP] = True
             try:
-                return await check(request)
+                caller = await check(request)
+                if cache_step is not None:
+                    await cache_step(request)
+                return caller
             except QcliGuardError:
                 # A refused request has no caller, also when a users guard
                 # that ran first on the route had set one.
@@ -352,6 +371,7 @@ class CliPublicApiPlugin:
         self.users.set_token_usage_provider(self.usage.tokens)
         app = server.app
         install_guard_error_handler(app)
+        install_route_cache(app)
         if not any(getattr(m, "cls", None) is RateLimitHeadersMiddleware for m in app.user_middleware):
             # Not ``add_middleware``: a plugin installed from the marketplace is mounted after the app started,
             # which Starlette refuses; the stack is built again on the next request (as the users plugin does)

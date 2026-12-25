@@ -110,6 +110,15 @@ class CliResponseCacheMiddleware:
         return len(keys) < self.max_variants
 
     @staticmethod
+    def request_host(scope: dict, headers: dict) -> str:
+        """The host a request is for (contract 20.2): the first ``X-Forwarded-Host`` when the server trusts its proxy (``app.state.qcli_trust_proxy``), else ``Host``;
+        without the port."""
+        app = scope.get("app")
+        trusted = bool(getattr(getattr(app, "state", None), "qcli_trust_proxy", False))
+        forwarded = (headers.get("x-forwarded-host") or "").split(",")[0].strip() if trusted else ""
+        return re.sub(r":\d+$", "", forwarded or headers.get("host", ""))
+
+    @staticmethod
     def _headers(scope: dict) -> dict:
         out: dict[str, str] = {}
         for k, v in scope.get("headers", []):
@@ -132,7 +141,7 @@ class CliResponseCacheMiddleware:
         cache = self._cache_obj()
         if cache is None:
             return await self.app(scope, receive, send)
-        host = self.host_of(scope) if self.host_of else re.sub(r":\d+$", "", headers.get("host", ""))
+        host = self.host_of(scope) if self.host_of else self.request_host(scope, headers)
         key = cli_response_cache_key(host=host, path=path, query=query, headers=headers, vary=self.vary, scope=self.scope_of(scope) if self.scope_of else None)
         from .cache import CACHE_MISS
 
