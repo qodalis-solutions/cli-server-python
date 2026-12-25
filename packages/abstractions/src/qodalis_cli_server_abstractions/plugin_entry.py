@@ -188,6 +188,9 @@ class CliPluginContext:
     #: ``actor``, ``target``, ``details``, ``properties``, ...; ``timestamp`` defaults to now).  A no-op when the server
     #: has no audit log; never raises.
     audit: Callable[[Any], Awaitable[None]] = None  # type: ignore[assignment]
+    #: The deployment this server belongs to (``QCLI_DEPLOYMENT_ID``): plugins that share a broker or a Redis between deployments (events-rabbitmq,
+    #: cache-redis) name their exchange and key prefix with it.  Empty without one.
+    deployment_id: str = ""
 
     def __post_init__(self) -> None:
         if self.audit is None:

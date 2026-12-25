@@ -25,8 +25,14 @@ from .events import (
     CliEventHandler,
     CliEventPublishOptions,
     ICliEventBus,
+    CliEventPrincipal,
+    CliEventSubscribeOptions,
+    audience_allows,
     cli_event_bus_with_source,
     cli_event_pattern_matches,
+    event_fields,
+    limit_wire_data,
+    validate_event_data,
 )
 from .cli_caller import CliCaller
 from .command_access import COMMANDS_EXECUTOR_SERVICE, ICliPluginCommandExecutor, missing_permissions
@@ -290,6 +296,12 @@ __all__ = [
     "CliEvent",
     "CliEventAudience",
     "CliEventDeclaration",
+    "CliEventPrincipal",
+    "CliEventSubscribeOptions",
+    "audience_allows",
+    "event_fields",
+    "limit_wire_data",
+    "validate_event_data",
     "CliEventHandler",
     "CliEventPublishOptions",
     "ICliEventBus",
