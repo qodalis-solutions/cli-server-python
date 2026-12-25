@@ -175,3 +175,19 @@ class CliEventCatalog:
         """The declarations whose type or description contains ``q`` (case-insensitive), sorted by type."""
         text = q if isinstance(q, str) else None
         return [e for e in self.all() if matches(text, e.type, e.description)]
+
+
+class CliEventCatalogReader:
+    """The catalog as plugins see it (the service ``events.catalog``): they read it, only the host declares and removes types (contract 23)."""
+
+    def __init__(self, catalog: CliEventCatalog) -> None:
+        self.__catalog = catalog
+
+    def all(self) -> list[CliCatalogEntry]:
+        return self.__catalog.all()
+
+    def find(self, type: str) -> Optional[CliCatalogEntry]:  # noqa: A002
+        return self.__catalog.find(type)
+
+    def search(self, q: Any = None) -> list[CliCatalogEntry]:
+        return self.__catalog.search(q)

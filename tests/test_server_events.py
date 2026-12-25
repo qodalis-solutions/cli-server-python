@@ -43,7 +43,7 @@ ISO_UTC = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$")
 
 def declare(result: Any, event_type: str, audience: Any, *fields: str) -> None:
     """Declares a test type in the server's catalog (an undeclared type is internal and reaches no socket)."""
-    catalog = result.builder.plugin_services.get(EVENTS_CATALOG_SERVICE)
+    catalog = result.event_catalog
     catalog.add("tests", [CliEventDeclaration(
         event_type, f"test event {event_type}", "Tests", audience=audience, publishable=True,
         schema=event_fields(*fields) if fields else None,

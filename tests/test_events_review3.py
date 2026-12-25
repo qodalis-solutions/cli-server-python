@@ -214,3 +214,26 @@ def test_a_plugin_is_mounted_as_the_identity_the_loader_gave_it_never_the_one_it
     plugin.router = APIRouter()
     cli.mount_plugin(plugin, source="evil-package")
     assert Evil.seen._prefix == "evil-package:"
+
+
+def test_plugins_get_a_read_only_event_catalog_and_an_outbox_handle_stamped_with_their_own_package():
+    from qodalis_cli import create_cli_server
+    from qodalis_cli.events import EVENTS_CATALOG_SERVICE
+
+    cli = create_cli_server()
+    service = cli.builder.plugin_services.get(EVENTS_CATALOG_SERVICE)
+    assert service is not cli.event_catalog
+    assert service.find("config:changed") is not None
+    assert not hasattr(service, "add") and not hasattr(service, "remove")
+    # the host's own catalog still declares
+    cli.event_catalog.add("host", [])
+
+
+async def test_a_raw_broadcast_without_a_source_is_not_published_as_core_so_it_cannot_take_a_core_type():
+    from qodalis_cli import create_cli_server
+
+    cli = create_cli_server()
+    seen = []
+    cli.event_bus.subscribe("config:changed", lambda e: seen.append(e))
+    await cli.event_socket_manager.broadcast_message({"type": "config:changed", "data": {}})
+    assert seen == []

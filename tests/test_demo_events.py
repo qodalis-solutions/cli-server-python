@@ -18,8 +18,8 @@ from .command_helpers import run_command  # noqa: E402
 
 def test_the_demo_declares_three_types_and_fail_event_ends_as_a_dead_letter_of_the_always_failing_group():
     cli = create_cli_server(CliServerOptions(configure=lambda b: b.add_processor(CliDemoCommandProcessor())))
-    register_demo_events(cli.builder.plugin_services.get("events.catalog"), cli.event_bus)
-    catalog = cli.builder.plugin_services.get("events.catalog")
+    register_demo_events(cli.event_catalog, cli.event_bus)
+    catalog = cli.event_catalog
     assert sorted(e.type for e in DEMO_EVENTS) == ["demo:fail", "demo:order-placed", "demo:ping"]
     assert catalog.find("demo:order-placed").audience == {"permission": "demo:read"}
     assert catalog.find("demo:ping").publishable is True

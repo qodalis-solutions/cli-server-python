@@ -67,7 +67,7 @@ from .services.cli_command_executor_service import get_cli_caller
 from .controllers.cache_controller import create_cache_router
 from .controllers.events_controller import create_events_router
 from qodalis_cli_server_abstractions.cache import CACHE_SERVICE, DEFAULT_CACHE_MAX_BYTES, DEFAULT_CACHE_MAX_ENTRIES, DEFAULT_CACHE_MAX_ENTRY_BYTES, DEFAULT_CACHE_TTL_SECONDS, MemoryCacheStore
-from .events import CORE_EVENT_DECLARATIONS, EVENTS_CATALOG_SERVICE, CliEventCatalog
+from .events import CORE_EVENT_DECLARATIONS, EVENTS_CATALOG_SERVICE, CliEventCatalog, CliEventCatalogReader
 from .events.custom_types import CustomEventTypes
 from .hosts import AllowedHostsMiddleware, HostPolicy, parse_allowed_hosts
 from .models.cli_installed_plugin import distribution_of
@@ -336,6 +336,8 @@ class CliServerResult:
     event_bus: CliEventBus = field(default_factory=CliEventBus)
     #: The plugin that set the event transport (at most one).
     event_transport_owner: list = field(default_factory=list)
+    #: The event catalog the host declares types in (plugins get a read-only view as the service ``events.catalog``).
+    event_catalog: Any = None
     #: The server's cache (the plugin service ``cache``): JSON values, namespaces, tags, single-flight ``get_or_create``.
     cache: Any = None
     #: The plugin that set the cache store (at most one) and the backend the options or ``QCLI_CACHE_BACKEND`` name.
@@ -511,7 +513,7 @@ class CliServerResult:
         # The identity the loader assigned (the distribution it loaded) wins over the one a plugin states about itself (contract 23)
         plugin_source = source or _plugin_source(plugin)
         declared_events = getattr(plugin, "events", None)
-        catalog = self.builder.plugin_services.get(EVENTS_CATALOG_SERVICE)
+        catalog = self.event_catalog
         if declared_events and catalog is not None:
             catalog.add(plugin_source, declared_events)
 
@@ -1100,7 +1102,8 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
     builder.use_server_plugins(CliServerPlugins(
         resolve_data_dir(opts.data_dir), False if opts.server_plugins is False else opts.server_plugins,
     ))
-    builder.plugin_services.set(EVENTS_CATALOG_SERVICE, event_catalog)
+    # Plugins read the catalog; only the host (``result.event_catalog``) declares and removes types
+    builder.plugin_services.set(EVENTS_CATALOG_SERVICE, CliEventCatalogReader(event_catalog))
     # Plugins get the cache without its local view and the server's own namespaces; the host keeps the whole of it (``result.cache``)
     builder.plugin_services.set(CACHE_SERVICE, CliCachePluginService(cache))
     # Notifications: set up before the host's code (configure) and the plugins publish
@@ -1374,6 +1377,7 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
         allowed_origins=allowed_origins,
         cache=cache,
         wanted_cache_backend=wanted_cache_backend,
+        event_catalog=event_catalog,
     )
     result.add_cli_route_prefix(opts.base_path)
     if opts.cli_routes:

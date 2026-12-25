@@ -27,7 +27,7 @@ def bearer(token: str) -> dict[str, str]:
 
 
 def declare(cli: Any, type_: str, audience: Any, *fields: str, publishable: bool = False) -> None:
-    cli.builder.plugin_services.get(EVENTS_CATALOG_SERVICE).add(
+    cli.event_catalog.add(
         "test", [CliEventDeclaration(type_, type_, "Test", audience=audience, publishable=publishable, schema=event_fields(*fields))],
     )
 

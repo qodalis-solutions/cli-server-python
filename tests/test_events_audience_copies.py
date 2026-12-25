@@ -98,7 +98,7 @@ async def test_a_type_created_narrowed_and_deleted_on_one_copy_is_created_narrow
 
 def test_a_change_announces_types_changed_and_the_server_reads_the_types_again_when_it_arrives_and_not_the_plugins_own_types():
     cli = create_cli_server(CliServerOptions(allow_anonymous_admin=True))
-    catalog = cli.builder.plugin_services.get(EVENTS_CATALOG_SERVICE)
+    catalog = cli.event_catalog
     seen: list[str] = []
     cli.event_bus.subscribe("events:types-changed", lambda e: seen.append("changed"))
     with TestClient(cli.app) as client:

@@ -22,7 +22,7 @@ ROOT = os.path.join(os.path.dirname(__file__), "..")
 
 def test_the_core_declares_its_events_and_the_events_command_lists_them():
     cli = create_cli_server()
-    catalog = cli.builder.plugin_services.get(EVENTS_CATALOG_SERVICE)
+    catalog = cli.event_catalog
     assert catalog.find("command:executed").source == "core"
     with TestClient(cli.app) as client:
         table = run_command(client, cli, "events catalog --q command:exec")
@@ -55,7 +55,7 @@ def test_every_type_in_the_readme_event_tables_is_declared():
     )
     admin.log_buffer.uninstall_handler()
     cli.mount_plugin(admin)
-    catalog = cli.builder.plugin_services.get(EVENTS_CATALOG_SERVICE)
+    catalog = cli.event_catalog
     assert [t for t in expected if catalog.find(t) is None] == []
     for entry in catalog.all():
         assert entry.description and entry.group

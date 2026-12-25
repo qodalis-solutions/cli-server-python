@@ -71,7 +71,7 @@ def test_a_duplicate_declaration_of_one_type_from_two_sources_raises_at_mount():
 def test_a_plugin_mounted_with_events_is_in_the_catalog_service_under_its_id():
     cli = create_cli_server(CliServerOptions(cli_routes=False))
     cli.mount_plugin(FakePlugin("mine", [decl("mine:done")]))
-    catalog = cli.builder.plugin_services.get(EVENTS_CATALOG_SERVICE)
+    catalog = cli.event_catalog
     assert catalog.find("mine:done").source == "mine"
 
 
