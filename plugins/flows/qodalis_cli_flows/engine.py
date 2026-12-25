@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import json
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from typing import Any, Awaitable, Callable, Optional
@@ -77,14 +78,26 @@ def retry_delay_ms(strategy: str, delay_ms: float, attempt: int) -> float:
     return min(ms, MAX_RETRY_DELAY_MS)
 
 
-def _size_of(value: Any) -> int:
+def _surely_under(value: Any, limit: int) -> bool:
+    """True when ``value`` is certainly at most ``limit`` bytes as JSON: the C encoder's length (at most 4 bytes a character) is far under it.  The exact,
+    slower ``compact_json`` (JavaScript number text) is only needed near the limit, so a loop over a long list does not pay it on every pass."""
+    try:
+        return len(json.dumps(value, ensure_ascii=False, separators=(",", ":"))) * 4 + 64 <= limit
+    except (TypeError, ValueError):
+        return False
+
+
+def _size_of(value: Any, limit: Optional[int] = None) -> int:
+    """The size in bytes as JSON; with ``limit``, a value surely under it answers 0 without the exact count."""
+    if limit is not None and _surely_under(value, limit):
+        return 0
     return len(compact_json(value).encode("utf-8", "surrogatepass"))
 
 
 def _limit_row(value: Any) -> Any:
     """A row's input or output over 256 KB as JSON is replaced by a preview."""
-    if value is None:
-        return None
+    if value is None or _surely_under(value, MAX_ROW_BYTES):
+        return value
     text = compact_json(value)
     if len(text.encode("utf-8", "surrogatepass")) <= MAX_ROW_BYTES:
         return value
@@ -543,7 +556,7 @@ class FlowEngine:
             return await self._fail_step(w, node, tok, row, _Failure(error.get("code", "failed"), error.get("message", "failed")), end_run=True)
 
         output = result.output
-        if _size_of(output) > MAX_OUTPUT_BYTES:
+        if _size_of(output, MAX_OUTPUT_BYTES) > MAX_OUTPUT_BYTES:
             return await self._fail_step(w, node, tok, row, _Failure("step_error", "the step output is larger than 1 MB"))
         row.update(status="completed", port=result.port, output=_limit_row(w.masker.value(output)), error=None, completedAt=self._iso())
         self._set_row(w, row)
@@ -575,7 +588,7 @@ class FlowEngine:
         # What the step had when it failed (an HTTP answer, a command's text) is readable by the error branch; over 1 MB only a preview is kept
         entry: Record = {"error": error}
         if failure.has_output:
-            entry["output"] = failure.output if _size_of(failure.output) <= MAX_OUTPUT_BYTES else {"truncated": True, "preview": compact_json(failure.output)[:ROW_PREVIEW_CHARS]}
+            entry["output"] = failure.output if _size_of(failure.output, MAX_OUTPUT_BYTES) <= MAX_OUTPUT_BYTES else {"truncated": True, "preview": compact_json(failure.output)[:ROW_PREVIEW_CHARS]}
         w.state["steps"][node.id] = entry
         if end_run or policy.on_error == "fail":
             w.state["tokens"] = []
@@ -663,7 +676,7 @@ class FlowEngine:
         """One transaction: the run, the buffered rows and the state, on the claim.  False when the claim was lost (nothing was written)."""
         if w.lost:
             return False
-        if not w.trimmed and _size_of(w.state) > MAX_STATE_BYTES:
+        if not w.trimmed and _size_of(w.state, MAX_STATE_BYTES) > MAX_STATE_BYTES:
             w.trimmed = True
             w.state.update(steps={}, vars={}, tokens=[])
             await self._finish(w, "failed", error={"code": "state_too_large", "message": "the run state is larger than 4 MB"})

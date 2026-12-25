@@ -100,6 +100,11 @@ class FlowWebhooks:
             expected = "sha256=" + hmac.new(secret.encode(), payload, hashlib.sha256).hexdigest()
             if not hmac.compare_digest(given.encode(), expected.encode()):
                 return 401, {"error": "bad_signature", "message": "X-Signature does not match the body"}
+        if raw is not None and raw.strip():
+            try:
+                json.loads(raw)
+            except ValueError:
+                return 400, {"error": "invalid_json", "message": "the body is not JSON"}
         counts = (await store.run_counts([flow["id"]])).get(flow["id"]) or {"queued": 0, "active": 0}
         limits = flow["limits"]
         if (limits["overlap"] == "skip" and counts["queued"] + counts["active"] >= limits["maxConcurrentRuns"]) or counts["queued"] >= limits["maxQueued"]:
@@ -134,7 +139,7 @@ def create_hooks_router(hooks: FlowWebhooks) -> APIRouter:
             try:
                 body = json.loads(raw)
             except ValueError:
-                body = None
+                body = None  # refused by ``receive`` (after the token and signature checks): 400 invalid_json
         try:
             status, answer = await hooks.receive(token, dict(request.headers), body, raw or None)
         except FlowsError as err:

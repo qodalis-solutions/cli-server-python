@@ -89,3 +89,31 @@ def test_on_a_protected_server_the_hook_needs_no_session_while_the_token_endpoin
             assert r.client.get(f"{F}").status_code == 401
     finally:
         h.PERMS = saved
+
+
+def test_the_signature_covers_the_raw_bytes_the_body_is_json_whatever_the_content_type_and_bad_or_empty_bodies_are_handled() -> None:
+    with actions_rig() as r:
+        r.publish("hook", webhook_flow(secret="{{ secrets.desk }}"))
+        token = token_of(r, "hook")
+
+        def sign(raw: bytes) -> dict:
+            return {"x-signature": "sha256=" + hmac.new(SECRET.encode(), raw, hashlib.sha256).hexdigest()}
+
+        def run_of(answer):
+            assert answer.status_code == 202, answer.text
+            return r.call(r.flows.service.wait_for_run(__import__("qodalis_cli_flows").SYSTEM_CALLER, answer.json()["runId"], timeout_ms=10_000, poll_ms=20))
+
+        spaced = b'{ "a" :   1,\n  "b": [ 1 , 2 ] }'
+        run = run_of(r.client.post(f"{HOOK}/{token}", content=spaced, headers={**sign(spaced), "content-type": "text/plain"}))
+        assert run["output"] == {"got": {"a": 1, "b": [1, 2]}}
+        # a signature over a re-serialised body does not verify
+        assert r.client.post(f"{HOOK}/{token}", content=spaced, headers=sign(json.dumps(json.loads(spaced), separators=(",", ":")).encode())).status_code == 401
+        # not JSON: 400 and no run
+        before = r.call(r.flows.service.runs(__import__("qodalis_cli_flows").SYSTEM_CALLER, {"flow": "hook"}))["total"]
+        bad = b"not json at all"
+        answer = r.client.post(f"{HOOK}/{token}", content=bad, headers=sign(bad))
+        assert answer.status_code == 400 and answer.json()["error"] == "invalid_json"
+        assert r.call(r.flows.service.runs(__import__("qodalis_cli_flows").SYSTEM_CALLER, {"flow": "hook"}))["total"] == before
+        # empty body: a run with empty data
+        run = run_of(r.client.post(f"{HOOK}/{token}", content=b"", headers=sign(b"")))
+        assert run["output"] == {"got": {}}
