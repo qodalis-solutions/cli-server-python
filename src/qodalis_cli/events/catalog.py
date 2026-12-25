@@ -36,6 +36,10 @@ class CliCatalogEntry:
         return self.declaration.permission
 
     @property
+    def publishable(self) -> bool:
+        return self.declaration.publishable is True
+
+    @property
     def schema(self) -> Optional[dict[str, Any]]:
         return self.declaration.schema
 
@@ -61,7 +65,7 @@ def _declaration_of(entry: Any, source: str) -> CliEventDeclaration:
     elif isinstance(entry, dict):
         declaration = CliEventDeclaration(
             type=entry.get("type"), description=entry.get("description", ""), group=entry.get("group", ""),
-            permission=entry.get("permission"), schema=entry.get("schema"), sample=entry.get("sample"),
+            permission=entry.get("permission"), schema=entry.get("schema"), sample=entry.get("sample"), publishable=entry.get("publishable") is True,
         )
     else:
         raise ValueError(f"invalid event declaration from {source}")

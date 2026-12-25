@@ -135,11 +135,15 @@ def test_events_command_filters_with_q_and_prints_json():
 
 def test_events_publish_publishes_with_source_manual_and_the_catalog_entrys_audience():
     cli = create_cli_server()
-    cli.mount_plugin(FakePlugin("mine", [decl("mine:secret", permission="mine:read")]))
+    cli.mount_plugin(FakePlugin("mine", [decl("mine:secret", permission="mine:read", publishable=True), decl("mine:reserved")]))
     events: list[CliEvent] = []
     cli.event_bus.subscribe("*", lambda e: e.type != "command:executed" and events.append(e))
     with TestClient(cli.app) as client:
         assert run_command(client, cli, """events publish mine:secret --data '{"a":1}'""").exit_code == 0
+        # a declared type that is not publishable belongs to its plugin: the command refuses it, nothing is published
+        reserved = run_command(client, cli, "events publish mine:reserved")
+        assert reserved.exit_code == 1 and "reserved" in reserved.text
+        assert run_command(client, cli, "events publish command:executed").exit_code == 1
         assert run_command(client, cli, "events publish free:thing").exit_code == 0
         assert run_command(client, cli, "events publish nonsense").exit_code == 1
         assert run_command(client, cli, "events publish a:b --data '[1]'").exit_code == 1
@@ -165,3 +169,14 @@ def test_events_publish_needs_events_publish():
         assert len(events) == 1
         assert run_command(client, cli, "events catalog", tokens["reader"]).status == 200
         assert run_command(client, cli, "events catalog", tokens["publisher"]).status == 403
+
+
+def test_events_publish_cannot_forge_user_deleted_or_any_event_another_plugin_declares():
+    cli = create_cli_server()
+    cli.mount_plugin(FakePlugin("users", [decl("user:deleted", permission="users:read")]))
+    events: list[CliEvent] = []
+    cli.event_bus.subscribe("user:*", lambda e: events.append(e))
+    with TestClient(cli.app) as client:
+        forged = run_command(client, cli, """events publish user:deleted --data '{"userId":"u1","username":"ann"}'""")
+        assert forged.exit_code == 1 and "reserved" in forged.text
+    assert events == []

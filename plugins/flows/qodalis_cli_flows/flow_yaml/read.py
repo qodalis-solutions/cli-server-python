@@ -105,7 +105,7 @@ class Reader(YamlTreeReader):
 
         definition = canonicalize(built["definition"], self.registry)
         has_permission = self.options.get("has_permission")
-        context = FlowValidationContext(has_permission=lambda p: has_permission(p) if has_permission else True, command_permissions=self.options.get("command_permissions"))
+        context = FlowValidationContext(has_permission=lambda p: has_permission(p) if has_permission else True, command_permissions=self.options.get("command_permissions"), reserved_event_type=self.options.get("reserved_event_type"))
         issues = validate_definition(definition, self.registry, context)
         warnings: list[dict[str, Any]] = []
         for issue in issues:

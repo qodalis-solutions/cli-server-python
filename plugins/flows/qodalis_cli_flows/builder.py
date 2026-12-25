@@ -673,10 +673,13 @@ class CliFlowsBuilder:
         executor_get = self._executor
         catalog_get = self._catalog
 
-        def catalog_permission(event_type: str) -> Optional[str]:
+        def catalog_entry(event_type: str) -> Any:
             catalog = catalog_get()
-            entry = catalog.find(event_type) if catalog is not None else None
-            return getattr(entry, "permission", None) if entry is not None else None
+            return catalog.find(event_type) if catalog is not None else None
+
+        def reserved_event_type(event_type: str) -> bool:
+            declared = catalog_entry(event_type)
+            return declared is not None and getattr(declared, "publishable", False) is not True
 
         class _Executor:
             """The server's command executor, read when a command runs."""
@@ -695,7 +698,7 @@ class CliFlowsBuilder:
         register_built_in_steps(
             registry, schedule_available=lambda: scheduler is not None,
             deps=BuiltInStepDeps(executor=executor, http={"fetch": self._fetch, "allowed_hosts": lambda: list(settings()["httpAllowedHosts"])},
-                                 event_bus=bus, catalog=catalog_permission, notifications=self._notifications))
+                                 event_bus=bus, catalog=catalog_entry, notifications=self._notifications))
         for step, plugin in self._host_steps:
             registry.register(step, plugin)
         plugin_steps = PluginSteps(registry, self._plugin_steps or (lambda: []), self._logger)
@@ -716,7 +719,7 @@ class CliFlowsBuilder:
         service = FlowsService(
             store, registry, bus, impl.permissions, audit=self._audit, clock=self._clock, logger=self._logger,
             command_permissions=lambda command: list(executor_get().required_permissions(command)) if executor_get() is not None else [],
-            settings=live, on_run_queued=lambda: worker.wake(), origin_title=lambda source: holder["sources"].title_of(source), secrets=secrets)
+            reserved_event_type=reserved_event_type, settings=live, on_run_queued=lambda: worker.wake(), origin_title=lambda source: holder["sources"].title_of(source), secrets=secrets)
         flows_port = _ActionFlows(service)
         actions = FlowActionsService(store, registry, bus, ActionStepDeps(executor=executor_get, http_fetch=self._fetch, http_hosts=lambda: list(settings()["httpAllowedHosts"]), flows=lambda: flows_port),
                                      audit=self._audit, secrets=secrets, logger=self._logger, clock=self._clock, may_run=service.may_run)

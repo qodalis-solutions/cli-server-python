@@ -118,6 +118,8 @@ class EventsPublishProcessor(CliCommandProcessor):
         if bus is None:
             return fail("the event bus is not available")
         entry = self._catalog.find(type)
+        if entry is not None and not entry.publishable:
+            return fail(f"the event type {type} is reserved: only the {entry.source} plugin publishes it")
         permission = entry.permission if entry is not None else None
         # Source "manual": told apart from a real event of the same type
         await bus.publish(
