@@ -516,3 +516,18 @@ async def test_a_busy_copy_still_takes_another_copys_broadcast_within_two_poll_i
         finally:
             stop.set()
             await task
+
+
+@pytest.mark.parametrize("backend", BACKENDS)
+async def test_stop_deletes_what_finished_before_it_waits_so_it_is_not_delivered_again_and_it_does_not_wait_the_full_time(backend):
+    async with Rig(backend, {}) as rig:
+        a = await rig.make(0, "copy-a", stop_wait_ms=10_000)
+        handled: list[str] = []
+        await a.transport.add_group(group("test.fin", "f:*", lambda e: handled.append(e.id)))
+        await a.transport.publish([event("f:one")])
+        await until(lambda: len(handled) == 1)
+        loop = asyncio.get_running_loop()
+        started = loop.time()
+        await a.transport.stop()
+        assert loop.time() - started < 3.0
+        assert await rig.count("EventDeliveries", " WHERE \"GroupName\" = 'test.fin'") == 0

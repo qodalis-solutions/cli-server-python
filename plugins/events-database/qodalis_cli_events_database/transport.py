@@ -308,11 +308,16 @@ class DatabaseEventTransport:
         if self._flush_handle:
             self._flush_handle.cancel()
             self._flush_handle = None
+        # What finished is deleted at once (handlers waiting for it end now), so it is not delivered again; then the running handlers get their time
+        if self._done:
+            self._flush_done(0)
+        if self._running:
+            await asyncio.wait(list(self._running), timeout=self.stop_wait_ms / 1000)
+        while self._done:
+            await self._delete_done()
         if self._done_handle:
             self._done_handle.cancel()
             self._done_handle = None
-        if self._running:
-            await asyncio.wait(list(self._running), timeout=self.stop_wait_ms / 1000)
         for task in list(self._tasks):
             task.cancel()
         await asyncio.gather(*self._tasks, return_exceptions=True)
@@ -478,6 +483,12 @@ class DatabaseEventTransport:
                     if not future.done():
                         future.set_result(None)
                 self._wake_groups(woken)
+            except asyncio.CancelledError:
+                # A writer that is cancelled fails its waiting publishers (contract 22): they keep their events and try again
+                for _, future in take:
+                    if not future.done():
+                        future.set_exception(RuntimeError("the events database transport is stopped"))
+                raise
             except Exception as err:  # noqa: BLE001
                 await self._flush_one_by_one(take, err)
 
