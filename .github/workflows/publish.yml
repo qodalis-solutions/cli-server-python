@@ -41,7 +41,7 @@ jobs:
           # Editable: the portal's wheel needs the portal site, bundled further down.
           pip install -e ./plugins/portal
           pip install ./plugins/aws
-          pip install ./plugins/config-redis
+          pip install ./plugins/config-redis ./plugins/events-database ./plugins/events-rabbitmq ./plugins/cache-redis
           pip install -e ".[test]"
 
       - name: Run tests
@@ -399,15 +399,15 @@ jobs:
           verbose: true
           attestations: false
 
-      - name: Build aws, public API, docs, config-redis and data explorer plugins
+      - name: Build aws, public API, docs, config-redis, events, cache-redis and data explorer plugins
         run: |
-          for plugin in aws public-api docs config-redis data-explorer data-explorer-sql data-explorer-postgres data-explorer-mysql \
+          for plugin in aws public-api docs config-redis events-database events-rabbitmq cache-redis data-explorer data-explorer-sql data-explorer-postgres data-explorer-mysql \
                         data-explorer-mssql data-explorer-mongo data-explorer-redis data-explorer-elasticsearch; do
             python -m build plugins/$plugin/ --outdir dist-plugins/
           done
           python -m zipfile -l dist-plugins/qodalis_cli_server_plugin_data_explorer-*.whl | grep -q "qodalis_cli_data_explorer/console/extension.js"
 
-      - name: Publish aws, public API, docs, config-redis and data explorer plugins to PyPI
+      - name: Publish aws, public API, docs, config-redis, events, cache-redis and data explorer plugins to PyPI
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           password: ${{ secrets.PYPI_TOKEN }}

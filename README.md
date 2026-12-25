@@ -316,6 +316,28 @@ The demo's example commands (`echo`, `status`, `time`, `hello`, `math`, `system`
 
 CORS never combines `*` with credentials. With `allowed_origins` set, a WebSocket upgrade from another origin is closed with 4403 (a missing `Origin`, as sent by non-browser clients, is accepted; protected sockets still need a ticket). Same-origin requests, such as the bundled Qodalis Console, always pass Origin and CSRF checks (`X-Forwarded-Proto`/`X-Forwarded-Host` are honoured only with `trust_proxy`).
 
+**Environment variables** (the one table: every `QCLI_*` variable of the server and its plugins, with `PORT`):
+
+| Variable | Default | Description |
+|---|---|---|
+| `PORT` | `8048` | Listening port of the demo |
+| `QCLI_ALLOWED_ORIGINS` | none | Comma-separated origins allowed for CORS and WebSockets |
+| `QCLI_ALLOWED_HOSTS` | none | Comma-separated host names (`app.example.com`, `*.example.com`, `*`; option `allowed_hosts`) a server **without sign-in** answers besides `localhost`, `*.localhost` and IP addresses; any other domain `Host` gets 403 `host_not_allowed` on HTTP and socket upgrades (a defence against DNS rebinding). Servers with sign-in are not affected |
+| `QCLI_SHELL_TOKEN` | none | Enables the remote shell in token mode |
+| `QCLI_INSTANCE_ID` | a UUID made at start | This copy's id (option `instance_id`); in `GET /status` (`instanceId`) and the v2 events `hello`; never in an event |
+| `QCLI_EVENTS_TRANSPORT` | the mounted transport plugin, else `memory` | `memory`, `database` or `rabbitmq` (option `events={"transport": ...}`): `memory` ignores transport plugins, the others fail the start when their plugin is not mounted |
+| `QCLI_DEPLOYMENT_ID` | none | This deployment's id (option `deployment_id`; letters, digits, `-` and `_`, at most 32): part of `cache-redis`'s default key prefix and `events-rabbitmq`'s default exchange. **Every deployment that shares a Redis or a broker with another needs its own** |
+| `QCLI_CACHE_BACKEND` | the mounted store plugin, else `memory` | `memory`, `redis` or `hybrid` (option `cache={"backend": ...}`): `memory` ignores store plugins; `redis` and `hybrid` fail the start without the `cache-redis` plugin and set its mode |
+| `QCLI_CACHE_MAX_ENTRIES` / `QCLI_CACHE_MAX_BYTES` | 10,000 / 64 MB | Bounds of the memory store (least recently used out first) |
+| `QCLI_CACHE_DEFAULT_TTL` | 300 | Seconds an entry lives when the caller gives no `ttl` |
+| `QCLI_CACHE_REDIS_URL` | none | Redis url of the `cache-redis` plugin (setting `url`) |
+| `QCLI_RABBITMQ_URL` | none | Broker url of the `events-rabbitmq` plugin (setting `url`) |
+| `QCLI_EVENTS_SECRET` | none | Signing secret of the `events-rabbitmq` plugin, at least 32 characters (setting `secret`) |
+| `QCLI_DATA_DIR` | `./qcli-data` | The server's data directory when `CliServerOptions` has no `data_dir`: runtime-installed server plugins, Console plugins, plugin data and settings. Must be writable |
+| `QCLI_FLOW_SECRET_<NAME>` | none | The value of the secret `NAME` for flows and jobs (`secrets.NAME`), read only as a bare reference in steps that allow secrets |
+| `QCLI_SHELL_ID` | set by the server | Marker in the environment of every remote shell, used to collect processes that escaped it on cleanup; not a setting |
+| `QCLI_TEST_POSTGRES` / `QCLI_TEST_REDIS` / `QCLI_TEST_RABBITMQ` | none | Tests only: a PostgreSQL, Redis or RabbitMQ url that turns on the tests of the events-database, cache-redis and events-rabbitmq plugins |
+
 `CliBuilder` methods (all chainable):
 
 | Method | Description |
@@ -460,6 +482,38 @@ Declaring one type from two sources fails the mount (`ValueError`), naming both.
 - `events catalog [--q text] [--page n] [--size n] [--json]` lists it in the terminal (`events:read`).
 - `events publish <type> [--data <json>]` publishes an event with source `manual`, so it can be told from a real one (`events:publish`): the audience is the catalog entry's `permission` when the type declares one, else everyone.
 
+### Transports, groups and dead letters
+
+The bus delivers through a **transport**. The default is `memory`: one process, so every copy of the server sees only its own events. Mount a transport
+plugin for several copies: `qodalis-cli-server-plugin-events-database` (the server's PostgreSQL, MySQL, SQL Server or SQLite database) or
+`qodalis-cli-server-plugin-events-rabbitmq` (RabbitMQ, events as signed CloudEvents). `QCLI_EVENTS_TRANSPORT` names the one you want and fails the start
+without its plugin; one transport plugin only.
+
+```python
+# Broadcast: every copy that subscribes gets the event
+result.event_bus.subscribe("job:failed", lambda event: alerts.send(event.data["jobId"]))
+
+# A group: of all copies that subscribe with the group, one gets each event, at least once
+async def record(event):
+    await ledger.record(event.id, event.data)   # idempotent: event.id is stable
+
+result.event_bus.subscribe("invoice:paid", record, CliEventSubscribeOptions(group="billing.ledger", max_attempts=5))
+```
+
+A group name is `<plugin>.<purpose>`. A failed delivery is retried with a growing delay; after `max_attempts` (default 5, at most 10) the event is a
+**dead letter** of the group: `event_bus.dead_letters(group, page, size)` lists them.
+Handlers of a group must be idempotent. With the memory transport a group is a plain subscriber of this copy.
+
+The **outbox** (`qodalis_cli_databases`) writes an event in the caller's own database transaction and relays it once the transaction commits, so a change and
+its event happen together or not at all.
+
+### Who receives an event: declarations decide
+
+A type nobody declared is `internal`: in-process subscribers get it, no socket does. A plugin that publishes events declares each type with an `audience`
+(`internal`, `authenticated`, `{"permission": ...}` or the user the event names) and a `schema`; only the top-level fields of the schema leave the
+server. Types that must not start a flow or job are declared with `triggers=False`, and those that are not worth keeping in the history with
+`history=False`. Sockets need a ticket whenever the server has sign-in, and an upgrade from another origin gets 403.
+
 ### Run commands and HTTP calls from a plugin
 
 A plugin that acts for a user (a flow, a scheduled job) runs terminal commands and makes HTTP calls through two
@@ -495,6 +549,45 @@ except CliActionError as err:
 - `run_command_action` runs the lines in order and stops at the first non-zero exit code unless `continue_on_error`; `exit_code` is the first non-zero one, `outputs` (the blocks as dicts) and `text` (joined with a newline) are those of every command that ran.
 - `run_http_action`: `method` defaults to `GET`; a string `body` is sent as is, `None` sends none, any other value as JSON (`Content-Type: application/json` unless `headers` set one); `idempotency_key` is sent as `Idempotency-Key`. Only `http` and `https`; every address the name resolves to is checked (no loopback, private or link-local), redirects are not followed (a 3xx is the answer), and `allowed_hosts`, when not empty, must match the host (`*.example.com` matches `sub.example.com`, not `example.com`). The answer has lower-case `headers`, a `body` parsed from JSON when the content type says so (else text) and at most 256 KB of it (`truncated` is `True` beyond). `expect_status` (default `["2xx"]`) lists codes or classes, as strings or numbers; another status is `http_status` and the answer is the error's `output`. `http_blocked` is a refused target, `http_error` a network failure, a cancellation or a timeout (`timeout_ms`, default 30000).
 - `guarded_fetch` (the guarded client the messaging webhook uses; needs `httpx`) lives in the abstractions now; the messaging plugin re-exports it from `qodalis_cli_messaging.builtin_providers`.
+
+## Cache
+
+The server has one cache (`result.cache`, the plugin service `cache`; a plugin gets `context.cache`, already the namespace of its id). Values are JSON
+(serialized on write, parsed on every read, so two readers never share an object); a key is 1 to 512 characters without control characters and its
+**namespace** is the text before the first `:` (`default` without one).
+
+```python
+from qodalis_cli_server_abstractions.cache import CACHE_MISS, CliCacheOptions
+
+cache = context.cache                                   # keys are "<plugin id>:..." underneath
+await cache.set("rates:EUR", rates, CliCacheOptions(ttl=600, tags=["rates"]))
+hit = await cache.get("rates:EUR")                      # CACHE_MISS: not there (None is a value)
+value = await cache.get_or_create("rates:EUR", fetch_rates, CliCacheOptions(ttl=600, stale_while_revalidate=60))
+await cache.delete_by_tag("rates")                      # also delete_by_prefix("rates:"), delete(key)
+cache.invalidate_on("rates:*", lambda event: ["rates"])  # tags to delete when a (broadcast) event arrives
+```
+
+Options: `ttl` (seconds, default `QCLI_CACHE_DEFAULT_TTL`; 0 or less: not stored), `sliding_ttl`, `tags` (at most 16), `stale_while_revalidate`,
+`factory_timeout` (default 30 s). `get_or_create` runs the factory once for concurrent callers (single flight; a shared store adds a lock), a failing
+factory caches nothing, and inside the stale window callers get the old value while one refresh runs. A value read before an invalidation is not stored
+after it. `cache.local` is a second cache that is always this process's memory (5,000 entries, 16 MB); what must not come from a shared store lives there.
+If the service `cache` is failing (see the health routes) the cache behaves as empty.
+
+**Stores.** The default is memory (bounded, least recently used out first). The `qodalis-cli-server-plugin-cache-redis` plugin keeps the cache in Redis
+(`redis`) or in Redis with a small memory in front that the other copies empty through the event `cache:invalidated` (`hybrid`, the default mode; use a
+shared events transport with several copies). One store plugin only. Redis Cluster is not supported.
+
+**HTTP.** `cli_etag`, `cli_weak_etag`, `cli_not_modified`, `cli_send_cached` and `CliCacheControl` answer ETag, `Last-Modified`, `Cache-Control` and 304s.
+`CliResponseCacheMiddleware` stores whole GET answers (key `http:GET:<host>:<path>?<sorted query>|<vary values>`) and never stores or serves a request
+with `Authorization`, `Cookie`, `X-Api-Key` or a signed-in caller, nor an answer that is not a 200, sets a cookie or is `private`, `no-store` or
+`no-cache`; it answers `X-Cache: HIT` or `MISS`, `Age` and 304s. The content plugin's public routes use it (tag `content:articles`).
+
+**What uses it.** The users plugin keeps who a session or token is on `cache.local` for `principal_cache_seconds` (0 to 60, default 10, 0 turns it off);
+the Plugin store's lists (`admin:marketplace:*`, 300 s, `?refresh=1` honoured at most once every 10 s), a data source's schema
+(`data-explorer:schema:<source>`, 600 s) and the weather answers (10 min).
+
+**API and terminal.** Permissions `cache:read` (stats, keys) and `cache:manage` (values, clear). `GET /api/v1/qcli/cache/stats`, `/keys`, `/entry`,
+`POST /clear`; the terminal command `cache stats|keys|get|clear`. Clearing a namespace written `users (local)` clears only the local view.
 
 ## MCP Endpoint
 
@@ -1468,6 +1561,9 @@ Each plugin is a separate package under [`plugins/`](plugins) with its own READM
 | [`qodalis-cli-server-plugin-audit`](plugins/audit/README.md) | `qodalis_cli_audit` | Audit log and its API (`/api/v1/qcli/audit`), in memory or a store of your own |
 | [`qodalis-cli-server-plugin-admin`](plugins/admin/README.md) | `qodalis_cli_admin` | Qodalis Console at `/qcli/admin` and its API (status, configuration through the [config providers](#config-providers), logs) and the `admin` command |
 | [`qodalis-cli-server-plugin-jobs`](plugins/jobs/README.md) | `qodalis_cli_jobs` | Scheduled background jobs with history and logs; per-job `max_concurrent_runs` and overlap policy (skip, queue, cancel), retries holding their slot ([Concurrency](plugins/jobs/README.md#concurrency)) |
+| [`qodalis-cli-server-plugin-events-database`](plugins/events-database/README.md) | `qodalis_cli_events_database` | Events over the server's database: broadcast between copies, groups with retries and dead letters, and the outbox |
+| [`qodalis-cli-server-plugin-events-rabbitmq`](plugins/events-rabbitmq/README.md) | `qodalis_cli_events_rabbitmq` | Events over RabbitMQ: signed CloudEvents, broadcast between copies, groups with retry queues and dead letters in the broker |
+| [`qodalis-cli-server-plugin-cache-redis`](plugins/cache-redis/README.md) | `qodalis_cli_cache_redis` | The server's cache in Redis, shared by every copy, with a two-level mode (memory in front) |
 | [`qodalis-cli-server-plugin-config-redis`](plugins/config-redis/README.md) | `qodalis_cli_config_redis` | `CliRedisConfigStore`: a [config provider](#config-providers)'s settings in Redis, one hash per section, versioned writes checked atomically |
 | [`qodalis-cli-server-plugin-databases`](plugins/databases/README.md) | `qodalis_cli_databases` | The server's PostgreSQL, MySQL, SQL Server and SQLite databases: stats (size, connections, load, largest tables) and versioned schema migrations under a lock with history and runs; the API (`/api/v1/qcli/databases`), terminal `databases`, MCP tools and the Console's Databases page |
 | [`qodalis-cli-server-plugin-content`](plugins/content/README.md) | `qodalis_cli_content` | Articles and news links (slugs with redirects, scheduling, categories, tags, taxonomies, revisions), RSS/Atom feed importers as jobs, moderated comments and a public API with feeds and a sitemap; in memory or in a database of the databases plugin; the API (`/api/v1/qcli/content`, public `/api/qcli/content/public`), terminal `content`, MCP tools and the Console's Content page |
