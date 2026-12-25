@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from importlib.metadata import version
 from typing import Any
 
 from fastapi.testclient import TestClient
@@ -32,7 +33,7 @@ def _host(tmp_path: Any, db: sqlite3.Connection, mount_database: bool = True) ->
 
 def _install_reports(tmp_path: Any, database: str) -> None:
     plugins = str(tmp_path / "data" / "server-plugins")
-    write_installed(plugins, [{"name": "reports", "package": REPORTS_PACKAGE, "version": "1.0.0b56", "integrity": "", "bundled": True}])
+    write_installed(plugins, [{"name": "reports", "package": REPORTS_PACKAGE, "version": version(REPORTS_PACKAGE), "integrity": "", "bundled": True}])
     (tmp_path / "data" / "plugin-settings.json").write_text(json.dumps({"reports": {"settings": {"values": {"database": database}, "version": 1}}}))
 
 
