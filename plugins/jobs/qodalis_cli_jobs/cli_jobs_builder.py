@@ -125,6 +125,7 @@ class CliJobsPlugin:
         if off is not None:
             off()
         self._unregister_subscribers = registrar.register("jobs.events", lambda: self.definitions.event_subscribers())
+        self.definitions.count = lambda job_id, outcome: registrar.count(job_id, outcome, "job")
 
     async def start(self) -> None:
         """Registers the stored jobs and loads the job files; await it to fail early (a source with ``fail_on_error`` that fails, a store that cannot be read)."""

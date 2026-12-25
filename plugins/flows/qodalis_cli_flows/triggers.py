@@ -116,7 +116,10 @@ class FlowTriggers:
                  logger: Any = None, audit: Optional[Callable[[dict[str, Any]], Any]] = None, wake: Optional[Callable[[], None]] = None, timer: Optional[FlowTimer] = None,
                  max_pending: int = MAX_PENDING_STARTS, batch_size: int = INSERT_BATCH_SIZE, index_check_ms: float = INDEX_CHECK_MS,
                  full_reconcile_ms: float = FULL_RECONCILE_MS,
-                 events: Optional[Callable[[str], Any]] = None, permissions_of: Optional[Callable[[str, int], Any]] = None) -> None:
+                 events: Optional[Callable[[str], Any]] = None, permissions_of: Optional[Callable[[str, int], Any]] = None,
+                 count: Optional[Callable[[str, str], None]] = None) -> None:
+        #: Tells the events subscribers service what an event did to a flow (contract 27.1): ``count(flow_id, "started" | "failed")``.
+        self.count = count
         self.store = store
         self.bus = event_bus
         self.clock = clock
@@ -279,7 +282,12 @@ class FlowTriggers:
                 batch = await self._permitted(mine[i:i + self.batch_size], True)
                 flow_ids = list(dict.fromkeys(s.flow_id for s in batch))
                 if batch:
-                    await self.store.insert_runs([s.run for s in batch])
+                    try:
+                        await self.store.insert_runs([s.run for s in batch])
+                    except Exception:
+                        self._count_all(batch, "failed")
+                        raise
+                    self._count_all(batch, "started")
                 try:
                     fresh = await self.store.run_counts(flow_ids)
                     for flow_id in flow_ids:
@@ -295,6 +303,16 @@ class FlowTriggers:
                     self._pending[start.flow_id] = left
                 else:
                     self._pending.pop(start.flow_id, None)
+
+    def _count_all(self, starts: list, outcome: str) -> None:
+        """Counting never fails a delivery."""
+        if self.count is None:
+            return
+        for start in starts:
+            try:
+                self.count(start.flow_id, outcome)
+            except Exception:  # noqa: BLE001
+                pass
 
     def _on_event(self, event: Any, sink: Optional[list[_Pending]] = None) -> None:
         """What the handler does for one event: no store call, no await.  ``sink`` takes the starts (the batch handler writes them); without one they are queued for the writer."""
@@ -488,8 +506,10 @@ class FlowTriggers:
                 flow_ids = list(dict.fromkeys(s.flow_id for s in batch))
                 try:
                     await self.store.insert_runs([s.run for s in batch])
+                    self._count_all(batch, "started")
                 except Exception as err:  # noqa: BLE001
                     self._warn(f"inserting {len(batch)} runs", err)
+                    self._count_all(batch, "failed")
                     for start in batch:
                         self._drop({"id": start.flow_id, "name": start.run["flowName"]})
                 try:

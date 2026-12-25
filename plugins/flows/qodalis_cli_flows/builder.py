@@ -377,6 +377,13 @@ class _Impl:
         if self._unregister_subscribers is not None:
             self._unregister_subscribers()
         self._unregister_subscribers = register_flow_subscribers(registrar, lambda: self.store)
+        self._registrar = registrar
+
+    def count(self, flow_id: str, outcome: str) -> None:
+        """What an event did to a flow (contract 27.1), told to the events subscribers service; nothing until the server gave this plugin its handle."""
+        registrar = getattr(self, "_registrar", None)
+        if registrar is not None and hasattr(registrar, "count"):
+            registrar.count(flow_id, outcome, "flow")
 
     async def prune(self, older_than_ms: float) -> int:
         before = (self.clock() - timedelta(milliseconds=older_than_ms)).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
@@ -756,7 +763,7 @@ class CliFlowsBuilder:
             return list((found or {}).get("definition", {}).get("permissions") or [])
 
         triggers = FlowTriggers(store, bus, self._clock, scheduler=scheduler, logger=self._logger, audit=self._audit, wake=lambda: worker.wake(),
-                                events=catalog_entry, permissions_of=permissions_of)
+                                events=catalog_entry, permissions_of=permissions_of, count=lambda flow_id, outcome: impl.count(flow_id, outcome))
         holder["worker"], holder["triggers"] = worker, triggers
         service = FlowsService(
             store, registry, bus, impl.permissions, audit=self._audit, clock=self._clock, logger=self._logger,
@@ -780,7 +787,7 @@ class CliFlowsBuilder:
         subflow_type = registry.get("control.subflow")
         if subflow_type is not None:
             registry.register(replace(subflow_type, execute=subflows.execute), "flows")
-        waiters = EventWaiters(lambda: service, store, bus, self._clock, self._logger, events=catalog_entry)
+        waiters = EventWaiters(lambda: service, store, bus, self._clock, self._logger, events=catalog_entry, count=lambda flow_id, outcome: impl.count(flow_id, outcome))
         holder["waiters"] = waiters
         wait_type = registry.get("control.waitForEvent")
         if wait_type is not None:
