@@ -11,6 +11,7 @@ fixed width, so they sort and compare as text):
 * run list row: ``id, flowId, flowName, flowVersion (0 for a run of the draft), status, error ({code, message, nodeId?}|None),
   correlationId, hops, cancelRequested, startedBy ({userId, userName}|None), createdAt, startedAt, completedAt``; a run record adds
   ``trigger, input, state {tokens, vars, steps, visits, stepCount}, output, draftDefinition, dedupKey, wakeAt, claimToken, leaseUntil``;
+* action: ``id, name, title, group, definition, revision, createdAt, createdBy, updatedAt, updatedBy``;
 * step: ``runId, seq, nodeId, type, status, visit, attempt, port, input, output, error, startedAt, completedAt``.
 
 Lists never load documents: a flow list row has no draft, a run list row no state, trigger, input or output."""
@@ -222,3 +223,31 @@ class FlowsStore(ABC):
     @abstractmethod
     async def prune_runs(self, before: str, batch_size: int = PRUNE_BATCH_SIZE) -> int:
         """Deletes finished runs completed before ``before``, and their steps, ``batch_size`` runs per transaction; how many runs."""
+
+    # -- custom actions (contract section 7a) -----------------------------------------------------------------------------
+
+    @abstractmethod
+    async def list_actions(self, q: Optional[str] = None, paging: Optional[PageRequest] = None) -> dict[str, Any]:
+        """``{items, total}`` ordered by name; ``q`` matches the name and the title."""
+
+    @abstractmethod
+    async def all_actions(self) -> list[Record]:
+        """Every action (the registry loads them at start and when the stamp moved)."""
+
+    @abstractmethod
+    async def get_action(self, id_or_name: str) -> Optional[Record]: ...
+
+    @abstractmethod
+    async def insert_action(self, action: Record) -> None:
+        """Raises :class:`FlowNameTakenError` when the name is taken."""
+
+    @abstractmethod
+    async def update_action(self, action: Record, expected_revision: int) -> bool:
+        """Writes the action when its revision is still ``expected_revision`` and sets it to ``expected_revision + 1``; False when it moved or is gone."""
+
+    @abstractmethod
+    async def delete_action(self, action_id: str) -> None: ...
+
+    @abstractmethod
+    async def action_stamp(self) -> dict[str, Any]:
+        """One query: ``{count, latest}``: how many actions there are and the latest ``updatedAt`` (another instance's change moves it)."""

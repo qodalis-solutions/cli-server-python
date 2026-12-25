@@ -101,7 +101,7 @@ def _version_of(value: str) -> Any:
     return int(value) if value.isdigit() else float("nan")
 
 
-def create_flows_router(service: FlowsService, registry: Any, ready: Optional[Callable[[], Awaitable[None]]] = None) -> APIRouter:
+def create_flows_router(service: FlowsService, registry: Any, ready: Optional[Callable[[], Awaitable[None]]] = None, actions: Any = None) -> APIRouter:
     router = APIRouter()
     cache: dict[str, Any] = {}
     schema_cache: dict[str, Any] = {}
@@ -147,6 +147,51 @@ def create_flows_router(service: FlowsService, registry: Any, ready: Optional[Ca
         if request.headers.get("if-none-match") == schema_cache["etag"]:
             return Response(status_code=304, headers=headers)
         return Response(content=schema_cache["text"], media_type="application/json", headers=headers)
+
+    if actions is not None:
+        # Custom actions (section 7a), before the flows' ``/{id}`` routes (``actions`` is a reserved flow name)
+        @router.get("/actions")
+        @guarded
+        async def actions_list(request: Request) -> Any:
+            await started()
+            return ok(await actions.list(caller_of(request), query(request)))
+
+        @router.post("/actions/validate")
+        @guarded
+        async def actions_validate(request: Request) -> Any:
+            await started()
+            return ok(await actions.validate(caller_of(request), await _body(request)))
+
+        @router.post("/actions")
+        @guarded
+        async def actions_create(request: Request) -> Any:
+            await started()
+            return ok(await actions.create(caller_of(request), await _body(request)), 201)
+
+        @router.get("/actions/{action_id}")
+        @guarded
+        async def actions_get(action_id: str, request: Request) -> Any:
+            await started()
+            return ok(await actions.get(caller_of(request), action_id))
+
+        @router.put("/actions/{action_id}")
+        @guarded
+        async def actions_update(action_id: str, request: Request) -> Any:
+            await started()
+            return ok(await actions.update(caller_of(request), action_id, await _body(request)))
+
+        @router.delete("/actions/{action_id}")
+        @guarded
+        async def actions_delete(action_id: str, request: Request) -> Any:
+            await started()
+            await actions.remove(caller_of(request), action_id, _flag(request.query_params.get("force")))
+            return Response(status_code=204)
+
+        @router.post("/actions/{action_id}/test")
+        @guarded
+        async def actions_test(action_id: str, request: Request) -> Any:
+            await started()
+            return ok(await actions.test(caller_of(request), action_id, await _body(request)))
 
     @router.get("/sources")
     @guarded
