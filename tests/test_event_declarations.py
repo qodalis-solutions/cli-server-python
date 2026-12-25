@@ -59,5 +59,5 @@ def test_every_type_in_the_readme_event_tables_is_declared():
     assert [t for t in expected if catalog.find(t) is None] == []
     for entry in catalog.all():
         assert entry.description and entry.group
-    assert catalog.find("reports.schedules.changed") is None
-    assert catalog.find("session-kicked") is None
+    # control messages with their own delivery rules are declared too (contract 3A.1)
+    assert catalog.find("session-kicked") is not None

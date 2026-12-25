@@ -11,6 +11,7 @@ import asyncio
 import json
 import os
 import re
+import time
 from typing import Any, Optional
 from urllib.parse import quote
 
@@ -264,6 +265,7 @@ def test_applies_valid_values_given_with_the_install_stored_audited_config_chang
     assert [(e["key"], e["value"], e["source"]) for e in section["entries"]] == [
         ("refreshSeconds", 60, "runtime"), ("columns", ["name", "status"], "default"), ("mode", "full", "runtime"),
     ]
+    time.sleep(0.15)  # the bus delivers on its own task
     assert [(e.type, e.data, e.audience.permission) for e in events] == [(
         "config:changed",
         {
@@ -572,6 +574,7 @@ def test_config_set_validated_by_the_existing_command_versions_audit_and_config_
         'columns | ["id","title"] | string[] | runtime | yes | no',
         "mode | compact | enum | default | yes | no",
     ])
+    time.sleep(0.15)  # the bus delivers on its own task
     assert [(e.type, e.data) for e in events] == [
         ("config:changed", {
             "provider": "console-plugins", "section": "tickets", "keys": ["refreshSeconds"], "version": "1",

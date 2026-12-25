@@ -15,6 +15,8 @@ from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from qodalis_cli import CliServerOptions, CliShellOptions, create_cli_server
+
+from .event_helpers import declare
 from qodalis_cli_users import (
     CliUsersBuilder,
     ExternalAuthResult,
@@ -238,6 +240,7 @@ class TestSocketRecheck:
         time.sleep(0.7)  # several re-checks
         assert state.calls > calls
         # Events need no permission: still open and delivering.
+        declare(client.cli, "marker")
         client.portal.call(client.cli.event_socket_manager.broadcast_message, json.dumps({"type": "marker"}))
         assert json.loads(socket.receive_text())["type"] == "marker"
         _close(ws)
@@ -278,6 +281,7 @@ class TestSocketRecheck:
         client, _ = make_server(state, session_check_interval=self.INTERVAL)
         erin_ws, erin = _open(client, EVENTS, "erin")
         frank_ws, frank = _open(client, EVENTS, "frank")
+        declare(client.cli, "marker")
         state.users["erin"] = "gone"
         assert _until_closed(erin).code == 4401
         client.portal.call(client.cli.event_socket_manager.broadcast_message, json.dumps({"type": "marker"}))

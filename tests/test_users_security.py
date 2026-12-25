@@ -10,6 +10,7 @@ import threading
 from typing import Any
 
 import pytest
+from starlette.testclient import WebSocketDenialResponse
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 from httpx import ASGITransport, AsyncClient
@@ -385,10 +386,10 @@ class TestWithoutUsersPlugin:
     def test_ws_origin_check_without_users(self):
         result, _ = _build(allowed_origins=[ALLOWED])
         with TestClient(result.app) as c:
-            with c.websocket_connect("/ws/qcli/events", headers={"origin": "http://evil.test"}) as ws:
-                with pytest.raises(WebSocketDisconnect) as exc:
-                    ws.receive_text()
-                assert exc.value.code == 4403
+            with pytest.raises(WebSocketDenialResponse) as exc:
+                with c.websocket_connect("/ws/qcli/events", headers={"origin": "http://evil.test"}):
+                    pass
+            assert exc.value.status_code == 403
             with c.websocket_connect("/ws/qcli/events", headers={"origin": ALLOWED}) as ws:
                 assert json.loads(ws.receive_text())["type"] == "connected"
             # Non-browser clients send no Origin at all: accepted
@@ -399,6 +400,16 @@ class TestWithoutUsersPlugin:
 # =========================================================================
 # B2 — WebSockets
 # =========================================================================
+
+
+def _ws_refused_with(client: TestClient, url: str, status: int, origin: str = ALLOWED) -> None:
+    """The upgrade is refused before the handshake with this HTTP status."""
+    from starlette.testclient import WebSocketDenialResponse
+
+    with pytest.raises(WebSocketDenialResponse) as exc:
+        with client.websocket_connect(url, headers={"origin": origin}):
+            pass
+    assert exc.value.status_code == status
 
 
 def _ws_closed_with(client: TestClient, url: str, code: int, origin: str = ALLOWED) -> None:
@@ -450,7 +461,7 @@ class TestWebSockets:
 
     def test_origin_checked(self, srv: Server):
         ticket = srv.ticket(srv.root)
-        _ws_closed_with(srv.c, f"/ws/qcli/events?ticket={ticket}", 4403, origin="http://evil.test")
+        _ws_refused_with(srv.c, f"/ws/qcli/events?ticket={ticket}", 403, origin="http://evil.test")
 
     def test_logs_requires_logs_read(self, srv: Server):
         plain = srv.user("alice")
@@ -1305,10 +1316,11 @@ class TestSameOrigin:
         with TestClient(result.app) as c:
             with c.websocket_connect("/ws/qcli/events", headers={"origin": SELF}) as ws:
                 assert json.loads(ws.receive_text())["type"] == "connected"
-            with c.websocket_connect("/ws/qcli/events", headers={"origin": "http://testserver:9"}) as ws:
-                with pytest.raises(WebSocketDisconnect) as exc:
-                    ws.receive_text()
-                assert exc.value.code == 4403
+            # another origin is refused before the handshake (HTTP 403)
+            with pytest.raises(WebSocketDenialResponse) as exc:
+                with c.websocket_connect("/ws/qcli/events", headers={"origin": "http://testserver:9"}):
+                    pass
+            assert exc.value.status_code == 403
 
     def test_ws_same_origin_with_ticket(self, srv: Server):
         ticket = srv.ticket(srv.root)

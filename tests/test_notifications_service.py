@@ -231,7 +231,9 @@ def test_refuses_invalid_input():
 
 
 async def test_publishes_notification_changed_with_the_item_to_the_permission_or_the_user():
-    bus = CliEventBus()
+    from .event_helpers import bus_with_core_events
+
+    bus = bus_with_core_events()
     events = []
     bus.subscribe(CLI_NOTIFICATION_CHANGED_EVENT, events.append)
     s = CliNotificationService(event_bus=lambda: bus)
@@ -241,12 +243,13 @@ async def test_publishes_notification_changed_with_the_item_to_the_permission_or
     s.notify(note("b"))
     s.mark_all_read(BOB)
     await _settle()
-    assert [(e.data["action"], e.audience.permission, e.audience.user_id) for e in events] == [
-        ("created", "admin:access", None),
-        ("read", None, "alice"),
-        ("resolved", "admin:access", None),
-        ("created", None, None),
-        ("read-all", None, "bob"),
+    # declared authenticated, narrowed by the publish to the notification's own audience
+    assert [(e.data["action"], e.audience.authenticated, e.audience.narrow) for e in events] == [
+        ("created", True, {"permission": "admin:access"}),
+        ("read", True, {"userId": "alice"}),
+        ("resolved", True, {"permission": "admin:access"}),
+        ("created", True, None),
+        ("read-all", True, {"userId": "bob"}),
     ]
     assert events[0].data["item"]["id"] == n["id"] and events[0].data["item"]["title"] == "Title a"
     assert "readBy" not in events[0].data["item"]

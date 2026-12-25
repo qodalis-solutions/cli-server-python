@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 
 from qodalis_cli import (
     CliEvent,
+    CliEventPublishOptions,
     CliEventAudience,
     CliEventBus,
     CliServerOptions,
@@ -22,11 +23,13 @@ from qodalis_cli import (
     cli_event_pattern_matches,
     create_cli_server,
 )
+from qodalis_cli.events import EVENTS_CATALOG_SERVICE, CliEventCatalog
+from qodalis_cli_server_abstractions import CliEventDeclaration, event_fields
 from .demo_processors import CliEchoCommandProcessor
 from qodalis_cli.filesystem.event_publishing_provider import EventPublishingFileStorageProvider
 from qodalis_cli_audit import AuditEntry, CliAuditBuilder
 from qodalis_cli_jobs import CliJobScheduler, CliJobsBuilder, InMemoryJobStorageProvider
-from qodalis_cli_server_abstractions import CliCommandProcessor, ICliStreamCommandProcessor
+from qodalis_cli_server_abstractions import CliCommandProcessor, ICliStreamCommandProcessor, cli_event_bus_with_source
 from qodalis_cli_server_abstractions.jobs import CliJobOptions, ICliJob
 from qodalis_cli_users import CliUsersBuilder
 from qodalis_cli_admin import AdminBuildDeps, CliAdminBuilder
@@ -36,6 +39,15 @@ EVENTS = "/ws/v1/qcli/events"
 MCP = "/api/qcli/mcp"
 ROOT_PASS = "rootpass1"
 ISO_UTC = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$")
+
+
+def declare(result: Any, event_type: str, audience: Any, *fields: str) -> None:
+    """Declares a test type in the server's catalog (an undeclared type is internal and reaches no socket)."""
+    catalog = result.builder.plugin_services.get(EVENTS_CATALOG_SERVICE)
+    catalog.add("tests", [CliEventDeclaration(
+        event_type, f"test event {event_type}", "Tests", audience=audience, publishable=True,
+        schema=event_fields(*fields) if fields else None,
+    )])
 
 
 def _h(token: str | None) -> dict[str, str]:
@@ -116,30 +128,40 @@ class TestBus:
         assert "sync boom" in caplog.text and "async boom" in caplog.text
 
     async def test_event_shape_and_flat_wire_format(self):
-        bus = CliEventBus()
+        catalog = CliEventCatalog()
+        catalog.add("tests", [CliEventDeclaration("job:completed", "done", "Jobs", audience={"permission": "jobs:read"}, schema=event_fields({"jobId": "string", "duration": "number"}))])
+        bus = CliEventBus(catalog=lambda: catalog)
         events: list[CliEvent] = []
         bus.subscribe("*", events.append)
-        audience = CliEventAudience(permission="jobs:read", user_id="u1")
-        await bus.publish("job:completed", {"jobId": "a", "duration": 5, "type": "ignored"}, audience)
+        await bus.publish("job:completed", {"jobId": "a", "duration": 5, "type": "ignored"}, CliEventAudience(user_id="u1"), options=CliEventPublishOptions(source="tests"))
 
         event = events[0]
         assert event.type == "job:completed"
         assert ISO_UTC.match(event.timestamp), event.timestamp
         assert event.data == {"jobId": "a", "duration": 5}
-        assert event.audience == audience
+        # the declaration decides who: the permission; the publisher's user only narrows
+        assert event.audience.permission == "jobs:read"
+        assert event.audience.narrow == {"userId": "u1"}
         assert event.to_message() == {
             "type": "job:completed", "timestamp": event.timestamp, "jobId": "a", "duration": 5,
         }
 
-    async def test_publisher_timestamp_is_kept(self):
-        bus = CliEventBus()
+    async def test_an_undeclared_type_is_internal(self):
+        bus = CliEventBus(catalog=lambda: CliEventCatalog())
         events: list[CliEvent] = []
         bus.subscribe("*", events.append)
         await bus.publish("a:b", {"timestamp": "2026-11-06T10:15:00.000Z"})
         await bus.publish("a:b")
         assert events[0].timestamp == "2026-11-06T10:15:00.000Z"
         assert events[0].data == {}
-        assert events[1].audience.is_everyone
+        assert events[1].audience.internal
+
+    async def test_publisher_timestamp_is_kept(self):
+        bus = CliEventBus()
+        events: list[CliEvent] = []
+        bus.subscribe("*", events.append)
+        await bus.publish("a:b", {"timestamp": "2026-11-06T10:15:00.000Z"})
+        assert events[0].timestamp == "2026-11-06T10:15:00.000Z"
 
     def test_audience_helpers(self):
         assert CliEventAudience.everyone().is_everyone
@@ -180,16 +202,22 @@ def _types(messages: list[dict[str, Any]], prefix: str = "test:") -> list[str]:
 
 
 class TestUnprotectedDelivery:
-    def test_every_event_reaches_every_socket(self):
+    def test_every_declared_event_reaches_every_socket(self):
         result = create_cli_server()
+        declare(result, "test:everyone", "authenticated", "n")
+        declare(result, "test:permission", {"permission": "jobs:read"}, "n")
+        declare(result, "test:user", {"user": True}, "n")
+        declare(result, MARKER, "authenticated")
         with TestClient(result.app) as client:
             with client.websocket_connect(EVENTS) as a, client.websocket_connect("/ws/qcli/events") as b:
                 for ws in (a, b):
                     assert json.loads(ws.receive_text()) == {"type": "connected"}
                 bus = result.event_bus
-                _publish(client, bus, "test:everyone", {"n": 1})
-                _publish(client, bus, "test:permission", {"n": 2}, CliEventAudience(permission="jobs:read"))
-                _publish(client, bus, "test:user", {"n": 3}, CliEventAudience(user_id="u1"))
+                _publish(client, bus, "test:everyone", {"n": "1"})
+                _publish(client, bus, "test:permission", {"n": "2"})
+                _publish(client, bus, "test:user", {"n": "3"}, CliEventAudience(user_id="u1"))
+                # a type nobody declared is internal: no socket receives it
+                _publish(client, bus, "test:undeclared", {"n": "4"})
                 _publish(client, bus, MARKER)
                 for ws in (a, b):
                     messages = _received(ws)
@@ -198,13 +226,18 @@ class TestUnprotectedDelivery:
                     assert set(first) == {"type", "timestamp", "n"}
                     assert ISO_UTC.match(first["timestamp"])
 
-    def test_broadcast_message_still_works(self):
+    def test_broadcast_message_goes_through_the_bus(self):
         result = create_cli_server()
+        declare(result, "test:legacy", "authenticated")
         with TestClient(result.app) as client:
             with client.websocket_connect(EVENTS) as ws:
                 ws.receive_text()
-                client.portal.call(result.event_socket_manager.broadcast_message, '{"type":"legacy"}')
-                assert json.loads(ws.receive_text()) == {"type": "legacy"}
+                client.portal.call(result.event_socket_manager.broadcast_message, '{"type":"test:legacy"}')
+                assert json.loads(ws.receive_text())["type"] == "test:legacy"
+                # an undeclared type reaches nobody
+                client.portal.call(result.event_socket_manager.broadcast_message, '{"type":"test:not-declared"}')
+                client.portal.call(result.event_socket_manager.broadcast_message, '{"type":"test:legacy"}')
+                assert json.loads(ws.receive_text())["type"] == "test:legacy"
 
 
 class _Server:
@@ -260,6 +293,7 @@ def _protected_server(**opts: Any):
 @pytest.fixture()
 def srv():
     result, users = _protected_server(mcp=True)
+    declare(result, MARKER, "authenticated")
     with TestClient(result.app) as client:
         yield _Server(client, result, users)
 
@@ -268,6 +302,10 @@ class TestAudienceDelivery:
     def test_permission_user_and_either_or(self, srv: _Server):
         alice = srv.create_user("alice", ["jobs:read"])
         bob = srv.create_user("bob")
+        declare(srv.result, "test:everyone", "authenticated")
+        declare(srv.result, "test:jobs", {"permission": "jobs:read"})
+        declare(srv.result, "test:user", {"user": True})
+        declare(srv.result, "test:either", {"permission": "jobs:read", "user": True})
         tokens = {"root": srv.root, "alice": srv.login("alice"), "bob": srv.login("bob")}
         with srv.events(tokens["root"]) as root_ws, srv.events(tokens["alice"]) as alice_ws, \
                 srv.events(tokens["bob"]) as bob_ws:
@@ -275,16 +313,18 @@ class TestAudienceDelivery:
             for ws in sockets.values():
                 assert json.loads(ws.receive_text())["type"] == "connected"
             srv.publish("test:everyone")
-            srv.publish("test:jobs", audience=CliEventAudience(permission="jobs:read"))
-            srv.publish("test:bob", audience=CliEventAudience(user_id=bob["id"]))
-            srv.publish("test:alice", audience=CliEventAudience(user_id=alice["id"]))
-            srv.publish("test:either", audience=CliEventAudience(permission="jobs:read", user_id=bob["id"]))
+            srv.publish("test:jobs")
+            srv.publish("test:user", audience=CliEventAudience(user_id=bob["id"]))
+            srv.publish("test:user", audience=CliEventAudience(user_id=alice["id"]))
+            srv.publish("test:either", audience=CliEventAudience(user_id=bob["id"]))
+            # a user type without a user goes to no socket
+            srv.publish("test:user")
             srv.publish(MARKER)
             received = {name: _types(_received(ws)) for name, ws in sockets.items()}
 
         assert received["root"] == ["test:everyone", "test:jobs", "test:either"]
-        assert received["alice"] == ["test:everyone", "test:jobs", "test:alice", "test:either"]
-        assert received["bob"] == ["test:everyone", "test:bob", "test:either"]
+        assert received["alice"] == ["test:everyone", "test:jobs", "test:user", "test:either"]
+        assert received["bob"] == ["test:everyone", "test:user", "test:either"]
 
     def test_catalog_events_respect_their_audience(self, srv: _Server):
         srv.create_user("bob")
@@ -583,8 +623,12 @@ async def _until(rec: Recorder, event_type: str, count: int = 1) -> None:
 
 class TestJobsEvents:
     def _scheduler(self) -> tuple[CliJobScheduler, Recorder]:
-        bus = CliEventBus()
-        return CliJobScheduler(InMemoryJobStorageProvider(), event_bus=bus), Recorder(bus)
+        from qodalis_cli_jobs.events import JOBS_EVENTS
+
+        catalog = CliEventCatalog()
+        catalog.add("jobs", JOBS_EVENTS)
+        bus = CliEventBus(catalog=lambda: catalog)
+        return CliJobScheduler(InMemoryJobStorageProvider(), event_bus=cli_event_bus_with_source(bus, "jobs")), Recorder(bus)
 
     async def test_run_events(self):
         scheduler, rec = self._scheduler()
@@ -592,7 +636,7 @@ class TestJobsEvents:
         await scheduler.trigger("quick")
         await _until(rec, "job:completed")
         assert [e.type for e in rec.events] == ["job:triggered", "job:started", "job:completed"]
-        assert all(e.audience == CliEventAudience(permission="jobs:read") for e in rec.events)
+        assert all(e.audience.permission == "jobs:read" for e in rec.events)
         started, completed = rec.one("job:started"), rec.one("job:completed")
         assert started.data.keys() == {"jobId", "executionId"}
         assert completed.data["executionId"] == started.data["executionId"]
@@ -755,6 +799,7 @@ async def _settle() -> None:
 class TestSocketFanOut:
     async def test_publish_does_not_wait_on_a_slow_socket(self):
         result = create_cli_server()
+        declare(result, "test:n", "authenticated", "n")
         manager, bus = result.event_socket_manager, result.event_bus
         slow, fast = FakeSocket(stalled=True), FakeSocket()
         tasks = [await _connect(manager, slow), await _connect(manager, fast)]
@@ -774,8 +819,15 @@ class TestSocketFanOut:
         assert manager.get_clients() == []
 
     async def test_authentication_state_is_read_on_every_event(self):
-        manager = create_cli_server().event_socket_manager
-        bus = CliEventBus()
+        result = create_cli_server()
+        manager = result.event_socket_manager
+        catalog = CliEventCatalog()
+        catalog.add("tests", [
+            CliEventDeclaration("test:open", "open", "Tests", audience={"permission": "jobs:read"}, publishable=True),
+            CliEventDeclaration("test:scoped", "scoped", "Tests", audience={"permission": "jobs:read"}, publishable=True),
+            CliEventDeclaration("test:everyone", "all", "Tests", audience="authenticated", publishable=True),
+        ])
+        bus = CliEventBus(catalog=lambda: catalog)
         manager.attach(bus)
         anonymous, alice = FakeSocket(), FakeSocket()
         tasks = [
@@ -785,12 +837,13 @@ class TestSocketFanOut:
         required = False
         manager.set_authentication_required(lambda: required)
 
-        await bus.publish("test:open", audience=CliEventAudience(permission="jobs:read"))
+        await bus.publish("test:open")
         required = True
-        await bus.publish("test:scoped", audience=CliEventAudience(permission="jobs:read"))
+        await bus.publish("test:scoped")
         await bus.publish("test:everyone")
         await _settle()
-        assert anonymous.types() == ["connected", "test:open", "test:everyone"]
+        # once sign-in is required, an anonymous socket gets nothing declared for signed-in people
+        assert anonymous.types() == ["connected", "test:open"]
         assert alice.types() == ["connected", "test:open", "test:scoped", "test:everyone"]
         for socket in (anonymous, alice):
             await socket.close()

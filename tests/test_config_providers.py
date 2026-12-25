@@ -17,6 +17,7 @@ import sys
 from typing import Any
 
 import pytest
+from starlette.testclient import WebSocketDenialResponse
 from fastapi.testclient import TestClient
 from httpx import ASGITransport, AsyncClient
 from starlette.websockets import WebSocketDisconnect
@@ -293,10 +294,11 @@ class TestCors:
     def test_websocket_upgrades_follow_the_live_list(self) -> None:
         cli = create_cli_server(CliServerOptions(allowed_origins=["https://old.example"]))
         with TestClient(cli.app) as c:
-            with c.websocket_connect("/ws/v1/qcli/events", headers={"origin": ORIGIN}) as ws:
-                with pytest.raises(WebSocketDisconnect) as exc:
-                    ws.receive_text()
-            assert exc.value.code == 4403
+            # an origin that is not listed is refused before the handshake (HTTP 403)
+            with pytest.raises(WebSocketDenialResponse) as exc:
+                with c.websocket_connect("/ws/v1/qcli/events", headers={"origin": ORIGIN}):
+                    pass
+            assert exc.value.status_code == 403
             asyncio.run(cli.config.update("cors", "cors", {"changes": {"allowedOrigins": [ORIGIN]}}, ALL))
             with c.websocket_connect("/ws/v1/qcli/events", headers={"origin": ORIGIN}) as ws:
                 assert json.loads(ws.receive_text())["type"] == "connected"

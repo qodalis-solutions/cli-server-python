@@ -13,6 +13,7 @@ import pytest
 
 from qodalis_cli.config import CliConfigRegistry, CliConfigService, to_cli_config_entry_view, to_cli_config_section_view
 from qodalis_cli.services.cli_event_bus import CliEventBus
+from .event_helpers import bus_with_core_events
 from qodalis_cli_server_abstractions.audit import AuditEntry
 from qodalis_cli_server_abstractions.config import (
     CliConfigCaller,
@@ -88,7 +89,7 @@ class Setup:
         self.registry.start()
         self.audits: list[AuditEntry] = []
         self.events: list[Any] = []
-        bus = CliEventBus()
+        bus = bus_with_core_events()
         bus.subscribe("config:*", lambda e: self.events.append(e))
 
         async def sink(entry: AuditEntry) -> None:
@@ -544,7 +545,7 @@ class TestAuditAndEvent:
         registry.add(app())
         audits: list[AuditEntry] = []
         events: list[Any] = []
-        bus = CliEventBus()
+        bus = bus_with_core_events()
         bus.subscribe("config:*", lambda e: events.append(e))
 
         async def sink(e: AuditEntry) -> None:

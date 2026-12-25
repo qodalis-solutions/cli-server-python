@@ -470,7 +470,7 @@ class TestSplitApiAndWorker:
         bus = CliEventBus()
         h = await harnesses(configure=lambda b, _h: b.use_store(store).background(False))
         h.service.attach_event_bus(bus)
-        assert bus._subscriptions == []  # type: ignore[attr-defined]
+        assert bus._handlers == []  # type: ignore[attr-defined]
         assert h.service._tasks == []  # noqa: SLF001
         await h.api("get", "/sales/export?format=json")
         h.clock.now = datetime(2027, 3, 1, tzinfo=timezone.utc)
@@ -483,9 +483,9 @@ class TestSplitApiAndWorker:
         h = await harnesses()
         h.service.attach_event_bus(bus)
         h.service.attach_event_bus(bus)
-        assert len(bus._subscriptions) == 1  # type: ignore[attr-defined]
+        assert len(bus._handlers) == 1  # type: ignore[attr-defined]
         h.service.dispose()
-        assert bus._subscriptions == []  # type: ignore[attr-defined]
+        assert bus._handlers == []  # type: ignore[attr-defined]
 
 
 class TestRetention:

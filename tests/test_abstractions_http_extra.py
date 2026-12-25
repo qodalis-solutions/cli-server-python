@@ -17,4 +17,4 @@ def test_server_restarting_is_declared_for_admin_access():
     from qodalis_cli.events.core_declarations import CORE_EVENT_DECLARATIONS as declarations
 
     by_name = {d.type: d for d in declarations}
-    assert by_name["server:restarting"].permission == "admin:access"
+    assert by_name["server:restarting"].audience == {"permission": "admin:access"}

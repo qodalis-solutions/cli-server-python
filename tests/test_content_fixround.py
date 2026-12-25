@@ -201,7 +201,8 @@ async def test_jobs_are_named_and_tagged_per_spec_and_scheduler_unregister():
         assert jobs["content-publish-scheduled"]["tags"] == ["content"]
         assert jobs["content-import:nm"]["name"] == "Content: import ECB rates" and jobs["content-import:nm"]["tags"] == ["content", "import"]
         scheduler = result.builder.plugin_services.get("jobs.scheduler")
-        assert await scheduler.unregister("content-import:nm") is True and await scheduler.unregister("content-import:nm") is False
+        # the scheduler belongs to the server's loop: unregister on it
+        assert client.portal.call(scheduler.unregister, "content-import:nm") is True and client.portal.call(scheduler.unregister, "content-import:nm") is False
         assert "content-import:nm" not in {j["id"] for j in client.get("/api/v1/qcli/jobs").json()}
 
 
