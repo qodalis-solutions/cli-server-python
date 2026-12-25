@@ -373,7 +373,7 @@ class CliJobsBuilder:
             flows=lambda: self._flows() if self._flows else service("flows"),
             notifications=lambda: self._notifications() if self._notifications else impl.notifications,
             http_allowed_hosts=self._http_allowed_hosts, fetch=self._fetch)
-        definitions = JobDefinitionsService(scheduler, impl.store, deps, lambda: scheduler.event_bus, audit=self._audit)
+        definitions = JobDefinitionsService(scheduler, impl.store, deps, lambda: scheduler.event_bus, audit=self._audit, events=lambda: service("events.catalog"))
         sources = JobFileSources(definitions, notifications=deps.notifications, event_bus=lambda: scheduler.event_bus, logger=self._logger,
                                  watch_debounce_ms=self._source_debounce_ms, timer=self._source_timer)
         for source in self._file_sources:
