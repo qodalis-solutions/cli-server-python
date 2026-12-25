@@ -399,6 +399,35 @@ async def test_a_change_signalled_during_the_first_load_is_not_missed_exactly_on
     h.sync.dispose()
 
 
+async def test_a_reload_during_the_first_loads_waits_for_them_the_first_source_added_wins_the_name():
+    timer = FakeTimer()
+    h = Harness(debounce=10, timer=timer)
+    gate = asyncio.Event()
+
+    class Held(ListSource):
+        async def load(self, ctx: Any) -> Any:
+            await gate.wait()
+            return self.state["items"]
+
+    one = Held("one", {"items": items(("a", "1", "a.yaml"))})
+    two = ListSource("two", {"items": items(("a", "2", "b.yaml"))}, fail_on_error=False)
+    h.sync.add(one)
+    h.sync.add(two)
+    started = asyncio.ensure_future(h.sync.start())
+    await timer.advance(0)
+    two.emit()
+    await timer.advance(50)
+    await asyncio.sleep(0)
+    gate.set()
+    await started
+    await timer.advance(50)
+    await asyncio.sleep(0.01)
+    assert [d.key for d in h.sync.definitions_of("one")] == ["a"]
+    assert h.sync.definitions_of("two") == []
+    assert any("is also defined by source one" in e["message"] for e in h.errors)
+    h.sync.dispose()
+
+
 async def test_a_failing_first_load_leaves_no_watcher_armed():
     h = Harness()
     source = ListSource("s", {"items": [], "fail": RuntimeError("boom")})

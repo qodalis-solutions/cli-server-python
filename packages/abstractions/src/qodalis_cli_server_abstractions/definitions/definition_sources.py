@@ -177,6 +177,7 @@ class DefinitionSourceSync(Generic[TItem, T]):
         self.timer = timer or REAL_DEFINITION_TIMER
         self._entries: dict[str, _Entry[TItem, T]] = {}
         self._started = False
+        self._first_loads: Optional[asyncio.Event] = None
         self._logged: dict[str, str] = {}
         self._tasks: set["asyncio.Task[Any]"] = set()
 
@@ -239,13 +240,24 @@ class DefinitionSourceSync(Generic[TItem, T]):
         # next edit.  A signal that arrives during the load is debounced into one more load queued after it.
         for entry in self._entries.values():
             self._watch(entry)
+        self._first_loads = asyncio.Event()
         try:
             for entry in list(self._entries.values()):
                 await self._load(entry, True)
         except BaseException:
             self.dispose()
             raise
+        finally:
+            # A reload that arrived during the first loads (a watcher, a poll, a manual one) goes on now: the first source added won its names
+            self._first_loads.set()
+            self._first_loads = None
         self._started = True
+
+    async def _after_first_loads(self) -> None:
+        """A load that is asked for while ``start`` does the first loads waits for them (outside the source's own queue: the first loads would wait behind it)."""
+        gate = self._first_loads
+        if gate is not None:
+            await gate.wait()
 
     @property
     def has_started(self) -> bool:
@@ -274,7 +286,7 @@ class DefinitionSourceSync(Generic[TItem, T]):
 
             def fire() -> None:
                 entry.debounce = None
-                task = asyncio.ensure_future(self._load(entry, False))
+                task = asyncio.ensure_future(self._deferred_load(entry))
                 self._tasks.add(task)
                 task.add_done_callback(lambda t: (self._tasks.discard(t), t.exception() if not t.cancelled() else None))
 
@@ -327,10 +339,15 @@ class DefinitionSourceSync(Generic[TItem, T]):
         entry = self._entries.get(source_id)
         if entry is None:
             raise DefinitionSourceNotFoundError(source_id)
+        await self._after_first_loads()
         await self._load(entry, False)
         if entry.error:
             raise DefinitionReloadError(entry.error[0], source_id)
         return self._state(entry)
+
+    async def _deferred_load(self, entry: _Entry[TItem, T]) -> None:
+        await self._after_first_loads()
+        await self._load(entry, False)
 
     async def _load(self, entry: _Entry[TItem, T], startup: bool) -> None:
         # Loads of one source never overlap: a signal during a slow load runs after it
