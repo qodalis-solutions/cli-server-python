@@ -152,4 +152,6 @@ CORE_PERMISSIONS: tuple[CliPermission, ...] = (
     _core("events:read", "Events", "See the events page: the catalog, history and transport"),
     _core("events:publish", "Events", "Publish an event on the server (events publish)"),
     _core("events:admin", "Events", "Dead letters, replay and discard, connections, custom event types and internal events in the history"),
+    _core("cache:read", "Cache", "See the cache: its size, counters and keys"),
+    _core("cache:manage", "Cache", "See cache values and clear cache entries"),
 )

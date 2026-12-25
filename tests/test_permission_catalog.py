@@ -43,6 +43,8 @@ CORE_NAMES = [
     "events:read",
     "events:publish",
     "events:admin",
+    "cache:read",
+    "cache:manage",
 ]
 
 RATES = CliPermission(name="rates:read", description="Official exchange rates", group="Rates")

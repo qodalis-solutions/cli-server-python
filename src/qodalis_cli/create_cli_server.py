@@ -62,11 +62,16 @@ from qodalis_cli_server_abstractions.config import create_custom_config_provider
 from qodalis_cli_filesystem.providers.os_provider import OsFileStorageProvider, OsProviderOptions
 
 from .controllers import create_cli_router, create_cli_version_router
+from .cache import CliCache
+from .services.cli_command_executor_service import get_cli_caller
+from .controllers.cache_controller import create_cache_router
 from .controllers.events_controller import create_events_router
+from qodalis_cli_server_abstractions.cache import CACHE_SERVICE, DEFAULT_CACHE_MAX_BYTES, DEFAULT_CACHE_MAX_ENTRIES, DEFAULT_CACHE_MAX_ENTRY_BYTES, DEFAULT_CACHE_TTL_SECONDS, MemoryCacheStore
 from .events import CORE_EVENT_DECLARATIONS, EVENTS_CATALOG_SERVICE, CliEventCatalog
 from .events.custom_types import CustomEventTypes
 from .hosts import AllowedHostsMiddleware, HostPolicy, parse_allowed_hosts
 from .models.cli_installed_plugin import distribution_of
+from .processors.cache_processor import CliCacheCommandProcessor
 from .processors.events_processor import CliEventsCommandProcessor
 from .services.cli_plugin_command_executor import CliPluginCommandExecutorService
 from .console_modules import data_explorer_page, filesystem_page
@@ -211,6 +216,10 @@ class CliServerOptions:
     #: ``{"transport": "memory" | "database" | "rabbitmq"}``: the transport events travel over (env ``QCLI_EVENTS_TRANSPORT``); the last two need
     #: their plugin mounted.
     events: dict[str, Any] | None = None
+    #: The cache (contract section 11): ``{"backend": "memory" | "redis" | "hybrid", "max_entries", "max_bytes", "default_ttl", "max_entry_bytes"}``.  The backend
+    #: is the mounted store plugin (``cache-redis``) when unset, else memory (env ``QCLI_CACHE_BACKEND``, ``QCLI_CACHE_MAX_ENTRIES``,
+    #: ``QCLI_CACHE_MAX_BYTES``, ``QCLI_CACHE_DEFAULT_TTL``).
+    cache: dict[str, Any] | None = None
     #: The id of this server copy (default: env ``QCLI_INSTANCE_ID``, else a new UUID per start); sent in the v2 events ``hello``.
     instance_id: str | None = None
     #: Names one deployment where copies share a Redis or a broker (letters, digits, ``-``, ``_``, at most 32; env ``QCLI_DEPLOYMENT_ID``).
@@ -327,6 +336,11 @@ class CliServerResult:
     event_bus: CliEventBus = field(default_factory=CliEventBus)
     #: The plugin that set the event transport (at most one).
     event_transport_owner: list = field(default_factory=list)
+    #: The server's cache (the plugin service ``cache``): JSON values, namespaces, tags, single-flight ``get_or_create``.
+    cache: Any = None
+    #: The plugin that set the cache store (at most one) and the backend the options or ``QCLI_CACHE_BACKEND`` name.
+    cache_store_owner: list = field(default_factory=list)
+    wanted_cache_backend: str = ""
     #: Path prefixes of the CLI's own routes: the core's API and sockets, the
     #: custom ``base_path`` and the prefixes (API and Console) of every
     #: plugin mounted with :meth:`mount_plugin`.  Anything else the app
@@ -507,6 +521,19 @@ class CliServerResult:
                 raise ValueError(f"the event transport is set by {plugin_source} and by {self.event_transport_owner[0]}: only one plugin may provide it")
             self.event_transport_owner.append(plugin_source)
             self.event_bus.use_transport(transport)
+
+        # A plugin that brings the cache store (``cache_store``: cache-redis); one store per server, ``QCLI_CACHE_BACKEND=memory`` ignores it
+        cache_store = getattr(plugin, "cache_store", None)
+        if cache_store is not None:
+            if self.cache_store_owner:
+                raise ValueError(f"{plugin_source} sets the cache store, which {self.cache_store_owner[0]} already set")
+            self.cache_store_owner.append(plugin_source)
+            if self.wanted_cache_backend != "memory" and self.cache is not None:
+                self.cache.use_store(cache_store)
+        set_cache = getattr(plugin, "set_cache", None)
+        if callable(set_cache) and self.cache is not None:
+            name = re.sub(r"[^a-z0-9._-]", "-", re.sub(r"^(qodalis-cli-server-plugin-|qodalis_cli_)", "", plugin_source), flags=re.IGNORECASE) or "plugin"
+            set_cache(self.cache.namespace_for(name, plugin_source))
 
         prefix = getattr(plugin, "prefix", None)
         router = getattr(plugin, "router", None)
@@ -892,6 +919,37 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
     custom_event_types = CustomEventTypes(event_catalog, lambda: builder.config_registry.default_store, audit_event)
     event_bus = CliEventBus(catalog=lambda: event_catalog, instance_id=instance_id, health=_EventsHealth())
     event_socket_manager = CliEventSocketManager(sockets=opts.sockets, instance_id=instance_id)
+    cache_options = opts.cache or {}
+    wanted_cache_backend = (cache_options.get("backend") or os.environ.get("QCLI_CACHE_BACKEND", "")).strip().lower()
+
+    def _env_number(name: str) -> float | None:
+        raw = os.environ.get(name, "").strip()
+        try:
+            return float(raw) if raw else None
+        except ValueError:
+            return None
+
+    cache_failing = [False]
+
+    def _cache_ok() -> None:
+        if cache_failing[0]:
+            cache_failing[0] = False
+            builder.service_health.report_ok("cache")
+
+    def _cache_failing(message: str) -> None:
+        cache_failing[0] = True
+        builder.service_health.report_failure("cache", message)
+
+    def _positive(value: Any, fallback: Any) -> Any:
+        return value if value is not None and value > 0 else fallback
+
+    cache = CliCache(
+        MemoryCacheStore(max_entries=int(_positive(cache_options.get("max_entries") or _env_number("QCLI_CACHE_MAX_ENTRIES"), DEFAULT_CACHE_MAX_ENTRIES)),
+                         max_bytes=int(_positive(cache_options.get("max_bytes") or _env_number("QCLI_CACHE_MAX_BYTES"), DEFAULT_CACHE_MAX_BYTES))),
+        default_ttl=_positive(cache_options.get("default_ttl") or _env_number("QCLI_CACHE_DEFAULT_TTL"), DEFAULT_CACHE_TTL_SECONDS),
+        max_entry_bytes=int(_positive(cache_options.get("max_entry_bytes"), DEFAULT_CACHE_MAX_ENTRY_BYTES)),
+        health_ok=_cache_ok, health_failing=_cache_failing,
+    )
     event_socket_manager.set_trust_proxy(bool(opts.shell.trust_proxy))
     event_socket_manager.set_event_bus(event_bus)
     event_socket_manager.set_schema_lookup(lambda type_: (lambda e: e.schema if e else None)(event_catalog.find(type_)))
@@ -949,6 +1007,9 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
         if wanted_transport in ("database", "rabbitmq") and event_bus.transport_name != wanted_transport:
             raise RuntimeError(f"events.transport is {wanted_transport} but no plugin provides that transport: mount the events-{wanted_transport} plugin")
         await event_bus.start()
+        if wanted_cache_backend in ("redis", "hybrid") and cache.store.name != wanted_cache_backend:
+            raise RuntimeError(f"cache.backend is {wanted_cache_backend} but no plugin provides that store: mount the cache-redis plugin")
+        await cache.start(instance_id, event_bus)
         reload_task = asyncio.ensure_future(_reload_custom_types_every_minute())
         if server_ref:
             for start_hook in list(server_ref[0].start_hooks):  # plugins' background work starts with the server
@@ -973,6 +1034,7 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
             # A restart: the sockets closed with 1012, the shutdown hooks, then the mode's action
             await server_ref[0].builder.restart.server_stopped()
         await shell_session_manager.close_all()
+        await cache.stop()
         await event_bus.stop()
         await event_socket_manager.broadcast_disconnect()
         await log_socket_manager.broadcast_disconnect()
@@ -1023,6 +1085,7 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
         resolve_data_dir(opts.data_dir), False if opts.server_plugins is False else opts.server_plugins,
     ))
     builder.plugin_services.set(EVENTS_CATALOG_SERVICE, event_catalog)
+    builder.plugin_services.set(CACHE_SERVICE, cache)
     # Notifications: set up before the host's code (configure) and the plugins publish
     notification_options = CliNotificationsOptions.of(opts.notifications)
     notifications = builder.notifications.configure(
@@ -1110,6 +1173,8 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
             ),
             prefix="/api/v1/qcli/events",
         )
+        # The cache: stats and keys need cache:read; values and clearing cache:manage (checked per route)
+        app.include_router(create_cache_router(cache, audit=audit_event), prefix="/api/v1/qcli/cache")
 
         if opts.base_path != "/api/v1/qcli":
             app.include_router(router, prefix=opts.base_path)
@@ -1288,6 +1353,8 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
         mcp=mcp_tools,
         event_bus=event_bus,
         allowed_origins=allowed_origins,
+        cache=cache,
+        wanted_cache_backend=wanted_cache_backend,
     )
     result.add_cli_route_prefix(opts.base_path)
     if opts.cli_routes:
@@ -1295,6 +1362,7 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
             CliRoutePermission(path="/api/v1/qcli/server/restart", read="admin:access", write="server:restart"),
         )
         result.route_permissions.append(CliRoutePermission(path="/api/v1/qcli/events", read="events:read"))
+        result.route_permissions.append(CliRoutePermission(path="/api/v1/qcli/cache", read="cache:read"))
     server_ref.append(result)
     _configure_config_providers(
         result, opts, package_version, cors_mode, mcp_options, fs_limits, fs_storage_name(),
@@ -1344,7 +1412,7 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
         builder=builder, config=builder.config, event_bus=event_bus, restart=restart,
         mount=mount_late, after_load=after_plugins_loaded,
         # Plugins that failed to load or need configuration, once this start loaded them
-        on_ready=lambda states: sync_plugin_notifications(notifications, states), deployment_id=deployment_id,
+        on_ready=lambda states: sync_plugin_notifications(notifications, states), deployment_id=deployment_id, cache=cache,
     ))
 
     if opts.cli_routes and result.registry.find_processor("notifications") is None:
@@ -1352,6 +1420,8 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
             notifications, lambda: notification_viewer(command_auth.get()),
         ))
     if opts.cli_routes and result.registry.find_processor("events") is None:
+        if registry.find_processor("cache") is None:
+            builder.add_processor(CliCacheCommandProcessor(cache, lambda details: audit_event("cache.clear", f"{(getattr(get_cli_caller(), 'user_name', None) or 'anonymous')}: {details}")))
         builder.add_processor(CliEventsCommandProcessor(event_catalog, lambda: event_bus, custom_event_types, event_socket_manager.get_connections))
     if opts.cli_routes and result.registry.find_processor("attention") is None:
         builder.add_processor(CliAttentionCommandProcessor(builder.attention))
