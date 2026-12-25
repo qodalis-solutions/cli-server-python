@@ -237,3 +237,44 @@ async def test_a_raw_broadcast_without_a_source_is_not_published_as_core_so_it_c
     cli.event_bus.subscribe("config:changed", lambda e: seen.append(e))
     await cli.event_socket_manager.broadcast_message({"type": "config:changed", "data": {}})
     assert seen == []
+
+
+async def test_upgrades_that_arrive_together_cannot_pass_the_total_limit_between_the_check_and_the_accept():
+    import asyncio
+
+    from qodalis_cli.services.cli_event_socket_manager import CliEventSocketManager
+
+    manager = CliEventSocketManager()
+    manager._limits["total"] = 1
+    gate = asyncio.Event()
+    accepted: list = []
+    refused: list = []
+
+    class Socket:
+        class client_state:
+            name = "CONNECTING"
+
+        client = None
+        headers: dict = {}
+
+        async def accept(self):
+            await gate.wait()
+            accepted.append(self)
+
+        async def send_denial_response(self, response):
+            refused.append(response.status_code)
+
+        async def receive_text(self):
+            raise RuntimeError("closed")
+
+        async def close(self, code=1000):
+            pass
+
+    first = asyncio.ensure_future(manager.handle_connection(Socket()))
+    await asyncio.sleep(0.02)
+    second = asyncio.ensure_future(manager.handle_connection(Socket()))
+    await asyncio.sleep(0.02)
+    assert refused == [429]
+    gate.set()
+    await asyncio.gather(first, second, return_exceptions=True)
+    assert len(accepted) == 1

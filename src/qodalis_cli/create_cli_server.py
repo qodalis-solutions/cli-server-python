@@ -976,7 +976,8 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
     for pattern in ("user:*", "group:*", "token:*", "session:*"):
         event_bus.subscribe(
             pattern,
-            lambda event: event_socket_manager.principal_changed(event.data.get("userId") if isinstance(event.data.get("userId"), str) else None),
+            # Not awaited: a group event revalidates every socket, which must not make the publisher (or the transport's consume path) wait for one read each
+            lambda event: event_socket_manager._spawn(event_socket_manager.principal_changed(event.data.get("userId") if isinstance(event.data.get("userId"), str) else None)),
         )
     wanted_transport = ((opts.events or {}).get("transport") or os.environ.get("QCLI_EVENTS_TRANSPORT", "")).strip().lower()
     transport_owner: list[str] = []
