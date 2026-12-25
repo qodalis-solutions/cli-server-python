@@ -102,7 +102,7 @@ class RedisCacheStore:
             import redis.asyncio as aioredis
 
             # Connects on the first command; errors surface on the commands
-            self.client, self._owns_client = aioredis.from_url(url, decode_responses=True), True
+            self.client, self._owns_client = aioredis.from_url(url, decode_responses=True, socket_timeout=2, socket_connect_timeout=2), True
         else:
             raise ValueError("RedisCacheStore needs a client or a url")
         self.key_prefix = key_prefix

@@ -146,3 +146,24 @@ def test_a_cross_site_upgrade_to_the_logs_and_shell_sockets_is_refused_on_a_serv
         # the server's own origin and a client that sends no Origin are not cross-site
         assert _closed_with(c, "/ws/v1/qcli/logs", {"Origin": "http://testserver"}) != 4403
         assert _closed_with(c, "/ws/v1/qcli/logs", {}) != 4403
+
+
+async def test_a_shared_store_whose_lock_fails_is_not_a_held_lock_the_factory_runs_at_once_and_the_caller_is_served_uncached():
+    import time
+
+    class Down(MemoryCacheStore):
+        shared = True
+
+        async def lock(self, key, ms):
+            raise ConnectionError("redis is down")
+
+    cache = CliCache(Down())
+    runs = {"n": 0}
+
+    async def factory():
+        runs["n"] += 1
+        return {"n": runs["n"]}
+
+    started = time.monotonic()
+    assert await cache.get_or_create("ns:k", factory, CliCacheOptions(ttl=60)) == {"n": 1}
+    assert time.monotonic() - started < 1.0
