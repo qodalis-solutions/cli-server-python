@@ -100,6 +100,13 @@ class CliDatabasesPlugin:
             return []
         return [DatabasesMcpToolProvider(self.databases)]
 
+    def set_event_relay(self, relay: Any) -> None:
+        """Hook called by ``CliServerResult.mount_plugin``: the relay the event outboxes publish through."""
+        self.databases.set_event_relay(relay)
+
+    def dispose(self) -> None:
+        self.databases.dispose()
+
     def on_mount(self, server: Any) -> None:
         """Hook called by ``CliServerResult.mount_plugin``: migration runs publish ``databases:migration-run`` on the server's
         event bus, and the shared ``databases`` service is published (as the plugin's own entry does) for the plugins that keep

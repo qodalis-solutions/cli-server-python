@@ -28,6 +28,32 @@ class CliDatabases:
         self._runners: dict[str, CliMigrationRunner] = {}
         self.event_bus: ICliEventBus | None = None
         self.audit_store: IAuditStore | None = None
+        self._event_relay: Any = None
+        self._outboxes: dict[str, Any] = {}
+
+    def set_event_relay(self, relay: Any) -> None:
+        """Where the outboxes publish (the server's relay, which raises when the transport refuses); set when the plugin is mounted."""
+        self._event_relay = relay
+
+    def outbox(self, name: str, **options: Any) -> Any:
+        """The event outbox of a database (contract section 7): ``enqueue(session, type, data, audience, options)`` writes the event in the caller's transaction and a
+        relay publishes it afterwards, in order, from one copy at a time.  The first call adds the migration source ``qcli-events-outbox`` to the database and
+        starts the relay."""
+        known = self._outboxes.get(name)
+        if known is not None:
+            return known
+        from .outbox import CliEventOutbox
+
+        runner = self.require(name)
+        outbox = CliEventOutbox(name, runner, lambda: self._event_relay, on_error=lambda message, *_e: logger.warning("%s", message), **options)
+        self._outboxes[name] = outbox
+        outbox.start()
+        return outbox
+
+    def dispose(self) -> None:
+        """Stops the relays (the server is shutting down)."""
+        for outbox in self._outboxes.values():
+            outbox.stop()
 
     def add(self, runner: CliMigrationRunner) -> None:
         if runner.name in self._runners:

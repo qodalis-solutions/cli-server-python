@@ -1,0 +1,211 @@
+"""The event outbox (contract section 7): written in the caller's transaction, relayed in order, kept while the transport refuses, one relay at a time."""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import sqlite3
+
+import pytest
+
+from qodalis_cli.services.cli_event_bus import CliEventBus
+from qodalis_cli_databases import CliDatabases, CliMigrationDatabaseOptions, CliMigrationRunner, postgres_connection, sqlite_connection
+from qodalis_cli_server_abstractions import CliEventAudience, CliEventPublishOptions
+
+PG = os.environ.get("QCLI_TEST_POSTGRES")
+
+
+async def transaction(connection, fn, commit: bool = True) -> None:
+    async with connection.session() as db:
+        await db.exec("BEGIN IMMEDIATE" if db.dialect == "sqlite" else "BEGIN")
+        try:
+            await fn(db)
+            await db.exec("COMMIT" if commit else "ROLLBACK")
+        except BaseException:
+            await db.exec("ROLLBACK")
+            raise
+
+
+class Relay:
+    def __init__(self, publish) -> None:
+        self.publish = publish
+
+
+async def sqlite_open():
+    db = sqlite3.connect(":memory:", check_same_thread=False)
+
+    async def cleanup() -> None:
+        db.close()
+
+    return sqlite_connection(db), "Qcli", cleanup
+
+
+async def postgres_open():
+    import asyncpg
+
+    pool = await asyncpg.create_pool(PG, min_size=1, max_size=8)
+    prefix = f"T{os.urandom(3).hex()}"
+
+    async def cleanup() -> None:
+        for table in ("EventOutbox", "MigrationRuns", "Migrations"):
+            await pool.execute(f'DROP TABLE IF EXISTS "{prefix}{table}"')
+        await pool.close()
+
+    return postgres_connection(pool), prefix, cleanup
+
+
+OPENERS = [pytest.param(sqlite_open, id="sqlite")] + ([pytest.param(postgres_open, id="postgres")] if PG else [])
+
+
+class Rig:
+    def __init__(self, open_, relay) -> None:
+        self.open_, self.relay = open_, relay
+
+    async def __aenter__(self) -> "Rig":
+        self.connection, self.prefix, self.cleanup = await self.open_()
+        self.databases = CliDatabases()
+        self.databases.add(CliMigrationRunner("main", CliMigrationDatabaseOptions(self.connection, table_prefix=self.prefix)))
+        self.databases.set_event_relay(self.relay)
+        self.outbox = self.databases.outbox("main", relay_ms=3_600_000)
+        await self.outbox.ready()
+        return self
+
+    async def __aexit__(self, *exc) -> None:
+        self.databases.dispose()
+        await self.cleanup()
+
+    async def rows(self) -> int:
+        async with self.connection.session() as db:
+            return int((await db.query(f'SELECT COUNT(*) AS n FROM "{self.prefix}EventOutbox"'))[0]["n"])
+
+
+@pytest.mark.parametrize("open_", OPENERS)
+async def test_the_event_is_published_when_the_transaction_commits_and_not_when_it_rolls_back_the_row_is_deleted_after(open_):
+    bus = CliEventBus()
+    bus.trust("orders", ["o:committed", "o:rolled-back"])
+    seen: list = []
+    bus.subscribe("o:*", lambda e: seen.append(e))
+    await bus.start()
+    async with Rig(open_, Relay(lambda t, d, a, o: bus.publish_durable(t, d, a, o))) as rig:
+        await transaction(rig.connection, lambda db: rig.outbox.enqueue(db, "o:rolled-back", {"n": 1}), commit=False)
+        assert await rig.outbox.relay_once() == 0 and await rig.rows() == 0
+        ids: list[str] = []
+
+        async def committed(db) -> None:
+            ids.append(await rig.outbox.enqueue(db, "o:committed", {"n": 2}, CliEventAudience(user_id="u1"), CliEventPublishOptions(source="orders", correlation_id="c1")))
+
+        await transaction(rig.connection, committed)
+        assert await rig.rows() == 1 and seen == []
+        assert await rig.outbox.relay_once() == 1 and await rig.rows() == 0
+        assert len(seen) == 1
+        e = seen[0]
+        assert (e.id, e.type, e.source, e.correlation_id, e.data) == (ids[0], "o:committed", "orders", "c1", {"n": 2})
+    await bus.stop()
+
+
+@pytest.mark.parametrize("open_", OPENERS)
+async def test_rows_relay_in_the_order_they_were_enqueued_and_stay_while_the_transport_refuses(open_):
+    published: list[str] = []
+    state = {"refuse": True}
+
+    async def publish(type_, data, audience, options) -> None:
+        if state["refuse"]:
+            raise RuntimeError("broker down")
+        published.append(type_)
+
+    async with Rig(open_, Relay(publish)) as rig:
+        async def enqueue_five(db) -> None:
+            for i in range(5):
+                await rig.outbox.enqueue(db, f"o:n{i}")
+
+        await transaction(rig.connection, enqueue_five)
+        assert await rig.outbox.relay_once() == 0 and await rig.rows() == 5
+        state["refuse"] = False
+        assert await rig.outbox.relay_once() == 5
+        assert published == ["o:n0", "o:n1", "o:n2", "o:n3", "o:n4"] and await rig.rows() == 0
+
+
+@pytest.mark.parametrize("open_", OPENERS)
+async def test_a_partial_refusal_deletes_only_the_relayed_rows(open_):
+    published: list[str] = []
+
+    async def publish(type_, data, audience, options) -> None:
+        if type_ == "o:bad":
+            raise RuntimeError("refused")
+        published.append(type_)
+
+    async with Rig(open_, Relay(publish)) as rig:
+        async def three(db) -> None:
+            for t in ("o:a", "o:bad", "o:c"):
+                await rig.outbox.enqueue(db, t)
+
+        await transaction(rig.connection, three)
+        assert await rig.outbox.relay_once() == 2
+        assert published == ["o:a", "o:c"] and await rig.rows() == 1
+
+
+async def test_a_row_the_bus_refuses_for_good_is_removed_and_counted_a_plugins_handle_stamps_its_own_source():
+    from qodalis_cli.events import CliEventCatalog
+    from qodalis_cli_server_abstractions import CliEventDeclaration
+
+    catalog = CliEventCatalog()
+    catalog.add("orders", [CliEventDeclaration("o:mine", "mine", "Orders", audience="authenticated")])
+    bus = CliEventBus(catalog=lambda: catalog)
+    await bus.start()
+    seen: list = []
+    bus.subscribe("*", lambda e: seen.append((e.type, e.source)))
+    async with Rig(sqlite_open, Relay(lambda t, d, a, o: bus.publish_durable(t, d, a, o, True))) as rig:
+        handle = rig.outbox.for_source("orders")
+
+        async def rows(db) -> None:
+            await handle.enqueue(db, "o:mine", {}, None, CliEventPublishOptions(source="somebody-else"))
+            await rig.outbox.enqueue(db, "o:mine", {}, None, CliEventPublishOptions(source="thief"))
+
+        await transaction(rig.connection, rows)
+        await rig.outbox.relay_once()
+        assert seen == [("o:mine", "orders")]
+        assert await rig.rows() == 0 and rig.outbox.refused == 1
+    await bus.stop()
+
+
+@pytest.mark.skipif(not PG, reason="QCLI_TEST_POSTGRES is not set")
+async def test_a_second_copy_relaying_while_the_first_holds_the_lock_publishes_nothing_each_row_is_published_once():
+    import asyncpg
+
+    pools = [await asyncpg.create_pool(PG, min_size=1, max_size=6), await asyncpg.create_pool(PG, min_size=1, max_size=6)]
+    prefix = f"T{os.urandom(3).hex()}"
+    published: list[str] = []
+    gate = asyncio.Event()
+
+    def make(index: int, slow: bool):
+        databases = CliDatabases()
+        databases.add(CliMigrationRunner("main", CliMigrationDatabaseOptions(postgres_connection(pools[index]), table_prefix=prefix)))
+
+        async def publish(type_, data, audience, options) -> None:
+            if slow:
+                await gate.wait()
+            published.append(f"{index}:{type_}")
+
+        databases.set_event_relay(Relay(publish))
+        return databases, databases.outbox("main", relay_ms=3_600_000)
+
+    first_db, first = make(0, True)
+    second_db, second = make(1, False)
+    try:
+        await first.ready()
+        await second.ready()
+        await pools[0].execute(f'INSERT INTO "{prefix}EventOutbox" ("Id","Type","DataJson","AudienceJson","OptionsJson","CreatedAt") VALUES (\'1\',\'o:one\',\'{{}}\',\'{{}}\',\'{{}}\',\'2026-12-25T10:00:00.000Z\')')
+        slow_run = first.relay_once()
+        await asyncio.sleep(0.3)
+        # the first copy holds the lock inside its publish: the second finds it taken
+        assert await second.relay_once() == 0 and published == []
+        gate.set()
+        assert await slow_run == 1 and published == ["0:o:one"]
+        assert await second.relay_once() == 0
+    finally:
+        first_db.dispose()
+        second_db.dispose()
+        for table in ("EventOutbox", "MigrationRuns", "Migrations"):
+            await pools[0].execute(f'DROP TABLE IF EXISTS "{prefix}{table}"')
+        for pool in pools:
+            await pool.close()
