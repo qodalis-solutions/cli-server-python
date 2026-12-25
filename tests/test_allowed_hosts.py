@@ -87,3 +87,19 @@ def test_a_server_with_sign_in_is_not_affected():
     cli.mount_plugin(CliUsersBuilder().set_default_admin_password("rootpass1").set_rate_limit(10_000).build())
     with TestClient(cli.app) as client:
         assert status_of(client, "evil.example") != 403
+
+
+def test_with_trust_proxy_both_the_host_and_the_forwarded_host_must_be_allowed_a_page_cannot_name_an_allowed_host_in_a_header_contract_23():
+    from qodalis_cli.services.cli_shell_session_manager import CliShellOptions
+
+    cli = create_cli_server(CliServerOptions(allowed_hosts=["app.example"], shell=CliShellOptions(trust_proxy=True)))
+    with TestClient(cli.app) as c:
+        def get(host: str, forwarded: str | None = None) -> int:
+            headers = {"host": host, **({"x-forwarded-host": forwarded} if forwarded else {})}
+            return c.get(f"{V1}/version", headers=headers).status_code
+
+        assert get("app.example") == 200 and get("app.example", "app.example") == 200
+        # a rebinding page that sets the header itself: its own Host is not allowed
+        assert get("evil.example", "localhost") == 403 and get("evil.example", "app.example") == 403
+        # a proxy that forwards an unknown name is refused too
+        assert get("app.example", "evil.example") == 403
