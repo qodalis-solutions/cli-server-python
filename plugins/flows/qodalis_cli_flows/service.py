@@ -776,6 +776,27 @@ class FlowsService:
         waiting = await waiting_for(run, self.store, self.clock, active, lambda _fid: limit, with_child=True)
         return {**run, "debug": run.get("debug") is True, "definition": definition, **({"waitingFor": waiting} if waiting else {})}
 
+    async def explain_run(self, caller: FlowsCaller, run_id: str) -> Record:
+        """Why a run failed or where it is stuck (23.4, ``flows_run_explain``): status, what it waits for, the failing step with its error and rendered input, and
+        the trace of a debug run."""
+        run = await self.run(caller, run_id)
+        rows: list[Record] = []
+        for page in range(1, 11):
+            chunk = await self.store.list_steps(run_id, PageRequest(page, 100, (page - 1) * 100))
+            rows.extend(chunk["items"])
+            if page * 100 >= chunk["total"]:
+                break
+        failing = next((r for r in reversed(rows) if r["status"] in ("failed", "timed_out")), None)
+        if failing is None and (run.get("error") or {}).get("nodeId"):
+            failing = next((r for r in reversed(rows) if r["nodeId"] == run["error"]["nodeId"]), None)
+        return {
+            "runId": run["id"], "flow": run["flowName"], "version": run["flowVersion"], "status": run["status"], "debug": run.get("debug") is True,
+            **({"waitingFor": run["waitingFor"]} if run.get("waitingFor") else {}), **({"error": run["error"]} if run.get("error") else {}),
+            **({"failingStep": {"nodeId": failing["nodeId"], "type": failing["type"], "status": failing["status"], "attempt": failing["attempt"], "error": failing["error"],
+                                "input": failing["input"], "output": failing["output"]}} if failing else {}),
+            "steps": [{"nodeId": r["nodeId"], "visit": r["visit"], "status": r["status"], "port": r["port"], **({"trace": r["trace"]} if r.get("trace") else {})} for r in rows],
+        }
+
     async def steps(self, caller: FlowsCaller, run_id: str, query: Optional[dict[str, Any]] = None) -> Record:
         self._require(caller, FlowsPermissions.read)
         await self._load_run(run_id)

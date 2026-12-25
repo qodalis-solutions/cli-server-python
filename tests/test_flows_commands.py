@@ -226,3 +226,42 @@ def test_yaml_commands_permissions_check_and_export_need_flows_read_import_flows
         assert cmd(r, "flows export x", "none").status == 403
         assert cmd(r, f"flows import --definition '{YAML}'", "reader").status == 403
         assert cmd(r, f"flows import --definition '{YAML}'", "editor").status == 200
+
+
+def test_run_debug_pauses_run_show_says_what_it_waits_for_trace_prints_the_steps_and_debug_answers_the_pause() -> None:
+    with rig() as r:
+        r.make("hello")
+        s = r.flows.service
+        started = json.loads(cmd(r, """flows run hello --input '{"name":"Ana"}' --debug --pause first --mock set=out --json""").text)
+        run_id = started["runId"]
+        paused = None
+        for _ in range(300):
+            paused = call(r, s.run, SYSTEM_CALLER, run_id)
+            if paused["status"] == "waiting":
+                break
+            time.sleep(0.02)
+        assert paused["status"] == "waiting" and paused["waitingFor"]["kind"] == "debugger" and paused["debug"] is True
+        shown = cmd(r, f"flows run show {run_id}")
+        assert shown.exit_code == 0 and "(debug)" in shown.text and "waiting for the debugger at set" in shown.text and "paused before set" in shown.text
+        assert json.loads(cmd(r, f"flows run show {run_id} --json").text)["waitingFor"]["kind"] == "debugger"
+        listed = cmd(r, "flows runs --waiting-for debugger")
+        assert listed.exit_code == 0 and "debugger" in listed.plain and "(debug)" in listed.plain
+        assert json.loads(cmd(r, "flows runs --debug --json").text)["total"] == 1
+        assert cmd(r, f"flows run debug {run_id} dance").exit_code == 1
+        assert cmd(r, f"flows run debug {run_id}").exit_code == 1
+        answered = cmd(r, f"flows run debug {run_id} continue --break '' --json")
+        assert answered.exit_code == 0 and json.loads(answered.text) == {"runId": run_id, "action": "continue"}
+        for _ in range(300):
+            if call(r, s.run, SYSTEM_CALLER, run_id)["status"] == "completed":
+                break
+            time.sleep(0.02)
+        trace = cmd(r, f"flows run trace {run_id}")
+        assert trace.exit_code == 0 and "set (visit 1)" in trace.plain and "mocked: the step was not executed" in trace.plain and "started" in trace.plain
+        only = json.loads(cmd(r, f"flows run trace {run_id} --step set --json").text)
+        assert [x["nodeId"] for x in only] == ["set"] and only[0]["trace"]["events"][0]["what"] == "started"
+        plain_run = json.loads(cmd(r, "flows run hello --wait --json").text)
+        warn = cmd(r, f"flows run trace {plain_run['id']}")
+        assert "not a debug run" in warn.plain
+        bad = cmd(r, "flows run hello --debug --mock set")
+        assert bad.exit_code == 1 and "--mock" in bad.text
+        assert cmd(r, "flows run hello --pause first").exit_code == 1
