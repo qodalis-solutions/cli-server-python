@@ -484,6 +484,9 @@ class CliEventBus:
         if last is not None and now - last < 60:
             return
         self._logged_at[key] = now
+        if len(self._logged_at) > 1000:  # a key per refused type: forget the ones whose minute has passed
+            for old in [k for k, t in self._logged_at.items() if now - t >= 60]:
+                del self._logged_at[old]
         if self._reporting:
             return
         self._reporting = True
