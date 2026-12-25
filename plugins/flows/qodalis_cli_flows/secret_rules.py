@@ -15,6 +15,8 @@ Schema = Optional[dict[str, Any]]
 def _expressions_of(value: str, schema: Schema) -> list[Any]:
     """The expressions of a string setting: the whole text for a ``format: expression`` field, else one per ``{{ }}``.  Unparseable text has none (another
     check reports it)."""
+    if schema and schema.get("verbatim") is True:
+        return []
     try:
         if schema and schema.get("format") == "expression":
             return [] if value.strip() == "" else [parse_expression(value)]
