@@ -151,6 +151,13 @@ class FlowEngine:
     per node id used instead of its step type's ``execute``.  ``wake(after_ms)``: called when a run waits for a time due within the
     worker interval."""
 
+    versions: Any = None
+
+    async def _version(self, run: Any) -> Any:
+        if self.versions is not None:
+            return await self.versions.get(run["flowId"], run["flowVersion"])
+        return await self.store.get_version(run["flowId"], run["flowVersion"])
+
     def __init__(self, store: FlowsStore, registry: FlowStepRegistry, compiled: CompiledCache, clock: Callable[[], datetime], event_bus: ICliEventBus,
                  settings: Optional[dict[str, Any]] = None, logger: Any = None, secrets: Optional[FlowSecretResolver] = None,
                  executors: Optional[dict[str, FlowStepExecutor]] = None, timer: Optional[FlowTimer] = None,
@@ -212,7 +219,7 @@ class FlowEngine:
                 if run["flowVersion"] == 0:
                     definition = run.get("draftDefinition")
                 else:
-                    version = await self.store.get_version(run["flowId"], run["flowVersion"])
+                    version = await self._version(run)
                     definition = version["definition"] if version else None
                 pending.set_result(self.compiled.compile(key, run["flowId"], definition) if definition else None)
             except BaseException as err:

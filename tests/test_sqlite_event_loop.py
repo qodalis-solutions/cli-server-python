@@ -59,13 +59,18 @@ async def test_a_slow_statement_does_not_stall_the_event_loop():
     db.close()
 
 
-async def test_a_connection_opened_for_one_thread_still_works_on_the_loop():
+async def test_a_connection_opened_for_one_thread_still_works_on_the_loop_and_says_so_once_at_debug(caplog):
+    import logging
+
+    caplog.set_level(logging.DEBUG, logger="qodalis_cli.databases")
     db = sqlite3.connect(":memory:")
     connection = sqlite_connection(db)
     async with connection.session() as session:
         await session.exec("CREATE TABLE t (a INTEGER); INSERT INTO t VALUES (7)")
         assert await session.query("SELECT a FROM t") == [{"a": 7}]
+        assert await session.query("SELECT a FROM t") == [{"a": 7}]
     db.close()
+    assert len([r for r in caplog.records if "run on the event loop" in r.getMessage()]) == 1
 
 
 async def test_the_messaging_store_does_not_stall_the_event_loop_either():

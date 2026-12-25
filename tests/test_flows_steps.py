@@ -457,6 +457,7 @@ async def e2e(fetch=None, store=None, register=None, kind="memory", interval=20,
     triggers = FlowTriggers(store, bus, clock, scheduler=scheduler, audit=audit, wake=lambda: worker.wake())
     holder["triggers"] = triggers
     service = FlowsService(store, registry, bus, type("P", (), {"has": lambda self, n: True})(), on_run_queued=lambda: worker.wake())
+    engine.versions = service.version_cache
     await triggers.start()
     worker.start()
 

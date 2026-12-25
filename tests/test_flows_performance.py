@@ -93,6 +93,10 @@ async def test_statements_per_run_50_inline_steps_are_one_checkpoint_transaction
     assert len(own) <= 30
     assert len([s for s in pure_statements if s.lstrip().startswith("INSERT INTO") and "QcliFlowRunSteps" in s]) == 1
     # A step with side effects: a checkpoint before it (its running row) and one when it finishes, the last two merge with the end
+    # A version row is read once (by the start); the claim, the checkpoint and the run view use the shared cache, and a second run reads none
+    assert len([x for x in pure_statements if "QcliFlowVersions" in x]) == 1
+    assert len([x for x in await run_once(e, pure["id"]) if "QcliFlowVersions" in x]) == 0
+    assert len(own) <= 24
     assert 10 <= begins(slow_statements) <= 2 * 10 + 3
     assert begins(slow_statements) > begins(pure_statements) + 8
     await e.stop()
