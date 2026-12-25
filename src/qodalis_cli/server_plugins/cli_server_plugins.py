@@ -119,6 +119,8 @@ class CliServerPluginsHost:
     after_load: Callable[[], None]
     #: Called once this start loaded its plugins, with their states (the server's plugin notifications).
     on_ready: Optional[Callable[[list[CliServerPluginState]], None]] = None
+    #: ``QCLI_DEPLOYMENT_ID`` (or the option): handed to every plugin as ``context.deployment_id``.
+    deployment_id: str = ""
 
 
 class _Skipped(Exception):
@@ -595,7 +597,7 @@ class CliServerPlugins:
             needs_configuration=needs_configuration, options=dict(options), source=candidate.source,
             services=self._services, settings_file=self.settings_file(),
             notifications=getattr(host.builder, "notifications", None),
-            provide=provide, plugin=self._plugin_info, audit=audit,
+            provide=provide, plugin=self._plugin_info, audit=audit, deployment_id=host.deployment_id,
         )
         try:
             try:

@@ -16,6 +16,10 @@ import pytest
 # The demo app opens its SQLite database in the working directory: tests that import it use a temp file instead (no demo.db in the checkout)
 os.environ.setdefault("QCLI_DEMO_SQLITE", os.path.join(tempfile.mkdtemp(prefix="qcli-test-demo-"), "demo.db"))
 
+# Starlette's TestClient calls the server as ``testserver``, a domain name: a server without sign-in refuses names it does not know (contract 21.2),
+# so the suite lists it; the tests of that rule clear this variable and name their own hosts.
+os.environ.setdefault("QCLI_ALLOWED_HOSTS", "testserver,test")
+
 from qodalis_cli.abstractions import CliProcessCommand, ICliCommandProcessor
 from qodalis_cli.services import CliCommandRegistry, CliCommandExecutorService
 from qodalis_cli_server_abstractions import ICliStreamCommandProcessor

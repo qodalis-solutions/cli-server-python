@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 import re
 import sys
+import uuid
 from collections.abc import AsyncIterator
 
 logger = logging.getLogger(__name__)
@@ -38,7 +40,7 @@ def log_startup_warning(message: str, target: logging.Logger | None = None) -> N
     if not _has_console_handler(target, logging.WARNING):
         print(message, file=sys.stderr, flush=True)
 from contextlib import asynccontextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Callable, Optional
 
 from fastapi import FastAPI, WebSocket
@@ -55,12 +57,15 @@ from qodalis_cli_server_abstractions import (
     CliServiceHealth,
     DATA_EXPLORER_SERVICE,
 )
+from qodalis_cli_server_abstractions.events import CliEventPublishOptions
 from qodalis_cli_server_abstractions.config import create_custom_config_provider
 from qodalis_cli_filesystem.providers.os_provider import OsFileStorageProvider, OsProviderOptions
 
 from .controllers import create_cli_router, create_cli_version_router
 from .controllers.events_controller import create_events_router
 from .events import CORE_EVENT_DECLARATIONS, EVENTS_CATALOG_SERVICE, CliEventCatalog
+from .events.custom_types import CustomEventTypes
+from .hosts import AllowedHostsMiddleware, HostPolicy, parse_allowed_hosts
 from .models.cli_installed_plugin import distribution_of
 from .processors.events_processor import CliEventsCommandProcessor
 from .services.cli_plugin_command_executor import CliPluginCommandExecutorService
@@ -115,7 +120,7 @@ from .notifications import (
     sync_restart_notification,
 )
 from .server_health import CliAttentionCommandProcessor
-from .security import LiveCorsMiddleware, WebSocketOriginMiddleware, auth_can, get_auth_context
+from .security import LiveCorsMiddleware, WebSocketOriginMiddleware, auth_can, get_auth_context, origin_allowed
 from .shell_security import CliShellOptions, ShellAccessProvider, remote_address
 from .services.cli_prompt_streams import DEFAULT_PROMPT_TIMEOUT_SECONDS, CliPromptStreams
 from .services.cli_command_executor_service import command_auth, set_trust_proxy
@@ -196,6 +201,20 @@ class CliServerOptions:
     #: then mounts only plugins that serve host routes (``cli_routes =
     #: False``).  The permission catalog, events and services stay.
     cli_routes: bool = True
+    #: The host names a server without sign-in answers (env ``QCLI_ALLOWED_HOSTS``, comma separated; ``*.example.com`` allowed).  A request or
+    #: socket upgrade whose ``Host`` is a domain name that is not listed (nor the host of an ``allowed_origins`` entry) is refused with 403
+    #: ``host_not_allowed``, because DNS rebinding could otherwise reach a server that treats every caller as its administrator.  Loopback names
+    #: and IP addresses are always accepted; a server with sign-in is not affected.
+    allowed_hosts: list[str] | None = None
+    #: Limits of the events sockets: ``{"perUser": 20, "total": 1000, "queueEvents": 1000, "queueBytes": 4 MB}`` by default.
+    sockets: dict[str, int] | None = None
+    #: ``{"transport": "memory" | "database" | "rabbitmq"}``: the transport events travel over (env ``QCLI_EVENTS_TRANSPORT``); the last two need
+    #: their plugin mounted.
+    events: dict[str, Any] | None = None
+    #: The id of this server copy (default: env ``QCLI_INSTANCE_ID``, else a new UUID per start); sent in the v2 events ``hello``.
+    instance_id: str | None = None
+    #: Names one deployment where copies share a Redis or a broker (letters, digits, ``-``, ``_``, at most 32; env ``QCLI_DEPLOYMENT_ID``).
+    deployment_id: str | None = None
     #: ``False`` turns off FastAPI's own ``/docs``, ``/redoc`` and
     #: ``/openapi.json`` for the whole app.
     app_docs: bool = True
@@ -242,7 +261,7 @@ class CliServerOptions:
 
 #: The core's own API and socket prefixes (see ``CliServerResult.cli_route_prefixes``).
 CORE_CLI_ROUTE_PREFIXES: tuple[str, ...] = (
-    "/api/qcli", "/api/v1/qcli", "/api/cli", "/api/v1/cli", "/ws/qcli", "/ws/v1/qcli",
+    "/api/qcli", "/api/v1/qcli", "/api/cli", "/api/v1/cli", "/ws/qcli", "/ws/v1/qcli", "/ws/v2/qcli",
 )
 
 
@@ -273,7 +292,8 @@ PLUGIN_CAPABILITIES_SERVICE = "server.capabilities"
 def _plugin_capabilities(builder: Any) -> dict[str, Any]:
     """Fields plugins add to ``/capabilities``: ``jobs: {filters: [...]}`` when the jobs plugin is mounted, and
     what each mounted plugin's ``capabilities`` callable returns (a plugin's own block, read per request)."""
-    fields: dict[str, Any] = {}
+    # The protocol versions of the events socket: a client reads this before it connects (without it, an older server: v1 only)
+    fields: dict[str, Any] = {"sockets": {"events": [1, 2]}}
     filters = builder.plugin_services.get(JOB_FILTERS_SERVICE)
     if filters:
         fields["jobs"] = {"filters": list(filters)}
@@ -305,6 +325,8 @@ class CliServerResult:
     #: (``result.event_bus.subscribe("job:*", handler)``).  Plugins mounted
     #: with ``mount_plugin`` publish through it.
     event_bus: CliEventBus = field(default_factory=CliEventBus)
+    #: The plugin that set the event transport (at most one).
+    event_transport_owner: list = field(default_factory=list)
     #: Path prefixes of the CLI's own routes: the core's API and sockets, the
     #: custom ``base_path`` and the prefixes (API and Console) of every
     #: plugin mounted with :meth:`mount_plugin`.  Anything else the app
@@ -438,6 +460,10 @@ class CliServerResult:
         if self.shell_session_manager is not None:
             self.shell_session_manager.set_access_provider(provider)
 
+    def options_events_transport(self) -> str:
+        """The transport the options or ``QCLI_EVENTS_TRANSPORT`` name (empty: whichever plugin is mounted, else memory)."""
+        return ((self.options.events or {}).get("transport") or os.environ.get("QCLI_EVENTS_TRANSPORT", "")).strip().lower()
+
     def mount_plugin(self, plugin: object) -> None:
         """Mount a plugin using its built-in prefix.
 
@@ -473,6 +499,14 @@ class CliServerResult:
         catalog = self.builder.plugin_services.get(EVENTS_CATALOG_SERVICE)
         if declared_events and catalog is not None:
             catalog.add(plugin_source, declared_events)
+
+        # A plugin that brings the event transport (``event_transport``: events-database, events-rabbitmq); one transport per server, ``memory`` ignores them
+        transport = getattr(plugin, "event_transport", None)
+        if transport is not None and self.options_events_transport() != "memory":
+            if self.event_transport_owner:
+                raise ValueError(f"the event transport is set by {plugin_source} and by {self.event_transport_owner[0]}: only one plugin may provide it")
+            self.event_transport_owner.append(plugin_source)
+            self.event_bus.use_transport(transport)
 
         prefix = getattr(plugin, "prefix", None)
         router = getattr(plugin, "router", None)
@@ -583,10 +617,18 @@ class CliServerResult:
         # every route and scopes events to authenticated sockets).  What a plugin publishes carries its id as ``source``:
         # the bus it receives (``set_event_bus``, ``server.event_bus`` in ``on_mount``) is a view that stamps it, the
         # host's own ``event_bus`` stays ``core``.
+        # The server's own admin plugin changes settings (the Console plugins' config provider) and publishes the core's ``config:changed`` for them
+        if plugin_source in ADMIN_PLUGIN_SOURCES and hasattr(self.event_bus, "trust"):
+            self.event_bus.trust(plugin_source, ["config:changed"])
         plugin_bus = cli_event_bus_with_source(self.event_bus, plugin_source)
         set_event_bus = getattr(plugin, "set_event_bus", None)
         if callable(set_event_bus):
             set_event_bus(plugin_bus)
+        # A plugin that must see a refusal (an outbox relay) gets a relay that stamps its own source; the databases plugin's relay publishes each outbox row as
+        # the source stamped when it was enqueued, bound by ownership (the row of a source that does not own the type is refused for good and removed)
+        set_event_relay = getattr(plugin, "set_event_relay", None)
+        if callable(set_event_relay):
+            set_event_relay(_EventRelay(self.event_bus, plugin_source, strict=plugin_source in DATABASES_PLUGIN_SOURCES))
         on_mount = getattr(plugin, "on_mount", None)
         if callable(on_mount):
             on_mount(_PluginServerView(self, plugin_bus))
@@ -620,6 +662,25 @@ class CliServerResult:
             )
         elif console_prefix and console_app:
             self.app.mount(console_prefix, console_app)
+
+
+#: The ids the databases plugin goes by (its distribution, the id of its installed plugin).
+ADMIN_PLUGIN_SOURCES = ("qodalis-cli-server-plugin-admin", "qodalis_cli_admin", "admin")
+DATABASES_PLUGIN_SOURCES = ("qodalis-cli-server-plugin-databases", "qodalis_cli_databases", "databases")
+
+
+class _EventRelay:
+    """``CliEventRelay`` of one plugin: publishes through the bus so the caller sees a refusal; the source is the plugin's own (the strict relay of the
+    databases plugin keeps the source stamped on the row)."""
+
+    def __init__(self, bus: Any, source: str, strict: bool = False) -> None:
+        self._bus, self._source, self._strict = bus, source, strict
+
+    async def publish(self, type: str, data: Any = None, audience: Any = None, options: Any = None) -> None:  # noqa: A002
+        if self._strict:
+            await self._bus.publish_durable(type, data, audience, options, True)
+        else:
+            await self._bus.publish_durable(type, data, audience, replace(options or CliEventPublishOptions(), source=self._source))
 
 
 class _PluginServerView:
@@ -793,9 +854,56 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
     opts = options or CliServerOptions()
     set_trust_proxy(bool(opts.shell.trust_proxy))
 
-    event_bus = CliEventBus()
-    event_socket_manager = CliEventSocketManager()
+    instance_id = (opts.instance_id or os.environ.get("QCLI_INSTANCE_ID", "").strip() or str(uuid.uuid4()))
+    deployment_id = (opts.deployment_id if opts.deployment_id is not None else os.environ.get("QCLI_DEPLOYMENT_ID", "")).strip()
+    if deployment_id and not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", deployment_id):
+        raise ValueError("deployment_id is letters, digits, - and _, at most 32 characters")
+    # The live list of allowed origins (CORS, sockets, MCP, CSRF): the ``cors`` config provider changes its items
+    allowed_origins: list[str] = list(opts.allowed_origins or [])
+    origins_configured = opts.allowed_origins is not None
+    # Which Host a server without sign-in answers (contract 21.2); read live, since the sign-in plugin mounts later
+    listed_hosts = parse_allowed_hosts(opts.allowed_hosts, os.environ.get("QCLI_ALLOWED_HOSTS"))
+    host_policy = HostPolicy(lambda: [*listed_hosts, *allowed_origins], lambda: not _requires_authentication(server_ref[0]) if server_ref else True)
+    # The event types the core and the plugins publish (plugin service ``events.catalog``)
+    event_catalog = CliEventCatalog(lambda message: logger.warning("[events] %s", message))
+    event_catalog.add("core", CORE_EVENT_DECLARATIONS)
+    # The service ``events`` appears in the health list only once the transport failed (and is ok again after it recovered)
+    events_failing = [False]
+
+    class _EventsHealth:
+        def ok(self) -> None:
+            if events_failing[0]:
+                events_failing[0] = False
+                builder.service_health.report_ok("events")
+
+        def failing(self, message: str) -> None:
+            events_failing[0] = True
+            builder.service_health.report_failure("events", message)
+
+    def audit_event(event: str, details: str) -> None:
+        sink = builder.audit_sink
+        if sink is None:
+            return
+        from qodalis_cli_server_abstractions.audit import AuditEntry
+
+        name = details.split(":")[0]
+        asyncio.ensure_future(sink(AuditEntry(event=event, username=name, details=details, actor=name)))
+
+    custom_event_types = CustomEventTypes(event_catalog, lambda: builder.config_registry.default_store, audit_event)
+    event_bus = CliEventBus(catalog=lambda: event_catalog, instance_id=instance_id, health=_EventsHealth())
+    event_socket_manager = CliEventSocketManager(sockets=opts.sockets, instance_id=instance_id)
+    event_socket_manager.set_trust_proxy(bool(opts.shell.trust_proxy))
+    event_socket_manager.set_event_bus(event_bus)
+    event_socket_manager.set_schema_lookup(lambda type_: (lambda e: e.schema if e else None)(event_catalog.find(type_)))
     event_socket_manager.attach(event_bus)
+    # A user, group, token or session changed: the sockets of that user resolve their permissions again now (and every 30 s anyway)
+    for pattern in ("user:*", "group:*", "token:*", "session:*"):
+        event_bus.subscribe(
+            pattern,
+            lambda event: event_socket_manager.principal_changed(event.data.get("userId") if isinstance(event.data.get("userId"), str) else None),
+        )
+    wanted_transport = ((opts.events or {}).get("transport") or os.environ.get("QCLI_EVENTS_TRANSPORT", "")).strip().lower()
+    transport_owner: list[str] = []
     log_socket_manager = CliLogSocketManager()
     shell_session_manager = CliShellSessionManager(opts.shell, enabled=opts.enable_shell)
 
@@ -804,6 +912,26 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
 
     #: Set to the result below (the lifespan applies the stored settings).
     server_ref: list[CliServerResult] = []
+
+    async def reload_custom_types() -> None:
+        try:
+            await builder.config.ready()
+            await custom_event_types.load()
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("[events] reading the custom event types failed: %s", exc)
+
+    async def _reload_custom_types_every_minute() -> None:
+        await reload_custom_types()
+        while True:
+            await asyncio.sleep(60)
+            await reload_custom_types()
+
+    def changed_types() -> None:
+        # A type changed on any copy is read again by every copy at once (and every copy reads them once a minute anyway)
+        asyncio.ensure_future(event_bus.publish("events:types-changed", {}))
+
+    custom_event_types.on_changed = changed_types
+    event_bus.subscribe("events:types-changed", lambda _event: reload_custom_types())
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -817,6 +945,11 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
         if server_ref:
             # Apply the stored settings before serving (a store that cannot be read fails startup)
             await server_ref[0].builder.config.ready()
+        # The plugins that load after the server started may set the transport: wait for them, then attach the bus to it
+        if wanted_transport in ("database", "rabbitmq") and event_bus.transport_name != wanted_transport:
+            raise RuntimeError(f"events.transport is {wanted_transport} but no plugin provides that transport: mount the events-{wanted_transport} plugin")
+        await event_bus.start()
+        reload_task = asyncio.ensure_future(_reload_custom_types_every_minute())
         if server_ref:
             for start_hook in list(server_ref[0].start_hooks):  # plugins' background work starts with the server
                 try:
@@ -826,6 +959,8 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
                 except Exception as exc:  # noqa: BLE001
                     logger.warning("A plugin's startup hook failed: %s", exc)
         yield
+        reload_task.cancel()
+        await asyncio.gather(reload_task, return_exceptions=True)
         if server_ref:
             for hook in reversed(server_ref[0].stop_hooks):  # every shutdown: let in-flight work finish
                 try:
@@ -838,6 +973,7 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
             # A restart: the sockets closed with 1012, the shutdown hooks, then the mode's action
             await server_ref[0].builder.restart.server_stopped()
         await shell_session_manager.close_all()
+        await event_bus.stop()
         await event_socket_manager.broadcast_disconnect()
         await log_socket_manager.broadcast_disconnect()
         logging.getLogger().removeHandler(log_handler)
@@ -854,9 +990,6 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
 
     install_paging_error_handler(app)  # a PagingError raised in any list route answers 400 { error, field }
 
-    # The live list of allowed origins (CORS, sockets, MCP, CSRF): the ``cors`` config provider changes its items
-    allowed_origins: list[str] = list(opts.allowed_origins or [])
-    origins_configured = opts.allowed_origins is not None
     mcp_options = resolve_mcp_options(opts.mcp)
     if mcp_options is not None and opts.cli_routes:
         # Origin check and 405s before any auth middleware (users plugin).
@@ -889,9 +1022,6 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
     builder.use_server_plugins(CliServerPlugins(
         resolve_data_dir(opts.data_dir), False if opts.server_plugins is False else opts.server_plugins,
     ))
-    # The event types the core and the plugins publish (plugin service ``events.catalog``)
-    event_catalog = CliEventCatalog()
-    event_catalog.add("core", CORE_EVENT_DECLARATIONS)
     builder.plugin_services.set(EVENTS_CATALOG_SERVICE, event_catalog)
     # Notifications: set up before the host's code (configure) and the plugins publish
     notification_options = CliNotificationsOptions.of(opts.notifications)
@@ -930,6 +1060,7 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
 
     async def close_sockets(code: int, reason: str) -> None:
         await shell_session_manager.close_all(reason, code)
+        await event_bus.stop()
         await event_socket_manager.broadcast_disconnect(code, reason)
         await log_socket_manager.broadcast_disconnect(code, reason)
 
@@ -940,6 +1071,9 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
         close_sockets=close_sockets,
         allow_anonymous_admin=lambda: bool(opts.allow_anonymous_admin),
     ))
+    # A server without sign-in answers only the hosts it knows (loopback names, IP addresses, the listed names)
+    app.state.qcli_host_policy = host_policy
+    app.add_middleware(AllowedHostsMiddleware, policy=host_policy, trust_proxy=opts.shell.trust_proxy)
     # In-flight requests, which a restart's graceful shutdown waits for (outermost)
     app.add_middleware(CliRestartRequestTracker, restart=restart)
 
@@ -968,7 +1102,14 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
         )
 
         # The event catalog
-        app.include_router(create_events_router(event_catalog), prefix="/api/v1/qcli/events")
+        app.include_router(
+            create_events_router(
+                event_catalog, event_bus, custom_event_types, event_socket_manager.get_connections,
+                sign_in_required=lambda: _requires_authentication(server_ref[0]) if server_ref else False,
+                audit=audit_event,
+            ),
+            prefix="/api/v1/qcli/events",
+        )
 
         if opts.base_path != "/api/v1/qcli":
             app.include_router(router, prefix=opts.base_path)
@@ -1103,9 +1244,20 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
             trust_proxy=lambda: opts.shell.trust_proxy,
         ))
 
-    async def websocket_events(websocket: WebSocket) -> None:
+    async def websocket_events(websocket: WebSocket, v2: bool = False) -> None:
+        # An upgrade that names an origin must come from the server's own or a listed one, with or without sign-in (a client without
+        # the header is not a browser): refused before the handshake (HTTP 403)
+        origin = websocket.headers.get("origin")
+        if origin is not None and not origin_allowed(origin, allowed_origins, websocket.scope, opts.shell.trust_proxy):
+            from .services.cli_event_socket_manager import refuse_upgrade
+
+            await refuse_upgrade(websocket, 403, 4403)
+            return
         logger.debug("WebSocket connection accepted: events")
-        await event_socket_manager.handle_connection(websocket, get_auth_context(websocket))
+        await event_socket_manager.handle_connection(websocket, get_auth_context(websocket), v2=v2)
+
+    async def websocket_events_v2(websocket: WebSocket) -> None:
+        await websocket_events(websocket, True)
 
     async def websocket_logs(websocket: WebSocket) -> None:
         level_filter = websocket.query_params.get("level") or None
@@ -1122,6 +1274,7 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
         ):
             app.add_api_websocket_route(f"/ws/v1/qcli/{name}", handler)
             app.add_api_websocket_route(f"/ws/qcli/{name}", handler)
+        app.add_api_websocket_route("/ws/v2/qcli/events", websocket_events_v2)
 
     result = CliServerResult(
         app=app,
@@ -1191,7 +1344,7 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
         builder=builder, config=builder.config, event_bus=event_bus, restart=restart,
         mount=mount_late, after_load=after_plugins_loaded,
         # Plugins that failed to load or need configuration, once this start loaded them
-        on_ready=lambda states: sync_plugin_notifications(notifications, states),
+        on_ready=lambda states: sync_plugin_notifications(notifications, states), deployment_id=deployment_id,
     ))
 
     if opts.cli_routes and result.registry.find_processor("notifications") is None:
@@ -1199,7 +1352,7 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
             notifications, lambda: notification_viewer(command_auth.get()),
         ))
     if opts.cli_routes and result.registry.find_processor("events") is None:
-        builder.add_processor(CliEventsCommandProcessor(event_catalog, lambda: event_bus))
+        builder.add_processor(CliEventsCommandProcessor(event_catalog, lambda: event_bus, custom_event_types, event_socket_manager.get_connections))
     if opts.cli_routes and result.registry.find_processor("attention") is None:
         builder.add_processor(CliAttentionCommandProcessor(builder.attention))
     # The server's own sources: the security warning, restart required (now and on every change)
