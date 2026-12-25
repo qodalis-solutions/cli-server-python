@@ -1194,3 +1194,18 @@ async def test_a_run_parked_as_waiting_while_its_cancel_is_requested_is_due_at_o
     assert (await store.get_run(r["id"]))["wakeAt"] == "1970-01-01T00:00:00.000Z"
     claimed = await claim(store, at(20), 5, "next")
     assert [c["id"] for c in claimed] == [r["id"]]
+
+
+async def test_steps_with_status_answers_every_row_of_the_run_in_those_statuses_in_seq_order_past_the_first_hundred(store):
+    f = flow()
+    await store.insert_flow(f)
+    r = run(f["id"])
+    await store.insert_run(r)
+    [mine] = await claim(store, at(10), 5, "mine")
+    rows = [step(r["id"], i + 1, status="waiting" if i in (149, 249) else "failed" if i == 3 else "completed") for i in range(250)]
+    await store.save_run(mine, "mine", rows)
+    assert [x["seq"] for x in await store.steps_with_status(r["id"], ["waiting"])] == [150, 250]
+    assert [x["seq"] for x in await store.steps_with_status(r["id"], ["waiting", "failed"])] == [4, 150, 250]
+    assert await store.steps_with_status(r["id"], []) == []
+    assert await store.steps_with_status(r["id"], ["cancelled"]) == []
+    assert await store.steps_with_status("nope", ["waiting"]) == []

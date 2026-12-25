@@ -223,6 +223,11 @@ class FlowsStore(ABC):
         """Ordered by ``seq``."""
 
     @abstractmethod
+    async def steps_with_status(self, run_id: str, statuses: list[str]) -> list[Record]:
+        """Every step row of the run in one of these statuses, ordered by ``seq`` (a run with a loop has thousands of rows: nothing reads "the first page" to
+        find a waiting one)."""
+
+    @abstractmethod
     async def prune_runs(self, before: str, batch_size: int = PRUNE_BATCH_SIZE) -> int:
         """Deletes finished runs completed before ``before``, and their steps, ``batch_size`` runs per transaction; how many runs."""
 

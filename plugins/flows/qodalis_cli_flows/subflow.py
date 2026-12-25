@@ -64,8 +64,7 @@ class SubflowService:
 
     async def _cancel_children(self, run_id: str) -> None:
         """The child a step of this run waits for (its row is ``waiting``, or closed with the run: ``cancelled`` or ``timed_out``)."""
-        steps = await self.store.list_steps(run_id, PageRequest(1, 100, 0))
-        for row in steps["items"]:
+        for row in await self.store.steps_with_status(run_id, ["waiting", "cancelled", "timed_out"]):
             output = row.get("output")
             child = output.get("runId") if row["type"] == "control.subflow" and row["status"] in ("waiting", "cancelled", "timed_out") and isinstance(output, dict) else None
             if isinstance(child, str):
