@@ -1121,3 +1121,36 @@ async def test_runners_are_kept_with_the_flow_row_and_listed_without_the_documen
     assert (await store.get_flow(f["id"]))["runners"] == {"permission": "flows:run"}
     await store.set_flow_state(f["id"], {"runners": None}, at(6))
     assert (await store.get_flow(f["id"]))["runners"] is None
+
+
+async def test_signal_run_keeps_a_signal_for_a_step_that_is_still_executing_and_save_run_hands_it_over_as_the_run_parks(store: Any) -> None:
+    f = flow()
+    await store.insert_flow(f)
+
+    def running(run_id: str) -> dict[str, Any]:
+        return run(f["id"], id=run_id, status="running", claimToken=f"c-{run_id}", leaseUntil=at(100),
+                   state={"tokens": [{"id": "t", "nodeId": "ask", "visit": 1, "attempt": 1}], "vars": {}, "steps": {}, "visits": {"ask": 1}, "stepCount": 1})
+
+    await store.insert_run(running("k1"))
+    await store.insert_run(running("k2"))
+    # the token is on the step but not parked: kept, once per visit; another node or visit is not kept
+    assert await store.signal_run("k1", "ask", 1, {"port": "approve", "output": {"by": "ann"}}, at(50)) == "recorded"
+    assert await store.signal_run("k1", "ask", 1, {"port": "reject"}, at(51)) == "recorded"
+    assert await store.signal_run("k1", "other", 1, {"port": "approve"}, at(50)) == "not_waiting"
+    assert await store.signal_run("k1", "ask", 2, {"port": "approve"}, at(50)) == "not_waiting"
+    read = await store.get_run("k1")
+    assert read["status"] == "running"
+    # the park: the kept signal (the first one) is in the token and the run is due at once
+    parked = {**read, "status": "waiting", "wakeAt": "9999-12-31T23:59:59.999Z", "claimToken": None, "leaseUntil": None,
+              "state": {**read["state"], "tokens": [{"id": "t", "nodeId": "ask", "visit": 1, "attempt": 1, "wait": True, "signal": True}]}}
+    assert await store.save_run(parked, "c-k1") is True
+    after = await store.get_run("k1")
+    assert after["status"] == "waiting" and after["state"]["tokens"][0]["result"] == {"port": "approve", "output": {"by": "ann"}}
+    assert after["wakeAt"] < at(1)
+    # taken once: a second signal finds the token with its result
+    assert await store.signal_run("k1", "ask", 1, {"port": "reject"}, at(60)) == "not_waiting"
+    # a run that ends with a kept signal drops it with the run
+    assert await store.signal_run("k2", "ask", 1, {"port": "approve"}, at(50)) == "recorded"
+    k2 = await store.get_run("k2")
+    assert await store.save_run({**k2, "status": "failed", "claimToken": None, "leaseUntil": None, "completedAt": at(70)}, "c-k2") is True
+    assert await store.signal_run("k2", "ask", 1, {"port": "approve"}, at(80)) == "not_waiting"

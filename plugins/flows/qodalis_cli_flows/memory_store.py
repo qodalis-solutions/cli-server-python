@@ -145,11 +145,19 @@ class MemoryFlowsStore(FlowsStore):
     async def signal_run(self, run_id: str, node_id: str, visit: int, result: Record, wake_at: str) -> str:
         run = self._runs.get(run_id)
         tok = run["state"]["tokens"][0] if run and run["state"]["tokens"] else None
-        if run is None or run["status"] != "waiting" or tok is None or tok["nodeId"] != node_id or tok["visit"] != visit or not tok.get("signal") or tok.get("result"):
+        if run is None or run["status"] in FINISHED_RUN_STATUSES or tok is None or tok["nodeId"] != node_id or tok["visit"] != visit or tok.get("result"):
             return "not_waiting"
-        tok["result"] = copy.deepcopy(result)
-        run["wakeAt"] = wake_at
-        return "delivered"
+        if run["status"] == "waiting" and tok.get("signal"):
+            tok["result"] = copy.deepcopy(result)
+            run["wakeAt"] = wake_at
+            return "delivered"
+        if tok.get("wait"):
+            return "not_waiting"
+        # The step made something answerable and has not parked yet: keep the signal for the park (``save_run`` hands it over)
+        kept = self._pending.setdefault(run_id, [])
+        if not any(k["nodeId"] == node_id and k["visit"] == visit for k in kept):
+            kept.append({"nodeId": node_id, "visit": visit, "result": copy.deepcopy(result)})
+        return "recorded"
 
     # -- webhook tokens -----------------------------------------------------------------------------------------------------
 
@@ -208,6 +216,8 @@ class MemoryFlowsStore(FlowsStore):
         self._flows: dict[str, Record] = {}
         self._versions: dict[str, dict[int, Record]] = {}
         self._runs: dict[str, Record] = {}
+        #: Signals that came before their step parked (see ``signal_run``): run id -> [{nodeId, visit, result}]
+        self._pending: dict[str, list[Record]] = {}
         self._steps: dict[str, dict[int, Record]] = {}
         self._dedup: dict[str, str] = {}
         self._actions: dict[str, Record] = {}
@@ -327,6 +337,7 @@ class MemoryFlowsStore(FlowsStore):
             flow["lastRun"] = {"id": run["id"], "status": run["status"], "startedAt": at}
 
     def _remove_run(self, run_id: str) -> None:
+        self._pending.pop(run_id, None)
         run = self._runs.pop(run_id, None)
         if run and run.get("dedupKey"):
             self._dedup.pop(run["dedupKey"], None)
@@ -423,6 +434,18 @@ class MemoryFlowsStore(FlowsStore):
             return False
         saved = copy.deepcopy(run)
         saved["cancelRequested"] = current["cancelRequested"]
+        # A signal that came while the step executed is handed to it as it parks (one write, so no order of the two loses it); kept signals go with a finished run
+        kept = self._pending.get(run["id"])
+        if kept and saved["status"] in FINISHED_RUN_STATUSES:
+            self._pending.pop(run["id"], None)
+        elif kept and saved["status"] == "waiting":
+            tok = saved["state"]["tokens"][0] if saved["state"]["tokens"] else None
+            at = next((i for i, k in enumerate(kept) if k["nodeId"] == tok["nodeId"] and k["visit"] == tok["visit"]), -1) if tok and tok.get("signal") and not tok.get("result") else -1
+            if at >= 0:
+                tok["result"] = kept.pop(at)["result"]
+                saved["wakeAt"] = "1970-01-01T00:00:00.000Z"
+                if not kept:
+                    self._pending.pop(run["id"], None)
         self._runs[run["id"]] = saved
         if current.get("dedupKey") != run.get("dedupKey"):
             if current.get("dedupKey"):

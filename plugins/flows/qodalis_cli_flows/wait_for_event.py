@@ -20,7 +20,6 @@ from .store import FlowsStore, PageRequest
 __all__ = ["EventWaiters"]
 
 SWEEP_SECONDS = 60.0
-RETRY_MS = [100, 500, 2000]
 _FINISHED = ("completed", "failed", "cancelled", "timed_out")
 
 
@@ -35,7 +34,6 @@ class Waiter:
     filter: Any = None
     #: Event paths and the values they must equal (rendered when the wait started).
     match: Optional[list[tuple[list[str], Any]]] = None
-    tries: int = 0
 
 
 def _match_entries(match: dict[str, Any]) -> list[tuple[list[str], Any]]:
@@ -207,18 +205,8 @@ class EventWaiters:
 
         async def go() -> None:
             try:
-                delivered = await self.service().signal(waiter.run_id, waiter.node_id, waiter.visit, {"port": "out", "output": output})
-                if delivered or self._disposed or waiter.tries >= len(RETRY_MS):
-                    return
-                # The run may still be parking its step: try again shortly while it is alive
-                run = await self.store.get_run(waiter.run_id)
-                if run is None or run["status"] in _FINISHED:
-                    return
-                delay = RETRY_MS[waiter.tries]
-                waiter.tries += 1
-                await asyncio.sleep(delay / 1000)
-                if not self._disposed:
-                    self._deliver(waiter, event)
+                # A run that has not parked yet keeps the signal for its park (the store does it)
+                await self.service().signal(waiter.run_id, waiter.node_id, waiter.visit, {"port": "out", "output": output})
             except asyncio.CancelledError:
                 raise
             except Exception as err:  # noqa: BLE001
