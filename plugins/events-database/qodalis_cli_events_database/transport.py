@@ -350,13 +350,21 @@ class DatabaseEventTransport:
     async def _poll_loop(self) -> None:
         assert self._wake is not None
         delay = self.poll_ms / 1000
+        loop = asyncio.get_running_loop()
+        last_full = loop.time()
         while True:
+            # The full pass has its own timer (contract 23): a copy busy with its own publishes (each one a wake) still takes other copies' broadcasts,
+            # retries and lease expiries every ``poll_ms``
+            remaining = max(0.0, last_full + delay - loop.time())
             try:
-                await asyncio.wait_for(self._wake.wait(), timeout=delay)
+                await asyncio.wait_for(self._wake.wait(), timeout=remaining)
                 self._wake.clear()
-                await self._tick(False)
+                everything = loop.time() - last_full >= delay
             except asyncio.TimeoutError:
-                await self._tick(True)
+                everything = True
+            if everything:
+                last_full = loop.time()
+            await self._tick(everything)
 
     async def _register(self) -> None:
         """Writes this copy's instance group and the groups it subscribed."""
