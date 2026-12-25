@@ -314,6 +314,7 @@ class _Impl:
         self.background = True
         self._start: Optional["asyncio.Task[None]"] = None
         self._dispose: Optional["asyncio.Task[None]"] = None
+        self._disposing = False
         self._unsubscribe: Optional[Callable[[], None]] = None
         self._prune_job = False
         self.sources: FlowSources
@@ -358,6 +359,8 @@ class _Impl:
 
     async def _do_start(self) -> None:
         await self.store.ready()
+        if self._disposing:
+            return
         # The custom actions are registered before the sources load: a flow in a file may use one
         self.tasks.start(self.task_sweep)
         await self.actions.start(self.action_refresh)
@@ -407,11 +410,16 @@ class _Impl:
         await asyncio.shield(self._dispose)
 
     async def _do_dispose(self) -> None:
+        self._disposing = True
         self.actions.dispose()
         self.tasks.dispose()
         self.waiters.dispose()
         if self._start is not None:
             await asyncio.gather(self._start, return_exceptions=True)
+            # A start that was past the store's readiness created its loops after the disposals above
+            self.actions.dispose()
+            self.tasks.dispose()
+            self.waiters.dispose()
         if self._unsubscribe:
             self._unsubscribe()
         timer = getattr(self, "_timer", None)

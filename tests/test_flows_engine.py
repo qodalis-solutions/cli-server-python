@@ -904,3 +904,25 @@ async def test_a_claim_that_completes_during_shutdown_starts_nothing_and_is_rele
     got = await e.raw.get_run(run["id"])
     assert (got["status"], got["claimToken"], got["leaseUntil"]) == ("running", None, None)  # released, claimable by the next start
     assert await rows_of(e, run["id"]) == []  # and no step ran
+
+
+async def test_a_dispose_that_overlaps_the_start_leaves_no_sweep_or_refresh_loop():
+    from qodalis_cli_flows import CliFlowsBuilder
+
+    class SlowStore(MemoryFlowsStore):
+        gate = asyncio.Event()
+
+        async def ready(self) -> None:
+            await self.gate.wait()
+
+    plugin = CliFlowsBuilder().use_store(SlowStore()).build()
+    before = {t for t in asyncio.all_tasks()}
+    starting = asyncio.ensure_future(plugin.start())
+    await flush()
+    disposing = asyncio.ensure_future(plugin.dispose())
+    await flush()
+    SlowStore.gate.set()
+    await asyncio.gather(starting, disposing, return_exceptions=True)
+    await flush()
+    leaked = [t for t in asyncio.all_tasks() - before if not t.done() and t is not asyncio.current_task()]
+    assert leaked == []
