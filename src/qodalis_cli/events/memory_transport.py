@@ -101,8 +101,9 @@ class MemoryEventTransport:
                 await asyncio.gather(*still, return_exceptions=True)
 
     async def publish(self, events: list) -> None:
+        # A publish that was not taken fails (contract 22)
         if self._stopped:
-            return
+            raise RuntimeError("the events memory transport is stopped")
         touched: list = []
         for event in events:
             for state in list(self._groups.values()):
