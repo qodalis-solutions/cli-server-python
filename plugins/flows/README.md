@@ -1,6 +1,315 @@
 # qodalis-cli-server-plugin-flows
 
-Flows for Qodalis CLI servers: definitions (model, expressions, validation) and stores. The entry point comes with the engine.
+Flows for the Qodalis CLI Python server: automations of one trigger (manual, event, schedule) and steps that run commands,
+call HTTP APIs, publish events, notify, wait and branch. A flow is a draft you edit and published versions that run;
+runs are durable (retries, waits, history survive a restart). Built in the Console's Flows page, through the API, or in
+code.
+
+## Install
+
+```python
+from qodalis_cli import CliServerOptions, create_cli_server
+from qodalis_cli_flows import CliFlowsBuilder
+from qodalis_cli_server_abstractions import COMMANDS_EXECUTOR_SERVICE
+
+result = create_cli_server(CliServerOptions(...))
+services = result.builder.plugin_services
+result.mount_plugin(
+    CliFlowsBuilder()
+    .use_memory()  # or .use_database(databases_plugin.databases, "main")
+    .set_scheduler(jobs_plugin.scheduler)
+    .set_executor(lambda: services.get(COMMANDS_EXECUTOR_SERVICE))
+    .set_notifications(lambda: result.builder.notifications)
+    .build()
+)
+```
+
+Or as a plugin entry (`flows`, the same package installed from the Plugin store, with the option `database`). Mount the jobs plugin before it to run
+schedule triggers and the daily prune job (`flows:prune-runs`). The Python demo (`demo/main.py`) wires it with the example flows of `demo/flows`.
+
+
+## Settings
+
+| Key | Default | What it does |
+|---|---|---|
+| `database` | empty | A database of the databases plugin keeping flows and runs (tables `QcliFlow*`, migration source `qcli-flows`); empty: in memory, lost on a restart (the Console shows a notice) |
+| `definitionFiles`, `definitionDirectory`, `definitionMode` | empty, empty, `code` | Flows from `*.flow.yaml` files and folders (see "Flows from files and code") |
+| `httpAllowedHosts` | empty | Hosts the HTTP step may call (`*.example.com` allowed); empty: any public host |
+| `maxRunSeconds` | 86400 | A run that was active (since it started or was last resumed after a wait, a task or an event wait) for longer than this ends `timed_out`; waiting does not use it up |
+| `maxRunDays` | 30 (max 365) | A run older than this, waits and tasks included, ends `timed_out`; a task `due`, a wait or an event wait longer than this is an issue when the flow is published |
+| `maxRunSteps` | 10000 (max 100000) | The steps one run may enter (each pass of a loop counts); over it the run fails with `step_limit` |
+| `runRetentionDays` | 30 | Finished runs older than this are deleted daily |
+| `workerIntervalMs` | 2000 | How often an instance looks for runs to advance |
+| `maxParallelRuns` | 10 | Runs one instance advances at a time |
+
+**Expression context.** `trigger`, `steps.<id>.output`, `vars`, `run` (`id`, `correlationId`, `hops`, `startedAt`) and `flow`. On an
+error branch `run.error` is `{ step, code, message }` of the failure that led there (a `continue` too); it stays the last failure of
+the run until another step fails, and is absent before any.
+
+Options of code (a plugin entry): `steps` (host step types, `<prefix>.<name>`, not `trigger.`, `control.` or `action.`), `secrets` (a map or
+function for `secrets.<NAME>`), `configure(builder)` (a function of the builder).
+
+## Permissions
+
+`flows:read` (see everything, reach the API), `flows:edit` (create, edit, duplicate, delete), `flows:publish` (publish,
+enable, disable), `flows:run` (run, cancel, retry), `flows:tasks` (see and work on tasks for people), `flows:admin` (definition sources, pruning, every task: reassign, cancel). The API gate only needs
+`flows:read`; the service checks the finer permission per action, so a `flows:run`-only token can run but not edit.
+
+## A first flow with curl
+
+```bash
+BASE=http://localhost:8048/api/v1/qcli/flows
+curl -s $BASE/steps | head -c 300                     # the step catalog (ETag; 304 on If-None-Match)
+curl -s -X POST $BASE -H 'content-type: application/json' -d '{
+  "name": "hello", "title": "Say hello",
+  "definition": { "schema": 1,
+    "nodes": [
+      { "id": "trigger", "type": "trigger.manual", "config": {} },
+      { "id": "greeting", "type": "control.set", "config": { "values": { "text": "Hello, {{ coalesce(trigger.input.name, '"'"'world'"'"') }}!" } } },
+      { "id": "done", "type": "control.end", "config": { "output": { "greeting": "{{ vars.text }}" } } } ],
+    "edges": [
+      { "id": "e1", "from": "trigger", "to": "greeting", "port": "out" },
+      { "id": "e2", "from": "greeting", "to": "done", "port": "out" } ] } }'
+curl -s -X POST $BASE/hello/publish -H 'content-type: application/json' -d '{}'
+curl -s -X POST $BASE/hello/run -H 'content-type: application/json' -d '{"input":{"name":"Ana"}}'   # { "runId": "..." }
+curl -s $BASE/runs/<runId>                             # status, output, state
+```
+
+Errors are `{ "error": "<code>", "message": "...", "field"?: "..." }` with details (for example `issues` of an invalid
+definition). Lists are `{ items, total }`.
+
+## Flows as YAML
+
+YAML is how flows are written by hand, shown as code and moved between servers; the server owns the format (reader,
+writer and the JSON Schema), so every server writes the same bytes.
+
+```yaml
+name: big-orders
+title: Tell sales about big orders
+enabled: true
+permissions: [messaging:send]
+variables:
+  region: eu
+trigger:
+  type: event
+  event: store:order.created
+  filter: data.total > 100
+steps:
+  - id: is_vip
+    type: if
+    condition: trigger.data.total > 1000
+    then: tell_sales
+    else: done
+  - id: tell_sales
+    type: messaging.send
+    with:
+      channel: email
+      to: sales@example.com
+      subject: Big order {{ trigger.data.id }}
+    retry:
+      times: 2
+      delay: 30s
+      strategy: exponential
+    timeout: 1m
+    on_error: done
+  - id: done
+    type: end
+```
+
+- **Keys of a document**, in this order when written: `name`, `title`, `description`, `enabled`, `permissions`,
+  `variables`, `limits` (`max_concurrent_runs`, `overlap`, `max_queued`), `trigger`, `steps`, `layout`.
+- **Types**: the built-in ones have short names (`set`, `if`, `switch`, `wait`, `command`, `http`, `publish_event`,
+  `notify`, `end`, `fail`, `task`, `log`, `check`, `loop`, `wait_for_event`, `run_flow`; triggers `manual`, `event`, `schedule`, `webhook`); the full names (`control.if`) are read too. A plugin's
+  step keeps its full name.
+- **Settings** of a built-in type are written on the step in snake_case (`expect_status`); a plugin step's are under
+  `with`, as the plugin names them.
+- **Wiring**: without `next` a step goes to the following step in the list (the last one ends the flow); `next: <id>` or
+  `next: end` says otherwise. `if` has `then` and `else`; `switch` a `cases` map (`case: step`) and `default`; `on_error` is a
+  step id, `continue` or `fail`. The trigger goes to the first step unless it says `next`. `end` is not a usable step id.
+- Plain scalars are read by the YAML 1.2 core rules (`yes`, `no`, `on` and `1_000` are strings). Anchors, aliases, tags
+  and merge keys are refused (`yaml_unsupported`), as duplicate keys and texts over 256 KB. JSON is YAML, so it reads too.
+- Errors are `{ line, column, code, message }` pointing at the key or value at fault.
+
+**API**: `GET /flows/schema` (the JSON Schema of a document, built from the step types available now; `ETag`),
+`POST /flows/yaml/check` (`{ yaml }` → `{ flows, errors }`, never writes), `POST /flows/yaml` (`{ name?, title?,
+description?, enabled?, definition }` or `{ ids }` → `{ yaml }`), `POST /flows/import` (`{ yaml, overwrite? }` → `{ flows:
+[{ id, name, created }] }`; all flows or none; new flows are drafts, disabled, unless the text says `enabled: true`, which
+publishes and enables them and needs `flows:publish` and every permission the flow lists; `overwrite` replaces the draft of
+a flow made in the Console; a flow of a file or of code is never overwritten). Bodies are at most 256 KB.
+
+**Terminal**: `flows check --definition <yaml>`, `flows export <name> [--json]`, `flows show <name> --yaml`,
+`flows import --definition <yaml|json> [--overwrite]`. **MCP**: `flows_schema`, `flows_check_yaml`, `flows_import`,
+`flows_export`, and `flows_save_draft` accepts `yaml` instead of `definition`.
+
+## Parameters
+
+The manual trigger takes `params`, the shared parameter list (`name`, `title`, `description`, `type` string|text|number|boolean|select|json, `required`, `default`, `options`), instead of a raw `inputSchema` (both at once is an issue). A run's input is checked against it with the defaults applied (400 `invalid_input` with the `field`; a name the list does not have is refused) and arrives as `trigger.input`. The flow detail carries `inputSchema` (built from `params`, or the written schema) for the run dialog. A schedule trigger takes `input`, an object passed to every run as `trigger.input` (next to `scheduledAt`). In YAML they are `trigger.params` and `trigger.input`; keys are written in the order `params`, `input_schema` (manual) and `cron`, `time_zone`, `input` (schedule).
+
+## Tasks for people
+
+The step `human.task` (YAML `type: task`) asks people and waits. Settings: `title`, `description`, `actors` (`users`, `groups`,
+`permission`; templates allowed), `form` (parameters, as in 7b), `outcomes` (default `approve` and `reject`; each name is a port),
+`due` (the run leaves by port `timeout`; at most 30 days) and `remind`. A task does not use up
+`maxRunSeconds`; only `maxRunDays` (30) bounds how long a run may wait.
+
+Outcomes carry their wiring in YAML: `outcomes: [{ name, title, style, next }]`, `next` a step id or `end`. The writer always writes
+`next` there (the `timeout` branch stays the step key `timeout:`); the reader also takes the outcome name as a step key (`approve:
+pay`) when it does not collide with a key of the step or the task (`title`, `due`, `retry`, ...). Any outcome name is allowed
+except `timeout` and `error`; the JSON model is unchanged (edges by port). Without an `outcomes` list the default `approve` and
+`reject` are step keys.
+
+The task's notification (key `flows:task:<id>`, link `/x/flows/tasks/<id>`) is seen only by the users named in `actors` and the
+members of its groups, resolved when it is made; a permission actor gets a second one for everyone who holds the permission.
+
+```yaml
+- id: approve
+  type: task
+  title: "Approve the refund of {{ trigger.input.amount }}"
+  actors: { groups: [finance] }
+  form: [{ name: note, type: text }]
+  due: 2d
+  approve: pay
+  reject: end
+  timeout: escalate
+```
+
+API (permission `flows:tasks`): `GET /flows/tasks` (yours: named by user id or name, group or permission, or claimed by you;
+`status`, `flow`, `run`, paging; `scope=all` needs `flows:admin`), `GET /flows/tasks/count` (`{ open, claimedByMe }`), `GET /tasks/{id}`,
+`POST /tasks/{id}/claim|release|complete` (`{ outcome, values?, comment? }`), and for `flows:admin` `reassign` (`{ actors }`) and
+`cancel` (the step fails with `task_cancelled`). Notifications can be addressed by permission only, so a task notifies the
+holders of its `permission` (else `flows:tasks`). Terminal: `flows tasks [--all]`, `show`, `claim`, `release`,
+`complete <id> --outcome <name> [--values <json>] [--comment <text>]`.
+
+### Who may start a flow, lanes
+
+`runners` (users, groups, permission) limits who may start the flow by hand; empty means anyone with `flows:run`, and
+`flows:admin` always may. Triggers (schedule, event, webhook) are not checked. Runners are for people: a job of kind
+`flow`, a custom action of kind `flow` and a `run_flow` step are **not** checked when they run; they are checked when they are
+saved (a job or action when it is created or updated, a flow when it is published or imported as published): the person saving
+must be allowed to start the target flow (a name written out, not a template), else 403 `permission_escalation` with
+`details.flow`. `GET /flows` and `GET /flows/{id}` answer `canRun`
+for the caller, so a UI can hide the Run button. A node's `lane` (YAML `lane: Finance` on a step) names the role that does it;
+it is kept with the layout and has no effect on a run.
+
+## More blocks
+
+| Step (YAML) | What it does |
+|---|---|
+| `action.log` (`log`) | `level` (`info` default, `debug`, `warning`, `error`), `message` (template), `data` (object): writes to the server log and the step row. |
+| `control.assert` (`check`) | `condition` (expression), `message`: continues by `out` when true, else fails with `check_failed` (the `error` port or `on_error` decides). |
+| `control.subflow` (`run_flow`) | `flow` (name), `input` (object of templates), `wait` (default true): starts another flow; with `wait` the step ends with that run's output or fails with `subflow_failed` (its error in the message); cancelling this run cancels it. The child run keeps the correlation id with `hops + 1` (at most 7 levels, then `too_deep`). The flow must grant `flows:run`. A child that ends before its parent has parked is retried for about 45 seconds. |
+| `control.loop` (`loop`) | `items` (an expression giving a list, at most 1,000), `as` (default `item`): leaves by `each` once per item with `vars.<as>` and `vars.<as>_index`; the body leads back to the loop (`next: <loop id>`), which is the one cycle allowed without a wait; after the last item it leaves by `done` with `{ count }`. YAML wiring: `each:` and `done:`. Every pass counts toward the 1,000 step limit of a run, so a body of three steps allows about 250 items. |
+| `control.waitForEvent` (`wait_for_event`) | `event` (a type or `ns:*`), `match` (a map from an event path such as `data.jobId` to a value: templates are rendered when the wait starts and the value is compared by equality when an event arrives, no expression; a number equals its text; usable with or without `filter`), `filter` (an expression over `event` and `data`, written without braces), `timeout` (at most 30 days): parks the run; the first matching event resumes it by `out` with `{ event }`, else it leaves by `timeout`. Waiting runs are indexed by event type in memory (rebuilt at start from the waiting rows), so an event costs a lookup and, for a match, one signal. YAML: `timeout` is the setting, the port is `on_timeout:`. |
+| `trigger.webhook` (`webhook`) | `secret` (optional, may be `{{ secrets.NAME }}`): starts the flow when `POST /api/qcli/flows/hooks/<token>` is called (public: the 64-hex-character token is the only credential; it lives outside `/api/v1/qcli` because the server opens no public prefix there). The JSON body (at most 256 KB) is `trigger.data` (and `trigger.input`), the headers `trigger.headers` (lower case, without `authorization` and `cookie`). With a secret the call needs `X-Signature: sha256=<hmac-sha256 of the raw body>` (401 otherwise). Answers 202 `{ runId }`, 404 for an unknown token or a flow that is disabled or unpublished, 429 over 60 calls a minute per token or when the flow's limits refuse a run. `GET /flows/{id}/webhook` (`flows:edit`) returns `{ token, path, url, signed }`, `POST /flows/{id}/webhook/rotate` makes a new token. Tokens are stored in `QcliFlowHooks` (migration 5). |
+
+### Steps from plugins
+
+Listed when the plugin is mounted (the plugin shares them as the service `flows.steps:<plugin>`); each runs as the flow's identity and needs the permission in the last column in the flow's `permissions`.
+
+| Step | Settings → output | Needs |
+|---|---|---|
+| `databases.query` | `connection` (a database of the databases plugin), `sql` (one statement, `@name` parameters bound from `parameters`, never spliced), `maxRows` (default 100, at most 1,000), `write` → `{ rows, rowCount, truncated }`. Read-only means one SELECT, WITH, SHOW, DESCRIBE, EXPLAIN or VALUES statement with no writing keyword (`config_error` otherwise); a read also runs in a read-only transaction where the database has one (PostgreSQL `BEGIN READ ONLY`, MySQL `START TRANSACTION READ ONLY`, SQLite `PRAGMA query_only`, restored afterwards); on SQL Server the keyword check is the only guard, so give that connection a read-only login; `write: true` runs one statement of any kind and needs `databases:migrate` as well | `databases:query` |
+| `filesystem.read` | `path`, `encoding` (`utf8` default, `base64`) → `{ content, size }`, at most 1 MB; goes through the server's file storage, so its folders and read-only rule apply (`permission_denied` otherwise) | `files:read` |
+| `filesystem.write` | `path`, `content`, `encoding`, `overwrite` (default false; an existing file fails the step) → `{ size }`, at most 10 MB | `files:write` |
+| `docker.container` | `container` (name or id), `action` (`start`, `stop`, `restart`), `host` (optional) → `{ state }`; the plugin's rules apply (protected, locked, hidden containers, read-only mode) and its audit log records the flow | `docker:manage` |
+| `users.notify` | `actors` (`users`, `groups`, `permission`, as for tasks), `title`, `message`, `link` → `{ count }`: the notification (key `flows:<flow>:<node>`) is seen only by the named users, the current members of the groups and the holders of the permission through a group; nobody matched: nothing is sent | `users:read` |
+| `reports.generate` | `report`, `parameters`, `format` (a file and a 24 h download link; formats this process can make: csv, xlsx) → `{ runId, status, fileId?, url? }` | `reports:run` |
+
+## Add your own step
+
+Where a step comes from: built in (`trigger.*`, `control.*`, `action.*`); **a plugin's own** (`<pluginId>.<name>`), the way to ship steps from code: any
+plugin defines them with the abstractions and shares them as `flows.steps:<pluginId>`, with no dependency on this package (`messaging.send`,
+`jobs.trigger`, `users.notify`, `filesystem.read`, `databases.query`, `reports.generate` and `docker.container` are made this way); the host's
+(`add_step` on the builder); and [custom actions](#custom-actions) (`custom.<name>`), which a person defines in the Console without code.
+
+```python
+from qodalis_cli_server_abstractions import FlowStepError, FlowStepPort, FlowStepType
+
+
+async def shout(ctx):  # ctx.config is rendered and checked; ctx.caller is the flow (user id flow:<name>)
+    if not ctx.config.get("text"):
+        raise FlowStepError("config_error", "text is empty")
+    return FlowStepPort(port="out", output={"shouted": str(ctx.config["text"]).upper()})
+
+
+SHOUT = FlowStepType(
+    type="acme.shout",  # <pluginId>.<name>, name: ^[a-z][a-zA-Z0-9_]{0,39}$
+    title="Shout", group="acme", ports=["out"],
+    config_schema={"type": "object", "properties": {"text": {"type": "string", "title": "Text"}}, "required": ["text"]},
+    output_schema={"type": "object", "properties": {"shouted": {"type": "string"}}},
+    required_permissions=["acme:shout"],  # the flow must list them in its `permissions`
+    execute=shout,
+)
+```
+
+- **A host** adds it in code: `CliFlowsBuilder().add_step(SHOUT)` (any prefix except `trigger.`, `control.` and `action.`).
+- **A plugin** shares them as the plugin service `flows.steps:<pluginId>` (a list, or a function returning one): a plugin result with `flow_steps =
+  {"plugin": "acme", "steps": [SHOUT]}` is shared by `mount_plugin`, or `context.services.set("flows.steps:acme", [SHOUT])` in a plugin entry. Flows
+  collects them when it mounts and again on `server:plugins-changed`. A step whose plugin is gone stays in the catalog with `available: false`: flows
+  that use it still read, publishing one answers `unknown_type`, and a run in flight fails the step with `step_unavailable`.
+- **Steps are retried and resumed**: `ctx.idempotency_key` (`<runId>:<nodeId>:<visit>`) is the same for every try of one step; pass it to the service you call.
+- **Errors**: raise `FlowStepError(code, message, output)`; `config_error`, `permission_denied` and `step_unavailable` are never retried, any other exception is `step_error`.
+- **`inline=True`** marks a pure step (no side effect, may run again): the engine runs it without a store round trip of its own.
+- `ctx.cancellation_event` is set when a step times out, when the server shuts down, when the run's claim is lost and when the run is cancelled (the worker looks
+  for a cancel every `cancelPollMs`, 2 s, while a step executes; a step that ignores it is left to finish and its result is discarded); `ctx.timeout_ms` is the node's timeout.
+
+In YAML the settings of a plugin step go under `with`.
+
+
+## Custom actions
+
+A custom action is a step type a person defines without code, in the Console, the terminal, the API or in the host's code. A
+stored definition becomes the step `custom.<name>`: its `inputs` are the step's settings, `run` is one of the kinds of a runtime
+job (`command`, `http`, `flow`) and runs through the same shared actions, `output` shapes the result.
+
+```yaml
+name: create_ticket            # ^[a-z][a-z0-9_]{0,39}$, unique; the type is custom.create_ticket
+title: Create a ticket
+description: Opens a ticket in the help desk.
+icon: "🎫"
+group: Help desk               # palette group, default "Custom"
+inputs:
+  - name: subject              # ^[a-z][a-zA-Z0-9_]{0,39}$
+    title: Subject
+    type: string               # string | text | number | boolean | select | json
+    required: true
+  - name: priority
+    type: select
+    options: [low, normal, high]
+    default: normal
+run:
+  type: http                   # command | http | flow
+  method: POST
+  url: https://desk.example.com/api/tickets
+  headers: { Authorization: "Bearer {{ secrets.desk }}" }
+  body: { subject: "{{ input.subject }}", priority: "{{ input.priority }}" }
+output: result.body.id         # optional; default: the whole result
+```
+
+- Every text of `run` is a template over `{ input, secrets, run, flow }` (`input`: the step's settings with the defaults filled
+  in); secrets are masked in the stored run like everywhere. `output` is an expression over `{ input, result }`, or an object or
+  list whose texts are templates over the same (`output: { id: "{{ result.body.id }}" }`): the expression language has no object
+  literal. `result` is `{ exitCode, outputs, text }` (command), `{ status, headers, body }` (http) or `{ runId, status, output }`
+  (flow; `wait: false` answers `{ runId, status: started }`).
+- **Permissions**: an action has no identity, it runs as the flow that uses it. The step needs `http:request` (http) or
+  `flows:run` (flow) in the flow's `permissions`; a command is checked against them when it runs. `POST /actions/{id}/test` runs
+  the action as the caller and needs `flows:run` and the same permission, so a test cannot do what the caller may not.
+- A failure keeps its code (`http_status`, `command_failed`, `permission_denied`, ...) and output, so the error branch works as for
+  the built-in actions. A flow may use an action before it is saved on this server: the type is then `unknown_type`.
+- Not versioned with the flow: a run uses the action as it is when the step runs. Deleting one a flow uses answers 409 `in_use`
+  with the flow names (drafts and published versions); `force=true` deletes it, publishing then answers `unknown_type` and a run
+  fails the step with `step_unavailable`.
+- API `/api/v1/qcli/flows/actions`: `GET /` (`q`, paged), `GET /{idOrName}`, `POST /` (201), `PUT /{id}` (`expectedRevision`, 409
+  `conflict` with the current `revision`), `DELETE /{id}?force=true`, `POST /{id}/test` (`{ input }` → `{ status, output?, error?,
+  durationMs }`), `POST /validate`. Terminal `flows actions list|show|create|update|delete|test` (each `--json`; definitions are
+  YAML or JSON text, `continue_on_error` and `expect_status` are accepted). MCP `flows_actions_list`, `flows_action_get`,
+  `flows_action_save`, `flows_action_delete`, `flows_action_test`. Events `flow:action-created|updated|deleted`; audit
+  `flows.action.create|update|delete|test`.
+- In a flow's YAML: `type: custom.create_ticket` with its settings under `with`. In a runtime job the kind is `custom.<name>`.
+- Stored in the table `QcliFlowActions` (migration 2 of `qcli-flows`) or in memory; a change moves the step catalog's `ETag`;
+  other instances look at one cheap stamp every 30 seconds (`setActionRefresh(ms)`).
+- **In code**: `CliFlowsBuilder().add_action({"name": "greet", "inputs": [...], "run": {"type": "command", "commands": ["echo Hello, {{ input.name }}"]}})`.
+  It has origin `code`: listed, usable, read-only (409 `code_action` on update and delete) and its name cannot be taken by a stored one.
 
 ## Flows from files and code
 
@@ -30,3 +339,39 @@ CliFlowsBuilder() \
   the event `flow:source-error`: `Flows: source <id>: <file>: line <n>, column <m>: <message>`.
 - `GET /flows/sources`, `POST /flows/sources/{id}/reload` (`flows:admin`), `flows sources [reload <id>]`, MCP `flows_sources`.
 - The file sources watch by polling the files' signature every 2 s (like the reports plugin's), then debounce 500 ms.
+
+## Terminal
+
+```
+flows list [--q text] [--enabled true|false] [--skip n] [--take n] [--json]
+flows show <name> [--yaml] | flows validate <name> | flows steps
+flows check --definition '<yaml>' | flows export <name> | flows import --definition '<yaml|json>' [--overwrite]
+flows publish <name> [--note text] | flows enable <name> | flows disable <name>
+flows duplicate <name> --as <new-name>
+flows delete <name> --yes [--force]
+flows run <name> [--input '<json>'] [--draft] [--wait]     # --wait: the final status; exit code 1 unless completed
+flows runs [--flow name] [--status s] [--skip n] [--take n] | flows runs show|cancel|retry <id>
+flows runs prune --older 30d --yes
+flows sources | flows sources reload
+flows tasks [--all] [--status s] | flows tasks show|claim|release <id> | flows tasks complete <id> --outcome <name> [--values '<json>'] [--comment text]
+flows actions list|show <name> | flows actions create|update|delete|test ...
+```
+
+Every command has `--json` (the service's answer, as the API gives it). Each sub-command declares its
+`required_permissions` (read commands `flows:read`, `duplicate` and `delete` `flows:edit`, `publish`, `enable`, `disable`
+`flows:publish`, `run`, `runs cancel` and `retry` `flows:run`, `runs prune` `flows:admin`); the bare `flows` and `flows runs`
+list and are checked by the service.
+
+## MCP
+
+With MCP enabled on the server the plugin adds: `flows_list`, `flows_get`, `flows_steps`, `flows_sources`, `flows_schema`,
+`flows_check_yaml`, `flows_import`, `flows_export`, `flows_validate`, `flows_save_draft` (a definition object),
+`flows_publish`, `flows_set_enabled`, `flows_run` (`wait: true` waits up to 60 seconds and returns the steps' statuses),
+`flows_runs`, `flows_run_get` (with its first 100 steps), `flows_run_retry`, `flows_run_cancel`, the custom actions
+(`flows_actions_list`, `flows_action_get`, `flows_action_save`, `flows_action_delete`, `flows_action_test`) and the tasks
+(`flows_tasks`, `flows_task_get`, `flows_task_complete`). They need the permissions of the matching API routes; there is no delete tool.
+
+## Development
+
+`pip install -e plugins/flows` next to the abstractions; the Console's Flows page is embedded from the sibling `qodalis-console` checkout or the folder named by
+`FLOWS_CONSOLE_DIST`. Tests: `pytest tests -k flows` (shared vectors in `tests/fixtures/flows`).
