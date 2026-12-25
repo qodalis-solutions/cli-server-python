@@ -682,3 +682,28 @@ async def test_delete_with_force_closes_the_open_tasks_of_every_active_run_past_
     await t.service.remove(admin, "orders", force=True)
     assert sorted(closed) == sorted(ids)
     assert await t.store.get_run(ids[0]) is None
+
+
+async def test_the_run_list_and_one_run_carry_waiting_for_and_the_list_filters_by_kind_age_and_debug():
+    t = await published()
+    r1 = (await t.service.start_run("orders", {}, admin))["runId"]
+    r2 = (await t.service.start_run("orders", {}, admin))["runId"]
+    # r1 parks on a timer (as the engine writes it), r2 stays queued
+    [claimed] = await t.store.claim_runs("2026-12-24T11:00:00.000Z", 1, "c", "2026-12-24T11:01:00.000Z", lambda _f: 10)
+    await t.store.save_run({**claimed, "status": "waiting", "wakeAt": "2026-12-24T12:00:00.000Z", "claimToken": None, "leaseUntil": None, "waitKind": "timer", "waitNodeId": "set",
+                            "waitSince": "2026-12-24T09:30:00.000Z", "waitDetail": "until 2026-12-24T12:00:00.000Z"}, "c")
+    waiting_id = claimed["id"]
+    queued_id = r2 if waiting_id == r1 else r1
+    one = await t.service.run(admin, waiting_id)
+    assert one["waitingFor"] == {"kind": "timer", "nodeId": "set", "since": "2026-12-24T09:30:00.000Z", "until": "2026-12-24T12:00:00.000Z", "detail": "until 2026-12-24T12:00:00.000Z"}
+    assert "waitingFor" not in await t.service.run(admin, queued_id)
+    listed = {r["id"]: r for r in (await t.service.runs(admin, {}))["items"]}
+    assert listed[waiting_id]["waitingFor"]["kind"] == "timer" and "waitingFor" not in listed[queued_id] and listed[waiting_id]["debug"] is False
+    assert [r["id"] for r in (await t.service.runs(admin, {"waitingFor": "timer,task"}))["items"]] == [waiting_id]
+    assert (await t.service.runs(admin, {"waitingOver": "1h"}))["total"] == 0
+    assert [r["id"] for r in (await t.service.runs(admin, {"waitingOver": "1m"}))["items"]] == [waiting_id]
+    assert (await t.service.runs(admin, {"debug": "true"}))["total"] == 0 and (await t.service.runs(admin, {"debug": "false"}))["total"] == 2
+    await fails(t.service.runs(admin, {"waitingFor": "nap"}), 400, "invalid_field", "waitingFor")
+    await fails(t.service.runs(admin, {"waitingOver": "soon"}), 400, "invalid_field", "waitingOver")
+    await fails(t.service.runs(admin, {"sort": "size"}), 400, "invalid_field", "sort")
+    assert [r["id"] for r in (await t.service.runs(admin, {"sort": "waiting", "waitingFor": "timer"}))["items"]] == [waiting_id]

@@ -9,12 +9,13 @@ fixed width, so they sort and compare as text):
 * trigger row: ``id, name, publishedVersion, trigger, limits``;
 * version: ``flowId, version, note, publishedAt, publishedBy`` (+ ``definition``);
 * run list row: ``id, flowId, flowName, flowVersion (0 for a run of the draft), status, error ({code, message, nodeId?}|None),
-  correlationId, hops, cancelRequested, startedBy ({userId, userName}|None), createdAt, startedAt, completedAt``; a run record adds
+  correlationId, hops, cancelRequested, startedBy ({userId, userName}|None), createdAt, startedAt, completedAt, debug, wakeAt, and what the run waits
+  for, written when it parks and cleared by the claim: waitKind, waitNodeId, waitSince, waitRef, waitDetail, waitData``; a run record adds
   ``trigger, input, state {tokens, vars, steps, visits, stepCount}, output, draftDefinition, dedupKey, wakeAt, claimToken, leaseUntil``;
 * task: ``id, runId, flowId, flowName, nodeId, visit, title, description, form, outcomes, actors, status, claimedBy, claimedAt, completedBy, completedAt,
   outcome, values, comment, dueAt, remindAt, createdAt``;
 * action: ``id, name, title, group, definition, revision, createdAt, createdBy, updatedAt, updatedBy``;
-* step: ``runId, seq, nodeId, type, status, visit, attempt, port, input, output, error, startedAt, completedAt``.
+* step: ``runId, seq, nodeId, type, status, visit, attempt, port, input, output, error, startedAt, completedAt, trace`` (only a debug run has a trace).
 
 Lists never load documents: a flow list row has no draft, a run list row no state, trigger, input or output."""
 
@@ -207,8 +208,13 @@ class FlowsStore(ABC):
 
     @abstractmethod
     async def list_runs(self, flow_id: Optional[str] = None, status: Any = None, from_: Optional[str] = None, to: Optional[str] = None,
-                        paging: Optional[PageRequest] = None) -> dict[str, Any]:
-        """Newest first.  ``status``: one status or a list; ``from_``/``to``: ISO times on ``createdAt`` (from inclusive, to exclusive)."""
+                        paging: Optional[PageRequest] = None, waiting_for: Optional[list[str]] = None, worker_before: Optional[str] = None,
+                        waiting_before: Optional[str] = None, debug: Optional[bool] = None, sort: Optional[str] = None) -> dict[str, Any]:
+        """Newest first.  ``status``: one status or a list; ``from_``/``to``: ISO times on ``createdAt`` (from inclusive, to exclusive).
+        ``waiting_for``: only runs that wait for one of these kinds (contract 23.1); ``queue`` (queued, the flow is at its ``maxConcurrentRuns``) and
+        ``worker`` (queued before ``worker_before``, the flow has room) are read from the queued runs in the query, so ``total`` is right for paging.
+        ``waiting_before``: only runs waiting since then or before; ``debug``: only debug runs (True) or only the others (False);
+        ``sort="waiting"``: the longest-waiting first."""
 
     @abstractmethod
     async def request_cancel(self, run_id: str) -> bool:

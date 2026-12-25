@@ -1298,3 +1298,60 @@ async def test_max_concurrent_runs_holds_across_instances_eight_claims_at_once_o
             result = close()
             if hasattr(result, "__await__"):
                 await result
+
+
+async def test_what_a_run_waits_for_is_stored_with_the_park_cleared_by_the_claim_and_filtered_and_sorted_in_the_list(store):
+    f = flow()
+    await store.insert_flow(f)
+    waits = {"task": at(10), "event": at(20), "timer": at(30)}
+    runs = {}
+    for i, (kind, since) in enumerate(waits.items()):
+        r = run(f["id"], createdAt=at(1 + i))
+        await store.insert_run(r)
+        runs[kind] = r
+    claimed = {r["id"]: r for r in await claim(store, at(5), 5, "c1")}
+    for kind, since in waits.items():
+        r = claimed[runs[kind]["id"]]
+        await store.save_run({**r, "status": "waiting", "wakeAt": at(500), "claimToken": None, "leaseUntil": None, "waitKind": kind, "waitNodeId": f"n-{kind}", "waitSince": since,
+                              "waitRef": f"ref-{kind}", "waitDetail": f"detail {kind}", "waitData": {"k": kind}}, "c1")
+    got = await store.get_run(runs["task"]["id"])
+    assert (got["waitKind"], got["waitNodeId"], got["waitSince"], got["waitRef"], got["waitDetail"], got["waitData"]) == ("task", "n-task", at(10), "ref-task", "detail task", {"k": "task"})
+    listed = {r["id"]: r for r in (await store.list_runs(paging=paging(1, 50)))["items"]}
+    assert listed[runs["event"]["id"]]["waitKind"] == "event" and listed[runs["event"]["id"]]["wakeAt"] == at(500) and listed[runs["event"]["id"]]["waitData"] == {"k": "event"}
+
+    async def ids(**kw):
+        page = await store.list_runs(paging=paging(1, 50), **kw)
+        return [r["id"] for r in page["items"]], page["total"]
+
+    assert await ids(waiting_for=["task", "timer"], sort="waiting") == ([runs["task"]["id"], runs["timer"]["id"]], 2)
+    assert (await ids(waiting_for=["event"]))[1] == 1
+    assert await ids(waiting_before=at(20), sort="waiting") == ([runs["task"]["id"], runs["event"]["id"]], 2)
+    assert (await ids(debug=True))[1] == 0 and (await ids(debug=False))[1] == 3
+    # the claim clears it
+    again = await claim(store, at(600), 5, "c2")
+    assert len(again) == 3 and all(r["waitKind"] is None and r["waitRef"] is None and r["waitData"] is None for r in again)
+    assert (await store.get_run(runs["task"]["id"]))["waitKind"] is None
+    assert (await ids(waiting_for=["task"]))[1] == 0
+
+
+async def test_queue_and_worker_are_read_from_the_queued_runs_in_the_query_with_a_right_total(store):
+    full, free = flow(), flow()
+    full["limits"] = {**full["limits"], "maxConcurrentRuns": 1}
+    await store.insert_flow(full)
+    await store.insert_flow(free)
+    busy = run(full["id"], createdAt=at(1))
+    await store.insert_run(busy)
+    [mine] = await claim(store, at(2), 1, "c")
+    await store.save_run({**mine, "status": "waiting", "wakeAt": at(900), "claimToken": None, "leaseUntil": None, "waitKind": "timer", "waitSince": at(3)}, "c")
+    stuck = [run(full["id"], createdAt=at(10 + i)) for i in range(3)]
+    old = run(free["id"], createdAt=at(5))
+    young = run(free["id"], createdAt=at(100))
+    await store.insert_runs([*stuck, old, young])
+
+    async def listed(kinds):
+        page = await store.list_runs(paging=paging(1, 2), waiting_for=kinds, worker_before=at(50))
+        return page["total"], len(page["items"])
+
+    assert await listed(["queue"]) == (3, 2)
+    assert await listed(["worker"]) == (1, 1)
+    assert await listed(["queue", "worker"]) == (4, 2)

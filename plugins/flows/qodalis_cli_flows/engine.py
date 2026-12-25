@@ -36,6 +36,7 @@ from .secrets import FlowSecretResolver, SecretMasker
 from .steps.check_config import check_rendered_config
 from .steps.registry import FlowStepRegistry
 from .store import FINISHED_RUN_STATUSES, FlowsStore, PageRequest, Record
+from .waiting import describe_wait, seal_wait_data
 
 __all__ = [
     "FlowEngine",
@@ -655,7 +656,16 @@ class FlowEngine:
         life_end = self._iso(datetime.fromtimestamp((started + self.settings.get("maxRunDays", DEFAULT_MAX_RUN_DAYS) * 86_400_000 + 1) / 1000, tz=timezone.utc))
         if life_end < wake_at:
             wake_at = life_end
-        if not await self._checkpoint(w, status="waiting", wakeAt=wake_at, claimToken=None, leaseUntil=None):
+        # What it waits for, written with the park and cleared by the claim that resumes it (contract 23.1)
+        tok = w.state["tokens"][0] if w.state["tokens"] else None
+        node = w.graph.nodes.get(tok["nodeId"]) if tok else None
+        kind = ("debugger" if tok and tok.get("pause") else "retry" if not tok or not tok.get("wait") else "task" if node and node.type == "human.task"
+                else "event" if node and node.type == "control.waitForEvent" else "subflow" if node and node.type == "control.subflow" else "timer")
+        raw = next((n for n in w.graph.definition.get("nodes", []) if tok and n["id"] == tok["nodeId"]), None) if getattr(w.graph, "definition", None) else None
+        step_name = (raw or {}).get("title") or (tok["nodeId"] if tok else "")
+        why = describe_wait(kind, w.rows.get(w.state["stepCount"]) if tok else None, tok["attempt"] - 1 if tok else None, node.policy.retries if node else None, wake_at, step_name)
+        if not await self._checkpoint(w, status="waiting", wakeAt=wake_at, claimToken=None, leaseUntil=None, waitKind=kind, waitNodeId=tok["nodeId"] if tok else None,
+                                      waitSince=self._iso(), waitRef=why.get("ref"), waitDetail=why.get("detail"), waitData=seal_wait_data(why.get("data"))):
             return False
         await self._emit(w, "flow:run-waiting")
         delay = parse_iso(wake_at) - self._now().timestamp() * 1000
@@ -727,7 +737,8 @@ class FlowEngine:
         for seq in sorted(w.dirty):
             (update if seq in w.persisted else insert).append(w.rows[seq])
         status = patch.get("status", "running")
-        nxt: Record = {**w.run, "status": status, "state": w.state, "wakeAt": None, **patch}
+        nxt: Record = {**w.run, "status": status, "state": w.state, "wakeAt": None, "waitKind": None, "waitNodeId": None, "waitSince": None, "waitRef": None,
+                       "waitDetail": None, "waitData": None, **patch}
         nxt["claimToken"] = patch["claimToken"] if "claimToken" in patch else w.token
         nxt["leaseUntil"] = patch["leaseUntil"] if "leaseUntil" in patch else (self._iso(self._now() + timedelta(milliseconds=LEASE_MS)) if status == "running" else None)
         if not await self.store.save_run(nxt, w.token, insert, update):

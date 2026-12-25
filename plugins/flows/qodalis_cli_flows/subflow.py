@@ -42,7 +42,7 @@ class SubflowService:
             raise
         if not wait:
             return FlowStepPort(port="out", output={"runId": started["runId"]})
-        return FlowStepWait(signal=True, note={"runId": started["runId"]})
+        return FlowStepWait(signal=True, note={"runId": started["runId"], "flow": flow})
 
     #: Whether a published version has a ``control.subflow`` step, by ``<flow>:<version>``.
     _uses_subflow: dict[str, bool]
