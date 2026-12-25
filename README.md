@@ -1,6 +1,6 @@
-# Qodalis CLI Server (Python)
+# Qodalis Server (Python)
 
-A FastAPI server that runs commands, files, data queries and shells for the Qodalis web terminal.
+The Qodalis server for Python: a FastAPI server you extend with plugins, operated from the Qodalis Console and the Qodalis CLI.
 
 [![PyPI](https://img.shields.io/pypi/v/qodalis-cli-server?label=qodalis-cli-server)](https://pypi.org/project/qodalis-cli-server/)
 [![PyPI abstractions](https://img.shields.io/pypi/v/qodalis-cli-server-abstractions?label=abstractions)](https://pypi.org/project/qodalis-cli-server-abstractions/)
@@ -10,14 +10,21 @@ A FastAPI server that runs commands, files, data queries and shells for the Qoda
 
 ## Overview
 
-`qodalis-cli-server` is the Python backend of the [Qodalis CLI](https://cli.qodalis.com/docs). You write command processors in Python, register them on a FastAPI app, and the browser terminal discovers and runs them over REST, Server-Sent Events and WebSockets. Plugins add authentication, a file system, data explorers, scheduled jobs, an Qodalis Console and an MCP endpoint for AI clients.
+**Qodalis** is a platform for building and running the back office of an application or a site: a server you extend with plugins, a web Console to operate it, and a command line for everything the Console does.
+
+- **The server** (Node.js, .NET or Python, the same API on all three) runs inside your application or on its own. Plugins add what a back office needs: users and sign-in, jobs, flows (automation with a visual builder), content, reports, messaging, files, databases, Docker, a public API, and your own.
+- **Qodalis Console** is the web interface of a server: pages for every plugin, permissions per person and group, 11 languages, light and dark themes.
+- **Qodalis CLI** is the terminal: a web terminal you embed in Angular, React, Vue or plain TypeScript, where every server feature is also a command. It also works with no server at all, as a terminal with its own plugins.
+- **Where it runs:** on your own machines (on premise, your cloud account, a container next to your app). A hosted service with a private instance per organization is planned and is not available yet.
+
+This repository is the Python server, `qodalis-cli-server` on PyPI. You write command processors in Python, register them on a FastAPI app, and the browser terminal discovers and runs them over REST, Server-Sent Events and WebSockets. Plugins add authentication, a file system, data explorers, scheduled jobs, flows, the Qodalis Console and an MCP endpoint for AI clients.
 
 | Project | Role |
 |---|---|
-| [web-cli](https://github.com/qodalis-solutions/web-cli) | Browser terminal (Angular, React, Vue, vanilla) that connects to this server |
+| [web-cli](https://github.com/qodalis-solutions/web-cli) | Qodalis CLI: the terminal (Angular, React, Vue, vanilla) that connects to this server |
 | **cli-server-python** | This server (FastAPI) |
 | [cli-server-node](https://github.com/qodalis-solutions/cli-server-node) / [cli-server-dotnet](https://github.com/qodalis-solutions/cli-server-dotnet) | The same API in Node.js and .NET |
-| [Qodalis Console](https://github.com/qodalis-solutions/cli-server-dashboard) | The servers' admin UI (formerly the admin dashboard), served by the admin plugin |
+| [Qodalis Console](https://github.com/qodalis-solutions/qodalis-console) | The web interface of a server, served by the admin plugin |
 | [mcp-cli](https://github.com/qodalis-solutions/mcp-cli) | `@qodalis/mcp-cli`, a stdio bridge from Claude Code to this server's MCP endpoint |
 
 ## Features

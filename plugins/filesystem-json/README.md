@@ -1,6 +1,6 @@
 # qodalis-cli-server-plugin-filesystem-json
 
-JSON file-based storage provider for [Qodalis CLI Server (Python)](https://github.com/qodalis-solutions/cli-server-python). Implements the `IFileStorageProvider` interface from the filesystem plugin, persisting all files and directories as a single JSON file on disk.
+JSON file-based storage provider for [Qodalis server for Python](https://github.com/qodalis-solutions/cli-server-python). Implements the `IFileStorageProvider` interface from the filesystem plugin, persisting all files and directories as a single JSON file on disk.
 
 ## Install
 

@@ -1,6 +1,6 @@
 # qodalis-cli-server-plugin-audit
 
-The audit log of the [Qodalis CLI Server (Python)](https://github.com/qodalis-solutions/cli-server-python): who did
+The audit log of the [Qodalis server for Python](https://github.com/qodalis-solutions/cli-server-python): who did
 what, to whom or what, and when. It keeps the entries (`IAuditStore`), serves them at `/api/v1/qcli/audit` and is the
 Qodalis Console's **Audit** page and the CLI's `audit` command. The [users plugin](../users/README.md) mounts it and
 records sign-ins, failed sign-ins, user, group, token and shell events; an application records its own changes in the

@@ -1,6 +1,6 @@
 # qodalis-cli-server-plugin-aws (Python)
 
-AWS cloud resource management plugin for [Qodalis CLI Server (Python)](https://github.com/qodalis-solutions/cli-server-python). Provides commands for managing S3, EC2, Lambda, CloudWatch, SNS, SQS, IAM, DynamoDB, and ECS resources directly from the CLI.
+AWS cloud resource management plugin for [Qodalis server for Python](https://github.com/qodalis-solutions/cli-server-python). Provides commands for managing S3, EC2, Lambda, CloudWatch, SNS, SQS, IAM, DynamoDB, and ECS resources directly from the CLI.
 
 ## Install
 

@@ -1,6 +1,6 @@
 # qodalis-cli-server-plugin-reports-pdf
 
-PDF (`pdf`) and PNG (`png`) export for the [reports plugin](../reports/README.md) of the Qodalis CLI server, through headless
+PDF (`pdf`) and PNG (`png`) export for the [reports plugin](../reports/README.md) of the Qodalis server, through headless
 Chromium ([Playwright](https://playwright.dev/python)).
 
 ```bash

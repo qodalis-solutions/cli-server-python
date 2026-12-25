@@ -1,6 +1,6 @@
 # qodalis-cli-server-plugin-admin
 
-Qodalis Console plugin for [Qodalis CLI Server (Python)](https://github.com/qodalis-solutions/cli-server-python). Provides a JWT-authenticated REST API for server monitoring, plugin management, configuration, log streaming, and an optional single-page Console UI.
+Qodalis Console plugin for [Qodalis server for Python](https://github.com/qodalis-solutions/cli-server-python). Provides a JWT-authenticated REST API for server monitoring, plugin management, configuration, log streaming, and an optional single-page Console UI.
 
 ## Install
 

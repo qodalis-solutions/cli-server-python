@@ -1,6 +1,6 @@
 # qodalis-cli-server-plugin-reports-xlsx
 
-Excel (`xlsx`) export for the [reports plugin](../reports/README.md) of the Qodalis CLI server ([openpyxl](https://openpyxl.readthedocs.io)).
+Excel (`xlsx`) export for the [reports plugin](../reports/README.md) of the Qodalis server ([openpyxl](https://openpyxl.readthedocs.io)).
 
 ```bash
 pip install qodalis-cli-server-plugin-reports qodalis-cli-server-plugin-reports-xlsx

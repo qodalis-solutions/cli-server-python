@@ -1,6 +1,6 @@
 # qodalis-cli-server-plugin-reports
 
-Reports for the Qodalis CLI server: define a report once (datasets from any **data provider**: the data explorer's sources, the
+Reports for the Qodalis server: define a report once (datasets from any **data provider**: the data explorer's sources, the
 visual query builder, code handlers or a provider a plugin adds; parameters; stats, tables and charts), view it in the Qodalis
 Console (a Reports page), download it (CSV, JSON, HTML, SVG; XLSX with `qodalis-cli-server-plugin-reports-xlsx`, PDF and PNG with
 `qodalis-cli-server-plugin-reports-pdf`) and send it on a schedule. Managed from the Console, the web terminal (`reports`, including

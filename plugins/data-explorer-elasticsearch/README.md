@@ -1,6 +1,6 @@
 # qodalis-cli-server-plugin-data-explorer-elasticsearch
 
-Elasticsearch Data Explorer provider plugin for [Qodalis CLI Server (Python)](https://github.com/qodalis-solutions/cli-server-python). Executes HTTP requests against an Elasticsearch cluster and returns structured results compatible with the Data Explorer API.
+Elasticsearch Data Explorer provider plugin for [Qodalis server for Python](https://github.com/qodalis-solutions/cli-server-python). Executes HTTP requests against an Elasticsearch cluster and returns structured results compatible with the Data Explorer API.
 
 ## Install
 

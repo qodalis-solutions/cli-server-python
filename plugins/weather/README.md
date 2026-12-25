@@ -1,6 +1,6 @@
 # qodalis-cli-server-plugin-weather
 
-Weather plugin for [Qodalis CLI Server (Python)](https://github.com/qodalis-solutions/cli-server-python): current
+Weather plugin for [Qodalis server for Python](https://github.com/qodalis-solutions/cli-server-python): current
 conditions and a 3-day forecast from [Open-Meteo](https://open-meteo.com) (no key needed), as terminal commands, a REST API and a page of the Qodalis Console.
 
 ## Install

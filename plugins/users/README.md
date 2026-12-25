@@ -1,6 +1,6 @@
 # qodalis-cli-server-plugin-users
 
-User management plugin for [Qodalis CLI Server (Python)](https://github.com/qodalis-solutions/cli-server-python). Adds FastAPI endpoints for authentication, users, groups with permissions, sessions and API tokens, records its events in the [audit plugin](../audit/README.md)'s log (which it mounts), backed by swappable storage interfaces with in-memory defaults. It is the server side of the `@qodalis/cli-users` plugin's *server mode* and implements the same contract as the node and .NET servers.
+User management plugin for [Qodalis server for Python](https://github.com/qodalis-solutions/cli-server-python). Adds FastAPI endpoints for authentication, users, groups with permissions, sessions and API tokens, records its events in the [audit plugin](../audit/README.md)'s log (which it mounts), backed by swappable storage interfaces with in-memory defaults. It is the server side of the `@qodalis/cli-users` plugin's *server mode* and implements the same contract as the node and .NET servers.
 
 ## Install
 

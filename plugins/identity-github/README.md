@@ -1,6 +1,6 @@
 # qodalis-cli-server-plugin-identity-github
 
-"Continue with GitHub" for the [identity plugin](../identity/README.md) of the [Qodalis CLI Server (Python)](https://github.com/qodalis-solutions/cli-server-python): OAuth authorization code with PKCE (S256), the profile and primary verified email, an optional organization allow-list.
+"Continue with GitHub" for the [identity plugin](../identity/README.md) of the [Qodalis server for Python](https://github.com/qodalis-solutions/cli-server-python): OAuth authorization code with PKCE (S256), the profile and primary verified email, an optional organization allow-list.
 
 ## Install
 

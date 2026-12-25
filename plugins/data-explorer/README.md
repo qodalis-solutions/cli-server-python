@@ -1,6 +1,6 @@
 # qodalis-cli-server-plugin-data-explorer
 
-Data Explorer plugin for [Qodalis CLI Server (Python)](https://github.com/qodalis-solutions/cli-server-python). Provides a registry, executor, and REST API for querying multiple data sources through pluggable provider backends.
+Data Explorer plugin for [Qodalis server for Python](https://github.com/qodalis-solutions/cli-server-python). Provides a registry, executor, and REST API for querying multiple data sources through pluggable provider backends.
 
 ## Install
 

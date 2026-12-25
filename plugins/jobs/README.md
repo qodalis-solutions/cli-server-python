@@ -1,6 +1,6 @@
 # qodalis-cli-jobs
 
-Background job scheduling plugin for [Qodalis CLI Server (Python)](https://github.com/qodalis-solutions/cli-server-python). Provides cron and interval-based job scheduling, execution history, retry policies, and a REST API for management.
+Background job scheduling plugin for [Qodalis server for Python](https://github.com/qodalis-solutions/cli-server-python). Provides cron and interval-based job scheduling, execution history, retry policies, and a REST API for management.
 
 ## Install
 

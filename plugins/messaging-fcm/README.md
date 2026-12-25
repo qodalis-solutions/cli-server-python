@@ -1,6 +1,6 @@
 # qodalis-cli-server-plugin-messaging-fcm
 
-Firebase Cloud Messaging (HTTP v1) push provider for the Qodalis CLI server messaging plugin. Install it next to
+Firebase Cloud Messaging (HTTP v1) push provider for the Qodalis server messaging plugin. Install it next to
 `qodalis-cli-server-plugin-messaging`; the plugin finds it through the entry point group `qodalis_cli.messaging.providers`.
 
 Setting `serviceAccount` (secret): the JSON text of the service account key. A file path is accepted only for a provider made
