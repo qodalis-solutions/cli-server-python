@@ -185,7 +185,8 @@ class CliContentPlugin:
             return ["content:articles", *([f"content:article:{unquote(found.group(1))}"] if found else [])]
 
         # Not ``add_middleware``: a plugin installed from the marketplace is mounted after the app started, which Starlette refuses
-        app.user_middleware.insert(0, Middleware(CliResponseCacheMiddleware, cache=lambda: self.cache, ttl=max_age, tags=tags, match=match))
+        # Innermost (appended: index 0 is the outermost), so a hit still passes the host guard, CORS and the sign-in middleware, and sees the caller
+        app.user_middleware.append(Middleware(CliResponseCacheMiddleware, cache=lambda: self.cache, ttl=max_age, tags=tags, match=match))
         app.middleware_stack = None
 
     def find_scheduler(self) -> bool:

@@ -71,3 +71,20 @@ def test_a_comment_posted_by_a_reader_which_writes_no_audit_entry_drops_the_cach
         posted = c.post(f"{CONTENT_PUBLIC_PREFIX}/articles/{article['slug']}/comments", json={"body": "hello", "authorName": "Ann"})
         assert posted.status_code == 201
         assert c.get(listing).headers["x-cache"] == "MISS"
+
+
+def test_a_cache_hit_carries_the_cors_headers_of_the_server_the_response_cache_sits_inside_cors_and_authentication():
+    from qodalis_cli import CliServerOptions
+
+    plugin = CliContentBuilder().use_store(MemoryContentStore()).build()
+    cli = create_cli_server(CliServerOptions(allowed_origins=["https://site.example"]))
+    cli.mount_plugin(plugin)
+    cli.cache.attach_bus(cli.event_bus)
+    with TestClient(cli.app) as c:
+        c.post(f"{CONTENT_PREFIX}/articles", json={"kind": "article", "title": "Hello", "status": "published"})
+        url = f"{CONTENT_PUBLIC_PREFIX}/articles"
+        headers = {"Origin": "https://site.example"}
+        miss = c.get(url, headers=headers)
+        hit = c.get(url, headers=headers)
+        assert miss.headers["access-control-allow-origin"] == "https://site.example"
+        assert hit.headers["x-cache"] == "HIT" and hit.headers["access-control-allow-origin"] == "https://site.example"
