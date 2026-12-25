@@ -80,6 +80,14 @@ from demo_flows import CREATE_ACCOUNT_ACTION, GREET_ACTION, HELLO_FROM_CODE_FLOW
 
 # The demo folder: the example flow and job files live in ``flows/`` and ``jobs/`` next to this file
 DEMO_DIR = os.path.dirname(os.path.abspath(__file__))
+
+
+def _from_env(builder, method, variable):
+    """``builder.<method>(<value of the environment variable>)`` when the variable is set (a Console build to serve instead of the packaged one)."""
+    value = os.environ.get(variable)
+    return getattr(builder, method)(value) if value else builder
+
+
 # Hosts the HTTP step of flows and HTTP jobs may call: the weather-check flow and the ping-site job
 DEMO_HTTP_HOSTS = ["api.open-meteo.com", "cli.qodalis.com"]
 
@@ -391,7 +399,7 @@ def create_demo_server():  # noqa: ANN201
 
     # Build the jobs plugin
     jobs_plugin = (
-        CliJobsBuilder()
+        _from_env(CliJobsBuilder(), "set_console_dir", "QCLI_DEMO_JOBS_CONSOLE")
         .add_job(SampleHealthCheckJob(), CliJobOptions(
             name="health-check",
             description="Periodic health check",
@@ -474,7 +482,7 @@ def create_demo_server():  # noqa: ANN201
 
     plugin_services = result.builder.plugin_services
     flows_plugin = (
-        CliFlowsBuilder()
+        _from_env(CliFlowsBuilder(), "set_console_dir", "QCLI_DEMO_FLOWS_CONSOLE")
         .use_memory()
         .add_step(ROLL_DICE_STEP)
         .add_flow(HELLO_FROM_CODE_FLOW)
@@ -504,7 +512,7 @@ def create_demo_server():  # noqa: ANN201
     # Build the admin plugin — the Console logs in through the users plugin
     # (requires the admin:access permission; root has '*').
     admin_plugin = (
-        CliAdminBuilder()
+        _from_env(CliAdminBuilder(), "set_console_path", "QCLI_DEMO_CONSOLE_DIST")
         .set_users_plugin(users_plugin)
         .build(AdminBuildDeps(
             registry=result.registry,
