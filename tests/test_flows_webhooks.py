@@ -63,3 +63,29 @@ def test_the_body_is_limited_and_calls_are_rate_limited_and_a_flow_without_a_web
         assert 429 in codes
         r.publish("plain", {"schema": 1, "nodes": [{"id": "trigger", "type": "trigger.manual", "config": {}}], "edges": []})
         assert r.client.get(f"{F}/plain/webhook").status_code == 400
+
+
+def test_on_a_protected_server_the_hook_needs_no_session_while_the_token_endpoints_need_flows_edit() -> None:
+    import tests.flows_tasks_helpers as h
+
+    from .flows_tasks_helpers import tasks_rig
+
+    saved = h.PERMS
+    h.PERMS = {"editor": ["flows:read", "flows:edit", "flows:publish"], "reader": ["flows:read"]}
+    try:
+        with tasks_rig() as r:
+            r.make("hook", webhook_flow())
+            assert r.api("post", "/hook/enable", "editor").status_code == 200
+            assert r.api("get", "/hook/webhook", None).status_code == 401
+            assert r.api("get", "/hook/webhook", "reader").status_code == 403
+            assert r.api("post", "/hook/webhook/rotate", "reader").status_code == 403
+            body = r.api("get", "/hook/webhook", "editor").json()
+            assert sorted(body) == ["path", "signed", "token", "url"] and body["signed"] is False
+            # the public call: no session, not behind the users plugin's gate
+            assert r.client.post(f"{HOOK}/{body['token']}", json={"a": 1}).status_code == 202
+            assert r.client.post(f"{HOOK}/{'f' * 64}", json={}).status_code == 404
+            assert r.client.post(f"{HOOK}/short", json={}).status_code == 404
+            # the versioned API stays closed to an anonymous caller
+            assert r.client.get(f"{F}").status_code == 401
+    finally:
+        h.PERMS = saved
