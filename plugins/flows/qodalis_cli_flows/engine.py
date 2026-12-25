@@ -145,6 +145,8 @@ class _Work:
     trimmed: bool = False
     #: When this server picked the run up (a start or a resume after a wait): ``maxRunSeconds`` counts from here.
     resumed_at: float = 0.0
+    #: The active time earlier claims used (``state.activeMs`` when the run was claimed).
+    active_base: float = 0.0
 
 
 def _is_object(value: Any) -> bool:
@@ -239,7 +241,7 @@ class FlowEngine:
         started = {**run, "startedAt": run["startedAt"] or self._iso()}
         w = _Work(
             run=started, token=claim_token, graph=graph or compile_definition({"schema": 1, "nodes": [], "edges": []}, self.registry),
-            state=copy.deepcopy(run["state"]), abort=abort, masker=SecretMasker(), cancel=run["cancelRequested"], announce_start=run["startedAt"] is None, resumed_at=self._now().timestamp() * 1000,
+            state=copy.deepcopy(run["state"]), abort=abort, masker=SecretMasker(), cancel=run["cancelRequested"], announce_start=run["startedAt"] is None, resumed_at=self._now().timestamp() * 1000, active_base=float(run["state"].get("activeMs") or 0),
         )
         # A run created without reading the definition (event and schedule starts) begins with its initial variables
         tokens = w.state["tokens"]
@@ -322,7 +324,7 @@ class FlowEngine:
         started = parse_iso(w.run["startedAt"] or self._iso())
         if now - started > self.settings.get("maxRunDays", DEFAULT_MAX_RUN_DAYS) * 86_400_000:
             return "life"
-        return "active" if now - w.resumed_at > self.settings["maxRunSeconds"] * 1000 else False
+        return "active" if w.active_base + (now - w.resumed_at) > self.settings["maxRunSeconds"] * 1000 else False
 
     @staticmethod
     def _move(w: _Work, tok: Record, node_id: str, port: str) -> None:
@@ -718,6 +720,8 @@ class FlowEngine:
             w.state["steps"] = masked["steps"]
             if patch.get("output") is not None:
                 patch["output"] = w.masker.value(patch["output"])
+        # The active time used so far goes into the state with every checkpoint: another claim (after a crash, or after a wait) goes on from it
+        w.state["activeMs"] = w.active_base + max(0.0, self._now().timestamp() * 1000 - w.resumed_at)
         insert: list[Record] = []
         update: list[Record] = []
         for seq in sorted(w.dirty):
