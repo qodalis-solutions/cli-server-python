@@ -597,7 +597,7 @@ class CliFlowsBuilder:
         service = FlowsService(
             store, registry, bus, impl.permissions, audit=self._audit, clock=self._clock, logger=self._logger,
             command_permissions=lambda command: list(executor_get().required_permissions(command)) if executor_get() is not None else [],
-            settings=live, on_run_queued=lambda: worker.wake(), origin_title=lambda source: holder["sources"].title_of(source))
+            settings=live, on_run_queued=lambda: worker.wake(), origin_title=lambda source: holder["sources"].title_of(source), secrets=secrets)
         sources = FlowSources(service, store, publish=lambda t, d, a: service.bus.publish(t, d, a), notifications=self._notifications, logger=self._logger, clock=self._clock,
                               state_dir=self._state_dir, watch_debounce_ms=self._source_debounce_ms, timer=self._source_timer)
         holder["sources"] = sources

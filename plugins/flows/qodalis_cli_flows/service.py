@@ -4,6 +4,7 @@ permission first, validates, writes through the store and then audits and announ
 from __future__ import annotations
 
 import copy
+import re
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -37,7 +38,8 @@ from .model import (
     TRIGGER_NODE_ID,
     canonicalize,
 )
-from .steps.check_config import check_input, check_rendered_config
+from .secrets import SecretMasker
+from .steps.check_config import check_config, check_input, check_rendered_config
 from .steps.registry import FlowStepRegistry
 from .store import ACTIVE_RUN_STATUSES, VersionCache, FINISHED_RUN_STATUSES, FlowNameTakenError, FlowsStore, PageRequest, Record
 from .validate import FlowValidationContext, is_valid, validate_definition
@@ -127,7 +129,7 @@ class FlowsService:
     def __init__(self, store: FlowsStore, registry: FlowStepRegistry, event_bus: ICliEventBus, permissions: Any,
                  audit: Optional[Callable[[dict[str, Any]], Awaitable[None]]] = None, clock: Optional[Callable[[], datetime]] = None,
                  logger: Any = None, command_permissions: Optional[Callable[[str], list[str]]] = None, settings: Optional[dict[str, Any]] = None,
-                 on_run_queued: Optional[Callable[[], None]] = None, origin_title: Optional[Callable[[str], Optional[str]]] = None) -> None:
+                 on_run_queued: Optional[Callable[[], None]] = None, origin_title: Optional[Callable[[str], Optional[str]]] = None, secrets: Any = None) -> None:
         self.store = store
         self.version_cache = VersionCache(store)
         self.registry = registry
@@ -142,6 +144,8 @@ class FlowsService:
         #: Called after a run is queued, so the worker looks for it now instead of at its next tick.
         self.on_run_queued = on_run_queued
         self.origin_title = origin_title
+        #: Where ``{{ secrets.x }}`` reads (also for the jobs that render their templates through the service).
+        self.secrets = secrets
         self._sources_port: Any = None
 
     def register_step(self, step: FlowStepType, plugin_id: str) -> None:
@@ -858,15 +862,26 @@ class FlowsService:
             return None
         return {"title": entry["title"], "available": entry["available"], "ports": list(entry["ports"]), "requiredPermissions": list(entry["requiredPermissions"]), "configSchema": entry["configSchema"]}
 
+    def secret_scope(self) -> dict[str, Any]:
+        """The secrets a template may read and the function that masks them in text (a job run keeps its own scope): ``{secrets, mask}``."""
+        masker = SecretMasker()
+        return {"secrets": masker.reader(self.secrets), "mask": masker.text}
+
+    def matches(self, expression: str, context: Any) -> bool:
+        """Whether an expression is true over ``context`` (a job's event filter)."""
+        from qodalis_cli_server_abstractions.expressions import evaluate, is_truthy
+
+        return is_truthy(evaluate(expression, context, self.clock))
+
     def check_step_config(self, step_type: str, config: dict[str, Any]) -> list[dict[str, str]]:
-        """The problems of a step type's settings, as data (no templates: a job has none)."""
+        """The problems of a step type's settings as written (a text with ``{{ }}`` is a template and is not checked until it is rendered)."""
         step = self.registry.get(step_type)
         if step is None:
             return []
-        return [{"field": i.get("field") or "", "message": i["message"]} for i in check_rendered_config(step.config_schema, config) if i.get("severity") == "error"]
+        return [{"field": i.get("field") or "", "message": i["message"]} for i in check_config(step.config_schema, config) if i.get("severity") == "error"]
 
     async def run_step(self, step_type: str, config: dict[str, Any], caller: dict[str, Any], signal: Any = None, idempotency_key: Optional[str] = None,
-                       label: Optional[str] = None) -> Record:
+                       label: Optional[str] = None, run_id: Optional[str] = None) -> Record:
         """Runs one step type once, outside any flow, as ``caller`` (a job's identity: ``userId``, ``userName``, ``permissions``): the type
         must be available and have the port ``out`` only, the caller must hold its permissions, the settings are checked.  Answers
         ``{output}``; a failing step raises its :class:`FlowStepError`."""
@@ -876,24 +891,31 @@ class FlowsService:
         if step is None or not self.registry.is_available(step_type):
             raise FlowStepError("step_unavailable", f"the step type {step_type} is not available")
         ports = step.ports(config) if callable(step.ports) else step.ports
-        if step.execute is None or len(ports) != 1 or ports[0] != "out":
-            raise FlowStepError("config_error", f"{step_type} cannot run as a job (it needs the single port out)")
+        if step.execute is None or re.match(r"(trigger|control)\.", step_type) or "out" not in ports or any(p not in ("out", "error") for p in ports):
+            raise FlowStepError("config_error", f"{step_type} cannot run as a job (a job runs actions: the port out, and error)")
         held = caller.get("permissions") or []
         missing = [p for p in step.required_permissions or [] if not has_cli_permission(held, p)]
         if missing:
             raise FlowStepError("permission_denied", f"missing permission: {', '.join(missing)}")
-        problems = self.check_step_config(step_type, config)
+        # The settings are rendered by now: what a template produced is data
+        problems = [i for i in check_rendered_config(step.config_schema, config) if i.get("severity") == "error"]
         if problems:
             raise FlowStepError("config_error", problems[0]["message"])
         name = caller.get("userName") or caller.get("userId") or "job"
-        ident = label or name
+        ident = run_id or label or name
+        masker = SecretMasker()
         ctx = FlowStepContext(
-            config=config, context=FlowContext(trigger={"kind": "job"}, steps={}, vars={}, run={"id": ident, "correlationId": ident}, flow={"id": name, "name": name, "version": 0}),
+            config=config, context=FlowContext(trigger={"kind": "job", "id": name}, steps={}, vars={}, run={"id": ident, "correlationId": ident}, flow={"id": name, "name": name, "version": 0},
+                                               secrets=masker.reader(self.secrets)),
             idempotency_key=idempotency_key or f"{name}:{uuid.uuid4()}", cancellation_event=signal or asyncio.Event(),
             caller=CliCaller(user_id=caller.get("userId") or name, user_name=name, permissions=list(held)), logger=self.logger or _NoLogger(),
             now=lambda: self.clock(), flow={"id": name, "name": name, "version": 0}, run_id=ident, node_id=step_type,
         )
-        result = await step.execute(ctx)
+        try:
+            result = await step.execute(ctx)
+        except FlowStepError as err:
+            # What a secret rendered into is masked before the failure reaches a log
+            raise FlowStepError(err.code, masker.text(err.message), None if err.output is None else masker.value(err.output)) from None
         if isinstance(result, FlowStepPort):
-            return {"output": result.output}
+            return {"output": masker.value(result.output)}
         raise FlowStepError("config_error", f"{step_type} did not finish in one go")

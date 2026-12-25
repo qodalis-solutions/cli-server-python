@@ -34,11 +34,26 @@ from .parameters import (
     parameters_to_schema,
     validate_parameters,
 )
+from .definition_yaml import (
+    Ordered,
+    Pos,
+    YamlTreeReader,
+    camel_to_snake,
+    double_quoted,
+    emit_yaml_map,
+    emit_yaml_seq,
+    needs_quotes,
+    resolve_plain,
+    snake_to_camel,
+    write_yaml_documents,
+    yaml_scalar_text,
+)
 from .run_kinds import MAX_RUN_COMMANDS, RUN_HTTP_METHODS, RUN_KIND_TYPES, validate_run_kind
 
 __all__ = [
     "MAX_PARAMETERS", "PARAMETER_NAME_PATTERN", "PARAMETER_TYPES", "ParameterValuesError", "canonicalize_parameters", "check_parameter_values", "parameters_to_schema",
-    "validate_parameters", "actor_keys", "actors_empty", "actors_match", "validate_actors", "MAX_RUN_COMMANDS", "RUN_HTTP_METHODS", "RUN_KIND_TYPES", "validate_run_kind",
+    "validate_parameters", "Ordered", "Pos", "YamlTreeReader", "camel_to_snake", "double_quoted", "emit_yaml_map", "emit_yaml_seq", "needs_quotes", "resolve_plain",
+    "snake_to_camel", "write_yaml_documents", "yaml_scalar_text", "actor_keys", "actors_empty", "actors_match", "validate_actors", "MAX_RUN_COMMANDS", "RUN_HTTP_METHODS", "RUN_KIND_TYPES", "validate_run_kind",
    
     "DefinitionDiff", "DefinitionLoadContext", "DefinitionReloadError", "DefinitionSource", "DefinitionSourceError", "DefinitionSourceNotFoundError",
     "DefinitionSourceState", "DefinitionSourceSync", "DefinitionTimer", "FileItem", "REAL_DEFINITION_TIMER", "ResolvedDefinition", "SOURCE_ID_PATTERN",

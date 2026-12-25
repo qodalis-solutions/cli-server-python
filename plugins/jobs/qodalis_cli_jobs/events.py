@@ -33,3 +33,12 @@ JOBS_EVENTS: list[CliEventDeclaration] = [
         sample={'jobId': 'cleanup', 'count': 4},
     ),
 ]
+
+#: The events of jobs defined at runtime.
+JOB_DEFINITION_EVENTS: list[CliEventDeclaration] = [
+    CliEventDeclaration('job:created', 'A job was defined at runtime (the Console, API, terminal or an import)', 'Jobs', 'jobs:read',
+                        sample={'jobId': 'def:prune-flow-runs', 'name': 'prune-flow-runs', 'kind': 'command'}),
+    CliEventDeclaration('job:deleted', 'A job defined at runtime was deleted', 'Jobs', 'jobs:read', sample={'jobId': 'def:prune-flow-runs', 'name': 'prune-flow-runs'}),
+    CliEventDeclaration('job:source-error', 'A job definition source (job files) failed to load', 'Jobs', 'jobs:manage',
+                        sample={'source': 'files', 'message': 'Jobs: source files: a.job.yaml: line 3, column 1: ...', 'startup': False}),
+]

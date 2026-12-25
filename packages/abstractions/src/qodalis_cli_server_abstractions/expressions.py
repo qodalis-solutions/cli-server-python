@@ -26,6 +26,7 @@ __all__ = [
     "check_template",
     "compact_json",
     "evaluate",
+    "expression_roots",
     "is_truthy",
     "parse_expression",
     "parse_template",
@@ -687,6 +688,38 @@ def _call(fn: str, args: list[Any], now: Optional[Clock]) -> Any:
             return None
         return None if _has_non_finite(parsed) else parsed
     return None
+
+
+def expression_roots(node: Node, into: Optional[set] = None) -> set:
+    """Every root name an expression reads (``input``, ``result``, ...)."""
+    into = set() if into is None else into
+    kind = node[0]
+    if kind == "name":
+        into.add(node[1])
+    elif kind == "postfix":
+        expression_roots(node[1], into)
+        for op, arg in node[2]:
+            if op != "member":
+                expression_roots(arg, into)
+    elif kind == "call":
+        for a in node[2]:
+            expression_roots(a, into)
+    elif kind == "array":
+        for a in node[1]:
+            expression_roots(a, into)
+    elif kind in ("not", "neg"):
+        expression_roots(node[1], into)
+    elif kind in ("or", "and"):
+        for a in node[1]:
+            expression_roots(a, into)
+    elif kind == "chain":
+        expression_roots(node[1], into)
+        for _op, right in node[2]:
+            expression_roots(right, into)
+    elif kind == "cond":
+        for a in node[1:]:
+            expression_roots(a, into)
+    return into
 
 
 def _run(node: Node, context: Any, now: Optional[Clock]) -> Any:

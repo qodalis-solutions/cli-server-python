@@ -11,6 +11,8 @@ from typing import Any
 from qodalis_cli_server_abstractions import FlowStepError, FlowStepPort, FlowStepType
 from qodalis_cli_server_abstractions.jobs import JobExecutionQuery
 
+from .cli_job_scheduler import InvalidInputError
+
 __all__ = ["create_jobs_flow_steps"]
 
 
@@ -28,8 +30,11 @@ def create_jobs_flow_steps(scheduler: Any) -> list[FlowStepType]:
             raise FlowStepError("config_error", f"unknown job: {wanted}")
         job_id, name = reg.id, reg.options.name
         known = {e.id for e in await recent(job_id, 5)}
+        params = ctx.config.get("params") if isinstance(ctx.config.get("params"), dict) else None
         try:
-            queued = (await scheduler.trigger(job_id)) == "queued"
+            queued = (await scheduler.trigger(job_id, params)) == "queued"
+        except InvalidInputError as err:
+            raise FlowStepError("config_error", str(err)) from None
         except Exception as err:  # noqa: BLE001
             raise FlowStepError("step_error", str(err)) from None
         if queued and not wait:
@@ -68,6 +73,7 @@ def create_jobs_flow_steps(scheduler: Any) -> list[FlowStepType]:
         config_schema={"type": "object", "properties": {
             # ``format: job``: the Console offers the server's jobs (GET /api/v1/qcli/jobs, ids and names), so jobs added at runtime are listed too
             "job": {"type": "string", "title": "Job", "description": "The job to start (its id or name)", "format": "job"},
+            "params": {"type": "object", "title": "Parameters", "description": "The values of the job's parameters (templates are rendered); the defaults fill the rest"},
             "wait": {"type": "boolean", "title": "Wait for the run", "description": "End when the job run has finished; fail when it fails", "default": False}},
             "required": ["job"]},
         output_schema={"type": "object", "properties": {"runId": {"type": "string"}, "status": {"type": "string"}}},
