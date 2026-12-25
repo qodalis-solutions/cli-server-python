@@ -23,7 +23,7 @@ from .test_flows_steps import e2e
 from .test_flows_store import Recording, close_db, sqlite_adapter
 
 
-# One xdist worker runs the whole file, one test after the other (``--dist loadgroup``, set in conftest.py): the timing bounds below are wide
+# One xdist worker runs the whole file, one test after the other (run the suite with ``-n N --dist loadgroup``): the timing bounds below are wide
 # enough for a machine that is loaded by the other workers.
 pytestmark = pytest.mark.xdist_group("flows-performance")
 

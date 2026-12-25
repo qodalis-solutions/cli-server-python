@@ -25,12 +25,6 @@ from qodalis_cli.services import CliCommandRegistry, CliCommandExecutorService
 from qodalis_cli_server_abstractions import ICliStreamCommandProcessor
 
 
-def pytest_configure(config):
-    """Under xdist, honour ``@pytest.mark.xdist_group`` (the timing tests of test_flows_performance.py run on one worker, serially)."""
-    if config.pluginmanager.hasplugin("xdist") and getattr(config.option, "dist", None) == "load":
-        config.option.dist = "loadgroup"
-
-
 @pytest.fixture(autouse=True, scope="session")
 def _session_data_dir(tmp_path_factory):
     """Servers made by module or class fixtures (set up before the per-test folder below) keep their data in a

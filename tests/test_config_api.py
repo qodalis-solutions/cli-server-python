@@ -25,7 +25,7 @@ from qodalis_cli_server_abstractions.config import (
 )
 from qodalis_cli_users import CliUsersBuilder
 
-# One xdist worker runs the whole file (``--dist loadgroup``): the tests of a class build on the state a module-scoped server keeps from the ones before (a stale version, the old value of a key), so xdist must not split the file between workers.
+# One xdist worker runs the whole file (run the suite with ``-n N --dist loadgroup``): the tests of a class build on the state a module-scoped server keeps from the ones before (a stale version, the old value of a key), so xdist must not split the file between workers.
 pytestmark = pytest.mark.xdist_group("config-api")
 
 V1 = "/api/v1/qcli"
