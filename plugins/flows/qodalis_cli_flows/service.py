@@ -566,6 +566,13 @@ class FlowsService:
             if problem:
                 raise FlowsError.invalid_input(problem.get("field"), problem["message"])
 
+        # A subflow is started once: the child of a step visit has the key <parent run>:<step>:<visit>, so a step that runs again (a lost lease, a crash
+        # before it parked, a retry) finds the child it already made
+        dedup_key = f"{origin['parent']['runId']}:{origin['parent']['nodeId']}:{origin['parent']['visit']}" if origin["kind"] == "flow" else None
+        if dedup_key:
+            existing = await self.store.run_id_of_dedup_key(dedup_key)
+            if existing:
+                return {"runId": existing}
         # The published version's limits are columns of the flow; another version or the draft brings its own
         limits = flow["limits"] if requested is None else limits_of(definition)
         unfinished = await self.store.unfinished_run_count(flow["id"])
@@ -582,9 +589,13 @@ class FlowsService:
                         **({"parent": origin["parent"], "wait": origin["wait"]} if origin["kind"] == "flow" else {})}, "input": run_input,
             "state": {"tokens": [{"id": str(uuid.uuid4()), "nodeId": TRIGGER_NODE_ID, "visit": 1, "attempt": 1}], "vars": copy.deepcopy(definition.get("variables") or {}),
                       "steps": {}, "visits": {}, "stepCount": 0},
-            "output": None, "draftDefinition": draft_copy, "dedupKey": None, "wakeAt": None, "claimToken": None, "leaseUntil": None,
+            "output": None, "draftDefinition": draft_copy, "dedupKey": dedup_key, "wakeAt": None, "claimToken": None, "leaseUntil": None,
         }
-        await self.store.insert_run(run)
+        if not await self.store.insert_run(run):
+            existing = await self.store.run_id_of_dedup_key(dedup_key) if dedup_key else None
+            if existing:
+                return {"runId": existing}
+            raise FlowsError.flow_busy("the run could not be made")
         which = " (draft)" if flow_version == 0 else f" (version {flow_version})"
         await self._audit("flows.run", caller, f"flow:{flow['name']}", f"Started a run of flow {flow['name']}{which}", {"flowId": flow["id"], "runId": run["id"], "version": flow_version})
         if self.on_run_queued:

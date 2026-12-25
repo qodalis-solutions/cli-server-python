@@ -926,6 +926,13 @@ class SqlFlowsStore(FlowsStore):
             found.update(str(r["DedupKey"]) for r in rows)
         return found
 
+    async def run_id_of_dedup_key(self, key):
+        async def go(db: CliSqlSession, t: Table, q: Quote) -> Optional[str]:
+            rows = await db.query(f"SELECT {q('Id')} FROM {t('FlowRuns')} WHERE {q('DedupKey')} = ?", [key])
+            return str(rows[0]["Id"]) if rows else None
+
+        return await self._run(go)
+
     async def insert_run(self, run):
         async def go(db: CliSqlSession, t: Table, q: Quote) -> bool:
             if run.get("dedupKey") and await self._dedup_exists(db, t, q, [run["dedupKey"]]):

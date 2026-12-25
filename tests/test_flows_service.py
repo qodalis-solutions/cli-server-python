@@ -654,3 +654,16 @@ async def test_retry_checks_the_runners_of_the_flow_as_a_manual_start_does():
     failed = await finished_run(t, "failed", error={"code": "step_error", "message": "boom", "nodeId": "set"})
     await fails(t.service.retry(user("flows:run"), failed["id"]), 403, "not_runner")
     assert await t.service.retry(admin, failed["id"]) == {"runId": failed["id"]}
+
+
+async def test_a_subflow_is_started_once_per_parent_step_visit_the_child_has_the_key_parent_step_visit():
+    t = await published(T(), "child")
+    origin = {"kind": "flow", "parent": {"runId": "parent-1", "nodeId": "call", "visit": 2}, "wait": True, "hops": 1, "correlationId": "c1"}
+    first = await t.service.start_run("child", {}, admin, origin)
+    again = await t.service.start_run("child", {}, admin, origin)
+    assert again == first
+    run = await t.store.get_run(first["runId"])
+    assert run["dedupKey"] == "parent-1:call:2"
+    other = await t.service.start_run("child", {}, admin, {**origin, "parent": {**origin["parent"], "visit": 3}})
+    assert other["runId"] != first["runId"]
+    assert await t.store.queued_run_count(t.flow["id"]) == 2

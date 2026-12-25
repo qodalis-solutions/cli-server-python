@@ -158,6 +158,10 @@ class FlowsStore(ABC):
         """False when the run's ``dedupKey`` exists."""
 
     @abstractmethod
+    async def run_id_of_dedup_key(self, key: str) -> Optional[str]:
+        """The id of the run that holds this ``dedupKey``, when there is one."""
+
+    @abstractmethod
     async def insert_runs(self, runs: list[Record]) -> int:
         """One transaction; skips runs whose ``dedupKey`` exists (or repeats within the batch); how many were new."""
 

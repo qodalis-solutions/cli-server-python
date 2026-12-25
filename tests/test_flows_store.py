@@ -1209,3 +1209,13 @@ async def test_steps_with_status_answers_every_row_of_the_run_in_those_statuses_
     assert await store.steps_with_status(r["id"], []) == []
     assert await store.steps_with_status(r["id"], ["cancelled"]) == []
     assert await store.steps_with_status("nope", ["waiting"]) == []
+
+
+async def test_run_id_of_dedup_key_answers_the_run_that_holds_the_key(store):
+    f = flow()
+    await store.insert_flow(f)
+    r = run(f["id"], dedupKey="parent:step:1")
+    assert await store.insert_run(r) is True
+    assert await store.insert_run(run(f["id"], dedupKey="parent:step:1")) is False
+    assert await store.run_id_of_dedup_key("parent:step:1") == r["id"]
+    assert await store.run_id_of_dedup_key("nope") is None

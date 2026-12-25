@@ -371,6 +371,9 @@ class MemoryFlowsStore(FlowsStore):
             self._trim()
         return added
 
+    async def run_id_of_dedup_key(self, key):
+        return self._dedup.get(key)
+
     async def insert_runs(self, runs):
         added = sum(1 for run in runs if self._add(run))
         if added:
