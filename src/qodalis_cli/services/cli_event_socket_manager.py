@@ -122,6 +122,8 @@ class CliEventSocketManager(SessionBoundSockets):
         self._personalizers: dict[str, CliEventPersonalizer] = {}
         self._personalizer_owners: dict[str, str] = {}
         self._next_client_id = 1
+        #: Sockets that passed the limit check and are being accepted (slot -> user id).
+        self._reserved: dict = {}
         self._bus: Optional[ICliEventBus] = None
         self._schema_of: Callable[[str], Optional[dict]] = lambda type: None
         self._revalidate: Optional[Callable[[Any], Any]] = None
@@ -336,13 +338,19 @@ class CliEventSocketManager(SessionBoundSockets):
     # ------------------------------------------------------------------ connections
 
     def _has_room(self, identity: Any) -> bool:
-        if len(self._clients) >= self._limits["total"]:
+        """Whether one more socket fits.  The sockets that passed this check and are not added yet count too (``_reserved``): upgrades that arrive together
+        cannot all pass."""
+        if len(self._clients) + len(self._reserved) >= self._limits["total"]:
             return False
-        user = getattr(identity, "user", None) if identity is not None else None
-        user_id = getattr(user, "id", None) if user is not None else None
+        user_id = self._user_id_of(identity)
         if user_id is None:
             return True
-        return sum(1 for c in self._clients if c.user_id == user_id) < self._limits["perUser"]
+        return sum(1 for c in self._clients if c.user_id == user_id) + sum(1 for u in self._reserved if u == user_id) < self._limits["perUser"]
+
+    @staticmethod
+    def _user_id_of(identity: Any) -> Optional[str]:
+        user = getattr(identity, "user", None) if identity is not None else None
+        return getattr(user, "id", None) if user is not None else None
 
     async def handle_connection(self, websocket: WebSocket, identity: Any = None, v2: bool = False) -> None:
         """Accept a WebSocket connection and keep it alive until the client disconnects.
@@ -357,7 +365,12 @@ class CliEventSocketManager(SessionBoundSockets):
             if not self._has_room(identity):
                 await refuse_upgrade(websocket, 429)
                 return
-            await websocket.accept()
+            slot = object()
+            self._reserved[slot] = self._user_id_of(identity)
+            try:
+                await websocket.accept()
+            finally:
+                self._reserved.pop(slot, None)
         self._start_timers()
         client_id = f"evt-{self._next_client_id}"
         self._next_client_id += 1
@@ -444,7 +457,8 @@ class CliEventSocketManager(SessionBoundSockets):
             now = time.monotonic()
             for client in list(self._clients):
                 if client.lag_since is not None and now - client.lag_since > SLOW_SOCKET_S:
-                    await self._close(client, CLOSE_TOO_SLOW, "too slow")
+                    # Each close on its own task: a client that is slow to close does not hold the others
+                    self._spawn(self._close(client, CLOSE_TOO_SLOW, "too slow"))
 
     async def _refresh_loop(self) -> None:
         while True:
