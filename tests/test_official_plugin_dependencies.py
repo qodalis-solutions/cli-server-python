@@ -98,6 +98,7 @@ def test_declare_only_what_was_verified_in_their_code():
         "identity-github": {"requires": {"identity": "*"}},
         "messaging": {"optional": {"databases": "*"}},
         "data-explorer-sql": source,
+        "flows": {"optional": {"databases": "*", "jobs": "*", "messaging": "*"}},
         "portal": {"optional": {"docs": "*", "public-api": "*"}},
         "public-api": {"optional": {"users": "*"}},
         "reports": {"optional": {"data-explorer": "*", "jobs": "*", "messaging": "*"}},
