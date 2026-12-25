@@ -410,3 +410,32 @@ def test_the_cache_backend_option_of_the_server_decides_the_mode_like_the_enviro
     result = create_cli_server(CliServerOptions(cache={"backend": "redis"}, configure=lambda b: b.add_plugin(entry)))
     with TestClient(result.app):
         assert result.cache.store.name == "redis"
+
+
+@needs_redis
+@pytest.mark.asyncio
+async def test_two_level_mode_lists_main_and_memory_clearing_memory_acts_on_this_copy_clearing_main_empties_redis_and_every_copys_memory(cleanup):
+    things, prefixes = cleanup
+    a, b = await copies(things, prefixes, 2)
+    await a.cache.set("app:one", 1)
+    await a.cache.set("app:two", 2)
+    assert await b.cache.get("app:one") == 1 and await b.cache.get("app:two") == 2
+    assert a.cache.store_ids() == ["main", "memory", "local"]
+    stores = {s["id"]: s for s in await b.cache.stores_stats()}
+    assert stores["main"]["kind"] == "redis" and stores["main"]["shared"] is True and stores["main"]["entries"] == 2
+    assert stores["memory"]["kind"] == "memory" and stores["memory"]["shared"] is False and stores["memory"]["entries"] == 2
+    memory = b.cache.for_store("memory")
+    keys, _ = await memory.keys(None, "", 1, 10)
+    assert [k.key for k in keys] == ["app:one", "app:two"]
+    assert await memory.clear_all() == 2
+    assert await b.cache.get("app:one") == 1  # still in Redis
+    await b.cache.get("app:two")
+    await a.cache.get("app:two")
+    assert await in_memory(b.front, "app:two") and await in_memory(a.front, "app:two")
+    assert await b.cache.clear_all() == 2
+    for _ in range(100):
+        if not await in_memory(a.front, "app:two"):
+            break
+        await asyncio.sleep(0.05)
+    assert not await in_memory(a.front, "app:two")
+    assert await a.cache.get("app:two") is CACHE_MISS and await b.cache.get("app:one") is CACHE_MISS

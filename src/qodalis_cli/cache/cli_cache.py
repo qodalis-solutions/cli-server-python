@@ -30,7 +30,6 @@ from qodalis_cli_server_abstractions.cache import (
 
 logger = logging.getLogger("qodalis_cli.cache")
 
-LOCAL_SUFFIX = " (local)"
 
 #: Namespaces only the named owners may take (the users plugin keeps who a caller is under ``users``; ``http`` is the response cache's).
 RESERVED_NAMESPACES: dict[str, tuple] = {
@@ -43,8 +42,9 @@ _LOCK_FAILED: Any = object()
 
 
 def is_private_cache_key(key: str) -> bool:
-    """An answer kept for one caller (the public API's per-token response cache, key ``http:...|token:<id>``): its value is never shown (contract 22)."""
-    return key.startswith("http:") and re.search(r"\|token:[^|]*$", key) is not None
+    """An entry whose value is never shown, in any store (contracts 22 and 24.1): every entry of the ``users`` namespace (resolved principals) and an answer kept for one
+    token (the public API's per-token response cache, key ``http:...|token:<id>``)."""
+    return key.startswith("users:") or (key.startswith("http:") and re.search(r"\|token:[^|]*$", key) is not None)
 
 
 def _now_ms() -> float:
@@ -474,14 +474,53 @@ class CliCache:
                 sets=c.sets if c else 0, evictions=c.evictions if c else 0, rejected=c.rejected if c else 0, factory_count=c.factory_count if c else 0, factory_ms=c.factory_ms if c else 0))
         return rows
 
+    def _memory_level(self) -> Any:
+        return getattr(self.store, "front", None)
+
+    def store_ids(self) -> list:
+        """The caches of this server by id: ``main`` (this), ``memory`` (two-level mode only) and ``local``."""
+        return ["main", *(["memory"] if self._memory_level() is not None else []), *(["local"] if self.local is not None else [])]
+
+    def for_store(self, store_id: str) -> Optional["CliCache"]:
+        if store_id == "main":
+            return self
+        if store_id == "local":
+            return self.local
+        level = self._memory_level() if store_id == "memory" else None
+        if level is None:
+            return None
+        view = getattr(self, "_memory_view", None)
+        if view is None or view.store is not level:
+            view = CliCache(level, default_ttl=self.default_ttl, max_entry_bytes=self.max_entry_bytes, now=self._now, make_local=False)
+            self._memory_view = view
+        return view
+
+    async def stores_stats(self) -> list:
+        out = []
+        for store_id in self.store_ids():
+            cache = self.for_store(store_id)
+            store = cache.store
+            stored: CliCacheStoreStats = await cache._guard(lambda store=store: store.stats(), CliCacheStoreStats())
+            hits = sum(c.hits for c in cache._counters.values())
+            misses = sum(c.misses for c in cache._counters.values())
+            evictions = sum(c.evictions for c in cache._counters.values())
+            if store_id == "memory":
+                hits, misses = getattr(self.store, "front_hits", 0), getattr(self.store, "front_misses", 0)
+            kind = "memory" if store.name == "memory" else "redis" if store.name in ("redis", "hybrid") else "distributed"
+            limits = getattr(store, "limits", None)
+            row = {"id": store_id, "kind": kind, "shared": store.shared, "lists": store.lists, "entries": stored.entries, "bytes": stored.bytes}
+            if limits:
+                row["maxEntries"], row["maxBytes"] = limits[0], limits[1]
+            out.append({**row, "hits": hits, "misses": misses, "evictions": evictions})
+        return out
+
     async def statistics(self) -> CliCacheStats:
         stored: CliCacheStoreStats = await self._guard(lambda: self.store.stats(), CliCacheStoreStats())
         namespaces = self._namespace_rows(self, "", stored.namespaces)
-        if self.local is not None:
-            namespaces += self._namespace_rows(self.local, LOCAL_SUFFIX, (await self.local.store.stats()).namespaces)
         limits = getattr(self.store, "limits", None)
         return CliCacheStats(backend=self.store.name, shared=self.store.shared, lists=self.store.lists, entries=stored.entries, bytes=stored.bytes, default_ttl=self.default_ttl,
-                             namespaces=namespaces, max_entries=limits[0] if limits else None, max_bytes=limits[1] if limits else None)
+                             namespaces=namespaces, max_entries=limits[0] if limits else None, max_bytes=limits[1] if limits else None,
+                             stores=await self.stores_stats() if self.local is not None else None)
 
     async def keys(self, namespace: Optional[str], q: str, page: int, size: int) -> tuple:
         """The keys of a namespace (all when omitted), sorted, filtered by text, paged; empty when the store cannot list."""
@@ -506,21 +545,17 @@ class CliCache:
 
     async def clear_namespace(self, namespace: str) -> int:
         """Deletes a namespace; answers how many entries went."""
-        # The statistics name the local cache's namespaces with ``" (local)"``: that name addresses the local cache only; the bare name both
-        if namespace.endswith(LOCAL_SUFFIX):
-            return await self.local.clear_namespace(namespace[:-len(LOCAL_SUFFIX)]) if self.local is not None else 0
-        local = await self.local.clear_namespace(namespace) if self.local is not None else 0
         if namespace == "default":
             n = 0
             items, _ = await self.keys("default", "", 1, 2**53)
             for k in items:
                 if await self.delete(k.key):
                     n += 1
-            return n + local
-        return await self.delete_by_prefix(f"{namespace}:") + local
+            return n
+        return await self.delete_by_prefix(f"{namespace}:")
 
     async def clear_all(self) -> int:
-        return await self.delete_by_prefix("") + (await self.local.clear_all() if self.local is not None else 0)
+        return await self.delete_by_prefix("")
 
     async def start(self, instance_id: str, bus: Any) -> None:
         from qodalis_cli_server_abstractions.cache import CliCacheStoreHost

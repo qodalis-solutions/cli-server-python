@@ -189,6 +189,9 @@ class CliCacheStats:
     namespaces: list
     max_entries: Optional[int] = None
     max_bytes: Optional[int] = None
+    #: The caches the server holds (``main``, ``memory``, ``local``); ``None`` for a store that does not report them.
+    stores: Optional[list] = None
+    store: str = "main"
 
     def to_dict(self) -> dict:
         out = {"backend": self.backend, "shared": self.shared, "lists": self.lists, "entries": self.entries, "bytes": self.bytes}
@@ -197,4 +200,7 @@ class CliCacheStats:
             out["maxBytes"] = self.max_bytes
         out["defaultTtl"] = self.default_ttl
         out["namespaces"] = [n.to_dict() for n in self.namespaces]
+        if self.stores is not None:
+            out["store"] = self.store
+            out["stores"] = self.stores
         return out
