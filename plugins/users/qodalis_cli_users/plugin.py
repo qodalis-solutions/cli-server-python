@@ -100,6 +100,10 @@ async def create_plugin(context: Any) -> Any:
             register_users_reports(reports, lambda: users.user_store)
 
         context.services.set("reports.definitions:users", register)
+        # The flow step users.notify, for the flows plugin (read when it mounts and on server:plugins-changed)
+        from .flow_steps import create_users_flow_steps
+
+        context.services.set("flows.steps:users", create_users_flow_steps(lambda: users.user_store, lambda: users.group_store, lambda: context.notifications))
         if context.services.has("reports"):
             register(context.services.get("reports"))
     return users

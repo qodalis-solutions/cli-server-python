@@ -122,4 +122,8 @@ async def create_plugin(context: Any) -> Any:
     result = builder.build()
     await result.apply_on_startup()
     context.services.set("databases", result.databases)
+    # The flow step databases.query, for the flows plugin (read when it mounts and on server:plugins-changed)
+    from .flow_steps import create_databases_flow_steps
+
+    context.services.set("flows.steps:databases", create_databases_flow_steps(lambda: result.databases))
     return result

@@ -1,0 +1,152 @@
+"""The flow step ``databases.query``, shared with the flows plugin as the service ``flows.steps:databases``: runs one statement on a database of the plugin
+with named parameters (``@name``, bound, never spliced into the text).  Reads need ``databases:query`` and run in a read-only transaction where the database
+has one; ``write: true`` needs ``databases:migrate`` besides."""
+
+from __future__ import annotations
+
+import re
+from typing import Any, Callable, Optional
+
+from qodalis_cli_server_abstractions import FlowStepError, FlowStepPort, FlowStepType, MissingParameterError, bind_named_parameters, has_cli_permission, has_parameters
+
+__all__ = ["DEFAULT_MAX_ROWS", "MAX_ROWS", "create_databases_flow_steps", "not_one_statement", "not_read_only", "run_read_only"]
+
+DEFAULT_MAX_ROWS = 100
+MAX_ROWS = 1000
+
+_READ_START = re.compile(r"^(select|with|show|describe|explain|values)\b", re.IGNORECASE)
+_WRITE_WORDS = re.compile(r"\b(insert|update|delete|merge|drop|alter|create|truncate|grant|revoke|exec|execute|call|attach|detach|replace|vacuum|copy|lock|set|into)\b", re.IGNORECASE)
+
+
+def _bare(sql: str) -> str:
+    """The statement without comments and quoted text (their contents cannot hide a keyword or a second statement)."""
+    out: list[str] = []
+    i, n = 0, len(sql)
+    while i < n:
+        c = sql[i]
+        if c == "-" and sql[i + 1:i + 2] == "-":
+            while i < n and sql[i] != "\n":
+                i += 1
+            out.append(" ")
+        elif c == "/" and sql[i + 1:i + 2] == "*":
+            end = sql.find("*/", i + 2)
+            i = n if end < 0 else end + 2
+            out.append(" ")
+        elif c in "'\"`[":
+            close = "]" if c == "[" else c
+            j = i + 1
+            while j < n and not (sql[j] == close and sql[j + 1:j + 2] != close):
+                j += 2 if sql[j] == close else 1
+            i = j + 1
+            out.append("''")
+        else:
+            out.append(c)
+            i += 1
+    return "".join(out)
+
+
+def not_read_only(sql: str) -> Optional[str]:
+    """Why a statement is not a plain read, or ``None``: a single SELECT-like statement only, no second statement, no writing keyword."""
+    text = re.sub(r";\s*$", "", _bare(sql).strip())
+    if text == "":
+        return "the statement is empty"
+    if ";" in text:
+        return "only one statement is allowed"
+    if not _READ_START.match(text):
+        return "a read-only query starts with SELECT, WITH, SHOW, DESCRIBE, EXPLAIN or VALUES (set write: true for anything else)"
+    word = _WRITE_WORDS.search(text)
+    if word:
+        return f"{word.group(1).upper()} is not allowed in a read-only query (set write: true)"
+    return None
+
+
+def not_one_statement(sql: str) -> Optional[str]:
+    text = re.sub(r";\s*$", "", _bare(sql).strip())
+    if text == "":
+        return "the statement is empty"
+    return "only one statement is allowed" if ";" in text else None
+
+
+async def run_read_only(session: Any, sql: str, values: list[Any]) -> list[dict[str, Any]]:
+    """Runs a read where the database itself refuses to write, as a second guard behind the keyword check: a read-only transaction on PostgreSQL and MySQL,
+    ``PRAGMA query_only`` on SQLite (restored afterwards).  SQL Server has no such mode: there the keyword check is the only guard."""
+    dialect = session.dialect
+    if dialect in ("postgres", "mysql"):
+        await session.exec("BEGIN READ ONLY" if dialect == "postgres" else "START TRANSACTION READ ONLY")
+        try:
+            return await session.query(sql, values)
+        finally:
+            try:
+                await session.exec("ROLLBACK")
+            except Exception:  # noqa: BLE001
+                pass
+    if dialect == "sqlite":
+        rows = await session.query("PRAGMA query_only")
+        before = (rows[0].get("query_only") if rows else 0) or 0
+        await session.exec("PRAGMA query_only = 1")
+        try:
+            return await session.query(sql, values)
+        finally:
+            try:
+                await session.exec(f"PRAGMA query_only = {1 if before else 0}")
+            except Exception:  # noqa: BLE001
+                pass
+    return await session.query(sql, values)
+
+
+def create_databases_flow_steps(databases: Callable[[], Any]) -> list[FlowStepType]:
+    async def execute(ctx: Any) -> Any:
+        c = ctx.config
+        name = str(c.get("connection") or "")
+        db = databases().database(name)
+        if db is None:
+            raise FlowStepError("config_error", f"unknown database: {name}")
+        write = c.get("write") is True
+        permissions = ctx.caller.permissions
+
+        def can(p: str) -> bool:
+            return has_cli_permission(permissions, p)
+
+        if write and not can("databases:migrate"):
+            raise FlowStepError("permission_denied", "writing needs databases:migrate")
+        if not can("databases:query"):
+            raise FlowStepError("permission_denied", "querying needs databases:query")
+        sql = str(c.get("sql") or "")
+        problem = not_one_statement(sql) if write else not_read_only(sql)
+        if problem:
+            raise FlowStepError("config_error", problem)
+        raw_limit = c.get("maxRows")
+        limit = DEFAULT_MAX_ROWS if raw_limit is None else raw_limit
+        if isinstance(limit, bool) or not isinstance(limit, (int, float)) or int(limit) != limit or not 1 <= limit <= MAX_ROWS:
+            raise FlowStepError("config_error", f"maxRows is from 1 to {MAX_ROWS}")
+        limit = int(limit)
+        parameters = c.get("parameters") if isinstance(c.get("parameters"), dict) else None
+        text, values = sql, []
+        if has_parameters(parameters):
+            try:
+                bound = bind_named_parameters(sql, parameters, "question")
+                text, values = bound.sql, list(bound.values)
+            except MissingParameterError as err:
+                raise FlowStepError("config_error", str(err)) from None
+        try:
+            async with db.options.connection.session() as session:
+                rows = await (session.query(text, values) if write else run_read_only(session, text, values))
+        except Exception as err:  # noqa: BLE001
+            raise FlowStepError("step_error", str(err)) from None
+        rows = list(rows) if isinstance(rows, list) else []
+        truncated = len(rows) > limit
+        return FlowStepPort(port="out", output={"rows": rows[:limit] if truncated else rows, "rowCount": len(rows), "truncated": truncated})
+
+    return [FlowStepType(
+        type="databases.query", title="Query a database", group="Databases", icon="🗄️",
+        description="Runs one SQL statement on a database of the databases plugin. Parameters are written @name in the SQL and bound from `parameters`. Read-only (a single SELECT-like "
+                    "statement, in a read-only transaction where the database has one) unless `write` is on.",
+        ports=["out"], required_permissions=["databases:query"],
+        config_schema={"type": "object", "properties": {
+            "connection": {"type": "string", "title": "Database", "description": "The database (its name)", "format": "database-connection"},
+            "sql": {"type": "string", "title": "SQL", "format": "multiline", "description": "One statement; @name marks a parameter"},
+            "parameters": {"type": "object", "title": "Parameters", "description": "Values by name, bound to @name (templates are rendered first)"},
+            "maxRows": {"type": "integer", "title": "Most rows", "description": f"Rows kept (default {DEFAULT_MAX_ROWS}, at most {MAX_ROWS})", "default": DEFAULT_MAX_ROWS},
+            "write": {"type": "boolean", "title": "Allow writing", "description": "Run a statement that changes data; needs databases:migrate", "default": False}},
+            "required": ["connection", "sql"]},
+        output_schema={"type": "object", "properties": {"rows": {"type": "array"}, "rowCount": {"type": "integer"}, "truncated": {"type": "boolean"}}}, execute=execute)]

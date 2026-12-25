@@ -1003,6 +1003,11 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
         # The API and the MCP tools share it: one fs:changed per change.
         fs_provider = EventPublishingFileStorageProvider(fs_provider, event_bus)
         wired["fs"] = fs_provider
+        # The flows plugin lists ``filesystem.read`` and ``filesystem.write`` when it is mounted (they go through the same storage)
+        if not builder.plugin_services.has("flows.steps:filesystem"):
+            from qodalis_cli_filesystem.flow_steps import create_filesystem_flow_steps
+
+            builder.plugin_services.set("flows.steps:filesystem", create_filesystem_flow_steps(fs_provider))
         # Read per upload: the ``filesystem`` config provider changes it at runtime
         wired["fs_limits"] = FileSystemApiLimits(
             builder.filesystem_options.max_upload_bytes
