@@ -114,7 +114,7 @@ class CliServerPluginsHost:
     event_bus: Any
     restart: Any
     #: Mounts a plugin result (``mount_plugin``), its routes ahead of a host's catch-all.
-    mount: Callable[[Any], None]
+    mount: Callable[..., None]
     #: Wires what the plugins set on the builder (filesystem storage, data explorer sources).
     after_load: Callable[[], None]
     #: Called once this start loaded its plugins, with their states (the server's plugin notifications).
@@ -612,7 +612,7 @@ class CliServerPlugins:
                 result = None
             # A plugin waiting for its settings registers nothing, whatever it returned
             if not missing:
-                self._register(host, result)
+                self._register(host, result, candidate.package)
         except BaseException:
             host.builder.remove_installed_plugin(candidate.package)
             raise
@@ -630,12 +630,13 @@ class CliServerPlugins:
         self._states.append(state)
 
     @staticmethod
-    def _register(host: CliServerPluginsHost, result: Any) -> None:
+    def _register(host: CliServerPluginsHost, result: Any, package: Optional[str] = None) -> None:
         if result is None:
             return
         if _is_mountable(result):
             # Mounting adds its ``module`` (commands) too
-            host.mount(result)
+            # Mounted as the distribution the loader loaded, never as the id the plugin states about itself (contract 23)
+            host.mount(result, package) if package else host.mount(result)
         elif _is_module(result):
             host.builder.add_module(result)
         else:
