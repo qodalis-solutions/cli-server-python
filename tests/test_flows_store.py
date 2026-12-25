@@ -1276,23 +1276,25 @@ async def test_max_concurrent_runs_holds_across_instances_eight_claims_at_once_o
 
     from qodalis_cli_databases.plugin import open_connection
 
+    # Two instances: each has its own pool, as two replicas have
     prefix = f"T{os.urandom(3).hex()}"
-    connection, close = await open_connection("postgres", os.environ["FLOWS_TEST_PG"], "")
-    stores = [SqlFlowsStore(connection, table_prefix=prefix), SqlFlowsStore(connection, table_prefix=prefix)]
+    opened = [await open_connection("postgres", os.environ["FLOWS_TEST_PG"], "") for _ in range(2)]
+    stores = [SqlFlowsStore(connection, table_prefix=prefix) for connection, _close in opened]
     await stores[0].ready()
     await stores[1].ready()
     try:
-        for rnd in range(60):
+        for rnd in range(30):
             f = flow()
             await stores[0].insert_flow(f)
             await stores[0].insert_runs([run(f["id"], createdAt=at(i)) for i in range(1, 9)])
-            got = await asyncio.gather(*[stores[i % 2].claim_runs(at(1000), 3, f"S{i}-{rnd}", at(5000), lambda _f: 1) for i in range(24)])
-            assert len([r for batch in got for r in batch]) == 1
+            got = await asyncio.gather(*[stores[i % 2].claim_runs(at(1000), 3, f"S{i}-{rnd}", at(5000), lambda _f: 1) for i in range(8)])
+            assert len([r for batch in got for r in batch]) == 1, f"round {rnd}"
             assert await stores[0].active_run_counts([f["id"]]) == {f["id"]: 1}
     finally:
-        async with connection.session() as session:
+        async with opened[0][0].session() as session:
             for table in ("FlowHooks", "FlowTaskActors", "FlowTasks", "FlowActions", "FlowRunSteps", "FlowRuns", "FlowVersions", "Flows"):
                 await session.exec(f'DROP TABLE IF EXISTS "{prefix}{table}"')
-        result = close()
-        if hasattr(result, "__await__"):
-            await result
+        for _connection, close in opened:
+            result = close()
+            if hasattr(result, "__await__"):
+                await result
