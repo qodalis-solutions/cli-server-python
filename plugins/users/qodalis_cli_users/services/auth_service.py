@@ -12,7 +12,7 @@ import string
 
 import uuid
 from collections import OrderedDict, deque
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable, Optional, Union
 
@@ -87,6 +87,12 @@ _MAX_TRACKED_KEYS = 10_000
 API_TOKEN_PREFIX = "qcli_pat_"
 #: ``last_used_at`` is written at most once per this interval.
 API_TOKEN_LAST_USED_INTERVAL_MS = 60 * 1000
+#: A session's last activity is written at most this often (a quarter of a short idle timeout at most).
+SESSION_ACTIVITY_INTERVAL_MS = 60 * 1000
+#: Seconds a resolved principal is kept (setting ``principalCacheSeconds``), and the most it may be: with the memory event transport another copy honours
+#: a kicked session this long.
+DEFAULT_PRINCIPAL_CACHE_SECONDS = 10
+MAX_PRINCIPAL_CACHE_SECONDS = 60
 
 #: Receives the JSON-encoded event; may be sync or async.
 BroadcastFn = Callable[[str], Union[Awaitable[None], None]]
@@ -297,6 +303,147 @@ class AuthService:
         self._rate: OrderedDict[str, deque[int]] = OrderedDict()
         self._tickets: dict[str, _Ticket] = {}
         self._change_listeners: list[Callable[[], Any]] = []
+        #: The cache of resolved principals (:meth:`set_cache`): the process-memory view ``local``; ``principal_cache_seconds`` 0 turns it off.
+        self._principal_cache: Any = None
+        self._principal_offs: list[Callable[[], None]] = []
+        self._principal_cache_seconds = DEFAULT_PRINCIPAL_CACHE_SECONDS
+        #: When a session's activity / a token's use was last written by this copy, so a cache hit writes at most once per interval.
+        self._last_touch: dict[str, int] = {}
+
+    # ------------------------------------------------------------------
+    # The principal cache (contract 13 and 20.1)
+    # ------------------------------------------------------------------
+
+    @property
+    def principal_cache_seconds(self) -> int:
+        """Seconds a resolved principal is kept, 0 to 60 (0: off)."""
+        return self._principal_cache_seconds
+
+    @principal_cache_seconds.setter
+    def principal_cache_seconds(self, seconds: Any) -> None:
+        try:
+            value = int(seconds)
+        except (TypeError, ValueError):
+            value = DEFAULT_PRINCIPAL_CACHE_SECONDS
+        self._principal_cache_seconds = min(MAX_PRINCIPAL_CACHE_SECONDS, max(0, value))
+
+    def set_cache(self, cache: Any) -> None:
+        """Hands the plugin the server's cache (the namespace ``users``).  Who a caller is is kept on ``cache.local``, the process memory, whatever store is
+        mounted: a shared Redis must never decide a sign-in or a permission.  An entry is ``principal:<token hash>``, holds only what a request needs for
+        ``principal_cache_seconds``, is tagged ``user:<id>`` and ``session:<id>`` or ``token:<id>``, and is dropped (a) on this copy at once by the changes made
+        through the plugin's stores and (b) on every copy by the plugin's own ``user:*``, ``group:*``, ``session:*`` and ``token:*`` events.  A group change
+        drops every principal.  A value read before an invalidation is not stored after it."""
+        for off in self._principal_offs:
+            off()
+        self._principal_offs = []
+        local = getattr(cache, "local", None) if cache is not None else None
+        self._principal_cache = local
+        if local is None:
+            return
+
+        def one(prefix: str, value: Any) -> list:
+            return [f"{prefix}:{value}"] if isinstance(value, str) and value else []
+
+        self._principal_offs += [
+            local.invalidate_on("user:*", lambda e: one("user", e.data.get("userId"))),
+            local.invalidate_on("session:*", lambda e: [*one("session", e.data.get("sessionId")), *one("user", e.data.get("userId"))]),
+            local.invalidate_on("token:*", lambda e: [*one("token", e.data.get("tokenId")), *one("user", e.data.get("userId"))]),
+            # An event naming no user, and a group's permissions or members changing, may touch everyone
+            local.invalidate_prefix_on("group:*", lambda e: ["principal:"]),
+            local.invalidate_prefix_on("user:*", lambda e: [] if isinstance(e.data.get("userId"), str) and e.data.get("userId") else ["principal:"]),
+        ]
+
+    @staticmethod
+    def _principal_key(token_hash: str) -> str:
+        return f"principal:{token_hash}"
+
+    @staticmethod
+    def _principal_dict(ctx: "AuthContext") -> dict:
+        """What the cache keeps: what request handlers have always received (the user with its public fields, groups, effective permissions, the session or
+        token row without its hash; the hash is the cache key and goes back from the request's bearer token)."""
+        out: dict = {"user": asdict(ctx.user), "groups": list(ctx.groups), "permissions": list(ctx.permissions)}
+        if ctx.session is not None:
+            out["session"] = {k: v for k, v in asdict(ctx.session).items() if k != "token_hash"}
+        if ctx.api_token is not None:
+            out["apiToken"] = {k: v for k, v in asdict(ctx.api_token).items() if k != "token_hash"}
+        return out
+
+    @staticmethod
+    def _context_of(d: dict, bearer_hash: str, token: str | None) -> "AuthContext":
+        session = None
+        if d.get("session") is not None:
+            sd = dict(d["session"])
+            sd["metadata"] = SessionMetadata(**(sd.get("metadata") or {}))
+            session = Session(**sd, token_hash=bearer_hash)
+        api_token = ApiToken(**d["apiToken"], token_hash=bearer_hash) if d.get("apiToken") is not None else None
+        return AuthContext(user=User(**d["user"]), groups=list(d["groups"]), permissions=list(d["permissions"]), session=session, token=token, api_token=api_token)
+
+    async def _principal_of(self, token_hash: str, token: str | None, resolve: Callable[[], Awaitable["AuthContext"]]) -> tuple["AuthContext", bool]:
+        """A context from the cache (or made by ``resolve`` and kept): the cache is off for 0 seconds or without one."""
+        cache = self._principal_cache
+        if cache is None or not self._principal_cache_seconds > 0:
+            return await resolve(), False
+        made: list = []
+
+        async def make() -> dict:
+            ctx = await resolve()
+            made.append(ctx)
+            return self._principal_dict(ctx)
+
+        from qodalis_cli_server_abstractions.cache import CliCacheOptions
+
+        def tags(d: dict) -> list:
+            return [f"user:{d['user']['id']}", *([f"session:{d['session']['id']}"] if d.get("session") else []), *([f"token:{d['apiToken']['id']}"] if d.get("apiToken") else [])]
+
+        data = await cache.get_or_create(self._principal_key(token_hash), make, CliCacheOptions(ttl=self._principal_cache_seconds, tags_from=tags))
+        if made:
+            return made[0], False
+        return self._context_of(data, token_hash, token), True
+
+    async def invalidate_principals(self, *, token_hash: str | None = None, session_id: str | None = None, user_id: str | None = None, token_id: str | None = None,
+                                    all: bool = False) -> None:  # noqa: A002
+        """Drops cached principals for a change made straight on a store: by token hash, session, user, token, or all."""
+        cache = self._principal_cache
+        if cache is None:
+            return
+        try:
+            if all:
+                await cache.delete_by_prefix("principal:")
+            if token_hash:
+                await cache.delete(self._principal_key(token_hash))
+            if session_id:
+                await cache.delete_by_tag(f"session:{session_id}")
+            if user_id:
+                await cache.delete_by_tag(f"user:{user_id}")
+            if token_id:
+                await cache.delete_by_tag(f"token:{token_id}")
+        except Exception:  # noqa: BLE001
+            logger.exception("dropping cached principals failed")
+
+    def _remember_touch(self, key: str, at: int) -> None:
+        if len(self._last_touch) > 10_000:
+            self._last_touch.clear()
+        self._last_touch[key] = at
+
+    def _activity_interval_ms(self) -> int:
+        return min(SESSION_ACTIVITY_INTERVAL_MS, self.session_timeout_ms // 4)
+
+    async def _slide_activity(self, session: "Session", token_hash: str) -> None:
+        """Slides a session's ``last_activity``, writing it at most once per interval (a quarter of a short idle timeout)."""
+        now = now_ms()
+        if now - session.last_activity < self._activity_interval_ms():
+            return
+        await self.session_store.update_last_activity(token_hash)
+        session.last_activity = now
+        self._remember_touch(f"s:{session.id}", now)
+
+    async def _touch_session_on_hit(self, session: "Session", token_hash: str) -> None:
+        """A cache hit slides the session's activity at most once per interval."""
+        now = now_ms()
+        if now - self._last_touch.get(f"s:{session.id}", session.last_activity) < self._activity_interval_ms():
+            return
+        self._remember_touch(f"s:{session.id}", now)
+        await self.session_store.update_last_activity(token_hash)
 
     # ------------------------------------------------------------------
     # Options
@@ -782,12 +929,24 @@ class AuthService:
         if token.startswith(API_TOKEN_PREFIX):
             return await self.authenticate_api_token(token, touch=touch_api_token)
         token_hash = hash_token(token)
-        session = await self.session_store.get_session(token_hash)
-        if not session:
-            raise unauthorized("invalid or expired token")
-        ctx = await self._context_for_session(session)
-        await self.session_store.update_last_activity(token_hash)
-        session.last_activity = now_ms()
+
+        async def resolve() -> AuthContext:
+            session = await self.session_store.get_session(token_hash)
+            if not session:
+                raise unauthorized("invalid or expired token")
+            ctx = await self._context_for_session(session)
+            await self._slide_activity(session, token_hash)
+            ctx.token = token
+            return ctx
+
+        ctx, from_cache = await self._principal_of(token_hash, token, resolve)
+        if from_cache and ctx.session is not None:
+            # The idle and absolute limits are checked on every request with the live settings
+            if self.is_expired(ctx.session):
+                if self._principal_cache is not None:
+                    await self._principal_cache.delete(self._principal_key(token_hash))
+                return await resolve()
+            await self._touch_session_on_hit(ctx.session, token_hash)
         ctx.token = token
         return ctx
 
@@ -818,12 +977,30 @@ class AuthService:
     async def authenticate_api_token(self, token: str, *, touch: bool = True) -> AuthContext:
         """Resolve an API token to its live user and (scoped) permissions;
         records its use unless ``touch`` is false."""
-        record = await self.api_token_store.get_token_by_hash(hash_token(token))
-        if record is None:
-            raise unauthorized("invalid or expired token")
-        ctx = await self.context_for_api_token(record)
-        if touch:
-            await self.touch_api_token(record)
+        token_hash = hash_token(token)
+
+        async def resolve() -> AuthContext:
+            record = await self.api_token_store.get_token_by_hash(token_hash)
+            if record is None:
+                raise unauthorized("invalid or expired token")
+            ctx = await self.context_for_api_token(record)
+            if touch:
+                await self.touch_api_token(record)
+                self._remember_touch(f"t:{record.id}", now_ms())
+            return ctx
+
+        ctx, from_cache = await self._principal_of(token_hash, None, resolve)
+        if from_cache and ctx.api_token is not None:
+            record = ctx.api_token
+            if record.is_expired():
+                if self._principal_cache is not None:
+                    await self._principal_cache.delete(self._principal_key(token_hash))
+                return await resolve()
+            if touch:
+                now = now_ms()
+                if now - self._last_touch.get(f"t:{record.id}", 0) >= API_TOKEN_LAST_USED_INTERVAL_MS:
+                    self._remember_touch(f"t:{record.id}", now)
+                    await self.api_token_store.update_last_used(record.id, now)
         return ctx
 
     async def touch_api_token(self, record: ApiToken) -> None:

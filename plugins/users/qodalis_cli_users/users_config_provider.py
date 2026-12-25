@@ -54,6 +54,7 @@ def create_users_config_provider(auth: Any, facts: UsersConfigFacts) -> CliStore
         "maxLoginAttempts": options.max_login_attempts,
         "lockout": format_cli_config_duration(options.lockout_ms),
         "minPasswordLength": options.min_password_length,
+        "principalCacheSeconds": auth.principal_cache_seconds,
         "serverAccessPermission": options.server_access_permission or "",
     }
 
@@ -99,6 +100,16 @@ def create_users_config_provider(auth: Any, facts: UsersConfigFacts) -> CliStore
                     type="duration", default=initial["maxSessionLifetime"],
                     validation=CliConfigValidation(min=_MINUTE, max=365 * _DAY),
                     apply=duration("max_session_lifetime_ms", "maxSessionLifetime"),
+                ),
+                CliConfigSettingDefinition(
+                    key="principalCacheSeconds", label="Principal cache (seconds)",
+                    description="How long who a session or API token belongs to, and what they may do, is kept in this server's memory before it is read again. "
+                                "A change made on this server acts at once. With several copies and the memory event transport another copy keeps honouring a kicked "
+                                "session, a deleted token or a removed permission for up to this long; with a shared event transport, until the event arrives. "
+                                "0 turns the cache off",
+                    type="number", default=initial["principalCacheSeconds"],
+                    validation=CliConfigValidation(min=0, max=60), validate=_whole,
+                    apply=lambda value: setattr(auth, "principal_cache_seconds", value if isinstance(value, (int, float)) and not isinstance(value, bool) else initial["principalCacheSeconds"]),
                 ),
             ]),
             CliConfigSectionDefinition(id="security", title="Lockout and passwords", settings=[

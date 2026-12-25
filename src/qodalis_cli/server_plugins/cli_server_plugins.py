@@ -121,6 +121,8 @@ class CliServerPluginsHost:
     on_ready: Optional[Callable[[list[CliServerPluginState]], None]] = None
     #: ``QCLI_DEPLOYMENT_ID`` (or the option): handed to every plugin as ``context.deployment_id``.
     deployment_id: str = ""
+    #: The server's cache: each plugin gets the namespace of its id (``context.cache``).
+    cache: Any = None
 
 
 class _Skipped(Exception):
@@ -598,6 +600,7 @@ class CliServerPlugins:
             services=self._services, settings_file=self.settings_file(),
             notifications=getattr(host.builder, "notifications", None),
             provide=provide, plugin=self._plugin_info, audit=audit, deployment_id=host.deployment_id,
+            cache=host.cache.namespace_for(_cache_namespace(candidate.name, candidate.package), candidate.package) if host.cache is not None else None,
         )
         try:
             try:
@@ -783,3 +786,10 @@ def importlib_invalidate() -> None:
     import importlib
 
     importlib.invalidate_caches()
+
+
+def _cache_namespace(name: str, package: str) -> str:
+    """The cache namespace of a plugin: its id (letters, digits, ``.``, ``_``, ``-``)."""
+    import re
+
+    return re.sub(r"[^a-z0-9._-]", "-", (name or package).lower()) or "plugin"

@@ -76,6 +76,7 @@ from .services.link_service import (
 )
 from .services.api_token_manager import ApiTokenManager
 from .services.users_service import UsersService
+from .stores.invalidating import invalidating_api_token_store, invalidating_group_store, invalidating_session_store, invalidating_user_store
 from .stores.in_memory_api_token_store import InMemoryApiTokenStore
 from .stores.in_memory_credential_store import InMemoryCredentialStore
 from .stores.in_memory_group_store import InMemoryGroupStore
@@ -338,6 +339,10 @@ class CliUsersPlugin:
         app.middleware_stack = None
         self._protected_apps.append(app)
 
+    def set_cache(self, cache: Any) -> None:
+        """The server's cache, the namespace ``users`` (``CliServerResult.mount_plugin``): the principal cache lives on its ``local`` view."""
+        self.auth_service.set_cache(cache)
+
     def on_mount(self, server: Any) -> None:
         """Hook called by ``CliServerResult.mount_plugin``: scopes user events
         to the user's own event sockets, closes events/logs sockets whose session
@@ -590,6 +595,7 @@ class CliUsersBuilder:
         self._audit_store: IAuditStore | None = None
         self._group_store: IGroupStore | None = None
         self._api_token_store: IApiTokenStore | None = None
+        self._principal_cache_seconds: int | None = None
         self._allow_non_expiring_tokens = False
         self._allow_api_tokens = False
         self._read_only_users = False
@@ -638,6 +644,11 @@ class CliUsersBuilder:
         """Keep the audit log in ``store``: the same as setting the store of
         the audit plugin (``CliAuditBuilder().set_store(store)``)."""
         self._audit_store = store
+        return self
+
+    def set_principal_cache_seconds(self, seconds: int) -> CliUsersBuilder:
+        """Seconds a resolved principal (user, groups, permissions) is kept, 0 to 60 (default 10; 0 turns it off)."""
+        self._principal_cache_seconds = seconds
         return self
 
     def set_group_store(self, store: IGroupStore) -> CliUsersBuilder:
@@ -834,12 +845,22 @@ class CliUsersBuilder:
         if self._audit_store is not None:
             audit_builder.set_store(self._audit_store)
         audit_plugin = audit_builder.build()
+        # The stores tell the principal cache about every change made through them (stores/invalidating.py)
+        holder: list = []
+
+        def drop() -> Any:
+            return (lambda target: holder[0].invalidate_principals(**target)) if holder else None
+
+        user_store = invalidating_user_store(self._user_store or InMemoryUserStore(), drop)
+        session_store = invalidating_session_store(self._session_store or InMemorySessionStore(), drop)
+        group_store = invalidating_group_store(self._group_store or InMemoryGroupStore(), drop)
+        api_token_store = invalidating_api_token_store(self._api_token_store or InMemoryApiTokenStore(), drop)
         auth_service = AuthService(
-            self._user_store or InMemoryUserStore(),
-            self._session_store or InMemorySessionStore(),
+            user_store,
+            session_store,
             self._credential_store or InMemoryCredentialStore(),
             audit_plugin.store,
-            self._group_store or InMemoryGroupStore(),
+            group_store,
             options=AuthServiceOptions(
                 session_timeout_ms=self._session_timeout_ms,
                 max_session_lifetime_ms=self._max_session_lifetime_ms,
@@ -858,8 +879,11 @@ class CliUsersBuilder:
             ),
             broadcast_fn=broadcast_fn,
             auth_adapter=self._auth_adapter,
-            api_token_store=self._api_token_store or InMemoryApiTokenStore(),
+            api_token_store=api_token_store,
         )
+        holder.append(auth_service)
+        if self._principal_cache_seconds is not None:
+            auth_service.principal_cache_seconds = self._principal_cache_seconds
         auth_service.event_bus = event_bus
         # Only a protected server applies the server access rule
         auth_service.server_access.enforced = self._protect_server and not self._guard_only

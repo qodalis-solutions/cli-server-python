@@ -1,0 +1,197 @@
+"""``cache``: stats, keys, get and clear (contract section 14).  Reading needs ``cache:read``; ``get`` and ``clear`` need ``cache:manage``."""
+
+from __future__ import annotations
+
+import re
+from typing import Any, Callable, Optional
+
+from qodalis_cli_server_abstractions import (
+    CliCommandParameterDescriptor,
+    CliCommandProcessor,
+    CliOutput,
+    CliProcessCommand,
+    ICliCommandProcessor,
+    col,
+    get_positionals,
+)
+from qodalis_cli_server_abstractions.config import has_cli_permission
+
+from ..cache import CliCache
+from ..services.cli_command_executor_service import get_cli_caller
+
+READ = "cache:read"
+MANAGE = "cache:manage"
+_CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+
+
+def _fail(out: CliOutput, message: str) -> int:
+    out.error(f"Error: {message}")
+    return 1
+
+
+def _text(command: CliProcessCommand, name: str) -> Optional[str]:
+    value = (command.args or {}).get(name)
+    return value if isinstance(value, str) and value else None
+
+
+def _int_arg(command: CliProcessCommand, name: str, fallback: int, high: int) -> int:
+    raw = (command.args or {}).get(name)
+    if isinstance(raw, bool):
+        return fallback
+    n = raw if isinstance(raw, int) else int(raw) if isinstance(raw, str) and raw.isdigit() else None
+    return n if n is not None and 1 <= n <= high else fallback
+
+
+def _printable(value: Any) -> str:
+    return _CONTROL.sub(" ", str("" if value is None else value))
+
+
+def _holds(permission: str) -> bool:
+    caller = get_cli_caller()
+    return caller is None or has_cli_permission(caller.permissions, permission)
+
+
+def _percent(hits: int, misses: int) -> str:
+    return "" if hits + misses == 0 else f"{round(hits / (hits + misses) * 100)}%"
+
+
+_NAMESPACE = CliCommandParameterDescriptor("namespace", "Only this namespace (the text of a key before the first `:`)", False, "string")
+
+
+class CacheStatsProcessor(CliCommandProcessor):
+    command = "stats"
+    description = "The cache: backend, size and the counters of each namespace"
+    required_permissions = [READ]
+    parameters = [_NAMESPACE]
+
+    def __init__(self, cache: CliCache) -> None:
+        self._cache = cache
+
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        stats = await self._cache.statistics()
+        only = _text(command, "namespace")
+        limits = f", limits {stats.max_entries} entries / {stats.max_bytes} bytes" if stats.max_entries else ""
+        out.info(f"Backend {stats.backend} ({'shared by the copies' if stats.shared else 'this copy only'}), {stats.entries} entries, {stats.bytes} bytes{limits}, default ttl {stats.default_ttl:g} s")
+        rows = [n for n in stats.namespaces if not only or n.name == only]
+        if rows:
+            out.table(
+                [[n.name, n.entries, n.bytes, n.hits, n.misses, _percent(n.hits, n.misses), n.sets, n.evictions, n.rejected] for n in rows],
+                [col.code("Namespace"), col.number("Entries"), col.number("Bytes"), col.number("Hits"), col.number("Misses"), col.text("Hit rate"), col.number("Sets"), col.number("Evictions"), col.number("Rejected")],
+            )
+        return 0
+
+
+class CacheKeysProcessor(CliCommandProcessor):
+    command = "keys"
+    description = "Lists cache keys (sorted, paged)"
+    required_permissions = [READ]
+    parameters = [
+        _NAMESPACE,
+        CliCommandParameterDescriptor("q", "Only keys containing this text", False, "string"),
+        CliCommandParameterDescriptor("page", "Page, from 1", False, "number", None, 1),
+        CliCommandParameterDescriptor("size", "Rows per page (1 to 100)", False, "number", None, 20),
+    ]
+
+    def __init__(self, cache: CliCache) -> None:
+        self._cache = cache
+
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        page, size = _int_arg(command, "page", 1, 1_000_000), _int_arg(command, "size", 20, 100)
+        items, total = await self._cache.keys(_text(command, "namespace"), _text(command, "q") or "", page, size)
+        if not items:
+            out.info("No keys." if self._cache.store.lists else f"The {self._cache.store.name} backend cannot list keys.")
+            return 0
+        out.table([[_printable(k.key), k.bytes, k.expires_at, ", ".join(_printable(t) for t in k.tags)] for k in items],
+                  [col.code("Key"), col.number("Bytes"), col.text("Expires"), col.text("Tags")])
+        out.info(f"{total} key(s), page {page}")
+        return 0
+
+
+class CacheGetProcessor(CliCommandProcessor):
+    command = "get"
+    description = "Shows one cache entry with its value (needs cache:manage)"
+    required_permissions = [MANAGE]
+    parameters = [CliCommandParameterDescriptor("key", "The key", True, "string")]
+
+    def __init__(self, cache: CliCache) -> None:
+        self._cache = cache
+
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        positionals = get_positionals(command)
+        key = _text(command, "key") or (positionals[0] if positionals else None)
+        if not key:
+            return _fail(out, "usage: cache get <key>")
+        try:
+            entry = await self._cache.entry(key)
+        except ValueError as err:
+            return _fail(out, str(err))
+        if entry is None:
+            return _fail(out, f"no cache entry {_printable(key)}")
+        tags = f", tags {', '.join(_printable(t) for t in entry['tags'])}" if entry["tags"] else ""
+        out.info(f"{_printable(entry['key'])}: {entry['bytes']} bytes, expires {entry['expiresAt']}{tags}")
+        value = entry["value"]
+        out.text(_printable(f"{value[:4096]} ..." if len(value) > 4096 else value))
+        return 0
+
+
+class CacheClearProcessor(CliCommandProcessor):
+    command = "clear"
+    description = "Deletes cache entries: one key, a tag, a namespace or everything"
+    required_permissions = [MANAGE]
+    parameters = [
+        CliCommandParameterDescriptor("key", "One key", False, "string"),
+        CliCommandParameterDescriptor("tag", "Every entry with this tag", False, "string"),
+        CliCommandParameterDescriptor("namespace", "Every entry of this namespace", False, "string"),
+        CliCommandParameterDescriptor("all", "Everything", False, "boolean"),
+        CliCommandParameterDescriptor("yes", "Confirm", False, "boolean", ["y"]),
+    ]
+
+    def __init__(self, cache: CliCache, audit: Callable[[str], None]) -> None:
+        self._cache, self._audit = cache, audit
+
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        key, tag, namespace = _text(command, "key"), _text(command, "tag"), _text(command, "namespace")
+        every = (command.args or {}).get("all") in (True, "true")
+        if len([v for v in (key, tag, namespace, True if every else None) if v is not None]) != 1:
+            return _fail(out, "give exactly one of --key, --tag, --namespace and --all")
+        if (command.args or {}).get("yes") not in (True, "true"):
+            return _fail(out, "this deletes cache entries: add --yes to confirm")
+        try:
+            if key:
+                deleted, what = (1 if await self._cache.delete(key) else 0), f"key {key}"
+            elif tag:
+                deleted, what = await self._cache.delete_by_tag(tag), f"tag {tag}"
+            elif namespace:
+                deleted, what = await self._cache.clear_namespace(namespace), f"namespace {namespace}"
+            else:
+                deleted, what = await self._cache.clear_all(), "everything"
+        except ValueError as err:
+            return _fail(out, str(err))
+        self._audit(f"{what}: {deleted} deleted")
+        out.success(f"Deleted {deleted} cache entr{'y' if deleted == 1 else 'ies'} ({_printable(what)}).")
+        return 0
+
+
+class CliCacheCommandProcessor(CliCommandProcessor):
+    command = "cache"
+    description = "The server cache: size and counters, keys, one entry, clearing"
+    module = "cache"
+    icon = "🗄️"
+
+    def __init__(self, cache: CliCache, audit: Callable[[str], None]) -> None:
+        self._stats = CacheStatsProcessor(cache)
+        self._processors: list[ICliCommandProcessor] = [self._stats, CacheKeysProcessor(cache), CacheGetProcessor(cache), CacheClearProcessor(cache, audit)]
+
+    @property
+    def processors(self) -> list[ICliCommandProcessor]:
+        return self._processors
+
+    @property
+    def parameters(self) -> list[Any]:
+        return self._stats.parameters
+
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        """Without a sub-command: the stats (the root has no permission of its own, so it is checked here)."""
+        if not _holds(READ):
+            return _fail(out, f"forbidden: missing permission {READ}")
+        return await self._stats.handle_output(command, out)
