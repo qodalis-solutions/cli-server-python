@@ -263,9 +263,10 @@ class FlowTriggers:
     async def _start_from_events(self, events: list[Any]) -> None:
         """The handler of the group ``flows.triggers`` (contract 21.4): returns when the runs its events start are stored, and raises when the store fails, so
         the transport delivers the events again (the runs keep their dedup key: a repeat starts nothing twice).  Most events match no trigger and cost no
-        store call; the rest are written in one insert per batch, inside the delivery."""
+        store call; the rest are written in one insert per batch, inside the delivery.  A handler that is stopping raises: returning would acknowledge events
+        whose runs were never started (contract 22)."""
         if self._disposed:
-            return
+            raise RuntimeError("flows is stopping: the events are delivered again")
         mine: list[_Pending] = []
         for event in events:
             self._on_event(event, mine)
@@ -274,7 +275,7 @@ class FlowTriggers:
         try:
             for i in range(0, len(mine), self.batch_size):
                 if self._disposed:
-                    return
+                    raise RuntimeError("flows is stopping: the events are delivered again")
                 batch = await self._permitted(mine[i:i + self.batch_size], True)
                 flow_ids = list(dict.fromkeys(s.flow_id for s in batch))
                 if batch:
