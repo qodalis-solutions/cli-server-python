@@ -7,35 +7,13 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Callable, Optional
 
-import yaml
-
 from ..model import FLOW_NAME_PATTERN, NODE_ID_PATTERN, TRIGGER_NODE_ID, canonicalize
 from ..validate import FlowValidationContext, validate_definition
 from .names import DOCUMENT_KEYS, STEP_RESERVED_KEYS, camel_to_snake, full_type_name, is_built_in_type, snake_to_camel, wiring_keys
-from .scalars import resolve_plain
+from qodalis_cli_server_abstractions.definitions.definition_yaml import Pos, YEntry, YNode, YamlTreeReader
 
 MAX_YAML_BYTES = 256 * 1024
 RESERVED = ("steps", "runs", "schema", "yaml", "import", "sources")
-
-Pos = tuple[int, int]
-
-
-@dataclass
-class YNode:
-    kind: str  # scalar | map | seq | alias
-    start: Pos
-    index: int = 0
-    value: str = ""
-    style: Optional[str] = None
-    tag: Optional[str] = None
-    anchor: Optional[str] = None
-    items: list[Any] = field(default_factory=list)  # seq: [YNode]; map: [(YNode key, YNode value)]
-    flow: bool = False
-
-    @property
-    def plain(self) -> bool:
-        return self.kind == "scalar" and self.style in (None, "")
-
 
 @dataclass
 class _NodeSource:
@@ -48,209 +26,18 @@ class _NodeSource:
     retry_keys: dict[str, Pos] = field(default_factory=dict)
 
 
-@dataclass
-class _Entry:
-    key: str
-    key_node: YNode
-    value: YNode
-
-
 class _Skip(Exception):
     """A document that cannot be read (its error is reported)."""
 
 
-def _mark(mark: Any) -> Pos:
-    return (mark.line + 1, mark.column + 1)
-
-
-def _build(events: Any, first: Any) -> YNode:
-    """One node of the event stream: ``first`` is its start event."""
-    if isinstance(first, yaml.AliasEvent):
-        return YNode("alias", _mark(first.start_mark), first.start_mark.index, anchor=first.anchor)
-    if isinstance(first, yaml.ScalarEvent):
-        return YNode("scalar", _mark(first.start_mark), first.start_mark.index, first.value, first.style, first.tag, first.anchor)
-    if isinstance(first, yaml.SequenceStartEvent):
-        node = YNode("seq", _mark(first.start_mark), first.start_mark.index, tag=first.tag, anchor=first.anchor, flow=bool(first.flow_style))
-        event = next(events)
-        while not isinstance(event, yaml.SequenceEndEvent):
-            node.items.append(_build(events, event))
-            event = next(events)
-        return node
-    if isinstance(first, yaml.MappingStartEvent):
-        node = YNode("map", _mark(first.start_mark), first.start_mark.index, tag=first.tag, anchor=first.anchor, flow=bool(first.flow_style))
-        event = next(events)
-        while not isinstance(event, yaml.MappingEndEvent):
-            key = _build(events, event)
-            value = _build(events, next(events))
-            node.items.append((key, value))
-            event = next(events)
-        return node
-    raise yaml.YAMLError("unexpected event")
-
-
-class Reader:
+class Reader(YamlTreeReader):
     def __init__(self, registry: Any, options: dict[str, Any]) -> None:
+        super().__init__()
         self.registry = registry
         self.options = options
-        self.errors: list[dict[str, Any]] = []
-        self.text = ""
-
-    # -- reading -------------------------------------------------------------------------------------------------------
 
     def read(self, source: str) -> list[dict[str, Any]]:
-        flows: list[dict[str, Any]] = []
-        if len(source.encode("utf-8")) > MAX_YAML_BYTES:
-            self.error((1, 1), "too_large", f"a text is at most {MAX_YAML_BYTES // 1024} KB")
-            return flows
-        self.text = source[1:] if source.startswith("﻿") else source
-        events = yaml.parse(self.text, Loader=yaml.SafeLoader)
-        root: Optional[YNode] = None
-        in_document = False
-        try:
-            while True:
-                try:
-                    event = next(events)
-                except StopIteration:
-                    break
-                if isinstance(event, yaml.DocumentStartEvent):
-                    in_document, root = True, None
-                elif isinstance(event, yaml.DocumentEndEvent):
-                    in_document = False
-                    if root is not None:
-                        flow = self.read_root(root)
-                        if flow:
-                            flows.append(flow)
-                    root = None
-                elif in_document and not isinstance(event, (yaml.StreamStartEvent, yaml.StreamEndEvent)):
-                    root = _build(events, event)
-        except yaml.YAMLError as exc:
-            mark = getattr(exc, "problem_mark", None) or getattr(exc, "context_mark", None)
-            problem = str(getattr(exc, "problem", None) or exc).split("\n")[0]
-            self.error(_mark(mark) if mark is not None else (1, 1), "yaml_syntax", problem)
-        return flows
-
-    def read_root(self, root: YNode) -> Optional[dict[str, Any]]:
-        if root.kind == "scalar" and root.plain and root.value == "" and root.anchor is None and root.tag is None:
-            return None  # an empty document
-        before = len(self.errors)
-        self.scan(root)
-        if len(self.errors) > before:
-            return None
-        return self.read_document(root)
-
-    # -- errors and positions ------------------------------------------------------------------------------------------
-
-    def error(self, at: Pos, code: str, message: str, field_: Optional[str] = None) -> None:
-        err: dict[str, Any] = {"line": at[0], "column": at[1], "code": code}
-        if field_ is not None:
-            err["field"] = field_
-        err["message"] = message
-        self.errors.append(err)
-
-    def pos_at_index(self, index: int) -> Pos:
-        line = self.text.count("\n", 0, index) + 1
-        column = index - (self.text.rfind("\n", 0, index) + 1) + 1
-        return (line, column)
-
-    def at(self, node: Optional[YNode]) -> Pos:
-        return node.start if node is not None else (1, 1)
-
-    # -- the tree ------------------------------------------------------------------------------------------------------
-
-    def property_tokens(self, node: YNode) -> list[tuple[int, bool]]:
-        """The anchor and tag tokens written before a node, as (offset, is_anchor), found from its start."""
-        out: list[tuple[int, bool]] = []
-        i = node.index
-        text = self.text
-        while i < len(text) and text[i] in "&!":
-            start = i
-            while i < len(text) and not text[i].isspace():
-                i += 1
-            out.append((start, text[start] == "&"))
-            while i < len(text) and text[i].isspace():
-                i += 1
-        return out
-
-    def key_text(self, key: YNode) -> str:
-        return key.value
-
-    def scan(self, node: Optional[YNode]) -> None:
-        """Anchors, aliases, tags, merge keys and duplicate keys: the faults that make a document unreadable by contract."""
-        if node is None:
-            return
-        if node.kind == "alias":
-            self.error(node.start, "yaml_unsupported", "aliases are not supported")
-            return
-        if node.anchor or node.tag:
-            for offset, is_anchor in self.property_tokens(node):
-                if is_anchor and node.anchor:
-                    self.error(self.pos_at_index(offset), "yaml_unsupported", "anchors are not supported")
-                elif not is_anchor and node.tag:
-                    self.error(self.pos_at_index(offset), "yaml_unsupported", "tags are not supported")
-        if node.kind == "map":
-            seen: set[str] = set()
-            for key, value in node.items:
-                if key.kind == "scalar" and key.plain and key.value == "<<":
-                    self.error(key.start, "yaml_unsupported", "merge keys are not supported")
-                elif key.kind == "scalar":
-                    text = self.key_text(key)
-                    if text in seen:
-                        self.error(key.start, "yaml_duplicate_key", f"the key {text} is written twice")
-                    seen.add(text)
-                self.scan(key)
-                self.scan(value)
-        elif node.kind == "seq":
-            for item in node.items:
-                self.scan(item)
-
-    def entries(self, node: YNode) -> list[_Entry]:
-        out: list[_Entry] = []
-        for key, value in node.items:
-            if key.kind != "scalar":
-                self.error(key.start, "invalid_type", "a key must be text")
-                continue
-            out.append(_Entry(self.key_text(key), key, value))
-        return out
-
-    def scalar_value(self, node: YNode) -> tuple[bool, Any]:
-        """A scalar's value by the reading rule; ``(False, None)`` (with an error) for ``.inf`` and ``.nan``."""
-        if not node.plain:
-            return True, node.value
-        kind, value = resolve_plain(node.value)
-        if kind == "invalid":
-            self.error(node.start, "invalid_type", ".inf and .nan are not allowed")
-            return False, None
-        return True, value
-
-    def to_js(self, node: Optional[YNode]) -> Any:
-        """Any value as JSON data; ``None`` when a fault was reported."""
-        if node is None:
-            return None
-        if node.kind == "scalar":
-            ok, value = self.scalar_value(node)
-            return value if ok else None
-        if node.kind == "seq":
-            return [self.to_js(item) for item in node.items]
-        if node.kind == "map":
-            return {e.key: self.to_js(e.value) for e in self.entries(node)}
-        self.error(node.start, "invalid_type", "this value cannot be read")
-        return None
-
-    def text_(self, node: Optional[YNode], what: str) -> Optional[str]:
-        """A text value: a scalar that is a string (quoted or not, by the reading rule); else ``invalid_type``."""
-        if node is None or node.kind != "scalar":
-            self.error(self.at(node), "invalid_type", f"{what} must be text")
-            return None
-        ok, value = self.scalar_value(node)
-        if not ok:
-            return None
-        if not isinstance(value, str):
-            self.error(node.start, "invalid_type", f"{what} must be text")
-            return None
-        return value
-
-    def first_key(self, node: YNode) -> Pos:
-        return node.items[0][0].start if node.items else node.start
+        return self.read_documents(source, MAX_YAML_BYTES)
 
     # -- a document ----------------------------------------------------------------------------------------------------
 
@@ -267,7 +54,7 @@ class Reader:
             if e.key not in allowed:
                 self.error(e.key_node.start, "unknown_key", f"{e.key} is not a key of a flow")
 
-        def get(key: str) -> Optional[_Entry]:
+        def get(key: str) -> Optional[YEntry]:
             return next((e for e in entries if e.key == key), None)
 
         doc_start = self.first_key(root)
@@ -333,7 +120,7 @@ class Reader:
         flow["issues"] = warnings
         return flow
 
-    def read_stored(self, entry: _Entry) -> Optional[dict[str, Any]]:
+    def read_stored(self, entry: YEntry) -> Optional[dict[str, Any]]:
         value = self.to_js(entry.value)
         key_pos = entry.key_node.start
         if not isinstance(value, dict) or not isinstance(value.get("nodes"), list) or not isinstance(value.get("edges"), list):
@@ -343,8 +130,8 @@ class Reader:
 
     # -- the flow body -------------------------------------------------------------------------------------------------
 
-    def read_flow(self, root: YNode, entries: list[_Entry], doc_start: Pos) -> dict[str, Any]:
-        def get(key: str) -> Optional[_Entry]:
+    def read_flow(self, root: YNode, entries: list[YEntry], doc_start: Pos) -> dict[str, Any]:
+        def get(key: str) -> Optional[YEntry]:
             return next((e for e in entries if e.key == key), None)
 
         keys = {e.key: e.key_node.start for e in entries}
@@ -465,7 +252,7 @@ class Reader:
             return False
         return value
 
-    def new_source(self, node: YNode, entries: list[_Entry]) -> _NodeSource:
+    def new_source(self, node: YNode, entries: list[YEntry]) -> _NodeSource:
         first = self.first_key(node)
         return _NodeSource(start=first, id_key=first, keys={e.key: e.key_node.start for e in entries})
 
