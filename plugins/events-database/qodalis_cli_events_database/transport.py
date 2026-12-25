@@ -757,7 +757,10 @@ class DatabaseEventTransport:
     async def _handle(self, g: _Local, c: _Claimed) -> None:
         if g.instance:
             assert self._host is not None
-            return await self._host.deliver_broadcast(c.event)
+            return await self._with_timeout(lambda: self._host.deliver_broadcast(c.event))
+        # A group row keeps the pattern of the copy that wrote it first: this copy's own pattern decides what its handler gets
+        if not cli_event_pattern_matches(c.event.type, g.group.pattern):  # type: ignore[union-attr]
+            return
         await self._with_timeout(lambda: g.group.handler(c.event))  # type: ignore[union-attr]
 
     async def _complete(self, g: _Local, c: _Claimed) -> None:

@@ -531,3 +531,18 @@ async def test_stop_deletes_what_finished_before_it_waits_so_it_is_not_delivered
         await a.transport.stop()
         assert loop.time() - started < 3.0
         assert await rig.count("EventDeliveries", " WHERE \"GroupName\" = 'test.fin'") == 0
+
+
+@pytest.mark.parametrize("backend", BACKENDS)
+async def test_a_group_handler_never_gets_an_event_its_own_pattern_does_not_match_even_when_another_copys_pattern_is_in_the_row(backend):
+    async with Rig(backend, {}) as rig:
+        a = await rig.make(0, "copy-a")
+        b = await rig.make(1, "copy-b")
+        seen_a: list[str] = []
+        seen_b: list[str] = []
+        await a.transport.add_group(group("test.shared", "wide:*", lambda e: seen_a.append(e.type)))
+        await b.transport.add_group(group("test.shared", "narrow:*", lambda e: seen_b.append(e.type)))
+        await a.transport.publish([event("wide:one"), event("narrow:two")])
+        await until(lambda: len(seen_a) + len(seen_b) >= 1)
+        await asyncio.sleep(0.3)
+        assert all(t.startswith("wide:") for t in seen_a) and all(t.startswith("narrow:") for t in seen_b)

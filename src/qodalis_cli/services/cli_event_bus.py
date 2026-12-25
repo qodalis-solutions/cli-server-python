@@ -106,6 +106,7 @@ class CliEventBus:
         self._health = health
         self._handlers: list = []
         self._logged_at: dict[str, float] = {}
+        self._transport_is_failing = False
         # Set while a handler error is logged: a captured log line is an event too (``log:entry``), so failures while logging, or while
         # handling ``log:*`` events, are not logged again.
         self._reporting = False
@@ -137,7 +138,7 @@ class CliEventBus:
 
         return CliEventTransportHost(
             instance_id=self.instance_id, deliver_broadcast=self._deliver_from_other_copy, log_warn=warn, log_error=err,
-            health_ok=(health.ok if health else (lambda: None)), health_failing=(health.failing if health else (lambda m: None)),
+            health_ok=self._transport_ok, health_failing=self._transport_failing,
         )
 
     def _start_memory_now(self) -> None:
@@ -253,11 +254,25 @@ class CliEventBus:
         """The last events this copy saw, oldest first (a copy of the ring)."""
         return list(self._history)
 
+    def _transport_ok(self) -> None:
+        self._transport_is_failing = False
+        if self._health:
+            self._health.ok()
+
+    def _transport_failing(self, message: str) -> None:
+        self._transport_is_failing = True
+        if self._health:
+            self._health.failing(message)
+
+    def _published_ok(self) -> None:
+        """A publish the transport accepted is good news about publishing only: while the transport itself says it is failing (a poll, a connection), it is not ``ok``."""
+        if self._health and not self._transport_is_failing:
+            self._health.ok()
+
     async def _send(self, events: list) -> None:
         try:
             await self._transport.publish(events)
-            if self._health:
-                self._health.ok()
+            self._published_ok()
         except Exception as err:  # noqa: BLE001
             # The event still reached this copy's broadcast subscribers; the rest of the copies miss it
             if self._health:
@@ -390,8 +405,7 @@ class CliEventBus:
                 raise RuntimeError("the events transport is not started")
             try:
                 await self._transport.publish([event])
-                if self._health:
-                    self._health.ok()
+                self._published_ok()
             except Exception as err:
                 if self._health:
                     self._health.failing(f"events transport {self._transport.name}: {err}")
