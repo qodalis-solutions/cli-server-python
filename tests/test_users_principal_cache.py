@@ -239,3 +239,13 @@ async def test_a_handler_sees_an_identical_auth_on_the_first_stores_and_the_seco
     assert second.user == first.user and second.groups == first.groups and second.permissions == first.permissions
     assert second.session.id == first.session.id and second.session.token_hash == first.session.token_hash == hashlib.sha256(token.encode()).hexdigest()
     assert second.token == token
+
+
+async def test_a_principal_that_cannot_be_written_as_json_is_answered_uncached_never_an_error():
+    r = await rig()
+    token = await session_for(r, r.alice)
+    original = r.auth._principal_dict
+    r.auth._principal_dict = lambda ctx: {**original(ctx), "extra": object()}  # type: ignore[method-assign]
+    first = await r.auth.authenticate_token(token)
+    second = await r.auth.authenticate_token(token)
+    assert first.user.name == second.user.name == "alice"

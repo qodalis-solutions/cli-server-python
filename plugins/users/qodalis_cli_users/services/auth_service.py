@@ -395,7 +395,13 @@ class AuthService:
         def tags(d: dict) -> list:
             return [f"user:{d['user']['id']}", *([f"session:{d['session']['id']}"] if d.get("session") else []), *([f"token:{d['apiToken']['id']}"] if d.get("apiToken") else [])]
 
-        data = await cache.get_or_create(self._principal_key(token_hash), make, CliCacheOptions(ttl=self._principal_cache_seconds, tags_from=tags))
+        try:
+            data = await cache.get_or_create(self._principal_key(token_hash), make, CliCacheOptions(ttl=self._principal_cache_seconds, tags_from=tags))
+        except (TypeError, ValueError):
+            # What was resolved cannot be written as JSON: the caller is answered from the stores, uncached
+            if made:
+                return made[0], False
+            raise
         if made:
             return made[0], False
         return self._context_of(data, token_hash, token), True
