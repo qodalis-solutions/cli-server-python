@@ -52,7 +52,10 @@ RUN pip install --no-cache-dir ./plugins/filesystem \
     && pip install --no-cache-dir ./plugins/admin \
     && pip install --no-cache-dir ./plugins/public-api \
     && pip install --no-cache-dir ./plugins/docs \
-    && pip install --no-cache-dir ./plugins/config-redis
+    && pip install --no-cache-dir ./plugins/config-redis \
+    && pip install --no-cache-dir ./plugins/events-database \
+    && pip install --no-cache-dir ./plugins/events-rabbitmq \
+    && pip install --no-cache-dir ./plugins/cache-redis
 
 # TEMPORARY (see above): the portal plugin without its site, installed editable
 # (a wheel build refuses without the site). The demo's portal then logs
