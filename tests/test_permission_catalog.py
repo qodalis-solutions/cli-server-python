@@ -28,6 +28,7 @@ CORE_NAMES = [
     "data:query",
     "jobs:read",
     "jobs:manage",
+    "jobs:edit",
     "logs:read",
     "admin:access",
     "console:install",

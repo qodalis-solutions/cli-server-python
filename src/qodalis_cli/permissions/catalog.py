@@ -133,6 +133,7 @@ CORE_PERMISSIONS: tuple[CliPermission, ...] = (
     _core("data:query", "Data", "Query the data explorer's sources"),
     _core("jobs:read", "Jobs", "See jobs and their runs"),
     _core("jobs:manage", "Jobs", "Start, stop, pause and change jobs"),
+    _core("jobs:edit", "Jobs", "Create, edit and delete jobs defined at runtime"),
     _core("logs:read", "Server", "Read the server's logs"),
     _core("admin:access", "Server", "Open the Qodalis Console and its server pages"),
     _core(
