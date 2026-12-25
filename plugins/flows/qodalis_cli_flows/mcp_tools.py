@@ -46,7 +46,7 @@ def _paging(args: Dict[str, Any]) -> Dict[str, Any]:
 
 class FlowsMcpToolProvider:
     """``flows_list``, ``flows_get``, ``flows_steps``, ``flows_validate``, ``flows_save_draft``, ``flows_publish``, ``flows_set_enabled``,
-    ``flows_run``, ``flows_runs``, ``flows_run_get``, ``flows_run_retry``, ``flows_run_cancel``."""
+    ``flows_run``, ``flows_runs``, ``flows_run_get``, ``flows_run_explain``, ``flows_run_retry``, ``flows_run_cancel``."""
 
     name = "flows"
 
@@ -158,8 +158,12 @@ class FlowsMcpToolProvider:
                          f"Run {finished['id']}: {finished['status']}{'' if done else ' (still running)'}")
 
         async def runs(args: Dict[str, Any], ctx: McpCallContext) -> McpToolResult:
-            query = {k: v for k, v in {"flow": args.get("flow"), "status": args.get("status")}.items() if v is not None}
+            query = {k: v for k, v in {"flow": args.get("flow"), "status": args.get("status"), "waitingFor": args.get("waitingFor"), "waitingOver": args.get("waitingOver"),
+                                       "debug": args.get("debug")}.items() if v is not None}
             return _json(await s.runs(caller(ctx), {**query, **_paging(args)}))
+
+        async def explain(args: Dict[str, Any], ctx: McpCallContext) -> McpToolResult:
+            return _json(await s.explain_run(caller(ctx), str(args.get("id") or "")))
 
         async def run_get(args: Dict[str, Any], ctx: McpCallContext) -> McpToolResult:
             c = caller(ctx)
@@ -210,9 +214,14 @@ class FlowsMcpToolProvider:
                                    "draft": {"type": "boolean", "description": "Run the draft instead of the published version", "default": False},
                                    "wait": {"type": "boolean", "description": "Wait for the run to finish (at most 60 s)", "default": False}}, ["name"]), _guarded(run), [P.run]),
             McpTool("flows_runs", "Lists runs, newest first, filtered by flow name or status (queued, running, waiting, completed, failed, cancelled, timed_out)",
-                    object_schema({"flow": {"type": "string", "description": "A flow name"}, "status": {"type": "string", "description": "One status or a comma separated list"}, **paging}), _guarded(runs), [P.read], READ_ONLY),
+                    object_schema({"flow": {"type": "string", "description": "A flow name"}, "status": {"type": "string", "description": "One status or a comma separated list"},
+                                   "waitingFor": {"type": "string", "description": "Only runs that wait for these kinds (task, event, timer, retry, subflow, debugger, queue, worker; comma separated)"},
+                                   "waitingOver": {"type": "string", "description": "Only runs waiting for longer than this duration (30m, 1h, 2d)"},
+                                   "debug": {"type": "boolean", "description": "Only debug runs (true) or only ordinary ones (false)"}, **paging}), _guarded(runs), [P.read], READ_ONLY),
             McpTool("flows_run_get", "One run (status, input, output, error, state) with its first 100 steps (status, attempt, port, error per step)",
                     object_schema(run_id, ["id"]), _guarded(run_get), [P.read], READ_ONLY),
+            McpTool("flows_run_explain", "Why a run failed or where it is stuck: its status, what it waits for (waitingFor: a task, an event, a timer, a retry, a child run, the debugger, a full queue or a missing worker), the failing step with its error and rendered input, and for a debug run the trace of every step (evaluations, variables, decision, events)",
+                    object_schema(run_id, ["id"]), _guarded(explain), [P.read], READ_ONLY),
             McpTool("flows_run_retry", "Retries a failed or timed out run from the step that failed", object_schema(run_id, ["id"]), _guarded(retry), [P.run]),
             McpTool("flows_run_cancel", "Cancels a run that has not finished; a running step gets the abort signal", object_schema(run_id, ["id"]), _guarded(cancel), [P.run]),
         ]

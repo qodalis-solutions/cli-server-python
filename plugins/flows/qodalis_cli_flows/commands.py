@@ -73,6 +73,40 @@ def _page_query(page: Any) -> dict[str, int]:
     return {"page": page.skip // size + 1, "size": size}
 
 
+def list_arg(command: CliProcessCommand, name: str) -> list[str]:
+    """A repeatable option: ``--break a --break b``, or ``--break a,b``."""
+    v = (command.args or {}).get(name)
+    items = v if isinstance(v, list) else [v] if isinstance(v, str) else []
+    return [x.strip() for item in items for x in str(item).split(",") if x.strip()]
+
+
+def parse_mocks(specs: list[str]) -> dict[str, Any]:
+    """``--mock <step>=<port>[:<json>]``: the step is not executed, it ends by that port with that output."""
+    out: dict[str, Any] = {}
+    for spec in specs:
+        eq = spec.find("=")
+        if eq <= 0:
+            raise FlowsError.invalid_request(f"--mock {spec}: use <step>=<port>[:<json>]")
+        rest = spec[eq + 1:]
+        colon = rest.find(":")
+        port = rest if colon < 0 else rest[:colon]
+        mock: dict[str, Any] = {"port": port or "out"}
+        if colon >= 0:
+            try:
+                mock["output"] = json.loads(rest[colon + 1:])
+            except ValueError:
+                raise FlowsError.invalid_request(f"--mock {spec}: the output after the colon must be JSON") from None
+        out[spec[:eq]] = mock
+    return out
+
+
+def waiting_text(w: dict[str, Any]) -> str:
+    """What a run waits for, in words (23.1)."""
+    names = {"task": "a person (task)", "event": "an event", "timer": "a timer", "retry": "its next attempt", "subflow": "a child run", "debugger": "the debugger", "queue": "a free slot", "worker": "a worker"}
+    return (f"waiting for {names.get(w['kind'], w['kind'])}{' at ' + w['nodeId'] if w.get('nodeId') else ''} since {w['since']}"
+            f"{', until ' + w['until'] if w.get('until') else ''}{' (' + w['detail'] + ')' if w.get('detail') else ''}")
+
+
 def _json(out: CliOutput, value: Any) -> None:
     out.text(json.dumps(value, indent=2, ensure_ascii=False))
 
@@ -272,12 +306,25 @@ class _Delete(_Processor):
 
 class _Run(_Processor):
     command = "run"
-    description = "Runs a flow by hand: --input <json>, --draft for the draft, --wait for the final status"
+    description = "Runs a flow by hand: --input <json>, --draft for the draft, --wait for the final status; --debug to trace and pause it; `run show|trace|debug <id>`"
     required_permissions = [P.run]
-    parameters = [Param("input", "The input as JSON: --input '{\"name\":\"Ana\"}'", False, "string"),
+    parameters = [Param("debug", "A debug run: it records a trace per step and can be paused", False, "boolean"),
+                  Param("pause", "Pause before the first step (first) or before every step (each)", False, "string"),
+                  Param("break", "Pause before this step (repeat or comma separate)", False, "string"),
+                  Param("mock", "Do not run a step: --mock <step>=<port>[:<json output>]", False, "string"),
+                  Param("from-run", "Use the input and trigger payload of this run", False, "string"),
+                  Param("input", "The input as JSON: --input '{\"name\":\"Ana\"}'", False, "string"),
                   Param("draft", "Run the draft instead of the published version", False, "boolean"),
                   Param("wait", "Wait for the run to finish (exit code 1 unless completed)", False, "boolean"), JSON_FLAG]
     examples = [CliCommandExample("flows run hello --input '{\"name\":\"Ana\"}' --wait", "Runs hello and waits for it")]
+
+    def __init__(self, service: FlowsService) -> None:
+        super().__init__(service)
+        self._processors = [_RunShow(service), _RunTrace(service), _RunDebug(service)]
+
+    @property
+    def processors(self) -> list:
+        return self._processors
 
     async def run(self, command: CliProcessCommand, out: CliOutput) -> Optional[int]:
         name = self.name_of(command, "flows run <name> [--input <json>] [--draft] [--wait]")
@@ -290,6 +337,18 @@ class _Run(_Processor):
                 return _fail(out, "--input must be valid JSON")
         if flag(command, "draft"):
             body["version"] = "draft"
+        from_run = arg(command, "from-run") or arg(command, "fromRun")
+        if from_run:
+            body["fromRun"] = from_run
+        if flag(command, "debug"):
+            body["debug"] = True
+        if arg(command, "pause"):
+            body["pause"] = arg(command, "pause")
+        if list_arg(command, "break"):
+            body["breakpoints"] = list_arg(command, "break")
+        mocks = parse_mocks(list_arg(command, "mock"))
+        if mocks:
+            body["mocks"] = mocks
         caller = terminal_caller()
         started = await self.service.start_run(name, body, caller)
         if not flag(command, "wait"):
@@ -303,6 +362,90 @@ class _Run(_Processor):
             _json(out, run)
             return 0 if run["status"] == "completed" else 1
         return _print_run(out, run)
+
+
+class _RunShow(_Processor):
+    command = "show"
+    description = "A run: its status and, when it is queued or waiting, what it waits for"
+    required_permissions = [P.read]
+    parameters = [JSON_FLAG]
+
+    async def run(self, command: CliProcessCommand, out: CliOutput) -> Optional[int]:
+        positional = get_positionals(command)
+        if not positional:
+            return _fail(out, "name the run: flows run show <id>")
+        run = await self.service.run(terminal_caller(), positional[0])
+        if flag(command, "json"):
+            _json(out, run)
+            return 0
+        out.info(f"Run {run['id']} of {run['flowName']}{' (debug)' if run.get('debug') else ''}: {run['status']}")
+        if run.get("waitingFor"):
+            out.warning(f"It is {waiting_text(run['waitingFor'])}")
+        error = run.get("error")
+        if error:
+            out.error(f"Error {error['code']}{' at ' + error['nodeId'] if error.get('nodeId') else ''}: {error['message']}")
+        return 0
+
+
+class _RunTrace(_Processor):
+    command = "trace"
+    description = "The trace of a debug run: per step its evaluations, decision and events (--step <id> for one step)"
+    required_permissions = [P.read]
+    parameters = [Param("step", "Only this step", False, "string"), JSON_FLAG]
+
+    async def run(self, command: CliProcessCommand, out: CliOutput) -> Optional[int]:
+        positional = get_positionals(command)
+        if not positional:
+            return _fail(out, "name the run: flows run trace <id> [--step <id>]")
+        only = arg(command, "step")
+        explained = await self.service.explain_run(terminal_caller(), positional[0])
+        steps = [s for s in explained["steps"] if not only or s["nodeId"] == only]
+        if flag(command, "json"):
+            _json(out, steps)
+            return 0
+        if not explained["debug"]:
+            out.warning("This is not a debug run: nothing was recorded. Start one with flows run <name> --debug.")
+        for s in steps:
+            out.heading(f"{s['nodeId']} (visit {s['visit']}): {s['status']}{' by ' + s['port'] if s.get('port') else ''}", icon="file")
+            t = s.get("trace")
+            if not t:
+                continue
+            for e in t["evaluations"]:
+                out.text(f"  {e['path']}: {e['source']}  ->  {json.dumps(e['value'], ensure_ascii=False)}")
+            if t.get("decision"):
+                d = t["decision"]
+                out.text(f"  decision: {d['expression']} = {json.dumps(d['value'], ensure_ascii=False)}, took {d['port']}")
+            if t.get("mocked"):
+                out.text("  mocked: the step was not executed")
+            if t.get("vars"):
+                out.text(f"  vars: {json.dumps(t['vars'], ensure_ascii=False)}")
+            for e in t["events"]:
+                out.text(f"  {e['at']} {e['what']}{': ' + e['detail'] if e.get('detail') else ''}")
+        return 0
+
+
+class _RunDebug(_Processor):
+    command = "debug"
+    description = "Answers a paused debug run: flows run debug <id> step|continue|stop"
+    required_permissions = [P.run, P.edit]
+    parameters = [Param("break", "Replace the breakpoints (repeat or comma separate)", False, "string"), Param("mock", "Replace the mocks: <step>=<port>[:<json>]", False, "string"), JSON_FLAG]
+
+    async def run(self, command: CliProcessCommand, out: CliOutput) -> Optional[int]:
+        positional = get_positionals(command)
+        if len(positional) < 2:
+            return _fail(out, "usage: flows run debug <id> step|continue|stop")
+        args = command.args or {}
+        body: dict[str, Any] = {"action": positional[1]}
+        if args.get("break") is not None:
+            body["breakpoints"] = list_arg(command, "break")
+        if args.get("mock") is not None:
+            body["mocks"] = parse_mocks(list_arg(command, "mock"))
+        answered = await self.service.debug_action(terminal_caller(), positional[0], body)
+        if flag(command, "json"):
+            _json(out, answered)
+        else:
+            out.success(f"Run {answered['runId']}: {answered['action']}.")
+        return 0
 
 
 class _Steps(_Processor):
@@ -431,11 +574,15 @@ class _RunsList(_Processor):
     description = "Lists runs, newest first"
     required_permissions = [P.read]
     parameters = [Param("flow", "Only runs of this flow", False, "string"),
-                  Param("status", "queued, running, waiting, completed, failed, cancelled, timed_out (a comma separated list)", False, "string"), JSON_FLAG, *CliPaging.parameters(20)]
+                  Param("status", "queued, running, waiting, completed, failed, cancelled, timed_out (a comma separated list)", False, "string"),
+                  Param("waiting-for", "Only runs waiting for these kinds: task, event, timer, retry, subflow, debugger, queue, worker", False, "string"),
+                  Param("waiting-over", "Only runs waiting longer than this (30m, 1h, 2d)", False, "string"),
+                  Param("debug", "Only debug runs", False, "boolean"), JSON_FLAG, *CliPaging.parameters(20)]
 
     async def run(self, command: CliProcessCommand, out: CliOutput) -> Optional[int]:
         page = CliPaging.from_command(command, 20)
-        query: dict[str, Any] = {k: v for k, v in {"flow": arg(command, "flow"), "status": arg(command, "status")}.items() if v is not None}
+        query: dict[str, Any] = {k: v for k, v in {"flow": arg(command, "flow"), "status": arg(command, "status"), "waitingFor": arg(command, "waiting-for") or arg(command, "waitingFor"),
+                                                    "waitingOver": arg(command, "waiting-over") or arg(command, "waitingOver"), "debug": True if flag(command, "debug") else None}.items() if v is not None}
         result = await self.service.runs(terminal_caller(), {**query, **_page_query(page)})
         if flag(command, "json"):
             _json(out, result)
@@ -443,8 +590,9 @@ class _RunsList(_Processor):
         if not result["items"]:
             out.info("No runs.")
             return 0
-        out.table([[r["id"], r["flowName"], r["status"], (r.get("startedBy") or {}).get("userName") or "", r["createdAt"], r.get("completedAt") or ""] for r in result["items"]],
-                  [col.code("Run"), col.text("Flow"), col.status("Status", RUN_TONES), col.text("Started by"), col.datetime("Created"), col.datetime("Completed")],
+        out.table([[r["id"], r["flowName"] + (" (debug)" if r.get("debug") else ""), r["status"], waiting_text(r["waitingFor"]) if r.get("waitingFor") else "",
+                    (r.get("startedBy") or {}).get("userName") or "", r["createdAt"], r.get("completedAt") or ""] for r in result["items"]],
+                  [col.code("Run"), col.text("Flow"), col.status("Status", RUN_TONES), col.text("Waiting for"), col.text("Started by"), col.datetime("Created"), col.datetime("Completed")],
                   page=page, total=result["total"], row_command=[f"flows runs show {r['id']}" for r in result["items"]])
         return 0
 
