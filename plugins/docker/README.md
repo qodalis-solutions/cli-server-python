@@ -1,6 +1,6 @@
 # qodalis-cli-server-plugin-docker
 
-Docker for the [Qodalis CLI Server (Python)](https://github.com/qodalis-solutions/cli-server-python): containers, images,
+Docker for the [Qodalis server for Python](https://github.com/qodalis-solutions/cli-server-python): containers, images,
 compose stacks, volumes and networks of one or more Docker hosts, through the Docker Engine API, from the Qodalis Console
 (a Docker page), the web terminal (`docker`), MCP and a REST API, with an interactive exec session in the Console. The
 design and the contract shared with the Node and .NET servers is

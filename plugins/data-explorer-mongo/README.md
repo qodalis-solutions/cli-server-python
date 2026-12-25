@@ -1,6 +1,6 @@
 # qodalis-cli-server-plugin-data-explorer-mongo
 
-MongoDB Data Explorer provider plugin for [Qodalis CLI Server (Python)](https://github.com/qodalis-solutions/cli-server-python). Executes MongoDB queries and commands against a database and returns structured results compatible with the Data Explorer API.
+MongoDB Data Explorer provider plugin for [Qodalis server for Python](https://github.com/qodalis-solutions/cli-server-python). Executes MongoDB queries and commands against a database and returns structured results compatible with the Data Explorer API.
 
 ## Install
 

@@ -1,6 +1,6 @@
 # qodalis-cli-server-plugin-filesystem-s3
 
-AWS S3-based storage provider for [Qodalis CLI Server (Python)](https://github.com/qodalis-solutions/cli-server-python). Implements the `IFileStorageProvider` interface from the filesystem plugin, storing files and directories in an S3 bucket.
+AWS S3-based storage provider for [Qodalis server for Python](https://github.com/qodalis-solutions/cli-server-python). Implements the `IFileStorageProvider` interface from the filesystem plugin, storing files and directories in an S3 bucket.
 
 ## Install
 

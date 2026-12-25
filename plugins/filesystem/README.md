@@ -1,6 +1,6 @@
 # qodalis-cli-server-plugin-filesystem
 
-Filesystem abstraction layer for [Qodalis CLI Server (Python)](https://github.com/qodalis-solutions/cli-server-python). Defines the `IFileStorageProvider` interface, shared models and errors, and ships two built-in providers: in-memory and OS filesystem.
+Filesystem abstraction layer for [Qodalis server for Python](https://github.com/qodalis-solutions/cli-server-python). Defines the `IFileStorageProvider` interface, shared models and errors, and ships two built-in providers: in-memory and OS filesystem.
 
 ## Install
 

@@ -1,6 +1,6 @@
 # qodalis-cli-server-plugin-docs
 
-Markdown guides for the host application of a [Qodalis CLI Server (Python)](https://github.com/qodalis-solutions/cli-server-python),
+Markdown guides for the host application of a [Qodalis server for Python](https://github.com/qodalis-solutions/cli-server-python),
 from folders or code, served as JSON. The [portal plugin](../portal/README.md) shows them next to the API reference of
 the [public-api plugin](../public-api/README.md); the plugin also works alone.
 

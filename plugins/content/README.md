@@ -1,6 +1,6 @@
 # qodalis-cli-server-plugin-content
 
-Articles and news links for Qodalis CLI servers: slugs with redirects, statuses with scheduling, categories, tags and custom
+Articles and news links for Qodalis servers: slugs with redirects, statuses with scheduling, categories, tags and custom
 taxonomies, SEO fields, revisions, **feed importers** (RSS and Atom, as jobs), **moderated comments**, a **public API** with
 RSS/Atom feeds and a sitemap, and the admin API, terminal commands, MCP tools and Console page to manage it all. The same
 plugin, API and JSON exist on the Node and .NET servers (design:

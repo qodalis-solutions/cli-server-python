@@ -1,6 +1,6 @@
 # qodalis-cli-server-plugin-portal
 
-The portal of a [Qodalis CLI Server (Python)](https://github.com/qodalis-solutions/cli-server-python) host: the
+The portal of a [Qodalis server for Python](https://github.com/qodalis-solutions/cli-server-python) host: the
 prebuilt site `@qodalis/cli-server-portal` (guides and API reference, light and dark, code samples and a "try it" box)
 at one mount, with `portal.json`, which tells the site what to show. It shows the guides of the
 [docs plugin](../docs/README.md) and the API reference of the [public-api plugin](../public-api/README.md); each is

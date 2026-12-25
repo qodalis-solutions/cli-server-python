@@ -1,6 +1,6 @@
 # qodalis-cli-server-plugin-identity
 
-Sign in to the [Qodalis CLI Server (Python)](https://github.com/qodalis-solutions/cli-server-python) with an external provider (GitHub first), on top of the [users plugin](../users/README.md): sign-in, sign-up and linked accounts. The plugin holds the provider contract and the flow; it ships **no provider**: each one is its own plugin ([`identity-github`](../identity-github/README.md)). Implements the same contract as the Node.js and .NET servers (spec `web-cli/docs/superpowers/specs/2026-12-23-identity-providers-design.md`).
+Sign in to the [Qodalis server for Python](https://github.com/qodalis-solutions/cli-server-python) with an external provider (GitHub first), on top of the [users plugin](../users/README.md): sign-in, sign-up and linked accounts. The plugin holds the provider contract and the flow; it ships **no provider**: each one is its own plugin ([`identity-github`](../identity-github/README.md)). Implements the same contract as the Node.js and .NET servers (spec `web-cli/docs/superpowers/specs/2026-12-23-identity-providers-design.md`).
 
 A person presses "Continue with GitHub" on the sign-in page, signs in at GitHub, and comes back to the server signed in: with the account their GitHub account is linked to, or (when sign-up is on) with a new one.
 

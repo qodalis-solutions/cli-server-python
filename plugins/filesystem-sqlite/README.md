@@ -1,6 +1,6 @@
 # qodalis-cli-server-plugin-filesystem-sqlite
 
-SQLite-based storage provider for [Qodalis CLI Server (Python)](https://github.com/qodalis-solutions/cli-server-python). Implements the `IFileStorageProvider` interface from the filesystem plugin, storing files and directories in a local SQLite database.
+SQLite-based storage provider for [Qodalis server for Python](https://github.com/qodalis-solutions/cli-server-python). Implements the `IFileStorageProvider` interface from the filesystem plugin, storing files and directories in a local SQLite database.
 
 ## Install
 

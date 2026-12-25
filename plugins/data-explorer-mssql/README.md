@@ -1,6 +1,6 @@
 # qodalis-cli-server-plugin-data-explorer-mssql
 
-MS SQL Server Data Explorer provider plugin for [Qodalis CLI Server (Python)](https://github.com/qodalis-solutions/cli-server-python). Executes SQL queries against a Microsoft SQL Server database and returns structured results compatible with the Data Explorer API.
+MS SQL Server Data Explorer provider plugin for [Qodalis server for Python](https://github.com/qodalis-solutions/cli-server-python). Executes SQL queries against a Microsoft SQL Server database and returns structured results compatible with the Data Explorer API.
 
 ## Install
 

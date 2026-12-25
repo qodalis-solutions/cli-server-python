@@ -1,6 +1,6 @@
 # qodalis-cli-server-plugin-messaging
 
-Messaging for Qodalis CLI servers: `ICliMessaging.send` for email, push and chat through provider plugins, with queued and
+Messaging for Qodalis servers: `ICliMessaging.send` for email, push and chat through provider plugins, with queued and
 retried delivery, provider failover, idempotency keys, templates per key and language, a delivery log, a suppression list, provider
 webhooks and unsubscribe links — the Python port of the contract in
 `web-cli/docs/superpowers/specs/2026-12-14-messaging-plugin-design.md` (the Node and .NET servers have the same API).

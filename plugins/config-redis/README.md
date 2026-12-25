@@ -1,7 +1,7 @@
 # qodalis-cli-server-plugin-config-redis
 
 A Redis store for the [config providers](../../README.md#config-providers) of
-[Qodalis CLI Server (Python)](https://github.com/qodalis-solutions/cli-server-python): the writable settings of one
+[Qodalis server for Python](https://github.com/qodalis-solutions/cli-server-python): the writable settings of one
 provider, several or all of them, kept in Redis and shared by every server using the same Redis (the Node and .NET
 servers included: same keys, same hashes, same write script).
 

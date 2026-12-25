@@ -1,6 +1,6 @@
 # qodalis-cli-server-plugin-flows
 
-Flows for the Qodalis CLI Python server: automations of one trigger (manual, event, schedule) and steps that run commands,
+Flows for the Qodalis Python server: automations of one trigger (manual, event, schedule) and steps that run commands,
 call HTTP APIs, publish events, notify, wait and branch. A flow is a draft you edit and published versions that run;
 runs are durable (retries, waits, history survive a restart). Built in the Console's Flows page, through the API, or in
 code.

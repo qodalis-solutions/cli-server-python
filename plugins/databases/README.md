@@ -1,6 +1,6 @@
 # qodalis-cli-server-plugin-databases
 
-The server's relational databases (PostgreSQL, MySQL/MariaDB, SQL Server and SQLite) for the Qodalis CLI server:
+The server's relational databases (PostgreSQL, MySQL/MariaDB, SQL Server and SQLite) for the Qodalis server:
 their stats (size, connections, load, largest tables) and their migrations. Migrations are versioned schema changes,
 applied under a lock and recorded with who ran them, when and how long they took. You see the databases, and run and
 roll back their migrations, from the Qodalis Console, the web terminal (`databases`), MCP and the API. The Node and

@@ -1,6 +1,6 @@
 # qodalis-cli-server-plugin-public-api
 
-A public REST API for the host application of a [Qodalis CLI Server (Python)](https://github.com/qodalis-solutions/cli-server-python):
+A public REST API for the host application of a [Qodalis server for Python](https://github.com/qodalis-solutions/cli-server-python):
 the host's own routes, guarded by `host` API tokens of the [users plugin](../users/README.md), counted and limited per
 account, with usage per token on the token views (`GET /api/v1/qcli/tokens`, the Qodalis Console).
 
