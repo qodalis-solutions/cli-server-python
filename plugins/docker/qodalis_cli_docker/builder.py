@@ -79,6 +79,10 @@ class CliDockerPlugin:
         """Called when the server stops: stops the stats sampler and kills the compose processes that still run."""
         self.service.dispose()
 
+    def on_server_start(self) -> None:
+        """The app's lifespan starts: the stats sampler starts on the serving loop, without waiting for a request."""
+        self.service.start_sampler()
+
     def drain(self) -> None:
         """Every shutdown of the server: the stats sampler stops."""
         self.service.stop_sampler()

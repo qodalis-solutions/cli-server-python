@@ -277,7 +277,6 @@ def test_a_tick_that_is_still_running_makes_the_next_one_skip(start: Callable[..
 def test_interval_0_means_enabled_false_empty_answers_no_ticks_and_no_tasks(start: Callable[..., Ctx]) -> None:
     a = start(settings={"stats_interval_seconds": 0}, testing={"sampler": True})
     assert a.tick() == "off"
-    assert a.get("/hosts").status_code == 200  # the first request starts the sampler
     assert a.service.sampler_timers() == []
     answer = a.get("/stats/history").json()
     assert answer["host"] == "local" and answer["enabled"] is False and answer["intervalSeconds"] == 0 and answer["step"] == 30
@@ -293,9 +292,7 @@ def test_1_to_4_seconds_are_used_as_5_and_the_answer_says_so(start: Callable[...
 
 def test_a_change_of_the_two_settings_empties_the_buffer_a_task_runs_per_host_with_the_plugin_and_stops_on_shutdown(start: Callable[..., Ctx]) -> None:
     a = start(settings={"hosts": {"second": {"endpoint": "tcp://127.0.0.1:1"}}}, testing={"sampler": True})
-    assert a.service.sampler_timers() == []  # no request yet: no loop was running when the plugin was built
-    assert a.get("/hosts").status_code == 200
-    assert a.service.sampler_timers() == ["local", "second"]
+    assert a.service.sampler_timers() == ["local", "second"]  # started by the app's lifespan, before any request
     for dt in (0, 30):
         a.at(T0 + dt)
         a.tick()
@@ -317,6 +314,34 @@ def test_a_change_of_the_two_settings_empties_the_buffer_a_task_runs_per_host_wi
     assert a.service.sampler_timers() == ["local", "second"]
     a.run(a.h.plugin.drain)  # what the server's shutdown does
     assert a.service.sampler_timers() == []
+
+
+def test_the_sampler_starts_with_the_app_lifespan_and_is_cancelled_on_shutdown_without_leaked_tasks(caplog: pytest.LogCaptureFixture) -> None:
+    clock = {"t": FIXTURE_NOW.timestamp()}
+    h = start_docker(testing={"sampler": True, "now": lambda: datetime.fromtimestamp(clock["t"], timezone.utc)})
+    service = h.plugin.service
+    try:
+        # no docker request was made: the lifespan started the host's task and the watcher
+        assert service.sampler_timers() == ["local"]
+        task, watch = service._samplers["local"].task, service._sampler_watch
+        assert task is not None and watch is not None and not task.done() and not watch.done()
+    finally:
+        with caplog.at_level("ERROR", logger="asyncio"):
+            h.close()  # the lifespan shutdown stops the sampler
+            import gc
+            gc.collect()
+    assert task.done() and watch.done()
+    assert service.sampler_timers() == []
+    assert not [r for r in caplog.records if "destroyed but it is pending" in r.getMessage()]
+
+
+def test_without_the_lifespan_the_first_docker_request_starts_the_sampler(start: Callable[..., Ctx]) -> None:
+    a = start(testing={"sampler": True})
+    a.run(a.service.stop_sampler)  # as if the host served without the lifespan
+    a.service._sampler_started = True
+    assert a.service.sampler_timers() == []
+    assert a.get("/hosts").status_code == 200
+    assert a.service.sampler_timers() == ["local"]
 
 
 def test_a_failing_tick_never_ends_the_sampler_task() -> None:
