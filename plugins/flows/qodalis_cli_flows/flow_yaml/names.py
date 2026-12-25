@@ -10,14 +10,15 @@ from qodalis_cli_server_abstractions.definitions.definition_yaml import camel_to
 SHORT_STEP_TYPES = {
     "set": "control.set", "if": "control.if", "switch": "control.switch", "wait": "control.wait", "command": "action.command", "http": "action.http",
     "publish_event": "action.publishEvent", "notify": "action.notify", "end": "control.end", "fail": "control.fail",
+    "task": "human.task", "log": "action.log", "check": "control.assert", "run_flow": "control.subflow", "loop": "control.loop", "wait_for_event": "control.waitForEvent",
 }
-SHORT_TRIGGER_TYPES = {"manual": "trigger.manual", "event": "trigger.event", "schedule": "trigger.schedule"}
+SHORT_TRIGGER_TYPES = {"manual": "trigger.manual", "event": "trigger.event", "schedule": "trigger.schedule", "webhook": "trigger.webhook"}
 _FULL_TO_SHORT = {full: short for short, full in [*SHORT_STEP_TYPES.items(), *SHORT_TRIGGER_TYPES.items()]}
 
 #: The keys of a step that are not settings.
-STEP_RESERVED_KEYS = ["id", "name", "type", "with", "next", "then", "else", "cases", "default", "retry", "timeout", "on_error"]
+STEP_RESERVED_KEYS = ["id", "name", "lane", "type", "with", "next", "then", "else", "cases", "default", "retry", "timeout", "on_error"]
 #: The keys of a document, in the order they are written.
-DOCUMENT_KEYS = ["name", "title", "description", "enabled", "permissions", "variables", "limits", "trigger", "steps", "layout"]
+DOCUMENT_KEYS = ["name", "title", "description", "enabled", "permissions", "runners", "variables", "limits", "trigger", "steps", "layout"]
 
 
 def full_type_name(written: str, trigger: bool = False) -> str:
@@ -36,12 +37,26 @@ def is_built_in_type(full: str) -> bool:
     return full in _FULL_TO_SHORT
 
 
+#: Steps whose ports are not the usual ``out``: the key that wires the primary port (the one that defaults to the following step in the list) and the keys
+#: of the other ports (each written always, ``end`` when unwired).
+PORT_KEYS = {
+    "control.loop": {"primary": {"key": "done", "port": "done"}, "others": [{"key": "each", "port": "each"}]},
+    "control.waitForEvent": {"primary": {"key": "next", "port": "out"}, "others": [{"key": "on_timeout", "port": "timeout"}]},
+}
+
+
 def wiring_keys(full: str) -> list[str]:
     """The wiring keys of a step type (``next`` unless the type has its own ports)."""
+    # A task's wiring keys are its outcomes and ``timeout``, read from its settings
+    if full == "human.task":
+        return ["on_error"]
     if full in ("control.end", "control.fail"):
         return []
     if full == "control.if":
         return ["then", "else", "on_error"]
+    ports = PORT_KEYS.get(full)
+    if ports:
+        return [ports["primary"]["key"], *[o["key"] for o in ports["others"]], "on_error"]
     if full == "control.switch":
         return ["cases", "default", "on_error"]
     return ["next", "on_error"]

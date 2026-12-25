@@ -551,7 +551,7 @@ async def test_a_firing_queues_a_run_of_the_published_version_with_the_schedule_
     props = await e.scheduler.fire(flow["id"])
     run = await e.raw.get_run(str(props["runId"]))
     assert (run["flowId"], run["flowVersion"], run["status"], run["trigger"], run["dedupKey"]) == (
-        flow["id"], 1, "queued", {"kind": "schedule", "scheduledAt": "2026-12-24T10:00:00.000Z"}, f"schedule:{flow['id']}:2026-12-24T10:00:00.000Z")
+        flow["id"], 1, "queued", {"kind": "schedule", "scheduledAt": "2026-12-24T10:00:00.000Z", "input": {"scheduledAt": "2026-12-24T10:00:00.000Z"}}, f"schedule:{flow['id']}:2026-12-24T10:00:00.000Z")
     assert e.wake_count > 0
     await e.triggers.dispose()
 

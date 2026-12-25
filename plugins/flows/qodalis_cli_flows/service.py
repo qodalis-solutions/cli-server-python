@@ -27,7 +27,7 @@ from qodalis_cli_server_abstractions.js_compat import is_number, js_number_to_st
 from qodalis_cli_server_abstractions.paging import PagingError, parse_page_required
 
 from .clock import iso_utc
-from qodalis_cli_server_abstractions.definitions import actors_empty
+from qodalis_cli_server_abstractions.definitions import ParameterValuesError, actors_empty, check_parameter_values, parameters_to_schema, validate_parameters
 
 from .errors import FlowsError
 from .model import (
@@ -46,7 +46,7 @@ from .steps.registry import FlowStepRegistry
 from .store import ACTIVE_RUN_STATUSES, VersionCache, FINISHED_RUN_STATUSES, FlowNameTakenError, FlowsStore, PageRequest, Record
 from .validate import FlowValidationContext, is_valid, validate_definition
 
-__all__ = ["FlowsCaller", "FlowsPermissions", "FlowsService", "SYSTEM_CALLER", "limits_of", "stable", "trigger_of"]
+__all__ = ["FlowsCaller", "FlowsPermissions", "FlowsService", "SYSTEM_CALLER", "limits_of", "manual_input_schema", "runners_of", "stable", "trigger_of"]
 
 
 @dataclass
@@ -68,6 +68,7 @@ class FlowsPermissions:
     edit = "flows:edit"
     publish = "flows:publish"
     run = "flows:run"
+    tasks = "flows:tasks"
     admin = "flows:admin"
 
 
@@ -117,6 +118,23 @@ def trigger_of(definition: dict[str, Any]) -> dict[str, Any]:
     return trigger
 
 
+def runners_of(definition: dict[str, Any]) -> Optional[dict[str, Any]]:
+    """Who may start the flow: the definition's ``runners``, None when it names nobody."""
+    runners = definition.get("runners")
+    return runners if runners and not actors_empty(runners) else None
+
+
+def manual_input_schema(definition: dict[str, Any]) -> Optional[dict[str, Any]]:
+    """The schema a manual trigger asks its input to fit: built from ``params``, or the written ``inputSchema``."""
+    trigger = next((n for n in definition["nodes"] if n.get("id") == TRIGGER_NODE_ID), None)
+    if trigger is None or trigger.get("type") != "trigger.manual":
+        return None
+    config = trigger["config"]
+    if isinstance(config.get("params"), list) and not validate_parameters(config["params"], "params"):
+        return parameters_to_schema(config["params"])
+    return config["inputSchema"] if _is_object(config.get("inputSchema")) else None
+
+
 def limits_of(definition: dict[str, Any]) -> dict[str, Any]:
     """The limits of a definition as the columns keep them (defaults filled in)."""
     limits = definition.get("limits") or {}
@@ -149,6 +167,7 @@ class FlowsService:
         #: Where ``{{ secrets.x }}`` reads (also for the jobs that render their templates through the service).
         self.secrets = secrets
         self._sources_port: Any = None
+        self.actor_matcher = self._default_actor_matcher
 
     def register_step(self, step: FlowStepType, plugin_id: str) -> None:
         self.registry.register(step, plugin_id)
@@ -212,8 +231,23 @@ class FlowsService:
             return None
         return await self.can_run(caller, flow.get("runners"))
 
-    async def actor_matcher(self, caller: FlowsCaller, actors: dict[str, Any]) -> bool:
+    #: Matches a caller against actors (users, groups, a permission): replaced by the plugin, which knows the users' groups.
+    actor_matcher: Callable[[FlowsCaller, dict[str, Any]], Awaitable[bool]]
+
+    def set_actor_matcher(self, matcher: Callable[[FlowsCaller, dict[str, Any]], Awaitable[bool]]) -> None:
+        self.actor_matcher = matcher
+
+    async def _default_actor_matcher(self, caller: FlowsCaller, actors: dict[str, Any]) -> bool:
         return bool(actors.get("permission")) and caller.can(actors["permission"])
+
+    async def _check_subflow_runners(self, caller: FlowsCaller, definition: dict[str, Any]) -> None:
+        """Saving a definition that starts other flows with ``run_flow``: the saver may start each of them (a name written out; a template is only known at run time)."""
+        for node in definition.get("nodes") or []:
+            name = (node.get("config") or {}).get("flow") if node.get("type") == "control.subflow" else None
+            if not isinstance(name, str) or not name or "{{" in name:
+                continue
+            if await self.may_run(caller, name) is False:
+                raise FlowsError.runner_escalation(name)
 
     async def _load(self, id_or_name: str) -> Record:
         flow = await self.store.get_flow(id_or_name)
@@ -226,7 +260,8 @@ class FlowsService:
         return flow["origin"] == "code"
 
     def _issues_of(self, definition: dict[str, Any]) -> list[dict[str, Any]]:
-        return validate_definition(definition, self.registry, FlowValidationContext(has_permission=lambda n: bool(self.permissions.has(n)), command_permissions=self.command_permissions))
+        return validate_definition(definition, self.registry, FlowValidationContext(has_permission=lambda n: bool(self.permissions.has(n)), command_permissions=self.command_permissions,
+                                                                                                    max_run_days=self.settings.get("maxRunDays")))
 
     def _titled(self, row: Record) -> Record:
         title = self.origin_title(row["originSource"]) if self.origin_title and row.get("originSource") else None
@@ -234,7 +269,8 @@ class FlowsService:
 
     def _view(self, flow: Record) -> Record:
         row = _row(flow)
-        return {**self._titled(row), "definition": flow["draft"], "draftRevision": flow["draftRevision"], "issues": self._issues_of(flow["draft"])}
+        schema = manual_input_schema(flow["draft"])
+        return {**self._titled(row), **({"inputSchema": schema} if schema else {}), "definition": flow["draft"], "draftRevision": flow["draftRevision"], "issues": self._issues_of(flow["draft"])}
 
     def _definition_of(self, raw: Any) -> dict[str, Any]:
         """A definition from a request: an object that fits the size limits (its problems are reported by validation), canonicalized."""
@@ -290,11 +326,12 @@ class FlowsService:
         q = query["q"] if isinstance(query.get("q"), str) and query["q"] else None
         origin = query["origin"] if isinstance(query.get("origin"), str) and query["origin"] else None
         page = await self.store.list_flows(q=q, enabled=enabled, origin=origin, paging=paging)
-        return {**page, "items": [self._titled(r) for r in page["items"]]}
+        return {**page, "items": [{**self._titled(r), "canRun": await self.can_run(caller, r.get("runners"))} for r in page["items"]]}
 
     async def get(self, caller: FlowsCaller, id_or_name: str) -> Record:
         self._require(caller, FlowsPermissions.read)
-        return self._view(await self._load(id_or_name))
+        flow = await self._load(id_or_name)
+        return {**self._view(flow), "canRun": await self.can_run(caller, flow.get("runners"))}
 
     async def create(self, caller: FlowsCaller, body: dict[str, Any], audit: bool = True) -> Record:
         self._require(caller, FlowsPermissions.edit)
@@ -307,7 +344,7 @@ class FlowsService:
         now = self._now()
         flow: Record = {
             "id": str(uuid.uuid4()), "name": name, "title": title, "description": description, "enabled": False, "publishedVersion": None, "hasDraftChanges": True,
-            "trigger": trigger_of(draft), "limits": limits_of(draft), "origin": "ui", "originSource": None, "originDetail": None, "contentHash": None,
+            "trigger": trigger_of(draft), "limits": limits_of(draft), "runners": runners_of(draft), "origin": "ui", "originSource": None, "originDetail": None, "contentHash": None,
             "missing": False, "enabledBySource": False, "lastRun": None, "createdAt": now, "createdBy": self._actor(caller), "updatedAt": now,
             "updatedBy": self._actor(caller), "draft": draft, "draftRevision": 1,
         }
@@ -342,7 +379,7 @@ class FlowsService:
             "hasDraftChanges": await self._changed_from_published(flow, draft),
             # The trigger columns are those of the published version while there is one
             "trigger": trigger_of(draft) if unpublished else flow["trigger"], "limits": limits_of(draft) if unpublished else flow["limits"],
-            "updatedAt": self._now(), "updatedBy": self._actor(caller),
+            "runners": runners_of(draft) if unpublished else flow.get("runners"), "updatedAt": self._now(), "updatedBy": self._actor(caller),
         }
         try:
             saved = await self.store.update_flow(nxt, revision)
@@ -383,7 +420,7 @@ class FlowsService:
         now = self._now()
         flow: Record = {
             **copy.deepcopy(source), "id": str(uuid.uuid4()), "name": name, "title": title, "enabled": False, "publishedVersion": None, "hasDraftChanges": True,
-            "trigger": trigger_of(source["draft"]), "limits": limits_of(source["draft"]), "origin": "ui", "originSource": None, "originDetail": None,
+            "trigger": trigger_of(source["draft"]), "limits": limits_of(source["draft"]), "runners": runners_of(source["draft"]), "origin": "ui", "originSource": None, "originDetail": None,
             "contentHash": None, "missing": False, "enabledBySource": False, "lastRun": None, "createdAt": now, "createdBy": self._actor(caller),
             "updatedAt": now, "updatedBy": self._actor(caller), "draftRevision": 1,
         }
@@ -416,11 +453,13 @@ class FlowsService:
         lacking = [p for p in flow["draft"].get("permissions") or [] if not caller.can(p)]
         if lacking:
             raise FlowsError.permission_escalation(lacking)
+        await self._check_subflow_runners(caller, flow["draft"])
         newest = (await self.store.list_versions(flow["id"], PageRequest(1, 1, 0)))["items"]
         version = max(newest[0]["version"] if newest else 0, flow["publishedVersion"] or 0) + 1
         now = self._now()
         await self.store.insert_version({"flowId": flow["id"], "version": version, "definition": copy.deepcopy(flow["draft"]), "note": note, "publishedAt": now, "publishedBy": self._actor(caller)})
-        await self.store.set_flow_state(flow["id"], {"publishedVersion": version, "draftChanged": False, "trigger": trigger_of(flow["draft"]), "limits": limits_of(flow["draft"])}, now, self._actor(caller))
+        await self.store.set_flow_state(flow["id"], {"publishedVersion": version, "draftChanged": False, "trigger": trigger_of(flow["draft"]), "limits": limits_of(flow["draft"]),
+                                                      "runners": runners_of(flow["draft"])}, now, self._actor(caller))
         await self._audit("flows.publish", caller, f"flow:{flow['name']}", f"Published version {version} of flow {flow['name']}", {"flowId": flow["id"], "version": version})
         await self._emit("flow:published", flow, version=version)
         return {"version": version}
@@ -462,7 +501,8 @@ class FlowsService:
         draft = copy.deepcopy(found["definition"])
         unpublished = flow["publishedVersion"] is None
         nxt = {**flow, "draft": draft, "hasDraftChanges": await self._changed_from_published(flow, draft), "trigger": trigger_of(draft) if unpublished else flow["trigger"],
-               "limits": limits_of(draft) if unpublished else flow["limits"], "updatedAt": self._now(), "updatedBy": self._actor(caller)}
+               "limits": limits_of(draft) if unpublished else flow["limits"], "runners": runners_of(draft) if unpublished else flow.get("runners"),
+               "updatedAt": self._now(), "updatedBy": self._actor(caller)}
         if not await self.store.update_flow(nxt, flow["draftRevision"]):
             current = await self.store.get_flow(flow["id"])
             raise FlowsError.conflict(current["draftRevision"] if current else flow["draftRevision"])
@@ -497,10 +537,22 @@ class FlowsService:
                 raise FlowsError.not_published()
             definition, flow_version = found["definition"], found["version"]
 
+        # Who may start it by hand: the version's runners.  Triggers start runs by themselves and are not checked; a job, a custom action or a subflow
+        # step is checked when it is saved (``may_run``), not here.
+        checked_at_save = origin["kind"] == "flow" or origin.get("checkedAtSave") is True
+        if not checked_at_save and not await self.can_run(caller, flow.get("runners") if requested is None else runners_of(definition)):
+            raise FlowsError.not_runner()
         trigger_node = next((n for n in definition["nodes"] if n["id"] == TRIGGER_NODE_ID), None)
-        schema = trigger_node["config"].get("inputSchema") if trigger_node and trigger_node["type"] == "trigger.manual" and _is_object(trigger_node.get("config")) else None
+        manual = trigger_node["config"] if trigger_node and trigger_node["type"] == "trigger.manual" and _is_object(trigger_node.get("config")) else None
+        schema = manual.get("inputSchema") if manual else None
         run_input = {} if "input" not in body or body["input"] is None else body["input"]
-        if _is_object(schema):
+        if manual is not None and isinstance(manual.get("params"), list):
+            # Parameters: the shared check, defaults applied, no value the list does not name
+            try:
+                run_input = check_parameter_values(manual["params"], body.get("input"))
+            except ParameterValuesError as err:
+                raise FlowsError.invalid_input(err.field or None, str(err)) from None
+        elif _is_object(schema):
             problem = check_input(schema, run_input)
             if problem:
                 raise FlowsError.invalid_input(problem.get("field"), problem["message"])
@@ -516,8 +568,9 @@ class FlowsService:
         by = {"userId": caller.user_id or "system", "userName": caller.user_name or caller.user_id or "system"}
         run: Record = {
             "id": str(uuid.uuid4()), "flowId": flow["id"], "flowName": flow["name"], "flowVersion": flow_version, "status": "queued", "error": None,
-            "correlationId": str(uuid.uuid4()), "hops": 0, "cancelRequested": False, "startedBy": by, "createdAt": self._now(), "startedAt": None, "completedAt": None,
-            "trigger": {"kind": origin["kind"], "input": run_input, "data": run_input, "by": by}, "input": run_input,
+            "correlationId": origin["correlationId"] if origin["kind"] == "flow" else str(uuid.uuid4()), "hops": origin["hops"] if origin["kind"] == "flow" else 0, "cancelRequested": False, "startedBy": by, "createdAt": self._now(), "startedAt": None, "completedAt": None,
+            "trigger": {"kind": origin["kind"], "input": run_input, "data": run_input, "by": by,
+                        **({"parent": origin["parent"], "wait": origin["wait"]} if origin["kind"] == "flow" else {})}, "input": run_input,
             "state": {"tokens": [{"id": str(uuid.uuid4()), "nodeId": TRIGGER_NODE_ID, "visit": 1, "attempt": 1}], "vars": copy.deepcopy(definition.get("variables") or {}),
                       "steps": {}, "visits": {}, "stepCount": 0},
             "output": None, "draftDefinition": draft_copy, "dedupKey": None, "wakeAt": None, "claimToken": None, "leaseUntil": None,
@@ -590,6 +643,15 @@ class FlowsService:
         if self.on_run_queued:
             self.on_run_queued()
         return {"runId": run_id, "cancelRequested": True}
+
+    async def signal(self, run_id: str, node_id: str, visit: int, result: dict[str, Any]) -> bool:
+        """Delivers a result to a run that waits for a signal at ``node_id`` and ``visit`` (a step that answered ``FlowStepWait(signal=True)``): the run is due
+        at once and the node completes by ``result["port"]``.  For plugins and the tasks of people, not an API route.  False when the run is not parked there
+        (finished, cancelled, already signalled, another visit)."""
+        delivered = (await self.store.signal_run(run_id, node_id, visit, result, self._now())) == "delivered"
+        if delivered and self.on_run_queued:
+            self.on_run_queued()
+        return delivered
 
     async def retry(self, caller: FlowsCaller, run_id: str) -> Record:
         self._require(caller, FlowsPermissions.run)

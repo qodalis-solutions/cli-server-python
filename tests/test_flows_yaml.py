@@ -156,7 +156,7 @@ def test_the_schema_lists_the_available_step_types_with_their_settings_with_for_
     assert {"url", "method", "expect_status", "next", "on_error", "retry", "timeout"} <= set(http["properties"])
     assert {"id", "type", "url"} <= set(http["required"])
     # trigger.schedule is not available without the jobs plugin
-    assert [t["properties"]["type"]["const"] for t in first["properties"]["trigger"]["oneOf"]] == ["event", "manual"]
+    assert [t["properties"]["type"]["const"] for t in first["properties"]["trigger"]["oneOf"]] == ["event", "manual", "webhook"]
     assert flow_yaml_schema(registry) is first
     before = registry.signature()
     registry.register(FlowStepType(type="demo.shout", title="Shout", group="demo", ports=["out"],
