@@ -88,3 +88,17 @@ def test_a_cache_hit_carries_the_cors_headers_of_the_server_the_response_cache_s
         hit = c.get(url, headers=headers)
         assert miss.headers["access-control-allow-origin"] == "https://site.example"
         assert hit.headers["x-cache"] == "HIT" and hit.headers["access-control-allow-origin"] == "https://site.example"
+
+
+def test_the_cache_key_uses_the_forwarded_host_only_when_the_proxy_is_trusted():
+    from qodalis_cli_server_abstractions import CliResponseCacheMiddleware
+
+    class App:
+        class state:
+            qcli_trust_proxy = True
+
+    scope = {"app": App}
+    headers = {"host": "internal:8080", "x-forwarded-host": "site.example, other"}
+    assert CliResponseCacheMiddleware.request_host(scope, headers) == "site.example"
+    App.state.qcli_trust_proxy = False
+    assert CliResponseCacheMiddleware.request_host(scope, headers) == "internal"

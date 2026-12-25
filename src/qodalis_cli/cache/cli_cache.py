@@ -44,7 +44,8 @@ _LOCK_FAILED: Any = object()
 def is_private_cache_key(key: str) -> bool:
     """An entry whose value is never shown, in any store (contracts 22 and 24.1): every entry of the ``users`` namespace (resolved principals) and an answer kept for one
     token (the public API's per-token response cache, key ``http:...|token:<id>``)."""
-    return key.startswith("users:") or (key.startswith("http:") and re.search(r"\|token:[^|]*$", key) is not None)
+    # The public API keeps its answers in its own namespace (``public-api:http:...``), a host's own code under ``http:...``
+    return key.startswith("users:") or re.match(r"^(?:[^:|]+:)?http:.*\|token:[^|]*$", key) is not None
 
 
 def _now_ms() -> float:
