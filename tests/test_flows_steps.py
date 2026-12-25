@@ -263,6 +263,14 @@ def publish_setup(declared=None):
     return seen, create_publish_event_step(bus, lambda t: declared.get(t))
 
 
+async def test_an_event_the_bus_would_refuse_data_over_256_kb_fails_the_step_with_invalid_event_and_the_time_is_the_servers():
+    seen, step = publish_setup()
+    err = await fails(step(step_ctx({"event": "a:big", "data": {"blob": "x" * (300 * 1024)}})))
+    assert err.code == "invalid_event" and "256 KB" in str(err) and seen == []
+    await step(step_ctx({"event": "a:timed", "data": {"timestamp": "1999-01-01T00:00:00Z"}}))
+    assert seen[0].timestamp.startswith("20") and seen[0].timestamp != "1999-01-01T00:00:00Z"
+
+
 async def test_publish_event_publishes_with_source_flows_the_correlation_of_the_run_and_hops_plus_one_the_cause_is_the_trigger_event():
     seen, step = publish_setup()
     result = await step(step_ctx({"event": "shop:checked", "data": {"id": 7}}, correlation_id="chain-9", hops=2, trigger={"kind": "event", "event": "shop:order", "id": "ev-1", "data": {}}))

@@ -7,7 +7,7 @@ import uuid
 from typing import Any, Awaitable, Callable, Optional
 
 from qodalis_cli_server_abstractions import FlowStepContext, FlowStepError, FlowStepPort, ICliEventBus
-from qodalis_cli_server_abstractions.events import CliEventAudience, CliEventPublishOptions
+from qodalis_cli_server_abstractions.events import CliEventAudience, CliEventPublishOptions, cli_event_limit_problem
 
 __all__ = ["create_publish_event_step"]
 
@@ -23,6 +23,10 @@ def create_publish_event_step(event_bus: ICliEventBus, catalog: Optional[Callabl
         if not EVENT_TYPE.match(event_type):
             raise FlowStepError("config_error", f'event must be a type such as namespace:name, not "{event_type}"')
         data = ctx.config["data"] if isinstance(ctx.config.get("data"), dict) else {}
+        # An event the bus would refuse (limits) fails the step: it never reports a publish that did not happen (contract 22)
+        too_big = cli_event_limit_problem(event_type, data)
+        if too_big:
+            raise FlowStepError("invalid_event", too_big)
         declared = catalog(event_type) if catalog else None
         # A type another plugin declares is its own: a flow cannot forge it (a literal one is refused when saving as well)
         if declared is not None and getattr(declared, "publishable", False) is not True:
@@ -33,7 +37,7 @@ def create_publish_event_step(event_bus: ICliEventBus, catalog: Optional[Callabl
         run = ctx.context.run
         await event_bus.publish(
             event_type, data, None,
-            options=CliEventPublishOptions(id=event_id, source="jobs" if trigger.get("kind") == "job" else "flows", correlation_id=run.get("correlationId"), causation_id=cause, hops=(run.get("hops") or 0) + 1))
+            options=CliEventPublishOptions(id=event_id, source="jobs" if trigger.get("kind") == "job" else "flows", correlation_id=run.get("correlationId"), causation_id=cause, hops=(run.get("hops") or 0) + 1, server_time=True))
         return FlowStepPort(port="out", output={"id": event_id})
 
     return execute
