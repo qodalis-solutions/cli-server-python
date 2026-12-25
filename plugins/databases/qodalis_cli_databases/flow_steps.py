@@ -9,7 +9,7 @@ from typing import Any, Callable, Optional
 
 from qodalis_cli_server_abstractions import FlowStepError, FlowStepPort, FlowStepType, MissingParameterError, bind_named_parameters, has_cli_permission, has_parameters
 
-__all__ = ["DEFAULT_MAX_ROWS", "MAX_ROWS", "create_databases_flow_steps", "not_one_statement", "not_read_only", "run_read_only"]
+__all__ = ["DEFAULT_MAX_ROWS", "MAX_ROWS", "create_databases_flow_steps", "bare_statement", "not_one_statement", "not_read_only", "run_read_only"]
 
 DEFAULT_MAX_ROWS = 100
 MAX_ROWS = 1000
@@ -18,36 +18,129 @@ _READ_START = re.compile(r"^(select|with|show|describe|explain|values)\b", re.IG
 _WRITE_WORDS = re.compile(r"\b(insert|update|delete|merge|drop|alter|create|truncate|grant|revoke|exec|execute|call|attach|detach|replace|vacuum|copy|lock|set|into)\b", re.IGNORECASE)
 
 
-def _bare(sql: str) -> str:
-    """The statement without comments and quoted text (their contents cannot hide a keyword or a second statement)."""
+_IDENT_CHAR = re.compile(r"[A-Za-z0-9_$\u0080-\uffff]")
+_TAG_START = re.compile(r"[A-Za-z_\u0080-\uffff]")
+_TAG_CHAR = re.compile(r"[A-Za-z0-9_\u0080-\uffff]")
+_SPACE_OR_CONTROL = re.compile(r"[\s\u0000-\u001f]")
+#: What only SQL Server has to be told apart: it has no read-only mode, so these reach out of the database or run procedures.
+_MSSQL_REACH = re.compile(r"\b(openquery|openrowset|opendatasource)\b|\b(xp|sp)_\w+", re.IGNORECASE)
+_UNCERTAIN = "the statement cannot be read with certainty (an unterminated quote or comment, or quoting that depends on the server settings); write it plainly or use parameters"
+
+
+def bare_statement(sql: str, dialect: str = "generic") -> Optional[str]:
+    """The statement without comments and quoted text (their contents cannot hide a keyword or a second statement), read with the quoting rules of the
+    dialect: PostgreSQL dollar-quoted strings (``$$ ... $$``, ``$tag$ ... $tag$``), ``E'...'`` strings with backslash escapes and nested block comments;
+    MySQL ``#`` comments, ``--`` comments only before a space, executable comments (refused), ``"`` as a string; ``[...]`` as a quoted name only on SQL
+    Server and SQLite (on PostgreSQL it is an array index).  ``None`` when the text cannot be read with certainty: an unterminated quote or comment, a
+    MySQL string with a backslash (its meaning depends on the server's sql_mode).  An unknown dialect reads with the strictest rules of all."""
+    pg, my = dialect == "postgres", dialect == "mysql"
+    brackets = dialect in ("mssql", "sqlite", "generic")
+    nested = pg or dialect in ("mssql", "generic")
     out: list[str] = []
     i, n = 0, len(sql)
+
+    def quoted(start: int, close: str, backslash: bool) -> Optional[int]:
+        """The index after the closing quote of a quoted run; ``None`` when unterminated.  ``backslash``: a backslash escapes the next character."""
+        j = start
+        while j < n:
+            if backslash and sql[j] == "\\":
+                j += 2
+                continue
+            if sql[j] == close:
+                if sql[j + 1:j + 2] == close:
+                    j += 2
+                    continue
+                return j + 1
+            j += 1
+        return None
+
     while i < n:
         c = sql[i]
-        if c == "-" and sql[i + 1:i + 2] == "-":
+        nxt = sql[i + 1:i + 2]
+        if c == "-" and nxt == "-" and (not my or _SPACE_OR_CONTROL.match(sql[i + 2:i + 3] or " ")):
             while i < n and sql[i] != "\n":
                 i += 1
             out.append(" ")
-        elif c == "/" and sql[i + 1:i + 2] == "*":
-            end = sql.find("*/", i + 2)
-            i = n if end < 0 else end + 2
+        elif my and c == "#":
+            while i < n and sql[i] != "\n":
+                i += 1
             out.append(" ")
-        elif c in "'\"`[":
-            close = "]" if c == "[" else c
-            j = i + 1
-            while j < n and not (sql[j] == close and sql[j + 1:j + 2] != close):
-                j += 2 if sql[j] == close else 1
-            i = j + 1
+        elif c == "/" and nxt == "*":
+            if my and sql[i + 2:i + 3] in ("!", "+"):
+                return None
+            depth, j = 1, i + 2
+            while j < n and depth > 0:
+                if sql[j] == "*" and sql[j + 1:j + 2] == "/":
+                    depth -= 1
+                    j += 2
+                elif nested and sql[j] == "/" and sql[j + 1:j + 2] == "*":
+                    depth += 1
+                    j += 2
+                else:
+                    j += 1
+            if depth > 0:
+                return None
+            i = j
+            out.append(" ")
+        elif c == "'":
+            prev = out[-1] if out else ""
+            before = out[-2] if len(out) > 1 else " "
+            escape = pg and prev in ("E", "e") and not _IDENT_CHAR.match(before)
+            # MySQL reads a backslash as an escape unless sql_mode says otherwise: a string with one is not read with certainty
+            end = quoted(i + 1, "'", escape or my)
+            if end is None or (my and "\\" in sql[i:end]):
+                return None
+            if escape:
+                out.pop()
+            i = end
             out.append("''")
+        elif c == '"':
+            end = quoted(i + 1, '"', False)
+            if end is None or (my and "\\" in sql[i:end]):
+                return None
+            i = end
+            out.append("''")
+        elif c == "`":
+            end = quoted(i + 1, "`", False)
+            if end is None:
+                return None
+            i = end
+            out.append("''")
+        elif c == "[" and brackets:
+            end = quoted(i + 1, "]", False)
+            if end is None:
+                return None
+            i = end
+            out.append("''")
+        elif c == "$" and (pg or dialect == "generic") and not _IDENT_CHAR.match(out[-1] if out else " "):
+            # ``$$`` or ``$tag$`` opens a string that ends at the same marker; ``$1`` is a parameter
+            j = i + 1
+            if _TAG_START.match(sql[j:j + 1] or " "):
+                while j < n and _TAG_CHAR.match(sql[j]):
+                    j += 1
+            if sql[j:j + 1] == "$":
+                marker = sql[i:j + 1]
+                close = sql.find(marker, j + 1)
+                if close < 0:
+                    return None
+                i = close + len(marker)
+                out.append("''")
+            else:
+                out.append(c)
+                i += 1
         else:
             out.append(c)
             i += 1
     return "".join(out)
 
 
-def not_read_only(sql: str) -> Optional[str]:
-    """Why a statement is not a plain read, or ``None``: a single SELECT-like statement only, no second statement, no writing keyword."""
-    text = re.sub(r";\s*$", "", _bare(sql).strip())
+def not_read_only(sql: str, dialect: str = "generic") -> Optional[str]:
+    """Why a statement is not a plain read, or ``None``: a single SELECT-like statement only, no second statement, no writing keyword, and nothing the scanner
+    cannot read with certainty.  ``dialect`` selects the quoting rules (:func:`bare_statement`); without it the strictest reading is used."""
+    scanned = bare_statement(sql, dialect)
+    if scanned is None:
+        return _UNCERTAIN
+    text = re.sub(r";\s*$", "", scanned.strip())
     if text == "":
         return "the statement is empty"
     if ";" in text:
@@ -57,11 +150,17 @@ def not_read_only(sql: str) -> Optional[str]:
     word = _WRITE_WORDS.search(text)
     if word:
         return f"{word.group(1).upper()} is not allowed in a read-only query (set write: true)"
+    if dialect in ("mssql", "generic") and _MSSQL_REACH.search(text):
+        return "OPENQUERY, OPENROWSET, OPENDATASOURCE and xp_ / sp_ procedures are not allowed in a read-only query"
     return None
 
 
-def not_one_statement(sql: str) -> Optional[str]:
-    text = re.sub(r";\s*$", "", _bare(sql).strip())
+def not_one_statement(sql: str, dialect: str = "generic") -> Optional[str]:
+    """Why the text is not exactly one statement (a ``;`` outside quotes and comments, or text that cannot be read with certainty)."""
+    scanned = bare_statement(sql, dialect)
+    if scanned is None:
+        return _UNCERTAIN
+    text = re.sub(r";\s*$", "", scanned.strip())
     if text == "":
         return "the statement is empty"
     return "only one statement is allowed" if ";" in text else None
@@ -112,7 +211,8 @@ def create_databases_flow_steps(databases: Callable[[], Any]) -> list[FlowStepTy
         if not can("databases:query"):
             raise FlowStepError("permission_denied", "querying needs databases:query")
         sql = str(c.get("sql") or "")
-        problem = not_one_statement(sql) if write else not_read_only(sql)
+        dialect = getattr(db.options.connection, "dialect", "generic")
+        problem = not_one_statement(sql, dialect) if write else not_read_only(sql, dialect)
         if problem:
             raise FlowStepError("config_error", problem)
         raw_limit = c.get("maxRows")
