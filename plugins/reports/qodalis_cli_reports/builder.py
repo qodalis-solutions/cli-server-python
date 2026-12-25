@@ -98,6 +98,13 @@ class CliReportsPlugin:
         return self.service.store
 
     @property
+    def flow_steps(self) -> Any:
+        """The flow steps of this plugin for the flows plugin (shared as ``flows.steps:reports`` when mounted)."""
+        from .flow_steps import create_reports_flow_steps
+
+        return {"plugin": "reports", "steps": create_reports_flow_steps(lambda: self.service)}
+
+    @property
     def mcp_providers(self) -> List[Any]:
         """The ``reports_*`` MCP tools, served when the server's MCP endpoint is on."""
         try:

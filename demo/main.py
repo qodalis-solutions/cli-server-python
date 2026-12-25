@@ -76,6 +76,12 @@ from qodalis_cli_server_abstractions import (
     DataExplorerTemplate,
 )
 from jobs import SampleHealthCheckJob
+from demo_flows import CREATE_ACCOUNT_ACTION, GREET_ACTION, HELLO_FROM_CODE_FLOW, ROLL_DICE_STEP, seed_demo_people
+
+# The demo folder: the example flow and job files live in ``flows/`` and ``jobs/`` next to this file
+DEMO_DIR = os.path.dirname(os.path.abspath(__file__))
+# Hosts the HTTP step of flows and HTTP jobs may call: the weather-check flow and the ping-site job
+DEMO_HTTP_HOSTS = ["api.open-meteo.com", "cli.qodalis.com"]
 
 # ---------------------------------------------------------------------------
 # File storage providers
@@ -393,6 +399,10 @@ def create_demo_server():  # noqa: ANN201
             tags=["health", "demo"],
             interval="30s",
         ))
+        # demo/jobs/*.job.yaml are read-only file jobs that follow their files (prune-flow-runs, ping-site, daily-hello, greet, pack-order)
+        .add_job_directory(os.path.join(DEMO_DIR, "jobs"), base_dir=DEMO_DIR, id="demo-jobs", title="demo/jobs")
+        .set_http_allowed_hosts(lambda: DEMO_HTTP_HOSTS)
+        .set_notifications(lambda: result.builder.notifications)
         .build()  # job:* events go to the server's event bus once mounted
     )
 
@@ -466,6 +476,13 @@ def create_demo_server():  # noqa: ANN201
     flows_plugin = (
         CliFlowsBuilder()
         .use_memory()
+        .add_step(ROLL_DICE_STEP)
+        .add_flow(HELLO_FROM_CODE_FLOW)
+        .add_action(GREET_ACTION)
+        .add_action(CREATE_ACCOUNT_ACTION)
+        # demo/flows/*.flow.yaml are read-only flows that follow their files; tasks wait for days without using up maxRunSeconds
+        .add_flow_directory(os.path.join(DEMO_DIR, "flows"), base_dir=DEMO_DIR, id="demo-flows", title="demo/flows")
+        .set_settings(lambda: {"httpAllowedHosts": DEMO_HTTP_HOSTS})
         .set_scheduler(jobs_plugin.scheduler)
         .set_executor(lambda: plugin_services.get(COMMANDS_EXECUTOR_SERVICE))
         .set_event_catalog(lambda: plugin_services.get("events.catalog"))
@@ -512,6 +529,7 @@ def create_demo_server():  # noqa: ANN201
     async def lifespan_with_plugins(app: object) -> AsyncIterator[None]:
         await jobs_plugin.scheduler.start()
         await users_plugin.startup()
+        await seed_demo_people(users_plugin)
         await content_plugin.start()
         await messaging_plugin.start()
         await reports_plugin.start()

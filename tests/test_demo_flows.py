@@ -1,0 +1,130 @@
+"""The demo's example flows and jobs load from files, the simple ones run, and the demo's people seed."""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import sys
+
+import pytest
+
+from contextlib import contextmanager
+
+from fastapi.testclient import TestClient
+
+from qodalis_cli import CliServerOptions, create_cli_server
+from qodalis_cli_flows import CliFlowsBuilder
+from qodalis_cli_jobs import CliJobsBuilder
+from qodalis_cli_messaging import CliMessagingBuilder
+from qodalis_cli_server_abstractions import COMMANDS_EXECUTOR_SERVICE, CliCommandProcessor
+
+from .flows_actions_helpers import F
+
+HOSTS = ["api.open-meteo.com", "cli.qodalis.com"]
+
+DEMO = os.path.join(os.path.dirname(__file__), "..", "demo")
+sys.path.insert(0, os.path.abspath(DEMO))
+
+from demo_flows import CREATE_ACCOUNT_ACTION, GREET_ACTION, HELLO_FROM_CODE_FLOW, ROLL_DICE_STEP, seed_demo_people  # noqa: E402
+from qodalis_cli_flows import SYSTEM_CALLER  # noqa: E402
+from qodalis_cli_jobs.definitions.files import job_directory  # noqa: E402
+
+
+class Rig:
+    def __init__(self, cli, flows, client):
+        self.cli, self.flows, self.client = cli, flows, client
+
+    def call(self, coro):
+        return self.client.portal.call(lambda: coro)
+
+    def run(self, name):
+        async def go():
+            started = await self.flows.service.start_run(name, {"input": {}}, SYSTEM_CALLER)
+            return await self.flows.service.wait_for_run(SYSTEM_CALLER, started["runId"], timeout_ms=15_000, poll_ms=20)
+
+        return self.client.portal.call(go)
+
+
+@contextmanager
+def demo_rig():
+    """The demo's wiring: users-less server, the jobs plugin with the job files and the flows plugin with the flow files, step, flow and actions."""
+    class Echo(CliCommandProcessor):
+        command = "echo"
+        description = "echo"
+        accepts_value = True
+        value_required = False
+
+        async def handle_async(self, command, cancellation_event=None):
+            return str(command.value or "")
+
+    cli = create_cli_server(CliServerOptions(allow_anonymous_admin=True, configure=lambda b: b.add_processor(Echo())))
+    abs_demo = os.path.abspath(DEMO)
+    jobs = (CliJobsBuilder().add_job_directory(os.path.join(abs_demo, "jobs"), base_dir=abs_demo, id="demo-jobs", title="demo/jobs")
+            .set_http_allowed_hosts(lambda: HOSTS).set_notifications(lambda: cli.builder.notifications).build())
+    cli.mount_plugin(jobs)
+    cli.mount_plugin(CliMessagingBuilder().dev_provider("capture").secret("demo-secret").build())
+    flows = (CliFlowsBuilder().use_memory().set_console_dir(False).add_step(ROLL_DICE_STEP).add_flow(HELLO_FROM_CODE_FLOW).add_action(GREET_ACTION).add_action(CREATE_ACCOUNT_ACTION)
+             .add_flow_directory(os.path.join(abs_demo, "flows"), base_dir=abs_demo, id="demo-flows", title="demo/flows").set_settings(lambda: {"httpAllowedHosts": HOSTS})
+             .set_scheduler(jobs.scheduler).set_executor(lambda: cli.builder.plugin_services.get(COMMANDS_EXECUTOR_SERVICE))
+             .set_notifications(lambda: cli.builder.notifications).build())
+    cli.mount_plugin(flows)
+    with TestClient(cli.app) as client:
+        try:
+            yield Rig(cli, flows, client)
+        finally:
+            pass
+
+
+def wait_for_flows(r, count):
+    items = []
+    for _ in range(200):
+        items = r.client.get(f"{F}?size=100").json()["items"]
+        if len(items) >= count:
+            return items
+        r.call(asyncio.sleep(0.02))
+    return items
+
+
+def test_every_example_flow_loads_from_its_file() -> None:
+    files = sorted(f[: -len(".flow.yaml")] for f in os.listdir(os.path.join(DEMO, "flows")) if f.endswith(".flow.yaml"))
+    assert len(files) == 11
+    with demo_rig() as r:
+        items = wait_for_flows(r, len(files) + 1)
+        assert sorted(i["name"] for i in items) == sorted([*files, "hello-from-code"])
+
+
+def test_the_simple_examples_run() -> None:
+    with demo_rig() as r:
+        wait_for_flows(r, 12)
+        for name in ("hello", "roll-dice", "hello-from-code"):
+            run = r.run(name)
+            assert run["status"] == "completed", (name, run.get("error"))
+
+
+def test_every_example_job_file_loads() -> None:
+    directory = os.path.join(DEMO, "jobs")
+    names = sorted(f for f in os.listdir(directory) if f.endswith(".job.yaml"))
+    assert len(names) == 5
+    source = job_directory(directory, base_dir=os.path.abspath(DEMO), id="demo-jobs", title="demo/jobs")
+
+    async def load():
+        return await source.load(type("Ctx", (), {"signal": None})())
+
+    items = asyncio.run(load())
+    assert len(items) == len(names)
+
+
+@pytest.mark.asyncio
+async def test_the_demo_seeds_finance_it_ann_and_bob() -> None:
+    from qodalis_cli_users import CliUsersBuilder
+
+    users = CliUsersBuilder().set_default_admin_password("admin").build()
+    await users.startup()
+    try:
+        await seed_demo_people(users)
+        await seed_demo_people(users)
+        assert (await users.group_store.get_group("finance")).permissions == ["commands:execute", "flows:read", "flows:tasks"]
+        assert (await users.user_store.get_user("ann")).groups == ["finance"] and (await users.user_store.get_user("bob")).groups == ["it"]
+        assert {"finance", "it"} <= set((await users.user_store.get_user("root")).groups)
+    finally:
+        await users.shutdown()
