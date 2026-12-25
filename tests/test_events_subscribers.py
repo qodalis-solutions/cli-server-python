@@ -53,6 +53,14 @@ def test_the_vectors_shared_with_the_node_and_dotnet_servers(case):
     assert query_event_subscribers(VECTORS["entries"], case["query"], lambda p: p in case["can"]) == case["expected"]
 
 
+DEDUPE = VECTORS["dedupe"]
+
+
+@pytest.mark.parametrize("case", DEDUPE["cases"], ids=[c["name"][:70] for c in DEDUPE["cases"]])
+def test_the_dedupe_vectors_shared_with_the_node_and_dotnet_servers(case):
+    assert query_event_subscribers(DEDUPE["entries"], case["query"], lambda p: p in case["can"]) == case["expected"]
+
+
 class TestTheQuery:
     def test_entries_with_the_same_key_are_listed_once_with_the_count_of_those_sharing_it_and_the_first_title(self):
         entries = [
