@@ -926,3 +926,22 @@ async def test_a_dispose_that_overlaps_the_start_leaves_no_sweep_or_refresh_loop
     await flush()
     leaked = [t for t in asyncio.all_tasks() - before if not t.done() and t is not asyncio.current_task()]
     assert leaked == []
+
+
+async def test_a_step_that_finishes_in_the_moment_its_timeout_fires_keeps_its_result_and_does_not_run_twice():
+    e = Env()
+    flow = await e.add_flow(chain([("c", "action.command", {"command": "x"}), ("done", "control.end")], **CMD))
+    run = await e.add_run(flow)
+    calls = {"n": 0}
+
+    async def c(ctx):
+        calls["n"] += 1
+        for handle, _at, callback in list(e.time._timers):
+            if getattr(callback, "__name__", "") == "on_timeout":
+                e.time.timer.clear(handle)
+                callback()  # the timeout fires ...
+        return FlowStepPort(port="out", output={"text": "ok"})  # ... as the step finishes
+
+    e.executors["c"] = c
+    done = await e.run_to_end(run["id"])
+    assert (done["status"], calls["n"]) == ("completed", 1)

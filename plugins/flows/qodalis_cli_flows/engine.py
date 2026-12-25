@@ -506,7 +506,10 @@ class FlowEngine:
         pending = asyncio.ensure_future(execute(self._step_context(w, node, config, ctrl)))
         try:
             await asyncio.wait({pending, gate}, return_when=asyncio.FIRST_COMPLETED)
-            if gate.done():
+            # A step that returned a result in the same moment as a timeout, a cancel check or a stop keeps it (it is not run again).  A step
+            # that failed then is taken as having reacted to the signal, and a lost claim discards any result: nothing it saved would be kept
+            returned = pending.done() and not pending.cancelled() and pending.exception() is None
+            if gate.done() and not (returned and gate.result() != "lost"):
                 if gate.result() == "timeout":
                     raise FlowStepError("step_timeout", f"the step did not finish within {node.policy.timeout_ms / 1000:g} seconds")
                 if gate.result() == "cancelled":
