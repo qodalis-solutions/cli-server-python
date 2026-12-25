@@ -382,3 +382,11 @@ async def test_the_connection_reconnects_publish_rejects_while_it_is_down_the_gr
     await a.transport.publish([event("t:up")])
     await until(lambda: len(handled) == 1)
     assert handled == ["t:up"]
+
+
+@pytestmark_broker
+async def test_a_transport_that_stopped_refuses_a_publish_contract_22(broker):
+    a = await broker.make("copy-a")
+    await a.transport.stop()
+    with pytest.raises(Exception):
+        await a.transport.publish([event("t:late")])
