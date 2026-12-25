@@ -20,6 +20,7 @@ from qodalis_cli_server_abstractions import (
     FlowStepContext,
     FlowStepEnd,
     FlowStepError,
+    FlowStepPort,
     FlowStepWait,
     ICliEventBus,
     cli_event_bus_with_source,
@@ -36,6 +37,7 @@ from .secrets import FlowSecretResolver, SecretMasker
 from .steps.check_config import check_rendered_config
 from .steps.registry import FlowStepRegistry
 from .store import FINISHED_RUN_STATUSES, FlowsStore, PageRequest, Record
+from .trace import DEBUG_PAUSE_MS, MAX_TRACE_VARS_BYTES, evaluations_of, new_trace, seal_trace
 from .waiting import describe_wait, seal_wait_data
 
 __all__ = [
@@ -315,8 +317,75 @@ class FlowEngine:
             max_steps = self.settings.get("maxRunSteps") or MAX_STEPS
             if not entered and state["stepCount"] >= max_steps:
                 return await self._finish(w, "failed", error={"code": "step_limit", "message": f"a run may enter at most {max_steps} steps", "nodeId": node.id})
+            if w.run.get("debug") and not entered and not await self._debug_gate(w, node, tok):
+                return
             if not await self._run_node(w, node, tok, entered):
                 return
+
+    async def _debug_gate(self, w: _Work, node: CompiledNode, tok: Record) -> bool:
+        """A debug run before a step (contract 23.3): a token that was paused here is released by the debugger's answer (``step``, ``continue`` or ``stop``;
+        silence for an hour cancels the run with ``debug_timeout``), and a run that should pause (first, each, a breakpoint, after a ``step``) parks as a
+        signal wait with the step not yet run.  False when the run stopped here."""
+        dbg = w.state.setdefault("debug", {"breakpoints": [], "mocks": {}})
+        if tok.get("pause"):
+            answer = tok.get("result")
+            if not answer:
+                await self._finish(w, "cancelled", error={"code": "debug_timeout", "message": "the run stood paused for more than an hour", "nodeId": node.id})
+                return False
+            out = answer.get("output") if _is_object(answer.get("output")) else {}
+            if out.get("breakpoints") is not None:
+                dbg["breakpoints"] = out["breakpoints"]
+            if out.get("mocks") is not None:
+                dbg["mocks"] = out["mocks"]
+            w.state["tokens"] = [{"id": tok["id"], "nodeId": tok["nodeId"], "visit": tok["visit"], "attempt": tok["attempt"], **_origin_of(tok)}]
+            if out.get("action") == "stop":
+                await self._finish(w, "cancelled")
+                return False
+            if out.get("action") == "continue":
+                dbg.pop("pause", None)
+                dbg["stepping"] = False
+            else:
+                dbg["stepping"] = True
+            dbg["released"] = f"{node.id}:{tok['visit']}"
+            return True
+        if dbg.get("released") == f"{node.id}:{tok['visit']}":
+            return True
+        pause = dbg.get("stepping") is True or dbg.get("pause") == "each" or (dbg.get("pause") == "first" and w.state["stepCount"] == 0) or node.id in dbg["breakpoints"]
+        if not pause:
+            return True
+        w.state["tokens"] = [{"id": tok["id"], "nodeId": tok["nodeId"], "visit": tok["visit"], "attempt": tok["attempt"], "wait": True, "signal": True, "pause": True, **_origin_of(tok)}]
+        await self._park(w, self._iso(self._now() + timedelta(milliseconds=DEBUG_PAUSE_MS)))
+        return False
+
+    def _decide(self, w: _Work, node: CompiledNode, row: Record, port: str, output: Any) -> None:
+        """What a step decided (23.2): the test of an ``if``, the value a ``switch`` read, a loop's turn."""
+        trace = self._trace(w, row)
+        # A mocked step evaluated nothing: the port is the mock's
+        if trace is None or trace["mocked"]:
+            return
+        config = node.config if isinstance(node.config, dict) else {}
+        inputs = row.get("input") if _is_object(row.get("input")) else {}
+        if node.type == "control.if":
+            result = output.get("result") if _is_object(output) else None
+            trace["decision"] = {"expression": str(config.get("condition") or ""), "value": result, "port": port}
+        elif node.type == "control.switch":
+            trace["decision"] = {"expression": str(config.get("value") or ""), "value": inputs.get("value"), "port": port}
+        elif node.type == "control.loop":
+            trace["decision"] = {"expression": "items", "value": output, "port": port}
+
+    @staticmethod
+    def _trace(w: _Work, row: Record) -> Optional[Record]:
+        """The trace of a debug run's step row (created with the first thing recorded)."""
+        if not w.run.get("debug"):
+            return None
+        if row.get("trace") is None:
+            row["trace"] = new_trace()
+        return row["trace"]
+
+    def _trace_event(self, w: _Work, row: Record, what: str, detail: Optional[str] = None) -> None:
+        trace = self._trace(w, row)
+        if trace is not None:
+            trace["events"].append({"at": self._iso(), "what": what, **({"detail": w.masker.text(detail)} if detail is not None else {})})
 
     def _timed_out(self, w: _Work) -> Any:
         """``maxRunSeconds`` bounds the time since the run started or was last picked up (waits and tasks do not use it up); ``maxRunDays`` bounds the whole
@@ -374,6 +443,19 @@ class FlowEngine:
             seq = state["stepCount"]
             row = {**await self._load_row(w, seq, node, tok["attempt"]), "status": "running", "attempt": tok["attempt"], "port": None, "error": None, "completedAt": None}
 
+        if w.run.get("debug"):
+            trace = self._trace(w, row)
+            if not trace.get("vars"):
+                text = compact_json(w.state["vars"])
+                trace["vars"] = {"truncated": True} if len(text) > MAX_TRACE_VARS_BYTES else w.masker.value(json.loads(text))
+            self._trace_event(w, row, "started", f"attempt {tok['attempt']}" if tok["attempt"] > 1 else None)
+            mock = (w.state.get("debug") or {}).get("mocks", {}).get(node.id)
+            if mock:
+                trace["mocked"] = True
+                self._trace_event(w, row, "mocked", f"port {mock['port']}")
+                row["input"] = None
+                self._set_row(w, row)
+                return await self._apply_result(w, node, tok, row, FlowStepPort(port=mock["port"], output=mock.get("output")))
         step = self.registry.get(node.type)
         scripted = self.executors.get(node.id)
         execute = scripted or (step.execute if step else None)
@@ -398,6 +480,8 @@ class FlowEngine:
             except Exception as err:  # noqa: BLE001 - a template that does not parse or evaluate is a config error
                 failure = _Failure("config_error", str(err))
         row["input"] = _limit_row(w.masker.value(rendered))
+        if w.run.get("debug") and rendered is not None and failure is None:
+            self._trace(w, row)["evaluations"] = evaluations_of(node.config, rendered, node.schema, lambda v: w.masker.value(v))
         self._set_row(w, row)
 
         if failure is not None:
@@ -417,6 +501,7 @@ class FlowEngine:
             return False
         except _Cancelled:
             # The step ends cancelled; the loop then ends the run cancelled
+            self._trace_event(w, row, "aborted", "the run was cancelled")
             row.update(status="cancelled", completedAt=self._iso(), error=None)
             self._set_row(w, row)
             return True
@@ -561,6 +646,8 @@ class FlowEngine:
             row.update(status="waiting", completedAt=None, error=None)
             if result.note is not None:
                 row["output"] = _limit_row(w.masker.value(result.note))
+            note = result.note if _is_object(result.note) else {}
+            self._trace_event(w, row, "parked", f"event {note['event']}" if note.get("event") else f"signal{', until ' + result.until if result.until else ''}" if result.signal else f"until {wake_at}")
             self._set_row(w, row)
             parked = {"id": tok["id"], "nodeId": node.id, "visit": tok["visit"], "attempt": tok["attempt"], "wait": True, **_origin_of(tok)}
             if result.signal:
@@ -584,6 +671,8 @@ class FlowEngine:
         if _size_of(output, MAX_OUTPUT_BYTES) > MAX_OUTPUT_BYTES:
             return await self._fail_step(w, node, tok, row, _Failure("step_error", "the step output is larger than 1 MB"))
         row.update(status="completed", port=result.port, output=_limit_row(w.masker.value(output)), error=None, completedAt=self._iso())
+        if w.run.get("debug"):
+            self._decide(w, node, row, result.port, output)
         self._set_row(w, row)
         state["steps"][node.id] = {"output": output}
         if result.vars:
@@ -599,14 +688,17 @@ class FlowEngine:
         fails the run)."""
         error = {"code": failure.code, "message": w.masker.text(failure.message)}
         row["error"] = error
+        if failure.code == "step_timeout":
+            self._trace_event(w, row, "timed out", error["message"])
         if failure.has_output:
             row["output"] = _limit_row(w.masker.value(failure.output))
         policy = node.policy
         if not end_run and failure.code not in _NEVER_RETRIED and tok["attempt"] <= policy.retries:
             row.update(status="waiting", completedAt=None)
+            delay = retry_delay_ms(policy.retry_strategy, policy.retry_delay_ms, tok["attempt"])
+            self._trace_event(w, row, "retry scheduled", f"{error['message']}; next attempt at {self._iso(self._now() + timedelta(milliseconds=delay))}")
             self._set_row(w, row)
             w.state["tokens"] = [{"id": tok["id"], "nodeId": node.id, "visit": tok["visit"], "attempt": tok["attempt"] + 1, **_origin_of(tok)}]
-            delay = retry_delay_ms(policy.retry_strategy, policy.retry_delay_ms, tok["attempt"])
             return await self._park(w, self._iso(self._now() + timedelta(milliseconds=delay)))
         row.update(status="failed", port=None, completedAt=self._iso())
         self._set_row(w, row)
@@ -633,6 +725,12 @@ class FlowEngine:
             if delivered and delivered.get("error"):
                 return await self._fail_step(w, node, tok, row, _Failure(delivered["error"]["code"], delivered["error"]["message"]))
             # Woken by a signal: its result decides the port; woken by the clock: the step timed out
+            if w.run.get("debug"):
+                self._trace_event(w, row, "resumed", f"signal: {delivered['port']}" if delivered else "timer")
+                if not delivered:
+                    self._trace_event(w, row, "timed out", "no signal came before the deadline")
+                if node.type == "human.task":
+                    self._trace(w, row)["decision"] = {"expression": "outcome", "value": (delivered or {"port": "timeout"})["port"], "port": (delivered or {"port": "timeout"})["port"]}
             delivered = delivered or {"port": "timeout", "output": {"timedOut": True}}
             out = delivered.get("output")
             row.update(status="completed", port=delivered["port"], output=_limit_row(w.masker.value(out)), error=None, completedAt=self._iso())
@@ -643,6 +741,7 @@ class FlowEngine:
             self._move(w, tok, node.id, delivered["port"])
             return True
         resumed = self._iso()
+        self._trace_event(w, row, "resumed", "timer")
         row.update(status="completed", port="out", output={"resumedAt": resumed}, error=None, completedAt=resumed)
         self._set_row(w, row)
         w.state["steps"][node.id] = {"output": {"resumedAt": resumed}}
@@ -735,6 +834,8 @@ class FlowEngine:
         insert: list[Record] = []
         update: list[Record] = []
         for seq in sorted(w.dirty):
+            if w.rows[seq].get("trace"):
+                w.rows[seq]["trace"] = seal_trace(w.rows[seq]["trace"])
             (update if seq in w.persisted else insert).append(w.rows[seq])
         status = patch.get("status", "running")
         nxt: Record = {**w.run, "status": status, "state": w.state, "wakeAt": None, "waitKind": None, "waitNodeId": None, "waitSince": None, "waitRef": None,

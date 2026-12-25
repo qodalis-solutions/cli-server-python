@@ -119,6 +119,18 @@ class FlowsError(Exception):
         return FlowsError(409, "flow_busy", message)
 
     @staticmethod
+    def invalid_request(message: str) -> "FlowsError":
+        return FlowsError(400, "invalid_request", message)
+
+    @staticmethod
+    def not_paused() -> "FlowsError":
+        return FlowsError(409, "not_paused", "the run is not paused")
+
+    @staticmethod
+    def not_debug() -> "FlowsError":
+        return FlowsError(409, "not_debug", "only a debug run can be stepped")
+
+    @staticmethod
     def not_cancellable() -> "FlowsError":
         return FlowsError(400, "not_cancellable", "the run is finished")
 
