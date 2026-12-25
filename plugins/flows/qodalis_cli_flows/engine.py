@@ -669,21 +669,19 @@ class FlowEngine:
         err = {**error, "message": w.masker.text(error["message"])} if error else None
         if status in ("cancelled", "timed_out"):
             await self._close_waiting_row(w, status, err)
-        ok = await self._checkpoint(w, status=status, output=output, error=err, completedAt=self._iso(), wakeAt=None, claimToken=None, leaseUntil=None)
-        if ok:
-            await self._emit(w, "flow:run-failed" if status == "timed_out" else f"flow:run-{status}")
-        if ok and self.on_run_end is not None:
+        completed_at = self._iso()
+        # What the end owes others happens before the final save: if this process dies in between, the run is claimed again and ends again
+        if self.on_run_end is not None and not w.lost:
             flags = _node_kinds(w.graph)
             trigger = w.run.get("trigger")
             child = _is_object(trigger) and trigger.get("kind") == "flow"
             if flags["task"] or flags["subflow"] or child:
-                try:
-                    result = self.on_run_end(w.run, flags)
-                    if asyncio.iscoroutine(result):
-                        spawn(result, lambda err: self.logger and self.logger.warning("flows: finishing run %s: %s", w.run["id"], err))
-                except Exception as err:  # noqa: BLE001
-                    if self.logger is not None:
-                        self.logger.warning("flows: finishing run %s: %s", w.run["id"], err)
+                result = self.on_run_end({**w.run, "status": status, "output": output, "error": err, "completedAt": completed_at, "state": w.state}, flags)
+                if asyncio.iscoroutine(result):
+                    await result
+        ok = await self._checkpoint(w, status=status, output=output, error=err, completedAt=completed_at, wakeAt=None, claimToken=None, leaseUntil=None)
+        if ok:
+            await self._emit(w, "flow:run-failed" if status == "timed_out" else f"flow:run-{status}")
 
     async def _close_waiting_row(self, w: _Work, status: str, error: Optional[Record]) -> None:
         """A run that ends while a step waits closes that step with it: ``cancelled`` for a cancelled run, ``timed_out`` (with the run's error) for a limit."""

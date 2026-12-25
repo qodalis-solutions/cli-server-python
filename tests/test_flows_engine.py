@@ -1049,3 +1049,31 @@ async def test_an_inline_step_a_plugin_added_has_the_step_timeout_and_the_abort_
     flow = await e.add_flow(definition)
     done = await e.run_to_end((await e.add_run(flow))["id"])
     assert done["status"] == "failed" and done["error"]["code"] == "step_timeout" and done["error"]["nodeId"] == "h"
+
+
+async def test_what_the_end_of_a_run_owes_others_is_done_before_the_final_save_and_repeated_when_a_crash_interrupted_it():
+    seen: list[dict] = []
+    state = {"fail": True}
+    holder: dict = {}
+
+    async def on_run_end(run, flags):
+        seen.append({"saved": (await holder["e"].raw.get_run(run["id"]))["status"], "status": run["status"]})
+        if state["fail"]:
+            raise RuntimeError("the database went away")
+
+    e = Env()
+    holder["e"] = e
+    e.engine.on_run_end = on_run_end
+    flow = await e.add_flow(chain([("s", "control.set", {"values": {"a": 1}})]))
+    # the end is owed to a parent: the run was started by a flow
+    run = await e.add_run(flow, trigger={"kind": "flow", "parent": {"runId": "p", "nodeId": "n", "visit": 1}, "wait": True})
+    await e.worker.tick()
+    await e.time.drive(e.worker.settle())
+    # the first end failed before the final save: the run is still running, claimed, and nothing was told as final
+    assert (await e.raw.get_run(run["id"]))["status"] == "running"
+    assert seen == [{"saved": "running", "status": "completed"}]
+    state["fail"] = False
+    e.time.ms += 120_000
+    done = await e.run_to_end(run["id"])
+    assert done["status"] == "completed"
+    assert seen == [{"saved": "running", "status": "completed"}, {"saved": "running", "status": "completed"}]
