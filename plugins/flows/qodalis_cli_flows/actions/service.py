@@ -117,6 +117,13 @@ class FlowActionsService:
         moment = self.clock().astimezone(timezone.utc)
         return moment.strftime("%Y-%m-%dT%H:%M:%S.") + f"{moment.microsecond // 1000:03d}Z"
 
+    @staticmethod
+    def _check_permissions(caller: Any, definition: dict[str, Any]) -> None:
+        """Whoever saves an action holds every permission it lists: editing an action never does more than its editor may."""
+        lacking = [p for p in definition.get("permissions") or [] if not caller.can(p)]
+        if lacking:
+            raise FlowsError.permission_escalation(lacking)
+
     async def _check_runner(self, caller: Any, definition: dict[str, Any]) -> None:
         """An action of kind flow starts its flow as the flow's caller: the saver must be allowed to start it themselves."""
         flow = definition["run"].get("flow") if definition["run"].get("type") == "flow" else None
@@ -212,6 +219,7 @@ class FlowActionsService:
     async def create(self, caller: Any, body: Any) -> Record:
         self._require(caller, "flows:edit")
         definition = self._definition_of(body)
+        self._check_permissions(caller, definition)
         await self._check_runner(caller, definition)
         if definition["name"] in self.code:
             raise FlowsError.action_name_taken(definition["name"])
@@ -239,6 +247,7 @@ class FlowActionsService:
         definition = self._definition_of(body)
         if definition["name"] != current["name"]:
             raise FlowsError.invalid_field("name", "the name of an action cannot change")
+        self._check_permissions(caller, definition)
         await self._check_runner(caller, definition)
         assert record is not None
         updated = {**record, "title": definition.get("title") or definition["name"], "group": definition.get("group") or DEFAULT_ACTION_GROUP, "definition": definition,

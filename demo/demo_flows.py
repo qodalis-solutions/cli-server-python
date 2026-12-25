@@ -32,12 +32,14 @@ HELLO_FROM_CODE_FLOW = {
 GREET_ACTION = {
     "name": "greet", "title": "Greet someone", "description": "Says hello with a terminal command.", "icon": "👋", "group": "Demo",
     "inputs": [{"name": "name", "title": "Name", "type": "string", "required": True, "default": "world"}],
+    "permissions": ["commands:execute"],
     "run": {"type": "command", "commands": ["echo Hello, {{ input.name }}"]}, "output": {"greeting": "{{ result.text }}"},
 }
 CREATE_ACCOUNT_ACTION = {
     "name": "create_account", "title": "Create an account", "description": "Creates the account of a new employee (the demo only echoes it).", "icon": "🪪", "group": "Demo",
     "inputs": [{"name": "name", "title": "Name", "type": "string", "required": True}, {"name": "email", "title": "Email", "type": "string", "required": True},
                {"name": "team", "title": "Team", "type": "string", "default": "general"}],
+    "permissions": ["commands:execute"],
     "run": {"type": "command", "commands": ["echo create-account {{ input.email }} team={{ input.team }}"]}, "output": {"account": "{{ input.email }}", "team": "{{ input.team }}"},
 }
 

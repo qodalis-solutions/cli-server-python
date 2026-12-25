@@ -284,7 +284,7 @@ class FlowsMcpToolProvider:
             McpTool("flows_actions_list", "Lists the custom actions (step types custom.<name> defined without code): name, title, group, origin (ui or code) and revision",
                     object_schema({"q": {"type": "string", "description": "Text in the name or title"}, **paging}), _guarded(list_), [P.read], READ_ONLY),
             McpTool("flows_action_get", "One custom action with its definition (inputs, run, output)", object_schema({"name": action_name}, ["name"]), _guarded(get), [P.read], READ_ONLY),
-            McpTool("flows_action_save", "Creates a custom action, or replaces it when it exists (the name cannot change). The definition is an object { name, title, inputs, run, output } or YAML/JSON text in `yaml`; nothing is saved when it has problems",
+            McpTool("flows_action_save", "Creates a custom action, or replaces it when it exists (the name cannot change). The definition is an object { name, title, inputs, permissions, run, output } (permissions: what the action may do, default none; the saver must hold each) or YAML/JSON text in `yaml`; nothing is saved when it has problems",
                     object_schema({"definition": {"type": "object", "description": "The action definition"}, "yaml": {"type": "string", "description": "The action as YAML or JSON text (instead of definition)"}}), _guarded(save), [P.edit]),
             McpTool("flows_action_delete", "Deletes a custom action; 409 in_use (with the flows) unless force is true, then flows that use it fail their step",
                     object_schema({"name": action_name, "force": {"type": "boolean", "default": False}}, ["name"]), _guarded(delete), [P.edit], {"destructiveHint": True}),

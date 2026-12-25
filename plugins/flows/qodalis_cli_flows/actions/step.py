@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 from dataclasses import dataclass
 from typing import Any, Callable, Optional
 
@@ -30,6 +31,17 @@ class ActionStepDeps:
     flows: Callable[[], Any] = lambda: None
 
 
+def effective_permissions(using: Optional[list[str]], own: Optional[list[str]]) -> list[str]:
+    """What the action holds while it runs: a permission only when the flow or job that uses it and the action's own list both hold it (each entry of
+    either list that the other list grants; an action with no list holds nothing)."""
+    a, b = list(using or []), list(own or [])
+    out: list[str] = []
+    for p in [*(x for x in a if has_cli_permission(b, x)), *(x for x in b if has_cli_permission(a, x))]:
+        if p not in out:
+            out.append(p)
+    return out
+
+
 def _input_of(definition: dict[str, Any], config: dict[str, Any]) -> dict[str, Any]:
     """The inputs a run sees: the rendered settings with the defaults of the definition filled in."""
     out: dict[str, Any] = {}
@@ -52,7 +64,8 @@ def create_action_step(definition: dict[str, Any], deps: ActionStepDeps) -> Flow
             run = render_config(definition["run"], None, context, clock)
         except Exception as err:  # noqa: BLE001
             raise FlowStepError("config_error", f"the action {name}: {err}") from None
-        result = await _execute(definition, run, ctx, deps)
+        caller = dataclasses.replace(ctx.caller, permissions=effective_permissions(ctx.caller.permissions, definition.get("permissions")))
+        result = await _execute(definition, run, dataclasses.replace(ctx, caller=caller), deps)
         output = result
         spec = definition.get("output")
         if isinstance(spec, (dict, list)):
@@ -69,7 +82,7 @@ def create_action_step(definition: dict[str, Any], deps: ActionStepDeps) -> Flow
 
     return FlowStepType(
         type=f"{ACTION_PREFIX}{name}", title=definition.get("title") or name, group=definition.get("group") or DEFAULT_ACTION_GROUP, icon=definition.get("icon") or "🧩",
-        description=definition.get("description"), ports=["out"], config_schema=config_schema_of(definition), required_permissions=required_permissions_of(definition), execute=execute)
+        description=definition.get("description"), ports=["out"], config_schema=config_schema_of(definition), required_permissions=required_permissions_of(definition), action_permissions=list(definition.get("permissions") or []), execute=execute)
 
 
 async def _execute(definition: dict[str, Any], run: dict[str, Any], ctx: Any, deps: ActionStepDeps) -> Any:
@@ -89,6 +102,8 @@ async def _execute(definition: dict[str, Any], run: dict[str, Any], ctx: Any, de
             raise FlowStepError("command_failed", result.text[:MAX_MESSAGE] or f"the command exited with {result.exit_code}", output)
         return output
     if kind == "http":
+        if not has_cli_permission(ctx.caller.permissions, "http:request"):
+            raise FlowStepError("permission_denied", "the flow and the action together do not grant http:request")
         headers: dict[str, str] = {}
         if isinstance(run.get("headers"), dict):
             import json
