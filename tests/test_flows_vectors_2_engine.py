@@ -158,7 +158,6 @@ async def run_case(c: dict[str, Any]) -> dict[str, Any]:
         return out
     finally:
         await flows.dispose()
-        cli.event_socket_manager.dispose()
 
 
 @pytest.mark.parametrize("index", range(len(FILE["cases"])))
