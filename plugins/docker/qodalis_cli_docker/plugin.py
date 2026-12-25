@@ -35,4 +35,10 @@ async def create_plugin(context: Any) -> Any:
         builder.set_data_dirs(context.data_dir, getattr(context, "server_data_dir", None))
     if getattr(context, "event_bus", None) is not None:
         builder.set_event_bus(context.event_bus)
-    return builder.build()
+    result = builder.build()
+    # The flow step docker.container, for the flows plugin (read when it mounts and on server:plugins-changed)
+    from .flow_steps import create_docker_flow_steps
+
+    if getattr(context, "services", None) is not None:
+        context.services.set("flows.steps:docker", create_docker_flow_steps(lambda: result.service))
+    return result

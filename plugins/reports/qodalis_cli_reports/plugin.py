@@ -136,6 +136,10 @@ async def create_plugin(context: Any) -> Any:
         configure(builder)
     result = builder.build()
     await result.start()
+    # The flow step reports.generate, for the flows plugin (read when it mounts and on server:plugins-changed)
+    from .flow_steps import create_reports_flow_steps
+
+    services.set("flows.steps:reports", create_reports_flow_steps(lambda: result.service))
     if callable(context.provide):
         context.provide("reports", result.service)
     else:

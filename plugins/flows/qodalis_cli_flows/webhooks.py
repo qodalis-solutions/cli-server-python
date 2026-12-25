@@ -32,7 +32,7 @@ _SECRET_REF = re.compile(r"\{\{\s*secrets\.([A-Za-z0-9_]+)\s*\}\}\Z")
 
 
 class FlowWebhooks:
-    def __init__(self, store: FlowsStore, clock: Callable[[], datetime], secrets: Optional[Callable[[], Optional[dict[str, Any]]]] = None, wake: Optional[Callable[[], None]] = None,
+    def __init__(self, store: FlowsStore, clock: Callable[[], datetime], secrets: Optional[Callable[[str], Optional[str]]] = None, wake: Optional[Callable[[], None]] = None,
                  on_drop: Optional[Callable[[str], None]] = None, logger: Any = None) -> None:
         self.store, self.clock, self.secrets, self.wake, self.on_drop, self.logger = store, clock, secrets, wake, on_drop, logger
         self._calls: dict[str, list[int]] = {}
@@ -69,8 +69,7 @@ class FlowWebhooks:
         ref = _SECRET_REF.match(value.strip())
         if ref is None:
             return value
-        resolved = (self.secrets() if self.secrets else None) or {}
-        found = resolved.get(ref.group(1))
+        found = self.secrets(ref.group(1)) if self.secrets else None
         if not isinstance(found, str) or found == "":
             raise FlowsError(500, "secret_missing", f"the secret {ref.group(1)} of the webhook is not set")
         return found

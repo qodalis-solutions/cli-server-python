@@ -1,0 +1,65 @@
+"""trigger.webhook: the token endpoint, the public call, signatures, limits, rotation."""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+
+from .flows_actions_helpers import F, SECRET, actions_rig
+
+HOOK = "/api/qcli/flows/hooks"
+
+
+def webhook_flow(**config):
+    return {"schema": 1, "nodes": [{"id": "trigger", "type": "trigger.webhook", "config": config}, {"id": "done", "type": "control.end", "config": {"output": {"got": "{{ trigger.data }}"}}}],
+            "edges": [{"id": "e1", "from": "trigger", "to": "done", "port": "out"}]}
+
+
+def token_of(r, name: str) -> str:
+    assert r.client.post(f"{F}/{name}/enable").status_code == 200
+    body = r.client.get(f"{F}/{name}/webhook").json()
+    assert body["path"] == f"{HOOK}/{body['token']}" and body["url"].endswith(body["path"])
+    return body["token"]
+
+
+def test_a_call_with_the_token_queues_a_run_with_the_body() -> None:
+    with actions_rig() as r:
+        r.publish("hook", webhook_flow())
+        token = token_of(r, "hook")
+        answer = r.client.post(f"{HOOK}/{token}", json={"a": 1}, headers={"authorization": "secret", "x-t": "1"})
+        assert answer.status_code == 202
+        run = r.call(r.flows.service.wait_for_run(__import__("qodalis_cli_flows").SYSTEM_CALLER, answer.json()["runId"], timeout_ms=10_000, poll_ms=20))
+        assert run["status"] == "completed" and run["output"] == {"got": {"a": 1}}
+        assert run["trigger"]["kind"] == "webhook" and "authorization" not in run["trigger"]["headers"] and run["trigger"]["headers"]["x-t"] == "1"
+
+
+def test_an_unknown_token_is_404_and_a_rotated_token_replaces_the_old_one() -> None:
+    with actions_rig() as r:
+        r.publish("hook", webhook_flow())
+        old = token_of(r, "hook")
+        assert r.client.post(f"{HOOK}/{'0' * 64}", json={}).status_code == 404
+        new = r.client.post(f"{F}/hook/webhook/rotate").json()["token"]
+        assert new != old and r.client.post(f"{HOOK}/{old}", json={}).status_code == 404 and r.client.post(f"{HOOK}/{new}", json={}).status_code == 202
+
+
+def test_a_secret_asks_for_the_signature_of_the_body() -> None:
+    with actions_rig() as r:
+        r.publish("hook", webhook_flow(secret="{{ secrets.desk }}"))
+        token = token_of(r, "hook")
+        assert r.client.get(f"{F}/hook/webhook").json()["signed"] is True
+        body = json.dumps({"x": 1}).encode()
+        assert r.client.post(f"{HOOK}/{token}", content=body).status_code == 401
+        sig = "sha256=" + hmac.new(SECRET.encode(), body, hashlib.sha256).hexdigest()
+        assert r.client.post(f"{HOOK}/{token}", content=body, headers={"x-signature": sig}).status_code == 202
+
+
+def test_the_body_is_limited_and_calls_are_rate_limited_and_a_flow_without_a_webhook_has_no_token() -> None:
+    with actions_rig() as r:
+        r.publish("hook", webhook_flow())
+        token = token_of(r, "hook")
+        assert r.client.post(f"{HOOK}/{token}", content=b"x" * (256 * 1024 + 1)).status_code == 413
+        codes = [r.client.post(f"{HOOK}/{token}", json={}).status_code for _ in range(62)]
+        assert 429 in codes
+        r.publish("plain", {"schema": 1, "nodes": [{"id": "trigger", "type": "trigger.manual", "config": {}}], "edges": []})
+        assert r.client.get(f"{F}/plain/webhook").status_code == 400

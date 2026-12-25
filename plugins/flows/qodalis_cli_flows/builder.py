@@ -719,7 +719,7 @@ class CliFlowsBuilder:
         holder["tasks"] = tasks
         impl.task_directory_get = self._task_directory
         impl.task_directory_explicit = self._task_directory_explicit
-        webhooks = FlowWebhooks(store, self._clock, secrets=lambda: service.secret_scope()["secrets"], wake=lambda: worker.wake(0), logger=self._logger)
+        webhooks = FlowWebhooks(store, self._clock, secrets=secrets, wake=lambda: worker.wake(0), logger=self._logger)
         subflows = SubflowService(lambda: service, store, self._logger)
         holder["subflows"] = subflows
         subflow_type = registry.get("control.subflow")
