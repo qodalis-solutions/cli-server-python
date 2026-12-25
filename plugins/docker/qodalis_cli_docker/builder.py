@@ -76,8 +76,12 @@ class CliDockerPlugin:
         return [DockerMcpToolProvider(self.service)]
 
     def dispose(self) -> None:
-        """Called when the server stops: kills the compose processes that still run."""
+        """Called when the server stops: stops the stats sampler and kills the compose processes that still run."""
         self.service.dispose()
+
+    def drain(self) -> None:
+        """Every shutdown of the server: the stats sampler stops."""
+        self.service.stop_sampler()
 
     def set_event_bus(self, bus: Any) -> None:
         self.event_bus = bus
@@ -87,6 +91,7 @@ class CliDockerPlugin:
         and the exec WebSocket joins the server's own sockets (the versioned and the unversioned path)."""
         if self.event_bus is None:
             self.event_bus = getattr(server, "event_bus", None)
+        self.service.start_sampler()  # a no-op without a running loop: the first request starts it
         app = getattr(server, "app", None)
         options = getattr(server, "options", None)
         if app is None or getattr(options, "cli_routes", True) is False:
@@ -130,6 +135,7 @@ class CliDockerBuilder:
         self._exec_check_interval: Optional[float] = None
         self._logger: Optional[logging.Logger] = None
         self._event_bus: Any = None
+        self._sampler: Optional[bool] = None
 
     def set_settings(self, settings: "DockerSettings | Callable[[], DockerSettings]") -> "CliDockerBuilder":
         """The settings, read on every call (a function reading the plugin's config provider)."""
@@ -160,9 +166,10 @@ class CliDockerBuilder:
         new_id: Optional[Callable[[], str]] = None, pull_silence_seconds: Optional[float] = None,
         compose_timeout_seconds: Optional[float] = None, compose_down_timeout_seconds: Optional[float] = None,
         exec_check_interval_seconds: Optional[float] = None, suffix: Optional[Callable[[], str]] = None,
-        progress_tick_seconds: Optional[float] = None,
+        progress_tick_seconds: Optional[float] = None, sampler: Optional[bool] = None,
     ) -> "CliDockerBuilder":
-        """Tests: the pause between the two stats samples, the clock, the operation ids, the hex of the temporary names of a recreate and how a compose file is read."""
+        """Tests: the pause between the two stats samples, the clock, the operation ids, the hex of the temporary names of a recreate, how a compose file is read and whether the stats sampler starts (``False``: tests call ``sample_tick``)."""
+        self._sampler = sampler
         self._stats_gap, self._now, self._new_id, self._pull_silence = stats_gap_seconds, now, new_id, pull_silence_seconds
         self._compose_timeout, self._compose_down_timeout = compose_timeout_seconds, compose_down_timeout_seconds
         self._exec_check_interval = exec_check_interval_seconds
@@ -190,7 +197,9 @@ class CliDockerBuilder:
             stats_gap_seconds=self._stats_gap, pull_silence_seconds=self._pull_silence,
             compose_timeout_seconds=self._compose_timeout, compose_down_timeout_seconds=self._compose_down_timeout, suffix=self._suffix,
             progress_tick_seconds=self._progress_tick, data_dir=self._data_dir, server_data_dir=self._server_data_dir,
+            sampler=self._sampler is not False,
         )
+        service.start_sampler()
         page = docker_page(self._console_dir)
         plugin = CliDockerPlugin(
             prefix=DOCKER_PREFIX,

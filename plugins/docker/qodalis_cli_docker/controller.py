@@ -112,6 +112,7 @@ def _route_class(service: DockerService) -> type[APIRoute]:
                 try:
                     caller = caller_of(request)
                     service.assert_caller(caller)
+                    service.ensure_sampler()
                     if request.method not in ("GET", "HEAD", "OPTIONS"):
                         service.assert_same_site(caller, request.headers.get("origin"), request.headers.get("host"))
                     await _read_body(request)
@@ -204,6 +205,18 @@ def create_docker_router(service: DockerService) -> APIRouter:
         raw = _str(query(request, "ids"))
         ids = [s for s in (p.strip() for p in raw.split(",")) if s] if raw else None
         return await service.stats(host(request), ids)
+
+    @router.get("/stats/history")
+    async def stats_history(request: Request) -> Any:
+        raw = _str(query(request, "ids"))
+        ids = [s for s in (p.strip() for p in raw.split(",")) if s] if raw else None
+        return await service.stats_history(
+            host(request), ids=ids, from_=_str(query(request, "from")), to=_str(query(request, "to")), step=_str(query(request, "step")),
+        )
+
+    @router.get("/events/summary")
+    async def events_summary(request: Request) -> Any:
+        return await service.events_summary(host(request), _str(query(request, "hours")))
 
     @router.get("/images")
     async def images(request: Request) -> Any:
