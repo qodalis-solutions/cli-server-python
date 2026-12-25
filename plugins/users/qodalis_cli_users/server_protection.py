@@ -65,7 +65,9 @@ HTTP_RULES: list[Rule] = [
     # Checking a job's YAML and writing a definition as YAML change nothing: reading is enough
     (re.compile(r"^/api/(v1/)?qcli/jobs/definitions/yaml(/check)?/?$"), frozenset({"POST"}), "jobs:read"),
     # Writing a definition (create, update, delete, restore, import) is jobs:edit; testing one is a run, so jobs:manage
-    (re.compile(r"^/api/(v1/)?qcli/jobs/definitions(?:/(?!yaml(?:/check)?/?$)(?![^/]+/test/?$).*)?$"), frozenset({"POST", "PUT", "PATCH", "DELETE"}), "jobs:edit"),
+    # Only POST .../definitions/<name>/test is a test run (a job named test is written with jobs:edit like any other)
+    (re.compile(r"^/api/(v1/)?qcli/jobs/definitions/[^/]+/test/?$"), frozenset({"POST"}), "jobs:manage"),
+    (re.compile(r"^/api/(v1/)?qcli/jobs/definitions(?:/(?!yaml(?:/check)?/?$).*)?$"), frozenset({"POST", "PUT", "PATCH", "DELETE"}), "jobs:edit"),
     (re.compile(r"^/api/(v1/)?qcli/jobs(/.*)?$"), frozenset({"GET", "HEAD"}), "jobs:read"),
     (re.compile(r"^/api/(v1/)?qcli/jobs(/.*)?$"), None, "jobs:manage"),
     # Audit plugin (the users plugin mounts it).
