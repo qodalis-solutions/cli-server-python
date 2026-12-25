@@ -74,7 +74,7 @@ async def create_plugin(context: Any) -> Any:
         context.logger.warning("cache-redis: no Redis url (setting url or QCLI_CACHE_REDIS_URL): the cache stays in memory")
         missing = provider.missing_required()
         return context.needs_configuration(missing or ["url"])
-    wanted = os.environ.get("QCLI_CACHE_BACKEND", "").strip().lower()
+    wanted = (getattr(context, "cache_backend", "") or os.environ.get("QCLI_CACHE_BACKEND", "")).strip().lower()
     mode = wanted if wanted in ("redis", "hybrid") else "redis" if text("mode") == "redis" else "hybrid"
     redis = RedisCacheStore(**({"client": client} if client is not None else {"url": url}), key_prefix=cache_key_prefix(text("keyPrefix"), getattr(context, "deployment_id", "") or ""))
     store = redis if mode == "redis" else HybridCacheStore(redis, MemoryCacheStore(max_entries=HYBRID_FRONT_ENTRIES))
