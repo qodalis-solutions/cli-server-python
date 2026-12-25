@@ -41,6 +41,7 @@ from .registries import (
     to_registry,
 )
 from .settings import DockerSettings
+from .stats_history import EventCounter, StatsHistory, StatsInputError, effective_interval, parse_summary_hours
 from qodalis_cli_server_abstractions import split_shell_words
 from .shapes import (
     BUILTIN_NETWORKS,
@@ -108,6 +109,11 @@ UNPROTECTED_TEXT = "the Docker plugin needs a protected server (sign-in); see it
 MAX_RUNNING_OPERATIONS = 5
 MAX_STATS_IDS = 100
 STATS_AT_A_TIME = 10
+#: After this many failed ticks in a row a host is tried only every ``max(interval, 300)`` seconds.
+SAMPLER_FAILURES = 3
+SAMPLER_BACKOFF_SECONDS = 300
+#: How often the sampler looks at the two stats settings and the host list (a change restarts it).
+SAMPLER_WATCH_SECONDS = 5
 
 
 def as_caller(caller: Caller) -> DockerCaller:
@@ -138,6 +144,22 @@ class HostContext:
     def __init__(self, name: str, client: EngineClient) -> None:
         self.name = name
         self.client = client
+
+
+class HostSampler:
+    """What the sampler keeps of one host."""
+
+    def __init__(self, history_hours: int) -> None:
+        self.history = StatsHistory(history_hours)
+        self.counter = EventCounter(history_hours)
+        #: The raw engine sample of each container of the previous tick.
+        self.previous: dict[str, Any] = {}
+        self.running = False
+        self.failures = 0
+        #: ``t`` of the last attempt, and the ``until`` of the last events read that worked.
+        self.last_attempt: Optional[int] = None
+        self.last_events_until: Optional[int] = None
+        self.task: Optional["asyncio.Task[Any]"] = None
 
 
 class OperationRecord:
@@ -270,7 +292,9 @@ class DockerService:
         pull_silence_seconds: Optional[float] = None, compose_timeout_seconds: Optional[float] = None,
         compose_down_timeout_seconds: Optional[float] = None, suffix: Optional[Callable[[], str]] = None,
         progress_tick_seconds: Optional[float] = None, data_dir: Optional[str] = None, server_data_dir: Optional[str] = None,
+        sampler: bool = True,
     ) -> None:
+        self._sampler_allowed = sampler
         self._data_dir = data_dir
         self._server_data_dir = server_data_dir
         #: The registry logins (``<plugin data dir>/registries.json``).
@@ -303,6 +327,12 @@ class DockerService:
         self._busy_stacks: set[str] = set()
         #: ``<host>/<name>`` and ``<host>/#<id>`` of the containers a running create or update works on: no change touches them.
         self._locks: dict[str, int] = {}
+        # the stats sampler (Overview charts)
+        self._samplers: dict[str, HostSampler] = {}
+        self._sampler_key: Optional[str] = None
+        self._sampler_started = False
+        self._sampler_loop: Optional[asyncio.AbstractEventLoop] = None
+        self._sampler_watch: Optional["asyncio.Task[Any]"] = None
 
     @property
     def progress_tick(self) -> float:
@@ -703,6 +733,246 @@ class DockerService:
         for i in range(0, len(targets), STATS_AT_A_TIME):
             stats.extend(await asyncio.gather(*(two_samples(c) for c in targets[i:i + STATS_AT_A_TIME])))
         return {"host": h.name, "at": self._iso(), "stats": _sorted(list(stats), lambda s: s["name"])}
+
+    # -- stats history and events summary (the Overview) ------------------------------------------------------------
+
+    @property
+    def _stats_interval(self) -> int:
+        value = self.settings.stats_interval_seconds
+        return effective_interval(30 if value is None else value)
+
+    @property
+    def _history_hours(self) -> int:
+        try:
+            n = math.floor(float(self.settings.stats_history_hours))
+        except (TypeError, ValueError, OverflowError):
+            return 24
+        return min(168, max(1, n))
+
+    def _now_seconds(self) -> int:
+        return math.floor(self._now().timestamp())
+
+    def _sampler_of(self, name: str) -> HostSampler:
+        """The sampler's state of a host (created on first use)."""
+        state = self._samplers.get(name)
+        if state is None:
+            state = HostSampler(self._history_hours)
+            self._samplers[name] = state
+        return state
+
+    def start_sampler(self) -> None:
+        """Starts the sampler with the plugin: one task per host, restarted (with empty buffers) when a stats setting or the host
+        list changes.  Without a running event loop the first request starts it (:meth:`ensure_sampler`).  Never raises."""
+        if not self._sampler_allowed:
+            return
+        self._sampler_started = True
+        self._sampler_key = None
+        self.ensure_sampler()
+
+    def ensure_sampler(self) -> None:
+        """Starts the sampler's tasks on the running loop when it was asked to start and they do not run yet.  Never raises."""
+        if not self._sampler_started:
+            return
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        try:
+            if self._sampler_loop is not loop:
+                # another loop (a restart in tests): the old tasks died with their loop
+                self._sampler_loop = loop
+                self._sampler_watch = None
+                self._samplers.clear()
+                self._sampler_key = None
+            if self._sampler_watch is None or self._sampler_watch.done():
+                self._sampler_watch = loop.create_task(self._watch_sampler())
+            self._sync_sampler()
+        except Exception as err:  # noqa: BLE001 - starting the sampler never fails the plugin
+            self._log.warning("docker: the stats sampler did not start: %s", _message(err))
+
+    def stop_sampler(self) -> None:
+        """Stops the sampler's tasks and forgets its buffers (the server shuts down)."""
+        self._sampler_started = False
+        self._cancel_sampler_tasks(watch=True)
+        self._samplers.clear()
+        self._sampler_key = None
+
+    def sampler_timers(self) -> list[str]:
+        """The hosts whose sampler task runs (tests)."""
+        return sorted(name for name, state in self._samplers.items() if state.task is not None and not state.task.done())
+
+    def _cancel_sampler_tasks(self, watch: bool = False) -> None:
+        current = None
+        try:
+            current = asyncio.current_task()
+        except RuntimeError:
+            pass
+        tasks = [state.task for state in self._samplers.values() if state.task is not None]
+        if watch and self._sampler_watch is not None:
+            tasks.append(self._sampler_watch)
+            self._sampler_watch = None
+        for task in tasks:
+            if task is not current:
+                try:
+                    task.cancel()
+                except RuntimeError:  # its loop is closed
+                    pass
+
+    async def _watch_sampler(self) -> None:
+        while True:
+            await asyncio.sleep(SAMPLER_WATCH_SECONDS)
+            self._sync_sampler()
+
+    def _sync_sampler(self) -> None:
+        """Applies a change of ``statsIntervalSeconds``, ``statsHistoryHours`` or of the hosts: empty buffers, new tasks.  A setting
+        that cannot be read (or a host list that is not valid) means no sampling until it is; this never raises."""
+        try:
+            interval = self._stats_interval
+            hosts = list(self.host_configs())
+            key = json.dumps([interval, self._history_hours, hosts])
+        except Exception as err:  # noqa: BLE001
+            self._warn_once("sampler-settings", f"docker: the stats sampler is paused until the settings can be read: {_message(err)}")
+            if self._sampler_key is not None:
+                self._cancel_sampler_tasks()
+                self._samplers.clear()
+                self._sampler_key = None
+            return
+        if key == self._sampler_key:
+            return
+        self._cancel_sampler_tasks()
+        self._samplers.clear()
+        self._sampler_key = key
+        if not interval or not self._sampler_started:
+            return
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            self._sampler_key = None  # no loop: the next call with one starts the tasks
+            return
+        for name in hosts:
+            state = self._sampler_of(name)
+            state.task = loop.create_task(self._sample_forever(name, state, interval))
+
+    async def _sample_forever(self, name: str, state: HostSampler, interval: int) -> None:
+        while True:
+            await asyncio.sleep(interval)
+            if self._samplers.get(name) is not state:
+                return  # replaced by a restart of the sampler
+            try:
+                await self.sample_tick(name)
+            except Exception as err:  # noqa: BLE001 - nothing throws out of the sampler's task
+                self._log.debug("docker: stats tick of %s failed: %s", name, _message(err))
+
+    async def sample_tick(self, host_name: Optional[str] = None) -> str:
+        """One tick of a host's sampler (the task calls it; tests call it directly): one engine sample of each running, visible
+        container, a point for those with a previous sample, then the events since the previous tick.  A failing tick records
+        nothing and never throws; after 3 failures in a row the host is tried only every ``max(interval, 300)`` seconds.
+        Answers ``ok``, ``failed``, ``skipped`` or ``off``."""
+        interval = self._stats_interval
+        if not interval:
+            return "off"
+        h = self.host(host_name)
+        self._sync_sampler()
+        state = self._sampler_of(h.name)
+        t = self._now_seconds()
+        if state.running:
+            return "skipped"
+        if state.failures >= SAMPLER_FAILURES and state.last_attempt is not None and t < state.last_attempt + max(interval, SAMPLER_BACKOFF_SECONDS):
+            return "skipped"
+        state.running = True
+        state.last_attempt = t
+        try:
+            try:
+                running = [c for c in self._visible(await self._all_raw_containers(h, False)) if c.get("State") == "running"]
+            except Exception:  # noqa: BLE001 - an unreachable host is a failed tick
+                state.failures += 1
+                return "failed"
+            state.failures = 0
+            current: dict[str, Any] = {}
+            samples: list[dict[str, Any]] = []
+
+            async def one(c: dict[str, Any]) -> None:
+                try:
+                    raw = await h.client.json("GET", f"/containers/{c['Id']}/stats", query={"stream": 0, "one-shot": 1}, timeout=30)
+                    current[c["Id"]] = raw
+                    before = state.previous.get(c["Id"])
+                    if before:
+                        samples.append(map_stats(c["Id"], container_name(c), before or {}, raw or {}))
+                except Exception:  # noqa: BLE001 - a container that stopped between the list and the sample: no point, no remembered sample
+                    pass
+
+            for i in range(0, len(running), STATS_AT_A_TIME):
+                await asyncio.gather(*(one(c) for c in running[i:i + STATS_AT_A_TIME]))
+            state.previous = current
+            state.history.tick(t, samples)
+            await self._count_events(h, state, t)
+            return "ok"
+        finally:
+            state.running = False
+
+    async def _count_events(self, h: HostContext, state: HostSampler, t: int) -> None:
+        """Reads the engine's events of the seconds after the previous read up to ``t - 1`` and counts them; a failed read
+        leaves them for the next tick."""
+        since = t - self._history_hours * 3600 if state.last_events_until is None else state.last_events_until + 1
+        until = t - 1
+        if until < since:
+            return
+        try:
+            events, hidden = await self._read_counted_events(h, since, until)
+            state.counter.add(events, hidden)
+            state.counter.drop(t)
+            state.last_events_until = until
+        except Exception:  # noqa: BLE001 - the next tick reads from the same ``since``
+            pass
+
+    async def _read_counted_events(self, h: HostContext, since: int, until: int) -> tuple[list[dict[str, Any]], list[str]]:
+        """The counted-event candidates between two instants (epoch seconds) and the ids of the hidden containers."""
+        res = await h.client.request("GET", "/events", query={"since": since, "until": until}, timeout=30)
+        hidden = await self._hidden_ids(h)
+        events: list[dict[str, Any]] = []
+        for e in self._parse_events(res.body.decode("utf-8", "replace")):
+            when = parse_time(e["time"]) if e["time"] else None
+            if when is None or self._is_hidden_event(e, hidden):
+                continue
+            events.append({"time": math.floor(when), "type": e["type"], "action": e["action"], "id": e["id"], "attributes": e["attributes"]})
+        return events, list(hidden)
+
+    async def stats_history(
+        self, host_name: Optional[str] = None, *, ids: Optional[list[str]] = None, from_: Optional[str] = None, to: Optional[str] = None,
+        step: Optional[str] = None,
+    ) -> dict[str, Any]:
+        """``GET /stats/history``: the answer of the host's history buffer (CONTRACT.md section 4)."""
+        if ids and len(ids) > MAX_STATS_IDS:
+            raise DockerError(400, f"too many ids ({MAX_STATS_IDS} at most)")
+        h = self.host(host_name)
+        self._sync_sampler()
+        state = self._sampler_of(h.name)
+        try:
+            answer = state.history.answer({"ids": ids, "from": from_, "to": to, "step": step}, self._now_seconds(), self._stats_interval)
+        except StatsInputError as err:
+            raise DockerError(400, str(err)) from err
+        return {"host": h.name, **answer}
+
+    async def events_summary(self, host_name: Optional[str] = None, hours: Optional[str] = None) -> dict[str, Any]:
+        """``GET /events/summary``: counted container events per hour (the sampler's counter, or on demand when it is off)."""
+        h = self.host(host_name)
+        self._sync_sampler()
+        on = self._stats_interval > 0
+        keep = self._history_hours
+        limit = keep if on else min(24, keep)
+        try:
+            count = parse_summary_hours(hours, limit, 24)
+        except StatsInputError as err:
+            raise DockerError(400, str(err)) from err
+        now = self._now_seconds()
+        if on:
+            return {"host": h.name, **self._sampler_of(h.name).counter.summary(now, count)}
+        # the sampler is off: count the engine's events of the whole hours of the window now
+        first = math.floor(now / 3600) * 3600 - (count - 1) * 3600
+        events, hidden = await self._read_counted_events(h, first, now)
+        counter = EventCounter(count)
+        counter.add(events, hidden)
+        return {"host": h.name, **counter.summary(now, count)}
 
     # -- info, disk usage, events -----------------------------------------------------------------------------------
 
@@ -2629,7 +2899,8 @@ class DockerService:
         )
 
     def dispose(self) -> None:
-        """Kills the compose processes that run now (the server stops)."""
+        """Stops the stats sampler and kills the compose processes that run now (the server stops)."""
+        self.stop_sampler()
         for proc in list(self._compose_processes):
             cmp._kill_group(proc)
         self._compose_processes.clear()
