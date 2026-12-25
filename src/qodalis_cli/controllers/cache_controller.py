@@ -8,7 +8,7 @@ from typing import Any, Callable, Optional
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
-from ..cache import CliCache
+from ..cache import CliCache, is_private_cache_key
 from ..paging import parse_page_required
 from ..security import auth_can, get_auth_context
 
@@ -61,6 +61,9 @@ def create_cache_router(cache: CliCache, audit: Optional[Callable[[str, str], No
             return invalid(str(err))
         if found is None:
             return JSONResponse({"error": "cache entry not found", "code": "not_found"}, status_code=404)
+        # An answer kept for one token is private: it exists and has a size, its value stays in the cache
+        if is_private_cache_key(found["key"]):
+            return {**found, "value": "", "private": True}
         truncated = len(found["value"]) > MAX_VALUE_CHARS
         return {**found, "value": found["value"][:MAX_VALUE_CHARS] if truncated else found["value"], **({"truncated": True} if truncated else {})}
 

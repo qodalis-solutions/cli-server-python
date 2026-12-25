@@ -7,6 +7,7 @@ import asyncio
 import copy
 import json
 import logging
+import re
 import time
 from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable, Optional
@@ -30,6 +31,11 @@ from qodalis_cli_server_abstractions.cache import (
 logger = logging.getLogger("qodalis_cli.cache")
 
 LOCAL_SUFFIX = " (local)"
+
+
+def is_private_cache_key(key: str) -> bool:
+    """An answer kept for one caller (the public API's per-token response cache, key ``http:...|token:<id>``): its value is never shown (contract 22)."""
+    return key.startswith("http:") and re.search(r"\|token:[^|]*$", key) is not None
 
 
 def _now_ms() -> float:
