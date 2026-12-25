@@ -131,7 +131,7 @@ def test_it_declares_its_events_and_permissions_in_the_catalog() -> None:
         assert all(e["group"] == "Flows" and e["source"] for e in types)
         assert next(e for e in types if e["type"] == "flow:created")["permission"] == "flows:read"
         perms = sorted(p.name for p in r.cli.builder.permissions.all() if p.name.startswith("flows:"))
-        assert perms == sorted(ALL)
+        assert perms == sorted([*ALL, "flows:tasks"])
 
 
 def test_the_console_page_is_registered_with_its_overview_card_and_palette_widgets_and_search(tmp_path) -> None:

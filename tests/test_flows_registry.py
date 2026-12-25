@@ -14,6 +14,7 @@ TABLE = {
     "trigger.manual": ("trigger", ["out"], [], []),
     "trigger.event": ("trigger", ["out"], ["event"], []),
     "trigger.schedule": ("trigger", ["out"], ["cron"], []),
+    "trigger.webhook": ("trigger", ["out"], [], []),
     "control.set": ("control", ["out"], ["values"], []),
     "control.if": ("control", ["true", "false"], ["condition"], []),
     "control.switch": ("control", ["default"], ["value", "cases"], []),
@@ -24,6 +25,11 @@ TABLE = {
     "action.http": ("action", ["out"], ["url"], ["http:request"]),
     "action.publishEvent": ("action", ["out"], ["event"], ["events:publish"]),
     "action.notify": ("action", ["out"], ["title", "message"], []),
+    "action.log": ("action", ["out"], ["message"], []),
+    "control.assert": ("control", ["out"], ["condition"], []),
+    "control.subflow": ("control", ["out"], ["flow"], ["flows:run"]),
+    "control.loop": ("control", ["each", "done"], ["items"], []),
+    "control.waitForEvent": ("control", ["out", "timeout"], ["event", "timeout"], []),
 }
 
 
@@ -46,16 +52,19 @@ def test_group_ports_required_fields_and_required_permissions(step_type):
 
 
 def test_control_steps_are_inline_pure_and_actions_are_not():
-    for step_type in ["control.set", "control.if", "control.switch", "control.end", "control.fail"]:
+    for step_type in ["control.set", "control.if", "control.switch", "control.end", "control.fail", "action.log", "control.assert", "control.loop"]:
         assert registry.get(step_type).inline is True, step_type
-    for step_type in ["control.wait", "action.command", "action.http", "action.publishEvent", "action.notify"]:
+    for step_type in ["control.wait", "control.subflow", "control.waitForEvent", "action.command", "action.http", "action.publishEvent", "action.notify"]:
         assert registry.get(step_type).inline is None, step_type
 
 
 def test_the_control_steps_carry_their_executor_triggers_and_actions_only_metadata_until_the_action_steps_are_built():
     for entry in registry.catalog():
         execute = registry.get(entry["type"]).execute
-        if entry["group"] == "control":
+        # the subflow and the event wait get their executor from the plugin (they need its services); ``action.log`` is pure
+        if entry["type"] in ("control.subflow", "control.waitForEvent"):
+            assert execute is None, entry["type"]
+        elif entry["group"] == "control" or entry["type"] == "action.log":
             assert callable(execute), entry["type"]
         else:
             assert execute is None, entry["type"]

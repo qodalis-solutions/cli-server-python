@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Sequence
 
@@ -27,12 +27,17 @@ from .service import FlowsService
 from .sources import FlowSources, flow_directory, flow_files, package_flows, plugin_sources_from_services
 from .steps.registry import BuiltInStepDeps, FlowStepRegistry, register_built_in_steps
 from .store import FlowsStore
+from .subflow import SubflowService
+from .tasks.service import FlowTasksService, TaskDirectory, users_directory
+from .tasks.step import create_task_step
+from .wait_for_event import EventWaiters
+from .webhooks import HOOKS_PREFIX, FlowWebhooks, create_hooks_router
 from .triggers import FlowTriggers
 from .worker import FlowWorker
 
 __all__ = ["CliFlowsBuilder", "CliFlowsPlugin", "DEFAULT_FLOWS_SETTINGS", "FLOWS_PREFIX", "PRUNE_JOB_ID", "check_step_name"]
 
-DEFAULT_FLOWS_SETTINGS: dict[str, Any] = {"maxRunSeconds": 86_400, "runRetentionDays": 30, "workerIntervalMs": 2000, "maxParallelRuns": 10, "httpAllowedHosts": []}
+DEFAULT_FLOWS_SETTINGS: dict[str, Any] = {"maxRunSeconds": 86_400, "maxRunDays": 30, "maxRunSteps": 10_000, "runRetentionDays": 30, "workerIntervalMs": 2000, "maxParallelRuns": 10, "httpAllowedHosts": []}
 PRUNE_JOB_ID = "flows:prune-runs"
 DAY_MS = 86_400_000
 SettingsFn = Callable[[], Dict[str, Any]]
@@ -160,6 +165,8 @@ class CliFlowsPlugin:
     router: APIRouter
     service: FlowsService
     actions: FlowActionsService
+    tasks: FlowTasksService
+    webhooks: FlowWebhooks
     registry: FlowStepRegistry
     store: FlowsStore
     worker: FlowWorker
@@ -170,6 +177,9 @@ class CliFlowsPlugin:
     #: Any signed-in caller with ``flows:read`` reaches the API; the service checks ``edit``, ``publish``, ``run`` and ``admin`` per action.
     route_permissions: List[Any] = field(default_factory=list)
     permissions: List[Dict[str, str]] = field(default_factory=list)
+    #: The signed link of a webhook (public, outside the versioned API): ``(prefix, router)``.
+    extra_routers: List[Any] = field(default_factory=list)
+    public_cli_routes: List[str] = field(default_factory=list)
     console_pages: List[Any] = field(default_factory=list)
     attention_providers: List[Any] = field(default_factory=list)
     _impl: Any = field(default=None, repr=False)
@@ -181,7 +191,7 @@ class CliFlowsPlugin:
             from .mcp_tools import FlowsMcpToolProvider
         except ImportError:  # without the server package
             return []
-        return [FlowsMcpToolProvider(self.service, self.actions)]
+        return [FlowsMcpToolProvider(self.service, self.actions, self.tasks)]
 
     def set_event_bus(self, bus: Any) -> None:
         self._impl.set_event_bus(bus)
@@ -208,6 +218,7 @@ class CliFlowsPlugin:
             if not services.has("flows"):
                 services.set("flows", self.service)
             self.use_services(services)
+            self._impl.use_users_directory(services)
         perms = getattr(builder, "permissions", None)
         if perms is not None and self._impl.permissions.catalog is None:
             self.set_permission_catalog(perms.all)
@@ -238,6 +249,26 @@ class CliFlowsPlugin:
 
     async def dispose(self) -> None:
         await self._impl.dispose()
+
+
+def _on_run_end(holder: dict[str, Any], logger: Any, run: dict[str, Any], flags: dict[str, bool]) -> Any:
+    """A run ended: its open tasks are cancelled, the run that waits for it is told and the runs it waits for are cancelled."""
+
+    async def go() -> None:
+        if flags.get("task") and holder.get("tasks") is not None:
+            try:
+                await holder["tasks"].cancel_for_run(run["id"])
+            except Exception as err:  # noqa: BLE001
+                if logger:
+                    logger.warning("flows: closing the tasks of run %s: %s", run["id"], err)
+        if holder.get("subflows") is not None:
+            try:
+                await holder["subflows"].on_run_end(run, flags)
+            except Exception as err:  # noqa: BLE001
+                if logger:
+                    logger.warning("flows: after the run %s ended: %s", run["id"], err)
+
+    return go()
 
 
 class _ActionFlows:
@@ -287,7 +318,23 @@ class _Impl:
         self._prune_job = False
         self.sources: FlowSources
         self.actions: FlowActionsService
+        self.tasks: FlowTasksService
+        self.waiters: EventWaiters
+        self.task_sweep: float = 30.0
+        self.task_directory_get: Callable[[], Optional[TaskDirectory]] = lambda: None
+        self.task_directory_explicit = False
+        self._users_directory: Optional[Callable[[], Optional[TaskDirectory]]] = None
         self.action_refresh: float = 30.0
+
+    def task_directory(self) -> Optional[TaskDirectory]:
+        """The directory tasks use: the host's own, else the users plugin's (found in the server's services)."""
+        if self.task_directory_explicit or self._users_directory is None:
+            return self.task_directory_get()
+        return self._users_directory()
+
+    def use_users_directory(self, services: Any) -> None:
+        if not self.task_directory_explicit:
+            self._users_directory = lambda: users_directory(services)
 
     def plugins_changed(self) -> None:
         """The steps and the definition sources other plugins share are read again (the sources load in the background)."""
@@ -312,7 +359,9 @@ class _Impl:
     async def _do_start(self) -> None:
         await self.store.ready()
         # The custom actions are registered before the sources load: a flow in a file may use one
+        self.tasks.start(self.task_sweep)
         await self.actions.start(self.action_refresh)
+        await self.waiters.start()
         # The definition sources load once the store is ready; a fault of a source with fail_on_error fails the start (nothing runs then)
         await self.sources.start()
         if not self.background:
@@ -359,6 +408,8 @@ class _Impl:
 
     async def _do_dispose(self) -> None:
         self.actions.dispose()
+        self.tasks.dispose()
+        self.waiters.dispose()
         if self._start is not None:
             await asyncio.gather(self._start, return_exceptions=True)
         if self._unsubscribe:
@@ -409,6 +460,9 @@ class CliFlowsBuilder:
         self._code_flows: list[Any] = []
         self._code_actions: list[Any] = []
         self._action_refresh_seconds: float = 30.0
+        self._task_directory: Callable[[], Optional[TaskDirectory]] = lambda: None
+        self._task_directory_explicit = False
+        self._task_sweep_seconds: float = 30.0
         self._definition_sources: list[Any] = []
         self._state_dir: Optional[str] = None
         self._settings_sources: Optional[Callable[[], dict[str, Any]]] = None
@@ -516,6 +570,17 @@ class CliFlowsBuilder:
         """A flow written in code: YAML text or an object in the document form (``name``, ``title``, ``steps``, ...).  Read-only in the
         Console (origin ``code``, source ``code``)."""
         self._code_flows.append(yaml_or_object)
+        return self
+
+    def set_task_directory(self, directory: Callable[[], Optional[TaskDirectory]]) -> "CliFlowsBuilder":
+        """What the users plugin knows that tasks need (the groups of an account, the people of users and groups); without it tasks match by user and permission only."""
+        self._task_directory = directory
+        self._task_directory_explicit = True
+        return self
+
+    def set_task_sweep(self, seconds: float) -> "CliFlowsBuilder":
+        """How often tasks are looked at for expiry and reminders (30 s by default; tests).  0 turns the timer off."""
+        self._task_sweep_seconds = seconds
         return self
 
     def add_action(self, definition: Any) -> "CliFlowsBuilder":
@@ -635,6 +700,7 @@ class CliFlowsBuilder:
         holder: dict[str, Any] = {}
         engine = FlowEngine(store, registry, compiled, self._clock, bus, {}, logger=self._logger, secrets=secrets, wake=lambda ms: holder["worker"].wake(ms))
         engine.settings = live
+        engine.on_run_end = lambda run, flags: _on_run_end(holder, self._logger, run, flags)
         worker = FlowWorker(store, engine, self._clock, {}, lambda flow_id: holder["triggers"].index.limits(flow_id) or compiled.max_concurrent_runs(flow_id), logger=self._logger)
         worker.settings = live
         triggers = FlowTriggers(store, bus, self._clock, scheduler=scheduler, logger=self._logger, audit=self._audit, wake=lambda: worker.wake())
@@ -649,6 +715,23 @@ class CliFlowsBuilder:
         for action in self._code_actions:
             actions.add_code(action)
         impl.actions, impl.action_refresh = actions, self._action_refresh_seconds
+        tasks = FlowTasksService(store, service.signal, bus, audit=self._audit, notifications=self._notifications, directory=lambda: impl.task_directory(), logger=self._logger, clock=self._clock)
+        holder["tasks"] = tasks
+        impl.task_directory_get = self._task_directory
+        impl.task_directory_explicit = self._task_directory_explicit
+        webhooks = FlowWebhooks(store, self._clock, secrets=lambda: service.secret_scope()["secrets"], wake=lambda: worker.wake(0), logger=self._logger)
+        subflows = SubflowService(lambda: service, store, self._logger)
+        holder["subflows"] = subflows
+        subflow_type = registry.get("control.subflow")
+        if subflow_type is not None:
+            registry.register(replace(subflow_type, execute=subflows.execute), "flows")
+        waiters = EventWaiters(lambda: service, store, bus, self._clock, self._logger)
+        wait_type = registry.get("control.waitForEvent")
+        if wait_type is not None:
+            registry.register(replace(wait_type, execute=waiters.execute), "flows")
+        service.set_actor_matcher(tasks.matches)
+        registry.register(create_task_step(tasks), "flows")
+        impl.tasks, impl.waiters, impl.task_sweep = tasks, waiters, self._task_sweep_seconds
         sources = FlowSources(service, store, publish=lambda t, d, a: service.bus.publish(t, d, a), notifications=self._notifications, logger=self._logger, clock=self._clock,
                               state_dir=self._state_dir, watch_debounce_ms=self._source_debounce_ms, timer=self._source_timer)
         holder["sources"] = sources
@@ -669,9 +752,10 @@ class CliFlowsBuilder:
 
         page = flows_page(self._console_dir)
         return CliFlowsPlugin(
-            prefix=FLOWS_PREFIX, router=create_flows_router(service, registry, store.ready, actions), service=service, actions=actions, registry=registry, store=store,
-            worker=worker, triggers=triggers, sources=sources, module=_FlowsModule(CliFlowsCommandProcessor(service, actions)),
-            route_permissions=[CliRoutePermission(FLOWS_PREFIX, P.read, P.read)],
+            prefix=FLOWS_PREFIX, router=create_flows_router(service, registry, store.ready, actions, tasks, webhooks), service=service, actions=actions, tasks=tasks, webhooks=webhooks, registry=registry, store=store,
+            worker=worker, triggers=triggers, sources=sources, module=_FlowsModule(CliFlowsCommandProcessor(service, actions, tasks)),
+            route_permissions=[CliRoutePermission(FLOWS_PREFIX, P.read, P.read), CliRoutePermission(f"{FLOWS_PREFIX}/tasks", P.tasks, P.tasks)],
+            extra_routers=[(HOOKS_PREFIX, create_hooks_router(webhooks))], public_cli_routes=[f"{HOOKS_PREFIX}/*"],
             permissions=[dict(p) for p in FLOWS_PERMISSION_ENTRIES], console_pages=[page] if page else [],
             attention_providers=[FlowsAttentionProvider(store, triggers, sources)], _impl=impl,
         )

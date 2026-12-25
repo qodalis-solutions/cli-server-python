@@ -41,8 +41,12 @@ def settings() -> list[CliConfigSettingDefinition]:
                                    type="enum", default="code", validation=CliConfigValidation(options=["code", "seed"])),
         CliConfigSettingDefinition(key="httpAllowedHosts", label="HTTP allowed hosts", description="Hosts the action.http step may call besides public addresses (private networks are blocked unless listed)",
                                    type="string[]", default=[]),
-        CliConfigSettingDefinition(key="maxRunSeconds", label="Max run seconds", description="A run older than this fails with run_timeout",
+        CliConfigSettingDefinition(key="maxRunSeconds", label="Max run seconds", description="A run that was active (since it started or was last resumed after a wait or a task) for longer than this ends timed_out",
                                    type="number", default=DEFAULT_FLOWS_SETTINGS["maxRunSeconds"], validation=CliConfigValidation(min=1, max=31_536_000)),
+        CliConfigSettingDefinition(key="maxRunDays", label="Max run days", description="A run older than this, waits included, ends timed_out; a task due time or wait longer than this is an issue when a flow is published",
+                                   type="number", default=DEFAULT_FLOWS_SETTINGS["maxRunDays"], validation=CliConfigValidation(min=1, max=365)),
+        CliConfigSettingDefinition(key="maxRunSteps", label="Max run steps", description="The steps one run may enter (each pass of a loop counts); a run over it fails with step_limit",
+                                   type="number", default=DEFAULT_FLOWS_SETTINGS["maxRunSteps"], validation=CliConfigValidation(min=10, max=100_000)),
         CliConfigSettingDefinition(key="runRetentionDays", label="Run retention days", description="Finished runs are deleted after this many days (a daily job)",
                                    type="number", default=DEFAULT_FLOWS_SETTINGS["runRetentionDays"], validation=CliConfigValidation(min=1, max=3650)),
         CliConfigSettingDefinition(key="workerIntervalMs", label="Worker interval ms", description="How often the worker looks for runs that are due",
@@ -90,7 +94,7 @@ async def create_plugin(context: Any) -> Any:
         value = provider.value("settings", "httpAllowedHosts")
         return [str(h) for h in value if isinstance(h, str)] if isinstance(value, list) else []
 
-    builder.set_settings(lambda: {"maxRunSeconds": number("maxRunSeconds"), "runRetentionDays": number("runRetentionDays"),
+    builder.set_settings(lambda: {"maxRunSeconds": number("maxRunSeconds"), "maxRunDays": number("maxRunDays"), "maxRunSteps": number("maxRunSteps"), "runRetentionDays": number("runRetentionDays"),
                                   "workerIntervalMs": number("workerIntervalMs"), "maxParallelRuns": number("maxParallelRuns"), "httpAllowedHosts": hosts()})
     builder.set_executor(lambda: service(COMMANDS_EXECUTOR_SERVICE))
     builder.set_event_catalog(lambda: service("events.catalog"))

@@ -521,7 +521,13 @@ class FlowTriggers:
         if (limits["overlap"] == "skip" and counts["queued"] + counts["active"] >= limits["maxConcurrentRuns"]) or counts["queued"] >= limits["maxQueued"]:
             self._drop(row)
             return None
-        run = self._new_run(row, iso_utc(now), f"schedule:{flow_id}:{scheduled_at}", {"kind": "schedule", "scheduledAt": scheduled_at}, {"scheduledAt": scheduled_at}, str(uuid.uuid4()), 0)
+        # The fixed input of the trigger is in the published document: one read per occurrence (a schedule fires rarely)
+        version = await self.store.get_version(flow_id, row["publishedVersion"])
+        trigger_node = next((n for n in (version["definition"]["nodes"] if version else []) if n.get("id") == "trigger"), None)
+        configured = (trigger_node or {}).get("config", {}).get("input")
+        fixed = configured if isinstance(configured, dict) else {}
+        run = self._new_run(row, iso_utc(now), f"schedule:{flow_id}:{scheduled_at}", {"kind": "schedule", "scheduledAt": scheduled_at, "input": {**fixed, "scheduledAt": scheduled_at}},
+                            {**fixed, "scheduledAt": scheduled_at}, str(uuid.uuid4()), 0)
         if not await self.store.insert_run(run):
             return None
         if self.wake:

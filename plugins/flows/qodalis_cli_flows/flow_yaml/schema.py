@@ -41,6 +41,12 @@ def _wiring_schema(step_type: str) -> Json:
             out["cases"] = {"type": "object", "description": "case: step id or end, in order", "additionalProperties": {"type": "string"}}
         elif key == "default":
             out["default"] = _target("The step when no case matches: a step id or end")
+        elif key == "each":
+            out["each"] = _target("The first step of the loop body, which leads back to this step: a step id or end")
+        elif key == "done":
+            out["done"] = _target("The step after the last item: a step id or end (the following step in the list when left out)")
+        elif key == "on_timeout":
+            out["on_timeout"] = _target("The step when the timeout passes: a step id or end")
         elif key == "on_error":
             out["on_error"] = {"type": "string", "description": "A step id to go to on error, or continue, or fail"}
     return out
@@ -64,6 +70,7 @@ def _step_schema(entry: Json) -> Json:
     properties: Json = {
         "id": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,39}$", "description": "The step id (not end or trigger)"},
         "name": {"type": "string", "maxLength": 80, "description": "A display name"},
+        "lane": {"type": "string", "maxLength": 40, "description": "The role that does the step (drawn on one band; no effect on a run)"},
         "type": {"const": name, "description": entry.get("description") or entry["title"]},
     }
     required = ["id", "type"]
@@ -79,6 +86,12 @@ def _step_schema(entry: Json) -> Json:
     properties.update(_wiring_schema(step_type))
     if step_type == "control.switch":
         properties["cases"] = {"type": "object", "description": "case: step id or end, in order", "additionalProperties": {"type": "string"}}
+    if step_type == "human.task":
+        # One key per outcome (default approve and reject) and ``timeout`` (the port taken when ``due`` passes): a step id or end
+        for key in ("approve", "reject", "timeout"):
+            properties[key] = _target("The step when the task is not completed in time (with due): a step id or end" if key == "timeout"
+                                      else f"The step when the outcome is {key} (or the name of any outcome you define): a step id or end")
+        return {"title": entry["title"], "type": "object", "additionalProperties": _target("The step for an outcome you define: a step id or end"), "required": required, "properties": properties}
     properties["retry"] = _RETRY
     properties["timeout"] = _duration("The time limit of one try (1s to 1h)")
     return {"title": entry["title"], "type": "object", "additionalProperties": False, "required": required, "properties": properties}
@@ -108,6 +121,8 @@ def build_flow_yaml_schema(registry: Any) -> Json:
             "description": {"type": "string", "maxLength": 2000},
             "enabled": {"type": "boolean", "description": "Read by file sources and import"},
             "permissions": {"type": "array", "items": {"type": "string"}, "description": "The permissions the flow runs with"},
+            "runners": {"type": "object", "additionalProperties": False, "description": "Who may start the flow by hand (empty: anyone with flows:run); triggers are not checked",
+                        "properties": {"users": {"type": "array", "items": {"type": "string"}}, "groups": {"type": "array", "items": {"type": "string"}}, "permission": {"type": "string"}}},
             "variables": {"type": "object", "description": "The initial vars"},
             "limits": {
                 "type": "object", "additionalProperties": False,

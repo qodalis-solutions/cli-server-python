@@ -8,7 +8,11 @@ from typing import Any, Optional
 from qodalis_cli_server_abstractions.js_compat import is_number, js_number_to_string, ordered_keys, utf16_compare
 
 from ..model import TRIGGER_NODE_ID
-from .names import camel_to_snake, is_built_in_type, short_type_name
+from qodalis_cli_server_abstractions.definitions import actors_empty
+
+from ..model import canonical_actors
+from ..tasks.model import task_ports
+from .names import PORT_KEYS, camel_to_snake, is_built_in_type, short_type_name
 from qodalis_cli_server_abstractions.definitions.definition_yaml import Ordered, emit_yaml_map as _emit_map, emit_yaml_seq as _emit_seq, yaml_scalar_text as _scalar_text
 from qodalis_cli_server_abstractions.definitions.definition_yaml import _entries
 
@@ -31,11 +35,26 @@ def _target(edges: list[dict[str, Any]], source: str, port: str) -> Optional[str
     return None
 
 
+def _outcome_map(outcome: dict[str, Any], nxt: str) -> Ordered:
+    """An outcome as written: name, title, style, the others by code units, then ``next``."""
+    m = Ordered()
+    first = ["name", "title", "style"]
+    for k in first:
+        if outcome.get(k) is not None:
+            m[k] = outcome[k]
+    for k in sorted((k for k in outcome if k not in first and k != "next" and outcome[k] is not None), key=functools.cmp_to_key(utf16_compare)):
+        m[k] = outcome[k]
+    m["next"] = nxt
+    return m
+
+
 def _step_map(node: dict[str, Any], index: int, steps: list[dict[str, Any]], edges: list[dict[str, Any]], registry: Any) -> Ordered:
     m = Ordered()
     m["id"] = node["id"]
     if node.get("name") is not None:
         m["name"] = node["name"]
+    if node.get("lane") is not None:
+        m["lane"] = node["lane"]
     m["type"] = short_type_name(node["type"])
     config = node.get("config") or {}
     following = steps[index + 1]["id"] if index + 1 < len(steps) else None
@@ -54,6 +73,26 @@ def _step_map(node: dict[str, Any], index: int, steps: list[dict[str, Any]], edg
         cases = [str(c) for c in config["cases"]] if isinstance(config.get("cases"), list) else []
         m["cases"] = Ordered((key, _target(edges, node["id"], f"case:{key}") or "end") for key in cases)
         m["default"] = _target(edges, node["id"], "default") or "end"
+    elif node_type in PORT_KEYS:
+        keys = PORT_KEYS[node_type]
+        for o in keys["others"]:
+            m[o["key"]] = _target(edges, node["id"], o["port"]) or "end"
+        nxt = _target(edges, node["id"], keys["primary"]["port"])
+        if nxt is not None:
+            if nxt != following:
+                m[keys["primary"]["key"]] = nxt
+        elif following is not None:
+            m[keys["primary"]["key"]] = "end"
+    elif node_type == "human.task":
+        written = isinstance(config.get("outcomes"), list) and len(config["outcomes"]) > 0
+        if written:
+            # The wiring is part of each outcome; the timeout port stays a step key
+            m["outcomes"] = [_outcome_map(o, _target(edges, node["id"], str(o.get("name") if isinstance(o, dict) else None)) or "end") for o in config["outcomes"]]
+            if "timeout" in task_ports(config):
+                m["timeout"] = _target(edges, node["id"], "timeout") or "end"
+        else:
+            for port in task_ports(config):
+                m[port] = _target(edges, node["id"], port) or "end"
     elif node_type not in ("control.end", "control.fail"):
         nxt = _target(edges, node["id"], "out")
         if nxt is not None:
@@ -72,7 +111,7 @@ def _step_map(node: dict[str, Any], index: int, steps: list[dict[str, Any]], edg
             retry["strategy"] = policy["retryStrategy"]
         if retry:
             m["retry"] = retry
-        if "timeout" in policy:
+        if "timeout" in policy and node_type not in ("human.task", "control.waitForEvent"):
             m["timeout"] = policy["timeout"]
     if node_type not in ("control.end", "control.fail"):
         error_target = _target(edges, node["id"], "error")
@@ -88,6 +127,8 @@ def _trigger_map(node: dict[str, Any], first_step: Optional[str], edges: list[di
     m["type"] = short_type_name(node["type"])
     if node.get("name") is not None:
         m["name"] = node["name"]
+    if node.get("lane") is not None:
+        m["lane"] = node["lane"]
     for k, v in _ordered_config(node["type"], node.get("config") or {}, registry):
         m[camel_to_snake(k)] = v
     nxt = _target(edges, node["id"], "out")
@@ -110,6 +151,8 @@ def _document_map(flow: dict[str, Any], registry: Any) -> Ordered:
         doc["enabled"] = flow["enabled"]
     if definition.get("permissions"):
         doc["permissions"] = definition["permissions"]
+    if definition.get("runners") and not actors_empty(definition["runners"]):
+        doc["runners"] = canonical_actors(definition["runners"])
     if definition.get("variables"):
         doc["variables"] = definition["variables"]
     limits = definition.get("limits")

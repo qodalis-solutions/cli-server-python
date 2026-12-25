@@ -14,6 +14,7 @@ from fastapi.responses import JSONResponse
 from qodalis_cli_server_abstractions import has_cli_permission
 
 from .errors import FlowsError
+from .webhooks import HOOKS_PREFIX
 from .service import SYSTEM_CALLER, FlowsCaller, FlowsPermissions, FlowsService
 
 __all__ = ["AUTH_STATE_KEY", "FLOWS_PERMISSION_ENTRIES", "FLOWS_PREFIX", "caller_from_auth", "caller_of", "create_flows_router"]
@@ -29,7 +30,8 @@ FLOWS_PERMISSION_ENTRIES = [
     {"name": FlowsPermissions.edit, "description": "Create, edit, duplicate, restore and delete flows", "group": "Flows"},
     {"name": FlowsPermissions.publish, "description": "Publish flows and enable or disable them", "group": "Flows"},
     {"name": FlowsPermissions.run, "description": "Run flows by hand, cancel and retry runs", "group": "Flows"},
-    {"name": FlowsPermissions.admin, "description": "Definition sources and pruning", "group": "Flows"},
+    {"name": FlowsPermissions.tasks, "description": "Work on the tasks of flows", "group": "Flows"},
+    {"name": FlowsPermissions.admin, "description": "Definition sources, pruning, and every task of every flow (reassign, cancel)", "group": "Flows"},
 ]
 
 
@@ -101,7 +103,7 @@ def _version_of(value: str) -> Any:
     return int(value) if value.isdigit() else float("nan")
 
 
-def create_flows_router(service: FlowsService, registry: Any, ready: Optional[Callable[[], Awaitable[None]]] = None, actions: Any = None) -> APIRouter:
+def create_flows_router(service: FlowsService, registry: Any, ready: Optional[Callable[[], Awaitable[None]]] = None, actions: Any = None, tasks: Any = None, webhooks: Any = None) -> APIRouter:
     router = APIRouter()
     cache: dict[str, Any] = {}
     schema_cache: dict[str, Any] = {}
@@ -147,6 +149,56 @@ def create_flows_router(service: FlowsService, registry: Any, ready: Optional[Ca
         if request.headers.get("if-none-match") == schema_cache["etag"]:
             return Response(status_code=304, headers=headers)
         return Response(content=schema_cache["text"], media_type="application/json", headers=headers)
+
+    if tasks is not None:
+        # Tasks for people (section 7c), before the flows' ``/{id}`` routes (``tasks`` is a reserved flow name)
+        @router.get("/tasks")
+        @guarded
+        async def tasks_list(request: Request) -> Any:
+            await started()
+            return ok(await tasks.list(caller_of(request), query(request)))
+
+        @router.get("/tasks/count")
+        @guarded
+        async def tasks_count(request: Request) -> Any:
+            await started()
+            return ok(await tasks.count(caller_of(request)))
+
+        @router.get("/tasks/{task_id}")
+        @guarded
+        async def tasks_get(task_id: str, request: Request) -> Any:
+            await started()
+            return ok(await tasks.get(caller_of(request), task_id))
+
+        @router.post("/tasks/{task_id}/claim")
+        @guarded
+        async def tasks_claim(task_id: str, request: Request) -> Any:
+            await started()
+            return ok(await tasks.claim(caller_of(request), task_id))
+
+        @router.post("/tasks/{task_id}/release")
+        @guarded
+        async def tasks_release(task_id: str, request: Request) -> Any:
+            await started()
+            return ok(await tasks.release(caller_of(request), task_id))
+
+        @router.post("/tasks/{task_id}/complete")
+        @guarded
+        async def tasks_complete(task_id: str, request: Request) -> Any:
+            await started()
+            return ok(await tasks.complete(caller_of(request), task_id, await _body(request)))
+
+        @router.post("/tasks/{task_id}/reassign")
+        @guarded
+        async def tasks_reassign(task_id: str, request: Request) -> Any:
+            await started()
+            return ok(await tasks.reassign(caller_of(request), task_id, await _body(request)))
+
+        @router.post("/tasks/{task_id}/cancel")
+        @guarded
+        async def tasks_cancel(task_id: str, request: Request) -> Any:
+            await started()
+            return ok(await tasks.cancel(caller_of(request), task_id))
 
     if actions is not None:
         # Custom actions (section 7a), before the flows' ``/{id}`` routes (``actions`` is a reserved flow name)
@@ -266,6 +318,34 @@ def create_flows_router(service: FlowsService, registry: Any, ready: Optional[Ca
     async def create(request: Request) -> Any:
         await started()
         return ok(await service.create(caller_of(request), await _body(request)), 201)
+
+    if webhooks is not None:
+        # The token of the flow's webhook trigger: only for who may edit the flow (it is the credential)
+        async def hook(flow_id: str, request: Request, rotate: bool) -> Any:
+            caller = caller_of(request)
+            if not caller.can(FlowsPermissions.edit):
+                raise FlowsError.forbidden(FlowsPermissions.edit)
+            flow = await service.get(caller, flow_id)
+            trigger = next((n for n in flow["definition"]["nodes"] if n["id"] == "trigger"), None)
+            if (trigger or {}).get("type") != "trigger.webhook":
+                raise FlowsError.invalid_field("trigger", "the flow has no webhook trigger")
+            token = await webhooks.rotate(flow["id"]) if rotate else await webhooks.token_of(flow["id"])
+            path = f"{HOOKS_PREFIX}/{token}"
+            # ``url`` is what a caller posts to: the address this request came in on
+            base = str(request.base_url).rstrip("/")
+            return ok({"token": token, "path": path, "url": f"{base}{path}", "signed": bool((trigger or {}).get("config", {}).get("secret"))})
+
+        @router.get("/{flow_id}/webhook")
+        @guarded
+        async def webhook(flow_id: str, request: Request) -> Any:
+            await started()
+            return await hook(flow_id, request, False)
+
+        @router.post("/{flow_id}/webhook/rotate")
+        @guarded
+        async def webhook_rotate(flow_id: str, request: Request) -> Any:
+            await started()
+            return await hook(flow_id, request, True)
 
     @router.get("/{flow_id}")
     @guarded

@@ -50,9 +50,10 @@ class FlowsMcpToolProvider:
 
     name = "flows"
 
-    def __init__(self, service: FlowsService, actions: Any = None) -> None:
+    def __init__(self, service: FlowsService, actions: Any = None, tasks: Any = None) -> None:
         self.service = service
         self.actions = actions
+        self.tasks = tasks
 
     def get_tools(self, context: McpCallContext | None = None) -> list[McpTool]:
         s = self.service
@@ -217,7 +218,33 @@ class FlowsMcpToolProvider:
         ]
         if self.actions is not None:
             tools += self._action_tools(caller, paging)
+        if self.tasks is not None:
+            tools += self._task_tools(caller, paging)
         return tools
+
+    def _task_tools(self, caller: Callable[[McpCallContext], Any], paging: Dict[str, Any]) -> list[McpTool]:
+        k = self.tasks
+
+        async def list_(args: Dict[str, Any], ctx: McpCallContext) -> McpToolResult:
+            query = {key: args[key] for key in ("status", "flow", "scope", "page", "size") if args.get(key) is not None}
+            return _json(await k.list(caller(ctx), query))
+
+        async def get(args: Dict[str, Any], ctx: McpCallContext) -> McpToolResult:
+            return _json(await k.get(caller(ctx), str(args.get("id") or "")))
+
+        async def complete(args: Dict[str, Any], ctx: McpCallContext) -> McpToolResult:
+            return _json(await k.complete(caller(ctx), str(args.get("id") or ""), {"outcome": args.get("outcome"), "values": args.get("values"), "comment": args.get("comment")}))
+
+        task_id = {"id": {"type": "string", "description": "The task id"}}
+        return [
+            McpTool("flows_tasks", "Your open tasks in flows (those for you and those you claimed); status filters, scope all (flows:admin) lists every task",
+                    object_schema({"status": {"type": "string", "description": "open (default), completed, cancelled, expired; a comma separated list"}, "flow": {"type": "string", "description": "A flow name"},
+                                   "scope": {"type": "string", "description": '"all" for every task (flows:admin)'}, **paging}), _guarded(list_), ["flows:tasks"], READ_ONLY),
+            McpTool("flows_task_get", "One task: description, form (parameters), outcomes, actors and state", object_schema(task_id, ["id"]), _guarded(get), ["flows:tasks"], READ_ONLY),
+            McpTool("flows_task_complete", "Completes a task you may act on with one of its outcomes; the flow continues by that outcome. values are checked against its form",
+                    object_schema({**task_id, "outcome": {"type": "string", "description": "One of the outcomes of the task"}, "values": {"type": "object", "description": "The form values"}, "comment": {"type": "string"}},
+                                  ["id", "outcome"]), _guarded(complete), ["flows:tasks"]),
+        ]
 
     def _action_tools(self, caller: Callable[[McpCallContext], Any], paging: Dict[str, Any]) -> list[McpTool]:
         from .actions.parse import parse_action_text

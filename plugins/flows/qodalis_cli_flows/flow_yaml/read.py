@@ -9,11 +9,16 @@ from typing import Any, Callable, Optional
 
 from ..model import FLOW_NAME_PATTERN, NODE_ID_PATTERN, TRIGGER_NODE_ID, canonicalize
 from ..validate import FlowValidationContext, validate_definition
-from .names import DOCUMENT_KEYS, STEP_RESERVED_KEYS, camel_to_snake, full_type_name, is_built_in_type, snake_to_camel, wiring_keys
+from ..model import RESERVED_FLOW_NAMES
+from ..tasks.model import DEFAULT_OUTCOMES
+from .names import DOCUMENT_KEYS, PORT_KEYS, STEP_RESERVED_KEYS, camel_to_snake, full_type_name, is_built_in_type, snake_to_camel, wiring_keys
 from qodalis_cli_server_abstractions.definitions.definition_yaml import Pos, YEntry, YNode, YamlTreeReader
 
 MAX_YAML_BYTES = 256 * 1024
-RESERVED = ("steps", "runs", "schema", "yaml", "import", "sources")
+#: Words an outcome may be named but not wired by as a step key: they are keys of a step or of a task. Such an outcome is wired by ``next`` in its ``outcomes`` entry.
+TASK_COLLISIONS = {*STEP_RESERVED_KEYS, "title", "description", "actors", "form", "outcomes", "due", "remind"}
+
+RESERVED = RESERVED_FLOW_NAMES
 
 @dataclass
 class _NodeSource:
@@ -146,6 +151,13 @@ class Reader(YamlTreeReader):
                 self.error(permissions.value.start, "invalid_type", "permissions must be a list")
             else:
                 definition["permissions"] = value
+        runners = get("runners")
+        if runners:
+            value = self.to_js(runners.value)
+            if runners.value.kind != "map":
+                self.error(runners.value.start, "invalid_type", "runners must be a map: users, groups, permission")
+            else:
+                definition["runners"] = value
         variables = get("variables")
         if variables:
             if variables.value.kind != "map":
@@ -287,11 +299,15 @@ class Reader(YamlTreeReader):
         nxt: Any = None
         has_next = False
         name: Optional[str] = None
+        lane: Optional[str] = None
         for e in entries:
             if e.key == "type":
                 continue
             if e.key == "name":
                 name = self.text_(e.value, "name")
+                continue
+            if e.key == "lane":
+                lane = self.text_(e.value, "lane")
                 continue
             if e.key == "next":
                 has_next = True
@@ -308,6 +324,8 @@ class Reader(YamlTreeReader):
         out: dict[str, Any] = {"id": TRIGGER_NODE_ID, "type": step_type, "config": config}
         if name is not None:
             out["name"] = name
+        if lane is not None:
+            out["lane"] = lane
         to = first if not has_next else (nxt if nxt else None)
         if to:
             edges.append({"id": "", "from": TRIGGER_NODE_ID, "to": to, "port": "out"})
@@ -342,19 +360,36 @@ class Reader(YamlTreeReader):
         built_in = is_built_in_type(step_type)
         properties = self.properties(step_type)
         wiring = wiring_keys(step_type)
+        # A task is wired by its outcomes (the names its ``outcomes`` list, else approve and reject) and by ``timeout``
+        is_task = step_type == "human.task"
+        task_keys: set[str] = set()
+        if is_task:
+            written_outcomes = next((e for e in entries if e.key == "outcomes"), None)
+            listed = self.to_js(written_outcomes.value) if written_outcomes else None
+            for o in listed if isinstance(listed, list) and listed else DEFAULT_OUTCOMES:
+                if isinstance(o, dict) and isinstance(o.get("name"), str):
+                    task_keys.add(o["name"])
+            task_keys.add("timeout")
         config: dict[str, Any] = {}
         policy: dict[str, Any] = {}
         step_edges: list[tuple[str, Optional[str]]] = []
         name: Optional[str] = None
+        lane: Optional[str] = None
         explicit_next: Any = None
         has_next = False
         on_error_target: Optional[str] = None
+        wired_by_outcome: set[str] = set()
+        wired_by_key: dict[str, Any] = {}
+        port_keys = PORT_KEYS.get(step_type)
         for e in entries:
             key = e.key
             if key in ("id", "type"):
                 continue
             if key == "name":
                 name = self.text_(e.value, "name")
+                continue
+            if key == "lane":
+                lane = self.text_(e.value, "lane")
                 continue
             if key == "with":
                 if e.value.kind != "map":
@@ -375,6 +410,48 @@ class Reader(YamlTreeReader):
                         continue
                     source.retry_keys[r.key] = r.key_node.start
                     policy[member] = self.to_js(r.value)
+                continue
+            if port_keys and key == port_keys["primary"]["key"]:
+                has_next = True
+                explicit_next = self.target(e.value, known, key)
+                continue
+            other = next((o for o in port_keys["others"] if o["key"] == key), None) if port_keys else None
+            if other:
+                to = self.target(e.value, known, key)
+                if to is not False:
+                    step_edges.append((other["port"], to))
+                continue
+            if is_task and key == "outcomes" and e.value.kind == "seq":
+                # Each outcome carries its wiring: ``next`` is a step id or end; the JSON model keeps it as an edge by port
+                listed_outcomes: list[Any] = []
+                for item in e.value.items:
+                    if item.kind != "map":
+                        listed_outcomes.append(self.to_js(item))
+                        continue
+                    outcome: dict[str, Any] = {}
+                    next_node: Optional[YNode] = None
+                    for f in self.entries(item):
+                        if f.key == "next":
+                            next_node = f.value
+                        else:
+                            outcome[f.key] = self.to_js(f.value)
+                    listed_outcomes.append(outcome)
+                    if next_node is not None and isinstance(outcome.get("name"), str):
+                        to = self.target(next_node, known, f"{outcome['name']} next")
+                        if to is not False:
+                            step_edges.append((outcome["name"], to))
+                            wired_by_outcome.add(outcome["name"])
+                config["outcomes"] = listed_outcomes
+                continue
+            if is_task and key in task_keys and not (key in TASK_COLLISIONS and key != "timeout"):
+                to = self.target(e.value, known, key)
+                if to is not False:
+                    step_edges.append((key, to))
+                    wired_by_key[key] = e.key_node
+                continue
+            if key == "timeout" and step_type == "control.waitForEvent":
+                # For this step ``timeout`` is the setting (how long to wait); the port is wired by ``on_timeout``
+                config["timeout"] = self.to_js(e.value)
                 continue
             if key == "timeout":
                 policy["timeout"] = self.to_js(e.value)
@@ -422,12 +499,16 @@ class Reader(YamlTreeReader):
                 self.error(e.key_node.start, "unknown_key", f"{key} is not a setting of {written}{'' if built_in else ' (settings of this step go under with)'}")
                 continue
             config[prop] = self.to_js(e.value)
+        for wired_name, key_node in wired_by_key.items():
+            if wired_name in wired_by_outcome:
+                self.error(key_node.start, "invalid_field", f"{wired_name} is wired by its outcome already (outcomes[].next): remove the key {wired_name}")
         if len(self.errors) > start:
             return None
-        if "next" in wiring:
+        primary = port_keys["primary"] if port_keys else {"key": "next", "port": "out"}
+        if primary["key"] in wiring:
             to = (explicit_next or None) if has_next else following
             if to:
-                step_edges.append(("out", to))
+                step_edges.append((primary["port"], to))
         if on_error_target:
             step_edges.append(("error", on_error_target))
         for port, to in step_edges:
@@ -436,6 +517,8 @@ class Reader(YamlTreeReader):
         out: dict[str, Any] = {"id": step_id, "type": step_type, "config": config}
         if name is not None:
             out["name"] = name
+        if lane is not None:
+            out["lane"] = lane
         if policy:
             out["policy"] = policy
         return out, source
