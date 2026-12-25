@@ -23,7 +23,7 @@ builder.add_plugin(cache_redis_plugin_entry, {"url": "redis://localhost:6379"})
 | Setting | Default | |
 |---|---|---|
 | `url` (secret) | `QCLI_CACHE_REDIS_URL` | `redis://[:password@]host:6379/0`, `rediss://` for TLS |
-| `key_prefix` | `qcli:cache:`, or `qcli:cache:<id>:` with a deployment id | prepended to every key |
+| `key_prefix` | `qcli:cache:<id>:` (the deployment id is `default` when not set) | prepended to every key |
 | `mode` | `hybrid` | `hybrid` or `redis` (`QCLI_CACHE_BACKEND` overrides it) |
 
 From code, `client` (a `redis.asyncio.Redis`) replaces `url`; the plugin never closes a client it did not create.

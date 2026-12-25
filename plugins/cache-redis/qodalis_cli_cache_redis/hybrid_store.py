@@ -25,6 +25,10 @@ HYBRID_FRONT_SECONDS = 30
 HYBRID_RETRY_SECONDS = (1, 2, 5, 10, 30)
 
 
+#: How long another copy's failed Redis delete is treated as missing here (contract 25).
+PENDING_REMOTE_MS = 60_000
+
+
 class HybridCacheStore:
     name = "hybrid"
     shared = True
@@ -43,6 +47,8 @@ class HybridCacheStore:
         #: Deletes in progress (memory dropped, Redis not yet answered): a read meanwhile does not fill the memory.
         self._deleting = 0
         self.pending: dict[str, set] = {"keys": set(), "tags": set(), "prefixes": set()}
+        #: Targets another copy's failed Redis delete announced (``pending: true``): missing here for 60 seconds or until the follow-up announcement (contract 25).
+        self._remote_pending: dict[str, dict[str, float]] = {"keys": {}, "tags": {}, "prefixes": {}}
         self._retry_task: Optional["asyncio.Task"] = None
         self._attempts = 0
 
@@ -60,11 +66,23 @@ class HybridCacheStore:
                 return [x for x in value if isinstance(x, str)] if isinstance(value, list) else []
 
             self._drops += 1
+            pending = event.data.get("pending") is True
+            until = self._now() + PENDING_REMOTE_MS
+
+            def note(kind: str, target: str) -> None:
+                if pending:
+                    self._remote_pending[kind][target] = until
+                else:
+                    self._remote_pending[kind].pop(target, None)
+
             for key in names(event.data.get("keys")):
+                note("keys", key)
                 await self.front.delete(key)
             for tag in names(event.data.get("tags")):
+                note("tags", tag)
                 await self.front.delete_by_tag(tag)
             for prefix in names(event.data.get("prefixes")):
+                note("prefixes", prefix)
                 await self.front.delete_by_prefix(prefix)
             self._drops += 1
 
@@ -92,7 +110,23 @@ class HybridCacheStore:
     def _is_pending(self, key: str, tags: Optional[list] = None) -> bool:
         if key in self.pending["keys"] or any(t in self.pending["tags"] for t in (tags or [])):
             return True
-        return any(key.startswith(p) for p in self.pending["prefixes"])
+        if any(key.startswith(p) for p in self.pending["prefixes"]):
+            return True
+        # What another copy could not delete in Redis is missing here too, for a while
+        now = self._now()
+
+        def live(kind: str, target: str) -> bool:
+            until = self._remote_pending[kind].get(target)
+            if until is None:
+                return False
+            if until <= now:
+                self._remote_pending[kind].pop(target, None)
+                return False
+            return True
+
+        if live("keys", key) or any(live("tags", t) for t in (tags or [])):
+            return True
+        return any(key.startswith(p) and live("prefixes", p) for p in list(self._remote_pending["prefixes"]))
 
     def _schedule_retry(self) -> None:
         if self._retry_task is not None:
@@ -119,15 +153,19 @@ class HybridCacheStore:
             return False
 
     async def _retry_pending(self) -> None:
+        # A delete that went through is announced again without ``pending``: the other copies read the target from Redis again
         for key in list(self.pending["keys"]):
             if await self._ok(self.back.delete(key)):
                 self.pending["keys"].discard(key)
+                await self._announce(keys=[key])
         for tag in list(self.pending["tags"]):
             if await self._ok(self.back.delete_by_tag(tag)):
                 self.pending["tags"].discard(tag)
+                await self._announce(tags=[tag])
         for prefix in list(self.pending["prefixes"]):
             if await self._ok(self.back.delete_by_prefix(prefix)):
                 self.pending["prefixes"].discard(prefix)
+                await self._announce(prefixes=[prefix])
         if sum(len(v) for v in self.pending.values()) > 0:
             self._schedule_retry()
         else:
@@ -177,19 +215,21 @@ class HybridCacheStore:
 
     async def delete(self, key: str) -> bool:
         existed = await self._drop(lambda: self.front.delete(key), lambda: self.back.delete(key), False, lambda: self.pending["keys"].add(key))
-        await self._announce(keys=[key])
+        await self._announce(keys=[key], **({"pending": True} if key in self.pending["keys"] else {}))
         return existed
 
     async def delete_by_tag(self, tag: str, quiet: bool = False) -> int:
         n = await self._drop(lambda: self.front.delete_by_tag(tag), lambda: self.back.delete_by_tag(tag), 0, lambda: self.pending["tags"].add(tag))
-        if not quiet:
-            await self._announce(tags=[tag])
+        failed = tag in self.pending["tags"]
+        if not quiet or failed:
+            await self._announce(tags=[tag], **({"pending": True} if failed else {}))
         return n
 
     async def delete_by_prefix(self, prefix: str, quiet: bool = False) -> int:
         n = await self._drop(lambda: self.front.delete_by_prefix(prefix), lambda: self.back.delete_by_prefix(prefix), 0, lambda: self.pending["prefixes"].add(prefix))
-        if not quiet:
-            await self._announce(prefixes=[prefix])
+        failed = prefix in self.pending["prefixes"]
+        if not quiet or failed:
+            await self._announce(prefixes=[prefix], **({"pending": True} if failed else {}))
         return n
 
     async def keys(self, prefix: str, q: str, page: int, size: int) -> tuple:

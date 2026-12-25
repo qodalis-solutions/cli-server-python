@@ -460,3 +460,39 @@ async def test_stats_read_no_values_and_a_keys_page_reads_only_the_values_of_its
     items, total = await store.keys("app:", "", 2, 5)
     assert total == 40 and [k.key for k in items] == [f"app:k{i:02d}" for i in range(5, 10)] and items[0].bytes == 12
     assert gets(await store.client.info("commandstats")) <= 5
+
+
+@needs_redis
+@pytest.mark.asyncio
+async def test_a_failed_redis_delete_is_announced_as_pending_every_copy_treats_the_key_as_missing_until_the_retrying_copy_announces_its_success(cleanup):
+    things, prefixes = cleanup
+    a, b = await copies(things, prefixes, 2, retry_seconds=(0.03, 0.03, 0.03))
+    await a.cache.set("app:k", "old")
+    assert await b.cache.get("app:k") == "old"
+    real_delete = a.back.delete
+
+    async def refused(key):
+        raise RuntimeError("redis refused")
+
+    a.back.delete = refused  # type: ignore[method-assign]
+    await a.cache.delete("app:k")
+    for _ in range(100):
+        if not await in_memory(b.front, "app:k"):
+            break
+        await asyncio.sleep(0.02)
+    assert a.announced[-1].get("pending") is True
+    # Redis still has it, but neither copy serves it and b's memory is not refilled from it
+    assert await b.cache.get("app:k") is CACHE_MISS
+    assert not await in_memory(b.front, "app:k")
+    a.back.delete = real_delete  # type: ignore[method-assign]
+    for _ in range(200):
+        if len(a.announced) >= 2 and "pending" not in a.announced[-1]:
+            break
+        await asyncio.sleep(0.02)
+    assert "pending" not in a.announced[-1]
+    await a.cache.set("app:k", "new")
+    for _ in range(100):
+        if await b.cache.get("app:k") == "new":
+            break
+        await asyncio.sleep(0.02)
+    assert await b.cache.get("app:k") == "new"
