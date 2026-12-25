@@ -626,3 +626,31 @@ async def test_the_service_checks_a_step_as_a_job_does():
     assert t.service.step_kind("nope.x") is None
     assert t.service.check_step_config("action.http", {})[0]["field"] == "url"
     assert t.service.check_expression("a +") is not None and t.service.check_expression("a + 1") is None
+
+
+async def test_a_draft_run_needs_every_permission_the_draft_asks_for_as_publishing_does():
+    t = await made(T(), "orders", command())
+    editor = user("flows:run", "flows:edit")
+    err = await fails(t.service.start_run("orders", {"version": "draft"}, editor), 403, "permission_escalation")
+    assert "commands:execute" in str(err.to_body())
+    assert await t.store.queued_run_count(t.flow["id"]) == 0
+    await t.service.start_run("orders", {"version": "draft"}, user("flows:run", "flows:edit", "commands:execute"))
+    assert await t.store.queued_run_count(t.flow["id"]) == 1
+
+
+async def test_the_runners_are_those_of_the_latest_published_version_whatever_version_is_run_and_retry_checks_them_too():
+    t = await published()
+    bob = user("flows:run", "flows:edit")
+    await t.service.start_run("orders", {"version": 1}, bob)
+    await t.service.save_draft(admin, "orders", {"definition": simple(runners={"users": ["carol"]}), "expectedRevision": 1})
+    await t.service.publish(admin, "orders")
+    await fails(t.service.start_run("orders", {"version": 1}, bob), 403, "not_runner")
+    await fails(t.service.start_run("orders", {"version": "draft"}, bob), 403, "not_runner")
+    await fails(t.service.start_run("orders", {}, bob), 403, "not_runner")
+
+
+async def test_retry_checks_the_runners_of_the_flow_as_a_manual_start_does():
+    t = await published(T(), "orders", simple(runners={"users": ["carol"]}))
+    failed = await finished_run(t, "failed", error={"code": "step_error", "message": "boom", "nodeId": "set"})
+    await fails(t.service.retry(user("flows:run"), failed["id"]), 403, "not_runner")
+    assert await t.service.retry(admin, failed["id"]) == {"runId": failed["id"]}
