@@ -255,6 +255,8 @@ def validate_definition(definition: Any, registry: FlowStepRegistry, context: Fl
             out.append({**found, "nodeId": node_id})
         for found in secret_issues(step.config_schema, config, step.secrets, "secret" if node["type"] == "trigger.webhook" else None):
             out.append({**found, "nodeId": node_id})
+        if node["type"] == "action.publishEvent" and isinstance(config.get("event"), str) and "{{" not in config["event"] and context.reserved_event_type and context.reserved_event_type(config["event"]):
+            out.append(issue("reserved_event_type", f"{config['event']} is an event of another plugin: a flow cannot publish it", node_id=node_id, field="event"))
         if node["type"] == "databases.query" and isinstance(config.get("sql"), str) and "{{" in config["sql"]:
             out.append(issue("sql_template", "sql is not a template: write @name in the statement and give the value in parameters", node_id=node_id, field="sql"))
         if node["type"] == "trigger.webhook":

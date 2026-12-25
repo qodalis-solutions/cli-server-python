@@ -15,15 +15,19 @@ __all__ = ["create_publish_event_step"]
 EVENT_TYPE = re.compile(r"^[A-Za-z][A-Za-z0-9_.-]*:[A-Za-z0-9_.:-]+$")
 
 
-def create_publish_event_step(event_bus: ICliEventBus, catalog: Optional[Callable[[str], Optional[str]]] = None) -> Callable[[FlowStepContext], Awaitable[Any]]:
-    """``catalog(type)``: the permission of a declared event type (its audience), or ``None``."""
+def create_publish_event_step(event_bus: ICliEventBus, catalog: Optional[Callable[[str], Any]] = None) -> Callable[[FlowStepContext], Awaitable[Any]]:
+    """``catalog(type)``: the catalog entry of a declared event type (``permission`` is its audience, ``publishable`` says a flow may publish it), or ``None``."""
 
     async def execute(ctx: FlowStepContext) -> Any:
         event_type = str(ctx.config.get("event") if ctx.config.get("event") is not None else "")
         if not EVENT_TYPE.match(event_type):
             raise FlowStepError("config_error", f'event must be a type such as namespace:name, not "{event_type}"')
         data = ctx.config["data"] if isinstance(ctx.config.get("data"), dict) else {}
-        permission = catalog(event_type) if catalog else None
+        declared = catalog(event_type) if catalog else None
+        # A type another plugin declares is its own: a flow cannot forge it (a literal one is refused when saving as well)
+        if declared is not None and getattr(declared, "publishable", False) is not True:
+            raise FlowStepError("config_error", f"the event type {event_type} is reserved: only the plugin that declares it publishes it")
+        permission = getattr(declared, "permission", None) if declared is not None else None
         trigger = ctx.context.trigger if isinstance(ctx.context.trigger, dict) else {}
         event_id = str(uuid.uuid4())
         cause = trigger.get("id") if trigger.get("kind") == "event" and isinstance(trigger.get("id"), str) else None

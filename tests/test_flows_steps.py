@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import asyncio
 import functools
 import json
@@ -280,8 +282,8 @@ async def test_publish_event_has_no_cause_for_a_manual_or_schedule_run_and_defau
 
 
 async def test_publish_event_takes_the_audience_from_the_catalog_entry_of_a_declared_type():
-    seen, step = publish_setup({"jobs:done": "jobs:read"})
-    await step(step_ctx({"event": "jobs:done"}))
+    seen, step = publish_setup({"demo:done": SimpleNamespace(permission="jobs:read", publishable=True)})
+    await step(step_ctx({"event": "demo:done"}))
     await step(step_ctx({"event": "free:event"}))
     assert seen[0].audience.permission == "jobs:read" and seen[1].audience.permission is None
 
@@ -685,3 +687,11 @@ async def test_a_flow_that_does_not_grant_what_a_step_needs_fails_with_permissio
     row = (await e.store.list_steps(run["id"], PageRequest(1, 5, 0)))["items"][0]
     assert (row["status"], row["attempt"]) == ("failed", 1)
     await e.stop()
+
+
+async def test_publish_event_refuses_a_declared_type_that_is_not_publishable_it_belongs_to_its_plugin():
+    seen, step = publish_setup({"jobs:done": SimpleNamespace(permission="jobs:read", publishable=False), "user:deleted": SimpleNamespace(permission=None, publishable=False)})
+    for event in ("jobs:done", "user:deleted"):
+        err = await fails(step(step_ctx({"event": event})))
+        assert err.code == "config_error" and "reserved" in str(err)
+    assert seen == []

@@ -102,6 +102,9 @@ class CliEventDeclaration:
     schema: Optional[dict[str, Any]] = None
     #: An example ``data``.
     sample: Optional[dict[str, Any]] = None
+    #: Whether ``events publish`` and the ``publish_event`` step may publish this type (default False): a declared type belongs to the plugin that declares
+    #: it, so a person cannot forge it.  A type the catalog does not know can be published.
+    publishable: bool = False
 
 
 def whole_hops(value: Any) -> int:
