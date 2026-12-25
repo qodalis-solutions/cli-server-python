@@ -148,6 +148,18 @@ def create_flows_router(service: FlowsService, registry: Any, ready: Optional[Ca
             return Response(status_code=304, headers=headers)
         return Response(content=schema_cache["text"], media_type="application/json", headers=headers)
 
+    @router.get("/sources")
+    @guarded
+    async def sources(request: Request) -> Any:
+        await started()
+        return ok(service.list_sources(caller_of(request)))
+
+    @router.post("/sources/{source_id}/reload")
+    @guarded
+    async def reload_source(source_id: str, request: Request) -> Any:
+        await started()
+        return ok(await service.reload_source(caller_of(request), source_id))
+
     @router.post("/yaml/check")
     @guarded
     async def yaml_check(request: Request) -> Any:

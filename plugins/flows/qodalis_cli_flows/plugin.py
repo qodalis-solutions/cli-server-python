@@ -5,13 +5,18 @@ plugins share steps, the commands executor runs command steps.  Other plugins us
 
 from __future__ import annotations
 
+import dataclasses
+import json
+import os
 from typing import Any
 
 from qodalis_cli_server_abstractions import COMMANDS_EXECUTOR_SERVICE, CliPluginEntryInfo
 from qodalis_cli_server_abstractions.config import CliConfigSettingDefinition, CliConfigValidation
 
+from .clock import spawn
 from .builder import DEFAULT_FLOWS_SETTINGS, CliFlowsBuilder
 from .plugin_steps import plugin_steps_from_services
+from .sources import flow_directory, flow_files, plugin_sources_from_services
 
 #: The plugin, for ``builder.add_plugin`` (the marketplace's record says it for an installed copy).
 plugin = CliPluginEntryInfo(
@@ -28,6 +33,12 @@ def settings() -> list[CliConfigSettingDefinition]:
     return [
         CliConfigSettingDefinition(key="database", label="Database", description="The name of a database of the databases plugin that keeps flows, versions and runs; empty: in memory (lost on a restart)",
                                    type="string", default="", requires_restart=True, validation=CliConfigValidation(max=64)),
+        CliConfigSettingDefinition(key="definitionFiles", label="Definition files", description="Paths or globs (*, **) of *.flow.yaml files, relative to the server data directory; flows are reloaded when the files change",
+                                   type="string[]", default=[]),
+        CliConfigSettingDefinition(key="definitionDirectory", label="Definition directory", description="A directory whose *.flow.yaml files are flows (relative to the server data directory); empty: none",
+                                   type="string", default="", validation=CliConfigValidation(max=500)),
+        CliConfigSettingDefinition(key="definitionMode", label="Definition mode", description="code: the flows of these files are read-only and follow the file; seed: new flows are imported once as editable flows",
+                                   type="enum", default="code", validation=CliConfigValidation(options=["code", "seed"])),
         CliConfigSettingDefinition(key="httpAllowedHosts", label="HTTP allowed hosts", description="Hosts the action.http step may call besides public addresses (private networks are blocked unless listed)",
                                    type="string[]", default=[]),
         CliConfigSettingDefinition(key="maxRunSeconds", label="Max run seconds", description="A run older than this fails with run_timeout",
@@ -42,7 +53,16 @@ def settings() -> list[CliConfigSettingDefinition]:
 
 
 async def create_plugin(context: Any) -> Any:
-    provider = await context.settings(title="Flows", description="Flows: automations of triggers, commands, HTTP calls, events and notifications", settings=settings())
+    # A change of a definition setting rebuilds the sources made from the settings (hooked up once the plugin is built)
+    rebuild: dict[str, Any] = {}
+
+    def apply(_value: Any) -> None:
+        fn = rebuild.get("fn")
+        if fn is not None:
+            fn()
+
+    definitions = [d if not d.key.startswith("definition") else _with_apply(d, apply) for d in settings()]
+    provider = await context.settings(title="Flows", description="Flows: automations of triggers, commands, HTTP calls, events and notifications", settings=definitions)
 
     def text(key: str) -> str:
         return str(provider.value("settings", key) or "").strip()
@@ -79,6 +99,27 @@ async def create_plugin(context: Any) -> Any:
     builder.set_scheduler(service("jobs.scheduler"))
     builder.set_plugin_steps(plugin_steps_from_services(services))
     builder.set_audit(context.audit).set_logger(context.logger)
+
+    # The sources the settings describe: paths are relative to the server's data directory, and a bad file never stops the server (fail_on_error False)
+    def settings_sources() -> dict[str, Any]:
+        raw = provider.value("settings", "definitionFiles")
+        files = [str(p).strip() for p in raw if isinstance(p, str) and p.strip()] if isinstance(raw, list) else []
+        directory = text("definitionDirectory")
+        mode = "seed" if text("definitionMode") == "seed" else "code"
+        found: list[Any] = []
+        if files:
+            found.append(flow_files(files, id="settings.files", title="definition files", mode=mode, fail_on_error=False, base_dir=context.server_data_dir))
+        if directory:
+            found.append(flow_directory(directory if os.path.isabs(directory) else os.path.join(context.server_data_dir, directory), id="settings.directory",
+                                        title="definition directory", mode=mode, fail_on_error=False, base_dir=context.server_data_dir))
+        return {"signature": json.dumps([files, directory, mode]), "sources": found}
+
+    builder.state_dir(context.data_dir).set_settings_sources(settings_sources)
+    builder.set_plugin_definition_sources(plugin_sources_from_services(services))
+    for source in context.options.get("definition_sources", context.options.get("definitionSources")) or []:
+        builder.add_definition_source(source)
+    for flow in context.options.get("flows") or []:
+        builder.add_flow(flow)
     if context.event_bus is not None:
         builder.set_event_bus(context.event_bus)
     if context.options.get("secrets") is not None:
@@ -91,9 +132,14 @@ async def create_plugin(context: Any) -> Any:
     if callable(configure):
         configure(builder)
     result = builder.build()
+    rebuild["fn"] = lambda: spawn(result.sources.refresh_settings_sources(), lambda err: context.logger.warning("flows: definition settings: %s", err))
     await result.start()
     if callable(context.provide):
         context.provide("flows", result.service)
     else:
         services.set("flows", result.service)
     return result
+
+
+def _with_apply(definition: CliConfigSettingDefinition, apply: Any) -> CliConfigSettingDefinition:
+    return dataclasses.replace(definition, apply=apply)

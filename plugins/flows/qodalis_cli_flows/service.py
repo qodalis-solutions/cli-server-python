@@ -141,6 +141,7 @@ class FlowsService:
         #: Called after a run is queued, so the worker looks for it now instead of at its next tick.
         self.on_run_queued = on_run_queued
         self.origin_title = origin_title
+        self._sources_port: Any = None
 
     def register_step(self, step: FlowStepType, plugin_id: str) -> None:
         self.registry.register(step, plugin_id)
@@ -708,6 +709,139 @@ class FlowsService:
                               {"flowId": view["id"], "overwrite": before is not None})
             result.append({"id": view["id"], "name": flow["name"], "created": before is None})
         return {"flows": result}
+
+    # -- definition sources -------------------------------------------------------------------------------------------------
+
+    def set_sources(self, port: Any) -> None:
+        """What the sources part of the service needs of the definition sources (``list()`` and ``async reload(id)``; set by the plugin)."""
+        self._sources_port = port
+
+    def list_sources(self, caller: FlowsCaller) -> list[Record]:
+        """The definition sources with their state (flows:admin)."""
+        self._require(caller, FlowsPermissions.admin)
+        return self._sources_port.list() if self._sources_port is not None else []
+
+    async def reload_source(self, caller: FlowsCaller, source_id: str) -> Record:
+        self._require(caller, FlowsPermissions.admin)
+        if self._sources_port is None:
+            raise FlowsError.not_found("source")
+        info = await self._sources_port.reload(source_id)
+        await self._audit("flows.source.reload", caller, f"flows-source:{source_id}", f"Reloaded the flow definition source {source_id}", {"source": source_id})
+        return info
+
+    def read_source_text(self, text: str) -> dict[str, Any]:
+        """Reads source text like the API does (the permission catalog and command permissions count as warnings)."""
+        return self._read_yaml(text)
+
+    async def find_for_source(self, name: str) -> Optional[Record]:
+        """A flow by name, for a source's conflict checks (no permission: sources are the system)."""
+        flow = await self.store.get_flow(name)
+        return {"origin": flow["origin"], "originSource": flow["originSource"], "missing": flow["missing"]} if flow else None
+
+    async def source_flow_names(self, source: str) -> list[str]:
+        """The names of the code flows a source owns (also those it no longer lists)."""
+        names: list[str] = []
+        page = 1
+        while True:
+            rows = await self.store.list_flows(origin=source, paging=PageRequest.of(page, 200))
+            names += [r["name"] for r in rows["items"] if r["origin"] == "code" and r["originSource"] == source]
+            if len(rows["items"]) < 200:
+                return names
+            page += 1
+
+    async def orphaned_source_flows(self, known: Callable[[str], bool]) -> list[dict[str, str]]:
+        """Code flows whose source is not one of ``known`` and which are not yet marked missing (a source taken out of the configuration)."""
+        found: list[dict[str, str]] = []
+        page = 1
+        while True:
+            rows = await self.store.list_flows(origin="code", paging=PageRequest.of(page, 200))
+            found += [{"name": r["name"], "originSource": r["originSource"]} for r in rows["items"]
+                      if r["origin"] == "code" and not r["missing"] and r["originSource"] and not known(r["originSource"])]
+            if len(rows["items"]) < 200:
+                return found
+            page += 1
+
+    async def apply_source_flow(self, name: str, title: str, description: str, definition: Any, hash: str, source: str, detail: Optional[str],  # noqa: A002
+                                enabled: Optional[bool] = None) -> str:
+        """Creates or updates the code flow of a source (applied with the source's trust: no permission or escalation checks).  A changed
+        content hash publishes a new version (note ``from <detail>``), an unchanged one does nothing, a missing one that came back is
+        restored.  ``enabled`` follows the document when it has the key (then the Console may not change it), else a new flow is enabled
+        and an existing one keeps its state.  Answers ``created``, ``updated``, ``restored`` or ``unchanged``."""
+        canonical = self._definition_of(definition)
+        existing = await self.store.get_flow(name)
+        if existing is not None and existing["origin"] != "code":
+            raise FlowsError.name_taken(name)
+        now = self._now()
+        by = "system"
+        enabled_by_source = enabled is not None
+        note = f"from {detail if detail is not None else 'code'}"
+        if existing is None:
+            on = True if enabled is None else enabled
+            flow: Record = {
+                "id": str(uuid.uuid4()), "name": name, "title": title, "description": description, "enabled": on, "publishedVersion": 1, "hasDraftChanges": False,
+                "trigger": trigger_of(canonical), "limits": limits_of(canonical), "origin": "code", "originSource": source, "originDetail": detail, "contentHash": hash,
+                "missing": False, "enabledBySource": enabled_by_source, "lastRun": None, "createdAt": now, "createdBy": by, "updatedAt": now, "updatedBy": by,
+                "draft": canonical, "draftRevision": 1,
+            }
+            await self._insert(flow)
+            await self.store.insert_version({"flowId": flow["id"], "version": 1, "definition": copy.deepcopy(canonical), "note": note, "publishedAt": now, "publishedBy": by})
+            await self._emit("flow:created", flow)
+            await self._emit("flow:published", flow, version=1)
+            if on:
+                await self._emit("flow:enabled", flow)
+            return "created"
+        restoring = bool(existing["missing"])
+        on = enabled if enabled is not None else (True if restoring else existing["enabled"])
+        same_detail = existing["originSource"] == source and existing["originDetail"] == detail
+        if existing["contentHash"] == hash and not restoring and same_detail:
+            return "unchanged"
+        version = existing["publishedVersion"]
+        if existing["contentHash"] != hash or existing["publishedVersion"] is None:
+            nxt = {**existing, "title": title, "description": description, "draft": canonical, "hasDraftChanges": False, "updatedAt": now, "updatedBy": by}
+            if not await self.store.update_flow(nxt, existing["draftRevision"]):
+                current = await self.store.get_flow(existing["id"])
+                raise FlowsError.conflict(current["draftRevision"] if current else existing["draftRevision"])
+            newest = (await self.store.list_versions(existing["id"], PageRequest(1, 1, 0)))["items"]
+            version = max(newest[0]["version"] if newest else 0, existing["publishedVersion"] or 0) + 1
+            await self.store.insert_version({"flowId": existing["id"], "version": version, "definition": copy.deepcopy(canonical), "note": note, "publishedAt": now, "publishedBy": by})
+        await self.store.set_flow_state(
+            existing["id"], {"publishedVersion": version, "draftChanged": False, "trigger": trigger_of(canonical), "limits": limits_of(canonical), "contentHash": hash,
+                             "origin": "code", "originSource": source, "originDetail": detail, "missing": False, "enabledBySource": enabled_by_source, "enabled": on},
+            now, by)
+        if version != existing["publishedVersion"]:
+            await self._emit("flow:published", existing, version=version)
+        if on != existing["enabled"]:
+            await self._emit("flow:enabled" if on else "flow:disabled", existing)
+        return "restored" if restoring else "updated"
+
+    async def mark_source_flows_missing(self, source: str, names: list[str]) -> None:
+        """A flow a source no longer has: disabled and marked ``missing``; its versions and runs stay."""
+        now = self._now()
+        for name in names:
+            flow = await self.store.get_flow(name)
+            if flow is None or flow["origin"] != "code" or flow["originSource"] != source or flow["missing"]:
+                continue
+            await self.store.set_flow_state(flow["id"], {"missing": True, "enabled": False}, now, "system")
+            if flow["enabled"]:
+                await self._emit("flow:disabled", flow)
+
+    async def seed_flow(self, name: str, title: str, description: str, definition: Any, source: str, detail: Optional[str], enabled: Optional[bool] = None) -> bool:
+        """Imports a flow of a ``seed`` source once as a normal editable flow (origin ``ui``, the source kept for information).  ``False``
+        when the name exists.  A document that marks the flow enabled has it published and enabled."""
+        existing = await self.store.get_flow(name)
+        if existing is not None:
+            # a code flow of this very source that the source gave up (its mode changed from code to seed): it becomes an editable flow
+            if existing["origin"] != "code" or existing["originSource"] != source or not existing["missing"]:
+                return False
+            await self.store.set_flow_state(existing["id"], {"origin": "ui", "missing": False, "enabledBySource": False, "contentHash": None, "originDetail": detail},
+                                            self._now(), "system")
+            return True
+        view = await self.create(SYSTEM_CALLER, {"name": name, "title": title, "description": description, "definition": definition}, audit=False)
+        await self.store.set_flow_state(view["id"], {"originSource": source, "originDetail": detail}, self._now(), "system")
+        if enabled is True:
+            await self.publish(SYSTEM_CALLER, view["id"], {"note": f"from {detail if detail is not None else 'code'}"})
+            await self.set_enabled(SYSTEM_CALLER, view["id"], True)
+        return True
 
     # -- steps as jobs and other plugins use them -------------------------------------------------------------------------
 

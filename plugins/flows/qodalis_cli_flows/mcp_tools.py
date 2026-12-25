@@ -72,6 +72,10 @@ class FlowsMcpToolProvider:
         async def steps(args: Dict[str, Any], ctx: McpCallContext) -> McpToolResult:
             return _json(s.step_catalog(caller(ctx)))
 
+        async def sources(args: Dict[str, Any], ctx: McpCallContext) -> McpToolResult:
+            listed = s.list_sources(caller(ctx))
+            return _json({"sources": listed}, "\n".join(f"{o['id']} ({o['kind']}, {o['mode']}): {o['flows']} flow(s){' - ERROR ' + o['error'] if o.get('error') else ''}" for o in listed))
+
         async def schema(args: Dict[str, Any], ctx: McpCallContext) -> McpToolResult:
             from .flow_yaml import flow_yaml_schema
 
@@ -176,6 +180,8 @@ class FlowsMcpToolProvider:
                     object_schema({"name": name}, ["name"]), _guarded(get), [P.read], READ_ONLY),
             McpTool("flows_steps", "The step catalog: every step type with its config schema (JSON Schema), ports, group, availability and the permissions it needs. Read it before writing a flow",
                     object_schema({}), _guarded(steps), [P.read], READ_ONLY),
+            McpTool("flows_sources", "The flow definition sources (code, files, directory, package, other plugins): id, title, kind, mode (code or seed), number of flows, when loaded and the error of a failed load",
+                    object_schema({}), _guarded(sources), [P.admin], READ_ONLY),
             McpTool("flows_schema", "The JSON Schema (draft 2020-12) of a flow written as YAML, built from the step types available now: the keys of a document, the settings of every step type, the wiring (next, then, else, cases, default, on_error). Read it before writing YAML",
                     object_schema({}), _guarded(schema), [P.read], READ_ONLY),
             McpTool("flows_check_yaml", "Checks a flow written as YAML (or JSON) and returns { flows, errors }: every error has line, column, code and message. Nothing is saved. Write the YAML, check it here until errors is empty, then save it with flows_save_draft or flows_import",
