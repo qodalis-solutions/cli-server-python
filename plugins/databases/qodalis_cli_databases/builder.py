@@ -90,7 +90,11 @@ class CliDatabasesPlugin:
 
     def on_mount(self, server: Any) -> None:
         """Hook called by ``CliServerResult.mount_plugin``: migration runs publish ``databases:migration-run`` on the server's
-        event bus."""
+        event bus, and the shared ``databases`` service is published (as the plugin's own entry does) for the plugins that keep
+        their tables in a database of this plugin, e.g. the reports plugin installed from the Plugin store."""
+        services = getattr(getattr(server, "builder", None), "plugin_services", None)
+        if services is not None and not services.has("databases"):
+            services.set("databases", self.databases)
         bus = getattr(server, "event_bus", None)
         if self.databases.event_bus is None and bus is not None:
             self.databases.event_bus = bus
