@@ -607,7 +607,7 @@ def create_demo_server():  # noqa: ANN201
     result.mount_plugin(portal_plugin)
     result.demo_admin_plugin = admin_plugin  # type: ignore[attr-defined]
     result.demo_portal_plugin = portal_plugin  # type: ignore[attr-defined]
-    register_demo_events(result.builder.plugin_services.get("events.catalog"), result.event_bus)
+    register_demo_events(result.event_catalog, result.event_bus)
     return result
 
 
