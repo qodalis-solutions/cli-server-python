@@ -90,7 +90,10 @@ class DefinitionSourceState:
     #: Definitions of the last good load.
     count: int
     last_loaded_at: Optional[str] = None
+    #: The last load's fault: a failed load, or the first faulty item (with the count of the others).
     error: Optional[str] = None
+    #: The faulty items of the last load, each ``{"item", "message"}``; their other items loaded.
+    faults: Optional[list[dict[str, str]]] = None
     reloadable: bool = True
 
 
@@ -140,6 +143,7 @@ class _Entry(Generic[TItem, T]):
     set: dict[str, ResolvedDefinition[T]] = field(default_factory=dict)
     last_loaded_at: Optional[str] = None
     error: Optional[tuple[str, str]] = None  # (message, at)
+    faults: Optional[list[dict[str, str]]] = None
     unwatch: Optional[Callable[[], None]] = None
     debounce: Any = None
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
@@ -150,7 +154,8 @@ def _format_message(label: str, source: str, detail: str, path: str, reason: str
     return ": ".join(p for p in (f"{label}: source {source}", detail, path, reason) if p)
 
 
-Resolve = Callable[[dict[str, Any]], Union[Sequence[ResolvedDefinition[Any]], Awaitable[Sequence[ResolvedDefinition[Any]]]]]
+ResolveResult = Union[Sequence[ResolvedDefinition[Any]], tuple]
+Resolve = Callable[[dict[str, Any]], Union[ResolveResult, Awaitable[ResolveResult]]]
 
 
 class DefinitionSourceSync(Generic[TItem, T]):
@@ -301,7 +306,7 @@ class DefinitionSourceSync(Generic[TItem, T]):
 
     def _state(self, entry: _Entry[TItem, T]) -> DefinitionSourceState:
         return DefinitionSourceState(id=entry.source.id, title=entry.title, kind=entry.kind, mode=entry.mode, count=len(entry.set),
-                                     last_loaded_at=entry.last_loaded_at, error=entry.error[0] if entry.error else None)
+                                     last_loaded_at=entry.last_loaded_at, error=entry.error[0] if entry.error else None, faults=entry.faults)
 
     def list(self) -> list[DefinitionSourceState]:
         return [self._state(e) for e in self._entries.values()]
@@ -363,16 +368,30 @@ class DefinitionSourceSync(Generic[TItem, T]):
             if not isinstance(items, (list, tuple)):
                 raise DefinitionSourceError("", "", "load() must return a list")
             state = self._state(entry)
-            resolved = self._resolve({"source": state, "items": list(items), "owner_of": lambda key: self.owner_of(key, sid)})
-            if hasattr(resolved, "__await__"):
-                resolved = await resolved  # type: ignore[assignment]
-            resolved = list(resolved)  # type: ignore[arg-type]
+            outcome = self._resolve({"source": state, "items": list(items), "owner_of": lambda key: self.owner_of(key, sid)})
+            if hasattr(outcome, "__await__"):
+                outcome = await outcome  # type: ignore[assignment]
+            # ``resolve`` answers the definitions, or ``(definitions, faults)``: a fault is its item's own, the other items load
+            lenient = isinstance(outcome, tuple)
+            faults: list[DefinitionSourceError] = list(outcome[1]) if lenient else []  # type: ignore[index]
             seen: dict[str, Optional[str]] = {}
-            for d in resolved:
+            resolved: list[ResolvedDefinition[T]] = []
+            for d in (outcome[0] if lenient else outcome):  # type: ignore[index]
                 if d.key in seen:
                     also = f" (also in {seen[d.key]})" if seen[d.key] else ""
-                    raise DefinitionSourceError(d.detail or "", "", f'duplicate "{d.key}"{also}')
+                    fault = DefinitionSourceError(d.detail or "", "", f'duplicate "{d.key}"{also}')
+                    if not lenient:
+                        raise fault
+                    faults.append(fault)
+                    continue
                 seen[d.key] = d.detail
+                resolved.append(d)
+            # A faulty item keeps what it defined at the last good load
+            faulty = {f.detail for f in faults if f.detail}
+            for old in entry.set.values():
+                if old.detail and old.detail in faulty and old.key not in seen:
+                    seen[old.key] = old.detail
+                    resolved.append(old)
             diff = self._diff(entry, resolved)
             result = self._apply({"source": self._state(entry), "diff": diff, "startup": startup})
             if hasattr(result, "__await__"):
@@ -380,22 +399,35 @@ class DefinitionSourceSync(Generic[TItem, T]):
             entry.set = {d.key: d for d in resolved}
             entry.last_loaded_at = self._stamp()
             had_error = entry.error is not None
-            entry.error = None
-            self._logged.pop(sid, None)
+            messages = [self._message_of(sid, f) for f in faults]
+            entry.faults = [{"item": f.detail, "message": m} for f, m in zip(faults, messages)] or None
+            if messages:
+                more = len(messages) - 1
+                entry.error = (messages[0] if more == 0 else f"{messages[0]} (and {more} more faulty {'item' if more == 1 else 'items'})", self._stamp())
+                self._report_fault(sid, entry.error[0], startup)
+            else:
+                entry.error = None
+                self._logged.pop(sid, None)
             if diff.added or diff.changed or diff.removed:
                 self._info(f"{self.label}: source {sid}: {len(diff.added)} added, {len(diff.changed)} changed, {len(diff.removed)} removed")
-            if had_error and self._on_recovered:
+            if had_error and entry.error is None and self._on_recovered:
                 self._on_recovered({"source": sid})
         except Exception as err:  # noqa: BLE001
             message = self._message_of(sid, err)
             if startup and entry.fail_on_error:
                 raise RuntimeError(message) from None
             entry.error = (message, self._stamp())
-            if self._logged.get(sid) != message:
-                self._logged[sid] = message
-                self._warn(message)
-                if self._on_error:
-                    self._on_error({"source": sid, "message": message, "startup": startup})
+            entry.faults = None
+            self._report_fault(sid, message, startup)
+
+    def _report_fault(self, sid: str, message: str, startup: bool) -> None:
+        """A new distinct fault is logged and announced once."""
+        if self._logged.get(sid) == message:
+            return
+        self._logged[sid] = message
+        self._warn(message)
+        if self._on_error:
+            self._on_error({"source": sid, "message": message, "startup": startup})
 
     @staticmethod
     def _diff(entry: _Entry[TItem, T], resolved: list[ResolvedDefinition[T]]) -> DefinitionDiff[T]:

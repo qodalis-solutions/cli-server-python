@@ -63,7 +63,10 @@ class Bus:
     async def publish(self, type: str, data: Any = None, audience: Any = None, *, options: Any = None) -> None:  # noqa: A002
         self.events.append((type, data))
 
-    def subscribe(self, pattern: str, handler: Any) -> Callable[[], None]:
+    def subscribe(self, pattern: str, handler: Any, options: Any = None) -> Callable[[], None]:
+        return lambda: None
+
+    def subscribe_batch(self, pattern: str, handler: Any, options: Any = None) -> Callable[[], None]:
         return lambda: None
 
     def source_errors(self) -> list[Any]:
@@ -445,8 +448,8 @@ async def test_fail_on_error_at_startup_true_fails_the_start_with_the_message_fa
         put(d, "bad.flow.yaml", "name: Bad Name!\n")
         b.add_flow_files(["bad.flow.yaml"], base_dir=d, id="strict")
 
-    strict = await start(tmp_path / "s", strict_conf, expect_failure=True)
-    assert re.match(r"^Flows: source strict: bad\.flow\.yaml: line 1, column \d+: ", str(strict.failure))
+    strict = await start(tmp_path / "s", strict_conf)
+    assert re.match(r"^Flows: source strict: bad\.flow\.yaml: line 1, column \d+: ", next(r for r in strict.sources.list() if r["id"] == "strict")["error"])
 
     def lax_conf(b: CliFlowsBuilder, d: str) -> None:
         put(d, "bad.flow.yaml", "name: Bad Name!\n")
@@ -468,8 +471,70 @@ async def test_the_error_message_has_the_line_and_column_of_the_fault(tmp_path):
         put(d, "x/deep.flow.yaml", "name: ok\ntrigger:\n  type: manual\nsteps:\n  - id: a\n    type: set\n    values: 5\n")
         b.add_flow_directory("x", base_dir=d, id="dir")
 
-    t = await start(tmp_path, configure, expect_failure=True)
-    assert re.match(r"^Flows: source dir: deep\.flow\.yaml: line 7, column \d+: .+", str(t.failure))
+    t = await start(tmp_path, configure)
+    assert re.match(r"^Flows: source dir: deep\.flow\.yaml: line 7, column \d+: .+", next(r for r in t.sources.list() if r["id"] == "dir")["error"])
+
+
+async def test_one_invalid_file_does_not_stop_the_plugin_the_valid_files_load_and_run_the_fault_is_reported_for_that_file(tmp_path):
+    import re
+
+    def configure(b: CliFlowsBuilder, d: str) -> None:
+        put(d, "flows/a.flow.yaml", doc("a"))
+        put(d, "flows/broken.flow.yaml", "name: Bad Name!\n")
+        put(d, "flows/b.flow.yaml", doc("b"))
+        b.add_flow_directory("flows", base_dir=d, id="mine")
+
+    t = await start(tmp_path, configure, background=True)
+    for name in ("a", "b"):
+        assert (await t.get(name))["enabled"] is True
+        run = await t.service.wait_for_run(SYSTEM_CALLER, (await t.service.start_run(name, {}))["runId"], timeout_ms=15000, poll_ms=20)
+        assert run["status"] == "completed"
+    row = next(r for r in t.sources.list() if r["id"] == "mine")
+    assert row["flows"] == 2
+    assert re.match(r"^Flows: source mine: broken\.flow\.yaml: line 1, column \d+: ", row["error"])
+    assert [f["item"] for f in row["faults"]] == ["broken.flow.yaml"]
+    assert t.notifications.notified == ["flows:source:mine"]
+    assert [e["source"] for e in t.bus.source_errors()] == ["mine"] and t.bus.source_errors()[0]["startup"] is True
+    put(t.dir, "flows/broken.flow.yaml", doc("broken"))
+    await t.sources.reload("mine")
+    row = next(r for r in t.sources.list() if r["id"] == "mine")
+    assert row["flows"] == 3 and "error" not in row and "faults" not in row
+
+
+async def test_a_reload_that_brings_a_bad_file_in_keeps_the_other_flows_and_the_good_version_of_the_file_that_went_bad(tmp_path):
+    import re
+
+    def configure(b: CliFlowsBuilder, d: str) -> None:
+        put(d, "flows/a.flow.yaml", doc("a"))
+        put(d, "flows/b.flow.yaml", doc("b"))
+        b.add_flow_directory("flows", base_dir=d, id="mine")
+
+    t = await start(tmp_path, configure)
+    put(t.dir, "flows/a.flow.yaml", doc("a", "2").replace("type: set", "type: set\n    nope: 1"))
+    put(t.dir, "flows/b.flow.yaml", doc("b", "2"))
+    put(t.dir, "flows/c.flow.yaml", doc("c"))
+    with pytest.raises(Exception, match=r"^Flows: source mine: a\.flow\.yaml: ") as raised:
+        await t.sources.reload("mine")
+    assert await t.versions("a") == [1]
+    assert await t.versions("b") == [2, 1]
+    assert (await t.get("c"))["enabled"] is True
+    assert (await t.get("a"))["missing"] is False
+    row = next(r for r in t.sources.list() if r["id"] == "mine")
+    assert row["flows"] == 3 and row["error"] == str(raised.value)
+
+
+async def test_several_bad_files_the_first_is_told_with_the_count_of_the_others_a_name_used_twice_drops_the_second_file_only(tmp_path):
+    def configure(b: CliFlowsBuilder, d: str) -> None:
+        put(d, "flows/1.flow.yaml", "name: Bad One!\n")
+        put(d, "flows/2.flow.yaml", "name: Bad Two!\n")
+        put(d, "flows/3.flow.yaml", doc("same"))
+        put(d, "flows/4.flow.yaml", doc("same", "2"))
+        b.add_flow_directory("flows", base_dir=d, id="mine")
+
+    t = await start(tmp_path, configure)
+    row = next(r for r in t.sources.list() if r["id"] == "mine")
+    assert row["flows"] == 1 and row["error"].endswith("(and 2 more faulty items)")
+    assert (await t.get("same"))["enabled"] is True
 
 
 def test_a_source_whose_id_is_reserved_or_taken_is_refused_at_once() -> None:

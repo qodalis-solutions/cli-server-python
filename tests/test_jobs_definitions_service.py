@@ -590,17 +590,17 @@ async def test_a_removed_file_unregisters_the_job_and_keeps_its_history_a_file_j
 async def test_a_broken_file_at_startup_stops_the_server_unless_the_source_has_fail_on_error_false_a_flow_job_in_a_file_loads_before_the_flows_plugin_mounts():
     directory = tmp()
     put(directory, "bad.job.yaml", "name: Bad Name\n")
-    import re
-
-    with pytest.raises(Exception, match=r"^Jobs: source strict: bad\.job\.yaml: line 1, column 7: "):
-        await start(configure=lambda b, cli: b.add_job_files(["bad.job.yaml"], base_dir=directory, id="strict"))
+    # one bad file never stops the plugin: it is that file's fault, reported (the other files of the source load)
+    put(directory, "good.job.yaml", 'name: fine\nschedule: "0 4 * * *"\npermissions: [commands:execute]\nrun:\n  type: command\n  commands: [echo hi]\n')
+    strict = await start(configure=lambda b, cli: b.add_job_files(["bad.job.yaml", "good.job.yaml"], base_dir=directory, id="strict"))
+    assert "jobs:source:strict" in strict.notified
+    assert strict.dto("def:fine") is not None
     lax = await start(configure=lambda b, cli: b.add_job_files(["bad.job.yaml"], base_dir=directory, id="lax", fail_on_error=False))
     assert "jobs:source:lax" in lax.notified
     put(directory, "flowjob.job.yaml", 'name: needs-flows\nschedule: "0 4 * * *"\npermissions: [flows:run]\nrun:\n  type: flow\n  flow: hello\n')
     with_file = await start(configure=lambda b, cli: b.add_job_files(["flowjob.job.yaml"], base_dir=directory, id="flowfile"))
     d = with_file.dto("def:needs-flows")
     assert d["origin"] == "file" and d["kind"] == "flow"
-    assert re  # the module is used above
 
 
 # -- code jobs -----------------------------------------------------------------------------------------------------------

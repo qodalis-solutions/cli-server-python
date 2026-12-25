@@ -231,6 +231,8 @@ class FlowSources:
             row["lastLoadedAt"] = s.last_loaded_at
         if s.error:
             row["error"] = s.error
+        if s.faults:
+            row["faults"] = s.faults
         row["reloadable"] = s.kind != "code"
         return row
 
@@ -281,33 +283,41 @@ class FlowSources:
 
     # -- reading and applying --------------------------------------------------------------------------------------------
 
-    async def _resolve(self, context: dict[str, Any]) -> list[ResolvedDefinition]:
+    async def _resolve(self, context: dict[str, Any]) -> tuple:
         source, owner_of = context["source"], context["owner_of"]
         out: list[ResolvedDefinition] = []
+        # A file that cannot be read or does not validate is that file's fault: the others load
+        faults: list[DefinitionSourceError] = []
         for item in context["items"]:
             detail = _get(item, "detail") or ""
-            text = _get(item, "text")
-            definition = _get(item, "definition")
-            if text is None and definition is not None:
-                text = json.dumps(definition, ensure_ascii=False)
-            if not isinstance(text, str):
-                raise DefinitionSourceError(detail, "", "the item has neither text nor definition")
-            read = self.service.read_source_text(text)
-            if read["errors"]:
-                first = read["errors"][0]
-                raise DefinitionSourceError(detail, f"line {first['line']}, column {first['column']}", first["message"])
-            for doc in read["flows"]:
-                if source.mode == "code":
-                    await self._check_conflict(source.id, doc["name"], detail, owner_of)
-                description = doc.get("description") or ""
-                digest = hashlib.sha256(stable({"definition": doc["definition"], "title": doc["title"], "description": description,
-                                                "enabled": doc.get("enabled")}).encode("utf-8")).hexdigest()
-                value = {"name": doc["name"], "title": doc["title"], "description": description, "definition": doc["definition"],
-                         "detail": None if source.id == CODE_SOURCE else detail}
-                if "enabled" in doc:
-                    value["enabled"] = doc["enabled"]
-                out.append(ResolvedDefinition(doc["name"], digest, value, detail))
-        return out
+            mine: list[ResolvedDefinition] = []
+            try:
+                text = _get(item, "text")
+                definition = _get(item, "definition")
+                if text is None and definition is not None:
+                    text = json.dumps(definition, ensure_ascii=False)
+                if not isinstance(text, str):
+                    raise DefinitionSourceError(detail, "", "the item has neither text nor definition")
+                read = self.service.read_source_text(text)
+                if read["errors"]:
+                    first = read["errors"][0]
+                    raise DefinitionSourceError(detail, f"line {first['line']}, column {first['column']}", first["message"])
+                for doc in read["flows"]:
+                    if source.mode == "code":
+                        await self._check_conflict(source.id, doc["name"], detail, owner_of)
+                    description = doc.get("description") or ""
+                    digest = hashlib.sha256(stable({"definition": doc["definition"], "title": doc["title"], "description": description,
+                                                    "enabled": doc.get("enabled")}).encode("utf-8")).hexdigest()
+                    value = {"name": doc["name"], "title": doc["title"], "description": description, "definition": doc["definition"],
+                             "detail": None if source.id == CODE_SOURCE else detail}
+                    if "enabled" in doc:
+                        value["enabled"] = doc["enabled"]
+                    mine.append(ResolvedDefinition(doc["name"], digest, value, detail))
+            except DefinitionSourceError as err:
+                faults.append(err)
+                continue
+            out.extend(mine)
+        return out, faults
 
     async def _check_conflict(self, source_id: str, name: str, detail: str, owner_of: Callable[[str], Optional[dict[str, str]]]) -> None:
         """Another code source, or a flow of the Console, already has the name."""

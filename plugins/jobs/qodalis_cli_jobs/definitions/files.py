@@ -120,7 +120,7 @@ class JobFileSources:
                 self.sync.add(source, "settings")
 
     def list(self) -> list[dict[str, Any]]:
-        return [{"id": s.id, "title": s.title, "kind": s.kind, "jobs": s.count, **({"lastLoadedAt": s.last_loaded_at} if s.last_loaded_at else {}), **({"error": s.error} if s.error else {})}
+        return [{"id": s.id, "title": s.title, "kind": s.kind, "jobs": s.count, **({"lastLoadedAt": s.last_loaded_at} if s.last_loaded_at else {}), **({"error": s.error} if s.error else {}), **({"faults": s.faults} if s.faults else {})}
                 for s in self.sync.list()]
 
     async def reload(self, source_id: str) -> Any:
@@ -172,25 +172,33 @@ class JobFileSources:
 
     # -- reading and applying -----------------------------------------------------------------------------------------------
 
-    async def _resolve(self, context: dict[str, Any]) -> list[ResolvedDefinition]:
+    async def _resolve(self, context: dict[str, Any]) -> tuple:
         owner_of = context["owner_of"]
         out: list[ResolvedDefinition] = []
+        # A file that cannot be read or does not validate is that file's fault: the others load
+        faults: list[DefinitionSourceError] = []
         for item in context["items"]:
             detail = getattr(item, "detail", None) or (item.get("detail") if isinstance(item, dict) else "") or ""
             text = getattr(item, "text", None) if not isinstance(item, dict) else item.get("text")
-            read = read_job_yaml(text, self.service.file_flows(), True)
-            if read["errors"]:
-                first = read["errors"][0]
-                raise DefinitionSourceError(detail, f"line {first['line']}, column {first['column']}", first["message"])
-            for job in read["jobs"]:
-                other = owner_of(job["name"])
-                if other:
-                    where = f" ({other['detail']})" if other.get("detail") else ""
-                    raise DefinitionSourceError(detail, "", f'the name "{job["name"]}" is also defined by source {other["source"]}{where}')
-                if await self.service.has_ui_job(job["name"]):
-                    raise DefinitionSourceError(detail, "", f'the name "{job["name"]}" is also used by a job of the Console')
-                out.append(ResolvedDefinition(job["name"], hashlib.sha256(_stable(job["definition"]).encode("utf-8")).hexdigest(), job["definition"], detail))
-        return out
+            mine: list[ResolvedDefinition] = []
+            try:
+                read = read_job_yaml(text, self.service.file_flows(), True)
+                if read["errors"]:
+                    first = read["errors"][0]
+                    raise DefinitionSourceError(detail, f"line {first['line']}, column {first['column']}", first["message"])
+                for job in read["jobs"]:
+                    other = owner_of(job["name"])
+                    if other:
+                        where = f" ({other['detail']})" if other.get("detail") else ""
+                        raise DefinitionSourceError(detail, "", f'the name "{job["name"]}" is also defined by source {other["source"]}{where}')
+                    if await self.service.has_ui_job(job["name"]):
+                        raise DefinitionSourceError(detail, "", f'the name "{job["name"]}" is also used by a job of the Console')
+                    mine.append(ResolvedDefinition(job["name"], hashlib.sha256(_stable(job["definition"]).encode("utf-8")).hexdigest(), job["definition"], detail))
+            except DefinitionSourceError as err:
+                faults.append(err)
+                continue
+            out.extend(mine)
+        return out, faults
 
     async def _apply(self, context: dict[str, Any]) -> None:
         source, diff = context["source"], context["diff"]
