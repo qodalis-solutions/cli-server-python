@@ -1058,8 +1058,36 @@ class SqlFlowsStore(FlowsStore):
         return (f"({q('Status')} = 'queued' OR ({q('Status')} = 'waiting' AND {q('WakeAt')} <= ?) OR "
                 f"({q('Status')} = 'running' AND ({q('LeaseUntil')} IS NULL OR {q('LeaseUntil')} < ?)))")
 
+    @staticmethod
+    async def _pick_runs(db: CliSqlSession, t: Table, q: Quote, candidates: list[dict[str, Any]], limit: int, max_concurrent: Callable[[str], int]) -> list[str]:
+        """Which of the candidates to claim: those with a cancel requested or no slot to take, and queued ones while their flow has a free slot."""
+        if not candidates:
+            return []
+        queued_flows = list(dict.fromkeys(str(r["FlowId"]) for r in candidates if r["Status"] == "queued" and not _flag(r["CancelRequested"])))
+        active: dict[str, int] = {}
+        if queued_flows:
+            # Grouped by flow over the (Status, FlowId) index alone: a ``FlowId IN (...)`` filter made planners walk each flow's whole history
+            rows = await db.query(
+                f"SELECT {q('FlowId')}, COUNT(*) AS {q('N')} FROM {t('FlowRuns')} WHERE {q('Status')} IN ({_marks(len(SLOT_RUN_STATUSES))}) GROUP BY {q('FlowId')}",
+                list(SLOT_RUN_STATUSES),
+            )
+            active = {str(r["FlowId"]): _num(r["N"]) for r in rows}
+        taken: dict[str, int] = {}
+        ids: list[str] = []
+        for r in candidates:
+            if len(ids) >= limit:
+                break
+            # A run with a cancel requested needs no slot: the engine only ends it
+            if r["Status"] == "queued" and not _flag(r["CancelRequested"]):
+                flow_id = str(r["FlowId"])
+                if active.get(flow_id, 0) + taken.get(flow_id, 0) >= max_concurrent(flow_id):
+                    continue
+                taken[flow_id] = taken.get(flow_id, 0) + 1
+            ids.append(str(r["Id"]))
+        return ids
+
     async def claim_runs(self, now, limit, token, lease_until, max_concurrent):
-        async def pick(db: CliSqlSession, t: Table, q: Quote) -> list[str]:
+        async def find(db: CliSqlSession, t: Table, q: Quote) -> tuple[list[dict[str, Any]], list[str], bool]:
             cap = max(limit * CLAIM_CANDIDATE_FACTOR, 100)
             sql, page = _paging(db.dialect, PageRequest(1, cap, 0))
 
@@ -1078,45 +1106,40 @@ class SqlFlowsStore(FlowsStore):
                 # queued; waiting and due; running and unclaimed or expired (each cut at ``cap``), then the cut of the union
                 [*page, now, *page, now, *page, *page],
             )
-            if not candidates:
-                return []
-            queued_flows = list(dict.fromkeys(str(r["FlowId"]) for r in candidates if r["Status"] == "queued" and not _flag(r["CancelRequested"])))
-            active: dict[str, int] = {}
-            if queued_flows:
-                # Grouped by flow over the (Status, FlowId) index alone: a ``FlowId IN (...)`` filter made planners walk each flow's whole history
-                rows = await db.query(
-                    f"SELECT {q('FlowId')}, COUNT(*) AS {q('N')} FROM {t('FlowRuns')} WHERE {q('Status')} IN ({_marks(len(SLOT_RUN_STATUSES))}) GROUP BY {q('FlowId')}",
-                    list(SLOT_RUN_STATUSES),
-                )
-                active = {str(r["FlowId"]): _num(r["N"]) for r in rows}
-            taken: dict[str, int] = {}
-            ids: list[str] = []
-            for r in candidates:
-                if len(ids) >= limit:
-                    break
-                # A run with a cancel requested needs no slot: the engine only ends it
-                if r["Status"] == "queued" and not _flag(r["CancelRequested"]):
-                    flow_id = str(r["FlowId"])
-                    if active.get(flow_id, 0) + taken.get(flow_id, 0) >= max_concurrent(flow_id):
-                        continue
-                    taken[flow_id] = taken.get(flow_id, 0) + 1
-                ids.append(str(r["Id"]))
-            return ids
+            needs_slot = [r for r in candidates if r["Status"] == "queued" and not _flag(r["CancelRequested"])]
+            # Slots are counted in the same transaction as the claim under a lock on the flows concerned, but only where another instance can interfere
+            # (SQLite has one writer)
+            if not needs_slot or db.dialect == "sqlite":
+                return candidates, await self._pick_runs(db, t, q, candidates, limit, max_concurrent), False
+            return candidates, [], True
 
-        picked = await self._run(pick)
-        if not picked:
+        candidates, picked, locked = await self._run(find)
+        if not candidates:
             return []
 
-        async def claim(db: CliSqlSession, t: Table, q: Quote) -> list[Record]:
+        async def take(db: CliSqlSession, t: Table, q: Quote, ids: list[str]) -> list[Record]:
+            if not ids:
+                return []
             # One conditional update for all of them: a run another instance took meanwhile no longer matches
             await db.query(
-                f"UPDATE {t('FlowRuns')} SET {q('Status')} = 'running', {q('ClaimToken')} = ?, {q('LeaseUntil')} = ? WHERE {q('Id')} IN ({_marks(len(picked))}) AND {self._due_condition(q)}",
-                [token, lease_until, *picked, now, now],
+                f"UPDATE {t('FlowRuns')} SET {q('Status')} = 'running', {q('ClaimToken')} = ?, {q('LeaseUntil')} = ? WHERE {q('Id')} IN ({_marks(len(ids))}) AND {self._due_condition(q)}",
+                [token, lease_until, *ids, now, now],
             )
-            rows = await db.query(f"SELECT * FROM {t('FlowRuns')} WHERE {q('ClaimToken')} = ? AND {q('Id')} IN ({_marks(len(picked))}) ORDER BY {q('CreatedAt')}, {q('Id')}", [token, *picked])
+            rows = await db.query(f"SELECT * FROM {t('FlowRuns')} WHERE {q('ClaimToken')} = ? AND {q('Id')} IN ({_marks(len(ids))}) ORDER BY {q('CreatedAt')}, {q('Id')}", [token, *ids])
             return [self._run_record(r) for r in rows]
 
-        return await self._tx(claim)
+        if not locked:
+            return [] if not picked else await self._tx(lambda db, t, q: take(db, t, q, picked))
+
+        async def counted(db: CliSqlSession, t: Table, q: Quote) -> list[Record]:
+            # The flows that have queued candidates are locked in key order (no deadlock between instances), then their slots are counted: an instance
+            # that comes second waits here and sees what the first one claimed
+            flows = sorted({str(r["FlowId"]) for r in candidates if r["Status"] == "queued" and not _flag(r["CancelRequested"])})
+            hint, suffix = _lock(db.dialect)
+            await db.query(f"SELECT {q('Id')} FROM {t('Flows')}{hint} WHERE {q('Id')} IN ({_marks(len(flows))}) ORDER BY {q('Id')}{suffix}", flows)
+            return await take(db, t, q, await self._pick_runs(db, t, q, candidates, limit, max_concurrent))
+
+        return await self._tx(counted)
 
     @staticmethod
     def _step_fields(s: Record) -> list[tuple[str, Any]]:
