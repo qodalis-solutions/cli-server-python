@@ -42,6 +42,7 @@ from .dialects import (
     table_exists,
 )
 from .databases import MIGRATION_RUN_EVENT, DATABASES_READ, DATABASES_MIGRATE, DATABASES_QUERY, CliDatabases
+from .outbox import OUTBOX_MIGRATION_SOURCE, CliEventOutbox, outbox_migrations
 from .stats import collect_size, collect_stats
 from .runner import (
     CliMigrationDatabaseOptions,
@@ -86,7 +87,7 @@ __all__ = [
     "DATABASES_READ",
     "DATABASES_MIGRATE",
     "DATABASES_QUERY",
-    "CliDatabases",
+    "CliDatabases", "CliEventOutbox", "OUTBOX_MIGRATION_SOURCE", "outbox_migrations",
     "collect_size",
     "collect_stats",
     "CliMigrationDatabaseOptions",
