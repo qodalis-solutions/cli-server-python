@@ -1033,3 +1033,19 @@ async def test_a_step_waiting_for_its_next_attempt_is_closed_with_its_run_cancel
     done = await e.run_to_end(run["id"])
     assert done["status"] == "cancelled"
     assert [r["status"] for r in await rows_of(e, run["id"], 5)] == ["cancelled"]
+
+
+async def test_an_inline_step_a_plugin_added_has_the_step_timeout_and_the_abort_signal_like_any_other():
+    async def hang_inline(ctx):
+        await ctx.cancellation_event.wait()
+        raise RuntimeError("aborted")
+
+    def register(r):
+        r.register(FlowStepType(type="demo.hang", title="Hang", group="demo", ports=["out"], config_schema={"type": "object"}, inline=True, execute=hang_inline), "demo")
+
+    e = Env(register=register)
+    definition = chain([("h", "demo.hang", {}), ("s", "control.set", {"values": {"a": 1}})])
+    definition["nodes"][1]["policy"] = {"timeout": "5s"}
+    flow = await e.add_flow(definition)
+    done = await e.run_to_end((await e.add_run(flow))["id"])
+    assert done["status"] == "failed" and done["error"]["code"] == "step_timeout" and done["error"]["nodeId"] == "h"

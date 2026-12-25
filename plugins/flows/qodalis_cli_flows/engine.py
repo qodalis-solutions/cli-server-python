@@ -404,7 +404,9 @@ class FlowEngine:
             return False
 
         try:
-            if node.inline:
+            # A built-in inline step is pure and runs in place; an inline step a plugin added has the step timeout and the abort signal like any other
+            # (only its checkpoint is shared with the steps around it)
+            if node.inline and self.registry.plugin_of(node.type) == "flows":
                 result = await execute(self._step_context(w, node, rendered, asyncio.Event()))
             else:
                 result = await self._run_step(w, node, execute, rendered)
