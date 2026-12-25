@@ -1,0 +1,192 @@
+"""Mode ``hybrid`` (contract 11.1 and 20.4): a memory store in front (2,000 entries, each at most 30 seconds there) and Redis behind.
+
+Reads try memory, then Redis (filling memory, unless a delete happened while the read was in flight).  A delete drops this copy's memory first, then Redis,
+then announces: the event ``cache:invalidated`` ``{origin, keys?, tags?, prefixes?}`` (internal, never in the history) tells every other copy to drop those from
+its memory.  Announced are deletes and writes that replaced an entry, never a new key, and never a delete that answers an event every copy received.  When
+Redis refuses a delete, the keys, tags or prefixes stay pending: reads of them miss, the delete is retried with backoff until it succeeds, and the
+announcement goes out all the same.  With the memory event transport other copies learn nothing and their memory is stale for 30 seconds at most."""
+
+from __future__ import annotations
+
+import asyncio
+import time
+from dataclasses import replace
+from typing import Any, Awaitable, Callable, Optional
+
+from qodalis_cli_server_abstractions.cache import CACHE_INVALIDATED_EVENT, CliCacheStored, CliCacheStoreHost, CliCacheStoreStats
+
+from .redis_store import RedisCacheStore
+
+#: Entries the memory in front holds at most.
+HYBRID_FRONT_ENTRIES = 2000
+#: Seconds an entry lives in the memory in front at most.
+HYBRID_FRONT_SECONDS = 30
+#: Waits between the retries of a delete Redis refused, in seconds (the last one repeats).
+HYBRID_RETRY_SECONDS = (1, 2, 5, 10, 30)
+
+
+class HybridCacheStore:
+    name = "hybrid"
+    shared = True
+    lists = True
+
+    def __init__(self, back: RedisCacheStore, front: Any, now: Callable[[], float] = lambda: time.time() * 1000, retry_seconds: tuple = HYBRID_RETRY_SECONDS) -> None:
+        self.back, self.front, self._now, self._retry = back, front, now, retry_seconds
+        self.eviction_listener: Optional[Callable[[str], None]] = None
+        self._bus: Any = None
+        self._instance_id = ""
+        self._off: Optional[Callable[[], None]] = None
+        #: Raised by every drop of this copy's memory: a read that started before cannot fill the memory after.
+        self._drops = 0
+        self.pending: dict[str, set] = {"keys": set(), "tags": set(), "prefixes": set()}
+        self._retry_task: Optional["asyncio.Task"] = None
+        self._attempts = 0
+
+    async def start(self, host: CliCacheStoreHost) -> None:
+        self._bus, self._instance_id = host.bus, host.instance_id
+        start = getattr(self.front, "start", None)
+        if start is not None:
+            await start(host)
+
+        async def on_invalidated(event: Any) -> None:
+            if event.data.get("origin") == self._instance_id:
+                return
+
+            def names(value: Any) -> list:
+                return [x for x in value if isinstance(x, str)] if isinstance(value, list) else []
+
+            self._drops += 1
+            for key in names(event.data.get("keys")):
+                await self.front.delete(key)
+            for tag in names(event.data.get("tags")):
+                await self.front.delete_by_tag(tag)
+            for prefix in names(event.data.get("prefixes")):
+                await self.front.delete_by_prefix(prefix)
+            self._drops += 1
+
+        self._off = host.bus.subscribe(CACHE_INVALIDATED_EVENT, on_invalidated)
+
+    async def stop(self) -> None:
+        task, self._retry_task = self._retry_task, None
+        if task is not None:
+            task.cancel()
+        if self._off is not None:
+            self._off()
+            self._off = None
+        stop = getattr(self.front, "stop", None)
+        if stop is not None:
+            await stop()
+        await self.back.stop()
+
+    async def _announce(self, **change: Any) -> None:
+        if self._bus is not None:
+            try:
+                await self._bus.publish(CACHE_INVALIDATED_EVENT, {"origin": self._instance_id, **change})
+            except Exception:  # noqa: BLE001
+                pass
+
+    def _is_pending(self, key: str, tags: Optional[list] = None) -> bool:
+        if key in self.pending["keys"] or any(t in self.pending["tags"] for t in (tags or [])):
+            return True
+        return any(key.startswith(p) for p in self.pending["prefixes"])
+
+    def _schedule_retry(self) -> None:
+        if self._retry_task is not None:
+            return
+        wait = self._retry[min(self._attempts, len(self._retry) - 1)]
+        self._attempts += 1
+
+        async def later() -> None:
+            await asyncio.sleep(wait)
+            self._retry_task = None
+            await self._retry_pending()
+
+        try:
+            self._retry_task = asyncio.get_running_loop().create_task(later())
+        except RuntimeError:
+            pass
+
+    @staticmethod
+    async def _ok(call: Awaitable[Any]) -> bool:
+        try:
+            await call
+            return True
+        except Exception:  # noqa: BLE001
+            return False
+
+    async def _retry_pending(self) -> None:
+        for key in list(self.pending["keys"]):
+            if await self._ok(self.back.delete(key)):
+                self.pending["keys"].discard(key)
+        for tag in list(self.pending["tags"]):
+            if await self._ok(self.back.delete_by_tag(tag)):
+                self.pending["tags"].discard(tag)
+        for prefix in list(self.pending["prefixes"]):
+            if await self._ok(self.back.delete_by_prefix(prefix)):
+                self.pending["prefixes"].discard(prefix)
+        if sum(len(v) for v in self.pending.values()) > 0:
+            self._schedule_retry()
+        else:
+            self._attempts = 0
+
+    async def get(self, key: str) -> Optional[CliCacheStored]:
+        if self._is_pending(key):
+            return None
+        near = await self.front.get(key)
+        if near is not None:
+            return near
+        drops_before = self._drops
+        stored = await self.back.get(key)
+        if stored is None or self._is_pending(key, stored.tags):
+            return None
+        # At most 30 seconds in memory, whatever the entry's own time; not at all when a delete happened while Redis was being read
+        if drops_before == self._drops:
+            await self.front.set(key, replace(stored, stale_until=min(stored.stale_until, self._now() + HYBRID_FRONT_SECONDS * 1000)))
+        return stored
+
+    async def set(self, key: str, entry: CliCacheStored) -> None:
+        replaced = await self.back.write(key, entry)
+        self._drops += 1
+        await self.front.delete(key)
+        self._drops += 1
+        # A key already in Redis can be in other copies' memory: they drop it.  A new key is in nobody's
+        if replaced:
+            await self._announce(keys=[key])
+
+    async def _drop(self, local: Callable[[], Awaitable[Any]], remote: Callable[[], Awaitable[Any]], fallback: Any, pend: Callable[[], None]) -> Any:
+        """Memory of this copy first, then Redis; a refusal keeps the target pending and retried."""
+        self._drops += 1
+        await local()
+        self._drops += 1
+        try:
+            return await remote()
+        except Exception:  # noqa: BLE001
+            pend()
+            self._schedule_retry()
+            return fallback
+
+    async def delete(self, key: str) -> bool:
+        existed = await self._drop(lambda: self.front.delete(key), lambda: self.back.delete(key), False, lambda: self.pending["keys"].add(key))
+        await self._announce(keys=[key])
+        return existed
+
+    async def delete_by_tag(self, tag: str, quiet: bool = False) -> int:
+        n = await self._drop(lambda: self.front.delete_by_tag(tag), lambda: self.back.delete_by_tag(tag), 0, lambda: self.pending["tags"].add(tag))
+        if not quiet:
+            await self._announce(tags=[tag])
+        return n
+
+    async def delete_by_prefix(self, prefix: str, quiet: bool = False) -> int:
+        n = await self._drop(lambda: self.front.delete_by_prefix(prefix), lambda: self.back.delete_by_prefix(prefix), 0, lambda: self.pending["prefixes"].add(prefix))
+        if not quiet:
+            await self._announce(prefixes=[prefix])
+        return n
+
+    async def keys(self, prefix: str, q: str, page: int, size: int) -> tuple:
+        return await self.back.keys(prefix, q, page, size)
+
+    async def stats(self) -> CliCacheStoreStats:
+        return await self.back.stats()
+
+    async def lock(self, key: str, ms: float) -> Any:
+        return await self.back.lock(key, ms)
