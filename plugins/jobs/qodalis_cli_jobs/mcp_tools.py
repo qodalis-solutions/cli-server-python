@@ -15,6 +15,7 @@ from qodalis_cli.mcp.core import TIER_BUILTIN
 from .cli_job_scheduler import (
     CliJobScheduler,
     ExecutionNotFoundError,
+    InvalidInputError,
     InvalidOperationError,
     InvalidValueError,
     NotSupportedError,
@@ -116,9 +117,17 @@ class JobsMcpToolProvider:
                 if job_id is None:
                     return McpToolResult.error(JOB_NOT_FOUND)
                 try:
-                    result = await getattr(scheduler, method)(job_id)
+                    if method == "trigger":
+                        given = args.get("params")
+                        if given is not None and not isinstance(given, dict):
+                            return McpToolResult.error("params must be an object")
+                        result = await scheduler.trigger(job_id, given)
+                    else:
+                        result = await getattr(scheduler, method)(job_id)
                 except KeyError:
                     return McpToolResult.error(JOB_NOT_FOUND)
+                except InvalidInputError as exc:
+                    return McpToolResult.error(f"{exc.field}: {exc}" if exc.field else str(exc))
                 except InvalidOperationError as exc:
                     return McpToolResult.error(str(exc))
                 # A trigger while every slot is taken (queue policy) waits.
@@ -173,7 +182,9 @@ class JobsMcpToolProvider:
                 }, ["id"]),
                 jobs_history, [JOBS_READ], dict(READ_ONLY),
             ),
-            McpTool("jobs_trigger", "Run a job now", id_only, action("trigger", "Job triggered"), [JOBS_MANAGE]),
+            McpTool("jobs_trigger", "Run a job now; params gives the values of its parameters (defaults fill the rest)",
+                    object_schema({"id": _ID, "params": {"type": "object", "description": "The values of the job's parameters"}}, ["id"]),
+                    action("trigger", "Job triggered"), [JOBS_MANAGE]),
             McpTool("jobs_pause", "Pause a job", id_only, action("pause", "Job paused"), [JOBS_MANAGE]),
             McpTool("jobs_resume", "Resume a paused job", id_only, action("resume", "Job resumed"), [JOBS_MANAGE]),
             McpTool("jobs_stop", "Stop a job (cancels a running execution)", id_only,

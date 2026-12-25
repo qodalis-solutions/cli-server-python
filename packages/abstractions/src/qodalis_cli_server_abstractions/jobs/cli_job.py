@@ -13,6 +13,12 @@ class ICliJob(abc.ABC):
     and return early when cancellation is requested.
     """
 
+    @property
+    def params(self) -> "list[dict] | None":
+        """The parameters a run may be given (a trigger or test with ``{params}``; the parameter model of the definitions package); the checked
+        values, defaults applied, arrive in ``context.params``.  A job that declares none takes none."""
+        return None
+
     @abc.abstractmethod
     async def execute_async(
         self,

@@ -29,6 +29,7 @@ from qodalis_cli_server_abstractions.jobs import (
     format_duration,
     parse_duration,
 )
+from qodalis_cli_server_abstractions.definitions import ParameterValuesError, check_parameter_values
 from qodalis_cli_server_abstractions.jobs.job_execution_query import as_utc
 from qodalis_cli_server_abstractions.events import CliEventAudience, ICliEventBus
 
@@ -65,6 +66,8 @@ class JobRun:
     #: The execution of the running attempt (``None`` between attempts).
     execution_id: str | None = None
     task: asyncio.Task[Any] | None = None
+    #: The checked values of the job's ``params`` this run was started with.
+    params: dict[str, Any] | None = None
 
 
 @dataclass
@@ -84,6 +87,10 @@ class JobRegistration:
     runs: list[JobRun] = field(default_factory=list)
     #: A run waits for a free slot (``queue`` overlap policy; at most one).
     queued: bool = False
+    #: The values the queued run will start with.
+    queued_params: dict[str, Any] | None = None
+    #: Members the job's owner adds to the job's DTO (a runtime job: ``origin``, ``kind``, ``definitionVersion``).
+    extra: dict[str, Any] = field(default_factory=dict)
 
     @property
     def running_execution_ids(self) -> list[str]:
@@ -443,17 +450,25 @@ class CliJobScheduler:
                 ),
             )
 
-    async def trigger(self, job_id: str) -> str:
+    async def trigger(self, job_id: str, params: dict[str, Any] | None = None) -> str:
         """Manually trigger a run: ``"started"``, or ``"queued"`` when every
         slot is taken and the overlap policy is ``queue`` (or ``cancel``: the
-        run starts once the cancelled oldest run has ended).
+        run starts once the cancelled oldest run has ended).  ``params`` are
+        the values for the job's declared parameters (checked, defaults applied).
 
         Raises:
             KeyError: unknown job.
+            InvalidInputError: the values do not fit the job's ``params`` (``field`` names the parameter).
             InvalidOperationError: every slot is taken (``skip`` policy).
         """
         reg = self._get_registration(job_id)
-        run = self._admit(reg, manual=True)
+        checked: dict[str, Any] | None = None
+        if params is not None:
+            try:
+                checked = check_parameter_values(reg.job.params, params)
+            except ParameterValuesError as err:
+                raise InvalidInputError(err.message, err.field) from None
+        run = self._admit(reg, manual=True, params=checked)
         # Published first, so job:triggered comes before the run's job:started.
         await self._broadcast({"type": "job:triggered", "jobId": job_id})
         self._launch(reg, run)
@@ -797,7 +812,7 @@ class CliJobScheduler:
     # Slots: a run holds one of max_concurrent_runs from start to end
     # ------------------------------------------------------------------
 
-    def _admit(self, reg: JobRegistration, *, manual: bool = False) -> JobRun | None:
+    def _admit(self, reg: JobRegistration, *, manual: bool = False, params: dict[str, Any] | None = None) -> JobRun | None:
         """Decide a due run (timer, trigger, run on start) and take its slot.
 
         Synchronous on purpose: nothing else runs on the event loop between
@@ -811,23 +826,37 @@ class CliJobScheduler:
         (no other run is cancelled)."""
         limit = reg.options.max_concurrent_runs
         if len(reg.runs) < limit:
-            return self._take_slot(reg)
+            return self._take_slot(reg, params)
         policy = reg.options.overlap_policy
         if policy == "queue":
             reg.queued = True  # coalesces: at most one waits
+            reg.queued_params = params
             return None
         if policy == "cancel":
             if not reg.queued:
                 reg.runs[0].cancellation.set()
                 reg.queued = True
+                reg.queued_params = params
             return None
         if manual:
             raise InvalidOperationError("Job is already running")
         return None
 
     @staticmethod
-    def _take_slot(reg: JobRegistration) -> JobRun:
-        run = JobRun()
+    def _params_of(reg: JobRegistration, given: dict[str, Any] | None) -> dict[str, Any] | None:
+        """The values a run starts with: the given ones (checked) or the defaults (a scheduled or event run); ``None`` for a job without ``params``."""
+        declared = reg.job.params
+        if not declared:
+            return None
+        try:
+            return check_parameter_values(declared, given)
+        except ParameterValuesError:
+            # A scheduled run with a required parameter that has no default (the save rule normally prevents it): the job sees what exists
+            return {p["name"]: p["default"] for p in declared if p.get("default") is not None}
+
+    @staticmethod
+    def _take_slot(reg: JobRegistration, params: dict[str, Any] | None = None) -> JobRun:
+        run = JobRun(params=CliJobScheduler._params_of(reg, params))
         reg.runs.append(run)
         return run
 
@@ -843,11 +872,13 @@ class CliJobScheduler:
     def _start_queued(self, reg: JobRegistration) -> None:
         if reg.queued and len(reg.runs) < reg.options.max_concurrent_runs:
             reg.queued = False
-            self._launch(reg, self._take_slot(reg))
+            params, reg.queued_params = reg.queued_params, None
+            self._launch(reg, self._take_slot(reg, params))
 
     @staticmethod
     def _cancel_runs(reg: JobRegistration) -> None:
         reg.queued = False
+        reg.queued_params = None
         for run in reg.runs:
             run.cancellation.set()
 
@@ -927,7 +958,10 @@ class CliJobScheduler:
             "timestamp": now.isoformat(),
         })
 
-        ctx = CliJobExecutionContext()
+        ctx = CliJobExecutionContext(run.params)
+        ctx.execution_id = exec_id
+        if run.params:
+            ctx.properties["params"] = run.params
 
         try:
             timeout_seconds: float | None = None
@@ -1198,6 +1232,14 @@ def job_matches_state(reg: Any, state: str) -> bool:
 def _validate_max_concurrent_runs(value: Any) -> None:
     if isinstance(value, bool) or not isinstance(value, int) or value < 1:
         raise InvalidValueError("maxConcurrentRuns must be an integer >= 1")
+
+
+class InvalidInputError(ValueError):
+    """Values given to a job do not fit its declared ``params``; ``field`` names the parameter (``""`` when the values are not an object)."""
+
+    def __init__(self, message: str, field: str = "") -> None:
+        super().__init__(message)
+        self.field = field
 
 
 class InvalidValueError(ValueError):

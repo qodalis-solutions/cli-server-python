@@ -30,7 +30,7 @@ def create_publish_event_step(event_bus: ICliEventBus, catalog: Optional[Callabl
         run = ctx.context.run
         await event_bus.publish(
             event_type, data, CliEventAudience(permission=permission) if permission else None,
-            options=CliEventPublishOptions(id=event_id, source="flows", correlation_id=run.get("correlationId"), causation_id=cause, hops=(run.get("hops") or 0) + 1))
+            options=CliEventPublishOptions(id=event_id, source="jobs" if trigger.get("kind") == "job" else "flows", correlation_id=run.get("correlationId"), causation_id=cause, hops=(run.get("hops") or 0) + 1))
         return FlowStepPort(port="out", output={"id": event_id})
 
     return execute

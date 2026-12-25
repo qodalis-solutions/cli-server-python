@@ -28,6 +28,7 @@ _QUERY_EXT = {"until", "statuses"} <= {f.name for f in dataclasses.fields(JobExe
 from .cli_job_scheduler import (
     CliJobScheduler,
     ExecutionNotFoundError,
+    InvalidInputError,
     InvalidOperationError,
     InvalidTimeZoneError,
     InvalidValueError,
@@ -111,6 +112,9 @@ def _job_dto(reg: Any, retention: JobHistoryRetention | None = None) -> dict[str
         "lastRunStatus": reg.last_run_status,
         "lastRunDuration": reg.last_run_duration,
         "historyRetention": limits.to_dict() if limits is not None else None,
+        **({"params": list(reg.job.params)} if getattr(getattr(reg, "job", None), "params", None) else {}),
+        "origin": "code",
+        **getattr(reg, "extra", {}),
     }
 
 
@@ -139,9 +143,13 @@ def _query_tags(tag: list[str] | None) -> list[str]:
 def create_cli_jobs_router(
     scheduler: CliJobScheduler,
     storage: ICliJobStorageProvider,
+    definitions: APIRouter | None = None,
 ) -> APIRouter:
-    """Create a FastAPI router with CRUD and control endpoints for jobs."""
+    """Create a FastAPI router with CRUD and control endpoints for jobs.  ``definitions`` (the API of jobs defined at runtime) is mounted at
+    ``/definitions``, ahead of the routes that take a job id."""
     router = APIRouter()
+    if definitions is not None:
+        router.include_router(definitions, prefix="/definitions")
 
     def _resolve_job_ids(
         job: list[str] | None, group: str | None, tag: list[str] | None = None,
@@ -388,9 +396,16 @@ def create_cli_jobs_router(
         return _job_dto(reg, scheduler.history_retention)
 
     @router.post("/{job_id}/trigger")
-    async def trigger_job(job_id: str) -> Any:
+    async def trigger_job(job_id: str, request: Request) -> Any:
         try:
-            result = await scheduler.trigger(job_id)
+            try:
+                raw = await request.json()
+            except ValueError:
+                raw = None
+            params = raw.get("params") if isinstance(raw, dict) else None
+            if isinstance(raw, dict) and "params" in raw and not isinstance(params, dict):
+                return JSONResponse(status_code=400, content={"error": "params must be an object", "code": "invalid_input", "field": "params"})
+            result = await scheduler.trigger(job_id, params)
             if result == "queued":
                 return {"message": "Job queued", "queued": True}
             return {"message": "Job triggered", "queued": False}
@@ -399,6 +414,8 @@ def create_cli_jobs_router(
                 status_code=404,
                 content={"error": "Job not found", "code": "JOB_NOT_FOUND"},
             )
+        except InvalidInputError as exc:
+            return JSONResponse(status_code=400, content={"error": str(exc), "code": "invalid_input", "field": exc.field})
         except InvalidOperationError as exc:
             return JSONResponse(
                 status_code=409,
