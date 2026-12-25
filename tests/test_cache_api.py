@@ -87,7 +87,7 @@ def test_an_answer_kept_for_one_token_is_private_the_entry_route_and_the_command
         tokens = add_users(c, {"manager": ["cache:read", "cache:manage", "commands:execute"]})
         c.portal.call(put)
         entry = c.get(f"{C}/entry", params={"key": key}, headers=bearer(tokens["manager"])).json()
-        assert entry["key"] == key and entry["private"] is True and entry["value"] == "" and entry["tags"] == ["rates"] and entry["bytes"] > 10
+        assert entry["key"] == key and entry["private"] is True and entry["value"] == "" and entry["size"] > 10
         assert "SECRET" not in json.dumps(entry)
         shown = run_command(c, cli, f'cache get "{key}"', tokens["manager"])
         assert "SECRET" not in json.dumps(shown.body)
@@ -110,7 +110,7 @@ def test_clear_takes_exactly_one_of_key_tag_namespace_and_all_needs_cache_manage
         assert len(events) == 4 and "key demo:a" in events[0].details and "tag t1" in events[1].details and "everything" in events[3].details
 
 
-def test_the_namespace_the_stats_show_with_the_local_suffix_clears_the_local_cache_only():
+def test_clearing_a_namespace_of_main_leaves_the_local_cache_alone_and_the_local_store_clears_its_own():
     cli = create_cli_server()
     with TestClient(cli.app) as c:
         async def fill_both():
@@ -118,9 +118,9 @@ def test_the_namespace_the_stats_show_with_the_local_suffix_clears_the_local_cac
             await cli.cache.namespace("users").local.set("p", 2)
 
         c.portal.call(fill_both)
-        assert c.post(f"{C}/clear", json={"namespace": "users (local)"}).json() == {"deleted": 1}
-        assert c.get(f"{C}/keys?namespace=users").json()["total"] == 1
         assert c.post(f"{C}/clear", json={"namespace": "users"}).json() == {"deleted": 1}
+        assert c.get(f"{C}/keys", params={"namespace": "users", "store": "local"}).json()["total"] == 1
+        assert c.post(f"{C}/clear", json={"namespace": "users", "store": "local"}).json() == {"deleted": 1}
 
 
 def test_the_cache_command_stats_keys_get_and_clear_with_their_permissions_clear_needs_yes_and_is_audited():

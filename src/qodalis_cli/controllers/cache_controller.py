@@ -33,11 +33,26 @@ def create_cache_router(cache: CliCache, audit: Optional[Callable[[str, str], No
         user = getattr(get_auth_context(request), "user", None)
         return getattr(user, "name", None) or "anonymous"
 
+    def store_of(source: Any) -> Any:
+        """The cache a request names with ``store`` (``main`` by default); a 400 ``unknown_store`` answer for another name."""
+        store_id = source.get("store") if hasattr(source, "get") else None
+        store_id = store_id if isinstance(store_id, str) and store_id else "main"
+        found = cache.for_store(store_id)
+        if found is None:
+            return JSONResponse({"error": f"unknown store {store_id}: the stores of this server are {', '.join(cache.store_ids())}", "code": "unknown_store"}, status_code=400)
+        return found
+
     @router.get("/stats")
     async def stats(request: Request) -> Any:
         if not can(request, READ):
             return refuse(READ)
-        return (await cache.statistics()).to_dict()
+        target = store_of(request.query_params)
+        if isinstance(target, JSONResponse):
+            return target
+        out = (await target.statistics()).to_dict()
+        out["store"] = request.query_params.get("store") or "main"
+        out["stores"] = await cache.stores_stats()
+        return out
 
     @router.get("/keys")
     async def keys(request: Request) -> Any:
@@ -45,7 +60,10 @@ def create_cache_router(cache: CliCache, audit: Optional[Callable[[str, str], No
             return refuse(READ)
         page, size = parse_page_required(request.query_params)
         namespace = request.query_params.get("namespace") or None
-        items, total = await cache.keys(namespace, request.query_params.get("q") or "", page, size)
+        target = store_of(request.query_params)
+        if isinstance(target, JSONResponse):
+            return target
+        items, total = await target.keys(namespace, request.query_params.get("q") or "", page, size)
         return {"items": [k.to_dict() for k in items], "total": total}
 
     @router.get("/entry")
@@ -55,15 +73,18 @@ def create_cache_router(cache: CliCache, audit: Optional[Callable[[str, str], No
         key = request.query_params.get("key") or ""
         if not key:
             return invalid("key is required")
+        target = store_of(request.query_params)
+        if isinstance(target, JSONResponse):
+            return target
         try:
-            found = await cache.entry(key)
+            found = await target.entry(key)
         except ValueError as err:
             return invalid(str(err))
         if found is None:
             return JSONResponse({"error": "cache entry not found", "code": "not_found"}, status_code=404)
         # An answer kept for one token is private: it exists and has a size, its value stays in the cache
         if is_private_cache_key(found["key"]):
-            return {**found, "value": "", "private": True}
+            return {"key": found["key"], "private": True, "size": found["bytes"], "bytes": found["bytes"], "expiresAt": found["expiresAt"], "value": ""}
         truncated = len(found["value"]) > MAX_VALUE_CHARS
         return {**found, "value": found["value"][:MAX_VALUE_CHARS] if truncated else found["value"], **({"truncated": True} if truncated else {})}
 
@@ -76,6 +97,9 @@ def create_cache_router(cache: CliCache, audit: Optional[Callable[[str, str], No
         except ValueError:
             body = {}
         body = body if isinstance(body, dict) else {}
+        target = store_of(body)
+        if isinstance(target, JSONResponse):
+            return target
         given = [k for k in ("key", "tag", "namespace", "all") if body.get(k) is not None]
         if len(given) != 1:
             return invalid("give exactly one of key, tag, namespace and all")
@@ -84,23 +108,23 @@ def create_cache_router(cache: CliCache, audit: Optional[Callable[[str, str], No
             if what == "key":
                 if not isinstance(body["key"], str):
                     return invalid("key is text")
-                deleted, label = (1 if await cache.delete(body["key"]) else 0), f"key {body['key']}"
+                deleted, label = (1 if await target.delete(body["key"]) else 0), f"key {body['key']}"
             elif what == "tag":
                 if not isinstance(body["tag"], str):
                     return invalid("tag is text")
-                deleted, label = await cache.delete_by_tag(body["tag"]), f"tag {body['tag']}"
+                deleted, label = await target.delete_by_tag(body["tag"]), f"tag {body['tag']}"
             elif what == "namespace":
                 if not isinstance(body["namespace"], str) or not body["namespace"]:
                     return invalid("namespace is text")
-                deleted, label = await cache.clear_namespace(body["namespace"]), f"namespace {body['namespace']}"
+                deleted, label = await target.clear_namespace(body["namespace"]), f"namespace {body['namespace']}"
             else:
                 if body["all"] is not True:
                     return invalid("all is true")
-                deleted, label = await cache.clear_all(), "everything"
+                deleted, label = await target.clear_all(), "everything"
         except ValueError as err:
             return invalid(str(err))
         if audit:
-            audit("cache.clear", f"{actor(request)}: {label}: {deleted} deleted")
+            audit("cache.clear", f"{actor(request)}: {'store ' + body['store'] + ', ' if isinstance(body.get('store'), str) and body['store'] not in ('', 'main') else ''}{label}: {deleted} deleted")
         return {"deleted": deleted}
 
     return router

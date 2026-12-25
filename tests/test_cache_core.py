@@ -320,7 +320,7 @@ class CountingStore(MemoryCacheStore):
         await super().set(key, entry)
 
 
-async def test_local_is_process_memory_whatever_the_store_not_listed_shown_in_stats_with_the_suffix_cleared_by_all_and_by_namespace():
+async def test_local_is_process_memory_whatever_the_store_not_listed_by_main_a_store_of_its_own_in_the_api():
     store = CountingStore()
     cache = CliCache(store)
     await cache.local.set("users:p", {"a": 1}, CliCacheOptions(ttl=30))
@@ -329,15 +329,16 @@ async def test_local_is_process_memory_whatever_the_store_not_listed_shown_in_st
     assert await cache.get("users:p") is CACHE_MISS and await cache.entry("users:p") is None
     assert (await cache.keys(None, "", 1, 10))[1] == 0 and store.sets == []
     stats = {n.name: n for n in (await cache.statistics()).namespaces}
-    assert stats["users (local)"].entries == 2 and stats["users"].entries == 0
-    # a name the stats show is accepted: the suffix addresses the local cache only
-    assert await cache.clear_namespace("users (local)") == 2
+    assert "users" not in stats or stats["users"].entries == 0
+    local = cache.for_store("local")
+    assert {n.name: n for n in (await local.statistics()).namespaces}["users"].entries == 2
+    assert await local.clear_namespace("users") == 2
     assert await cache.local.get("users:p") is CACHE_MISS
     await cache.local.set("users:p", {"a": 1}, CliCacheOptions(ttl=30))
     await cache.namespace("users").local.set("q", 2, CliCacheOptions(ttl=30))
-    assert await cache.clear_namespace("users") == 2
+    assert await cache.for_store("local").clear_namespace("users") == 2
     await cache.local.set("users:p", 1)
-    assert await cache.clear_all() == 1
+    assert await cache.for_store("local").clear_all() == 1
 
 
 async def test_a_get_or_create_in_flight_during_a_delete_tag_delete_or_prefix_delete_returns_its_value_but_does_not_keep_it():

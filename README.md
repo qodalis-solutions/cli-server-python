@@ -587,7 +587,7 @@ the Plugin store's lists (`admin:marketplace:*`, 300 s, `?refresh=1` honoured at
 (`data-explorer:schema:<source>`, 600 s) and the weather answers (10 min).
 
 **API and terminal.** Permissions `cache:read` (stats, keys) and `cache:manage` (values, clear). `GET /api/v1/qcli/cache/stats`, `/keys`, `/entry`,
-`POST /clear`; the terminal command `cache stats|keys|get|clear`. Clearing a namespace written `users (local)` clears only the local view.
+`POST /clear`; the terminal command `cache stats|keys|get|clear`. Every route and the command take `store` (`main`, `memory` in two-level mode, `local`); see the Node README for the contract.
 
 ## MCP Endpoint
 

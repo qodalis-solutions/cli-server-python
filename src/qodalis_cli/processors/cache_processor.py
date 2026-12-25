@@ -55,6 +55,18 @@ def _percent(hits: int, misses: int) -> str:
     return "" if hits + misses == 0 else f"{round(hits / (hits + misses) * 100)}%"
 
 
+_STORE = CliCommandParameterDescriptor("store", "The cache to use: main (default), memory (two-level mode) or local", False, "string")
+
+
+def _store_of(cache: CliCache, command: CliProcessCommand, out: CliOutput) -> Optional[CliCache]:
+    """The cache a command names with ``--store``; an error line for another name."""
+    store_id = _text(command, "store") or "main"
+    found = cache.for_store(store_id)
+    if found is None:
+        out.error(f"Error: unknown store {_printable(store_id)}: the stores of this server are {', '.join(cache.store_ids())}")
+    return found
+
+
 _NAMESPACE = CliCommandParameterDescriptor("namespace", "Only this namespace (the text of a key before the first `:`)", False, "string")
 
 
@@ -62,13 +74,16 @@ class CacheStatsProcessor(CliCommandProcessor):
     command = "stats"
     description = "The cache: backend, size and the counters of each namespace"
     required_permissions = [READ]
-    parameters = [_NAMESPACE]
+    parameters = [_NAMESPACE, _STORE]
 
     def __init__(self, cache: CliCache) -> None:
         self._cache = cache
 
     async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
-        stats = await self._cache.statistics()
+        target = _store_of(self._cache, command, out)
+        if target is None:
+            return 1
+        stats = await target.statistics()
         only = _text(command, "namespace")
         limits = f", limits {stats.max_entries} entries / {stats.max_bytes} bytes" if stats.max_entries else ""
         out.info(f"Backend {stats.backend} ({'shared by the copies' if stats.shared else 'this copy only'}), {stats.entries} entries, {stats.bytes} bytes{limits}, default ttl {stats.default_ttl:g} s")
@@ -90,6 +105,7 @@ class CacheKeysProcessor(CliCommandProcessor):
         CliCommandParameterDescriptor("q", "Only keys containing this text", False, "string"),
         CliCommandParameterDescriptor("page", "Page, from 1", False, "number", None, 1),
         CliCommandParameterDescriptor("size", "Rows per page (1 to 100)", False, "number", None, 20),
+        _STORE,
     ]
 
     def __init__(self, cache: CliCache) -> None:
@@ -97,9 +113,12 @@ class CacheKeysProcessor(CliCommandProcessor):
 
     async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
         page, size = _int_arg(command, "page", 1, 1_000_000), _int_arg(command, "size", 20, 100)
-        items, total = await self._cache.keys(_text(command, "namespace"), _text(command, "q") or "", page, size)
+        target = _store_of(self._cache, command, out)
+        if target is None:
+            return 1
+        items, total = await target.keys(_text(command, "namespace"), _text(command, "q") or "", page, size)
         if not items:
-            out.info("No keys." if self._cache.store.lists else f"The {self._cache.store.name} backend cannot list keys.")
+            out.info("No keys." if target.store.lists else f"The {target.store.name} backend cannot list keys.")
             return 0
         out.table([[_printable(k.key), k.bytes, k.expires_at, ", ".join(_printable(t) for t in k.tags)] for k in items],
                   [col.code("Key"), col.number("Bytes"), col.text("Expires"), col.text("Tags")])
@@ -111,7 +130,7 @@ class CacheGetProcessor(CliCommandProcessor):
     command = "get"
     description = "Shows one cache entry with its value (needs cache:manage)"
     required_permissions = [MANAGE]
-    parameters = [CliCommandParameterDescriptor("key", "The key", True, "string")]
+    parameters = [CliCommandParameterDescriptor("key", "The key", True, "string"), _STORE]
 
     def __init__(self, cache: CliCache) -> None:
         self._cache = cache
@@ -121,12 +140,18 @@ class CacheGetProcessor(CliCommandProcessor):
         key = _text(command, "key") or (positionals[0] if positionals else None)
         if not key:
             return _fail(out, "usage: cache get <key>")
+        target = _store_of(self._cache, command, out)
+        if target is None:
+            return 1
         try:
-            entry = await self._cache.entry(key)
+            entry = await target.entry(key)
         except ValueError as err:
             return _fail(out, str(err))
         if entry is None:
             return _fail(out, f"no cache entry {_printable(key)}")
+        if is_private_cache_key(entry["key"]):
+            out.info(f"{_printable(entry['key'])}: private, {entry['bytes']} bytes; its value is never shown")
+            return 0
         tags = f", tags {', '.join(_printable(t) for t in entry['tags'])}" if entry["tags"] else ""
         out.info(f"{_printable(entry['key'])}: {entry['bytes']} bytes, expires {entry['expiresAt']}{tags}")
         if is_private_cache_key(entry["key"]):
@@ -147,6 +172,7 @@ class CacheClearProcessor(CliCommandProcessor):
         CliCommandParameterDescriptor("namespace", "Every entry of this namespace", False, "string"),
         CliCommandParameterDescriptor("all", "Everything", False, "boolean"),
         CliCommandParameterDescriptor("yes", "Confirm", False, "boolean", ["y"]),
+        _STORE,
     ]
 
     def __init__(self, cache: CliCache, audit: Callable[[str], None]) -> None:
@@ -159,17 +185,22 @@ class CacheClearProcessor(CliCommandProcessor):
             return _fail(out, "give exactly one of --key, --tag, --namespace and --all")
         if (command.args or {}).get("yes") not in (True, "true"):
             return _fail(out, "this deletes cache entries: add --yes to confirm")
+        target = _store_of(self._cache, command, out)
+        if target is None:
+            return 1
         try:
             if key:
-                deleted, what = (1 if await self._cache.delete(key) else 0), f"key {key}"
+                deleted, what = (1 if await target.delete(key) else 0), f"key {key}"
             elif tag:
-                deleted, what = await self._cache.delete_by_tag(tag), f"tag {tag}"
+                deleted, what = await target.delete_by_tag(tag), f"tag {tag}"
             elif namespace:
-                deleted, what = await self._cache.clear_namespace(namespace), f"namespace {namespace}"
+                deleted, what = await target.clear_namespace(namespace), f"namespace {namespace}"
             else:
-                deleted, what = await self._cache.clear_all(), "everything"
+                deleted, what = await target.clear_all(), "everything"
         except ValueError as err:
             return _fail(out, str(err))
+        if _text(command, "store") not in (None, "main"):
+            what = f"store {_text(command, 'store')}, {what}"
         self._audit(f"{what}: {deleted} deleted")
         out.success(f"Deleted {deleted} cache entr{'y' if deleted == 1 else 'ies'} ({_printable(what)}).")
         return 0

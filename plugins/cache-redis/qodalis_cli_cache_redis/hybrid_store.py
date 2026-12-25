@@ -32,6 +32,8 @@ class HybridCacheStore:
 
     def __init__(self, back: RedisCacheStore, front: Any, now: Callable[[], float] = lambda: time.time() * 1000, retry_seconds: tuple = HYBRID_RETRY_SECONDS) -> None:
         self.back, self.front, self._now, self._retry = back, front, now, retry_seconds
+        #: Reads the memory in front answered / did not answer (the Console's ``memory`` store).
+        self.front_hits = self.front_misses = 0
         self.eviction_listener: Optional[Callable[[str], None]] = None
         self._bus: Any = None
         self._instance_id = ""
@@ -136,7 +138,9 @@ class HybridCacheStore:
             return None
         near = await self.front.get(key)
         if near is not None:
+            self.front_hits += 1
             return near
+        self.front_misses += 1
         drops_before = self._drops
         stored = await self.back.get(key)
         if stored is None or self._is_pending(key, stored.tags):
