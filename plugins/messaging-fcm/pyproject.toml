@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "qodalis-cli-server-plugin-messaging-fcm"
-version = "1.0.0b55"
+version = "1.0.0b56"
 description = "Firebase Cloud Messaging (push) provider for the Qodalis CLI server messaging plugin"
 readme = "README.md"
 license = "MIT"
