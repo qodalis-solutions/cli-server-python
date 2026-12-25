@@ -488,3 +488,31 @@ async def test_a_stopped_transport_refuses_a_publish_and_a_publish_still_waiting
             await waiting
         with pytest.raises(Exception, match="stop"):
             await a.transport.publish([event("s:late")])
+
+
+@pytest.mark.parametrize("backend", BACKENDS)
+async def test_a_busy_copy_still_takes_another_copys_broadcast_within_two_poll_intervals_the_poll_has_its_own_timer(backend):
+    async with Rig(backend, {}) as rig:
+        a = await rig.make(0, "copy-a", poll_ms=300)
+        b = await rig.make(1, "copy-b", poll_ms=300)
+        # B subscribes a group on every type, so each of its own publishes wakes its poll
+        await b.transport.add_group(group("test.busy", "*", lambda e: None))
+        stop = asyncio.Event()
+
+        async def busy() -> None:
+            n = 0
+            while not stop.is_set():
+                n += 1
+                await b.transport.publish([event("busy:tick", n)])
+                await asyncio.sleep(0.1)
+
+        task = asyncio.ensure_future(busy())
+        try:
+            await asyncio.sleep(0.3)
+            await a.transport.publish([event("t:from-a")])
+            started = asyncio.get_running_loop().time()
+            await until(lambda: any(e.type == "t:from-a" for e in b.received), seconds=3)
+            assert asyncio.get_running_loop().time() - started < 0.9
+        finally:
+            stop.set()
+            await task
