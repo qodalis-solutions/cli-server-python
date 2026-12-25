@@ -623,3 +623,18 @@ async def test_code_jobs_are_unchanged_and_cannot_be_deleted_or_edited_through_t
     # a runtime job and a code job may share a display name: ids differ
     await h.definitions.create(SYSTEM_JOBS_CALLER, {"definition": cmd("code-job", ["echo"])})
     assert h.dto("def:code-job") is not None and h.dto("code-job") is not None
+
+
+async def test_events_for_one_job_that_arrive_together_never_share_one_events_data_between_two_runs():
+    h = await start()
+    await h.definitions.create(SYSTEM_JOBS_CALLER, {"definition": cmd("pair", ["echo pair"], onEvent="thing:*")})
+    await asyncio.gather(h.cli.event_bus.publish("thing:a", {}), h.cli.event_bus.publish("thing:b", {}))
+    await wait_until(lambda: len(h.ran) >= 1)
+    await asyncio.sleep(0.3)
+    runs = await h.finished_runs("pair", len(h.ran))
+    started_by = []
+    for run in runs:
+        for entry in (await h.scheduler.storage.get_execution(run.id)).logs:
+            if entry.message.startswith("Started by the event "):
+                started_by.append(entry.message)
+    assert len(started_by) == len(set(started_by))
