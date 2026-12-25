@@ -222,7 +222,12 @@ async def test_two_workers_on_one_sqlite_file_run_every_run_exactly_once(tmp_pat
         # Two claims at the same moment read the same oldest candidates and one loses them (it claims again at its next tick):
         # the workers take turns at being first
         first, second = (a, b) if i % 2 == 0 else (b, a)
-        await asyncio.gather(first.worker.tick(), second.worker.tick())
+        if i < 4:
+            # the first rounds one after the other, so that both workers certainly take runs
+            await first.worker.tick()
+            await second.worker.tick()
+        else:
+            await asyncio.gather(first.worker.tick(), second.worker.tick())
         await asyncio.gather(a.time.drive(a.worker.settle()), b.time.drive(b.worker.settle()))
         if len(seen) == 100:
             break
@@ -274,47 +279,24 @@ async def test_a_crash_is_resumed_from_its_checkpoint_after_the_lease_expires_on
 
 # -- the event loop is never blocked by the database -------------------------------------------------------------------------
 
-class _SlowSession:
-    def __init__(self, session):
-        self.session = session
-        self.dialect = session.dialect
+class _SlowSqlite(sqlite3.Connection):
+    """A SQLite connection whose statements take 200 ms of blocking driver time once ``slow`` is set."""
 
-    async def query(self, sql, params=()):
-        import time
+    slow = False
 
-        time.sleep(0.2)  # a slow, blocking driver call
-        return await self.session.query(sql, params)
+    def execute(self, *args, **kwargs):
+        if self.slow:
+            import time
 
-    async def exec(self, script):
-        await self.session.exec(script)
-
-
-class _SlowConnection:
-    def __init__(self, inner):
-        self.inner = inner
-        self.dialect = inner.dialect
-        self.database = getattr(inner, "database", None)
-        self.slow = False
-
-    def session(self):
-        from contextlib import asynccontextmanager
-
-        outer = self
-
-        @asynccontextmanager
-        async def wrap():
-            async with outer.inner.session() as session:
-                yield _SlowSession(session) if outer.slow else session
-
-        return wrap()
+            time.sleep(0.2)
+        return super().execute(*args, **kwargs)
 
 
 async def test_a_slow_database_call_does_not_stall_the_event_loop_during_a_claim_and_a_checkpoint():
     import time
 
-    db = sqlite3.connect(":memory:", check_same_thread=False)
-    conn = _SlowConnection(sqlite_connection(db))
-    store = SqlFlowsStore(conn)
+    db = sqlite3.connect(":memory:", check_same_thread=False, factory=_SlowSqlite)
+    store = SqlFlowsStore(sqlite_connection(db))
     await store.ready()
     e = Env(store=store)
     flow = await e.add_flow(chain([("s", "control.set", {"values": {"a": 1}}), ("c", "action.command", {"command": "x"})], permissions=["commands:execute"]))
@@ -331,7 +313,7 @@ async def test_a_slow_database_call_does_not_stall_the_event_loop_during_a_claim
             last = now
 
     task = asyncio.ensure_future(ticker())
-    conn.slow = True
+    db.slow = True
     began = time.monotonic()
     claimed = await store.claim_runs(iso(e.time.ms), 5, "t", iso(e.time.ms + 60_000), lambda _f: 10)
     assert len(claimed) == 1 and time.monotonic() - began >= 0.2  # the claim really was slow
