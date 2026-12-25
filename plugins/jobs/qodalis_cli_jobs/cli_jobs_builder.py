@@ -118,6 +118,14 @@ class CliJobsPlugin:
     def set_event_bus_for_definitions(self, bus: Any) -> None:
         self.definitions.set_event_bus(bus)
 
+    def set_event_subscribers(self, registrar: Any) -> None:
+        """The server's handle on the subscribers registry (``GET /events/subscribers``): registers what the group ``jobs.events`` does.  The server
+        calls it when it mounts the plugin."""
+        off = getattr(self, "_unregister_subscribers", None)
+        if off is not None:
+            off()
+        self._unregister_subscribers = registrar.register("jobs.events", lambda: self.definitions.event_subscribers())
+
     async def start(self) -> None:
         """Registers the stored jobs and loads the job files; await it to fail early (a source with ``fail_on_error`` that fails, a store that cannot be read)."""
         await self._impl.start()
@@ -128,6 +136,10 @@ class CliJobsPlugin:
 
     async def dispose(self) -> None:
         """Stops watching job files and listening to events."""
+        off = getattr(self, "_unregister_subscribers", None)
+        if off is not None:
+            off()
+            self._unregister_subscribers = None
         self.sources.dispose()
         self.definitions.dispose()
         await self._impl.store.close()

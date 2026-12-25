@@ -11,7 +11,7 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional, Sequence
 from fastapi import APIRouter
 
 from qodalis_cli_server_abstractions import CliAttentionItem, CliModule, CliRoutePermission, FlowStepType, ICliCommandProcessor, has_cli_permission
-from qodalis_cli_server_abstractions.events import check_event_trigger
+from qodalis_cli_server_abstractions.events import CliEventSubscribeOptions, check_event_trigger
 
 from .actions.service import FlowActionsService
 from .actions.step import ActionStepDeps
@@ -31,6 +31,7 @@ from .store import FlowsStore
 from .subflow import SubflowService
 from .tasks.service import FlowTasksService, TaskDirectory, users_directory
 from .tasks.step import create_task_step
+from .subscribers import register_flow_subscribers
 from .wait_for_event import EventWaiters
 from .webhooks import HOOKS_PREFIX, FlowWebhooks, create_hooks_router
 from .triggers import FlowTriggers
@@ -210,6 +211,11 @@ class CliFlowsPlugin:
     def set_event_bus(self, bus: Any) -> None:
         self._impl.set_event_bus(bus)
 
+    def set_event_subscribers(self, registrar: Any) -> None:
+        """The server's handle on the subscribers registry (``GET /events/subscribers``): registers what the groups ``flows.triggers`` and
+        ``flows.waits`` do.  The server calls it when it mounts the plugin."""
+        self._impl.set_event_subscribers(registrar)
+
     def set_permission_catalog(self, catalog: Callable[[], List[Any]]) -> None:
         self._impl.permissions.catalog = catalog
 
@@ -331,6 +337,7 @@ class _Impl:
         self.background = True
         self._start: Optional["asyncio.Task[None]"] = None
         self._dispose: Optional["asyncio.Task[None]"] = None
+        self._unregister_subscribers: Optional[Callable[[], None]] = None
         self._disposing = False
         self._unsubscribe: Optional[Callable[[], None]] = None
         self._prune_job = False
@@ -366,6 +373,11 @@ class _Impl:
     def set_event_bus(self, bus: Any) -> None:
         self.bus.attach(bus)
 
+    def set_event_subscribers(self, registrar: Any) -> None:
+        if self._unregister_subscribers is not None:
+            self._unregister_subscribers()
+        self._unregister_subscribers = register_flow_subscribers(registrar, lambda: self.store)
+
     async def prune(self, older_than_ms: float) -> int:
         before = (self.clock() - timedelta(milliseconds=older_than_ms)).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
         return await self.store.prune_runs(before)
@@ -390,7 +402,8 @@ class _Impl:
         await self.triggers.start()
         self.worker.start()
         self.subflows.start()
-        self._unsubscribe = self.bus.subscribe("server:plugins-changed", lambda _e: (self.plugin_steps.plugins_changed(), self.plugins_changed()))
+        self._unsubscribe = self.bus.subscribe("server:plugins-changed", lambda _e: (self.plugin_steps.plugins_changed(), self.plugins_changed()),
+                                              CliEventSubscribeOptions(title="Collects the steps and definition sources other plugins share", system=True))
         if self.scheduler is not None:
             await self._register_prune_job()
         else:
@@ -443,6 +456,9 @@ class _Impl:
             self.subflows.dispose()
         if self._unsubscribe:
             self._unsubscribe()
+        if self._unregister_subscribers is not None:
+            self._unregister_subscribers()
+            self._unregister_subscribers = None
         timer = getattr(self, "_timer", None)
         if timer is not None:
             timer.cancel()
