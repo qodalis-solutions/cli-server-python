@@ -209,3 +209,41 @@ async def test_a_second_copy_relaying_while_the_first_holds_the_lock_publishes_n
             await pools[0].execute(f'DROP TABLE IF EXISTS "{prefix}{table}"')
         for pool in pools:
             await pool.close()
+
+
+async def test_a_failed_schema_check_is_tried_again_and_a_failed_cycle_is_logged_the_relay_never_stops_for_good(caplog):
+    import logging
+
+    published: list = []
+
+    async def publish(t, d, a, o):
+        published.append(t)
+
+    async with Rig(sqlite_open, Relay(publish)) as rig:
+        await transaction(rig.connection, lambda db: rig.outbox.enqueue(db, "o:one", {}))
+        # the schema check failed once (a blip): the failure is not kept
+        failed = asyncio.get_running_loop().create_future()
+        failed.set_exception(RuntimeError("database blip"))
+        rig.outbox._ready = failed
+        with caplog.at_level(logging.WARNING):
+            assert await rig.outbox.relay_once() == 1 and published == ["o:one"]
+        # the loop logs a failing cycle and goes on
+        rig.outbox.relay_ms = 20
+        original = rig.outbox._cycle
+        calls = {"n": 0}
+
+        async def flaky() -> int:
+            calls["n"] += 1
+            if calls["n"] == 1:
+                raise RuntimeError("cycle failed")
+            return await original()
+
+        rig.outbox._cycle = flaky  # type: ignore[method-assign]
+        await transaction(rig.connection, lambda db: rig.outbox.enqueue(db, "o:two", {}))
+        rig.outbox.start()
+        for _ in range(100):
+            if "o:two" in published:
+                break
+            await asyncio.sleep(0.05)
+        assert "o:two" in published
+        assert any("cycle failed" in r.getMessage() for r in caplog.records)
