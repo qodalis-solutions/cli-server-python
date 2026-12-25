@@ -23,7 +23,8 @@ class FlowContext:
     #: ``steps[nodeId]`` is ``{"output": ..., "error": {"code", "message"}}`` (members as they exist).
     steps: dict[str, dict[str, Any]] = field(default_factory=dict)
     vars: dict[str, Any] = field(default_factory=dict)
-    #: ``{"id", "correlationId", "hops"?, "startedAt"?}``
+    #: ``{"id", "correlationId", "hops"?, "startedAt"?, "error"?}``; ``error`` is ``{"step", "code", "message"}``: the last step failure that led to an
+    #: error branch (it stays until another step fails).
     run: dict[str, Any] = field(default_factory=dict)
     #: ``{"id", "name", "version"}``
     flow: dict[str, Any] = field(default_factory=dict)
@@ -55,6 +56,8 @@ class FlowStepContext:
     flow: dict[str, Any]
     run_id: str
     node_id: str
+    #: The visit of the node this run is on (``idempotency_key`` ends with it).
+    visit: Optional[int] = None
     #: The policy timeout of the node in milliseconds (a step that makes a call passes it on).
     timeout_ms: Optional[int] = None
     #: ``secrets.<NAME>`` as a step reads them while it runs (a custom action renders its own templates); values read are masked in the stored run.
@@ -72,9 +75,14 @@ class FlowStepPort:
 
 @dataclass
 class FlowStepWait:
-    """The step waits: the run resumes at ``until`` (an ISO time)."""
+    """The step waits: the run resumes at ``until`` (an ISO time).  With ``signal=True`` it also resumes when ``FlowsService.signal`` delivers a
+    result (the node then completes by the result's port) and, if ``until`` passes first, by the port ``timeout`` with the output
+    ``{"timedOut": True}``; without ``until`` a signal wait lasts until the signal (or the run's end).  ``note`` is shown as the output of the
+    waiting step row (what the run waits for)."""
 
-    until: str
+    until: Optional[str] = None
+    signal: bool = False
+    note: Any = None
 
 
 @dataclass

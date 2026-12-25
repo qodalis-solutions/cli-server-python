@@ -48,7 +48,7 @@ def flow(**over: Any) -> dict[str, Any]:
     fid = over.get("id") or uid("f")
     base = {
         "id": fid, "name": f"flow-{fid}", "title": f"Flow {fid}", "description": "", "enabled": False, "publishedVersion": None, "hasDraftChanges": True,
-        "trigger": {"type": "trigger.manual"}, "limits": {"maxConcurrentRuns": 10, "overlap": "queue", "maxQueued": 1000}, "origin": "ui", "originSource": None,
+        "trigger": {"type": "trigger.manual"}, "limits": {"maxConcurrentRuns": 10, "overlap": "queue", "maxQueued": 1000}, "runners": None, "origin": "ui", "originSource": None,
         "originDetail": None, "contentHash": None, "missing": False, "enabledBySource": False, "lastRun": None, "createdAt": at(0), "createdBy": "root",
         "updatedAt": at(0), "updatedBy": "root", "draft": definition(), "draftRevision": 1,
     }
@@ -114,7 +114,7 @@ async def store(request):
     await sql.ready()  # pragma: no cover
     yield sql  # pragma: no cover
     async with connection.session() as session:  # pragma: no cover
-        for table in ("FlowActions", "FlowRunSteps", "FlowRuns", "FlowVersions", "Flows"):  # pragma: no cover
+        for table in ("FlowHooks", "FlowTaskActors", "FlowTasks", "FlowActions", "FlowRunSteps", "FlowRuns", "FlowVersions", "Flows"):  # pragma: no cover
             await session.exec(f'DROP TABLE IF EXISTS "{prefix}{table}"')  # pragma: no cover
     result = close()  # pragma: no cover
     if hasattr(result, "__await__"):  # pragma: no cover
@@ -800,7 +800,7 @@ async def test_the_runs_table_has_the_indexes_of_the_contract_including_created_
     names = sorted(r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'QcliFlowRuns' AND name LIKE 'IX_%'"))
     assert names == ["IX_QcliFlowRuns_CompletedAt", "IX_QcliFlowRuns_CreatedAt", "IX_QcliFlowRuns_FlowId_CreatedAt", "IX_QcliFlowRuns_Status_CreatedAt", "IX_QcliFlowRuns_Status_FlowId", "IX_QcliFlowRuns_Status_WakeAt"]
     uniques = sorted(r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE 'UX_%'"))
-    assert uniques == ["UX_QcliFlowActions_Name", "UX_QcliFlowRuns_DedupKey", "UX_QcliFlows_Name"]
+    assert uniques == ["UX_QcliFlowActions_Name", "UX_QcliFlowHooks_FlowId", "UX_QcliFlowRuns_DedupKey", "UX_QcliFlowTasks_Visit", "UX_QcliFlows_Name"]
     plan = " ".join(r[3] for r in db.execute('EXPLAIN QUERY PLAN SELECT "Id" FROM "QcliFlowRuns" ORDER BY "CreatedAt" DESC, "Id" DESC LIMIT 20'))
     assert "IX_QcliFlowRuns_CreatedAt" in plan
     db.close()
@@ -878,7 +878,7 @@ async def test_the_migration_source_is_qcli_flows_and_the_tables_follow_the_pref
     sql = SqlFlowsStore(sqlite_connection(db), table_prefix="Acme")
     await sql.ready()
     assert sql.migration_source.name == "qcli-flows"
-    assert sql.names == {"Flows": "AcmeFlows", "FlowVersions": "AcmeFlowVersions", "FlowRuns": "AcmeFlowRuns", "FlowRunSteps": "AcmeFlowRunSteps", "FlowActions": "AcmeFlowActions"}
+    assert sql.names == {"Flows": "AcmeFlows", "FlowVersions": "AcmeFlowVersions", "FlowRuns": "AcmeFlowRuns", "FlowRunSteps": "AcmeFlowRunSteps", "FlowActions": "AcmeFlowActions", "FlowTasks": "AcmeFlowTasks", "FlowTaskActors": "AcmeFlowTaskActors", "FlowHooks": "AcmeFlowHooks"}
     tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'Acme%'")}
     assert set(sql.names.values()) <= tables  # and the databases plugin's history tables (the same prefix)
     await sql.ready()  # idempotent

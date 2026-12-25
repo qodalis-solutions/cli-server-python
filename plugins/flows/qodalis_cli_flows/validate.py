@@ -9,6 +9,8 @@ from dataclasses import dataclass
 from typing import Any, Callable, Optional
 
 from qodalis_cli_server_abstractions import missing_permissions
+from qodalis_cli_server_abstractions.definitions import validate_actors, validate_parameters
+from qodalis_cli_server_abstractions.expressions import check_expression
 from qodalis_cli_server_abstractions.js_compat import is_number, to_double, utf16_length
 
 from qodalis_cli_server_abstractions.expressions import compact_json
@@ -28,6 +30,8 @@ from .model import (
 )
 from .steps.check_config import check_config
 from .steps.registry import FlowStepRegistry
+from .tasks.model import validate_task_config
+import re
 
 __all__ = ["FlowValidationContext", "is_valid", "validate_definition"]
 
@@ -41,6 +45,8 @@ class FlowValidationContext:
     #: What ``commands.executor.required_permissions(command)`` answers for a literal command line (``commands:execute`` is a step
     #: permission anyway).
     command_permissions: Optional[Callable[[str], list[str]]] = None
+    #: The setting ``maxRunDays``: a task's due time, a wait or an event wait longer than this can never finish inside the run's life.
+    max_run_days: Optional[float] = None
 
 
 def _is_object(value: Any) -> bool:
@@ -201,6 +207,13 @@ def validate_definition(definition: Any, registry: FlowStepRegistry, context: Fl
     variables = definition.get("variables")
     if variables is not None and not _is_object(variables):
         out.append(issue("invalid_field", "variables must be an object", field="variables"))
+    if definition.get("runners") is not None:
+        for i in validate_actors(definition["runners"], "runners"):
+            out.append(issue("invalid_field", i["message"], field=i["field"]))
+    for node in unique:
+        lane = node.get("lane")
+        if lane is not None and (not isinstance(lane, str) or lane.strip() == "" or len(lane) > 40):
+            out.append(issue("invalid_field", "lane must be text of 1 to 40 characters", node_id=node.get("id"), field="lane"))
     granted: list[str] = []
     permissions = definition.get("permissions")
     if permissions is not None:
@@ -238,6 +251,23 @@ def validate_definition(definition: Any, registry: FlowStepRegistry, context: Fl
         for found in check_config(step.config_schema, config):
             out.append({**found, "nodeId": node_id})
 
+        if node["type"] == "control.waitForEvent" and isinstance(config.get("filter"), str) and config["filter"].strip() and "{{" not in config["filter"]:
+            error = check_expression(config["filter"])
+            if error:
+                out.append(issue("invalid_expression", f"filter: {error.message} (position {error.position})", node_id=node_id, field="filter"))
+        if node["type"] == "control.loop" and isinstance(config.get("as"), str) and config["as"] and not re.match(r"[a-z][a-zA-Z0-9_]{0,39}\Z", config["as"]):
+            out.append(issue("invalid_field", "as must be a variable name: a letter, then letters, digits and _", node_id=node_id, field="as"))
+        if node["type"] == "human.task":
+            for p in validate_task_config(config):
+                out.append(issue(p["code"], p["message"], node_id=node_id, field=p["field"]))
+        if context.max_run_days is not None:
+            limit = context.max_run_days * 86_400_000
+            for field in (["due"] if node["type"] == "human.task" else ["duration"] if node["type"] == "control.wait" else ["timeout"] if node["type"] == "control.waitForEvent" else []):
+                v = config.get(field)
+                ms = parse_duration(v) if isinstance(v, str) and "{{" not in v else None
+                if ms is not None and ms > limit and ms <= _MAX_WAIT_MS:
+                    out.append(issue("invalid_field", f"{field} is longer than {context.max_run_days:g} days, the longest a run may live (setting maxRunDays)", node_id=node_id, field=field))
+
         if node["type"] == "control.wait":
             duration = _non_empty(config.get("duration"))
             until = _non_empty(config.get("until"))
@@ -252,6 +282,11 @@ def validate_definition(definition: Any, registry: FlowStepRegistry, context: Fl
         if trigger:
             if node.get("policy") is not None:
                 out.append(issue("invalid_field", "a trigger has no policy", node_id=node_id, field="policy"))
+            if node["type"] == "trigger.manual" and config.get("params") is not None:
+                if config.get("inputSchema") is not None:
+                    out.append(issue("invalid_field", "a manual trigger takes params or an input schema, not both", node_id=node_id, field="inputSchema"))
+                for p in validate_parameters(config["params"], "params"):
+                    out.append(issue(p["code"], p["message"], node_id=node_id, field=p["field"]))
         else:
             _check_policy(node, node_id in error_from, out)
 
@@ -305,10 +340,20 @@ def validate_definition(definition: Any, registry: FlowStepRegistry, context: Fl
                 out.append(issue("unreachable", f"no path from the trigger reaches {node.get('id')}", node_id=node.get("id"), severity="warning"))
 
     # Cycles that pass through no wait
-    waits = {n.get("id") for n in unique if n.get("type") == "control.wait"}
+    # A wait (also a task or an event wait), or a loop, makes a cycle harmless: a loop is the one cycle allowed without a wait
+    waits = {n.get("id") for n in unique if n.get("type") in ("control.wait", "control.waitForEvent", "human.task", "control.loop")}
     for node_id in _cycles_without_wait([n.get("id") for n in unique], waits, [(e.get("from"), e.get("to")) for e in valid_edges]):
         out.append(issue("cycle_without_wait", f"{node_id} is part of a cycle with no wait", node_id=node_id))
-    return out
+    # Two checks can find the same problem (the settings schema and a step's own rule): it is reported once
+    seen_keys: set[tuple] = set()
+    deduped: list[dict[str, Any]] = []
+    for found in out:
+        key = (found.get("code"), found.get("nodeId") or "", found.get("edgeId") or "", found.get("field") or "", found.get("severity"))
+        if key in seen_keys:
+            continue
+        seen_keys.add(key)
+        deduped.append(found)
+    return deduped
 
 
 def is_valid(issues: list[dict[str, Any]]) -> bool:

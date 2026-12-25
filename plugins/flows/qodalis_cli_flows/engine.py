@@ -56,7 +56,13 @@ FlowStepExecutor = Callable[[FlowStepContext], Awaitable[Any]]
 
 LEASE_MS = 60_000
 LEASE_RENEW_MS = 20_000
-MAX_STEPS = 1000
+#: How often the worker looks for a cancel of the run while a step executes.
+CANCEL_POLL_MS = 2_000
+#: The default of the setting ``maxRunSteps``: the steps one run may enter (loops count each pass).
+MAX_STEPS = 10_000
+DEFAULT_MAX_RUN_DAYS = 30
+#: The wake time of a wait for a signal that has no deadline: far enough never to be due.
+NO_DEADLINE = "9999-12-31T23:59:59.999Z"
 MAX_ROW_BYTES = 256 * 1024
 ROW_PREVIEW_CHARS = 4096
 MAX_OUTPUT_BYTES = 1024 * 1024
@@ -89,6 +95,10 @@ class _Aborted(Exception):
     pass
 
 
+class _Cancelled(Exception):
+    """The run's cancel was requested while a step executed: the step's event is set and its result discarded."""
+
+
 @dataclass
 class _Failure:
     code: str
@@ -115,6 +125,24 @@ class _Work:
     lost: bool = False
     announce_start: bool = False
     trimmed: bool = False
+    #: When this server picked the run up (a start or a resume after a wait): ``maxRunSeconds`` counts from here.
+    resumed_at: float = 0.0
+
+
+def _is_object(value: Any) -> bool:
+    return isinstance(value, dict)
+
+
+def _node_kinds(graph: CompiledGraph) -> dict[str, bool]:
+    kinds = getattr(graph, "_kinds", None)
+    if kinds is None:
+        types = {n.type for n in graph.nodes.values()}
+        kinds = {"task": "human.task" in types, "subflow": "control.subflow" in types}
+        try:
+            graph._kinds = kinds  # type: ignore[attr-defined]
+        except AttributeError:  # pragma: no cover - a frozen graph
+            pass
+    return kinds
 
 
 class _MaskedLogger:
@@ -152,6 +180,8 @@ class FlowEngine:
     worker interval."""
 
     versions: Any = None
+    #: Told when a run ended, only for runs that can have something to clean up (a graph with a task or subflow step, or a run another run started).
+    on_run_end: Optional[Callable[[Record, dict[str, bool]], Any]] = None
 
     async def _version(self, run: Any) -> Any:
         if self.versions is not None:
@@ -191,7 +221,7 @@ class FlowEngine:
         started = {**run, "startedAt": run["startedAt"] or self._iso()}
         w = _Work(
             run=started, token=claim_token, graph=graph or compile_definition({"schema": 1, "nodes": [], "edges": []}, self.registry),
-            state=copy.deepcopy(run["state"]), abort=abort, masker=SecretMasker(), cancel=run["cancelRequested"], announce_start=run["startedAt"] is None,
+            state=copy.deepcopy(run["state"]), abort=abort, masker=SecretMasker(), cancel=run["cancelRequested"], announce_start=run["startedAt"] is None, resumed_at=self._now().timestamp() * 1000,
         )
         # A run created without reading the definition (event and schedule starts) begins with its initial variables
         tokens = w.state["tokens"]
@@ -242,8 +272,11 @@ class FlowEngine:
             tok = state["tokens"][0]
             if w.cancel:
                 return await self._finish(w, "cancelled")
-            if self._timed_out(w):
-                return await self._finish(w, "timed_out", error={"code": "run_timeout", "message": f"the run is older than {self.settings['maxRunSeconds']} seconds"})
+            late = self._timed_out(w)
+            if late:
+                days = self.settings.get("maxRunDays", DEFAULT_MAX_RUN_DAYS)
+                message = f"the run is older than {days:g} days" if late == "life" else f"the run was active for more than {self.settings['maxRunSeconds']:g} seconds"
+                return await self._finish(w, "timed_out", error={"code": "run_timeout", "message": message})
             if tok["nodeId"] == TRIGGER_NODE_ID:
                 self._move(w, tok, TRIGGER_NODE_ID, "out")
                 continue
@@ -252,19 +285,26 @@ class FlowEngine:
                 return await self._finish(w, "failed", error={"code": "step_error", "message": f"the node {tok['nodeId']} is not in the definition", "nodeId": tok["nodeId"]})
             entered = state["visits"].get(node.id, 0) >= tok["visit"]
             if entered and tok.get("wait"):
-                await self._resume_wait(w, node, tok)
+                if not await self._resume_wait(w, node, tok):
+                    return
                 continue
             if not node.inline and not w.cancel and await self.store.is_cancel_requested(w.run["id"]):
                 w.cancel = True
                 continue
-            if not entered and state["stepCount"] >= MAX_STEPS:
-                return await self._finish(w, "failed", error={"code": "step_limit", "message": f"a run may enter at most {MAX_STEPS} steps", "nodeId": node.id})
+            max_steps = self.settings.get("maxRunSteps") or MAX_STEPS
+            if not entered and state["stepCount"] >= max_steps:
+                return await self._finish(w, "failed", error={"code": "step_limit", "message": f"a run may enter at most {max_steps} steps", "nodeId": node.id})
             if not await self._run_node(w, node, tok, entered):
                 return
 
-    def _timed_out(self, w: _Work) -> bool:
+    def _timed_out(self, w: _Work) -> Any:
+        """``maxRunSeconds`` bounds the time since the run started or was last picked up (waits and tasks do not use it up); ``maxRunDays`` bounds the whole
+        life.  ``"life"``, ``"active"`` or ``False``."""
+        now = self._now().timestamp() * 1000
         started = parse_iso(w.run["startedAt"] or self._iso())
-        return self._now().timestamp() * 1000 - started > self.settings["maxRunSeconds"] * 1000
+        if now - started > self.settings.get("maxRunDays", DEFAULT_MAX_RUN_DAYS) * 86_400_000:
+            return "life"
+        return "active" if now - w.resumed_at > self.settings["maxRunSeconds"] * 1000 else False
 
     @staticmethod
     def _move(w: _Work, tok: Record, node_id: str, port: str) -> None:
@@ -296,6 +336,8 @@ class FlowEngine:
         run = {"id": w.run["id"], "correlationId": w.run["correlationId"], "hops": w.run["hops"]}
         if w.run["startedAt"]:
             run["startedAt"] = w.run["startedAt"]
+        if w.state.get("lastError"):
+            run["error"] = w.state["lastError"]
         return FlowContext(trigger=w.run["trigger"], steps=w.state["steps"], vars=w.state["vars"], run=run,
                            flow={"id": w.run["flowId"], "name": w.run["flowName"], "version": w.run["flowVersion"]})
 
@@ -349,6 +391,11 @@ class FlowEngine:
                 result = await self._run_step(w, node, execute, rendered)
         except _Aborted:
             return False
+        except _Cancelled:
+            # The step ends cancelled; the loop then ends the run cancelled
+            row.update(status="cancelled", completedAt=self._iso(), error=None)
+            self._set_row(w, row)
+            return True
         except asyncio.CancelledError:
             raise
         except Exception as err:  # noqa: BLE001 - a step's failure is the run's data
@@ -367,7 +414,7 @@ class FlowEngine:
         name = f"flow:{w.run['flowName']}"
         return FlowStepContext(
             config=config, context=self._context(w), secrets=w.masker.reader(self.secrets), idempotency_key=f"{w.run['id']}:{node.id}:{w.state['visits'].get(node.id)}",
-            cancellation_event=cancellation, timeout_ms=int(node.policy.timeout_ms),
+            cancellation_event=cancellation, timeout_ms=int(node.policy.timeout_ms), visit=w.state["visits"].get(node.id),
             caller=CliCaller(user_id=name, user_name=name, permissions=list(w.graph.permissions)),
             logger=_MaskedLogger(self.logger, w.masker), now=self._now,
             flow={"id": w.run["flowId"], "name": w.run["flowName"], "version": w.run["flowVersion"]}, run_id=w.run["id"], node_id=node.id,
@@ -379,7 +426,7 @@ class FlowEngine:
         ctrl = asyncio.Event()
         loop = asyncio.get_running_loop()
         gate: "asyncio.Future[str]" = loop.create_future()
-        state = {"finished": False, "timed_out": False}
+        state = {"finished": False, "timed_out": False, "cancelled": False}
 
         def open_gate(reason: str) -> None:
             if not gate.done():
@@ -394,9 +441,31 @@ class FlowEngine:
             await w.abort.wait()
             open_gate("abort")
 
+        def schedule_poll() -> None:
+            def fire() -> None:
+                if state["finished"]:
+                    return
+                poll["task"] = asyncio.ensure_future(poll_once())
+
+            poll["handle"] = self.timer.set(fire, self.settings.get("cancelPollMs", CANCEL_POLL_MS))
+
+        async def poll_once() -> None:
+            try:
+                if await self.store.is_cancel_requested(w.run["id"]):
+                    state["cancelled"] = True
+                    w.cancel = True
+                    open_gate("cancelled")
+                    return
+            except Exception as err:  # noqa: BLE001
+                if self.logger is not None:
+                    self.logger.warning("flows: looking for a cancel of run %s failed: %s", w.run["id"], err)
+            if not state["finished"]:
+                schedule_poll()
+
         timeout_handle = self.timer.set(on_timeout, node.policy.timeout_ms)
         outer = asyncio.ensure_future(watch_outer())
         lease: dict[str, Any] = {"handle": None, "task": None}
+        poll: dict[str, Any] = {"handle": None, "task": None}
 
         async def renew_once() -> None:
             try:
@@ -420,22 +489,26 @@ class FlowEngine:
             lease["handle"] = self.timer.set(fire, LEASE_RENEW_MS)
 
         schedule_renew()
+        schedule_poll()
         pending = asyncio.ensure_future(execute(self._step_context(w, node, config, ctrl)))
         try:
             await asyncio.wait({pending, gate}, return_when=asyncio.FIRST_COMPLETED)
             if gate.done():
                 if gate.result() == "timeout":
                     raise FlowStepError("step_timeout", f"the step did not finish within {node.policy.timeout_ms / 1000:g} seconds")
+                if gate.result() == "cancelled":
+                    raise _Cancelled()
                 raise _Aborted()
             return pending.result()
         finally:
             state["finished"] = True
             self.timer.clear(timeout_handle)
             self.timer.clear(lease["handle"])
-            for task in (pending, outer, lease["task"]):
+            self.timer.clear(poll["handle"])
+            for task in (pending, outer, lease["task"], poll["task"]):
                 if task is not None and not task.done():
                     task.cancel()
-            for task in (pending, outer, lease["task"]):
+            for task in (pending, outer, lease["task"], poll["task"]):
                 if task is not None:
                     try:
                         await task
@@ -445,10 +518,17 @@ class FlowEngine:
     async def _apply_result(self, w: _Work, node: CompiledNode, tok: Record, row: Record, result: Any) -> bool:
         state = w.state
         if isinstance(result, FlowStepWait):
+            # A signal wait without a deadline lasts until the signal (the claim query never sees a far date as due)
+            wake_at = result.until or NO_DEADLINE
             row.update(status="waiting", completedAt=None, error=None)
+            if result.note is not None:
+                row["output"] = _limit_row(w.masker.value(result.note))
             self._set_row(w, row)
-            state["tokens"] = [{"id": tok["id"], "nodeId": node.id, "visit": tok["visit"], "attempt": tok["attempt"], "wait": True}]
-            return await self._park(w, result.until)
+            parked = {"id": tok["id"], "nodeId": node.id, "visit": tok["visit"], "attempt": tok["attempt"], "wait": True}
+            if result.signal:
+                parked["signal"] = True
+            state["tokens"] = [parked]
+            return await self._park(w, wake_at)
 
         if isinstance(result, FlowStepEnd):
             if result.end == "completed":
@@ -501,18 +581,35 @@ class FlowEngine:
             w.state["tokens"] = []
             await self._finish(w, "failed", error={**error, "nodeId": node.id})
             return False
+        w.state["lastError"] = {"step": node.id, "code": error["code"], "message": error["message"]}
         self._move(w, tok, node.id, "out" if policy.on_error == "continue" else "error")
         if not node.inline and not await self._checkpoint(w):
             return False
         return True
 
-    async def _resume_wait(self, w: _Work, node: CompiledNode, tok: Record) -> None:
+    async def _resume_wait(self, w: _Work, node: CompiledNode, tok: Record) -> bool:
+        """Completes the node that waited; False when the run ended instead (a failed wait with no branch)."""
         row = dict(await self._load_row(w, w.state["stepCount"], node, tok["attempt"]))
+        if tok.get("signal"):
+            delivered = tok.get("result")
+            if delivered and delivered.get("error"):
+                return await self._fail_step(w, node, tok, row, _Failure(delivered["error"]["code"], delivered["error"]["message"]))
+            # Woken by a signal: its result decides the port; woken by the clock: the step timed out
+            delivered = delivered or {"port": "timeout", "output": {"timedOut": True}}
+            out = delivered.get("output")
+            row.update(status="completed", port=delivered["port"], output=_limit_row(w.masker.value(out)), error=None, completedAt=self._iso())
+            self._set_row(w, row)
+            w.state["steps"][node.id] = {"output": out}
+            if delivered.get("vars"):
+                w.state["vars"].update(delivered["vars"])
+            self._move(w, tok, node.id, delivered["port"])
+            return True
         resumed = self._iso()
         row.update(status="completed", port="out", output={"resumedAt": resumed}, error=None, completedAt=resumed)
         self._set_row(w, row)
         w.state["steps"][node.id] = {"output": {"resumedAt": resumed}}
         self._move(w, tok, node.id, "out")
+        return True
 
     async def _park(self, w: _Work, wake_at: str) -> bool:
         """The run waits: one checkpoint with the buffered rows, the claim released, and a wake-up when it is due soon."""
@@ -528,9 +625,37 @@ class FlowEngine:
 
     async def _finish(self, w: _Work, status: str, output: Any = None, error: Optional[Record] = None) -> None:
         err = {**error, "message": w.masker.text(error["message"])} if error else None
+        if status in ("cancelled", "timed_out"):
+            await self._close_waiting_row(w, status, err)
         ok = await self._checkpoint(w, status=status, output=output, error=err, completedAt=self._iso(), wakeAt=None, claimToken=None, leaseUntil=None)
         if ok:
             await self._emit(w, "flow:run-failed" if status == "timed_out" else f"flow:run-{status}")
+        if ok and self.on_run_end is not None:
+            flags = _node_kinds(w.graph)
+            trigger = w.run.get("trigger")
+            child = _is_object(trigger) and trigger.get("kind") == "flow"
+            if flags["task"] or flags["subflow"] or child:
+                try:
+                    result = self.on_run_end(w.run, flags)
+                    if asyncio.iscoroutine(result):
+                        spawn(result, lambda err: self.logger and self.logger.warning("flows: finishing run %s: %s", w.run["id"], err))
+                except Exception as err:  # noqa: BLE001
+                    if self.logger is not None:
+                        self.logger.warning("flows: finishing run %s: %s", w.run["id"], err)
+
+    async def _close_waiting_row(self, w: _Work, status: str, error: Optional[Record]) -> None:
+        """A run that ends while a step waits closes that step with it: ``cancelled`` for a cancelled run, ``timed_out`` (with the run's error) for a limit."""
+        tok = w.state["tokens"][0] if w.state["tokens"] else None
+        node = w.graph.nodes.get(tok["nodeId"]) if tok and tok.get("wait") else None
+        if tok is None or node is None:
+            return
+        row = dict(await self._load_row(w, w.state["stepCount"], node, tok["attempt"]))
+        if row["status"] != "waiting" or row["nodeId"] != node.id:
+            return
+        row.update(status=status, completedAt=self._iso())
+        if status == "timed_out" and error:
+            row["error"] = {"code": error["code"], "message": error["message"]}
+        self._set_row(w, row)
 
     # -- checkpoints ------------------------------------------------------------------------------------------------------
 

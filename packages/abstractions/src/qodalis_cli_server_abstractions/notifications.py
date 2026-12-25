@@ -78,7 +78,7 @@ def _get(source: Any, *names: str) -> Any:
 
 def normalize_cli_notification_input(value: Any) -> dict[str, Any]:
     """Checks and normalizes what a source publishes (a dict with ``key``, ``kind``, ``severity``, ``title``,
-    ``message``, and optionally ``link``, ``requiredPermission`` (or ``required_permission``) and ``data``; or an
+    ``message``, and optionally ``link``, ``requiredPermission`` (or ``required_permission``), ``audienceUsers`` (only these accounts see it) and ``data``; or an
     object with those attributes): trimmed texts, optional fields left out when unset.  Raises ``ValueError`` naming
     the field for an invalid one."""
     key = _get(value, "key")
@@ -107,6 +107,12 @@ def normalize_cli_notification_input(value: Any) -> dict[str, Any]:
         if not isinstance(permission, str) or not _PERMISSION.match(permission):
             raise ValueError("notification requiredPermission must be resource:action")
         out["requiredPermission"] = permission
+    audience = _get(value, "audienceUsers", "audience_users")
+    if audience is not None:
+        if (not isinstance(audience, (list, tuple)) or not 0 < len(audience) <= 500
+                or any(not isinstance(u, str) or u == "" or len(u) > 200 for u in audience)):
+            raise ValueError("notification audienceUsers must be 1-500 user ids")
+        out["audienceUsers"] = list(dict.fromkeys(audience))
     data = _get(value, "data")
     if data is not None:
         if not isinstance(data, Mapping):

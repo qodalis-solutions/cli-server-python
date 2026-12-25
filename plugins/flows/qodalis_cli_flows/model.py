@@ -9,6 +9,7 @@ import copy
 import re
 from typing import Any, Optional
 
+from qodalis_cli_server_abstractions.definitions import actors_empty, validate_actors
 from qodalis_cli_server_abstractions.js_compat import is_number, to_double
 
 __all__ = [
@@ -26,6 +27,7 @@ __all__ = [
     "RESERVED_FLOW_NAMES",
     "RETRY_STRATEGIES",
     "TRIGGER_NODE_ID",
+    "canonical_actors",
     "canonicalize",
     "default_timeout",
     "is_trigger_type",
@@ -39,7 +41,7 @@ NODE_ID_PATTERN = re.compile(r"[a-z][a-z0-9_]{0,39}\Z", re.ASCII)
 #: The source text of :data:`NODE_ID_PATTERN` as the contract writes it (messages quote it).
 NODE_ID_PATTERN_SOURCE = "^[a-z][a-z0-9_]{0,39}$"
 #: Names no flow can take: they are the routes below ``/flows``.
-RESERVED_FLOW_NAMES = ("steps", "runs", "schema", "yaml", "import", "sources", "actions")
+RESERVED_FLOW_NAMES = ("steps", "runs", "schema", "yaml", "import", "sources", "actions", "tasks", "hooks", "validate")
 
 MAX_NODES = 200
 MAX_EDGES = 400
@@ -132,6 +134,8 @@ def canonicalize(definition: dict[str, Any], registry: Any) -> dict[str, Any]:
             out["name"] = node["name"]
         if node.get("position") is not None:
             out["position"] = node["position"]
+        if node.get("lane") is not None:
+            out["lane"] = node["lane"]
         policy = _canonical_policy(node, node.get("id") in has_error_edge)
         if policy:
             out["policy"] = policy
@@ -160,7 +164,26 @@ def canonicalize(definition: dict[str, Any], registry: Any) -> dict[str, Any]:
     limits = _canonical_limits(source.get("limits"))
     if limits:
         result["limits"] = limits
+    if source.get("runners") is not None:
+        # A malformed value is kept as written, so validation can name it
+        runners = source["runners"]
+        if not _is_object(runners) or validate_actors(runners, "runners"):
+            result["runners"] = runners
+        elif not actors_empty(runners):
+            result["runners"] = canonical_actors(runners)
     return result
+
+
+def canonical_actors(actors: dict[str, Any]) -> dict[str, Any]:
+    """The actors with empty members dropped, in the order users, groups, permission."""
+    out: dict[str, Any] = {}
+    if isinstance(actors.get("users"), list) and actors["users"]:
+        out["users"] = actors["users"]
+    if isinstance(actors.get("groups"), list) and actors["groups"]:
+        out["groups"] = actors["groups"]
+    if isinstance(actors.get("permission"), str) and actors["permission"]:
+        out["permission"] = actors["permission"]
+    return out
 
 
 def _differs(value: Any, default: Any) -> bool:
