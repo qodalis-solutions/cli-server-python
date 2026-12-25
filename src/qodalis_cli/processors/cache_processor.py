@@ -16,7 +16,7 @@ from qodalis_cli_server_abstractions import (
 )
 from qodalis_cli_server_abstractions.config import has_cli_permission
 
-from ..cache import CliCache
+from ..cache import CliCache, is_private_cache_key
 from ..services.cli_command_executor_service import get_cli_caller
 
 READ = "cache:read"
@@ -129,6 +129,9 @@ class CacheGetProcessor(CliCommandProcessor):
             return _fail(out, f"no cache entry {_printable(key)}")
         tags = f", tags {', '.join(_printable(t) for t in entry['tags'])}" if entry["tags"] else ""
         out.info(f"{_printable(entry['key'])}: {entry['bytes']} bytes, expires {entry['expiresAt']}{tags}")
+        if is_private_cache_key(entry["key"]):
+            out.info("private: an answer kept for one token; its value is never shown")
+            return 0
         value = entry["value"]
         out.text(_printable(f"{value[:4096]} ..." if len(value) > 4096 else value))
         return 0

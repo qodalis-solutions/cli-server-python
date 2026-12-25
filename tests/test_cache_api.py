@@ -3,6 +3,8 @@ environment variables, a store plugin, health)."""
 
 from __future__ import annotations
 
+import json
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -72,6 +74,23 @@ def test_entry_shows_the_value_cut_at_4096_characters_and_needs_cache_manage_404
         assert len(big["value"]) == 4096 and big["truncated"] is True and big["bytes"] == 5002
         assert c.get(f"{C}/entry?key=nope:x", headers=bearer(tokens["manager"])).status_code == 404
         assert c.get(f"{C}/entry", headers=bearer(tokens["manager"])).status_code == 400
+
+
+def test_an_answer_kept_for_one_token_is_private_the_entry_route_and_the_command_show_its_size_never_its_value():
+    cli, _ = rig()
+    key = "http:GET:h:/v1/rates?|token:tok-1"
+
+    async def put():
+        await cli.cache.set(key, {"status": 200, "body": "SECRET-OF-TOKEN-1"}, CliCacheOptions(tags=["rates"]))
+
+    with TestClient(cli.app) as c:
+        tokens = add_users(c, {"manager": ["cache:read", "cache:manage", "commands:execute"]})
+        c.portal.call(put)
+        entry = c.get(f"{C}/entry", params={"key": key}, headers=bearer(tokens["manager"])).json()
+        assert entry["key"] == key and entry["private"] is True and entry["value"] == "" and entry["tags"] == ["rates"] and entry["bytes"] > 10
+        assert "SECRET" not in json.dumps(entry)
+        shown = run_command(c, cli, f'cache get "{key}"', tokens["manager"])
+        assert "SECRET" not in json.dumps(shown.body)
 
 
 def test_clear_takes_exactly_one_of_key_tag_namespace_and_all_needs_cache_manage_and_is_audited_with_what_was_cleared():
