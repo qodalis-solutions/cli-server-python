@@ -11,11 +11,13 @@ import logging
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable, Optional
 
-from qodalis_cli_server_abstractions import CliEventAudience, ICliEventBus, cli_event_pattern_matches
+from qodalis_cli_server_abstractions import CliEventAudience, CliEventSubscribeOptions, ICliEventBus, cli_event_pattern_matches, has_cli_permission
+from qodalis_cli_server_abstractions.events import check_event_trigger, event_triggers, trigger_requirement
 from qodalis_cli_server_abstractions.definitions import ParameterValuesError, check_parameter_values
 from qodalis_cli_server_abstractions.paging import PagingError, parse_page_required
 
 from ..cli_job_execution_context import CliJobExecutionContext
+from ..cli_job_scheduler import InvalidInputError, InvalidOperationError
 from ..interval_parser import parse_interval
 from .errors import JobDefinitionError
 from .job_yaml import MAX_YAML_BYTES, read_job_yaml, write_job_yaml
@@ -62,11 +64,17 @@ def _clone(value: Any) -> Any:
 
 class JobDefinitionsService:
     def __init__(self, scheduler: Any, store: Any, deps: RuntimeJobDeps, event_bus: Callable[[], Optional[ICliEventBus]],
-                 audit: Optional[Callable[[dict[str, Any]], Awaitable[None]]] = None, clock: Optional[Callable[[], datetime.datetime]] = None) -> None:
+                 audit: Optional[Callable[[dict[str, Any]], Awaitable[None]]] = None, clock: Optional[Callable[[], datetime.datetime]] = None,
+                 events: Optional[Callable[[], Any]] = None) -> None:
         self.scheduler = scheduler
         self.store = store
         self.deps = deps
         self.event_bus = event_bus
+        #: The server's event catalog (``find(type)``), read per event.
+        self.events = events
+        #: Starts skipped for lack of a permission (counted, each job and type warned once).
+        self.skipped = 0
+        self._warned_skips: set[str] = set()
         self.audit_log = audit
         self.clock = clock or (lambda: datetime.datetime.now(datetime.UTC))
         self.runtimes: dict[str, _Registered] = {}
@@ -214,7 +222,11 @@ class JobDefinitionsService:
             return
         self._stop_listening()
         self._subscribed_to = bus
-        self._unsubscribe = bus.subscribe("*", self._on_event_handler)
+        try:
+            self._unsubscribe = bus.subscribe("*", self._on_event_handler, CliEventSubscribeOptions(group="jobs.events", max_attempts=5))
+        except ValueError as err:
+            # A second jobs plugin on one bus: the first one acts for the group
+            logger.warning("jobs: on_event jobs are not subscribed: %s", err)
 
     def _stop_listening(self) -> None:
         if self._unsubscribe is not None:
@@ -229,6 +241,10 @@ class JobDefinitionsService:
         await self._on_event(event)
 
     async def _on_event(self, event: Any) -> None:
+        """The handler of the group ``jobs.events`` (contract 21.4): returns when the jobs the event starts were handed to the scheduler, and raises when the
+        scheduler fails, so the event is delivered again.  A job that cannot start for what it is (already running, gone, bad input) is not a failure.
+        After a crash between a job's start and the acknowledgement the job may start twice."""
+        failure: Optional[BaseException] = None
         data = event.data if isinstance(event.data, dict) else {}
         job_id_in_event = data.get("jobId")
         if event.type == "job:timed_out" and isinstance(job_id_in_event, str) and job_id_in_event.startswith("def:"):
@@ -236,12 +252,27 @@ class JobDefinitionsService:
             d = registered.job.definition if registered else None
             if d and d.get("notifyOnFailure"):
                 notify_failure(self.deps.notifications(), d, f"the run exceeded its time limit ({d.get('timeout') or DEFAULT_TIMEOUT})")
+        catalog = self.events() if self.events else None
+        declared = catalog.find(event.type) if catalog is not None else None
+        # contract 3A.1: ``triggers: false`` types and user-only types start nothing
+        triggerable = declared is None or (event_triggers(declared) and trigger_requirement(declared)["ok"])
         for name, registered in list(self.runtimes.items()):
+            if not triggerable:
+                break
             d = registered.job.definition
             jid = job_id_of(name)
             if not d.get("onEvent") or d.get("enabled") is False or not cli_event_pattern_matches(event.type, d["onEvent"]):
                 continue
             if job_id_in_event == jid:  # a job does not start itself through its own events
+                continue
+            # A permission-scoped type (an internal one: events:admin) starts only a job that holds the permission
+            held = list(d.get("permissions") or [])
+            refused = check_event_trigger(declared, lambda p, held=held: has_cli_permission(held, p))
+            if refused:
+                self.skipped += 1
+                if f"{name}:{event.type}" not in self._warned_skips:
+                    self._warned_skips.add(f"{name}:{event.type}")
+                    logger.warning("jobs: %s is not started by %s: %s", name, event.type, refused["message"])
                 continue
             reg = self.scheduler.registrations.get(jid)
             if reg is None or reg.status != "active":
@@ -258,13 +289,14 @@ class JobDefinitionsService:
                     logger.warning("jobs: the filter of %s failed on %s: %s", name, event.type, err)
                     continue
             registered.job.last_event = {"type": event.type, **({"id": event.id} if event.id else {}), "data": data, "timestamp": event.timestamp, "source": event.source}
-            self._spawn(self._start_from_event(jid, name, event.type))
-
-    async def _start_from_event(self, jid: str, name: str, event_type: str) -> None:
-        try:
-            await self.scheduler.trigger(jid)
-        except Exception as err:  # noqa: BLE001
-            logger.debug("jobs: %s was not started by %s: %s", name, event_type, err)
+            try:
+                await self.scheduler.trigger(jid)
+            except (KeyError, InvalidOperationError, InvalidInputError) as err:
+                logger.debug("jobs: %s was not started by %s: %s", name, event.type, err)
+            except Exception as err:  # noqa: BLE001
+                failure = failure or err
+        if failure is not None:
+            raise failure
 
     def _spawn(self, coro: Awaitable[Any]) -> None:
         task = asyncio.ensure_future(coro)

@@ -10,7 +10,8 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional, Sequence
 
 from fastapi import APIRouter
 
-from qodalis_cli_server_abstractions import CliAttentionItem, CliModule, CliRoutePermission, FlowStepType, ICliCommandProcessor
+from qodalis_cli_server_abstractions import CliAttentionItem, CliModule, CliRoutePermission, FlowStepType, ICliCommandProcessor, has_cli_permission
+from qodalis_cli_server_abstractions.events import check_event_trigger
 
 from .actions.service import FlowActionsService
 from .actions.step import ActionStepDeps
@@ -67,34 +68,47 @@ class _LazyBus:
 
     def __init__(self, bus: Any = None) -> None:
         self.bus = bus
-        self._subscriptions: list[tuple[str, Any, list[Any]]] = []
+        self._subscriptions: list[tuple[str, Any, Any, bool, list[Any]]] = []
 
     async def publish(self, type: str, data: Any = None, audience: Any = None, *, options: Any = None) -> None:  # noqa: A002
         if self.bus is not None:
             await self.bus.publish(type, data, audience, options=options)
 
-    def subscribe(self, pattern: str, handler: Any) -> Callable[[], None]:
+    def subscribe(self, pattern: str, handler: Any, options: Any = None) -> Callable[[], None]:
+        return self._add(pattern, handler, options, False)
+
+    def subscribe_batch(self, pattern: str, handler: Any, options: Any) -> Callable[[], None]:
+        """A batch group (``options.group`` and ``max_batch``): the handler takes a list of events."""
+        return self._add(pattern, handler, options, True)
+
+    def _add(self, pattern: str, handler: Any, options: Any, batch: bool) -> Callable[[], None]:
         # A subscription made before the bus is known is attached when it arrives
         slot: list[Any] = [None]
-        self._subscriptions.append((pattern, handler, slot))
+        self._subscriptions.append((pattern, handler, options, batch, slot))
         if self.bus is not None:
-            slot[0] = self.bus.subscribe(pattern, handler)
+            slot[0] = self._attach_one(self.bus, pattern, handler, options, batch)
 
         def unsubscribe() -> None:
             if slot[0] is not None:
                 slot[0]()
                 slot[0] = None
-            self._subscriptions[:] = [s for s in self._subscriptions if s[2] is not slot]
+            self._subscriptions[:] = [s for s in self._subscriptions if s[4] is not slot]
 
         return unsubscribe
+
+    @staticmethod
+    def _attach_one(bus: Any, pattern: str, handler: Any, options: Any, batch: bool) -> Callable[[], None]:
+        if batch:
+            return bus.subscribe_batch(pattern, handler, options)
+        return bus.subscribe(pattern, handler, options) if options is not None else bus.subscribe(pattern, handler)
 
     def attach(self, bus: Any) -> None:
         if self.bus is bus:
             return
         self.bus = bus
-        for pattern, handler, slot in self._subscriptions:
+        for pattern, handler, options, batch, slot in self._subscriptions:
             if slot[0] is None:
-                slot[0] = bus.subscribe(pattern, handler)
+                slot[0] = self._attach_one(bus, pattern, handler, options, batch)
 
 
 class _Permissions:
@@ -236,7 +250,11 @@ class CliFlowsPlugin:
 
     #: Run by the server's lifespan before it serves: the worker and the triggers start without waiting for a request.
     async def lifespan_start(self) -> None:
-        await self._impl.start()
+        try:
+            await self._impl.start()
+        except Exception as err:  # noqa: BLE001
+            # Never silent: the worker and the triggers did not start, whatever logger the host set
+            logging.getLogger("qodalis_cli_flows").error("flows: startup failed, the worker and the triggers are not running: %s", err)
 
     async def prune(self, older_than_ms: float) -> int:
         """Deletes finished runs older than ``older_than_ms`` (the daily prune; ``flows runs prune``)."""
@@ -260,6 +278,9 @@ def _on_run_end(holder: dict[str, Any], logger: Any, run: dict[str, Any], flags:
             await holder["tasks"].cancel_for_run(run["id"])
         if holder.get("subflows") is not None:
             await holder["subflows"].on_run_end(run, flags)
+        # The waits of an ended run go, by its id, whichever process ends it
+        if flags.get("eventWait") and holder.get("waiters") is not None:
+            await holder["waiters"].run_ended(run["id"])
 
     return go()
 
@@ -714,12 +735,19 @@ class CliFlowsBuilder:
         engine.on_run_end = lambda run, flags: _on_run_end(holder, self._logger, run, flags)
         worker = FlowWorker(store, engine, self._clock, {}, lambda flow_id: holder["triggers"].index.limits(flow_id) or compiled.max_concurrent_runs(flow_id), logger=self._logger)
         worker.settings = live
-        triggers = FlowTriggers(store, bus, self._clock, scheduler=scheduler, logger=self._logger, audit=self._audit, wake=lambda: worker.wake())
+        async def permissions_of(flow_id: str, version: int) -> list:
+            found = await store.get_version(flow_id, version)
+            return list((found or {}).get("definition", {}).get("permissions") or [])
+
+        triggers = FlowTriggers(store, bus, self._clock, scheduler=scheduler, logger=self._logger, audit=self._audit, wake=lambda: worker.wake(),
+                                events=catalog_entry, permissions_of=permissions_of)
         holder["worker"], holder["triggers"] = worker, triggers
         service = FlowsService(
             store, registry, bus, impl.permissions, audit=self._audit, clock=self._clock, logger=self._logger,
             command_permissions=lambda command: list(executor_get().required_permissions(command)) if executor_get() is not None else [],
-            reserved_event_type=reserved_event_type, close_run_tasks=lambda run_id: holder["tasks"].cancel_for_run(run_id) if holder.get("tasks") is not None else asyncio.sleep(0), settings=live, on_run_queued=lambda: worker.wake(), origin_title=lambda source: holder["sources"].title_of(source), secrets=secrets)
+            reserved_event_type=reserved_event_type,
+            event_trigger=lambda event_type, permissions: check_event_trigger(catalog_entry(event_type), lambda p: has_cli_permission(permissions, p)),
+            close_run_tasks=lambda run_id: holder["tasks"].cancel_for_run(run_id) if holder.get("tasks") is not None else asyncio.sleep(0), settings=live, on_run_queued=lambda: worker.wake(), origin_title=lambda source: holder["sources"].title_of(source), secrets=secrets)
         flows_port = _ActionFlows(service)
         actions = FlowActionsService(store, registry, bus, ActionStepDeps(executor=executor_get, http_fetch=self._fetch, http_hosts=lambda: list(settings()["httpAllowedHosts"]), flows=lambda: flows_port),
                                      audit=self._audit, secrets=secrets, logger=self._logger, clock=self._clock, may_run=service.may_run)
@@ -736,7 +764,8 @@ class CliFlowsBuilder:
         subflow_type = registry.get("control.subflow")
         if subflow_type is not None:
             registry.register(replace(subflow_type, execute=subflows.execute), "flows")
-        waiters = EventWaiters(lambda: service, store, bus, self._clock, self._logger)
+        waiters = EventWaiters(lambda: service, store, bus, self._clock, self._logger, events=catalog_entry)
+        holder["waiters"] = waiters
         wait_type = registry.get("control.waitForEvent")
         if wait_type is not None:
             registry.register(replace(wait_type, execute=waiters.execute), "flows")
