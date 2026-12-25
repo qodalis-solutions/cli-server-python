@@ -3,30 +3,44 @@
 from __future__ import annotations
 
 from qodalis_cli_server_abstractions import CliEventDeclaration
+from qodalis_cli_server_abstractions.events import event_fields
 
 CORE_EVENT_DECLARATIONS: tuple[CliEventDeclaration, ...] = (
     CliEventDeclaration(
-        "command:executed", "A command ran through /execute, /execute/stream or an MCP command tool", "Commands",
-        "audit:read", sample={"command": "echo", "success": True, "durationMs": 12, "userId": "u1"},
+        type="command:executed", description="A command ran through /execute, /execute/stream or an MCP command tool", group="Commands",
+        audience={"permission": "audit:read"}, triggers=False,
+        schema=event_fields({"command": "string", "success": "boolean", "durationMs": "integer", "userId": "string"}),
+        sample={"command": "echo", "success": True, "durationMs": 12, "userId": "u1"},
     ),
     CliEventDeclaration(
-        "fs:changed", "A file or folder changed through the filesystem API or MCP", "Files", "files:read",
+        type="fs:changed", description="A file or folder changed through the filesystem API or MCP", group="Files",
+        audience={"permission": "files:read"}, schema=event_fields({"action": "string", "path": "string", "newPath": "string"}),
         sample={"action": "upload", "path": "/docs/a.txt"},
     ),
     CliEventDeclaration(
-        "config:changed", "A setting changed (API, config command or MCP)", "Config", "config:read",
+        type="events:types-changed", description="A custom event type was created, changed or deleted: every copy reads the types again",
+        group="Events", audience="internal", triggers=False, history=False,
+    ),
+    CliEventDeclaration(
+        type="config:changed", description="A setting changed (API, config command or MCP)", group="Config",
+        audience={"permission": "config:read"},
+        schema=event_fields({"provider": "string", "section": "string", "keys": "array", "version": "string", "requiresRestart": "boolean", "store": "string", "user": "string"}),
         sample={"provider": "server", "section": "general", "keys": ["name"], "version": 3, "requiresRestart": False},
     ),
     CliEventDeclaration(
-        "notification:changed", "A system notification was added, changed, read, dismissed or resolved", "Server", None,
+        type="notification:changed", description="A system notification was added, changed, read, dismissed or resolved", group="Server",
+        # Each socket is told what it may see: the personalizer drops a notification the caller's permissions do not cover
+        audience="authenticated",
+        schema=event_fields({"action": "string", "id": "string", "key": "string", "item": "object", "unreadCount": "integer"}),
         sample={"action": "created", "id": "n_1", "key": "restart-required"},
     ),
     CliEventDeclaration(
-        "server:restart-required", "A change needs a restart of the server to take effect", "Server", "admin:access",
-        sample={"pending": []},
+        type="server:restart-required", description="A change needs a restart of the server to take effect", group="Server",
+        audience={"permission": "admin:access"}, local=True, schema=event_fields({"pending": "array"}), sample={"pending": []},
     ),
     CliEventDeclaration(
-        "server:restarting", "The server accepted a restart and is shutting down gracefully", "Server", "admin:access",
-        sample={"by": "root", "pending": [], "mode": "supervised", "reason": "Applying a new CORS mode"},
+        type="server:restarting", description="The server is restarting now (an administrator asked for it)", group="Server",
+        audience={"permission": "admin:access"}, schema=event_fields({"by": "string", "pending": "array", "mode": "string"}),
+        sample={"by": "root", "pending": [], "mode": "supervisor"},
     ),
 )

@@ -1,24 +1,284 @@
-"""``/api/v1/qcli/events`` (the gate requires ``events:read``)."""
+"""``/api/v1/qcli/events`` (the gate requires ``events:read``; each route below checks its own permission): catalog, publish, custom types,
+transport, history, connections and dead letters (contract section 9)."""
 
 from __future__ import annotations
 
-from typing import Any
+import re
+import uuid
+from typing import Any, Callable, Optional
 
 from fastapi import APIRouter, Request
+from fastapi.responses import JSONResponse, Response
+
+from qodalis_cli_server_abstractions.events import (
+    CliEvent,
+    CliEventAudience,
+    CliEventPrincipal,
+    CliEventPublishOptions,
+    audience_allows,
+    cli_event_limit_problem,
+    cli_event_pattern_matches,
+    limit_wire_data,
+    validate_event_data,
+)
 
 from ..events import CliEventCatalog
-from ..paging import parse_page_required, slice_page
+from ..events.custom_types import CustomEventTypes, CustomTypeError
+from ..paging import matches, parse_page_required, slice_page
+from ..security import auth_can, get_auth_context
+from ..services.cli_event_bus import CliEventBus
+
+READ = "events:read"
+PUBLISH = "events:publish"
+ADMIN = "events:admin"
+_TYPE = re.compile(r"^[^\s:*]+:[^\s*]+$")
 
 
-def create_events_router(catalog: CliEventCatalog) -> APIRouter:
-    """``GET /catalog?q=&page=&size=`` answers ``{ items: [{ type, description, group, source, permission?, schema?, sample? }], total }``,
-    sorted by type; ``q`` matches the type and the description."""
+def _resolve_spec(spec: Any) -> CliEventAudience:
+    """A declaration's audience as the resolved form ``audience_allows`` reads (the declaration says who, the principal decides)."""
+    if spec == "internal":
+        return CliEventAudience(internal=True)
+    if spec == "authenticated":
+        return CliEventAudience(authenticated=True)
+    if isinstance(spec, dict):
+        if spec.get("permission"):
+            return CliEventAudience(permission=spec["permission"])
+        if spec.get("user"):
+            # ``user: true`` is a person's own events: listed in the catalog to anyone who is signed in
+            return CliEventAudience(authenticated=True)
+    return CliEventAudience()
+
+
+def _history_item(e: CliEvent, data: dict) -> dict[str, Any]:
+    out: dict[str, Any] = {"id": e.id, "type": e.type, "timestamp": e.timestamp, "source": e.source}
+    if e.correlation_id:
+        out["correlationId"] = e.correlation_id
+    if e.causation_id:
+        out["causationId"] = e.causation_id
+    out["hops"] = e.hops
+    out["data"] = data
+    return out
+
+
+def create_events_router(
+    catalog: CliEventCatalog,
+    bus: Optional[CliEventBus] = None,
+    custom: Optional[CustomEventTypes] = None,
+    connections: Optional[Callable[[], list]] = None,
+    sign_in_required: Callable[[], bool] = lambda: False,
+    audit: Optional[Callable[[str, str], None]] = None,
+) -> APIRouter:
     router = APIRouter()
 
+    def can(request: Request, permission: str) -> bool:
+        return auth_can(get_auth_context(request), permission)
+
+    def principal(request: Request) -> Optional[CliEventPrincipal]:
+        ctx = get_auth_context(request)
+        if ctx is None:
+            return None
+        user = getattr(ctx, "user", None)
+        return CliEventPrincipal(can=lambda p: auth_can(ctx, p), user_id=getattr(user, "id", None))
+
+    def refuse(permission: str) -> JSONResponse:
+        return JSONResponse({"error": f"forbidden: missing permission {permission}"}, status_code=403)
+
+    def actor(request: Request) -> str:
+        user = getattr(get_auth_context(request), "user", None)
+        return getattr(user, "name", None) or "anonymous"
+
+    def note(request: Request, event: str, details: str) -> None:
+        if audit:
+            audit(event, f"{actor(request)}: {details}")
+
+    def visible(request: Request, audience_spec: Any) -> bool:
+        return can(request, ADMIN) or audience_allows(_resolve_spec(audience_spec), principal(request), sign_in_required())
+
     @router.get("/catalog")
-    async def get_catalog(request: Request) -> dict[str, Any]:
+    async def get_catalog(request: Request) -> Any:
         page, size = parse_page_required(request.query_params)
-        entries = [e.to_dict() for e in catalog.search(request.query_params.get("q"))]
-        return slice_page(entries, page, size)
+        source = request.query_params.get("source")
+        items = []
+        for e in catalog.search(request.query_params.get("q")):
+            if source and e.source != source:
+                continue
+            row = e.to_dict()
+            # A type whose audience the caller is not in is listed without its fields
+            if not visible(request, row.get("audience")):
+                row.pop("schema", None)
+                row.pop("sample", None)
+            items.append(row)
+        return slice_page(items, page, size)
+
+    @router.post("/publish")
+    async def publish(request: Request) -> Any:
+        if not can(request, PUBLISH):
+            return refuse(PUBLISH)
+        if bus is None:
+            return JSONResponse({"error": "the event bus is not available"}, status_code=503)
+        try:
+            body = await request.json()
+        except ValueError:
+            body = {}
+        body = body if isinstance(body, dict) else {}
+        type_ = body.get("type")
+        if not isinstance(type_, str) or not _TYPE.match(type_):
+            return JSONResponse({"error": "type is namespace:name", "code": "invalid_request"}, status_code=400)
+        raw = body.get("data")
+        if raw is not None and not isinstance(raw, dict):
+            return JSONResponse({"error": "data is an object", "code": "invalid_request"}, status_code=400)
+        data = raw or {}
+        declared = catalog.find(type_)
+        if declared is not None and declared.publishable is not True:
+            return JSONResponse({"error": f"the event type {type_} belongs to the {declared.source} plugin", "code": "reserved_event_type"}, status_code=403)
+        issues = validate_event_data(declared.schema, data) if declared is not None and declared.schema else []
+        if issues:
+            return JSONResponse({"error": "the data does not match the event type", "code": "invalid_data", "issues": [{"field": i.field, "message": i.message} for i in issues]}, status_code=400)
+        too_big = cli_event_limit_problem(type_, data)
+        if too_big:
+            return JSONResponse({"error": too_big, "code": "invalid_event"}, status_code=400)
+        id_ = str(uuid.uuid4())
+        await bus.publish(type_, data, None, options=CliEventPublishOptions(source="manual", id=id_))
+        note(request, "events.publish", f"{type_} {id_}")
+        return JSONResponse({"id": id_, "type": type_}, status_code=201)
+
+    @router.get("/types")
+    async def list_types(request: Request) -> Any:
+        page, size = parse_page_required(request.query_params)
+        items = []
+        for e in (custom.list() if custom else []):
+            if not matches(request.query_params.get("q"), e.type, e.description):
+                continue
+            row = e.to_dict()
+            if not visible(request, row.get("audience")):
+                row.pop("schema", None)
+                row.pop("sample", None)
+            items.append(row)
+        return slice_page(items, page, size)
+
+    def failure(err: CustomTypeError) -> JSONResponse:
+        body: dict[str, Any] = {"error": str(err), "code": err.code}
+        if err.issues:
+            body["issues"] = err.issues
+        return JSONResponse(body, status_code=err.status)
+
+    async def body_of(request: Request) -> Any:
+        try:
+            return await request.json()
+        except ValueError:
+            return {}
+
+    @router.post("/types")
+    async def create_type(request: Request) -> Any:
+        if not can(request, ADMIN):
+            return refuse(ADMIN)
+        if custom is None:
+            return JSONResponse({"error": "custom types are not available"}, status_code=503)
+        try:
+            created = await custom.create(await body_of(request), actor(request))
+        except CustomTypeError as err:
+            return failure(err)
+        return JSONResponse(created.to_dict(), status_code=201)
+
+    @router.put("/types/{type}")
+    async def update_type(type: str, request: Request) -> Any:  # noqa: A002
+        if not can(request, ADMIN):
+            return refuse(ADMIN)
+        if custom is None:
+            return JSONResponse({"error": "custom types are not available"}, status_code=503)
+        try:
+            return (await custom.update(type, await body_of(request), actor(request))).to_dict()
+        except CustomTypeError as err:
+            return failure(err)
+
+    @router.delete("/types/{type}")
+    async def delete_type(type: str, request: Request) -> Any:  # noqa: A002
+        if not can(request, ADMIN):
+            return refuse(ADMIN)
+        if custom is None:
+            return JSONResponse({"error": "custom types are not available"}, status_code=503)
+        try:
+            await custom.remove(type, actor(request))
+        except CustomTypeError as err:
+            return failure(err)
+        return Response(status_code=204)
+
+    @router.get("/transport")
+    async def transport() -> Any:
+        if bus is None:
+            return {"name": "memory", "durable": False, "groups": []}
+        stats = await bus.transport_stats()
+        return {"name": stats.name, "durable": stats.durable, "instanceId": bus.instance_id, **({"instances": stats.instances} if stats.instances is not None else {}), "groups": [g.to_dict() for g in stats.groups]}
+
+    @router.get("/history")
+    async def history(request: Request) -> Any:
+        page, size = parse_page_required(request.query_params)
+        admin = can(request, ADMIN)
+        who = principal(request)
+        type_ = request.query_params.get("type") or None
+        correlation = request.query_params.get("correlationId")
+        items = []
+        for e in reversed(bus.history() if bus else []):
+            if type_ and not cli_event_pattern_matches(e.type, type_):
+                continue
+            if correlation and e.correlation_id != correlation:
+                continue
+            if not matches(request.query_params.get("q"), e.type, e.source):
+                continue
+            if not admin and (e.audience.internal or not audience_allows(e.audience, who, sign_in_required())):
+                continue
+            entry = catalog.find(e.type)
+            items.append(_history_item(e, e.data if admin else limit_wire_data(entry.schema if entry else None, e.data)))
+        return slice_page(items, page, size)
+
+    @router.get("/connections")
+    async def list_connections(request: Request) -> Any:
+        if not can(request, ADMIN):
+            return refuse(ADMIN)
+        page, size = parse_page_required(request.query_params)
+        rows = sorted(connections() if connections else [], key=lambda c: c["connectedAt"], reverse=True)
+        return slice_page(rows, page, size)
+
+    async def known_group(group: str) -> bool:
+        if bus is None:
+            return False
+        return any(g.group == group for g in (await bus.transport_stats()).groups)
+
+    @router.get("/dead-letters")
+    async def dead_letters(request: Request) -> Any:
+        if not can(request, ADMIN):
+            return refuse(ADMIN)
+        page, size = parse_page_required(request.query_params)
+        group = request.query_params.get("group") or ""
+        if not group:
+            return JSONResponse({"error": "group is required", "code": "group_required"}, status_code=400)
+        if not await known_group(group):
+            return JSONResponse({"error": f"unknown group {group}", "code": "unknown_group"}, status_code=404)
+        letters, total = await bus.dead_letters(group, page, size)  # type: ignore[union-attr]
+        return {"items": [d.to_dict() for d in letters], "total": total}
+
+    async def dead_letter_action(request: Request, action: str) -> Any:
+        if not can(request, ADMIN):
+            return refuse(ADMIN)
+        body = await body_of(request)
+        body = body if isinstance(body, dict) else {}
+        group, ids = body.get("group"), body.get("ids")
+        if not isinstance(group, str) or not group:
+            return JSONResponse({"error": "group is required", "code": "group_required"}, status_code=400)
+        if ids is not None and not (isinstance(ids, list) and all(isinstance(i, str) for i in ids)):
+            return JSONResponse({"error": "ids is a list of ids", "code": "invalid_request"}, status_code=400)
+        if not await known_group(group):
+            return JSONResponse({"error": f"unknown group {group}", "code": "unknown_group"}, status_code=404)
+        count = await (bus.replay(group, ids) if action == "replay" else bus.discard(group, ids))  # type: ignore[union-attr]
+        note(request, f"events.{action}", f"{group} {count}")
+        return {"replayed": count} if action == "replay" else {"discarded": count}
+
+    @router.post("/dead-letters/replay")
+    async def replay(request: Request) -> Any:
+        return await dead_letter_action(request, "replay")
+
+    @router.post("/dead-letters/discard")
+    async def discard(request: Request) -> Any:
+        return await dead_letter_action(request, "discard")
 
     return router

@@ -63,6 +63,7 @@ from .services import (
 from qodalis_cli_server_abstractions.events import (
     CliEvent,
     CliEventAudience,
+    CliEventPublishOptions,
     ICliEventBus,
     cli_event_pattern_matches,
 )
@@ -175,6 +176,7 @@ __all__ = [
     "CliCommandExecutorService",
     "CliEvent",
     "CliEventAudience",
+    "CliEventPublishOptions",
     "CliEventBus",
     "ICliEventBus",
     "cli_event_pattern_matches",
