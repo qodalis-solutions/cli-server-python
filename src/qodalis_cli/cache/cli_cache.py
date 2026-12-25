@@ -32,6 +32,9 @@ logger = logging.getLogger("qodalis_cli.cache")
 
 LOCAL_SUFFIX = " (local)"
 
+#: What a failed ``lock()`` answers (``None`` means another holder has it).
+_LOCK_FAILED: Any = object()
+
 
 def is_private_cache_key(key: str) -> bool:
     """An answer kept for one caller (the public API's per-token response cache, key ``http:...|token:<id>``): its value is never shown (contract 22)."""
@@ -325,8 +328,11 @@ class CliCache:
         release: Optional[Callable[[], Awaitable[None]]] = None
         lock = getattr(self.store, "lock", None)
         if getattr(self.store, "shared", False) and lock is not None:
-            release = await self._guard(lambda: lock(key, self._lock_ms), None)
-            if release is None and reread_after_wait:
+            release = await self._guard(lambda: lock(key, self._lock_ms), _LOCK_FAILED)
+            # A store that cannot be reached is not a held lock (contract 23): the factory runs at once and the caller is served uncached
+            if release is _LOCK_FAILED:
+                release = None
+            elif release is None and reread_after_wait:
                 # Another copy is producing it: wait for its entry (up to the lock's time), then produce it ourselves
                 end = self._now() + self._lock_ms
                 while self._now() < end:
@@ -334,7 +340,10 @@ class CliCache:
                     stored = await self._read(key)
                     if stored is not None and self._now() < stored.expires_at:
                         return stored.value
-                    release = await self._guard(lambda: lock(key, self._lock_ms), None)
+                    release = await self._guard(lambda: lock(key, self._lock_ms), _LOCK_FAILED)
+                    if release is _LOCK_FAILED:
+                        release = None
+                        break
                     if release is not None:
                         break
             if release is not None:
