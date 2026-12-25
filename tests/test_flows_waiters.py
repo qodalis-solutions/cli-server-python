@@ -152,3 +152,32 @@ async def test_a_parent_that_waits_on_a_child_that_ended_unseen_is_signalled_by_
     await store.save_run({**c2, "status": "completed", "output": {"ok": 1}, "completedAt": at(5), "claimToken": None, "leaseUntil": None}, "c")
     assert await subflows.sweep() == 1
     assert told == [{"runId": "r1", "result": {"port": "out", "output": {"ok": 1}}}]
+
+
+@pytest.mark.asyncio
+async def test_a_signal_that_fails_on_a_store_blip_keeps_the_wait_and_fails_the_delivery_so_the_event_is_delivered_again():
+    store = await seeded(3, 3)
+    await store.insert_event_wait(wait_row("w1", "acme:go", step_id="a"))
+    await store.insert_event_wait(wait_row("w2", "acme:go", step_id="b"))
+    calls: list = []
+
+    class Service:
+        async def signal(self, run_id, node_id, visit, result):
+            calls.append(node_id)
+            if node_id == "a":
+                raise RuntimeError("store blip")
+            return True
+
+    waiters = EventWaiters(service=lambda: Service(), store=store, event_bus=CliEventBus(), clock=lambda: NOW)
+    with pytest.raises(RuntimeError, match="store blip"):
+        await waiters._process([event_of("acme:go")])
+    assert [w["id"] for w in await store.event_waits_of_types(["acme:go"])] == ["w1"]  # b was delivered and went; a stays for the redelivery
+    calls.clear()
+
+    class Healthy:
+        async def signal(self, *a):
+            return True
+
+    waiters2 = EventWaiters(service=lambda: Healthy(), store=store, event_bus=CliEventBus(), clock=lambda: NOW)
+    await waiters2._process([event_of("acme:go")])
+    assert await store.event_waits_of_types(["acme:go"]) == []

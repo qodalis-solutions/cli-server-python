@@ -166,6 +166,7 @@ class EventWaiters:
             return
         now = self.clock().timestamp() * 1000
         done: set[str] = set()
+        failure: Optional[BaseException] = None
         for event in events:
             for row in rows:
                 if row["id"] in done or row["type"] != event.type:
@@ -185,6 +186,8 @@ class EventWaiters:
                     self.skipped += 1
                     key = f"{row['runId']}:{event.type}"
                     if key not in self._warned:
+                        if len(self._warned) >= 1000:  # a key per run and type: forget the old ones rather than grow
+                            self._warned.clear()
                         self._warned.add(key)
                         if self.logger is not None:
                             self.logger.warning("flows: run %s does not wait for %s: %s", row["runId"], event.type, refused["message"])
@@ -199,12 +202,18 @@ class EventWaiters:
                             continue
                     except Exception:  # noqa: BLE001
                         continue
-                done.add(row["id"])
                 try:
+                    # False: the run is no longer waiting there (it timed out or ended): the row goes either way
                     await self.service().signal(row["runId"], row["stepId"], int(row["tokenId"]), {"port": "out", "output": {"event": root}})
                 except Exception as err:  # noqa: BLE001
-                    # The run is no longer waiting (it timed out or ended): the row goes either way
+                    # A store that failed is not a run that is gone: the row stays and the delivery fails, so the transport delivers the events again and the
+                    # run is resumed (a lost resume would leave it to time out)
                     if self.logger is not None:
                         self.logger.warning("flows: delivering %s to run %s: %s", event.type, row["runId"], err)
+                    failure = failure or err
+                    continue
+                done.add(row["id"])
         if done:
             await self.store.delete_event_waits(ids=list(done))
+        if failure is not None:
+            raise failure
