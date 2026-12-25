@@ -62,6 +62,7 @@ class CliCache:
         self._lock_ms = lock_ms
         self._counters: dict[str, _Counters] = {}
         self._flights: dict[str, "asyncio.Future"] = {}
+        self._flight_generations: dict[str, str] = {}
         self._refreshing: set[str] = set()
         #: Until when a failed stale-while-revalidate refresh of a key is not tried again.
         self._refresh_backoff: dict[str, float] = {}
@@ -300,15 +301,20 @@ class CliCache:
 
     async def _flight(self, key: str, factory: Callable[[], Awaitable[Any]], options: CliCacheOptions, reread_after_wait: bool) -> str:
         """One run of the factory per key in this process: concurrent callers share it (and its error); it resolves to the value's JSON."""
+        generation = self._generation_of(cache_namespace_of(key))
         existing = self._flights.get(key)
-        if existing is not None:
+        # A caller that joins after an invalidation must not get a value read before it: when the counter changed while the flight ran, it starts a new
+        # one (contract 22)
+        if existing is not None and self._flight_generations.get(key) == generation:
             return await asyncio.shield(existing)
         task = asyncio.ensure_future(self._produce(key, factory, options, reread_after_wait))
         self._flights[key] = task
+        self._flight_generations[key] = generation
 
         def done(t: "asyncio.Future") -> None:
             if self._flights.get(key) is t:
                 del self._flights[key]
+                self._flight_generations.pop(key, None)
             if not t.cancelled():
                 t.exception()  # retrieved: a failure belongs to the callers, never to the loop's handler
 

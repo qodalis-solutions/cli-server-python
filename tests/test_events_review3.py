@@ -43,7 +43,7 @@ from starlette.testclient import TestClient  # noqa: E402
 
 from qodalis_cli.cache import CliCache  # noqa: E402
 from qodalis_cli_server_abstractions import CliResponseCacheMiddleware  # noqa: E402
-from qodalis_cli_server_abstractions.cache import MemoryCacheStore  # noqa: E402
+from qodalis_cli_server_abstractions.cache import CliCacheOptions, MemoryCacheStore  # noqa: E402
 
 
 def cached(tags=("t",)):
@@ -81,3 +81,39 @@ def test_access_control_headers_are_never_stored_with_an_answer():
     c.get("/api/cors", headers={"Origin": "https://one.example"})
     hit = c.get("/api/cors", headers={"Origin": "https://two.example"})
     assert hit.headers["x-cache"] == "HIT" and [h for h in hit.headers if h.startswith("access-control-")] == []
+
+
+# ------------------------------------------------------------------ the cache (22)
+
+
+async def test_a_caller_that_joins_a_flight_after_an_invalidation_gets_no_value_from_before_it_a_new_flight_starts():
+    cache = CliCache(MemoryCacheStore())
+    runs = {"n": 0}
+    gate = asyncio.Event()
+
+    async def factory():
+        runs["n"] += 1
+        n = runs["n"]
+        if n == 1:
+            await gate.wait()
+        return f"value-{n}"
+
+    early = asyncio.ensure_future(cache.get_or_create("ns:k", factory, CliCacheOptions(ttl=60)))
+    await asyncio.sleep(0.03)
+    await cache.delete_by_prefix("ns:")  # the data changed while the factory ran
+    late = asyncio.ensure_future(cache.get_or_create("ns:k", factory, CliCacheOptions(ttl=60)))
+    await asyncio.sleep(0.03)
+    gate.set()
+    assert await late == "value-2" and runs["n"] == 2
+    await early
+
+
+async def test_a_plugin_reaches_only_its_own_namespace_of_cache_local_too():
+    from qodalis_cli_server_abstractions.cache import CACHE_MISS
+
+    root = CliCache(MemoryCacheStore())
+    view = root.namespace("plug")
+    await view.local.set("k", 1)
+    assert await root.local.get("plug:k") == 1 and await view.local.get("k") == 1
+    await root.local.set("other:k", 2)
+    assert await view.local.get("other:k") is CACHE_MISS and await view.local.get("../other:k") is CACHE_MISS
