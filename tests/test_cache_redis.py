@@ -1,0 +1,375 @@
+"""The cache-redis plugin (contract 11.1 and 20.4).  Needs a Redis: ``docker run --rm -d -p 56381:6379 redis:7`` and ``QCLI_TEST_REDIS=redis://localhost:56381``.
+Every test uses a key prefix of its own."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import random
+import string
+import time
+
+import pytest
+import pytest_asyncio
+
+from qodalis_cli.cache import CliCache
+from qodalis_cli.services.cli_event_bus import CliEventBus
+from qodalis_cli_cache_redis import HybridCacheStore, RedisCacheStore, cache_key_prefix
+from qodalis_cli_server_abstractions.cache import CACHE_INVALIDATED_EVENT, CACHE_MISS, CliCacheOptions, CliCacheStored, MemoryCacheStore
+
+URL = os.environ.get("QCLI_TEST_REDIS")
+needs_redis = pytest.mark.skipif(not URL, reason="QCLI_TEST_REDIS is not set")
+
+
+async def until(condition, seconds: float = 5.0) -> None:
+    end = time.time() + seconds
+    while True:
+        value = condition()
+        if asyncio.iscoroutine(value):
+            value = await value
+        if value:
+            return
+        if time.time() > end:
+            raise AssertionError("timed out")
+        await asyncio.sleep(0.015)
+
+
+def fresh_prefix() -> str:
+    return "qcli:test:" + "".join(random.choices(string.ascii_lowercase + string.digits, k=8)) + ":"
+
+
+def entry(value, tags=(), ttl_ms=60_000) -> CliCacheStored:
+    now = time.time() * 1000
+    return CliCacheStored(value=json.dumps(value), written_at=now, expires_at=now + ttl_ms, stale_until=now + ttl_ms, tags=list(tags))
+
+
+@pytest_asyncio.fixture
+async def cleanup():
+    things: list = []
+    prefixes: list = []
+    yield things, prefixes
+    for stop in reversed(things):
+        await stop()
+    if URL and prefixes:
+        import redis.asyncio as aioredis
+
+        r = aioredis.from_url(URL)
+        for p in prefixes:
+            keys = await r.keys(f"{p}*")
+            if keys:
+                await r.delete(*keys)
+        await r.aclose()
+
+
+def test_the_key_prefix_has_the_deployment_id_unless_a_setting_gives_one():
+    assert cache_key_prefix("", "") == "qcli:cache:" and cache_key_prefix("qcli:cache:", "prod") == "qcli:cache:prod:"
+    assert cache_key_prefix("mine:", "prod") == "mine:"
+
+
+@needs_redis
+@pytest.mark.asyncio
+async def test_store_basics_get_set_expiry_delete_tags_prefix_keys_stats_and_the_internal_keys(cleanup):
+    things, prefixes = cleanup
+    prefix = fresh_prefix()
+    prefixes.append(prefix)
+    store = RedisCacheStore(url=URL, key_prefix=prefix)
+    things.append(store.stop)
+    assert await store.get("a") is None
+    await store.set("a", entry({"n": 1}, ["t"]))
+    assert json.loads((await store.get("a")).value) == {"n": 1}
+    await store.set("short", entry(1, ttl_ms=120))
+    await asyncio.sleep(0.2)
+    assert await store.get("short") is None
+    assert await store.delete("a") is True and await store.delete("a") is False
+    await store.set("x:1", entry(1, ["x", "y"]))
+    await store.set("x:2", entry(2, ["x"]))
+    await store.set("x:3", entry(3, ["y"]))
+    await store.set("x:1", entry(1, ["y"]))  # a rewrite leaves the old tag
+    assert await store.delete_by_tag("x") == 1 and await store.get("x:1") is not None
+    assert await store.delete_by_tag("y") == 2 and (await store.keys("", "", 1, 10))[1] == 0
+    for i in range(5):
+        await store.set(f"ns:k{i}", entry("x" * (i + 1), ["t"]))
+    await store.set("u*sers:c", entry(1))
+    await store.set("other:Z", entry(1))
+    items, total = await store.keys("ns:", "", 2, 2)
+    assert total == 5 and [k.key for k in items] == ["ns:k2", "ns:k3"] and items[0].bytes == len('"xxx"') and items[0].tags == ["t"]
+    assert [k.key for k in (await store.keys("", "K4", 1, 10))[0]] == ["ns:k4"]
+    stats = await store.stats()
+    assert stats.entries == 7 and {n["name"]: n["entries"] for n in stats.namespaces} == {"ns": 5, "other": 1, "u*sers": 1}
+    assert await store.delete_by_prefix("u*") == 1  # glob characters are plain text
+    assert await store.delete_by_prefix("ns:") == 5
+    assert await store.delete_by_prefix("") == 1
+    # keys that start with ~ are the store's own: refused everywhere
+    with pytest.raises(ValueError, match="cannot start with ~"):
+        await store.set("~tag:x", entry(1))
+    assert await store.get("~tag:x") is None and await store.delete("~lock:x") is False
+    assert await store.delete_by_tag("~x") == 0 and await store.delete_by_prefix("~") == 0 and (await store.keys("~", "", 1, 5))[1] == 0
+
+
+@needs_redis
+@pytest.mark.asyncio
+async def test_lock_one_holder_released_by_its_own_token_only_and_ended_by_its_time(cleanup):
+    things, prefixes = cleanup
+    prefix = fresh_prefix()
+    prefixes.append(prefix)
+    store = RedisCacheStore(url=URL, key_prefix=prefix)
+    things.append(store.stop)
+    release = await store.lock("k", 5000)
+    assert release is not None and await store.lock("k", 5000) is None
+    await release()
+    again = await store.lock("k", 80)
+    assert again is not None
+    await asyncio.sleep(0.15)
+    second = await store.lock("k", 5000)
+    assert second is not None
+    await again()  # the first holder's late release must not free the second's lock
+    assert await store.lock("k", 5000) is None
+    await second()
+
+
+@needs_redis
+@pytest.mark.asyncio
+async def test_ten_thousand_members_in_one_tag_are_deleted_in_batches_and_the_set_is_gone(cleanup):
+    things, prefixes = cleanup
+    prefix = fresh_prefix()
+    prefixes.append(prefix)
+    store = RedisCacheStore(url=URL, key_prefix=prefix)
+    things.append(store.stop)
+    pipe = store.client.pipeline()
+    for i in range(10_000):
+        pipe.set(f"{prefix}bulk:{i}", json.dumps(entry(i, ["big"]).to_dict()), px=60_000)
+        pipe.zadd(f"{prefix}~tag:big", {f"bulk:{i}": time.time() * 1000 + 60_000})
+    await pipe.execute()
+    assert await store.delete_by_tag("big") == 10_000
+    assert await store.client.exists(f"{prefix}~tag:big") == 0 and (await store.keys("bulk:", "", 1, 5))[1] == 0
+
+
+@needs_redis
+@pytest.mark.asyncio
+async def test_two_copies_share_one_redis_the_factory_runs_once_and_tags_and_prefixes_delete_for_both(cleanup):
+    things, prefixes = cleanup
+    prefix = fresh_prefix()
+    prefixes.append(prefix)
+
+    def make() -> CliCache:
+        cache = CliCache(RedisCacheStore(url=URL, key_prefix=prefix))
+        things.append(cache.stop)
+        return cache
+
+    a, b = make(), make()
+    runs = {"n": 0}
+
+    async def factory():
+        runs["n"] += 1
+        await asyncio.sleep(0.12)
+        return {"n": runs["n"]}
+
+    x, y = await asyncio.gather(a.get_or_create("shared:k", factory, CliCacheOptions(ttl=30)), b.get_or_create("shared:k", factory, CliCacheOptions(ttl=30)))
+    assert runs["n"] == 1 and x == y
+    await a.set("t:1", {"v": 1}, CliCacheOptions(tags=["grp"]))
+    await a.set("t:2", {"v": 2}, CliCacheOptions(tags=["grp"]))
+    assert await b.get("t:1") == {"v": 1}
+    assert await b.delete_by_tag("grp") == 2 and await a.get("t:2") is CACHE_MISS
+    assert await a.delete_by_prefix("shared:") == 1 and await b.get("shared:k") is CACHE_MISS
+    assert (await b.statistics()).backend == "redis"
+
+
+@needs_redis
+@pytest.mark.asyncio
+async def test_two_deployments_with_their_own_prefix_on_one_redis_do_not_see_each_other(cleanup):
+    things, prefixes = cleanup
+    base = fresh_prefix()
+    prefixes.append(base)
+    prefixes.extend(["qcli:cache:t-one:", "qcli:cache:t-two:"])
+    one = CliCache(RedisCacheStore(url=URL, key_prefix=cache_key_prefix("", "t-one")))
+    two = CliCache(RedisCacheStore(url=URL, key_prefix=cache_key_prefix("", "t-two")))
+    things.extend([one.stop, two.stop])
+    await one.set("app:k", 1)
+    assert await two.get("app:k") is CACHE_MISS and await one.get("app:k") == 1
+    await two.delete_by_prefix("")
+    assert await one.get("app:k") == 1
+
+
+class Copy:
+    pass
+
+
+async def copies(things, prefixes, n: int = 2, **kw) -> list:
+    """Hybrid copies on one Redis; the buses forward the announcements to each other (the shared transport)."""
+    prefix = fresh_prefix()
+    prefixes.append(prefix)
+    out: list = []
+    for i in range(n):
+        c = Copy()
+        c.bus = CliEventBus()
+        c.front = MemoryCacheStore(max_entries=2000)
+        c.back = RedisCacheStore(url=URL, key_prefix=prefix)
+        c.store = HybridCacheStore(c.back, c.front, **kw)
+        c.cache = CliCache(c.store)
+        await c.cache.start(f"copy-{i}", c.bus)
+        things.append(c.cache.stop)
+        c.announced = []
+        out.append(c)
+    for c in out:
+        def forward(event, me=c, mine=f"copy-{out.index(c)}"):
+            if event.data.get("origin") != mine:
+                return  # one that came from the other copy
+            me.announced.append(event.data)
+            for other in out:
+                if other is not me:
+                    asyncio.ensure_future(other.bus.publish(CACHE_INVALIDATED_EVENT, event.data))
+        c.bus.subscribe(CACHE_INVALIDATED_EVENT, forward)
+    return out
+
+
+async def in_memory(front, key) -> bool:
+    return await front.get(key) is not None
+
+
+async def gone(front, key) -> bool:
+    return not await in_memory(front, key)
+
+
+@needs_redis
+@pytest.mark.asyncio
+async def test_hybrid_a_read_fills_the_memory_and_a_delete_by_key_tag_and_prefix_empties_the_other_copys_memory(cleanup):
+    things, prefixes = cleanup
+    a, b = await copies(things, prefixes)
+    await a.cache.set("app:one", {"v": 1}, CliCacheOptions(tags=["grp"]))
+    await a.cache.set("app:two", {"v": 2}, CliCacheOptions(tags=["grp"]))
+    await a.cache.set("lib:three", {"v": 3})
+    for k in ("app:one", "app:two", "lib:three"):
+        assert await b.cache.get(k) is not None
+    assert await in_memory(b.front, "app:one") and not await in_memory(a.front, "app:one")
+    await a.cache.delete("app:one")
+    await until(lambda: gone(b.front, "app:one"))
+    assert await b.cache.get("app:one") is CACHE_MISS
+    await a.cache.delete_by_tag("grp")
+    await until(lambda: gone(b.front, "app:two"))
+    assert await b.cache.get("app:two") is CACHE_MISS
+    await a.cache.delete_by_prefix("lib:")
+    await until(lambda: gone(b.front, "lib:three"))
+    assert await b.cache.get("lib:three") is CACHE_MISS
+    await a.cache.set("app:x", {"v": 1})
+    assert await b.cache.get("app:x") == {"v": 1}
+    await a.cache.set("app:x", {"v": 2})  # an overwrite reaches the other copy
+    await until(lambda: _is_v2(b))
+    assert await b.cache.get("app:x") == {"v": 2}
+
+
+async def _is_v2(copy) -> bool:
+    return (await copy.cache.get("app:x")) == {"v": 2}
+
+
+@needs_redis
+@pytest.mark.asyncio
+async def test_hybrid_a_new_key_is_not_announced_a_replacement_and_every_delete_are(cleanup):
+    things, prefixes = cleanup
+    a, b = await copies(things, prefixes)
+    await a.cache.set("app:new", 1)
+    await asyncio.sleep(0.1)
+    assert a.announced == []
+    await a.cache.set("app:new", 2)
+    await a.cache.delete("app:new")
+    await a.cache.delete_by_tag("t")
+    await a.cache.delete_by_prefix("zz:")
+    await until(lambda: len(a.announced) == 4)
+    assert a.announced[0]["keys"] == ["app:new"] and a.announced[2]["tags"] == ["t"] and a.announced[3]["prefixes"] == ["zz:"] and a.announced[0]["origin"] == "copy-0"
+
+
+@needs_redis
+@pytest.mark.asyncio
+async def test_hybrid_a_failed_redis_delete_drops_memory_at_once_reads_miss_it_is_retried_and_announced(cleanup):
+    things, prefixes = cleanup
+    (a,) = await copies(things, prefixes, 1, retry_seconds=(0.05,))
+    await a.cache.set("app:k", 1)
+    assert await a.cache.get("app:k") == 1 and await in_memory(a.front, "app:k")
+    real = a.back.delete
+    fails = {"n": 2}
+
+    async def flaky(key):
+        if fails["n"] > 0:
+            fails["n"] -= 1
+            raise ConnectionError("down")
+        return await real(key)
+
+    a.back.delete = flaky  # type: ignore[method-assign]
+    await a.cache.delete("app:k")
+    assert not await in_memory(a.front, "app:k") and await a.cache.get("app:k") is CACHE_MISS  # pending: reads miss
+    await until(lambda: not a.store.pending["keys"])
+    assert await a.back.get("app:k") is None and a.announced and a.announced[-1]["keys"] == ["app:k"]
+
+
+@needs_redis
+@pytest.mark.asyncio
+async def test_hybrid_a_read_in_flight_while_a_delete_happens_does_not_fill_the_memory(cleanup):
+    things, prefixes = cleanup
+    (a,) = await copies(things, prefixes, 1)
+    await a.cache.set("app:k", 1)
+    real = a.back.get
+    started, gate = asyncio.Event(), asyncio.Event()
+
+    async def slow(key):
+        stored = await real(key)
+        started.set()
+        await gate.wait()
+        return stored
+
+    a.back.get = slow  # type: ignore[method-assign]
+    reading = asyncio.ensure_future(a.store.get("app:k"))
+    await started.wait()
+    a.back.get = real  # type: ignore[method-assign]
+    await a.cache.delete("app:k")
+    gate.set()
+    await reading
+    assert not await in_memory(a.front, "app:k") and await a.cache.get("app:k") is CACHE_MISS
+
+
+@needs_redis
+@pytest.mark.asyncio
+async def test_hybrid_the_front_keeps_an_entry_at_most_30_seconds_and_never_past_its_own_time(cleanup):
+    things, prefixes = cleanup
+    a, b = await copies(things, prefixes)
+    await a.cache.set("app:short", 1, CliCacheOptions(ttl=1))
+    assert await b.cache.get("app:short") == 1
+    await asyncio.sleep(1.2)
+    assert await b.cache.get("app:short") is CACHE_MISS
+    assert b.front.limits[0] == 2000
+    await a.cache.set("app:long", 1, CliCacheOptions(ttl=600))
+    await b.cache.get("app:long")
+    near = await b.front.get("app:long")
+    assert near is not None and near.stale_until - time.time() * 1000 <= 30_500
+
+
+# ------------------------------------------------------------------ the entry in a server
+
+
+def test_without_a_url_the_entry_needs_configuration_and_the_cache_stays_in_memory(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from qodalis_cli import CliServerOptions, create_cli_server
+    from qodalis_cli_cache_redis import plugin as entry
+
+    monkeypatch.delenv("QCLI_CACHE_REDIS_URL", raising=False)
+    monkeypatch.delenv("QCLI_CACHE_BACKEND", raising=False)
+    result = create_cli_server(CliServerOptions(configure=lambda b: b.add_plugin(entry)))
+    with TestClient(result.app):
+        assert result.cache.store.name == "memory"
+        state = {s.name: s.to_dict() for s in result.server_plugins.states()}["cache-redis"]
+        assert state["status"] == "needs-configuration"
+
+
+@needs_redis
+def test_the_entry_with_a_url_mounts_the_store_of_the_mode_and_the_backend_environment_overrides_the_setting(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from qodalis_cli import CliServerOptions, create_cli_server
+    from qodalis_cli_cache_redis import plugin as entry
+
+    monkeypatch.setenv("QCLI_CACHE_REDIS_URL", URL)
+    for backend, name in (("", "hybrid"), ("redis", "redis")):
+        monkeypatch.setenv("QCLI_CACHE_BACKEND", backend) if backend else monkeypatch.delenv("QCLI_CACHE_BACKEND", raising=False)
+        result = create_cli_server(CliServerOptions(configure=lambda b: b.add_plugin(entry)))
+        with TestClient(result.app):
+            assert result.cache.store.name == name
