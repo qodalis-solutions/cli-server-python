@@ -435,6 +435,9 @@ class MemoryFlowsStore(FlowsStore):
             return False
         saved = copy.deepcopy(run)
         saved["cancelRequested"] = current["cancelRequested"]
+        # A cancel asked for while the step ran: a run that parks is due at once, whatever it waits for
+        if saved["status"] == "waiting" and current["cancelRequested"]:
+            saved["wakeAt"] = "1970-01-01T00:00:00.000Z"
         # A signal that came while the step executed is handed to it as it parks (one write, so no order of the two loses it); kept signals go with a finished run
         kept = self._pending.get(run["id"])
         if kept and saved["status"] in FINISHED_RUN_STATUSES:

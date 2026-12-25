@@ -1180,3 +1180,17 @@ async def test_reads_at_a_time_an_open_task_past_its_due_time_is_not_open_is_exp
     assert await store.count_tasks(mine, at(60)) == {"open": 1, "claimedByMe": 0}
     assert await store.count_tasks(mine) == {"open": 3, "claimedByMe": 0}
     assert (await store.get_task("t1"))["status"] == "open"
+
+
+async def test_a_run_parked_as_waiting_while_its_cancel_is_requested_is_due_at_once(store):
+    f = flow()
+    await store.insert_flow(f)
+    r = run(f["id"])
+    await store.insert_run(r)
+    [mine] = await claim(store, at(10), 5, "mine")
+    await store.request_cancel(r["id"])
+    # The step parks (a signal wait with no deadline) after the cancel was asked for
+    assert await store.save_run({**mine, "status": "waiting", "wakeAt": "9999-12-31T00:00:00.000Z", "claimToken": None, "leaseUntil": None}, "mine") is True
+    assert (await store.get_run(r["id"]))["wakeAt"] == "1970-01-01T00:00:00.000Z"
+    claimed = await claim(store, at(20), 5, "next")
+    assert [c["id"] for c in claimed] == [r["id"]]
