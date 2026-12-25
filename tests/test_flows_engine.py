@@ -976,3 +976,39 @@ async def test_max_run_days_bounds_a_signal_wait_with_no_deadline():
     done = await e.run_to_end(run["id"])
     assert (done["status"], done["error"]["code"], done["error"]["message"]) == ("timed_out", "run_timeout", "the run is older than 30 days")
     assert [r["status"] for r in await rows_of(e, run["id"], 5)] == ["timed_out"]
+
+
+async def test_a_later_wake_up_never_replaces_a_nearer_one_and_a_nearer_one_replaces_a_later():
+    e = Env()
+    e.worker.start()
+    base = e.time.pending
+    e.worker.wake(5_000)
+    assert e.time.pending == base + 1
+    e.worker.wake(60_000)  # later: the pending one stays
+    assert e.time.pending == base + 1
+    timers = sorted(at for _h, at, _cb in e.time._timers)
+    assert any(abs(at - (e.time.ms + 5_000)) < 1 for at in timers) and not any(abs(at - (e.time.ms + 60_000)) < 1 for at in timers)
+    e.worker.wake(100)  # nearer: it replaces the pending one
+    assert e.time.pending == base + 1
+    assert any(abs(at - (e.time.ms + 100)) < 1 for _h, at, _cb in e.time._timers) and not any(abs(at - (e.time.ms + 5_000)) < 1 for _h, at, _cb in e.time._timers)
+    await e.worker.drain()
+
+
+async def test_the_runs_in_flight_are_held_by_claim_token_and_run_id():
+    e = Env()
+    flow = await e.add_flow(chain([("c", "action.command", {"command": "x"}), ("done", "control.end")], **CMD))
+    run = await e.add_run(flow)
+    gate = asyncio.Event()
+
+    async def c(ctx):
+        await gate.wait()
+        return FlowStepPort(port="out", output={"text": "ok"})
+
+    e.executors["c"] = c
+    await e.worker.tick()
+    await flush()
+    [key] = list(e.worker._in_flight)
+    assert key.endswith(f":{run['id']}") and key != run["id"]
+    gate.set()
+    await e.time.drive(e.worker.settle())
+    assert e.worker.running == 0

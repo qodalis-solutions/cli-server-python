@@ -42,6 +42,8 @@ class FlowWorker:
         self._in_flight: dict[str, _InFlight] = {}
         self._interval: Any = None
         self._wake_handle: Any = None
+        #: When the pending wake-up fires (ms): a later request never replaces a nearer one.
+        self._wake_at_ms = float("inf")
         self._started = False
         self._draining = False
         self._ticking = False
@@ -73,11 +75,17 @@ class FlowWorker:
         """Looks for work now (after ``after_ms``): a run was queued, or a wait is due soon.  Coalesced."""
         if not self._started or self._draining:
             return
+        at = self.clock().timestamp() * 1000 + after_ms
         if self._wake_handle is not None:
+            # A wake-up that is already pending and no later than this one stays; a nearer request replaces it
+            if self._wake_at_ms <= at:
+                return
             self.timer.clear(self._wake_handle)
+        self._wake_at_ms = at
 
         def fire() -> None:
             self._wake_handle = None
+            self._wake_at_ms = float("inf")
             spawn(self.tick(), self._log_error)
 
         self._wake_handle = self.timer.set(fire, after_ms)
@@ -125,13 +133,13 @@ class FlowWorker:
             except Exception as err:  # noqa: BLE001
                 self._log_error(err, run["id"])
             finally:
-                self._in_flight.pop(run["id"], None)
+                self._in_flight.pop(f"{token}:{run['id']}", None)
                 # A slot is free and the last claim found more work than it could take: refill it without waiting for the poll
                 if self._backlog:
                     self.wake(0)
 
         task = spawn(advance())
-        self._in_flight[run["id"]] = _InFlight(run["id"], token, abort, task)
+        self._in_flight[f"{token}:{run['id']}"] = _InFlight(run["id"], token, abort, task)
 
     async def settle(self) -> None:
         """Resolves when the runs in flight have stopped (tests and shutdown)."""
@@ -147,6 +155,7 @@ class FlowWorker:
         if self._wake_handle is not None:
             self.timer.clear(self._wake_handle)
         self._wake_handle = None
+        self._wake_at_ms = float("inf")
         if self._ticking and self._tick_done is not None:
             # A claim in flight finishes first (it releases what it claimed); only then are the runs in flight known
             try:
