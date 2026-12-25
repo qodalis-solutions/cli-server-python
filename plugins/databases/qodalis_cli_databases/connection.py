@@ -167,6 +167,17 @@ class _SqliteThread:
                 "a SQLite connection opened with check_same_thread=True cannot run its statements on a thread: they run on the event loop (%s)", exc)
             return fn()
 
+    async def drain(self) -> None:
+        """Waits until every statement handed to the thread has finished, then stops the thread (a later statement starts a new one).  The
+        connection must not be closed while a statement runs on that thread: ``sqlite3`` frees what the statement is using and the process dies
+        with a segmentation fault."""
+        executor, self._executor = self._executor, None
+        if executor is None:
+            return
+        # One worker, first in first out: when this no-op has run, everything queued before it has
+        await asyncio.get_running_loop().run_in_executor(executor, lambda: None)
+        executor.shutdown(wait=True)
+
 
 class _SqliteSession:
     dialect = "sqlite"
@@ -213,6 +224,11 @@ class _SqliteConnection:
     async def session(self) -> AsyncIterator[_SqliteSession]:
         async with self._lock:
             yield _SqliteSession(self._conn, self._thread)
+
+    async def drain(self) -> None:
+        """Lets the statements that are running finish: call it before closing the ``sqlite3`` connection (see :meth:`_SqliteThread.drain`)."""
+        async with self._lock:
+            await self._thread.drain()
 
 
 def sqlite_connection(conn: sqlite3.Connection, database: Optional[str] = None) -> CliSqlConnection:
