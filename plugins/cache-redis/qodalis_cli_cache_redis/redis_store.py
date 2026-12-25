@@ -217,25 +217,51 @@ class RedisCacheStore:
                         out.append((key, stored))
         return out
 
+    async def _names(self, prefix: str) -> list:
+        """The key names under ``prefix`` (a scan: no value is read)."""
+        out: list = []
+        async for keys in self._scan_keys(prefix):
+            out.extend(keys)
+        return out
+
     async def keys(self, prefix: str, q: str, page: int, size: int) -> tuple:
         if self._internal(prefix):
             return [], 0
         needle = q.lower()
-        matching = sorted(((k, s) for k, s in await self._entries(prefix) if not needle or needle in k.lower()), key=lambda e: e[0])
+        names = sorted({k for k in await self._names(prefix) if not needle or needle in k.lower()})
         start = max(0, (page - 1) * size)
-        items = [CliCacheKeyInfo(key=k, bytes=len(s.value.encode("utf-8")), expires_at=_iso(s.expires_at), tags=list(s.tags)) for k, s in matching[start:start + size]]
-        return items, len(matching)
+        # Only the rows of the page are read
+        pipe = self.client.pipeline()
+        wanted = names[start:start + size]
+        for key in wanted:
+            pipe.get(self._entry_key(key))
+        results = await pipe.execute(raise_on_error=False)
+        now = self._now()
+        items = []
+        for key, text in zip(wanted, results):
+            if isinstance(text, str):
+                stored = CliCacheStored.from_dict(json.loads(text))
+                if now < stored.stale_until:
+                    items.append(CliCacheKeyInfo(key=key, bytes=len(stored.value.encode("utf-8")), expires_at=_iso(stored.expires_at), tags=list(stored.tags)))
+        return items, len(names)
 
     async def stats(self) -> CliCacheStoreStats:
+        """Entries and bytes by namespace from the key names and ``STRLEN`` (the size of the stored text): no value is sent to this process."""
         by_ns: dict[str, list] = {}
         entries = total = 0
-        for key, stored in await self._entries(""):
-            size = len(stored.value.encode("utf-8"))
-            entries += 1
-            total += size
-            row = by_ns.setdefault(cache_namespace_of(key), [0, 0])
-            row[0] += 1
-            row[1] += size
+        async for keys in self._scan_keys(""):
+            pipe = self.client.pipeline()
+            for key in keys:
+                pipe.strlen(self._entry_key(key))
+            sizes = await pipe.execute(raise_on_error=False)
+            for key, size in zip(keys, sizes):
+                if isinstance(size, Exception) or not size:
+                    continue
+                entries += 1
+                total += int(size)
+                row = by_ns.setdefault(cache_namespace_of(key), [0, 0])
+                row[0] += 1
+                row[1] += int(size)
         return CliCacheStoreStats(entries=entries, bytes=total, namespaces=[{"name": n, "entries": v[0], "bytes": v[1]} for n, v in sorted(by_ns.items())])
 
     async def lock(self, key: str, ms: float) -> Optional[Callable[[], Any]]:

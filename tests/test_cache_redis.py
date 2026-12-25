@@ -439,3 +439,24 @@ async def test_two_level_mode_lists_main_and_memory_clearing_memory_acts_on_this
         await asyncio.sleep(0.05)
     assert not await in_memory(a.front, "app:two")
     assert await a.cache.get("app:two") is CACHE_MISS and await b.cache.get("app:one") is CACHE_MISS
+
+
+@needs_redis
+@pytest.mark.asyncio
+async def test_stats_read_no_values_and_a_keys_page_reads_only_the_values_of_its_own_rows(cleanup):
+    things, prefixes = cleanup
+    prefix = fresh_prefix()
+    prefixes.append(prefix)
+    store = RedisCacheStore(url=URL, key_prefix=prefix)
+    cache = CliCache(store)
+    for i in range(40):
+        await cache.set(f"app:k{i:02d}", "x" * 10)
+    gets = lambda info: int(info.get("cmdstat_get", {}).get("calls", 0))  # noqa: E731
+    await store.client.config_resetstat()
+    stats = await store.stats()
+    assert stats.entries == 40 and stats.bytes > 40 * 10
+    assert gets(await store.client.info("commandstats")) == 0
+    await store.client.config_resetstat()
+    items, total = await store.keys("app:", "", 2, 5)
+    assert total == 40 and [k.key for k in items] == [f"app:k{i:02d}" for i in range(5, 10)] and items[0].bytes == 12
+    assert gets(await store.client.info("commandstats")) <= 5
