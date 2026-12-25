@@ -18,7 +18,7 @@ from ..secrets import SecretMasker
 from ..steps.check_config import check_rendered_config
 from ..store import FlowNameTakenError, FlowsStore, PageRequest, Record
 from .model import ACTION_PREFIX, DEFAULT_ACTION_GROUP, canonicalize_action, required_permissions_of, type_of_action, validate_action
-from .step import ActionStepDeps, create_action_step
+from .step import ACTION_TEST_RUN_PREFIX, ActionStepDeps, create_action_step
 
 __all__ = ["FlowActionsService", "REFRESH_SECONDS"]
 
@@ -308,6 +308,10 @@ class FlowActionsService:
         found, _ = await self._find(id_or_name)
         for permission in required_permissions_of(found["definition"]):
             self._require(caller, permission)
+        # A flow kind starts its flow as a person would: the tester must be one of its runners (a templated name is checked when it starts)
+        target = found["definition"]["run"].get("flow") if found["definition"]["run"].get("type") == "flow" else None
+        if isinstance(target, str) and target and "{{" not in target and self.may_run is not None and await self.may_run(caller, target) is False:
+            raise FlowsError.not_runner()
         values = body.get("input") if isinstance(body, dict) and isinstance(body.get("input"), dict) else {}
         step = self.registry.get(type_of_action(found["name"]))
         if step is None or step.execute is None:
@@ -324,7 +328,7 @@ class FlowActionsService:
         who = self._actor(caller)
         permissions = list(caller.permissions) if getattr(caller, "permissions", None) is not None else ["*"]
         cancel = asyncio.Event()
-        run_id = f"test:{found['name']}"
+        run_id = f"{ACTION_TEST_RUN_PREFIX}{found['name']}"
         ctx = FlowStepContext(
             config=values, context=FlowContext(trigger=None, steps={}, vars={}, run={"id": run_id, "correlationId": str(uuid.uuid4())}, flow={"id": "test", "name": run_id, "version": 0},
                                                ),

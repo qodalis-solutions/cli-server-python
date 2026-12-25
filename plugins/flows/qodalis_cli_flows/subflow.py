@@ -32,7 +32,8 @@ class SubflowService:
         try:
             started = await self.service().start_run(flow, {"input": {} if c.get("input") is None else c["input"]}, caller,
                                                     {"kind": "flow", "parent": {"runId": ctx.run_id, "nodeId": ctx.node_id, "visit": ctx.visit or 1}, "wait": wait, "hops": hops,
-                                                     "correlationId": ctx.context.run["correlationId"]})
+                                                     "correlationId": ctx.context.run["correlationId"],
+                                                     **({"templatedName": True} if isinstance((ctx.raw_config or {}).get("flow"), str) and "{{" in ctx.raw_config["flow"] else {})})
         except Exception as err:  # noqa: BLE001
             code = getattr(err, "code", None)
             if code:

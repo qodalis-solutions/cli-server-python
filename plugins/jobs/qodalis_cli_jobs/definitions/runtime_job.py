@@ -215,7 +215,7 @@ class RuntimeJob(ICliJob):
             perms = [*(caller.permissions or []), "flows:read"]
             fc = FlowsCallerLike(can=lambda p: p == "flows:read" or has_cli_permission(caller.permissions, p), user_id=caller.user_id, user_name=caller.user_name, permissions=perms)
             body: dict[str, Any] = {} if run.get("input") is None else {"input": run["input"]}
-            started = await flows.start_run(run["flow"], body, fc, {"kind": "manual", "checkedAtSave": True})
+            started = await flows.start_run(run["flow"], body, fc, {"kind": "manual", "checkedAtSave": True, **({"templatedName": True} if isinstance(d["run"].get("flow"), str) and "{{" in d["run"]["flow"] else {})})
             log.info(f"Started flow run {started['runId']}")
             context.properties["flowRunId"] = started["runId"]
             if run.get("wait") is False:

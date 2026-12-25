@@ -427,7 +427,7 @@ class FlowEngine:
     def _step_context(self, w: _Work, node: CompiledNode, config: dict[str, Any], cancellation: asyncio.Event) -> FlowStepContext:
         name = f"flow:{w.run['flowName']}"
         return FlowStepContext(
-            config=config, context=self._context(w), secrets=w.masker.reader(self.secrets), idempotency_key=f"{w.run['id']}:{node.id}:{w.state['visits'].get(node.id)}",
+            config=config, raw_config=node.config, context=self._context(w), secrets=w.masker.reader(self.secrets), idempotency_key=f"{w.run['id']}:{node.id}:{w.state['visits'].get(node.id)}",
             cancellation_event=cancellation, timeout_ms=int(node.policy.timeout_ms), visit=w.state["visits"].get(node.id),
             caller=CliCaller(user_id=name, user_name=name, permissions=list(w.graph.permissions)),
             logger=_MaskedLogger(self.logger, w.masker), now=self._now,

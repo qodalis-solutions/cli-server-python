@@ -277,12 +277,15 @@ class _ActionFlows:
     def __init__(self, service: FlowsService) -> None:
         self.service = service
 
-    async def start(self, flow: str, input: Any, caller: Any) -> dict[str, Any]:  # noqa: A002
+    async def start(self, flow: str, input: Any, caller: Any, options: Optional[dict[str, Any]] = None) -> dict[str, Any]:  # noqa: A002
+        """``options``: ``templatedName`` (the name came from a template) and ``manual`` (check the caller as a person starting it: a test of the action)."""
         from .service import FlowsCaller
         from qodalis_cli_server_abstractions import has_cli_permission
 
         who = FlowsCaller(can=lambda p: has_cli_permission(caller.permissions, p), user_id=caller.user_id, user_name=caller.user_name, permissions=list(caller.permissions or []))
-        return await self.service.start_run(flow, {"input": input}, who, {"kind": "manual", "checkedAtSave": True})
+        options = options or {}
+        origin: dict[str, Any] = {"kind": "manual"} if options.get("manual") else {"kind": "manual", "checkedAtSave": True, **({"templatedName": True} if options.get("templatedName") else {})}
+        return await self.service.start_run(flow, {"input": input}, who, origin)
 
     async def wait(self, run_id: str, abort: Any) -> dict[str, Any]:
         from .service import SYSTEM_CALLER

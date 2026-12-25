@@ -31,6 +31,9 @@ class ActionStepDeps:
     flows: Callable[[], Any] = lambda: None
 
 
+#: The run id of a test of an action (``POST /actions/{id}/test``) starts with this: there is no flow run.
+ACTION_TEST_RUN_PREFIX = "test:"
+
 #: The commands of a run are command lines: split into words before a value goes in (contract section 22.3).
 COMMAND_RUN_SCHEMA = {"properties": {"commands": {"items": {"format": "command"}}}}
 
@@ -132,9 +135,12 @@ async def _execute(definition: dict[str, Any], run: dict[str, Any], ctx: Any, de
         raise FlowStepError("permission_denied", "the flow does not grant flows:run")
     flow_name = str(run.get("flow") or "")
     try:
-        started = await flows.start(flow_name, run.get("input") if isinstance(run.get("input"), dict) else {}, ctx.caller)
+        templated = isinstance(definition["run"].get("flow"), str) and "{{" in definition["run"]["flow"]
+        started = await flows.start(flow_name, run.get("input") if isinstance(run.get("input"), dict) else {}, ctx.caller,
+                                    {"templatedName": templated, "manual": ctx.run_id.startswith(ACTION_TEST_RUN_PREFIX)})
     except Exception as err:  # noqa: BLE001
-        raise FlowStepError("step_error", str(err)) from None
+        code = getattr(err, "code", None)
+        raise FlowStepError(code if code in ("permission_denied", "not_runner", "forbidden") else "step_error", str(err)) from None
     if run.get("wait") is False:
         return {"runId": started["runId"], "status": "started"}
     waiter = asyncio.ensure_future(_cancel_on(ctx.cancellation_event, flows, started["runId"]))
