@@ -97,7 +97,7 @@ class RedisCacheStore:
     shared = True
     lists = True
 
-    def __init__(self, *, client: Any = None, url: Optional[str] = None, key_prefix: str = DEFAULT_REDIS_CACHE_KEY_PREFIX, now: Optional[Callable[[], float]] = None) -> None:
+    def __init__(self, *, client: Any = None, url: Optional[str] = None, key_prefix: str = DEFAULT_REDIS_CACHE_KEY_PREFIX + "default:", now: Optional[Callable[[], float]] = None) -> None:
         if client is not None:
             self.client, self._owns_client = client, False
         elif url:

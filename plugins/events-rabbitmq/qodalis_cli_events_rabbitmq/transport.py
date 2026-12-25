@@ -98,14 +98,14 @@ class RabbitEventTransport:
     name = "rabbitmq"
     durable = True
 
-    def __init__(self, url: str, secret: str, *, exchange: str = "qcli.events", prefetch: int = DEFAULT_EVENT_PARALLEL,
+    def __init__(self, url: str, secret: str, *, exchange: str = "qcli.events.default", prefetch: int = DEFAULT_EVENT_PARALLEL,
                  retry_delays_ms: tuple = tuple(EVENT_RETRY_DELAYS_MS), handler_timeout_ms: float = EVENT_HANDLER_TIMEOUT_MS, publish_timeout_ms: float = 10_000,
                  stop_wait_ms: float = 10_000, max_broadcast_age_ms: float = 5 * 60_000, driver: Any = None) -> None:
         if not url:
             raise ValueError("events-rabbitmq: the broker url is required")
         if not secret or len(secret) < 32:
             raise ValueError("events-rabbitmq: the secret must be at least 32 characters")
-        self.url, self.secret, self.exchange_name, self.prefetch = url, secret, exchange or "qcli.events", prefetch
+        self.url, self.secret, self.exchange_name, self.prefetch = url, secret, exchange or "qcli.events.default", prefetch
         self.retry_delays = retry_delays_ms
         self.handler_timeout_ms, self.publish_timeout_ms, self.stop_wait_ms, self.max_broadcast_age_ms = handler_timeout_ms, publish_timeout_ms, stop_wait_ms, max_broadcast_age_ms
         #: The part of ``aio_pika`` the transport uses (``connect_robust(url)``), so a test may bring its own.
