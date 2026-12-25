@@ -150,9 +150,16 @@ class _Show(_Processor):
     command = "show"
     description = "One flow: state, trigger, steps and the problems of its draft"
     required_permissions = [P.read]
-    parameters = [JSON_FLAG]
+    parameters = [Param("yaml", "Print the flow as YAML", False, "boolean"), JSON_FLAG]
 
     async def run(self, command: CliProcessCommand, out: CliOutput) -> Optional[int]:
+        if flag(command, "yaml"):
+            result = await self.service.to_yaml(terminal_caller(), {"ids": [self.name_of(command, "flows show <name> --yaml")]})
+            if flag(command, "json"):
+                _json(out, {"yaml": result["yaml"]})
+            else:
+                out.text(result["yaml"].rstrip("\n") if result["yaml"].endswith("\n") else result["yaml"])
+            return 0
         flow = await self.service.get(terminal_caller(), self.name_of(command, "flows show <name>"))
         if flag(command, "json"):
             _json(out, flow)
@@ -314,6 +321,68 @@ class _Steps(_Processor):
         return 0
 
 
+DEFINITION_FLAG = Param("definition", "The flow as YAML or JSON text", True, "string")
+
+
+class _Check(_Processor):
+    command = "check"
+    description = "Checks YAML text and lists the problems as line:column code message; nothing is saved (exit 1 when there are any)"
+    required_permissions = [P.read]
+    parameters = [DEFINITION_FLAG, JSON_FLAG]
+    examples = [CliCommandExample("flows check --definition 'name: x\\ntrigger:\\n  type: manual'", "Checks a flow")]
+
+    async def run(self, command: CliProcessCommand, out: CliOutput) -> Optional[int]:
+        result = await self.service.yaml_check(terminal_caller(), {"yaml": arg(command, "definition")})
+        if flag(command, "json"):
+            _json(out, result)
+        elif not result["errors"]:
+            names = ", ".join(f["name"] for f in result["flows"])
+            out.success(f"{len(result['flows'])} flow(s) read without problems{': ' + names if result['flows'] else ''}.")
+        else:
+            for e in result["errors"]:
+                out.error(f"{e['line']}:{e['column']} {e['code']} {e['message']}")
+        return 0 if not result["errors"] else 1
+
+
+class _Export(_Processor):
+    command = "export"
+    description = "Prints a flow as YAML (--json: { yaml })"
+    required_permissions = [P.read]
+    parameters = [JSON_FLAG]
+
+    async def run(self, command: CliProcessCommand, out: CliOutput) -> Optional[int]:
+        result = await self.service.to_yaml(terminal_caller(), {"ids": [self.name_of(command, "flows export <name>")]})
+        if flag(command, "json"):
+            _json(out, result)
+        else:
+            out.text(result["yaml"][:-1] if result["yaml"].endswith("\n") else result["yaml"])
+        return 0
+
+
+class _Import(_Processor):
+    command = "import"
+    description = "Imports the flows of YAML or JSON text as drafts, all or none (--overwrite replaces the draft of an existing flow)"
+    required_permissions = [P.edit]
+    parameters = [DEFINITION_FLAG, Param("overwrite", "Replace the draft of a flow of the same name", False, "boolean"), JSON_FLAG]
+
+    async def run(self, command: CliProcessCommand, out: CliOutput) -> Optional[int]:
+        try:
+            result = await self.service.import_yaml(terminal_caller(), {"yaml": arg(command, "definition"), "overwrite": flag(command, "overwrite")})
+        except FlowsError as err:
+            if err.code == "invalid_yaml" and not flag(command, "json"):
+                for e in (err.details or {}).get("errors") or []:
+                    out.error(f"{e['line']}:{e['column']} {e['code']} {e['message']}")
+                out.error("Error: nothing was imported")
+                return 1
+            raise
+        if flag(command, "json"):
+            _json(out, result)
+        else:
+            for f in result["flows"]:
+                out.success(f"{f['name']} {'created' if f['created'] else 'replaced'}.")
+        return 0
+
+
 class _RunsList(_Processor):
     command = "list"
     description = "Lists runs, newest first"
@@ -444,7 +513,7 @@ class CliFlowsCommandProcessor(CliCommandProcessor):
     def __init__(self, service: FlowsService) -> None:
         self._list = _List(service)
         self._processors = [self._list, _Show(service), _Validate(service), _Publish(service), _Enable(service, "enable"), _Enable(service, "disable"),
-                            _Duplicate(service), _Delete(service), _Run(service), _Runs(service), _Steps(service)]
+                            _Duplicate(service), _Delete(service), _Run(service), _Runs(service), _Steps(service), _Check(service), _Export(service), _Import(service)]
 
     @property
     def processors(self) -> list:

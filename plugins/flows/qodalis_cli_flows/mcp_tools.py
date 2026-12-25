@@ -72,6 +72,23 @@ class FlowsMcpToolProvider:
         async def steps(args: Dict[str, Any], ctx: McpCallContext) -> McpToolResult:
             return _json(s.step_catalog(caller(ctx)))
 
+        async def schema(args: Dict[str, Any], ctx: McpCallContext) -> McpToolResult:
+            from .flow_yaml import flow_yaml_schema
+
+            if not caller(ctx).can(P.read):
+                raise FlowsError.forbidden(P.read)
+            return _json(flow_yaml_schema(s.registry))
+
+        async def check_yaml(args: Dict[str, Any], ctx: McpCallContext) -> McpToolResult:
+            return _json(await s.yaml_check(caller(ctx), {"yaml": args.get("yaml")}))
+
+        async def import_(args: Dict[str, Any], ctx: McpCallContext) -> McpToolResult:
+            return _json(await s.import_yaml(caller(ctx), {"yaml": args.get("yaml"), "overwrite": args.get("overwrite")}))
+
+        async def export(args: Dict[str, Any], ctx: McpCallContext) -> McpToolResult:
+            result = await s.to_yaml(caller(ctx), {"ids": [str(args.get("name") or "")]})
+            return _json({"yaml": result["yaml"]}, result["yaml"])
+
         async def validate(args: Dict[str, Any], ctx: McpCallContext) -> McpToolResult:
             body = {"definition": args["definition"]} if args.get("definition") is not None else {}
             return _json(await s.validate(caller(ctx), str(args.get("name") or ""), body))
@@ -88,6 +105,25 @@ class FlowsMcpToolProvider:
                 else:
                     raise
             fields = {k: args[k] for k in ("title", "description", "definition") if k in args}
+            if args.get("yaml") is not None:
+                if "definition" in args:
+                    raise FlowsError.invalid_field("yaml", "give either yaml or definition")
+                title_default = args["title"] if isinstance(args.get("title"), str) else None
+                read = await s.yaml_check(c, {"yaml": args["yaml"], "defaults": {"name": flow_name, "title": title_default}})
+                if read["errors"]:
+                    raise FlowsError.invalid_yaml(read["errors"])
+                if len(read["flows"]) != 1:
+                    raise FlowsError.invalid_field("yaml", "the YAML must hold exactly one flow")
+                flow = read["flows"][0]
+                if flow["name"] != flow_name:
+                    raise FlowsError.invalid_field("yaml", f"the YAML names the flow {flow['name']}, not {flow_name}")
+                fields["definition"] = flow["definition"]
+                if fields.get("title") is None:
+                    fields["title"] = flow["title"]
+                if fields.get("description") is None and flow.get("description") is not None:
+                    fields["description"] = flow["description"]
+            elif "definition" not in args:
+                raise FlowsError.invalid_field("definition", "give a definition or yaml")
             if not exists:
                 return _json(await s.create(c, {"name": flow_name, **fields}))
             if "expectedRevision" in args:
@@ -140,12 +176,22 @@ class FlowsMcpToolProvider:
                     object_schema({"name": name}, ["name"]), _guarded(get), [P.read], READ_ONLY),
             McpTool("flows_steps", "The step catalog: every step type with its config schema (JSON Schema), ports, group, availability and the permissions it needs. Read it before writing a flow",
                     object_schema({}), _guarded(steps), [P.read], READ_ONLY),
+            McpTool("flows_schema", "The JSON Schema (draft 2020-12) of a flow written as YAML, built from the step types available now: the keys of a document, the settings of every step type, the wiring (next, then, else, cases, default, on_error). Read it before writing YAML",
+                    object_schema({}), _guarded(schema), [P.read], READ_ONLY),
+            McpTool("flows_check_yaml", "Checks a flow written as YAML (or JSON) and returns { flows, errors }: every error has line, column, code and message. Nothing is saved. Write the YAML, check it here until errors is empty, then save it with flows_save_draft or flows_import",
+                    object_schema({"yaml": {"type": "string", "description": "The flow as YAML"}}, ["yaml"]), _guarded(check_yaml), [P.read], READ_ONLY),
+            McpTool("flows_import", "Imports the flows of a YAML text as drafts, all or none (a problem anywhere imports nothing and returns invalid_yaml with the errors). A flow with enabled: true is published and enabled. overwrite replaces the draft of an existing flow of the same name",
+                    object_schema({"yaml": {"type": "string", "description": "The flows as YAML, documents separated by ---"}, "overwrite": {"type": "boolean", "description": "Replace the draft of a flow of the same name", "default": False}}, ["yaml"]),
+                    _guarded(import_), [P.edit]),
+            McpTool("flows_export", "A flow as YAML text, the form to read, change and save back with flows_save_draft or flows_import",
+                    object_schema({"name": name}, ["name"]), _guarded(export), [P.read], READ_ONLY),
             McpTool("flows_validate", "Checks the draft of a flow, or a definition object given in `definition` (nothing is saved); returns { valid, issues } with code, field and message per problem",
                     object_schema({"name": name, "definition": {"type": "object", "description": "A definition to check instead of the saved draft"}}, ["name"]), _guarded(validate), [P.read], READ_ONLY),
             McpTool("flows_save_draft", "Creates a flow, or saves the draft of an existing one, from a definition object ({schema:1, nodes, edges}). Write the flow, validate it with flows_validate, save the draft, publish it with flows_publish, then run it with flows_run. For an existing flow pass expectedRevision (the draftRevision from flows_get)",
                     object_schema({"name": {"type": "string", "description": "Lowercase letters, digits and dashes"}, "title": {"type": "string"}, "description": {"type": "string"},
                                    "definition": {"type": "object", "description": "The flow definition: schema, nodes (id, type, config), edges (id, from, to, port)"},
-                                   "expectedRevision": {"type": "integer", "description": "The draftRevision you loaded; required to change an existing flow"}}, ["name", "definition"]),
+                                   "yaml": {"type": "string", "description": "The flow as YAML instead of definition (check it first with flows_check_yaml); its name and title are used when name and title are left out"},
+                                   "expectedRevision": {"type": "integer", "description": "The draftRevision you loaded; required to change an existing flow"}}, ["name"]),
                     _guarded(save_draft), [P.edit]),
             McpTool("flows_publish", "Publishes the draft as a new version (it must be valid; the publisher must hold every permission the definition lists); a published flow can be run and enabled",
                     object_schema({"name": name, "note": {"type": "string", "description": "A note kept with the version"}}, ["name"]), _guarded(publish), [P.publish]),

@@ -1,5 +1,5 @@
 """The flows API (``/api/v1/qcli/flows``, contract section 11) over the service: thin, every decision (permissions, limits, errors) is
-the service's.  The routes of YAML, import and sources are added by their own slice."""
+the service's.  The sources routes are added by their own slice."""
 
 from __future__ import annotations
 
@@ -74,11 +74,15 @@ def guarded(fn: Callable[..., Awaitable[Any]]) -> Callable[..., Awaitable[Any]]:
     return wrapper
 
 
-async def _body(request: Request) -> dict[str, Any]:
-    """The body of a request: ``{}`` when empty, the JSON object, 400 for invalid JSON, 413 over 2 MB; anything else than an object is ``{}``."""
+MAX_YAML_BODY_BYTES = 256 * 1024
+
+
+async def _body(request: Request, limit: int = 2 * 1024 * 1024) -> dict[str, Any]:
+    """The body of a request: ``{}`` when empty, the JSON object, 400 for invalid JSON, 413 over ``limit`` (2 MB; 256 KB on the YAML
+    routes); anything else than an object is ``{}``."""
     raw = await request.body()
-    if len(raw) > 2 * 1024 * 1024:
-        raise FlowsError(413, "too_large", "the body is too large")
+    if len(raw) > limit:
+        raise FlowsError(413, "too_large", "the body is too large" if limit > MAX_YAML_BODY_BYTES else f"the body is at most {MAX_YAML_BODY_BYTES // 1024} KB")
     if not raw.strip():
         return {}
     try:
@@ -100,6 +104,7 @@ def _version_of(value: str) -> Any:
 def create_flows_router(service: FlowsService, registry: Any, ready: Optional[Callable[[], Awaitable[None]]] = None) -> APIRouter:
     router = APIRouter()
     cache: dict[str, Any] = {}
+    schema_cache: dict[str, Any] = {}
 
     def ok(value: Any, status: int = 200) -> JSONResponse:
         return JSONResponse(value, status_code=status)
@@ -125,6 +130,41 @@ def create_flows_router(service: FlowsService, registry: Any, ready: Optional[Ca
         if request.headers.get("if-none-match") == cache["etag"]:
             return Response(status_code=304, headers=headers)
         return Response(content=cache["text"], media_type="application/json", headers=headers)
+
+    @router.get("/schema")
+    @guarded
+    async def schema(request: Request) -> Any:
+        from .flow_yaml import flow_yaml_schema
+
+        await started()
+        if not caller_of(request).can(FlowsPermissions.read):
+            raise FlowsError.forbidden(FlowsPermissions.read)
+        signature = registry.signature()
+        if schema_cache.get("signature") != signature:
+            text = json.dumps(flow_yaml_schema(registry), ensure_ascii=False, separators=(",", ":"))
+            schema_cache.update(signature=signature, text=text, etag='"' + hashlib.sha1(text.encode()).hexdigest()[:20] + '"')
+        headers = {"ETag": schema_cache["etag"], "Cache-Control": "private, max-age=0, must-revalidate"}
+        if request.headers.get("if-none-match") == schema_cache["etag"]:
+            return Response(status_code=304, headers=headers)
+        return Response(content=schema_cache["text"], media_type="application/json", headers=headers)
+
+    @router.post("/yaml/check")
+    @guarded
+    async def yaml_check(request: Request) -> Any:
+        await started()
+        return ok(await service.yaml_check(caller_of(request), await _body(request, MAX_YAML_BODY_BYTES)))
+
+    @router.post("/yaml")
+    @guarded
+    async def to_yaml(request: Request) -> Any:
+        await started()
+        return ok(await service.to_yaml(caller_of(request), await _body(request, MAX_YAML_BODY_BYTES)))
+
+    @router.post("/import")
+    @guarded
+    async def import_yaml(request: Request) -> Any:
+        await started()
+        return ok(await service.import_yaml(caller_of(request), await _body(request, MAX_YAML_BODY_BYTES)))
 
     @router.get("/runs")
     @guarded

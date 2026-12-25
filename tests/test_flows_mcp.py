@@ -13,7 +13,7 @@ from qodalis_cli_flows.mcp_tools import FlowsMcpToolProvider
 
 from .flows_api_helpers import BOOM, HELLO, rig
 
-TOOLS = ["flows_list", "flows_get", "flows_steps", "flows_validate", "flows_save_draft", "flows_publish", "flows_set_enabled", "flows_run", "flows_runs",
+TOOLS = ["flows_list", "flows_get", "flows_steps", "flows_schema", "flows_check_yaml", "flows_import", "flows_export", "flows_validate", "flows_save_draft", "flows_publish", "flows_set_enabled", "flows_run", "flows_runs",
          "flows_run_get", "flows_run_retry", "flows_run_cancel"]
 USERS = {
     "none": ["commands:execute"], "reader": ["commands:execute", "flows:read"], "editor": ["commands:execute", "flows:read", "flows:edit"],
@@ -50,10 +50,10 @@ def test_every_tool_has_a_schema_its_permissions_and_the_right_hints_there_is_no
             assert len(t.description) > 20 and len(t.required_permissions) == 1
             assert not (t.annotations or {}).get("destructiveHint")
         perm = {t.name: t.required_permissions[0] for t in tools}
-        assert perm == {"flows_list": "flows:read", "flows_get": "flows:read", "flows_steps": "flows:read", "flows_validate": "flows:read", "flows_save_draft": "flows:edit",
+        assert perm == {"flows_list": "flows:read", "flows_get": "flows:read", "flows_steps": "flows:read", "flows_schema": "flows:read", "flows_check_yaml": "flows:read", "flows_import": "flows:edit", "flows_export": "flows:read", "flows_validate": "flows:read", "flows_save_draft": "flows:edit",
                         "flows_publish": "flows:publish", "flows_set_enabled": "flows:publish", "flows_run": "flows:run", "flows_runs": "flows:read",
                         "flows_run_get": "flows:read", "flows_run_retry": "flows:run", "flows_run_cancel": "flows:run"}
-        for name in ("flows_list", "flows_get", "flows_steps", "flows_validate", "flows_runs", "flows_run_get"):
+        for name in ("flows_list", "flows_get", "flows_steps", "flows_schema", "flows_check_yaml", "flows_export", "flows_validate", "flows_runs", "flows_run_get"):
             assert next(t for t in tools if t.name == name).annotations == {"readOnlyHint": True}
         import re
 
@@ -73,8 +73,8 @@ def test_the_server_lists_them_per_permission_when_mcp_is_on() -> None:
 
         assert names(r.tokens["root"]) == sorted(TOOLS)
         assert names(r.tokens["none"]) == []
-        assert names(r.tokens["reader"]) == ["flows_get", "flows_list", "flows_run_get", "flows_runs", "flows_steps", "flows_validate"]
-        assert names(r.tokens["runner"]) == ["flows_get", "flows_list", "flows_run", "flows_run_cancel", "flows_run_get", "flows_run_retry", "flows_runs", "flows_steps", "flows_validate"]
+        assert names(r.tokens["reader"]) == ["flows_check_yaml", "flows_export", "flows_get", "flows_list", "flows_run_get", "flows_runs", "flows_schema", "flows_steps", "flows_validate"]
+        assert names(r.tokens["runner"]) == ["flows_check_yaml", "flows_export", "flows_get", "flows_list", "flows_run", "flows_run_cancel", "flows_run_get", "flows_run_retry", "flows_runs", "flows_schema", "flows_steps", "flows_validate"]
 
 
 def test_save_validate_publish_run_queued_and_with_wait_runs_run_get_retry_cancel_enable_they_call_the_service() -> None:
@@ -135,3 +135,27 @@ def test_a_call_without_the_permission_is_refused() -> None:
         auth = SimpleNamespace(user=SimpleNamespace(id="u", name="u"), permissions=["flows:read"], can=lambda p: p == "flows:read")
         direct = r.client.portal.call(lambda: publish.call({"name": "hello"}, McpCallContext(auth=auth)))
         assert direct.is_error is True and direct.structured["error"] == "forbidden"
+
+
+def test_yaml_tools_schema_check_import_export_and_save_draft_with_yaml() -> None:
+    with rig(USERS, mcp=True) as r:
+        m = Mcp(r)
+        yaml = "name: shout\ntitle: Shout\ntrigger:\n  type: manual\nsteps:\n  - id: a\n    type: set\n    values: {n: 1}\n  - id: done\n    type: end\n"
+        schema = m.call("flows_schema", {}, "reader")
+        assert schema["structuredContent"]["$schema"] == "https://json-schema.org/draft/2020-12/schema"
+        checked = m.call("flows_check_yaml", {"yaml": yaml}, "reader")
+        assert checked["structuredContent"]["errors"] == [] and checked["structuredContent"]["flows"][0]["name"] == "shout"
+        bad = m.call("flows_check_yaml", {"yaml": "name: x\nfoo: 1\n"}, "reader")
+        assert (bad["structuredContent"]["errors"][0]["line"], bad["structuredContent"]["errors"][0]["column"], bad["structuredContent"]["errors"][0]["code"]) == (2, 1, "unknown_key")
+        denied = m.rpc("tools/call", {"name": "flows_import", "arguments": {"yaml": yaml}}, r.tokens["reader"]).json()
+        assert "error" in denied or denied["result"]["isError"] is True
+        imported = m.call("flows_import", {"yaml": yaml}, "editor")
+        assert [(f["name"], f["created"]) for f in imported["structuredContent"]["flows"]] == [("shout", True)]
+        failed = m.call("flows_import", {"yaml": "name: z\ntrigger: manual\n"}, "editor")
+        assert failed["isError"] is True and failed["structuredContent"]["error"] == "invalid_yaml" and failed["structuredContent"]["errors"][0]["code"] == "invalid_type"
+        exported = m.call("flows_export", {"name": "shout"}, "reader")
+        assert exported["structuredContent"]["yaml"] == r.client.portal.call(lambda: r.flows.service.to_yaml(SYSTEM_CALLER, {"ids": ["shout"]}))["yaml"]
+        saved = m.call("flows_save_draft", {"name": "viayaml", "yaml": yaml.replace("name: shout", "name: viayaml")}, "editor")
+        assert saved["structuredContent"]["name"] == "viayaml" and saved["structuredContent"]["title"] == "Shout"
+        assert m.call("flows_save_draft", {"name": "other", "yaml": yaml}, "editor")["isError"] is True
+        assert m.call("flows_save_draft", {"name": "viayaml", "yaml": yaml, "definition": HELLO, "expectedRevision": 1}, "editor")["isError"] is True
