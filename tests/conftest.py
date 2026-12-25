@@ -9,7 +9,12 @@ import sys
 import threading
 import traceback
 
+import tempfile
+
 import pytest
+
+# The demo app opens its SQLite database in the working directory: tests that import it use a temp file instead (no demo.db in the checkout)
+os.environ.setdefault("QCLI_DEMO_SQLITE", os.path.join(tempfile.mkdtemp(prefix="qcli-test-demo-"), "demo.db"))
 
 from qodalis_cli.abstractions import CliProcessCommand, ICliCommandProcessor
 from qodalis_cli.services import CliCommandRegistry, CliCommandExecutorService
