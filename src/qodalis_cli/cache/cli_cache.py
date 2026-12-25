@@ -175,7 +175,10 @@ class CliCache:
             moved = min(now + stored.sliding_ms, stored.max_expires_at if stored.max_expires_at is not None else float("inf"))
             if moved > stored.expires_at:
                 extended = CliCacheStored(stored.value, stored.written_at, moved, stored.stale_until + (moved - stored.expires_at), stored.sliding_ms, stored.max_expires_at, list(stored.tags))
-                await self._guard(lambda: self.store.set(key, extended), None)
+                generation = self._generation_of(cache_namespace_of(key))
+                # An entry deleted while this read moved its expiry must not come back: the rewrite is skipped when a delete ran since the read began
+                if await self._guard(lambda: self.store.get(key), None) is not None and self._generation_of(cache_namespace_of(key)) == generation:
+                    await self._guard(lambda: self.store.set(key, extended), None)
         return json.loads(stored.value)
 
     async def get(self, key: str) -> Any:

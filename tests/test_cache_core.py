@@ -458,3 +458,14 @@ async def test_a_store_set_after_the_cache_started_is_started():
     cache.use_store(Late())
     await asyncio.sleep(0.05)
     assert started == ["copy-1"]
+
+
+async def test_reading_a_sliding_entry_that_was_deleted_meanwhile_does_not_bring_it_back():
+    from qodalis_cli_server_abstractions.cache import CliCacheOptions
+
+    cache = CliCache(MemoryCacheStore())
+    await cache.set("app:k", 1, CliCacheOptions(ttl=60, sliding_ttl=30))
+    stored = await cache._read("app:k")
+    await cache.delete("app:k")
+    await cache._fresh("app:k", stored)
+    assert await cache.get("app:k") is CACHE_MISS
