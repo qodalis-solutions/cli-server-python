@@ -38,6 +38,7 @@ from ..services.cli_output_limits import DEFAULT_MAX_TABLE_ROWS, apply_output_li
 from ..services.cli_prompt_streams import CliPromptStreams
 from ..paging import matches, parse_page, slice_page
 from ..security import get_auth_context, missing_processor_permissions
+from ..version import server_version
 
 logger = logging.getLogger(__name__)
 
@@ -55,9 +56,6 @@ async def _set_when_client_goes_away(request: Request, event: asyncio.Event) -> 
                 return
     except Exception:  # noqa: BLE001 - the connection is gone either way
         event.set()
-
-
-SERVER_VERSION = "1.0.0"
 
 
 class ExecuteRequest(BaseModel):
@@ -188,7 +186,7 @@ def create_cli_router(
 
     @router.get("/version")
     async def get_version() -> dict[str, str]:
-        return {"version": SERVER_VERSION}
+        return {"version": server_version()}
 
     @router.get("/capabilities")
     async def get_capabilities() -> dict[str, Any]:
@@ -209,7 +207,7 @@ def create_cli_router(
             "shell": enable_shell,
             "os": detected_os,
             "shellPath": shell_path,
-            "version": SERVER_VERSION,
+            "version": server_version(),
             "streaming": True,
             "outputVersion": OUTPUT_VERSION,
             "prompts": True,

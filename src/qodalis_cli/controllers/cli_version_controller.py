@@ -6,7 +6,7 @@ from typing import Any, Callable
 
 from fastapi import APIRouter
 
-SERVER_VERSION = "1.0.0"
+from ..version import server_version
 
 
 def create_cli_version_router(
@@ -27,7 +27,7 @@ def create_cli_version_router(
         return {
             "supportedVersions": [1],
             "preferredVersion": 1,
-            "serverVersion": SERVER_VERSION,
+            "serverVersion": server_version(),
         }
 
     @router.get("/capabilities")
@@ -49,7 +49,7 @@ def create_cli_version_router(
             "shell": enable_shell,
             "os": detected_os,
             "shellPath": shell_path,
-            "version": SERVER_VERSION,
+            "version": server_version(),
             "streaming": True,
         }
         if enable_shell:
