@@ -223,3 +223,13 @@ def test_no_route_answers_without_a_token_on_a_protected_server() -> None:
     with rig({}) as r:
         assert r.client.get(F).status_code == 401
         assert r.client.get(f"{F}/steps").status_code == 401
+
+
+def test_stats_is_a_reserved_name_for_duplicate_and_import_too_and_get_stats_is_the_overview() -> None:
+    with rig() as r:
+        r.api("post", "", body={"name": "hello", "definition": HELLO})
+        dup = r.api("post", "/hello/duplicate", body={"name": "stats"})
+        assert dup.status_code == 400 and "reserved" in dup.json()["message"]
+        imported = r.api("post", "/import", body={"yaml": "name: stats\nsteps:\n  - type: control.end\n"})
+        assert imported.status_code == 400
+        assert "range" in r.api("get", "/stats").json()

@@ -331,11 +331,11 @@ def test_every_task_route_answers_403_without_flows_tasks_and_a_person_with_only
         assert r.api("get", "", "bob").status_code == 403
 
 
-@pytest.mark.parametrize("name", ["actions", "hooks", "import", "runs", "schema", "sources", "steps", "tasks", "validate", "yaml"])
+@pytest.mark.parametrize("name", ["actions", "hooks", "import", "runs", "schema", "sources", "stats", "steps", "tasks", "validate", "yaml"])
 def test_every_reserved_flow_name_is_refused(name: str) -> None:
     from qodalis_cli_flows.model import RESERVED_FLOW_NAMES
 
-    assert sorted(RESERVED_FLOW_NAMES) == ["actions", "hooks", "import", "runs", "schema", "sources", "steps", "tasks", "validate", "yaml"]
+    assert sorted(RESERVED_FLOW_NAMES) == ["actions", "hooks", "import", "runs", "schema", "sources", "stats", "steps", "tasks", "validate", "yaml"]
     with tasks_rig() as r:
         made = r.api("post", "", "cara", {"name": name, "definition": {"schema": 1, "nodes": [{"id": "trigger", "type": "trigger.manual", "config": {}}], "edges": []}})
         assert made.status_code == 400 and "reserved" in made.json()["message"]
