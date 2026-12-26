@@ -375,7 +375,7 @@ async def test_retention_deletes_old_events_that_no_delivery_needs_and_keeps_a_d
             raise RuntimeError("no")
 
         await a.transport.add_group(group("test.keep", "k:ok", lambda e: ok.append(e.id)))
-        await a.transport.add_group(group("test.dead", "k:bad", bad, 1))
+        await a.transport.add_group(group("test.dlq", "k:bad", bad, 1))
         await a.transport.publish([event("k:ok"), event("k:bad")])
         await until(lambda: _kept(a.transport, ok))
         await a.transport.idle()
@@ -387,11 +387,11 @@ async def test_retention_deletes_old_events_that_no_delivery_needs_and_keeps_a_d
         await a.transport.run_retention()
         # the delivered event is gone, the dead letter keeps its event
         assert await rig.count("Events") == 1
-        assert (await a.transport.dead_letters("test.dead", 1, 10))[0][0].event.type == "k:bad"
+        assert (await a.transport.dead_letters("test.dlq", 1, 10))[0][0].event.type == "k:bad"
 
 
 async def _kept(transport: DatabaseEventTransport, ok: list) -> bool:
-    return len(ok) == 1 and next(g for g in (await transport.stats()).groups if g.group == "test.dead").dead == 1
+    return len(ok) == 1 and next(g for g in (await transport.stats()).groups if g.group == "test.dlq").dead == 1
 
 
 @pytest.mark.parametrize("backend", BACKENDS)
