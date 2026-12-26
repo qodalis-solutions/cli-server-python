@@ -276,16 +276,20 @@ class CliPluginHealthHandle:
     def __init__(self, health: Optional[CliServiceHealth], service_id: str) -> None:
         self._health = health
         self._id = service_id
+        self._gone = False
 
     def ok(self) -> None:
-        if self._health is not None:
+        if self._health is not None and not self._gone:
             self._health.report_ok(self._id)
 
     def failing(self, error: Any = None) -> None:
-        if self._health is not None:
+        if self._health is not None and not self._gone:
             self._health.report_failure(self._id, error)
 
     def unregister(self) -> None:
+        """Takes the entry off the list; this handle's later reports are ignored for good, also once a newer handle registered the id again (a request
+        still running on the old client must not report for the new one)."""
+        self._gone = True
         if self._health is not None:
             self._health.unregister(self._id)
 
