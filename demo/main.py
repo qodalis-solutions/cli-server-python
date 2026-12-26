@@ -378,9 +378,9 @@ def create_demo_server():  # noqa: ANN201
 
     # Users plugin: protects every route and socket of this server (login,
     # version discovery and health stay public).  Seeded and started in the
-    # app lifespan below.  The demo keeps the well-known 'admin' password.
+    # app lifespan below.  The demo signs in as root / root (a well-known password, for the demo only).
     # It mounts the audit plugin too (the audit log, /api/v1/qcli/audit).
-    users_plugin = CliUsersBuilder().set_default_admin_password("admin").build()
+    users_plugin = CliUsersBuilder().set_default_admin_password("root").build()
     result.mount_plugin(users_plugin)
 
     # Identity: "Continue with GitHub" when QCLI_GITHUB_CLIENT_ID and QCLI_GITHUB_CLIENT_SECRET are set (a GitHub OAuth app whose

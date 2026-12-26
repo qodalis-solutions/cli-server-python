@@ -65,7 +65,7 @@ def test_the_demo_process_starts_with_every_source_loaded_without_an_error_and_r
         base = f"http://localhost:{port}/api/v1/qcli"
 
         def login() -> Optional[str]:
-            status, body = call(base, "/auth/login", method="POST", body={"username": "root", "password": "admin"})
+            status, body = call(base, "/auth/login", method="POST", body={"username": "root", "password": "root"})
             return body.get("token") if status == 200 and body else None
 
         try:

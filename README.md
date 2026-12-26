@@ -2002,5 +2002,5 @@ Branches: work on `feature/*`, open pull requests into `develop`; pushes to `mai
 notify-on-call, employee-onboarding) and `demo/jobs/*.job.yaml` (prune-flow-runs, ping-site, daily-hello, greet, pack-order) are read-only definitions that follow their files;
 `hello-from-code`, the step `demo.roll_dice` and the custom actions `greet` and `create_account` are added in `demo/demo_flows.py`. The tasks of these flows go to the
 groups `admin`, `finance` and `it` and to the user named in the input. The demo seeds the groups `finance` and `it` and two users on every start (the users plugin keeps its data
-in memory): `ann` (finance) and `bob` (it), both with the password `demo`; `root` (password `admin`) is in `admin`, `finance` and `it`. Try `flows run refund-approval --input
+in memory): `ann` (finance) and `bob` (it), both with the password `demo`; `root` (password `root`) is in `admin`, `finance` and `it`. Try `flows run refund-approval --input
 '{"amount":120,"order":"A-17"}'`, then `flows tasks`; `GET /api/v1/qcli/flows/order-fulfilment/webhook` gives the URL an order is posted to.
