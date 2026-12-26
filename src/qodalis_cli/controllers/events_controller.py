@@ -13,6 +13,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, Response
 
 from qodalis_cli_server_abstractions.events import (
+    parse_iso_ms,
     CliEvent,
     CliEventAudience,
     CliEventPrincipal,
@@ -39,6 +40,7 @@ PUBLISH = "events:publish"
 ADMIN = "events:admin"
 OPERATE = "events:operate"
 _CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+_ABSENT: Any = object()
 _TYPE = re.compile(r"^[^\s:*]+:[^\s*]+$")
 
 
@@ -480,6 +482,14 @@ def create_events_router(
 
         return await operate(request, group, "events.group.purge", action)
 
+    def before_of(asked: Any) -> Optional[str]:
+        """``before``: absent is ``None``; present it must be a time that can be read, as the answer of the earlier run gave it (contract 34)."""
+        if asked is _ABSENT:
+            return None
+        if not isinstance(asked, str) or len(asked) > 40 or parse_iso_ms(asked) is None:
+            raise CliEventGroupError(400, "invalid_request", "before is the time a run began, as the answer of the earlier run gave it")
+        return asked
+
     def dead_letter_run(name: str) -> None:
         @router.post(f"/groups/{{group}}/dead-letters/{name}-all")
         async def run_all(group: str, request: Request) -> Any:
@@ -487,8 +497,8 @@ def create_events_router(
                 asked = request.query_params.get("before")
                 if asked is None:
                     body = await body_of(request)
-                    asked = body.get("before") if isinstance(body, dict) else None
-                done = await bus.act_on_all_dead_letters(group, name, confirm, asked if isinstance(asked, str) and len(asked) <= 40 else None)
+                    asked = body.get("before", _ABSENT) if isinstance(body, dict) else _ABSENT
+                done = await bus.act_on_all_dead_letters(group, name, confirm, before_of(asked))
                 return {"group": group, "count": done["count"], "more": done["more"], "before": done["before"]}, f"{done['count']}{'+' if done['more'] else ''}"
 
             return await operate(request, group, f"events.group.{name}-all", action)
@@ -524,14 +534,14 @@ def create_events_router(
             return refuse_operate(request)
         if not isinstance(group, str) or not group:
             return JSONResponse({"error": "group is required", "code": "group_required"}, status_code=400)
-        if ids is not None and not (isinstance(ids, list) and all(isinstance(i, str) for i in ids)):
-            return JSONResponse({"error": "ids is a list of ids", "code": "invalid_request"}, status_code=400)
         key = "replayed" if action == "replay" else "discarded"
 
         async def run(confirm: Optional[str]) -> tuple:
-            if ids is None:  # no ids: the group's replay all / discard all
-                before = body.get("before")
-                done = await bus.act_on_all_dead_letters(group, action, confirm, before if isinstance(before, str) and len(before) <= 40 else None)
+            # Checked inside the audited action, after the permission (contract 34): ``ids`` absent is the whole group, present a non-empty list of strings
+            if "ids" in body and not (isinstance(ids, list) and 0 < len(ids) and all(isinstance(i, str) for i in ids)):
+                raise CliEventGroupError(400, "invalid_request", "ids is a non-empty list of ids; leave it out for the whole group")
+            if "ids" not in body:  # no ids: the group's replay all / discard all
+                done = await bus.act_on_all_dead_letters(group, action, confirm, before_of(body.get("before", _ABSENT)))
                 return {key: done["count"], "more": done["more"], "before": done["before"]}, f"{done['count']}{'+' if done['more'] else ''}"
             count = await bus.act_on_dead_letters(group, action, ids, confirm)
             return {key: count}, str(count)

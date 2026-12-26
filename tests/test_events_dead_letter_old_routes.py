@@ -30,7 +30,7 @@ def test_an_anonymous_caller_of_a_server_without_sign_in_is_refused_and_it_is_au
             res = c.post(f"{E}/dead-letters/{action}", json={"group": "identity.links"})
             assert res.status_code == 403 and "events:operate" in res.json()["error"]
             assert c.post(f"{E}/dead-letters/{action}", json={"group": "identity.links", "ids": ["x"]}).status_code == 403
-        assert c.get(f"{E}/dead-letters?group=identity.links").status_code == 200 or True
+        assert c.get(f"{E}/dead-letters?group=identity.links").status_code == 200  # reading the list is not operating
         settle(c)
     assert any(e == "events.discard" and "refused forbidden" in d for e, d in sink.events())
     assert not any("events.discard" == e and d.endswith(" 3") for e, d in sink.events())
@@ -121,3 +121,20 @@ def test_a_before_that_is_not_a_time_is_a_400_not_a_silent_now():
         assert bad.status_code == 400 and bad.json()["code"] == "invalid_request"
         settle(c)
     assert ("events.group.replay-all", "w.work refused invalid_request") in sink.events()
+
+
+def test_ids_absent_is_the_whole_group_present_it_is_a_non_empty_list_of_strings_and_an_unreadable_before_is_refused_and_audited():
+    cli, sink = server()
+    with TestClient(cli.app) as c:
+        failing_group(cli, c, "w.work")
+        for body in ({"ids": []}, {"ids": None}, {"ids": "a"}, {"ids": [1]}, {"before": "not a time"}, {"before": ""}, {"before": None}, {"before": 5}, {"before": ["2026-12-26T10:00:00Z"]}):
+            for action in ("replay", "discard"):
+                res = c.post(f"{E}/dead-letters/{action}", json={"group": "w.work", **body})
+                assert (res.status_code, res.json().get("code")) == (400, "invalid_request"), (action, body)
+        for action in ("replay", "discard"):
+            res = c.post(f"{E}/groups/w.work/dead-letters/{action}-all", json={"before": "not a time"})
+            assert (res.status_code, res.json().get("code")) == (400, "invalid_request")
+        assert c.post(f"{E}/dead-letters/discard", json={"group": "w.work", "ids": ["a"]}).status_code == 200
+        assert c.post(f"{E}/dead-letters/discard", json={"group": "w.work", "before": "2099-12-26T10:00:00Z"}).status_code == 200
+        settle(c)
+    assert ("events.discard", "w.work refused invalid_request") in sink.events()
