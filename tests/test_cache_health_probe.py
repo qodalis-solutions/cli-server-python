@@ -132,3 +132,30 @@ async def test_a_hybrid_delete_Redis_refused_is_answered_but_does_not_make_a_fai
     await cache.delete("app:far")  # the hybrid keeps it pending and answers
     assert states == ["failing"]
     await cache.stop()
+
+
+async def test_the_answer_of_one_call_never_clears_the_mark_of_another_running_at_the_same_time():
+    """A delete awaits its announcement after the hybrid answered without Redis: other calls in between must not make it count as a working call."""
+    from qodalis_cli_cache_redis import HybridCacheStore
+
+    class Back(_FrontBack):
+        async def delete(self, key):  # noqa: ANN001
+            if self.down:
+                raise ConnectionError("down")
+            return await super().delete(key)
+
+    back = Back()
+    store = HybridCacheStore(back, MemoryCacheStore(), retry_seconds=(30,))
+    states: list = []
+    cache = CliCache(store, health_ok=lambda: states.append("ok"), health_failing=lambda m: states.append("failing"), probe_seconds=(30,))
+
+    class SlowBus:
+        async def publish(self, *a):  # noqa: ANN002
+            await asyncio.sleep(0.05)
+
+    store._bus = SlowBus()
+    back.down = True
+    await cache.get("app:far")
+    await asyncio.gather(*[cache.delete(f"app:k{i}") for i in range(5)], *[cache.get(f"app:g{i}") for i in range(5)])
+    assert states == ["failing"]
+    await cache.stop()
