@@ -277,3 +277,89 @@ async def test_delay_seconds_is_stored_as_an_absolute_time_a_row_relayed_after_i
         await bus.publish_durable("o:late", {"n": 1}, None, again)
         assert await bus.scheduled_counts() == {"o:late": 2}
     await bus.stop()
+
+
+async def _durable_bus_without_a_store() -> CliEventBus:
+    bus = CliEventBus()
+    bus.trust("orders", ["o:soon", "o:late", "o:now"])
+    await bus.start()
+    bus._transport.durable = True  # as RabbitMQ without a database for delayed events: no store
+    return bus
+
+
+class BusRelay:
+    """What the server wires: publishes through the bus and says whether delays are possible."""
+
+    def __init__(self, bus: CliEventBus) -> None:
+        self._bus = bus
+
+    @property
+    def delays_supported(self) -> bool:
+        return self._bus.scheduled_store is not None
+
+    async def publish(self, type_, data, audience, options) -> None:
+        await self._bus.publish_durable(type_, data, audience, options)
+
+
+@pytest.mark.parametrize("open_", OPENERS)
+async def test_a_delayed_row_is_refused_at_enqueue_when_the_transport_has_no_store_or_the_data_is_over_16_kb(open_):
+    bus = await _durable_bus_without_a_store()
+    async with Rig(open_, BusRelay(bus)) as rig:
+        with pytest.raises(ValueError, match="delay_needs_database"):
+            await transaction(rig.connection, lambda db: rig.outbox.enqueue(db, "o:late", {}, None, CliEventPublishOptions(source="orders"), 60))
+        assert await rig.rows() == 0
+        await transaction(rig.connection, lambda db: rig.outbox.enqueue(db, "o:now", {}, None, CliEventPublishOptions(source="orders")))
+        assert await rig.rows() == 1
+    memory = CliEventBus()
+    await memory.start()
+    async with Rig(open_, BusRelay(memory)) as rig:
+        with pytest.raises(ValueError, match="at most 16 KB"):
+            await transaction(rig.connection, lambda db: rig.outbox.enqueue(db, "o:late", {"blob": "x" * 20_000}, None, CliEventPublishOptions(source="orders"), 60))
+        await transaction(rig.connection, lambda db: rig.outbox.enqueue(db, "o:late", {"blob": "x" * 20_000}, None, CliEventPublishOptions(source="orders")))
+    await bus.stop()
+    await memory.stop()
+
+
+@pytest.mark.parametrize("open_", OPENERS)
+async def test_a_delayed_row_the_transport_will_refuse_for_good_does_not_block_the_rows_behind_it(open_):
+    bus = await _durable_bus_without_a_store()
+    seen: list = []
+    bus.subscribe("o:*", lambda e: seen.append(e.type))
+    # A row written before the transport lost its store (or by an older copy): enqueue could not know
+    async with Rig(open_, Relay(lambda t, d, a, o: bus.publish_durable(t, d, a, o))) as rig:
+        async def rows(db) -> None:
+            await rig.outbox.enqueue(db, "o:late", {}, None, CliEventPublishOptions(source="orders"), 600)
+            await rig.outbox.enqueue(db, "o:now", {}, None, CliEventPublishOptions(source="orders"))
+
+        await transaction(rig.connection, rows)
+        for _ in range(3):
+            await rig.outbox.relay_once()
+        assert seen == ["o:now"] and await rig.rows() == 0 and rig.outbox.refused == 1
+    await bus.stop()
+
+
+@pytest.mark.parametrize("open_", OPENERS)
+async def test_a_delayed_row_the_full_store_cannot_take_waits_without_holding_up_the_rows_behind_it_and_goes_out_when_there_is_room(open_):
+    from qodalis_cli.services.cli_event_bus import CliEventScheduleError
+
+    published: list = []
+    state = {"full": True}
+
+    async def publish(type_, data, audience, options) -> None:
+        if type_ == "o:late" and state["full"]:
+            raise CliEventScheduleError(429, "too_many_scheduled", "100,000 events are scheduled already")
+        published.append(type_)
+
+    async with Rig(open_, Relay(publish)) as rig:
+        async def rows(db) -> None:
+            for t in ("o:late", "o:a", "o:b"):
+                await rig.outbox.enqueue(db, t)
+
+        await transaction(rig.connection, rows)
+        assert await rig.outbox.relay_once() == 2
+        assert published == ["o:a", "o:b"] and await rig.rows() == 1
+        state["full"] = False
+        assert await rig.outbox.relay_once() == 0  # still waiting: skipped for a while, not hammered
+        for k in list(rig.outbox._deferred):
+            rig.outbox._deferred[k] = 0.0
+        assert await rig.outbox.relay_once() == 1 and published[-1] == "o:late" and await rig.rows() == 0

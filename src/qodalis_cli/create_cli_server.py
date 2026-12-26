@@ -732,6 +732,11 @@ class _EventRelay:
     def __init__(self, bus: Any, source: str, strict: bool = False) -> None:
         self._bus, self._source, self._strict = bus, source, strict
 
+    @property
+    def delays_supported(self) -> bool:
+        """Whether the bus has a store for delayed events (a durable transport without a database has none): a delayed outbox row is refused at enqueue."""
+        return self._bus.scheduled_store is not None
+
     async def publish(self, type: str, data: Any = None, audience: Any = None, options: Any = None) -> None:  # noqa: A002
         if self._strict:
             await self._bus.publish_durable(type, data, audience, options, True)

@@ -13,7 +13,9 @@ from datetime import datetime, timezone
 from typing import Any, Callable, Optional
 
 from qodalis_cli_server_abstractions import CliTableNameOptions, qcli_table_name
-from qodalis_cli_server_abstractions.events import CliEventAudience, CliEventPublishOptions, iso_from_ms, resolve_event_delay
+from qodalis_cli_server_abstractions.events import (
+    MAX_SCHEDULED_DATA_BYTES, CliEventAudience, CliEventPublishOptions, iso_from_ms, resolve_event_delay, scheduled_data_size,
+)
 
 from .connection import CliSqlSession
 from .dialects import acquire_lock, quote_ident, quote_table, release_lock, table_exists
@@ -33,6 +35,10 @@ _TYPES = {
 }
 
 _last_stamp = 0.0
+
+
+#: How long a row the store for delayed events could not take is left alone.
+DEFER_SECONDS = 30.0
 
 
 def _stamp() -> str:
@@ -114,6 +120,8 @@ class CliEventOutbox:
         self._relaying: Optional["asyncio.Future[int]"] = None
         #: Rows removed since the start because the bus refused them for good (the stamped source does not own the type, a limit, too many hops).
         self.refused = 0
+        #: Rows the store for delayed events could not take now (it is full): kept, skipped until the time here (monotonic seconds), so the rows behind them go on.
+        self._deferred: dict[str, float] = {}
 
     def ready(self) -> "asyncio.Future[None]":
         # A failed schema check is never remembered (contract 23): the next cycle checks again
@@ -153,6 +161,12 @@ class CliEventOutbox:
         if not delay["ok"]:
             raise ValueError(delay["message"])
         if delay.get("notBefore"):
+            # What is knowable now is refused in the caller's transaction, not at relay time (contract 32): no store for delayed events, data over 16 KB
+            relay = self._relay()
+            if relay is not None and getattr(relay, "delays_supported", True) is False:
+                raise ValueError("delay_needs_database: the events transport has no database to hold delayed events")
+            if scheduled_data_size(data or {}) > MAX_SCHEDULED_DATA_BYTES:
+                raise ValueError(f"the data of a delayed event is at most {MAX_SCHEDULED_DATA_BYTES // 1024} KB")
             rest["not_before"] = delay["notBefore"]
             rest["requested_at"] = iso_from_ms(now_ms)
         else:
@@ -243,9 +257,11 @@ class CliEventOutbox:
             q = lambda n: quote_ident(d, n)  # noqa: E731
             page = " OFFSET 0 ROWS FETCH NEXT ? ROWS ONLY" if d == "mssql" else " LIMIT ?"
             return await db.query(f"SELECT {', '.join(q(c) for c in ('Id', 'Type', 'DataJson', 'AudienceJson', 'OptionsJson'))} FROM {quote_table(d, self._table, self._schema)} "
-                                  f"ORDER BY {q('CreatedAt')}, {q('Id')}{page}", [self.batch])
+                                  f"ORDER BY {q('CreatedAt')}, {q('Id')}{page}", [self.batch + len(self._deferred)])
 
-        rows = await use(read)
+        now = time.monotonic()
+        self._deferred = {i: t for i, t in self._deferred.items() if t > now}
+        rows = [r for r in await use(read) if str(r["Id"]) not in self._deferred][: self.batch]
         if not rows:
             return 0
 
@@ -268,8 +284,14 @@ class CliEventOutbox:
         for r, x, gone in zip(rows, results, refused_for_good):
             if gone and self._on_error:
                 self._on_error(f"outbox event {r['Type']} ({r['Id']}) was removed: {x}")
+        later = [isinstance(x, BaseException) and getattr(x, "retry_later", False) is True for x in results]
+        for r, wait in zip(rows, later):
+            if wait:
+                self._deferred[str(r["Id"])] = now + DEFER_SECONDS
+        if any(later) and self._on_error:
+            self._on_error(f"the store for delayed events is full: {sum(later)} outbox event(s) wait, the rows behind them go on")
         done = [str(r["Id"]) for r, x, gone in zip(rows, results, refused_for_good) if not isinstance(x, BaseException) or gone]
-        failed = [x for x, gone in zip(results, refused_for_good) if isinstance(x, BaseException) and not gone]
+        failed = [x for x, gone, wait in zip(results, refused_for_good, later) if isinstance(x, BaseException) and not gone and not wait]
         if failed and self._on_error:
             self._on_error(f"the events transport refused {len(failed)} outbox event(s): {failed[0]}", failed[0])
         if done:
