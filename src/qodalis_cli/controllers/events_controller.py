@@ -190,25 +190,23 @@ def create_events_router(
 
     @router.get("/scheduled")
     async def list_scheduled(request: Request) -> Any:
+        # An administrator sees every scheduled event (contract 32): no row is filtered by audience and the list is one paged query
+        if not can(request, ADMIN):
+            return refuse(ADMIN)
         page, size = parse_page_required(request.query_params)
-        admin = can(request, ADMIN)
         pattern = request.query_params.get("type") or None
-        # Rows whose audience the caller is not in are left out like in the history, and ``total`` counts what is left (contract 30)
-        items, total = await bus.list_scheduled(pattern, page, size, None if admin else (lambda e: in_audience(request, e))) if bus is not None else ([], 0)
+        items, total = await bus.list_scheduled(pattern, page, size) if bus is not None else ([], 0)
         out = []
         for e in items:
-            inside = admin or in_audience(request, e)
             row: dict[str, Any] = {"id": e.id, "type": e.type, "source": e.source, "notBefore": e.not_before, "requestedAt": e.requested_at}
-            if admin and e.requested_by:
+            if e.requested_by:
                 row["requestedBy"] = e.requested_by
             if e.correlation_id:
                 row["correlationId"] = e.correlation_id
             if e.causation_id:
                 row["causationId"] = e.causation_id
             row["hops"] = e.hops
-            if inside:
-                entry = catalog.find(e.type)
-                row["data"] = e.data if admin else limit_wire_data(entry.schema if entry else None, e.data)
+            row["data"] = e.data
             out.append(row)
         return {"total": total, "items": out}
 

@@ -897,7 +897,7 @@ class EventsScheduledProcessor(CliCommandProcessor):
 
     command = "scheduled"
     description = "The delayed events waiting for their time (events scheduled [--type <pattern>])"
-    required_permissions = [READ]
+    required_permissions = [ADMIN]
     parameters = [CliCommandParameterDescriptor("type", "An event type, `ns:*` or `*`", False, "string"), *_PAGE, _JSON]
 
     def __init__(self, catalog: CliEventCatalog, bus: Callable[[], Optional[CliEventBus]]) -> None:
@@ -910,16 +910,14 @@ class EventsScheduledProcessor(CliCommandProcessor):
             return _fail(out, "the event bus is not available")
         page = _int_arg(command, "page", 1, 1, 1_000_000)
         size = _int_arg(command, "size", 20, 1, 100)
-        admin = _holds(ADMIN)
-        # Rows whose audience the caller is not in are left out like in the history, and the total counts what is left (contract 30); events:admin sees every one
-        items, total = await bus.list_scheduled(_text(command, "type"), page, size, None if admin else _scheduled_visible)
+        # An administrator sees every scheduled event (contract 32): no row is filtered and the list is one paged query
+        items, total = await bus.list_scheduled(_text(command, "type"), page, size)
         shown = []
         for e in items:
             row: dict[str, Any] = {"id": e.id, "type": e.type, "source": e.source, "notBefore": e.not_before, "requestedAt": e.requested_at}
-            if admin and e.requested_by:
+            if e.requested_by:
                 row["requestedBy"] = e.requested_by
-            entry = self._catalog.find(e.type)
-            row["data"] = e.data if admin else limit_wire_data(entry.schema if entry else None, e.data)
+            row["data"] = e.data
             shown.append(row)
         if _flag(command, "json"):
             out.text(json.dumps({"items": shown, "total": total}, indent=2, ensure_ascii=False, default=str))
