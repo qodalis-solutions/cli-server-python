@@ -316,9 +316,12 @@ class CliCache:
         nothing for it.  A refused or failed publish never fails the delete."""
         if not self._announcing or self._bus is None:
             return
+        # The bus's own publish swallows a transport failure: the host's view has a call that raises it, so a lost announcement can be counted (a bus
+        # without it, a test's, is published to as before).  Nothing is kept for a retry: an announcement that could not be sent is dropped.
+        publish = getattr(self._bus, "publish_reporting", None) or self._bus.publish
         for data in cache_invalidation_events(self._origin, change):
             try:
-                await self._bus.publish(CACHE_INVALIDATED_EVENT, data)
+                await publish(CACHE_INVALIDATED_EVENT, data)
             except Exception as err:  # noqa: BLE001
                 self._announce_failed(err)
 

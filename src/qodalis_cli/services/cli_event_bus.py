@@ -970,6 +970,11 @@ class CliEventBus:
             async def publish_checked(self, type, data=None, audience=None, *, options=None):  # noqa: A002
                 await bus.publish_checked(type, data, audience, options=options)
 
+            async def publish_reporting(self, type, data=None, audience=None):  # noqa: A002
+                """For a service that counts what it could not send (the cache's announcements): the transport takes the event first and a refusal raises.
+                Nothing is stored or retried, the caller drops what failed."""
+                await bus.publish_durable(type, data, audience)
+
             def subscribe(self, pattern, handler, options=None):
                 named = (options.source if options is not None else None) or source
                 if options is not None and options.group is not None:
