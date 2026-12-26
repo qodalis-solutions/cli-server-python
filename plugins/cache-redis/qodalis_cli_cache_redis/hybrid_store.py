@@ -9,6 +9,7 @@ announcement goes out all the same.  With the memory event transport other copie
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import time
 from dataclasses import replace
 from typing import Any, Awaitable, Callable, Optional
@@ -38,10 +39,23 @@ HYBRID_RETRY_SECONDS = (1, 2, 5, 10, 30)
 PENDING_REMOTE_MS = 60_000
 
 
+#: Set by a call the memory (or a pending delete) answered without Redis answering: the cache does not take it as proof that Redis works.  Per task, because a
+#: delete awaits its announcement between the answer and the cache reading this, and another call's must not clear it.
+_ANSWERED_WITHOUT_REDIS: contextvars.ContextVar[bool] = contextvars.ContextVar("qcli_cache_answered_without_redis", default=False)
+
+
 class HybridCacheStore:
     name = "hybrid"
     shared = True
     lists = True
+
+    @property
+    def answered_without_redis(self) -> bool:
+        return _ANSWERED_WITHOUT_REDIS.get()
+
+    @answered_without_redis.setter
+    def answered_without_redis(self, value: bool) -> None:
+        _ANSWERED_WITHOUT_REDIS.set(value)
 
     def __init__(self, back: RedisCacheStore, front: Any, now: Callable[[], float] = lambda: time.time() * 1000, retry_seconds: tuple = HYBRID_RETRY_SECONDS) -> None:
         self.back, self.front, self._now, self._retry = back, front, now, retry_seconds
@@ -60,8 +74,6 @@ class HybridCacheStore:
         self._remote_pending: dict[str, dict[str, float]] = {"keys": {}, "tags": {}, "prefixes": {}}
         self._retry_task: Optional["asyncio.Task"] = None
         self._attempts = 0
-        #: Set by a read the memory (or a pending delete) answered without asking Redis: the cache does not take it as proof that Redis answers.
-        self.answered_without_redis = False
 
     async def ping(self) -> None:
         """Contacts Redis, the store behind the memory (raises when it does not answer)."""
