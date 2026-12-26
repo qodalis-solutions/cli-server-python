@@ -44,7 +44,7 @@ from .registries import (
 )
 from .settings import DockerSettings
 from .stats_history import EventCounter, StatsHistory, StatsInputError, effective_interval, parse_summary_hours
-from qodalis_cli_server_abstractions import split_shell_words
+from qodalis_cli_server_abstractions import register_plugin_health, split_shell_words
 from qodalis_cli_server_abstractions.cache import CliCacheOptions
 from .shapes import (
     BUILTIN_NETWORKS,
@@ -319,6 +319,9 @@ class DockerService:
         self._stats_gap = 1.0 if stats_gap_seconds is None else stats_gap_seconds
         self._pull_silence = 120.0 if pull_silence_seconds is None else pull_silence_seconds
         self._clients: dict[str, tuple[Any, EngineClient]] = {}
+        #: The health list (contract 37): one entry per Docker host, ``docker:<host>``.
+        self._health_services: Any = None
+        self._health_handles: dict[str, Any] = {}
         self._operations: list[OperationRecord] = []
         self._warned: set[str] = set()
         self._tasks: set["asyncio.Task[Any]"] = set()
@@ -406,7 +409,31 @@ class DockerService:
             self._warn_once(f"endpoint:{name}:{key}", f'docker: ignoring the host "{name}": {err}')
             return None
         self._clients[name] = (key, client)
+        self._watch_health(name, client)
         return client
+
+    def set_health_services(self, services: Any) -> None:
+        """Gets the server's plugin services: every Docker host is listed in the health list (``docker:<host>``), ``unknown`` until the engine was asked once."""
+        self._health_services = services
+        for name in self.host_configs():
+            try:
+                self.host(name)
+            except DockerError:
+                pass  # a host that cannot be made is already warned about
+
+    def _watch_health(self, name: str, client: EngineClient) -> None:
+        if self._health_services is None:
+            return
+        previous = self._health_handles.get(name)
+        if previous is not None:
+            previous.unregister()
+        handle = register_plugin_health(self._health_services, f"docker:{name}", f"Docker: {name}", client.display)
+        self._health_handles[name] = handle
+        client.reach = handle
+        # A host removed from the settings leaves the list
+        wanted = self.host_configs()
+        for other in [o for o in self._health_handles if o not in wanted]:
+            self._health_handles.pop(other).unregister()
 
     def host(self, name: Optional[str] = None) -> HostContext:
         """The host called ``name`` (default ``local``); 404 when unknown."""
@@ -2934,6 +2961,9 @@ class DockerService:
 
     def dispose(self) -> None:
         """Stops the stats sampler and kills the compose processes that run now (the server stops)."""
+        for handle in self._health_handles.values():
+            handle.unregister()
+        self._health_handles.clear()
         for off in self._unregister_caches:
             off()
         self._unregister_caches.clear()
