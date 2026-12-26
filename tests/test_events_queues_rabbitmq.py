@@ -103,11 +103,11 @@ async def test_purge_drops_the_group_queue_and_its_retry_queues_never_the_dead_l
         raise RuntimeError("later")
 
     other: list = []
-    await a.transport.add_group(broker.group("q.dead", "d:*", fail, 1))
+    await a.transport.add_group(broker.group("q.dlq", "d:*", fail, 1))
     await a.transport.add_group(broker.group("q.work", "t:*", fail, 5, parallel=1))
     await a.transport.add_group(broker.group("q.other", "t:*", lambda e: other.append(1)))
     await a.transport.publish([event("d:x", 0)])
-    await until(lambda: _is(stats_of(a, "q.dead"), "dead", 1))
+    await until(lambda: _is(stats_of(a, "q.dlq"), "dead", 1))
     await a.transport.publish([event("t:job", i) for i in range(4)])
     await until(lambda: len(other) == 4)
     await asyncio.sleep(0.3)
@@ -115,7 +115,7 @@ async def test_purge_drops_the_group_queue_and_its_retry_queues_never_the_dead_l
     assert purged >= 3
     release.set()
     await asyncio.sleep(0.5)
-    assert (await stats_of(a, "q.dead")).dead == 1
+    assert (await stats_of(a, "q.dlq")).dead == 1
 
 
 async def _is(awaitable: Any, field: str, value: Any) -> bool:
