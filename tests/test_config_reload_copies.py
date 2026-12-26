@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import uuid
 from typing import Optional
 
 import pytest
@@ -54,6 +55,17 @@ async def rig():
         yield r
 
 
+async def settle(copies: list) -> None:
+    """Waits until every copy saw a marker event published now, after the action under test: events arrive in the order they were published, so
+    what an action did (or did not) is complete once the marker is there.  For the assertions that nothing happened (no sleep as proof)."""
+    markers = {id(c): [] for c in copies}
+    for c in copies:
+        c.cli.event_bus.subscribe("config:changed", lambda e, key=id(c): markers[key].append(str(e.data.get("provider"))))
+    marker = f"marker-{uuid.uuid4().hex}"
+    await copies[0].cli.event_bus.publish("config:changed", {"provider": marker, "section": "m", "keys": []})
+    await until(lambda: all(marker in markers[id(c)] for c in copies))
+
+
 def failing(copy, service_id: str = "config:reload") -> bool:
     return any(s["id"] == service_id and s["state"] == "failing" for s in copy.cli.builder.service_health.state())
 
@@ -63,7 +75,7 @@ async def test_a_section_saved_on_a_is_seen_on_b_whose_apply_runs_and_a_does_not
     await a.cli.config.update("billing", "invoices", {"changes": {"dueDays": 45}}, ANYONE)
     await until(lambda: b.provider.value("invoices", "dueDays") == 45)
     assert b.applied == [45]
-    await asyncio.sleep(0.1)
+    await settle([a, b])
     assert a.applied == [45] and a.provider.value("invoices", "dueDays") == 45
 
 
@@ -107,7 +119,7 @@ async def test_own_events_are_ignored_and_an_event_without_origin_is_reloaded(ri
     await until(lambda: b.provider.value("invoices", "dueDays") == 12)
     await rig.data.write("billing", "invoices", {"dueDays": 13}, None)
     await b.cli.event_bus.publish("config:changed", {"provider": "billing", "section": "invoices", "origin": b.cli.builder.instance_id})
-    await asyncio.sleep(0.1)
+    await settle([b])
     assert b.provider.value("invoices", "dueDays") == 12
 
 
