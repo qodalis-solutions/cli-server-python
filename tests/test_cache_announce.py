@@ -9,6 +9,7 @@ import os
 import shutil
 import sqlite3
 import tempfile
+import uuid
 
 import pytest
 
@@ -35,9 +36,20 @@ class Copy:
         self.cache, self.bus = cache, bus
         self.published: list[dict] = []
         bus.subscribe("cache:invalidated", lambda e: self.published.append(e.data))
+        #: The marker events this copy saw (see :func:`settle`).
+        self.markers: list[str] = []
+        bus.subscribe("config:changed", lambda e: self.markers.append(str(e.data.get("provider"))))
 
     def own(self) -> list[dict]:
         return [d for d in self.published if d["origin"] == self.bus.instance_id]
+
+
+async def settle(copies: list) -> None:
+    """Waits until every copy received a marker event published now, after the action under test: events arrive in the order they were published, so what
+    an action published (or did not) is complete once the marker is there.  For the assertions that nothing happened (no sleep as proof)."""
+    marker = f"marker-{uuid.uuid4().hex}"
+    await copies[0].bus.publish("config:changed", {"provider": marker, "section": "m", "keys": []})
+    await until(lambda: all(marker in c.markers for c in copies))
 
 
 @pytest.fixture
@@ -95,7 +107,7 @@ async def test_a_delete_on_a_removes_the_key_on_b_a_published_one_event_and_did_
     assert await a.cache.delete("x:k") is True
     await until(lambda: gone(b.cache, "x:k"))
     assert await b.cache.get("x:other") == 2
-    await asyncio.sleep(0.1)
+    await settle([a, b])
     assert a.own() == [{"origin": "copy-a", "namespace": "x", "keys": ["x:k"]}]
     assert b.own() == []  # B did not announce what it applied
 
@@ -122,7 +134,7 @@ async def test_a_follow_up_delete_of_invalidate_on_is_not_announced_again_every_
     await b.cache.set("t", 1, CliCacheOptions(tags=["t"]))
     await a.bus.publish("config:changed", {"provider": "p", "section": "s", "keys": []})
     await until(lambda: _both_gone(a, b))
-    await asyncio.sleep(0.15)
+    await settle([a, b])
     assert len(a.published) + len(b.published) == 0
 
 
@@ -134,7 +146,7 @@ async def test_a_memory_transport_announces_nothing_and_neither_does_a_shared_st
     (a, _b) = await rig(stack, shared=False)
     await a.cache.set("x:k", 1)
     await a.cache.delete("x:k")
-    await asyncio.sleep(0.1)
+    await settle([a])
     assert a.published == []
 
 
@@ -216,7 +228,9 @@ async def test_one_delete_on_a_hybrid_store_publishes_one_cache_invalidated_the_
     await a.cache.set("x:k", 1)
     await b.cache.get("x:k")
     await a.cache.delete("x:k")
-    await asyncio.sleep(0.15)
+    await until(lambda: len(a.published) >= 1 and len(b.published) >= 1)
+    # a second announcement (the cache service's own) would come before a marker published now
+    await settle([a, b])
     assert a.published == [{"origin": "a", "namespace": "x", "keys": ["x:k"]}]
     assert b.published == [{"origin": "a", "namespace": "x", "keys": ["x:k"]}]
 
