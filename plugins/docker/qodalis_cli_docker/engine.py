@@ -347,11 +347,13 @@ class EngineClient:
             return await asyncio.open_unix_connection(self._endpoint.socket_path)
         return await asyncio.open_connection(self._endpoint.host, self._endpoint.port, ssl=self._ssl_context())
 
-    def unreachable(self, err: BaseException) -> DockerError:
+    def unreachable(self, err: BaseException, connected: bool = False) -> DockerError:
+        """The 502 for a request that failed.  The health entry turns failing only for a failed connection: a request that timed out or broke after the
+        engine accepted the connection (``connected``) is a slow or aborted request, not an engine that cannot be reached (contract 38)."""
         if isinstance(err, DockerError):
             return err
         unreachable = DockerError(502, f"cannot reach Docker at {self.name}: {network_message(err)}")
-        if self.reach is not None:
+        if self.reach is not None and not connected:
             self.reach.failing(str(unreachable))
         return unreachable
 
@@ -401,10 +403,12 @@ class EngineClient:
     ) -> EngineResponse:
         """A request whose whole answer is buffered under one timeout; errors become :class:`DockerError`."""
         writer: Optional[asyncio.StreamWriter] = None
+        connected = False
 
         async def run() -> EngineResponse:
-            nonlocal writer
+            nonlocal writer, connected
             reader, writer = await self._open()
+            connected = True
             writer.write(self._head_bytes(method, path, query, body, headers))
             await writer.drain()
             head = await _read_head(reader)
@@ -427,9 +431,9 @@ class EngineClient:
         except asyncio.CancelledError:
             raise
         except (asyncio.IncompleteReadError, asyncio.LimitOverrunError) as exc:
-            raise self.unreachable(exc) from exc
+            raise self.unreachable(exc, connected) from exc
         except Exception as exc:  # noqa: BLE001 - every failure to talk to the engine is a 502
-            raise self.unreachable(exc) from exc
+            raise self.unreachable(exc, connected) from exc
         finally:
             _close(writer)
 
@@ -452,10 +456,12 @@ class EngineClient:
         """A streamed answer (logs, pulls, events): resolves at the response headers (under ``timeout``) with the stream to
         read.  A refusal of the engine raises with its status and message."""
         writer: Optional[asyncio.StreamWriter] = None
+        connected = False
 
         async def run() -> EngineStream:
-            nonlocal writer
+            nonlocal writer, connected
             reader, writer = await self._open()
+            connected = True
             writer.write(self._head_bytes(method, path, query, body, headers))
             await writer.drain()
             head = await _read_head(reader)
@@ -470,15 +476,17 @@ class EngineClient:
             _close(writer)
             if isinstance(exc, (DockerError, asyncio.CancelledError)):
                 raise
-            raise self.unreachable(exc) from exc
+            raise self.unreachable(exc, connected) from exc
 
     async def upgrade(self, path: str, body: Any, timeout: Optional[float] = None) -> EngineUpgrade:
         """Hijacks the connection of a POST (an exec): resolves with the raw duplex after the ``101``."""
         writer: Optional[asyncio.StreamWriter] = None
+        connected = False
 
         async def run() -> EngineUpgrade:
-            nonlocal writer
+            nonlocal writer, connected
             reader, writer = await self._open()
+            connected = True
             writer.write(self._head_bytes("POST", path, None, body, {"Connection": "Upgrade", "Upgrade": "tcp"}))
             await writer.drain()
             head = await _read_head(reader)
@@ -493,4 +501,4 @@ class EngineClient:
             _close(writer)
             if isinstance(exc, (DockerError, asyncio.CancelledError)):
                 raise
-            raise self.unreachable(exc) from exc
+            raise self.unreachable(exc, connected) from exc

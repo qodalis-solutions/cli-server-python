@@ -395,7 +395,13 @@ class DockerService:
                 endpoint=entry["endpoint"].strip(), tls_ca=entry.get("tlsCa") or None, tls_cert=entry.get("tlsCert") or None,
                 tls_key=entry.get("tlsKey") or None, tls_verify=entry.get("tlsVerify") is not False,
             )
+        self._drop_removed_health(result)
         return result
+
+    def _drop_removed_health(self, wanted: dict[str, DockerHostConfig]) -> None:
+        """A host that is no longer in the settings leaves the health list at once (the settings are read on every call and by the sampler's watch)."""
+        for name in [n for n in self._health_handles if n not in wanted]:
+            self._health_handles.pop(name).unregister()
 
     def _client(self, name: str, config: DockerHostConfig) -> Optional[EngineClient]:
         timeout = min(120.0, max(1.0, float(self.settings.timeout_seconds or 15)))
@@ -430,10 +436,8 @@ class DockerService:
         handle = register_plugin_health(self._health_services, f"docker:{name}", f"Docker: {name}", client.display)
         self._health_handles[name] = handle
         client.reach = handle
-        # A host removed from the settings leaves the list
-        wanted = self.host_configs()
-        for other in [o for o in self._health_handles if o not in wanted]:
-            self._health_handles.pop(other).unregister()
+        # A host removed from the settings leaves the list (``host_configs`` takes care of it)
+        self.host_configs()
 
     def host(self, name: Optional[str] = None) -> HostContext:
         """The host called ``name`` (default ``local``); 404 when unknown."""
