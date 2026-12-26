@@ -273,9 +273,12 @@ async def test_hybrid_a_new_key_is_not_announced_a_replacement_and_every_delete_
     await a.cache.set("app:new", 2)
     await a.cache.delete("app:new")
     await a.cache.delete_by_tag("t")
-    await a.cache.delete_by_prefix("zz:")
-    await until(lambda: len(a.announced) == 4)
-    assert a.announced[0]["keys"] == ["app:new"] and a.announced[2]["tags"] == ["t"] and a.announced[3]["prefixes"] == ["zz:"] and a.announced[0]["origin"] == "copy-0"
+    await a.cache.delete_by_prefix("zz:")  # a namespace clear is announced as {namespace, all: true} (contract 35.9), not as a prefix
+    await a.cache.delete_by_prefix("zz:sub:")  # a prefix below a namespace is announced as a prefix
+    await until(lambda: len(a.announced) == 5)
+    assert a.announced[0]["keys"] == ["app:new"] and a.announced[2]["tags"] == ["t"] and a.announced[0]["origin"] == "copy-0"
+    assert a.announced[3] == {"origin": "copy-0", "namespace": "zz", "all": True}
+    assert a.announced[4] == {"origin": "copy-0", "namespace": "zz", "prefixes": ["zz:sub:"]}
 
 
 @needs_redis
