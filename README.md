@@ -782,7 +782,7 @@ The endpoint is `POST http://<host>:<port>/api/qcli/mcp`.
 # 1) sign in → session token
 SESSION=$(curl -s -X POST http://localhost:8048/api/v1/qcli/sessions \
   -H "Content-Type: application/json" \
-  -d '{"username": "root", "password": "admin"}' \
+  -d '{"username": "root", "password": "root"}' \
   | python3 -c 'import json, sys; print(json.load(sys.stdin)["token"])')
 
 # 2) create an API token (shown once; expires in 30 days)
