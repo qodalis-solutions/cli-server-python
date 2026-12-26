@@ -37,7 +37,15 @@ def test_every_type_in_the_readme_event_tables_is_declared():
     types: set[str] = set()
     for name in ("README.md", "plugins/jobs/README.md", "plugins/users/README.md"):
         with open(os.path.join(ROOT, name), encoding="utf-8") as f:
+            events_table = False
             for line in f:
+                # Only the event tables (header "| Type | Fields |"): other tables have cells such as the health id `config:reload`
+                if not line.startswith("|"):
+                    events_table = False
+                elif re.match(r"^\|\s*Type\s*\|\s*Fields\s*\|", line):
+                    events_table = True
+                if not events_table:
+                    continue
                 cell = re.match(r"^\|\s*((?:`[a-z]+:[a-z_-]+`(?:,\s*)?)+)\s*\|", line)
                 if cell:
                     types.update(re.findall(r"`([a-z]+:[a-z_-]+)`", cell.group(1)))

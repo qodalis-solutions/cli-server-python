@@ -87,7 +87,8 @@ async def test_config_changed_carries_the_section_and_the_keys_never_the_values(
     await until(lambda: len(seen) == 1)
     assert seen[0]["provider"] == "billing" and seen[0]["section"] == "invoices" and seen[0]["keys"] == ["dueDays"]
     assert seen[0]["origin"] == a.cli.builder.instance_id
-    assert "77" not in json.dumps(seen[0])
+    # The value is nowhere in the event (``origin`` is a random id and ``version`` a counter: either can hold the digits by chance)
+    assert "77" not in json.dumps({k: v for k, v in seen[0].items() if k not in ("origin", "version")})
 
 
 async def test_a_section_that_cannot_be_read_keeps_its_old_value_warns_and_raises_config_reload_until_a_later_reload_works(rig, caplog):
