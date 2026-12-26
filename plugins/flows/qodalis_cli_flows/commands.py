@@ -1,10 +1,11 @@
 """The ``flows`` terminal command: ``list``, ``show``, ``validate``, ``publish``, ``enable``, ``disable``, ``duplicate``, ``delete``, ``run``,
-``steps`` and ``runs [list|show|cancel|retry|prune]``.  Each subcommand declares the permission it needs (the executor checks it, the
+``steps``, ``stats`` and ``runs [list|show|cancel|retry|prune]``.  Each subcommand declares the permission it needs (the executor checks it, the
 service again); lists take ``--skip`` / ``--take``."""
 
 from __future__ import annotations
 
 import json
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Optional
 
 from qodalis_cli_server_abstractions import (
@@ -464,6 +465,54 @@ class _Steps(_Processor):
         return 0
 
 
+def _ms(v: Optional[int]) -> str:
+    """``840 ms``, ``4.10 s``, ``12.3 s``: JavaScript's ``toFixed`` of the Node server (the exact value of the double, a tie rounds up)."""
+    if v is None:
+        return "-"
+    if v < 1000:
+        return f"{v} ms"
+    places = Decimal("0.01") if v < 10_000 else Decimal("0.1")
+    return f"{Decimal(v / 1000).quantize(places, rounding=ROUND_HALF_UP)} s"
+
+
+class _Stats(_Processor):
+    command = "stats"
+    description = "How the flows are doing: runs now, runs in a range by status, durations, the busiest and the failing flows"
+    required_permissions = [P.read]
+    parameters = [Param("range", "The range: 1h, 24h (default) or 7d", False, "string"), JSON_FLAG]
+
+    async def run(self, command: CliProcessCommand, out: CliOutput) -> Optional[int]:
+        stats = await self.service.stats(terminal_caller(), {"range": arg(command, "range")})
+        if flag(command, "json"):
+            _json(out, stats)
+            return 0
+        out.heading(f"Flows: the last {stats['range']}", icon="file")
+        out.key_value([{"key": "Flows", "value": f"{stats['flows']['total']} ({stats['flows']['enabled']} enabled)"}])
+        out.heading("Now", level=2)
+        now = stats["now"]
+        out.key_value([{"key": "Running", "value": str(now["running"])}, {"key": "Waiting", "value": str(now["waiting"])}, {"key": "Queued", "value": str(now["queued"])},
+                       {"key": "Waiting since", "value": now["waitingSince"] or "-"}])
+        out.heading("Runs", level=2)
+        runs = stats["runs"]
+        out.key_value([{"key": "Total", "value": str(runs["total"])}, {"key": "Completed", "value": str(runs["completed"])}, {"key": "Failed", "value": str(runs["failed"])},
+                       {"key": "Timed out", "value": str(runs["timedOut"])}, {"key": "Cancelled", "value": str(runs["cancelled"])}, {"key": "Active", "value": str(runs["active"])}])
+        out.heading("Duration", level=2)
+        d = stats["durationMs"]
+        out.key_value([{"key": "Average", "value": _ms(d["avg"])}, {"key": "p95", "value": _ms(d["p95"])}, {"key": "Longest", "value": _ms(d["max"])},
+                       {"key": "Runs measured", "value": str(d["sample"])}])
+        if runs["total"] == 0:
+            out.info(f"No runs in the last {stats['range']}.")
+            return 0
+        out.heading("Top flows", level=2)
+        out.table([[f["flowName"], f["runs"], f["failed"], "" if f["avgMs"] is None else _ms(f["avgMs"]), f["lastRunAt"]] for f in stats["topFlows"]],
+                  [col.text("Flow"), col.number("Runs"), col.number("Failed"), col.text("Average"), col.datetime("Last run")])
+        if stats["failing"]:
+            out.heading("Failing flows", level=2)
+            out.table([[f["flowName"], f["failed"], f["lastFailedAt"], f["lastError"] or ""] for f in stats["failing"]],
+                      [col.text("Flow"), col.number("Failed"), col.datetime("Last failed"), col.code("Last error")])
+        return 0
+
+
 class _SourcesReload(_Processor):
     command = "reload"
     description = "Reloads a definition source now (flows sources reload <id>); a fault keeps the previous flows and exits 1"
@@ -704,7 +753,7 @@ class CliFlowsCommandProcessor(CliCommandProcessor):
     def __init__(self, service: FlowsService, actions: Any = None, tasks: Any = None) -> None:
         self._list = _List(service)
         self._processors = [self._list, _Show(service), _Validate(service), _Publish(service), _Enable(service, "enable"), _Enable(service, "disable"),
-                            _Duplicate(service), _Delete(service), _Run(service), _Runs(service), _Steps(service), _Sources(service), _Check(service), _Export(service), _Import(service)]
+                            _Duplicate(service), _Delete(service), _Run(service), _Runs(service), _Steps(service), _Stats(service), _Sources(service), _Check(service), _Export(service), _Import(service)]
         if actions is not None:
             from .actions.commands import FlowsActionsProcessor
 
