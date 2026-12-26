@@ -111,3 +111,24 @@ async def test_a_hybrid_read_answered_by_the_memory_does_not_make_a_failing_cach
     assert await cache.get("app:far") is not None  # a call that reached Redis and worked
     assert states == ["failing", "ok"]
     await cache.stop()
+
+
+async def test_a_hybrid_delete_Redis_refused_is_answered_but_does_not_make_a_failing_cache_ok():
+    from qodalis_cli_cache_redis import HybridCacheStore
+
+    class Back(_FrontBack):
+        async def delete(self, key):  # noqa: ANN001
+            if self.down:
+                raise ConnectionError("down")
+            return await super().delete(key)
+
+    back = Back()
+    store = HybridCacheStore(back, MemoryCacheStore(), retry_seconds=(30,))
+    states: list = []
+    cache = CliCache(store, health_ok=lambda: states.append("ok"), health_failing=lambda m: states.append("failing"), probe_seconds=(30,))
+    back.down = True
+    await cache.get("app:far")
+    assert states == ["failing"]
+    await cache.delete("app:far")  # the hybrid keeps it pending and answers
+    assert states == ["failing"]
+    await cache.stop()
