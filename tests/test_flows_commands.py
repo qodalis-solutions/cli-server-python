@@ -40,6 +40,55 @@ def test_list_show_validate_steps_json_is_the_service_answer_v2_gives_a_table_or
         assert cmd(r, "flows show").exit_code == 1
 
 
+def test_stats_blocks_and_text_json_is_the_service_answer_range_a_bad_range_the_permission() -> None:
+    users = {"reader": ["commands:execute", "flows:read"], "none": ["commands:execute"]}
+    with rig(users) as r:
+        r.make("hello")
+        r.make("boom", BOOM)
+        s = r.flows.service
+        call(r, s.wait_for_run, SYSTEM_CALLER, call(r, s.start_run, "hello", {})["runId"])
+        call(r, s.wait_for_run, SYSTEM_CALLER, call(r, s.start_run, "boom", {})["runId"])
+        answer = json.loads(cmd(r, "flows stats --json", "reader").text)
+        assert answer["range"] == "24h" and answer["flows"] == {"total": 2, "enabled": 0}
+        assert (answer["runs"]["total"], answer["runs"]["completed"], answer["runs"]["failed"], answer["runs"]["active"]) == (2, 1, 1, 0)
+        assert answer == json.loads(json.dumps(call(r, s.stats, SYSTEM_CALLER, {})))
+        hour = json.loads(cmd(r, "flows stats --range 1h --json", "reader").text)
+        assert hour["range"] == "1h" and hour["bucketSeconds"] == 60
+
+        blocks = cmd(r, "flows stats --range 7d", "reader", 2).body["outputs"]
+        entries = {e["key"]: e["value"] for b in blocks if b["type"] == "key-value" for e in b["entries"]}
+        expected = {"Flows": "2 (0 enabled)", "Total": "2", "Completed": "1", "Failed": "1", "Timed out": "0", "Cancelled": "0", "Active": "0", "Running": "0", "Waiting": "0",
+                    "Queued": "0", "Waiting since": "-", "Runs measured": "2"}
+        assert {k: entries[k] for k in expected} == expected
+        assert [b["text"] for b in blocks if b["type"] == "heading"] == ["Flows: the last 7d", "Now", "Runs", "Duration", "Top flows", "Failing flows"]
+        tables = [b for b in blocks if b["type"] == "table"]
+        assert [[c["title"] for c in t["columns"]] for t in tables] == [["Flow", "Runs", "Failed", "Average", "Last run"], ["Flow", "Failed", "Last failed", "Last error"]]
+        assert [row[:3] for row in tables[0]["rows"]] == [["boom", 1, 1], ["hello", 1, 0]]
+        assert tables[1]["rows"][0][:2] == ["boom", 1]
+
+        text = cmd(r, "flows stats", "reader").plain
+        for word in ("Top flows", "Failing flows", "hello", "boom"):
+            assert word in text
+        bad = cmd(r, "flows stats --range 2h", "reader")
+        assert bad.exit_code == 1 and "Error: " in bad.text and "range" in bad.text
+        assert cmd(r, "flows stats", "none").status == 403
+
+
+def test_stats_durations_are_shown_as_ms_or_seconds_with_halves_rounded_up() -> None:
+    from qodalis_cli_flows.commands import _ms
+
+    assert [_ms(v) for v in (None, 0, 840, 999, 1000, 1125, 4100, 9995, 10_000, 10_250, 12_349, 61_000)] == ["-", "0 ms", "840 ms", "999 ms", "1.00 s", "1.13 s", "4.10 s", "9.99 s", "10.0 s", "10.3 s", "12.3 s", "61.0 s"]
+
+
+def test_stats_with_no_runs_zeros_and_no_tables() -> None:
+    with rig() as r:
+        blocks = cmd(r, "flows stats", version=2).body["outputs"]
+        assert [b for b in blocks if b["type"] == "table"] == []
+        entries = {e["key"]: e["value"] for b in blocks if b["type"] == "key-value" for e in b["entries"]}
+        assert entries["Total"] == "0" and entries["Average"] == "-"
+        assert "No runs in the last 24h." in cmd(r, "flows stats").text
+
+
 def test_output_v2_blocks_a_table_for_lists_key_value_for_a_flow_and_a_run() -> None:
     with rig() as r:
         r.make("hello")
@@ -55,6 +104,7 @@ def test_output_v2_blocks_a_table_for_lists_key_value_for_a_flow_and_a_run() -> 
         assert "table" in types("flows runs")
         assert {"key-value", "table"} <= set(types(f"flows runs show {run_id}"))
         assert "table" in types("flows steps")
+        assert {"heading", "key-value", "table"} <= set(types("flows stats"))
 
 
 def test_publish_enable_disable_duplicate_delete_each_changes_the_flow_and_delete_needs_yes() -> None:
