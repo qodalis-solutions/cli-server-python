@@ -1,0 +1,17 @@
+[
+    { "name": "plain URL", "input": "https://plugins.qodalis.com", "shown": "https://plugins.qodalis.com" },
+    { "name": "user info", "input": "https://user:secret@plugins.qodalis.com/api", "shown": "https://plugins.qodalis.com/api" },
+    { "name": "user only", "input": "https://token@plugins.qodalis.com/api", "shown": "https://plugins.qodalis.com/api" },
+    { "name": "query token", "input": "https://registry.example.com/npm?token=abc123&x=1", "shown": "https://registry.example.com/npm" },
+    { "name": "user info and query token", "input": "https://user:tok@registry.example.com/npm?access_token=abc#frag", "shown": "https://registry.example.com/npm" },
+    { "name": "port", "input": "tcp://docker.internal:2375", "shown": "tcp://docker.internal:2375" },
+    { "name": "default port is not added", "input": "https://registry.npmjs.org:443/", "shown": "https://registry.npmjs.org" },
+    { "name": "path", "input": "http://host:8120/a/b/c", "shown": "http://host:8120/a/b/c" },
+    { "name": "IPv6 host", "input": "http://u:p@[::1]:2375/x?k=v", "shown": "http://[::1]:2375/x" },
+    { "name": "unix socket", "input": "unix:///var/run/docker.sock", "shown": "unix:///var/run/docker.sock" },
+    { "name": "ssh with user", "input": "ssh://user@host", "shown": "ssh://host" },
+    { "name": "database connection string", "input": "postgres://app:pw@db.internal:5432/qcli?sslmode=require&password=x", "shown": "postgres://db.internal:5432/qcli" },
+    { "name": "unparsable value", "input": "not a url, user:pw@host", "shown": "configured" },
+    { "name": "scheme-less host with credentials", "input": "user:pw@host:5432", "shown": "configured" },
+    { "name": "empty value", "input": "", "shown": "configured" }
+]

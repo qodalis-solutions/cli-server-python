@@ -194,6 +194,8 @@ from .plugin_entry import *  # noqa: F401,F403 (server plugins installed at runt
 from .plugin_entry import __all__ as _plugin_entry_all
 from .notifications import *  # noqa: F401,F403 (system notifications)
 from .notifications import __all__ as _notifications_all
+from .redact_url import *  # noqa: F401,F403 (a URL as the health list shows it)
+from .redact_url import __all__ as _redact_url_all
 from .server_health import *  # noqa: F401,F403 (app info, outside services, needs attention)
 from .server_health import __all__ as _server_health_all
 from .plugin_dependencies import *  # noqa: F401,F403 (plugin dependencies: ranges and the load order)
@@ -235,6 +237,7 @@ __all__ = [
     *_restart_all,
     *_plugin_entry_all,
     *_notifications_all,
+    *_redact_url_all,
     *_server_health_all,
     *_plugin_dependencies_all,
     *_permission_aliases_all,
