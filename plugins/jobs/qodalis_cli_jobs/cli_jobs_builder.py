@@ -107,6 +107,11 @@ class CliJobsPlugin:
             return []
         return [JobDefinitionsMcpToolProvider(self.definitions)] if self.definitions is not None else []
 
+    @property
+    def copy_runs(self) -> dict[str, Any]:
+        """What this copy runs of the plugin's background work, for its heartbeat (contract 29.1): the jobs scheduler."""
+        return {"jobs": lambda: self.scheduler.is_running}
+
     def use_services(self, services: Any) -> None:
         """The server's plugin services (``commands.executor``, ``flows``), looked up when a runtime job runs."""
         self._impl.services = services

@@ -80,7 +80,8 @@ class RemoteLogs:
         data = {
             "instanceId": self.bus.instance_id, "host": self._host, "level": level, "message": d["message"][:2000],
             "source": d["source"][:100] if isinstance(d.get("source"), str) else "",
-            "timestamp": d["timestamp"] if isinstance(d.get("timestamp"), str) else iso_ms(self._now_ms()),
+            # the time a line was captured is the event's (the buffer's entry carries it as the event's timestamp)
+            "timestamp": event.timestamp if isinstance(getattr(event, "timestamp", None), str) and event.timestamp else iso_ms(self._now_ms()),
         }
         try:
             task = asyncio.get_running_loop().create_task(self._publish(data))
@@ -97,7 +98,9 @@ class RemoteLogs:
 
     def _receive(self, event: CliEvent) -> None:
         now = self._now_ms()
-        entry = validate_remote_log(event.data, now)
+        # The time of the line travels as the event's own timestamp (the publisher's ``timestamp`` field becomes it)
+        raw = {**event.data, "timestamp": event.timestamp} if isinstance(event.data, dict) else event.data
+        entry = validate_remote_log(raw, now)
         if entry is None or entry["instanceId"] == self.bus.instance_id:
             return
         sink = self._sink()

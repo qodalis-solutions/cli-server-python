@@ -51,8 +51,10 @@ from qodalis_cli_server_abstractions import (
     CLI_SERVER_RESTART_REQUIRED_EVENT,
     CliAppInfo,
     COMMANDS_EXECUTOR_SERVICE,
+    CliAttentionItem,
     CliAttentionService,
     CliRoutePermission,
+    ICliAttentionProvider,
     cli_event_bus_with_source,
     CliServiceHealth,
     DATA_EXPLORER_SERVICE,
@@ -66,6 +68,10 @@ from .cache import CliCache, CliCachePluginService
 from .services.cli_command_executor_service import get_cli_caller
 from .controllers.cache_controller import create_cache_router
 from .controllers.events_controller import create_events_router
+from .controllers.copies_controller import create_copies_router
+from .events.copies import CopiesService, CopiesSource, iso_ms
+from .events.remote_logs import LOGS_REMOTE_SERVICE, RemoteLogs
+from .process_metrics import CpuMeter, cpu_cores, memory_usage_mb
 from qodalis_cli_server_abstractions.cache import CACHE_SERVICE, DEFAULT_CACHE_MAX_BYTES, DEFAULT_CACHE_MAX_ENTRIES, DEFAULT_CACHE_MAX_ENTRY_BYTES, DEFAULT_CACHE_TTL_SECONDS, MemoryCacheStore
 from .events import CORE_EVENT_DECLARATIONS, EVENTS_CATALOG_SERVICE, CliEventCatalog, CliEventCatalogReader, CliEventSubscribersRegistry
 from .events.custom_types import CustomEventTypes
@@ -376,6 +382,10 @@ class CliServerResult:
     #: Plugin ``on_server_start`` hooks (sync or async): run once when the app's lifespan starts, on the serving event loop, so a
     #: plugin can start background tasks without waiting for a first request.  A failing hook is logged and never stops the server.
     start_hooks: list = field(default_factory=list, repr=False)
+    #: What each mounted plugin says it runs (``copy_runs``), read on every heartbeat (contract 29.1).
+    copy_runs: list = field(default_factory=list, repr=False)
+    #: The copies of this server and what each says (contract 29.1): heartbeats, ``copies()``, ``problems()``.
+    copies: Any = None
     #: Permissions mounted plugins declared for their routes
     #: (``route_permissions``: :class:`CliRoutePermission`), enforced by the
     #: users plugin on a protected server: ``read`` for GET and HEAD,
@@ -601,6 +611,14 @@ class CliServerResult:
         shared_steps = getattr(plugin, "flow_steps", None)
         if isinstance(shared_steps, dict) and shared_steps.get("steps") and not services.has(f"flows.steps:{shared_steps.get('plugin')}"):
             services.set(f"flows.steps:{shared_steps['plugin']}", shared_steps["steps"])
+        # Services the plugin shares with the others (``shared``: ``[(name, value)]``); the first to set a name wins
+        for name, value in getattr(plugin, "shared", None) or []:
+            if not services.has(name):
+                services.set(name, value)
+        # What this copy runs of the plugin's background work, for its heartbeat (contract 29.1): ``{"jobs" | "flows" | "outbox": () -> bool | None}``
+        copy_runs = getattr(plugin, "copy_runs", None)
+        if isinstance(copy_runs, dict):
+            self.copy_runs.append(copy_runs)
         job_filters = getattr(plugin, "job_filters", None)
         if isinstance(job_filters, list) and job_filters:
             services.set(JOB_FILTERS_SERVICE, list(job_filters))
@@ -1049,6 +1067,8 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
         if wanted_cache_backend in ("redis", "hybrid") and cache.store.name != wanted_cache_backend:
             raise RuntimeError(f"cache.backend is {wanted_cache_backend} but no plugin provides that store: mount the cache-redis plugin")
         await cache.start(instance_id, event_bus.system_view("cache"))
+        copies.start()
+        remote_logs.start()
         reload_task = asyncio.ensure_future(_reload_custom_types_every_minute())
         if server_ref:
             for start_hook in list(server_ref[0].start_hooks):  # plugins' background work starts with the server
@@ -1058,7 +1078,11 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
                         await started
                 except Exception as exc:  # noqa: BLE001
                     logger.warning("A plugin's startup hook failed: %s", exc)
+        startup["done"] = True
         yield
+        startup["done"] = False
+        remote_logs.stop()
+        await copies.stop()
         reload_task.cancel()
         await asyncio.gather(reload_task, return_exceptions=True)
         if server_ref:
@@ -1112,6 +1136,61 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
     registry = CliCommandRegistry()
     builder = CliBuilder(registry)
     builder.app_info = CliAppInfo.resolve(opts.app)
+
+    # Every copy is visible (contract 29.1): heartbeats, the copies list, the problems, and ``/status/live`` and ``/ready``
+    startup = {"done": False}
+    cpu_meter = CpuMeter()
+
+    def _copy_runs() -> dict:
+        found: dict = {}
+        for name in ("jobs", "flows", "outbox"):
+            values = []
+            for hooks in (server_ref[0].copy_runs if server_ref else []):
+                fn = hooks.get(name)
+                value = fn() if callable(fn) else None
+                if value is not None:
+                    values.append(bool(value))
+            found[name] = any(values) if values else None
+        return found
+
+    def _copy_failing() -> list:
+        return [
+            {"id": s["id"], "name": s["name"], **({"error": s["lastError"]} if s.get("lastError") else {})}
+            for s in builder.service_health.failing() if not s["id"].startswith("copies:")
+        ]
+
+    def _copy_report(key: str, title: str, failing: bool, detail: str | None) -> None:
+        service_id = f"copies:{key}"
+        if failing:
+            builder.service_health.register(service_id, title, detail)
+            builder.service_health.report_failure(service_id, detail or title)
+        elif any(s["id"] == service_id for s in builder.service_health.state()):
+            builder.service_health.report_ok(service_id)
+
+    def _copy_status() -> dict:
+        cores = cpu_cores()
+        return {"cpu": cpu_meter.read(), **({"cores": cores} if cores is not None else {}), "memory": memory_usage_mb()}
+
+    copies = CopiesService(event_bus, CopiesSource(
+        version=builder.app_info.version or _package_version(),
+        plugins=lambda: [f"{p.id}@{p.version or '?'}" for p in builder.installed_plugins],
+        runs=_copy_runs, failing=_copy_failing, status=_copy_status, events_failing=lambda: events_failing[0], report=_copy_report,
+    ))
+    remote_logs = RemoteLogs(event_bus, lambda: builder.plugin_services.get(LOGS_REMOTE_SERVICE) if builder.plugin_services.has(LOGS_REMOTE_SERVICE) else None)
+
+    class _CopiesAttention(ICliAttentionProvider):
+        source = "copies"
+
+        def get(self) -> list:
+            return [
+                CliAttentionItem(
+                    id=f"copies:{p['key']}", level="error" if p["kind"] == "no_consumer" else "warning", title=p["title"], detail=p["detail"],
+                    time=iso_ms(p["since"]), path="/events", source="copies",
+                )
+                for p in copies.problems()
+            ]
+
+    builder.attention.register(_CopiesAttention())
     builder.anonymous_admin_allowed = lambda: bool(opts.allow_anonymous_admin) or (
         _requires_authentication(server_ref[0]) if server_ref else False
     )
@@ -1165,6 +1244,9 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
 
     async def close_sockets(code: int, reason: str) -> None:
         await shell_session_manager.close_all(reason, code)
+        startup["done"] = False
+        remote_logs.stop()
+        await copies.stop()
         await event_bus.stop()
         await event_socket_manager.broadcast_disconnect(code, reason)
         await log_socket_manager.broadcast_disconnect(code, reason)
@@ -1207,12 +1289,18 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
             prefix="/api/v1/qcli/notifications",
         )
 
+        # The copies and the probes (contract 29.1): before the admin plugin's own /status routes; live and ready are public, copies needs admin:access
+        app.include_router(
+            create_copies_router(copies, lambda: startup["done"], lambda: event_bus.transport_name),
+            prefix="/api/v1/qcli/status",
+        )
+
         # The event catalog
         app.include_router(
             create_events_router(
                 event_catalog, event_bus, custom_event_types, event_socket_manager.get_connections,
                 sign_in_required=lambda: _requires_authentication(server_ref[0]) if server_ref else False,
-                audit=audit_event, subscribers=event_subscribers, anonymous_admin_allowed=lambda: builder.anonymous_admin_allowed(),
+                audit=audit_event, subscribers=event_subscribers, anonymous_admin_allowed=lambda: builder.anonymous_admin_allowed(), copies=copies,
             ),
             prefix="/api/v1/qcli/events",
         )
@@ -1407,8 +1495,10 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
         result.route_permissions.append(
             CliRoutePermission(path="/api/v1/qcli/server/restart", read="admin:access", write="server:restart"),
         )
+        result.route_permissions.append(CliRoutePermission(path="/api/v1/qcli/status/copies", read="admin:access"))
         result.route_permissions.append(CliRoutePermission(path="/api/v1/qcli/events", read="events:read"))
         result.route_permissions.append(CliRoutePermission(path="/api/v1/qcli/cache", read="cache:read"))
+    result.copies = copies
     server_ref.append(result)
     _configure_config_providers(
         result, opts, package_version, cors_mode, mcp_options, fs_limits, fs_storage_name(),
@@ -1472,7 +1562,7 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
         builder.add_processor(CliEventsCommandProcessor(event_catalog, lambda: event_bus, custom_event_types, event_socket_manager.get_connections,
                                                   lambda: event_socket_manager._revalidate, event_subscribers,
                                                   lambda event, details: audit_event(event, f"{(getattr(get_cli_caller(), 'user_name', None) or 'anonymous')}: {details}"),
-                                                  lambda: builder.anonymous_admin_allowed()))
+                                                  lambda: builder.anonymous_admin_allowed(), lambda: copies))
     if opts.cli_routes and result.registry.find_processor("attention") is None:
         builder.add_processor(CliAttentionCommandProcessor(builder.attention))
     # The server's own sources: the security warning, restart required (now and on every change)
@@ -1535,14 +1625,9 @@ def _data_explorer_audit_sink(server: Any) -> Any:
 
 def _package_version() -> str:
     """Installed ``qodalis-cli-server`` version (MCP ``serverInfo``)."""
-    try:
-        from importlib.metadata import version
+    from .version import server_version
 
-        return version("qodalis-cli-server")
-    except Exception:  # pragma: no cover - not installed as a package
-        from .controllers.cli_controller import SERVER_VERSION
-
-        return SERVER_VERSION
+    return server_version()
 
 
 def _mcp_features(tools: McpToolRegistry, opts: CliServerOptions) -> list[str]:

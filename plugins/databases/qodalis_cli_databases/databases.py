@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import Any, Literal
+from typing import Any, Literal, Optional
 
 from qodalis_cli_server_abstractions import AuditEntry, CliEventAudience, IAuditStore, ICliEventBus
 
@@ -34,6 +34,10 @@ class CliDatabases:
     def set_event_relay(self, relay: Any) -> None:
         """Where the outboxes publish (the server's relay, which raises when the transport refuses); set when the plugin is mounted."""
         self._event_relay = relay
+
+    def outbox_running(self) -> Optional[bool]:
+        """Whether this copy relays the event outboxes: ``None`` when there is none, else whether they all run (contract 29.1)."""
+        return all(o.is_running for o in self._outboxes.values()) if self._outboxes else None
 
     def outbox(self, name: str, **options: Any) -> Any:
         """The event outbox of a database (contract section 7): ``enqueue(session, type, data, audience, options)`` writes the event in the caller's transaction and a

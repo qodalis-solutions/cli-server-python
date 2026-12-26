@@ -118,6 +118,12 @@ class CliAdminPlugin:
     #: The Console's files (an ASGI app with the SPA fallback), or ``None`` when its build was not found.
     console_app: Any
     module_registry: ModuleRegistry | None = None
+
+    @property
+    def shared(self) -> list[tuple[str, Any]]:
+        """Services the plugin shares with the others: ``logs.remote`` takes a warning or error forwarded from another copy (contract 29.1)."""
+        return [("logs.remote", self.log_buffer.add_remote)]
+
     #: Status samples of ``GET /status/history``; sampling runs with the
     #: app's lifespan once the plugin is mounted.
     status_history: StatusHistory | None = None
