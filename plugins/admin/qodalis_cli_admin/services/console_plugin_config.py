@@ -25,6 +25,7 @@ from qodalis_cli_server_abstractions.config import (
     ICliConfigProvider,
     ICliConfigStore,
     ICliConfigWriter,
+    CliSectionQueue,
     InMemoryConfigStore,
     cli_config_store_storage,
     clone_cli_config_value,
@@ -260,6 +261,8 @@ class ConsolePluginsConfigProvider(ICliConfigProvider, ICliConfigWriter):
         self._fallback: Optional[ICliConfigStore] = None
         #: Sections whose values saved under the old id were looked for (in this store).
         self._legacy_checked: set[str] = set()
+        #: Reloads and saves of one section run one at a time.
+        self._queue = CliSectionQueue()
 
     @property
     def store(self) -> Optional[ICliConfigStore]:
@@ -271,8 +274,14 @@ class ConsolePluginsConfigProvider(ICliConfigProvider, ICliConfigWriter):
         ones and raises."""
         if section_id not in self._sections:
             return False
+        return await self._queue.run(section_id, lambda: self._reload_now(section_id))
+
+    async def _reload_now(self, section_id: str) -> bool:
         fresh = await self._ensure_store().read(self.id, section_id)
         old = self._cache.get(section_id)
+        # Only a snapshot newer than the one this copy holds is applied (contract 36)
+        if old is not None and fresh.version <= old.version:
+            return False
         self._cache[section_id] = fresh
         return old is None or old.values != fresh.values
 
@@ -363,9 +372,12 @@ class ConsolePluginsConfigProvider(ICliConfigProvider, ICliConfigWriter):
     async def write(self, section_id: str, changes: Mapping[str, Optional[CliConfigValue]]) -> str:
         """Writes changes to a section's stored values (``None`` removes a key) without the config service's checks;
         the new version."""
-        stored = await self._ensure_store().write(self.id, section_id, dict(changes))
-        self._cache[section_id] = stored
-        return str(stored.version)
+        async def write_now() -> str:
+            stored = await self._ensure_store().write(self.id, section_id, dict(changes))
+            self._cache[section_id] = stored
+            return str(stored.version)
+
+        return await self._queue.run(section_id, write_now)
 
     async def clear(self, section_id: str) -> tuple[list[str], Optional[str]]:
         """Deletes every value stored for a section: the keys removed and the new version (none: nothing written)."""
@@ -424,6 +436,9 @@ class ConsolePluginsConfigProvider(ICliConfigProvider, ICliConfigWriter):
     ) -> CliConfigUpdateResult:
         if section_id not in self._sections:
             raise ValueError(f"unknown config section: {self.id}.{section_id}")
+        return await self._queue.run(section_id, lambda: self._update_now(section_id, changes, expected_version))
+
+    async def _update_now(self, section_id: str, changes: Mapping[str, CliConfigValue], expected_version: Optional[str]) -> CliConfigUpdateResult:
         expected: Optional[int] = None
         if expected_version is not None:
             if not _DIGITS.match(expected_version):

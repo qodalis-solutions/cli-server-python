@@ -5,6 +5,7 @@ Ported from cli-server-node ``src/__tests__/config-stored-provider.test.ts``.  N
 
 from __future__ import annotations
 
+import asyncio
 import dataclasses
 import json
 import re
@@ -13,6 +14,7 @@ from unittest.mock import Mock
 
 import pytest
 
+from .held_config_store import HeldStore, until
 from qodalis_cli_server_abstractions.config import (
     CliConfigConflictError,
     CliConfigEntry,
@@ -338,3 +340,69 @@ class TestCustomProvider:
     def test_options_id_title_description_order(self):
         p = create_custom_config_provider(id="app", title="App", description="mine", order=7)
         assert [p.id, p.title, p.description, p.order] == ["app", "App", "mine", 7]
+
+
+# --- a reload never puts an older value over a newer one (contract 36) ---
+
+
+def _held_provider(applied: list[Any]) -> CliStoredConfigProvider:
+    return CliStoredConfigProvider(
+        id="p",
+        title="P",
+        sections=[CliConfigSectionDefinition(id="s", settings=[
+            CliConfigSettingDefinition(key="k", type="string", default="d", apply=applied.append),
+        ])],
+    )
+
+
+async def test_a_save_during_a_reload_read_keeps_the_saved_value() -> None:
+    store = HeldStore()
+    applied: list[Any] = []
+    p = _held_provider(applied)
+    await p.attach_store(store)
+    store.values["k"] = "A"
+    store.version += 1  # another copy saved A
+    store.hold = True
+    reload = asyncio.create_task(p.reload_section("s"))  # the read took its snapshot (A)
+    await until(lambda: len(store.gates) == 1)
+    store.hold = False
+    save = asyncio.create_task(p.update("s", {"k": "B"}, None))  # a person saves B meanwhile
+    store.gates.pop(0).set()
+    await asyncio.gather(reload, save)
+    assert p.value("s", "k") == "B"
+    assert store.values["k"] == "B"
+    assert applied[-1] == "B"
+
+
+async def test_two_reloads_that_finish_out_of_order_keep_the_newer_snapshot() -> None:
+    store = HeldStore()
+    applied: list[Any] = []
+    p = _held_provider(applied)
+    await p.attach_store(store)
+    store.hold = True
+    store.values["k"] = "one"
+    store.version += 1
+    first = asyncio.create_task(p.reload_section("s"))  # snapshot "one" (version 2)
+    await until(lambda: len(store.gates) == 1)
+    store.values["k"] = "two"
+    store.version += 1
+    second = asyncio.create_task(p.reload_section("s"))  # snapshot "two" (version 3)
+    store.hold = False
+    # release every read, last first: the second reload's read finishes before the first one's
+    for gate in reversed(list(store.gates)):
+        gate.set()
+    await asyncio.gather(first, second)
+    assert p.value("s", "k") == "two"
+
+
+async def test_a_snapshot_not_newer_than_the_one_held_is_not_applied() -> None:
+    store = HeldStore()
+    p = _held_provider([])
+    await p.attach_store(store)
+    store.values["k"] = "new"
+    store.version = 5
+    assert await p.reload_section("s") is True
+    store.values["k"] = "older"
+    store.version = 4
+    assert await p.reload_section("s") is False
+    assert p.value("s", "k") == "new"
