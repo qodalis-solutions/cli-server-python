@@ -183,9 +183,12 @@ class CliEventBus:
         self.stats: Optional[CliEventStats] = CliEventStats(stats_clock) if stats else None
         if self.stats is not None:
             self.stats.declared = self._is_declared
+            self.stats.internal = self._is_internal
         self._handlers: list = []
         self._logged_at: dict[str, float] = {}
         self._transport_is_failing = False
+        #: How many copies consume a group, from their heartbeats (contract 29.1); set by the copies service.  Without it only this copy counts.
+        self.consumers_of: Optional[Callable[[str], int]] = None
         # Set while a handler error is logged: a captured log line is an event too (``log:entry``), so failures while logging, or while
         # handling ``log:*`` events, are not logged again.
         self._reporting = False
@@ -284,6 +287,11 @@ class CliEventBus:
     def _is_declared(self, type_: str) -> bool:
         catalog = self._catalog() if self._catalog else None
         return catalog is not None and catalog.find(type_) is not None
+
+    def _is_internal(self, type_: str) -> bool:
+        catalog = self._catalog() if self._catalog else None
+        entry = catalog.find(type_) if catalog is not None else None
+        return entry is not None and entry.audience == "internal"
 
     def _start_memory_now(self) -> None:
         # The memory transport's start is synchronous in effect (it only keeps the host); run it without a loop
@@ -472,9 +480,13 @@ class CliEventBus:
     async def dead_letters(self, group: str, page: int, size: int) -> tuple:
         return await self._transport.dead_letters(group, page, size)
 
+    def consumed_groups(self) -> list:
+        """The groups this copy consumes (contract 29.1: what its heartbeat says)."""
+        return [g.name for g in self._groups.values() if g.consume is not False]
+
     async def list_groups(self) -> list:
         """The groups of the transport as ``GET /events/groups`` shows them (contract 28.3).  A copy's own broadcast group (``instance.*``) is not a queue
-        and is never listed.  ``consumers`` is this copy when it consumes the group (0 otherwise): the other copies are not counted in this version."""
+        and is never listed.  ``consumers`` is how many copies consume the group, from their heartbeats (this copy alone when there is no copies service)."""
         stats = await self._transport.stats()
         out = []
         for g in stats.groups:
@@ -499,7 +511,7 @@ class CliEventBus:
             row["pending"] = g.pending
             row["inFlight"] = g.in_flight
             row["dead"] = g.dead
-            row["consumers"] = 1 if local is not None and local.consume is not False else 0
+            row["consumers"] = self.consumers_of(g.group) if self.consumers_of is not None else (1 if local is not None and local.consume is not False else 0)
             out.append(row)
         return out
 
@@ -524,7 +536,7 @@ class CliEventBus:
                 out["pauseEffect"] = stored.pause_effect
             return out
         if official is not None:
-            return {"system": official["system"], "purge": official["purge"], "pauseEffect": official["pauseEffect"]}
+            return {"title": official["title"], "system": official["system"], "purge": official["purge"], "pauseEffect": official["pauseEffect"]}
         return {"system": True, "purge": True}
 
     async def require_group(self, name: str) -> dict:
@@ -606,7 +618,8 @@ class CliEventBus:
                     await result
                 if stats is not None and not sub.unlisted:
                     stats.delivered_to(stats.subscriber(sub.stat_key, sub.stat_meta))  # type: ignore[arg-type]
-                    stats.type_delivered(event.type)
+                    if not event.local:
+                        stats.type_delivered(event.type)
             except Exception as err:  # noqa: BLE001 - a failing subscriber never fails the publisher
                 if stats is not None and not sub.unlisted:
                     stats.failed_for(stats.subscriber(sub.stat_key, sub.stat_meta), str(err) or err.__class__.__name__)  # type: ignore[arg-type]
@@ -856,7 +869,7 @@ class CliEventBus:
 
     async def _publish_prepared(self, event: CliEvent) -> None:
         """The rest of a publish once the event is built: this copy's subscribers, then the transport."""
-        if self.stats is not None:
+        if self.stats is not None and not event.local:
             self.stats.publish(event.type)
         self._remember(event)
         await self._run_broadcast(event)
@@ -909,7 +922,8 @@ class CliEventBus:
         event = self._prepare(type, data, audience, options, strict)
         if event is None:
             return
-        if self.stats is not None:
+        # A local event never leaves this copy: it is not traffic of the deployment, so it is not counted as published (contract 4.2, 27)
+        if self.stats is not None and not event.local:
             self.stats.publish(type)
         if not event.local:
             if self._stopped or not self._transport_started:

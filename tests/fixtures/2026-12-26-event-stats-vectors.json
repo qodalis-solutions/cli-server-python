@@ -4126,6 +4126,41 @@
           }
         ]
       }
+    },
+    {
+      "name": "internal types are left out of the rows when asked (includeInternal false); the rows keep internal: true",
+      "types": [
+        {
+          "type": "server:heartbeat",
+          "published": 50,
+          "delivered": 0,
+          "rate": 5,
+          "internal": true
+        },
+        {
+          "type": "order:created",
+          "published": 3,
+          "delivered": 3,
+          "rate": 0.2
+        }
+      ],
+      "subscribers": [],
+      "limits": {
+        "types": 10,
+        "subscribers": 10,
+        "includeInternal": false
+      },
+      "expected": {
+        "types": [
+          {
+            "type": "order:created",
+            "published": 3,
+            "delivered": 3,
+            "rate": 0.2
+          }
+        ],
+        "subscribers": []
+      }
     }
   ],
   "busiest": [
@@ -4373,5 +4408,113 @@
         }
       }
     ]
-  }
+  },
+  "busiestTiers": [
+    {
+      "name": "tiers fill in order: declared public, declared internal, undeclared; each tier is cut by its own busiest order",
+      "n": 4,
+      "tiers": [
+        [
+          {
+            "name": "pub-b",
+            "activity": 1,
+            "backlog": 0
+          },
+          {
+            "name": "pub-a",
+            "activity": 1,
+            "backlog": 0
+          }
+        ],
+        [
+          {
+            "name": "int-x",
+            "activity": 99,
+            "backlog": 0
+          },
+          {
+            "name": "int-y",
+            "activity": 50,
+            "backlog": 0
+          },
+          {
+            "name": "int-idle",
+            "activity": 0,
+            "backlog": 0
+          }
+        ],
+        [
+          {
+            "name": "inv",
+            "activity": 500,
+            "backlog": 0
+          }
+        ]
+      ],
+      "expected": [
+        {
+          "name": "pub-a",
+          "activity": 1,
+          "backlog": 0
+        },
+        {
+          "name": "pub-b",
+          "activity": 1,
+          "backlog": 0
+        },
+        {
+          "name": "int-x",
+          "activity": 99,
+          "backlog": 0
+        },
+        {
+          "name": "int-y",
+          "activity": 50,
+          "backlog": 0
+        }
+      ]
+    },
+    {
+      "name": "a full first tier leaves nothing for the others",
+      "n": 2,
+      "tiers": [
+        [
+          {
+            "name": "a",
+            "activity": 3,
+            "backlog": 0
+          },
+          {
+            "name": "b",
+            "activity": 2,
+            "backlog": 0
+          },
+          {
+            "name": "c",
+            "activity": 1,
+            "backlog": 0
+          }
+        ],
+        [
+          {
+            "name": "int",
+            "activity": 100,
+            "backlog": 0
+          }
+        ]
+      ],
+      "expected": [
+        {
+          "name": "a",
+          "activity": 3,
+          "backlog": 0
+        },
+        {
+          "name": "b",
+          "activity": 2,
+          "backlog": 0
+        }
+      ]
+    }
+  ]
 }

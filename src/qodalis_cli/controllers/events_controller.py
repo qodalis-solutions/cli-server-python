@@ -77,6 +77,7 @@ def create_events_router(
     audit: Optional[Callable[[str, str], None]] = None,
     subscribers: Any = None,
     anonymous_admin_allowed: Optional[Callable[[], bool]] = None,
+    copies: Any = None,
 ) -> APIRouter:
     router = APIRouter()
 
@@ -348,7 +349,7 @@ def create_events_router(
     def stats_context(request: Request) -> StatsContext:
         return StatsContext(
             bus, subscribers, lambda permission: can(request, permission), lambda: len(connections() if connections else []),
-            lambda type_: catalog.find(type_) is not None,
+            lambda type_: catalog.find(type_) is not None, copies=copies,
         )
 
     async def stats_route(request: Request, answer: Callable[[], Any]) -> Any:

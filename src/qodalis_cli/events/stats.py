@@ -187,9 +187,11 @@ def order_subscribers(rows: Iterable[Mapping[str, Any]]) -> list:
     return sorted(rows, key=lambda r: (-attention(r), -r["rate"], -r["delivered"], r["key"]))
 
 
-def stats_answer(types: Iterable[Mapping[str, Any]], subscribers: Iterable[Mapping[str, Any]], limits: Mapping[str, int]) -> dict:
-    """The ``types`` and ``subscribers`` of ``GET /events/stats``: the first ``n`` of each order."""
-    return {"types": order_types(types)[: limits["types"]], "subscribers": order_subscribers(subscribers)[: limits["subscribers"]]}
+def stats_answer(types: Iterable[Mapping[str, Any]], subscribers: Iterable[Mapping[str, Any]], limits: Mapping[str, Any]) -> dict:
+    """The ``types`` and ``subscribers`` of ``GET /events/stats``: the first ``n`` of each order.  ``includeInternal: False`` leaves the declared
+    internal types out of the rows (the totals still count them)."""
+    rows = [t for t in types if not t.get("internal")] if limits.get("includeInternal") is False else types
+    return {"types": order_types(rows)[: limits["types"]], "subscribers": order_subscribers(subscribers)[: limits["subscribers"]]}
 
 
 def busiest(candidates: Iterable[Mapping[str, Any]], n: int = BUSIEST_PER_INTERVAL) -> list:
@@ -197,6 +199,15 @@ def busiest(candidates: Iterable[Mapping[str, Any]], n: int = BUSIEST_PER_INTERV
     live = [c for c in candidates if c["activity"] > 0 or c["backlog"] > 0]
     live.sort(key=lambda c: (-c["activity"], -c["backlog"], c["name"]))
     return live[:n]
+
+
+def busiest_tiered(tiers: Iterable[Iterable[Mapping[str, Any]]], n: int = BUSIEST_PER_INTERVAL) -> list:
+    """The busiest keys of one interval across tiers: the first tier takes what it can (its own busiest order, at most ``n``), the next only what is
+    left.  Types use declared non-internal, then declared internal, then undeclared (contract 27 and 30)."""
+    out: list = []
+    for tier in tiers:
+        out.extend(busiest(tier, max(0, n - len(out))))
+    return out
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -294,6 +305,8 @@ class CliEventStats:
         #: Says whether a type is declared (in the catalog); without it every type counts as declared.  Declared types are bounded by the catalog; a
         #: publisher's invented ones are not.
         self.declared: Optional[Callable[[str], bool]] = None
+        #: Says whether a type is declared with the audience ``internal``; without it no type is internal.
+        self.internal: Optional[Callable[[str], bool]] = None
         self._undeclared: dict[str, TypeCounter] = {}
         self._other_undeclared: Optional[TypeCounter] = None
         self.published = 0
@@ -449,19 +462,25 @@ class CliEventStats:
         self._total_series.add([t, dp, dd, df, pending, in_flight, dead])
         self._total_series.compact(t)
 
-        type_candidates = []
-        undeclared_candidates = []
+        public_types: list = []
+        internal_types: list = []
+        undeclared_types: list = []
         for c in self.all_types():
             p, d = c.published - c.sp, c.delivered - c.sd
             c.sp, c.sd = c.published, c.delivered
             _push_ring(c.ring, p)
             if not p and not d:
                 continue
-            # Declared types come first in the busiest list: invented ones only fill what is left (contract 30)
+            # Declared types come first in the busiest list, the server's own (internal) ones after them: invented ones only fill what is left (contract 27, 30)
             declared_type = self._types.peek(c.type) is c
-            (type_candidates if declared_type else undeclared_candidates).append({"name": c.type, "activity": p + d, "backlog": 0, "dp": p, "dd": d})
-        picked = busiest(type_candidates)
-        for b in [*picked, *busiest(undeclared_candidates)[: max(0, BUSIEST_PER_INTERVAL - len(picked))]]:
+            candidate = {"name": c.type, "activity": p + d, "backlog": 0, "dp": p, "dd": d}
+            if not declared_type:
+                undeclared_types.append(candidate)
+            elif self.internal is not None and self.internal(c.type):
+                internal_types.append(candidate)
+            else:
+                public_types.append(candidate)
+        for b in busiest_tiered([public_types, internal_types, undeclared_types]):
             self._record(self._type_series, b["name"], [t, b["dp"], b["dd"], 0, 0, 0, 0])
 
         sub_candidates = []
