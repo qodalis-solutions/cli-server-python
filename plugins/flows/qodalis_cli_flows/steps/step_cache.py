@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import math
 from decimal import Decimal
 from typing import Any, Awaitable, Callable, Optional
 
@@ -172,11 +173,34 @@ def step_cache_tag(flow_id: str) -> str:
     return f"flow:{flow_id}"
 
 
+class _StepCallFailed(Exception):
+    """The call of a cached step failed (thrown out of the cache's factory so nothing is stored); ``original`` is what the step raised."""
+
+    def __init__(self, original: BaseException) -> None:
+        super().__init__(str(original))
+        self.original = original
+
+
+class _StepResultNotStored(Exception):
+    """The call succeeded but its result must not be stored (not the ``out`` port, no output, over 256 KB): thrown out of the factory, the result travels in the caller."""
+
+
+def _hit_output(hit: Any) -> FlowStepPort:
+    return FlowStepPort(port="out", output={**hit, "cached": True} if isinstance(hit, dict) else {"value": hit, "cached": True})
+
+
+def _storable(result: Any) -> bool:
+    return isinstance(result, FlowStepPort) and result.port == "out" and result.output is not None and _fits(result.output)
+
+
 def with_step_cache(execute: Callable[[FlowStepContext], Awaitable[Any]], cache: Callable[[], Optional[Any]], kind: str = "http",
                     key: Optional[Callable[[], Awaitable[Optional[bytes]]]] = None) -> Callable[[FlowStepContext], Awaitable[Any]]:
-    """Wraps the executor of ``action.http`` and ``action.command`` with the ``cache: { key, ttlSeconds }`` option: a hit skips the call and answers the stored
-    output with ``cached: true``; a success with an output (not absent, not null) of at most 256 KB is stored under the key and the flow's tag.  A debug run reads but never stores.  A cache that
-    fails never fails the step; without a cache service the step just runs.  ``cache`` answers the view of the namespace ``flows.steps``; ``key`` the key the entry
+    """Wraps the executor of ``action.http`` and ``action.command`` with the ``cache: { key, ttlSeconds }`` option (contracts 35.6 and 40).  The call of the step is
+    the factory of the cache's ``get_or_create``, with the store's lock: concurrent first runs of one key make one call, and the others answer the stored result
+    with ``cached: true`` (so does a run that joined another run's call in this process).  A call that fails is not stored and its error stays with the caller that made
+    it; the next waiter calls.  The wait for another copy's call is bounded by the step's own timeout.  A success with an output (not absent, not null) of at most 256 KB is
+    stored under the key and the flow's tag.  A debug run reads but never stores and never locks.  A cache that fails never fails the step; without a cache service, or
+    when the store cannot be reached, the step just runs (without the lock).  ``cache`` answers the view of the namespace ``flows.steps``; ``key`` the key the entry
     keys are keyed with (contract 39): without it, or when it fails, the step just runs, uncached."""
 
     async def wrapped(ctx: FlowStepContext) -> Any:
@@ -202,19 +226,56 @@ def with_step_cache(execute: Callable[[FlowStepContext], Awaitable[Any]], cache:
         except TypeError as err:
             _warn(ctx, f"flows: the step cache key could not be built: {err}")
             return await execute(ctx)
-        try:
-            hit = await view.get(entry_key)
-            if hit is not CACHE_MISS:
-                return FlowStepPort(port="out", output={**hit, "cached": True} if isinstance(hit, dict) else {"value": hit, "cached": True})
-        except Exception as err:  # noqa: BLE001
-            _warn(ctx, f"flows: reading the step cache failed: {err}")
-        result = await execute(ctx)
-        if not ctx.debug and isinstance(result, FlowStepPort) and result.port == "out" and result.output is not None and _fits(result.output):
+        if ctx.debug:
+            # A debug run reads and never stores (and so never holds the lock)
             try:
-                await view.set(entry_key, result.output, CliCacheOptions(ttl=ttl, tags=[step_cache_tag(ctx.flow["id"])]))
+                hit = await view.get(entry_key)
+                if hit is not CACHE_MISS:
+                    return _hit_output(hit)
             except Exception as err:  # noqa: BLE001
-                _warn(ctx, f"flows: storing a step result in the cache failed: {err}")
-        return result
+                _warn(ctx, f"flows: reading the step cache failed: {err}")
+            return await execute(ctx)
+        # The wait for another copy's call, and the lock's lease, are the step's own timeout
+        seconds = max(1, math.ceil((ctx.timeout_ms if ctx.timeout_ms and ctx.timeout_ms > 0 else 300_000) / 1000))
+        tags = [step_cache_tag(ctx.flow["id"])]
+        while True:
+            state: dict[str, Any] = {"called": False, "own": None}
+
+            async def call() -> Any:
+                state["called"] = True
+                try:
+                    state["own"] = await execute(ctx)
+                except Exception as err:  # noqa: BLE001
+                    raise _StepCallFailed(err) from None
+                if not _storable(state["own"]):
+                    # Not stored: thrown out, the result travels in ``state``
+                    raise _StepResultNotStored()
+                return state["own"].output
+
+            try:
+                value = await view.get_or_create(entry_key, call, CliCacheOptions(ttl=ttl, tags=tags, lock_seconds=seconds, factory_timeout=seconds + 5))
+                return state["own"] if state["called"] else _hit_output(value)
+            except Exception as err:  # noqa: BLE001
+                if state["called"]:
+                    if isinstance(err, _StepCallFailed):
+                        raise err.original from None
+                    if isinstance(err, _StepResultNotStored):
+                        return state["own"]
+                    # The call succeeded but the cache could not keep it: the step is served uncached; a call that did not finish in the cache's time fails the step
+                    if state["own"] is not None:
+                        _warn(ctx, f"flows: storing a step result in the cache failed: {err}")
+                        return state["own"]
+                    raise
+                # A caller that waited on another's call: its result was not stored, so this one calls (without the lock: nothing will be stored)
+                if isinstance(err, _StepResultNotStored):
+                    return await execute(ctx)
+                # The call of the caller it waited on failed: this one calls in turn (the next waiter), unless the run was cancelled meanwhile
+                if isinstance(err, _StepCallFailed):
+                    if ctx.cancellation_event.is_set():
+                        raise err.original from None
+                    continue
+                _warn(ctx, f"flows: the step cache failed: {err}")
+                return await execute(ctx)
 
     return wrapped
 

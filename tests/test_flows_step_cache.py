@@ -117,6 +117,27 @@ async def test_what_a_step_stores_and_when_it_answers_from_the_cache(case):
             clock.now += call["seconds"] * 1000
         elif call["op"] == "invalidateFlow":
             await steps.delete_by_tag(step_cache_tag(call["flowId"]))
+        elif call["op"] == "together":
+            # ``count`` calls start at once (each execution takes about 20 ms); the n-th execution gets results[min(n, len-1)]
+            executions = {"n": 0}
+
+            async def slow(_ctx, call=call, executions=executions):
+                result = call["results"][min(executions["n"], len(call["results"]) - 1)]
+                executions["n"] += 1
+                await asyncio.sleep(0.02)
+                if result.get("error"):
+                    raise FlowStepError(result["error"], "failed")
+                return FlowStepPort(port="out", output=expand(result["output"]))
+
+            keys = call.get("keys") or [call["key"]]
+            wrapped = with_step_cache(slow, lambda: steps, call.get("kind", "http"), stepkey.get)
+            outcomes = await asyncio.gather(*[
+                wrapped(ctx({"cache": {"key": keys[i % len(keys)], "ttlSeconds": call["ttlSeconds"]}}, call["flowId"], call["nodeId"], False, call.get("version", 1)))
+                for i in range(call["count"])
+            ], return_exceptions=True)
+            assert executions["n"] == call["expect"]["executed"], f"{case['name']}: executed"
+            assert len([o for o in outcomes if isinstance(o, FlowStepPort) and isinstance(o.output, dict) and o.output.get("cached") is True]) == call["expect"]["cached"], f"{case['name']}: cached"
+            assert len([o for o in outcomes if isinstance(o, BaseException)]) == call["expect"]["failed"], f"{case['name']}: failed"
         else:
             state["next"] = call["result"]
             before = state["executed"]
@@ -150,10 +171,13 @@ async def test_without_a_cache_service_the_step_simply_runs_a_cache_that_fails_d
         async def set(self, key, value, options=None):
             raise RuntimeError("down")
 
+        async def get_or_create(self, key, factory, options=None):
+            raise RuntimeError("down")
+
     wrapped = with_step_cache(execute, lambda: Broken(), "http", key_of(rig()[1]).get)
     c = ctx(config, "f", "n")
     assert (await wrapped(c)).output == {"n": 2}
-    assert len(c.logger.warnings) == 2
+    assert len(c.logger.warnings) == 1
     # a step without the option is untouched
     assert (await wrapped(ctx({}, "f", "n"))).output == {"n": 3}
 

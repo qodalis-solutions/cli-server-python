@@ -1879,6 +1879,131 @@
             }
           }
         ]
+      },
+      {
+        "name": "concurrent first calls of one key execute once and the others answer the stored result (contract 40)",
+        "calls": [
+          {
+            "op": "together",
+            "flowId": "f1",
+            "nodeId": "n",
+            "key": "a",
+            "ttlSeconds": 60,
+            "count": 30,
+            "results": [
+              {
+                "output": {
+                  "status": 200,
+                  "body": "ok"
+                }
+              }
+            ],
+            "expect": {
+              "executed": 1,
+              "cached": 29,
+              "failed": 0
+            }
+          },
+          {
+            "op": "run",
+            "flowId": "f1",
+            "nodeId": "n",
+            "key": "a",
+            "ttlSeconds": 60,
+            "result": {
+              "output": {
+                "status": 200,
+                "body": "ok"
+              }
+            },
+            "expect": {
+              "executed": false,
+              "cached": true
+            }
+          }
+        ]
+      },
+      {
+        "name": "a call that fails is not stored: the next waiter calls and the others answer its result (contract 40)",
+        "calls": [
+          {
+            "op": "together",
+            "flowId": "f1",
+            "nodeId": "n",
+            "key": "a",
+            "ttlSeconds": 60,
+            "count": 4,
+            "results": [
+              {
+                "error": "down"
+              },
+              {
+                "output": {
+                  "status": 200,
+                  "body": "ok"
+                }
+              }
+            ],
+            "expect": {
+              "executed": 2,
+              "cached": 2,
+              "failed": 1
+            }
+          }
+        ]
+      },
+      {
+        "name": "concurrent calls whose result is not stored each execute (contract 40)",
+        "calls": [
+          {
+            "op": "together",
+            "flowId": "f1",
+            "nodeId": "n",
+            "key": "a",
+            "ttlSeconds": 60,
+            "count": 3,
+            "results": [
+              {
+                "output": null
+              }
+            ],
+            "expect": {
+              "executed": 3,
+              "cached": 0,
+              "failed": 0
+            }
+          }
+        ]
+      },
+      {
+        "name": "concurrent calls of different keys do not wait for each other (contract 40)",
+        "calls": [
+          {
+            "op": "together",
+            "flowId": "f1",
+            "nodeId": "n",
+            "keys": [
+              "a",
+              "b",
+              "c"
+            ],
+            "ttlSeconds": 60,
+            "count": 3,
+            "results": [
+              {
+                "output": {
+                  "status": 200,
+                  "body": "ok"
+                }
+              }
+            ],
+            "expect": {
+              "executed": 3,
+              "cached": 0,
+              "failed": 0
+            }
+          }
+        ]
       }
     ],
     "validation": [
@@ -2108,7 +2233,8 @@
           "commands:execute"
         ]
       }
-    ]
+    ],
+    "_togetherOp": "op together: `count` calls of the step start at the same moment (each execution takes about 20 ms); `keys` (default [key]) are used round-robin; the n-th execution gets results[min(n, len-1)] ({output} or {error}); expect.executed is the number of executions, cached the calls answered with cached: true, failed the calls that failed."
   },
   "cacheInvalidate": {
     "_comment": "Contract 35.6/35.8: validation of the cache.invalidate step. cacheNamespaces is the plugin option (default none); flows.steps is always allowed; the issues (code, field) of the node are exact.",
