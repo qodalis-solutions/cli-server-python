@@ -69,6 +69,9 @@ class CliCacheOptions:
     factory_timeout: Optional[float] = None
     #: ``get_or_create`` only: more tags, computed from the value the factory made (added to ``tags``).
     tags_from: Optional[Callable[[Any], list]] = None
+    #: ``get_or_create`` only: seconds the cross-copy lock of a shared store is held for (default the cache's own, 10); for a factory that is slow
+    #: and must run on one copy only.
+    lock_seconds: Optional[float] = None
 
 
 @dataclass

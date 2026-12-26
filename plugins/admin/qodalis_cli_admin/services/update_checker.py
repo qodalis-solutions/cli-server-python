@@ -48,6 +48,9 @@ UPDATE_CHECK_JOB_ID = "updates:check"
 UPDATES_FILE = "updates.json"
 #: The key of the last result in the namespace ``admin`` of the cache.
 UPDATES_CACHE_KEY = "updates"
+#: The key whose cross-copy lock makes one copy check at a time, and how long it is held (contract 36).
+UPDATES_CHECK_LOCK_KEY = "updates-check"
+UPDATES_LOCK_SECONDS = 60
 #: The Console tab the update notifications open.
 UPDATES_LINK = "/plugins?tab=updates"
 #: Where an update of the server package comes from (``npm`` on Node).
@@ -217,10 +220,10 @@ class UpdateChecker:
         out["checking"] = self._running is not None and not self._running.done()
         return out
 
-    async def check(self) -> dict[str, Any]:
-        """Checks now; a check already running is joined."""
+    async def check(self, force: bool = True) -> dict[str, Any]:
+        """Checks now; a check already running is joined.  ``force=False`` (a scheduled check) takes the kept result instead when it is young."""
         if self._running is None or self._running.done():
-            self._running = asyncio.ensure_future(self._check_shared())
+            self._running = asyncio.ensure_future(self._check_shared(force))
         running = self._running
         try:
             await asyncio.shield(running)
@@ -236,23 +239,43 @@ class UpdateChecker:
     def _kept_cache(self) -> Any:
         return self.deps.cache() if self.deps.cache is not None else None
 
-    async def _check_shared(self) -> dict[str, Any]:
-        """A check that keeps its result in the cache (``admin:updates``, twice the interval): the entry is dropped first so the check really runs, and
-        ``get_or_create`` lets one copy of a shared cache do it while the others wait for its result and take it."""
+    async def _check_shared(self, force: bool = True) -> dict[str, Any]:
+        """A check that keeps its result in the cache (``admin:updates``, twice the interval).  One copy checks at a time (contract 36): the check runs under
+        the cache's cross-copy lock of the key ``admin:updates-check`` (held for 60 seconds), and a copy that does not get it waits for the result of the one
+        that has it and takes that.  The kept result is never deleted first (a copy that is late would throw away what another just stored); ``force`` is a
+        check somebody asked for, a scheduled one (``force=False``) takes the kept result instead when it is younger than 0.9 intervals, also when it was
+        stored while this copy waited for the lock.  A check that failed (the result has an ``error``) is not stored: the next one runs again."""
         cache = self._kept_cache()
         if cache is None:
             return await self._run()
         ran = [False]
 
         async def produce() -> dict[str, Any]:
+            if not force:
+                recent = await cache.get(UPDATES_CACHE_KEY)
+                if recent is not CACHE_MISS and isinstance(recent, dict) and self._younger_than_due(recent):
+                    return recent
             ran[0] = True
-            return {k: v for k, v in (await self._run()).items() if k != "checking"}
+            result = {k: v for k, v in (await self._run()).items() if k != "checking"}
+            if not result.get("error"):
+                await cache.set(UPDATES_CACHE_KEY, result, CliCacheOptions(ttl=max(1, math.ceil(2 * self._interval))))
+            return result
 
-        await cache.delete(UPDATES_CACHE_KEY)
-        kept = await cache.get_or_create(UPDATES_CACHE_KEY, produce, CliCacheOptions(ttl=max(1, math.ceil(2 * self._interval))))
+        # The result is kept for a second only: what copies that were waiting for the lock take; the real entry is admin:updates
+        kept = await cache.get_or_create(UPDATES_CHECK_LOCK_KEY, produce, CliCacheOptions(ttl=1, lock_seconds=UPDATES_LOCK_SECONDS))
         if not ran[0]:
             self._adopt(kept)
         return self._last
+
+    def _younger_than_due(self, kept: Mapping[str, Any]) -> bool:
+        """Whether a kept result was made less than 0.9 intervals ago."""
+        if not kept.get("checkedAt"):
+            return False
+        try:
+            age = (self.deps.now() - datetime.fromisoformat(kept["checkedAt"].replace("Z", "+00:00"))).total_seconds()
+        except ValueError:
+            return False
+        return age < self._interval * 0.9
 
     def _adopt(self, kept: Mapping[str, Any]) -> None:
         """The result another copy kept, as this copy's last one: its server version is this copy's own and what this copy installed meanwhile is taken off."""
@@ -288,16 +311,11 @@ class UpdateChecker:
         """A scheduled check: runs unless a copy of the server checked less than 0.9 intervals ago, whose result is taken instead."""
         cache = self._kept_cache()
         kept = await cache.get(UPDATES_CACHE_KEY) if cache is not None else CACHE_MISS
-        if kept is not CACHE_MISS and isinstance(kept, dict) and kept.get("checkedAt"):
-            try:
-                age = (self.deps.now() - datetime.fromisoformat(kept["checkedAt"].replace("Z", "+00:00"))).total_seconds()
-            except ValueError:
-                age = float("inf")
-            if age < self._interval * 0.9:
-                if kept["checkedAt"] > (self._last.get("checkedAt") or ""):
-                    self._adopt(kept)
-                return self.result()
-        return await self.check()
+        if kept is not CACHE_MISS and isinstance(kept, dict) and self._younger_than_due(kept):
+            if kept["checkedAt"] > (self._last.get("checkedAt") or ""):
+                self._adopt(kept)
+            return self.result()
+        return await self.check(False)
 
     # ------------------------------------------------------------------ schedule
 
@@ -631,6 +649,8 @@ __all__ = [
     "SERVER_PACKAGE_REASON",
     "SERVER_PACKAGE_SOURCE",
     "UPDATES_CACHE_KEY",
+    "UPDATES_CHECK_LOCK_KEY",
+    "UPDATES_LOCK_SECONDS",
     "UPDATES_FILE",
     "UPDATES_LINK",
     "UPDATES_READ_PERMISSION",

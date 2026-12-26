@@ -3,6 +3,7 @@ Ported from cli-server-node ``updates-cache.test.ts``."""
 
 from __future__ import annotations
 
+import asyncio
 import json
 from datetime import datetime, timezone
 from typing import Any
@@ -11,6 +12,8 @@ from qodalis_cli.cache import CliCache
 from qodalis_cli_admin import MarketplaceResponse, UpdateChecker, UpdateCheckerDeps, UpdateCheckOptions
 from qodalis_cli_admin.services.update_checker import UPDATES_FILE
 from qodalis_cli_server_abstractions.cache import MemoryCacheStore
+
+from .cache_copies_helpers import until  # noqa: E402
 
 PYPI = "https://pypi.test"
 CORE = "qodalis-cli-server"
@@ -37,6 +40,25 @@ class SharedMemory(MemoryCacheStore):
 
     def __init__(self, clock: Clock) -> None:
         super().__init__(now=clock.ms)
+        self.now_ms = clock.ms
+        #: key -> (expires at, token)
+        self.held: dict[str, tuple[float, object]] = {}
+        self.locks: list[tuple[str, float]] = []
+
+    async def lock(self, key: str, ms: float):
+        """The cross-copy lock a Redis store has: one holder at a time, released or expired."""
+        self.locks.append((key, ms))
+        current = self.held.get(key)
+        if current is not None and current[0] > self.now_ms():
+            return None
+        token = object()
+        self.held[key] = (self.now_ms() + ms, token)
+
+        async def release() -> None:
+            if self.held.get(key, (0, None))[1] is token:
+                del self.held[key]
+
+        return release
 
 
 class Copy:
@@ -87,6 +109,7 @@ async def test_a_scheduled_check_is_skipped_when_the_kept_result_is_recent_and_r
     assert len(b.calls) == 1
     # A reads what B just wrote
     assert (await a.checker.current())["checkedAt"] == b.checker.result()["checkedAt"]
+    clock.now += 2  # the one-second marker of B's check is gone: a forced check runs
     await a.checker.check()
     assert len(a.calls) == 2
 
@@ -110,4 +133,82 @@ async def test_shows_on_the_cache_stats_under_the_admin_namespace():
     a = Copy(SharedMemory(clock), clock)
     await a.checker.check()
     stats = await a.cache.statistics()
-    assert next(n for n in stats.namespaces if n.name == "admin").entries == 1
+    # the result, and the one-second marker the waiting copies take
+    assert next(n for n in stats.namespaces if n.name == "admin").entries == 2
+    assert await a.cache.entry("admin:updates") is not None
+
+
+async def test_two_copies_that_tick_together_one_asks_pypi_both_end_with_the_result():
+    clock = Clock()
+    store = SharedMemory(clock)
+    gate = asyncio.Event()
+    a, b = Copy(store, clock), Copy(store, clock)
+    for c in (a, b):
+        inner = c.checker.deps.fetch
+
+        async def slow(url, headers, timeout, inner=inner):
+            await gate.wait()
+            return await inner(url, headers, timeout)
+
+        c.checker.deps.fetch = slow
+    first = asyncio.ensure_future(a.checker.check_if_due())
+    second = asyncio.ensure_future(b.checker.check_if_due())
+    await until(lambda: any(k == "admin:updates-check" for k, _ in store.locks))
+    gate.set()
+    ra, rb = await asyncio.gather(first, second)
+    assert len(a.calls) + len(b.calls) == 1
+    assert ra["server"]["latest"] == "1.0.0b99" and rb["server"]["latest"] == "1.0.0b99"
+
+
+async def test_the_check_takes_the_cache_lock_for_60_seconds_before_it_fetches_and_does_not_delete_the_kept_result_first():
+    clock = Clock()
+    store = SharedMemory(clock)
+    a = Copy(store, clock)
+    deleted: list[str] = []
+    real_delete = a.cache.delete
+
+    async def spy(key):
+        deleted.append(key)
+        return await real_delete(key)
+
+    a.cache.delete = spy  # type: ignore[method-assign]
+    await a.checker.check()
+    clock.now += 2  # the one-second marker of the first check is gone
+    await a.checker.check()
+    assert len(a.calls) == 2
+    assert store.locks[0] == ("admin:updates-check", 60_000)
+    assert deleted == []
+
+
+async def test_a_copy_that_checks_late_reads_what_the_other_stored_instead_of_fetching():
+    clock = Clock()
+    store = SharedMemory(clock)
+    a, b = Copy(store, clock), Copy(store, clock)
+    await a.checker.check_if_due()
+    read = await b.checker.check_if_due()
+    assert b.calls == []
+    assert read["server"]["latest"] == "1.0.0b99"
+
+
+async def test_a_scheduled_check_whose_result_was_stored_while_it_waited_for_the_lock_takes_it():
+    clock = Clock()
+    store = SharedMemory(clock)
+    a, b = Copy(store, clock), Copy(store, clock)
+    await a.checker.check()
+    clock.now += 2  # the marker is gone but the result is young
+    read = await b.checker.check_if_due()
+    assert b.calls == [] and read["server"]["latest"] == "1.0.0b99"
+
+
+async def test_a_check_that_failed_is_not_stored():
+    clock = Clock()
+    store = SharedMemory(clock)
+    a = Copy(store, clock)
+
+    async def down(url, headers, timeout):
+        raise RuntimeError("pypi is down")
+
+    a.checker.deps.fetch = down
+    result = await a.checker.check()
+    assert result["error"]
+    assert await a.cache.entry("admin:updates") is None

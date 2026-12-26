@@ -7,6 +7,7 @@ import asyncio
 import copy
 import json
 import logging
+import math
 import re
 import time
 from datetime import datetime, timezone
@@ -409,20 +410,21 @@ class CliCache:
     async def _produce(self, key: str, factory: Callable[[], Awaitable[Any]], options: CliCacheOptions, reread_after_wait: bool) -> str:
         release: Optional[Callable[[], Awaitable[None]]] = None
         lock = getattr(self.store, "lock", None)
+        lock_ms = math.ceil(options.lock_seconds * 1000) if options.lock_seconds is not None and options.lock_seconds > 0 else self._lock_ms
         if getattr(self.store, "shared", False) and lock is not None:
-            release = await self._guard(lambda: lock(key, self._lock_ms), _LOCK_FAILED)
+            release = await self._guard(lambda: lock(key, lock_ms), _LOCK_FAILED)
             # A store that cannot be reached is not a held lock (contract 23): the factory runs at once and the caller is served uncached
             if release is _LOCK_FAILED:
                 release = None
             elif release is None and reread_after_wait:
                 # Another copy is producing it: wait for its entry (up to the lock's time), then produce it ourselves
-                end = self._now() + self._lock_ms
+                end = self._now() + lock_ms
                 while self._now() < end:
                     await asyncio.sleep(0.025)
                     stored = await self._read(key)
                     if stored is not None and self._now() < stored.expires_at:
                         return stored.value
-                    release = await self._guard(lambda: lock(key, self._lock_ms), _LOCK_FAILED)
+                    release = await self._guard(lambda: lock(key, lock_ms), _LOCK_FAILED)
                     if release is _LOCK_FAILED:
                         release = None
                         break
@@ -451,7 +453,7 @@ class CliCache:
                 more = options.tags_from(value) if options.tags_from else []
                 merged = options
                 if more:
-                    merged = CliCacheOptions(options.ttl, options.sliding_ttl, [*(options.tags or []), *more], options.stale_while_revalidate, options.factory_timeout, options.tags_from)
+                    merged = CliCacheOptions(options.ttl, options.sliding_ttl, [*(options.tags or []), *more], options.stale_while_revalidate, options.factory_timeout, options.tags_from, options.lock_seconds)
                 self._check_tags(merged.tags or [])
                 await self._put_json(key, text, merged)
             return text
