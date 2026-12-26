@@ -269,6 +269,13 @@ class ConsolePluginsConfigProvider(ICliConfigProvider, ICliConfigWriter):
         """The store the server attached; ``None`` before the provider is registered and the settings loaded."""
         return self._attached
 
+    def held_versions(self) -> dict[str, Any]:
+        """The store of the sections and the version of each this copy holds, for the periodic comparison with the store (contract 36)."""
+        return {
+            "store": self._ensure_store(),
+            "sections": [{"id": i, "version": self._cache[i].version if i in self._cache else 0} for i in self._sections],
+        }
+
     async def reload_section(self, section_id: str) -> bool:
         """Another copy changed a section: reads it again from the store.  Whether the values differ; a store that cannot be read keeps the old
         ones and raises."""

@@ -165,6 +165,10 @@ class CliServerConfigOptions:
     environment: CliHostEnvironmentOptions | None = None
     #: Register the ``config`` command (default true).
     command: bool = True
+    #: How a copy keeps up with the settings other copies save (contract 36): a failed reload is tried again after ``retry_base_ms``
+    #: (default 5 s), doubling up to ``retry_max_ms`` (5 min); every ``check_interval_ms`` (5 min) the versions it holds are compared
+    #: with the store's.  ``{"retry_base_ms": ..., "retry_max_ms": ..., "check_interval_ms": ...}``; for tests.
+    catch_up: dict[str, float] | None = None
 
 
 @dataclass
@@ -1088,8 +1092,10 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
                 except Exception as exc:  # noqa: BLE001
                     logger.warning("A plugin's startup hook failed: %s", exc)
         startup["done"] = True
+        config_reloader.start()
         yield
         startup["done"] = False
+        config_reloader.stop()
         remote_logs.stop()
         await copies.stop()
         reload_task.cancel()
@@ -1163,6 +1169,7 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
     config_reloader = ConfigReloader(ConfigReloaderOptions(
         registry=builder.config_registry, instance_id=instance_id, health=_ConfigReloadHealth(),
         warn=lambda message: logger.warning("[config] %s", message),
+        **(opts.config.catch_up if opts.config is not None and opts.config.catch_up else {}),
     ))
     builder.config_reloader = config_reloader
     event_bus.system_view("core").subscribe("config:changed", config_reloader.handler("core"), CliEventSubscribeOptions(title=CONFIG_RELOAD_TITLE))
@@ -1277,6 +1284,7 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
     async def close_sockets(code: int, reason: str) -> None:
         await shell_session_manager.close_all(reason, code)
         startup["done"] = False
+        config_reloader.stop()
         remote_logs.stop()
         await copies.stop()
         await event_bus.stop()

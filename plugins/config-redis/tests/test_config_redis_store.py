@@ -27,6 +27,7 @@ from qodalis_cli.create_cli_server import CliServerConfigOptions
 from qodalis_cli.models.cli_installed_plugin import CliInstalledPlugin
 from qodalis_cli_config_redis import (
     DEFAULT_REDIS_CONFIG_KEY_PREFIX,
+    REDIS_CONFIG_VERSIONS_SCRIPT,
     REDIS_CONFIG_WRITE_SCRIPT,
     CliRedisConfigStore,
 )
@@ -71,6 +72,10 @@ class FakeRedis:
         return {k.encode(): v.encode() for k, v in self.hashes.get(key, {}).items()}
 
     async def eval(self, script: str, numkeys: int, *args: Any) -> Any:
+        if script == REDIS_CONFIG_VERSIONS_SCRIPT:
+            keys = [str(a) for a in args[:numkeys]]
+            self.calls.append(f"EVAL-VERSIONS {' '.join(keys)}")
+            return [int(self.hashes.get(k, {}).get("version", "0")) for k in keys]
         assert script == REDIS_CONFIG_WRITE_SCRIPT
         assert numkeys == 1
         hook, self.before_eval = self.before_eval, None
@@ -131,6 +136,17 @@ class TestStoreContractOnFakeredis(ConfigStoreContract):
 
 
 class TestCliRedisConfigStore:
+    async def test_versions_asks_the_versions_of_the_sections_in_one_script_call_0_for_a_section_with_nothing_stored(self):
+        redis = FakeRedis()
+        store = CliRedisConfigStore(client=redis)
+        await store.write("p", "s", {"a": 1})
+        await store.write("p", "s", {"a": 2})
+        assert await store.versions([("p", "s"), ("p", "none")]) == [2, 0]
+        assert [c for c in redis.calls if c.startswith("EVAL-VERSIONS")] == [
+            f"EVAL-VERSIONS {store.key_of('p', 's')} {store.key_of('p', 'none')}"
+        ]
+        assert await store.versions([]) == []
+
     async def test_one_hash_per_provider_section_under_the_key_prefix(self):
         redis = FakeRedis()
         store = CliRedisConfigStore(client=redis)
