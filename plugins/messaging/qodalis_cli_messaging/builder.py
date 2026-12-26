@@ -99,6 +99,7 @@ class CliMessagingPlugin:
     _server: Any = field(default=None, repr=False)
     _starting: Any = field(default=None, repr=False)
     _started: bool = field(default=False, repr=False)
+    _unsubscribe_providers: Any = field(default=None, repr=False)
     #: Set by :meth:`CliMessagingBuilder.dev_provider` (``console`` or ``capture``).
     dev_provider: Optional[str] = None
 
@@ -136,6 +137,20 @@ class CliMessagingPlugin:
         bus = getattr(server, "event_bus", None) or getattr(getattr(server, "builder", None), "event_bus", None)
         if bus is not None and self.service.event_bus is None:
             self.service.event_bus = bus
+        if bus is not None and self._unsubscribe_providers is None:
+            from qodalis_cli_server_abstractions import CliEventSubscribeOptions
+
+            # A provider changed on another copy: read the providers again now (contract 35.7); the one-minute reload stays as the safety net
+            async def reload(_event: Any) -> None:
+                try:
+                    await self.service.reload_providers()
+                except Exception:  # noqa: BLE001
+                    pass
+
+            self._unsubscribe_providers = bus.subscribe(
+                "messaging:providers-changed", reload,
+                CliEventSubscribeOptions(title="Reloads the stored providers", system=True, source="qodalis-cli-server-plugin-messaging"),
+            )
         self.find_scheduler()
         self._spawn(self.ready())
 
@@ -192,6 +207,9 @@ class CliMessagingPlugin:
         await self.ready()
 
     async def dispose(self) -> None:
+        if self._unsubscribe_providers is not None:
+            self._unsubscribe_providers()
+            self._unsubscribe_providers = None
         await self.service.close()
 
 

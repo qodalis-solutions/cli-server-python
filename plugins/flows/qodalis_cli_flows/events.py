@@ -485,6 +485,12 @@ FLOWS_EVENTS: list[CliEventDeclaration] = [
         sample={'name': 'create_ticket', 'type': 'custom.create_ticket'},
     ),
     CliEventDeclaration(
+        'flows:actions-changed', 'A custom action was created, changed or deleted: every copy reads the actions again (the 30 second check stays as the safety net)', 'Flows',
+        audience='internal', triggers=False, history=False,
+        schema=event_fields({'name': 'string'}),
+        sample={'name': 'create_ticket'},
+    ),
+    CliEventDeclaration(
         'flow:source-error', 'A flow definition source failed to load', 'Flows',
         audience={'permission': 'flows:admin'},
         schema=event_fields({'flowId': 'string',
