@@ -119,6 +119,7 @@ class CliEventGroupError(Exception):
 
 #: Dead letters one ``replay-all`` or ``discard-all`` call acts on.
 DEAD_LETTER_BATCH = 500
+MAX_DEAD_LETTER_IDS = 500
 
 
 def is_instance_group(name: str) -> bool:
@@ -593,6 +594,17 @@ class CliEventBus:
                 oldest = oldest_items[0] if oldest_items else None
                 more = oldest is None or not oldest.failed_at or oldest.failed_at < began
         return {"count": count, "more": more, "before": began}
+
+    async def act_on_dead_letters(self, name: str, action: str, ids: list, confirm: Optional[str] = None) -> int:
+        """Replays or discards the named dead letters of a group (the older by-id routes and commands, contract 32): the group must be one a caller may act
+        on (404 ``unknown_group`` for an instance group), a system group needs ``confirm``, and at most ``MAX_DEAD_LETTER_IDS`` ids a call."""
+        info = await self.require_group(name)
+        self._confirmed(info, confirm)
+        if len(ids) > MAX_DEAD_LETTER_IDS:
+            raise CliEventGroupError(400, "too_many_ids", f"at most {MAX_DEAD_LETTER_IDS} dead letter ids a call")
+        if not ids:
+            return 0
+        return await (self._transport.replay(name, list(ids)) if action == "replay" else self._transport.discard(name, list(ids)))
 
     async def find_group(self, name: str) -> Optional[dict]:
         """One listed group; ``None`` for an unknown one and for a broadcast (instance) group, which every action treats as unknown."""

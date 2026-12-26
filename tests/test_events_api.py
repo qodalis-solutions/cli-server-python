@@ -172,7 +172,7 @@ class TestPermissions:
             c.portal.call(cli.event_bus.publish, "demo:mine", {"a": 1, "secret": 2})
             for method, path, perm in [
                 ("get", "/connections", "events:admin"), ("post", "/types", "events:admin"), ("get", "/dead-letters?group=x.y", "events:admin"),
-                ("post", "/dead-letters/replay", "events:admin"), ("post", "/publish", "events:publish"),
+                ("post", "/dead-letters/replay", "events:operate"), ("post", "/publish", "events:publish"),
             ]:
                 res = getattr(c, method)(f"{E}{path}", headers=bearer(tokens["reader"]), **({"json": {}} if method == "post" else {}))
                 assert res.status_code == 403, f"{method} {path}"
@@ -224,7 +224,7 @@ class TestDeadLetters:
             row = listed["items"][0]
             assert (row["group"], row["attempts"], row["error"], row["event"]["type"]) == ("demo.worker", 1, "boom", "demo:open")
             state["fail"] = False
-            assert c.post(f"{E}/dead-letters/replay", json={"group": "demo.worker"}).json() == {"replayed": 1}
+            assert c.post(f"{E}/dead-letters/replay", json={"group": "demo.worker"}).json()["replayed"] == 1
             c.portal.call(cli.event_bus.idle)
             assert c.get(f"{E}/dead-letters?group=demo.worker").json()["total"] == 0
         again, _ = server()

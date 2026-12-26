@@ -1,5 +1,5 @@
 """``events``: the catalog, history, publishing, tailing, transport, connections, custom types and dead letters.  Reading needs ``events:read``,
-``publish`` needs ``events:publish``, connections, type changes, dead letters, replay and discard need ``events:admin``."""
+``publish`` needs ``events:publish``, connections, type changes and the list of dead letters need ``events:admin``, replay and discard (``events:operate``) too."""
 
 from __future__ import annotations
 
@@ -676,18 +676,26 @@ class EventsDeadLettersProcessor(CliCommandProcessor):
 
 
 class EventsDeadLetterActionProcessor(CliCommandProcessor):
-    required_permissions = [ADMIN]
+    """``events replay|discard --group <g> (--id <id>... | --all)``: ``events:operate`` like ``events group``, refused for an anonymous caller of a server without
+    sign-in, a system group needs ``--confirm``, at most 500 ids a call, audited (contract 32).  ``--all`` is the group's replay-all / discard-all."""
+
+    required_permissions = [OPERATE]
     parameters = [
         _GROUP,
-        CliCommandParameterDescriptor("id", "A dead letter id (repeat for several)", False, "string"),
-        CliCommandParameterDescriptor("all", "Every dead letter of the group", False, "boolean"),
+        CliCommandParameterDescriptor("id", "A dead letter id (repeat for several, at most 500)", False, "string"),
+        CliCommandParameterDescriptor("all", "Every dead letter of the group (500 a call, see --before)", False, "boolean"),
         CliCommandParameterDescriptor("yes", "Confirm (discard)", False, "boolean", ["y"]),
+        CliCommandParameterDescriptor("confirm", "The group name again: a system group (flows, jobs, identity) needs it", False, "string"),
+        CliCommandParameterDescriptor("before", "--all: the time a repeated run began (printed when more are left)", False, "string"),
     ]
 
-    def __init__(self, action: str, description: str, bus: Callable[[], Optional[CliEventBus]]) -> None:
+    def __init__(self, action: str, description: str, bus: Callable[[], Optional[CliEventBus]], audit: Optional[Callable[[str, str], None]] = None,
+                 anonymous_allowed: Optional[Callable[[], bool]] = None) -> None:
         self._action = action
         self._description = description
         self._bus = bus
+        self._audit = audit
+        self._anonymous_allowed = anonymous_allowed
 
     @property
     def command(self) -> str:  # type: ignore[override]
@@ -697,6 +705,10 @@ class EventsDeadLetterActionProcessor(CliCommandProcessor):
     def description(self) -> str:  # type: ignore[override]
         return self._description
 
+    def _note(self, details: str) -> None:
+        if self._audit:
+            self._audit(f"events.{self._action}", details)
+
     async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
         bus = self._bus()
         group = _text(command, "group")
@@ -704,16 +716,37 @@ class EventsDeadLetterActionProcessor(CliCommandProcessor):
             return _fail(out, "the event bus is not available")
         if not group:
             return _fail(out, "--group is required")
+        shown = _printable(group)[:200]
+        refusal = _anonymous_operate_refusal(self._anonymous_allowed)
+        if refusal:
+            self._note(f"{shown} refused forbidden")
+            return _fail(out, refusal)
         ids = _many(command, "id")
-        if not ids and not _flag(command, "all"):
+        every = _flag(command, "all")
+        if not ids and not every:
             return _fail(out, "one of --id and --all is required")
-        if not any(g.group == group for g in (await bus.transport_stats()).groups):
-            return _fail(out, f"unknown group {group}")
         if self._action == "discard" and not _flag(command, "yes"):
-            return _fail(out, f"this deletes dead letters of {group}: add --yes to confirm")
-        count = await (bus.replay(group, ids or None) if self._action == "replay" else bus.discard(group, ids or None))
-        out.success(f"{'Replayed' if self._action == 'replay' else 'Discarded'} {count} dead letter(s) of {group}.")
-        return 0
+            return _fail(out, f"this deletes dead letters of {shown}: add --yes to confirm")
+        confirm = _text(command, "confirm")
+        verb = "Replayed" if self._action == "replay" else "Discarded"
+        try:
+            if ids:
+                count = await bus.act_on_dead_letters(group, self._action, ids, confirm)
+                out.success(f"{verb} {count} dead letter(s) of {shown}.")
+                audit = str(count)
+            else:
+                done = await bus.act_on_all_dead_letters(group, self._action, confirm, _text(command, "before"))
+                more = f"; more are left: run it again with --before {done['before']}" if done["more"] else ""
+                out.success(f"{verb} {done['count']} dead letter(s) of {shown}{more}.")
+                audit = f"{done['count']}{'+' if done['more'] else ''}"
+            self._note(f"{shown} {audit}")
+            return 0
+        except CliEventGroupError as err:
+            self._note(f"{shown} refused {err.code}")
+            return _fail(out, f"{err.code}: {err}")
+        except Exception as err:  # noqa: BLE001
+            self._note(f"{shown} failed {_printable(err)[:200]}")
+            raise
 
 
 class EventsGroupsProcessor(CliCommandProcessor):
@@ -972,8 +1005,8 @@ class CliEventsCommandProcessor(CliCommandProcessor):
             processors.append(EventsTypesProcessor(custom))
         processors += [
             EventsDeadLettersProcessor(bus),
-            EventsDeadLetterActionProcessor("replay", "Puts dead letters of a group back for delivery (--id <id>... or --all)", bus),
-            EventsDeadLetterActionProcessor("discard", "Deletes dead letters of a group (--id <id>... or --all, with --yes)", bus),
+            EventsDeadLetterActionProcessor("replay", "Puts dead letters of a group back for delivery (--id <id>... or --all)", bus, audit, anonymous_allowed),
+            EventsDeadLetterActionProcessor("discard", "Deletes dead letters of a group (--id <id>... or --all, with --yes)", bus, audit, anonymous_allowed),
             EventsGroupsProcessor(bus), EventsGroupProcessor(bus, audit, anonymous_allowed), EventsScheduledProcessor(catalog, bus),
             EventsCancelProcessor(bus, audit, anonymous_allowed),
         ]

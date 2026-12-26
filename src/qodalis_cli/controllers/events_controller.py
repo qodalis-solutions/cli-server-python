@@ -215,7 +215,7 @@ def create_events_router(
     @router.delete("/scheduled/{id}")
     async def cancel_scheduled(id: str, request: Request) -> Any:  # noqa: A002
         if not may_operate(request):
-            note(request, "events.scheduled.cancel", f"{id[:64]} refused forbidden")
+            note(request, "events.scheduled.cancel", f"{_CONTROL.sub(' ', id)[:64]} refused forbidden")
             return refuse_operate(request)
 
         def gone() -> JSONResponse:
@@ -435,8 +435,9 @@ def create_events_router(
 
     # Operating a group (contract 28.2): ``events:operate``, audited with who, group and count (or old and new state); a system group needs ``confirm=<group>``
     async def operate(request: Request, group: str, event: str, action: Callable[[Optional[str]], Any]) -> Any:
+        shown = _CONTROL.sub(" ", group)[:200]
         if not may_operate(request):
-            note(request, event, f"{group} refused forbidden")
+            note(request, event, f"{shown} refused forbidden")
             return refuse_operate(request)
         if bus is None:
             return JSONResponse({"error": "the event bus is not available"}, status_code=503)
@@ -447,14 +448,14 @@ def create_events_router(
         confirm = raw if isinstance(raw, str) else None
         try:
             body, audit_text = await action(confirm)
-            note(request, event, f"{group} {audit_text}")
+            note(request, event, f"{shown} {audit_text}")
             return body
         except CliEventGroupError as err:
             # Every attempt leaves an entry (contract 30): refused with the code, or failed with the message
-            note(request, event, f"{group} refused {err.code}")
+            note(request, event, f"{shown} refused {err.code}")
             return JSONResponse({"error": str(err), "code": err.code}, status_code=err.status)
         except Exception as err:  # noqa: BLE001
-            note(request, event, f"{group} failed {_CONTROL.sub(' ', str(err))[:200]}")
+            note(request, event, f"{shown} failed {_CONTROL.sub(' ', str(err))[:200]}")
             return JSONResponse({"error": f"{group}: the action failed", "code": "action_failed"}, status_code=500)
 
     def state_route(path: str, state: str) -> None:
@@ -516,20 +517,28 @@ def create_events_router(
         return {"items": [d.to_dict() for d in letters], "total": total}
 
     async def dead_letter_action(request: Request, action: str) -> Any:
-        if not can(request, ADMIN):
-            return refuse(ADMIN)
+        """By ids (or all of a group without ids): ``events:operate`` like the group routes, a system group needs ``confirm``, at most 500 ids a call, audited."""
         body = await body_of(request)
         body = body if isinstance(body, dict) else {}
         group, ids = body.get("group"), body.get("ids")
+        if not may_operate(request):
+            note(request, f"events.{action}", f"{_CONTROL.sub(' ', group)[:200] if isinstance(group, str) else ''} refused forbidden".strip())
+            return refuse_operate(request)
         if not isinstance(group, str) or not group:
             return JSONResponse({"error": "group is required", "code": "group_required"}, status_code=400)
         if ids is not None and not (isinstance(ids, list) and all(isinstance(i, str) for i in ids)):
             return JSONResponse({"error": "ids is a list of ids", "code": "invalid_request"}, status_code=400)
-        if not await known_group(group):
-            return JSONResponse({"error": f"unknown group {group}", "code": "unknown_group"}, status_code=404)
-        count = await (bus.replay(group, ids) if action == "replay" else bus.discard(group, ids))  # type: ignore[union-attr]
-        note(request, f"events.{action}", f"{group} {count}")
-        return {"replayed": count} if action == "replay" else {"discarded": count}
+        key = "replayed" if action == "replay" else "discarded"
+
+        async def run(confirm: Optional[str]) -> tuple:
+            if ids is None:  # no ids: the group's replay all / discard all
+                before = body.get("before")
+                done = await bus.act_on_all_dead_letters(group, action, confirm, before if isinstance(before, str) and len(before) <= 40 else None)
+                return {key: done["count"], "more": done["more"], "before": done["before"]}, f"{done['count']}{'+' if done['more'] else ''}"
+            count = await bus.act_on_dead_letters(group, action, ids, confirm)
+            return {key: count}, str(count)
+
+        return await operate(request, group, f"events.{action}", run)
 
     @router.post("/dead-letters/replay")
     async def replay(request: Request) -> Any:
