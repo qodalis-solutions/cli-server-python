@@ -47,7 +47,7 @@ def create_updates_router(checker: UpdateChecker, auth_dependency: Any) -> APIRo
         denied = refused(request, user)
         if denied is not None:
             return denied
-        return JSONResponse(checker.result(), headers=_NO_STORE)
+        return JSONResponse(await checker.current(), headers=_NO_STORE)
 
     @router.post("/check")
     async def check(request: Request, user: Any = Depends(auth_dependency)) -> JSONResponse:

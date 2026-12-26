@@ -52,6 +52,8 @@ CLI_ATTENTION_LEVELS: tuple[str, ...] = ("error", "warning")
 ATTENTION_PROVIDER_TIMEOUT_SECONDS = 5.0
 #: The aggregated result is cached for this long, per process.
 ATTENTION_CACHE_SECONDS = 30.0
+#: The key of the list in the cache (the namespace ``attention``, this machine's cache).
+ATTENTION_CACHE_KEY = "items"
 
 _HOUR = 3600
 _HOURS_KEPT = 24
@@ -322,6 +324,14 @@ class CliAttentionService:
         self._providers: list[ICliAttentionProvider] = []
         self._cached: Optional[dict[str, Any]] = None
         self._cached_at = 0.0
+        self._cache_of: Optional[Callable[[], Any]] = None
+        #: Set by ``invalidate()``: the kept list is dropped before the next read (``invalidate`` is synchronous and may run off the serving loop).
+        self._dropped = False
+
+    def use_cache(self, cache: Callable[[], Any]) -> None:
+        """Keeps the list in the cache (``cache.local``, the namespace ``attention``: about this machine's health, so never shared) instead of in this
+        object: ``get_or_create`` is the single flight, a registration or a forced read drops it (contract 35.5)."""
+        self._cache_of = cache
 
     def register(self, provider: ICliAttentionProvider) -> None:
         """Adds a contributor (any number)."""
@@ -334,18 +344,37 @@ class CliAttentionService:
 
     def invalidate(self) -> None:
         self._cached = None
+        kept = self._cache_of() if self._cache_of is not None else None
+        if kept is not None:
+            self._dropped = True
+            try:
+                task = asyncio.get_running_loop().create_task(kept.delete(ATTENTION_CACHE_KEY))
+            except RuntimeError:
+                return  # no loop yet: nothing was kept
+            task.add_done_callback(lambda t: t.cancelled() or t.exception())
 
     async def get(self, *, refresh: bool = False) -> dict[str, Any]:
         """``{ items, generatedAt }``."""
+        kept = self._cache_of() if self._cache_of is not None else None
+        if kept is not None:
+            from .cache import CliCacheOptions
+
+            if refresh or self._dropped:
+                self._dropped = False
+                await kept.delete(ATTENTION_CACHE_KEY)
+            return await kept.get_or_create(ATTENTION_CACHE_KEY, self._collect, CliCacheOptions(ttl=self.cache_seconds))
         now = self._clock()
         if not refresh and self._cached is not None and now - self._cached_at < self.cache_seconds:
             return self._cached
+        value = await self._collect()
+        self._cached, self._cached_at = value, now
+        return value
+
+    async def _collect(self) -> dict[str, Any]:
         results = await asyncio.gather(*(self._one(p) for p in list(self._providers)))
         items = [item for group in results for item in group]
         items.sort(key=_sort_key)
-        value = {"items": [i.to_dict() for i in items], "generatedAt": iso_time(self._clock())}
-        self._cached, self._cached_at = value, now
-        return value
+        return {"items": [i.to_dict() for i in items], "generatedAt": iso_time(self._clock())}
 
     async def _one(self, provider: ICliAttentionProvider) -> list[CliAttentionItem]:
         source = (getattr(provider, "source", "") or type(provider).__name__).strip()

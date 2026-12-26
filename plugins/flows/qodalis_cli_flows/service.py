@@ -22,6 +22,7 @@ from qodalis_cli_server_abstractions import (
     cli_event_bus_with_source,
     has_cli_permission,
 )
+from qodalis_cli_server_abstractions.cache import CliCacheOptions
 from qodalis_cli_server_abstractions.events import CliEventAudience
 from qodalis_cli_server_abstractions.expressions import check_expression as check_expression_text
 from qodalis_cli_server_abstractions.js_compat import is_number, js_number_to_string, ordered_keys
@@ -149,12 +150,18 @@ def _row(flow: Record) -> Record:
     return {k: v for k, v in flow.items() if k not in ("draft", "draftRevision")}
 
 
+#: Seconds ``GET /flows/stats`` is kept in the cache (contract 35.5).
+FLOW_STATS_CACHE_SECONDS = 10
+
+
 class FlowsService:
     def __init__(self, store: FlowsStore, registry: FlowStepRegistry, event_bus: ICliEventBus, permissions: Any,
                  audit: Optional[Callable[[dict[str, Any]], Awaitable[None]]] = None, clock: Optional[Callable[[], datetime]] = None,
                  logger: Any = None, command_permissions: Optional[Callable[[str], list[str]]] = None, reserved_event_type: Optional[Callable[[str], bool]] = None, event_trigger: Optional[Callable[[str, list[str]], Optional[dict[str, Any]]]] = None, close_run_tasks: Optional[Callable[[str], Awaitable[Any]]] = None, settings: Optional[dict[str, Any]] = None,
                  on_run_queued: Optional[Callable[[], None]] = None, origin_title: Optional[Callable[[str], Optional[str]]] = None, secrets: Any = None) -> None:
         self.store = store
+        #: The server's cache, the namespace ``flows`` (given when the plugin is mounted): ``GET /flows/stats`` is kept in it (contract 35.5).
+        self.cache: Any = None
         self.version_cache = VersionCache(store)
         self.registry = registry
         self.bus = cli_event_bus_with_source(event_bus, "flows")
@@ -764,7 +771,12 @@ class FlowsService:
         raw = DEFAULT_STATS_RANGE if raw is None or raw == "" else raw
         if not isinstance(raw, str) or raw not in STATS_RANGES:
             raise FlowsError.invalid_field("range", f"range must be one of {', '.join(STATS_RANGES)}")
-        return await flow_stats(self.store, raw, self.clock())
+        cache = self.cache
+        if cache is None:
+            return await flow_stats(self.store, raw, self.clock())
+        # The answer does not depend on the caller (only ``flows:read``, checked above): one computation per range for 10 seconds, whichever copy and viewer
+        # asks; its ``to`` and buckets are those of the computation that is kept.  Nothing invalidates it: the time is the bound (contract 35.5).
+        return await cache.get_or_create(f"stats:{raw}", lambda: flow_stats(self.store, raw, self.clock()), CliCacheOptions(ttl=FLOW_STATS_CACHE_SECONDS, tags=["stats"]))
 
     async def _load_run(self, run_id: str) -> Record:
         run = await self.store.get_run(run_id)

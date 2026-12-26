@@ -173,6 +173,9 @@ class CliAdminPlugin:
         for marketplace in (self.marketplace, self.server_marketplace):
             if marketplace is not None:
                 marketplace.lists.cache = cache
+        # The update check keeps its last result in the same namespace (key ``updates``): one copy checks, the others read (contract 35.5)
+        if self.updates is not None:
+            self.updates.deps.cache = lambda: cache
 
     def on_mount(self, server: Any) -> None:
         """Hook called by ``CliServerResult.mount_plugin``: the sign-in mode

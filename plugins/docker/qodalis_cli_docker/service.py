@@ -5,8 +5,10 @@ hold for each of them."""
 from __future__ import annotations
 
 import asyncio
+import base64
 import codecs
 import errno
+import hashlib
 import json
 import logging
 import math
@@ -43,6 +45,7 @@ from .registries import (
 from .settings import DockerSettings
 from .stats_history import EventCounter, StatsHistory, StatsInputError, effective_interval, parse_summary_hours
 from qodalis_cli_server_abstractions import split_shell_words
+from qodalis_cli_server_abstractions.cache import CliCacheOptions
 from .shapes import (
     BUILTIN_NETWORKS,
     COMPOSE_CONFIG_FILES,
@@ -321,6 +324,8 @@ class DockerService:
         #: The compose processes that run now (killed when the service stops).
         self._compose_processes: set[Any] = set()
         self._compose_gate: Optional["asyncio.Semaphore"] = None
+        #: The server's cache, the namespace ``docker`` (given when the plugin is mounted); without it the compose check is kept in this object.
+        self.cache: Any = None
         self._compose_checks: dict[str, dict[str, Any]] = {}
         self._compose_checking: dict[str, "asyncio.Future[None]"] = {}
         #: ``<host>/<stack>`` of the compose changes that run now (an ``up`` blocks the others on the same stack).
@@ -2193,19 +2198,22 @@ class DockerService:
         if h.name not in hosts:
             return {"available": False, "roots": roots, "error": f"compose is not enabled for host {h.name}"}
         key = json.dumps([self._compose_words(), h.name])
+        # About this machine's binary: the cache of this process (``cache.local``, the namespace ``docker``), one check at a time, for 60 seconds (contract 35.5)
+        kept = getattr(self.cache, "local", None) if self.cache is not None else None
+        if kept is not None:
+            digest = base64.urlsafe_b64encode(hashlib.sha256(key.encode("utf-8")).digest()).decode("ascii").rstrip("=")[:32]
+            checked = await kept.get_or_create(f"compose-check:{digest}", lambda: self._compose_check(h), CliCacheOptions(ttl=COMPOSE_CHECK_CACHE_SECONDS))
+            if checked.get("error"):
+                return {"available": False, "roots": roots, "error": checked["error"]}
+            return {"available": True, "version": checked.get("version", ""), "roots": roots}
         cached = self._compose_checks.get(key)
         if cached is None or time.monotonic() - cached["at"] > COMPOSE_CHECK_CACHE_SECONDS:
             pending = self._compose_checking.get(key)
             if pending is None:
                 async def check() -> None:
                     try:
-                        argv, env = self._compose_invocation(h, ["version", "--short"])
-                        res = await self._run_compose(argv, os.getcwd(), env, 5)
-                        entry: dict[str, Any] = {"at": time.monotonic()}
-                        if res.spawn_error is not None or res.timed_out or res.exit_code != 0:
-                            entry["error"] = COMPOSE_NOT_FOUND if res.spawn_error is not None or res.timed_out else (self._scrub(h, res.lines[-1]) if res.lines else COMPOSE_NOT_FOUND)
-                        else:
-                            entry["version"] = res.lines[-1] if res.lines else ""
+                        entry = await self._compose_check(h)
+                        entry["at"] = time.monotonic()
                         self._compose_checks[key] = entry
                     finally:
                         self._compose_checking.pop(key, None)
@@ -2217,6 +2225,17 @@ class DockerService:
         if entry.get("error"):
             return {"available": False, "roots": roots, "error": entry["error"]}
         return {"available": True, "version": entry.get("version", ""), "roots": roots}
+
+    async def _compose_check(self, h: Any) -> dict[str, Any]:
+        """One ``compose version --short`` on a host: ``{version}`` or ``{error}``."""
+        argv, env = self._compose_invocation(h, ["version", "--short"])
+        res = await self._run_compose(argv, os.getcwd(), env, 5)
+        entry: dict[str, Any] = {}
+        if res.spawn_error is not None or res.timed_out or res.exit_code != 0:
+            entry["error"] = COMPOSE_NOT_FOUND if res.spawn_error is not None or res.timed_out else (self._scrub(h, res.lines[-1]) if res.lines else COMPOSE_NOT_FOUND)
+        else:
+            entry["version"] = res.lines[-1] if res.lines else ""
+        return entry
 
     async def _assert_compose(self, host_name: Optional[str]) -> None:
         info = await self.compose(host_name)

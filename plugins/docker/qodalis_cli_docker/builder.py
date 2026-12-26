@@ -101,6 +101,10 @@ class CliDockerPlugin:
     def set_event_bus(self, bus: Any) -> None:
         self.event_bus = bus
 
+    def set_cache(self, cache: Any) -> None:
+        """The server's cache, the namespace ``docker``, given when the plugin is mounted: the compose-version check is kept in its ``local`` side (contract 35.5)."""
+        self.service.cache = cache
+
     def on_mount(self, server: Any) -> None:
         """Hook called by ``CliServerResult.mount_plugin``: operations publish ``docker:operation`` on the server's event bus,
         and the exec WebSocket joins the server's own sockets (the versioned and the unversioned path)."""
