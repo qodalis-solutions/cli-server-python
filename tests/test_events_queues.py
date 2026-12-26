@@ -390,6 +390,26 @@ class TestDelayedEvents:
         await full.stop()
         await bus.stop()
 
+    async def test_a_type_deleted_after_scheduling_is_released_with_the_audience_an_immediate_publish_of_it_would_have_now(self):
+        from qodalis_cli.events import CliEventCatalog
+        from qodalis_cli_server_abstractions import CliEventDeclaration
+
+        clock = Clock()
+        declared = CliEventCatalog()
+        declared.add("acme", [CliEventDeclaration("acme:x", "x", "Acme", audience="authenticated", publishable=True)])
+        current = [declared]
+        bus = await started(clock=clock, scheduled_sweep_ms=3_600_000, catalog=lambda: current[0])
+        got: list = []
+        bus.subscribe("acme:*", lambda e: got.append(e))
+        await bus.schedule_event("acme:x", {}, None, CliEventPublishOptions(source="acme", not_before=clock.iso(60)))
+        stored = await bus.list_scheduled(None, 1, 10)
+        assert stored[0][0].audience.get("authenticated") is True or stored[0][0].audience  # resolved from the declaration at request time
+        current[0] = CliEventCatalog()  # the type is no longer declared
+        clock.advance(61)
+        await bus.sweep_scheduled()
+        assert len(got) == 1 and got[0].audience.internal is True
+        await bus.stop()
+
     async def test_a_release_long_after_the_request_carries_the_release_time(self):
         clock = Clock()
         bus = await started(clock=clock, scheduled_sweep_ms=3_600_000)

@@ -842,7 +842,8 @@ class CliEventBus:
             id=r["id"], type=r["type"], timestamp=r["timestamp"], requested_at=r["requestedAt"], data=r["data"], audience=CliEventAudience.from_dict(r["audience"]),
             source=r["source"], hops=r["hops"], correlation_id=r.get("correlationId"), causation_id=r.get("causationId"),
         )
-        event.audience = self._audience_now(event, True)
+        # As an immediate publish of the type now would be (contract 32): a type no longer declared here is internal, not what it was when it was asked for
+        event.audience = self._audience_now(event, False)
         try:
             await self._transport.publish([event])
             self._published_ok()
