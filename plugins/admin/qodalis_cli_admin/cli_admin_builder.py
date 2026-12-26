@@ -118,6 +118,16 @@ class CliAdminPlugin:
     #: The Console's files (an ASGI app with the SPA fallback), or ``None`` when its build was not found.
     console_app: Any
     module_registry: ModuleRegistry | None = None
+    #: The health list and the entries this plugin put in it (``plugin-store``, ``pypi-registry``): they leave it when the plugin stops (contract 38).
+    health_entries: tuple[Any, list[str]] | None = None
+
+    def dispose(self) -> None:
+        """The plugin stops: the Plugin store and the PyPI registry leave the health list."""
+        if self.health_entries is not None:
+            health, ids = self.health_entries
+            for service_id in ids:
+                health.unregister(service_id)
+            self.health_entries = None
 
     @property
     def shared(self) -> list[tuple[str, Any]]:
@@ -583,6 +593,7 @@ class CliAdminBuilder:
 
         # Updates: the marketplace's newer versions and the server package's, checked every 6 hours and on demand
         updates: UpdateChecker | None = None
+        health_entries: tuple[Any, list[str]] | None = None
         if self._marketplace is not None and (marketplace is not None or server_marketplace is not None):
             m = self._marketplace
 
@@ -610,6 +621,7 @@ class CliAdminBuilder:
                     getattr(server_marketplace, "url", None) or getattr(marketplace, "url", None) or m.url,
                 )
                 service_health.register("pypi-registry", "PyPI registry", pypi_url)
+                health_entries = (service_health, ["plugin-store", "pypi-registry"])
             updates = UpdateChecker(UpdateCheckerDeps(
                 server_version=server_version,
                 fetch=m.download or m.fetch or default_wheel_fetch,
@@ -711,6 +723,7 @@ class CliAdminBuilder:
             log_buffer=log_buffer,
             console_app=console_app,
             module_registry=module_registry,
+            health_entries=health_entries,
             status_history=status_history,
             allow_framing=list(self._allow_framing),
             route_permissions=[

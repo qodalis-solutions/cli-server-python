@@ -67,3 +67,25 @@ def test_the_admin_plugin_lists_the_plugin_store_and_the_pypi_registry_from_the_
     store, registry = _state(result.service_health, "plugin-store"), _state(result.service_health, "pypi-registry")
     assert (store["name"], store["description"], store["state"]) == ("Plugin store", "https://plugins.qodalis.com", "unknown")
     assert (registry["name"], registry["description"], registry["state"]) == ("PyPI registry", "https://pypi.org", "unknown")
+
+
+def test_the_plugin_store_and_the_pypi_registry_leave_the_health_list_when_the_admin_plugin_stops_and_late_reports_do_not_bring_them_back():
+    """Contract 38: an entry does not outlive what it describes."""
+    from qodalis_cli import create_cli_server
+    from qodalis_cli_admin import AdminBuildDeps, CliAdminBuilder
+
+    result = create_cli_server()
+    admin = CliAdminBuilder().set_credentials("admin", "pass").set_jwt_secret("secret-for-server-health-tests-xx").build(
+        AdminBuildDeps(registry=result.registry, event_socket_manager=result.event_socket_manager, builder=result.builder),
+    )
+    admin.log_buffer.uninstall_handler()
+    result.mount_plugin(admin)
+
+    def listed(service_id: str) -> bool:
+        return any(s["id"] == service_id for s in result.service_health.state())
+
+    assert listed("plugin-store")
+    admin.dispose()
+    assert not listed("plugin-store") and not listed("pypi-registry")
+    result.service_health.report_ok("plugin-store")  # a check still running when the plugin stopped
+    assert not listed("plugin-store")
