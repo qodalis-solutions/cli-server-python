@@ -406,7 +406,7 @@ class _SourceStampedEventBus:
         o = options or CliEventPublishOptions()
         stamped = CliEventPublishOptions(
             id=o.id, source=self._source, correlation_id=o.correlation_id, causation_id=o.causation_id, hops=o.hops,
-            local=o.local, server_time=o.server_time, not_before=o.not_before, requested_at=o.requested_at, requested_by=o.requested_by,
+            local=o.local, server_time=o.server_time, not_before=o.not_before, requested_at=None, requested_by=None,
         )
         await self._bus.publish(type, data, audience, options=stamped)
 
@@ -421,7 +421,7 @@ class _SourceStampedEventBus:
         o = options or CliEventPublishOptions()
         stamped = CliEventPublishOptions(
             id=o.id, source=self._source, correlation_id=o.correlation_id, causation_id=o.causation_id, hops=o.hops,
-            local=o.local, server_time=o.server_time, not_before=o.not_before, requested_at=o.requested_at, requested_by=o.requested_by,
+            local=o.local, server_time=o.server_time, not_before=o.not_before, requested_at=None, requested_by=None,
         )
         checked = getattr(self._bus, "publish_checked", None)
         if checked is None:

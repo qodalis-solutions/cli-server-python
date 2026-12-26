@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 import logging
+import re
 from dataclasses import dataclass
 from typing import Any, Callable, Optional
 
@@ -41,7 +42,9 @@ class _Registrar:
 
     def count(self, id: str, outcome: str, kind: Optional[str] = None) -> None:  # noqa: A002
         """What one flow or job did with an event (contract 27.1); the kind is the plugin's to say, the official ones are known by their source."""
-        k = kind or ("flow" if self._source.endswith("flows") else "job" if self._source.endswith("jobs") else None)
+        # Inferred only for the official flows and jobs plugins: a third-party ``acme-flows`` package is not the flows plugin
+        official = re.sub(r"[-_.]+", "-", self._source.lower())
+        k = kind or ("flow" if official == "qodalis-cli-server-plugin-flows" else "job" if official == "qodalis-cli-server-plugin-jobs" else None)
         if k:
             self._registry._counter(self._source, k, id, outcome)
 
