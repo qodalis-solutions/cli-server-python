@@ -144,7 +144,7 @@ class AdminUpdatesProcessor(CliCommandProcessor):
         if denied:
             out.error(denied)
             return 1
-        result = self._checker.result()
+        result = await self._checker.current()
         if (command.args or {}).get("json"):
             out.text(json_text(result))
         else:

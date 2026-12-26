@@ -216,6 +216,10 @@ class CliFlowsPlugin:
     def set_event_bus(self, bus: Any) -> None:
         self._impl.set_event_bus(bus)
 
+    def set_cache(self, cache: Any) -> None:
+        """The server's cache, the namespace ``flows``, given when the plugin is mounted: ``GET /flows/stats`` is kept in it (contract 35.5)."""
+        self.service.cache = cache
+
     def set_event_subscribers(self, registrar: Any) -> None:
         """The server's handle on the subscribers registry (``GET /events/subscribers``): registers what the groups ``flows.triggers`` and
         ``flows.waits`` do.  The server calls it when it mounts the plugin."""

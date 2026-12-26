@@ -11,6 +11,7 @@ import asyncio
 import copy
 import json
 import logging
+import math
 import os
 import secrets
 from dataclasses import dataclass, field
@@ -19,6 +20,7 @@ from typing import Any, Callable, Mapping, Optional
 from urllib.parse import quote
 
 from qodalis_cli_server_abstractions import CliJobOptions, ICliJob
+from qodalis_cli_server_abstractions.cache import CACHE_MISS, CliCacheOptions
 
 from .console_marketplace import MarketplaceFetch, compare_console_plugin_versions
 from .server_plugin_marketplace import (
@@ -44,6 +46,8 @@ UPDATE_CHECK_INITIAL_DELAY = 60.0
 UPDATE_CHECK_JOB_ID = "updates:check"
 #: The file the last result is kept in, below the data directory.
 UPDATES_FILE = "updates.json"
+#: The key of the last result in the namespace ``admin`` of the cache.
+UPDATES_CACHE_KEY = "updates"
 #: The Console tab the update notifications open.
 UPDATES_LINK = "/plugins?tab=updates"
 #: Where an update of the server package comes from (``npm`` on Node).
@@ -92,7 +96,9 @@ class UpdateCheckerDeps:
     notifications: Callable[[], Any] = lambda: None
     #: The jobs plugin's scheduler when one is mounted (read when the checks start).
     scheduler: Callable[[], Any] = lambda: None
-    #: The file the last result is kept in (``None``: memory only).
+    #: The cache the last result is kept in, the namespace ``admin`` (key ``updates``, twice the interval): one copy checks, the others read (contract 35.5).
+    cache: Callable[[], Any] = lambda: None
+    #: The file the last result is kept in (``None``: memory only); the cold start when nothing is kept.
     file: Optional[str] = None
     now: Callable[[], datetime] = field(default=_utc_now)
 
@@ -180,7 +186,7 @@ class _UpdateCheckJob(ICliJob):
         self._checker = checker
 
     async def execute_async(self, context: Any, cancellation_event: asyncio.Event) -> None:
-        result = await self._checker.check()
+        result = await self._checker.check_if_due()
         error = result.get("error")
         context.logger.info(f"{result['count']} update(s) available{f' ({error})' if error else ''}")
         if error:
@@ -214,7 +220,7 @@ class UpdateChecker:
     async def check(self) -> dict[str, Any]:
         """Checks now; a check already running is joined."""
         if self._running is None or self._running.done():
-            self._running = asyncio.ensure_future(self._run())
+            self._running = asyncio.ensure_future(self._check_shared())
         running = self._running
         try:
             await asyncio.shield(running)
@@ -222,6 +228,76 @@ class UpdateChecker:
             if running.done() and self._running is running:
                 self._running = None
         return self.result()
+
+    @property
+    def _interval(self) -> float:
+        return float(self.options.interval if self.options.interval is not None else UPDATE_CHECK_INTERVAL)
+
+    def _kept_cache(self) -> Any:
+        return self.deps.cache() if self.deps.cache is not None else None
+
+    async def _check_shared(self) -> dict[str, Any]:
+        """A check that keeps its result in the cache (``admin:updates``, twice the interval): the entry is dropped first so the check really runs, and
+        ``get_or_create`` lets one copy of a shared cache do it while the others wait for its result and take it."""
+        cache = self._kept_cache()
+        if cache is None:
+            return await self._run()
+        ran = [False]
+
+        async def produce() -> dict[str, Any]:
+            ran[0] = True
+            return {k: v for k, v in (await self._run()).items() if k != "checking"}
+
+        await cache.delete(UPDATES_CACHE_KEY)
+        kept = await cache.get_or_create(UPDATES_CACHE_KEY, produce, CliCacheOptions(ttl=max(1, math.ceil(2 * self._interval))))
+        if not ran[0]:
+            self._adopt(kept)
+        return self._last
+
+    def _adopt(self, kept: Mapping[str, Any]) -> None:
+        """The result another copy kept, as this copy's last one: its server version is this copy's own and what this copy installed meanwhile is taken off."""
+        console_plugins = kept.get("consolePlugins") if isinstance(kept.get("consolePlugins"), list) else (
+            kept.get("dashboardPlugins") if isinstance(kept.get("dashboardPlugins"), list) else [])
+        nxt = _empty_result()
+        nxt["checkedAt"] = kept.get("checkedAt")
+        if isinstance(kept.get("error"), str):
+            nxt["error"] = kept["error"]
+        nxt["server"] = kept.get("server")
+        nxt["serverPlugins"] = list(kept["serverPlugins"]) if isinstance(kept.get("serverPlugins"), list) else []
+        nxt["codePlugins"] = list(kept["codePlugins"]) if isinstance(kept.get("codePlugins"), list) else []
+        _with_console_plugins(nxt, list(console_plugins))
+        if isinstance(nxt["server"], dict):
+            current = self.deps.server_version()
+            nxt["server"] = {**nxt["server"], "current": current, "updateAvailable": _newer(nxt["server"].get("latest"), current)}
+        nxt["count"] = _count(nxt)
+        self._last = nxt
+        self._save()
+        prefix = UPDATE_NOTIFICATION_PREFIX
+        self._publish(nxt, [f"{prefix}dashboard:", f"{prefix}code:dashboard:", f"{prefix}server:", f"{prefix}code:server:", f"{prefix}core:"])
+        self.refresh_installed()
+
+    async def current(self) -> dict[str, Any]:
+        """The last result, newer than this copy's own when another copy checked since (``GET /updates``, the ``admin updates`` command, the MCP tool)."""
+        cache = self._kept_cache()
+        kept = await cache.get(UPDATES_CACHE_KEY) if cache is not None else CACHE_MISS
+        if kept is not CACHE_MISS and isinstance(kept, dict) and kept.get("checkedAt") and (not self._last.get("checkedAt") or kept["checkedAt"] > self._last["checkedAt"]):
+            self._adopt(kept)
+        return self.result()
+
+    async def check_if_due(self) -> dict[str, Any]:
+        """A scheduled check: runs unless a copy of the server checked less than 0.9 intervals ago, whose result is taken instead."""
+        cache = self._kept_cache()
+        kept = await cache.get(UPDATES_CACHE_KEY) if cache is not None else CACHE_MISS
+        if kept is not CACHE_MISS and isinstance(kept, dict) and kept.get("checkedAt"):
+            try:
+                age = (self.deps.now() - datetime.fromisoformat(kept["checkedAt"].replace("Z", "+00:00"))).total_seconds()
+            except ValueError:
+                age = float("inf")
+            if age < self._interval * 0.9:
+                if kept["checkedAt"] > (self._last.get("checkedAt") or ""):
+                    self._adopt(kept)
+                return self.result()
+        return await self.check()
 
     # ------------------------------------------------------------------ schedule
 
@@ -283,7 +359,7 @@ class UpdateChecker:
 
     async def _quiet_check(self) -> None:
         try:
-            await self.check()
+            await self.check_if_due()
         except Exception as exc:  # noqa: BLE001
             logger.warning("the update check failed: %s", exc)
 
@@ -554,6 +630,7 @@ def _reason(exc: BaseException) -> str:
 __all__ = [
     "SERVER_PACKAGE_REASON",
     "SERVER_PACKAGE_SOURCE",
+    "UPDATES_CACHE_KEY",
     "UPDATES_FILE",
     "UPDATES_LINK",
     "UPDATES_READ_PERMISSION",

@@ -26,7 +26,7 @@ class UpdatesMcpToolProvider:
             auth = getattr(ctx, "auth", None)
             if auth is not None and not can_read_updates(list(getattr(auth, "permissions", None) or [])):
                 return McpToolResult.error("forbidden: missing permission updates:read")
-            result = await checker.check() if args.get("check") is True else checker.result()
+            result = await checker.check() if args.get("check") is True else await checker.current()
             server = result.get("server")
             items = [
                 *result["consolePlugins"], *result["serverPlugins"], *result["codePlugins"],

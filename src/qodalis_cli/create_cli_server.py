@@ -1234,6 +1234,8 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
     builder.plugin_services.set(EVENTS_SUBSCRIBERS_SERVICE, event_subscribers)
     # Plugins get the cache without its local view and the server's own namespaces; the host keeps the whole of it (``result.cache``)
     builder.plugin_services.set(CACHE_SERVICE, CliCachePluginService(cache))
+    # The attention list is this machine's health: kept in the process-memory cache, one computation at a time (contract 35.5)
+    builder.attention.use_cache(lambda: cache.local.namespace("attention"))
     # Notifications: set up before the host's code (configure) and the plugins publish
     notification_options = CliNotificationsOptions.of(opts.notifications)
     notifications = builder.notifications.configure(
