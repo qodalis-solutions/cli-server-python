@@ -652,7 +652,7 @@ under "Kept in this process". Registered by the server's own plugins: `flows.com
 the events code never calls the cache) and `docker.folder-checks`.
 
 **Private namespaces** (contract 36). `cache.namespace("vault", private=True)` declares a namespace (and every namespace inside it) private: `GET /cache/entry`, `cache get` and the Console show its
-entries' key, size, expiry and tags, never the value (`private: true`; the keys list marks them). The flows plugin keeps the results of cached steps in the private namespace `flows.steps`. The value is stored
+entries' key, size, expiry and tags, never the value (`private: true`; the keys list marks them). The flows plugin keeps the results of cached steps in the private namespace `flows.steps` and the key their entry names are keyed with in `flows.steps-key` (clearing it is harmless: a new key is made and the earlier results are never hit). The value is stored
 as it was produced (a masked value would break the steps that use it): with a Redis store it is at rest there like any cached answer, so keep that Redis where only the server can reach it.
 
 **A lost announcement is visible.** When `cache:invalidated` cannot be published, the cache logs a warning (once a minute) and counts it: `announceFailures` in `GET /cache/stats`.
