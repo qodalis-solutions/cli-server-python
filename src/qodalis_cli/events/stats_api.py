@@ -8,8 +8,8 @@ from typing import Any, Callable, Mapping, Optional
 
 from qodalis_cli_server_abstractions.events import event_subscriber_key, query_event_subscribers
 
-from .copies import sum_events
-from .stats import history_window, iso, rate_of, stats_answer
+from .copies import MAX_SAFE, sum_events
+from .stats import MAX_UNDECLARED_TYPES, OTHER_UNDECLARED_TYPE, history_window, iso, rate_of, stats_answer
 
 
 class StatsLookupError(Exception):
@@ -148,29 +148,50 @@ def _flag_of(value: Any, name: str) -> bool:
     raise StatsLookupError(400, "invalid_request", f"{name} must be 0, 1, true or false")
 
 
-def _add_copies(others: list, rows: list, type_rows: list, group_keys: Mapping[str, Mapping[str, str]], items: Mapping[str, Any]) -> dict:
+def add_peer_types(type_rows: list, peer_types: Mapping[str, int], declared: Callable[[str], bool]) -> None:
+    """The types of the other copies added to the rows in one pass (a dict by type).  A peer's undeclared names obey the budget of this copy's own: 200
+    names, the rest go to ``(other undeclared)``, so a heartbeat cannot push real types out of the numbers or make the answer large (contract 32)."""
+    by_type = {row["type"]: row for row in type_rows}
+    undeclared = sum(1 for row in type_rows if row["type"] != OTHER_UNDECLARED_TYPE and not declared(row["type"]))
+    for type_, published in peer_types.items():
+        row = by_type.get(type_)
+        if row is None:
+            name = type_
+            if not declared(type_):
+                if undeclared < MAX_UNDECLARED_TYPES:
+                    undeclared += 1
+                else:
+                    name = OTHER_UNDECLARED_TYPE
+            row = by_type.get(name)
+            if row is None:
+                row = by_type[name] = {"type": name, "published": 0, "delivered": 0, "rate": 0}
+                type_rows.append(row)
+        row["published"] = min(row["published"] + published, MAX_SAFE)
+
+
+def _add_copies(others: list, rows: list, type_rows: list, group_keys: Mapping[str, Mapping[str, str]], items: Mapping[str, Any], declared: Callable[[str], bool]) -> dict:
     """What the other copies did, added to this copy's rows and totals (contract 29.1)."""
     total = sum_events(others)
+    by_key = {r["key"]: r for r in rows}
+    by_group: dict[str, dict] = {}
+    for r in rows:
+        if r.get("group") and r["kind"] == "handler":
+            by_group.setdefault(r["group"], r)
     for g in total["groups"].values():
         at = group_keys.get(g["group"])
-        row = next((r for r in rows if r["key"] == at["key"]), None) if at else next((r for r in rows if r.get("group") == g["group"] and r["kind"] == "handler"), None)
+        row = by_key.get(at["key"]) if at else by_group.get(g["group"])
         if row is not None:
-            row["delivered"] += g["delivered"]
-            row["failed"] += g["failed"]
-            row["retried"] += g["retried"]
-            row["deadLettered"] += g["dead"]
+            row["delivered"] = min(row["delivered"] + g["delivered"], MAX_SAFE)
+            row["failed"] = min(row["failed"] + g["failed"], MAX_SAFE)
+            row["retried"] = min(row["retried"] + g["retried"], MAX_SAFE)
+            row["deadLettered"] = min(row["deadLettered"] + g["dead"], MAX_SAFE)
         elif at is not None:
             item = items.get(at["key"])
             rows.append({
                 "key": at["key"], "kind": "handler", "source": at["source"], "group": g["group"], **({"title": item["title"]} if item and item.get("title") else {}),
                 "delivered": g["delivered"], "failed": g["failed"], "retried": g["retried"], "deadLettered": g["dead"], "pending": 0, "inFlight": 0, "dead": 0, "rate": 0,
             })
-    for type_, published in total["types"].items():
-        row = next((t for t in type_rows if t["type"] == type_), None)
-        if row is not None:
-            row["published"] += published
-        else:
-            type_rows.append({"type": type_, "published": published, "delivered": 0, "rate": 0})
+    add_peer_types(type_rows, total["types"], declared)
     return {"published": total["published"], "delivered": total["delivered"], "failed": total["failed"]}
 
 
@@ -201,13 +222,13 @@ async def event_stats(ctx: StatsContext, query: Mapping[str, Any]) -> dict:
         # One other copy: its heartbeat is all that is known, the backlog is the transport's and is shared
         rows_out, types_out = [], []
         own = {"published": 0, "delivered": 0, "failed": 0}
-        added = _add_copies([other], rows_out, types_out, group_keys, items)
+        added = _add_copies([other], rows_out, types_out, group_keys, items, ctx.declared)
         for r in rows_out:
             g = gauges.get(r["key"])
             if g is not None:
                 r.update({"pending": g["pending"], "inFlight": g["inFlight"], "dead": g["dead"]})
     elif copy is None and ctx.copies is not None:
-        added = _add_copies(ctx.copies.heartbeats()[1:], rows_out, types_out, group_keys, items)
+        added = _add_copies(ctx.copies.heartbeats()[1:], rows_out, types_out, group_keys, items, ctx.declared)
     total_gauges = {"pending": 0, "inFlight": 0, "dead": 0}
     for g in gauges.values():
         for name in total_gauges:
@@ -222,7 +243,8 @@ async def event_stats(ctx: StatsContext, query: Mapping[str, Any]) -> dict:
         "enabled": True, "instanceId": other["instanceId"] if other is not None else ctx.bus.instance_id, "instances": instances,
         **({"copies": 1 if copy else len(ctx.copies.heartbeats())} if ctx.copies is not None else {}), "since": iso(stats.since),
         "totals": {
-            "published": own["published"] + added["published"], "delivered": own["delivered"] + added["delivered"], "failed": own["failed"] + added["failed"],
+            "published": min(own["published"] + added["published"], MAX_SAFE), "delivered": min(own["delivered"] + added["delivered"], MAX_SAFE),
+            "failed": min(own["failed"] + added["failed"], MAX_SAFE),
             **total_gauges, "socketsSent": 0 if other is not None else stats.sockets_sent, "socketsDropped": 0 if other is not None else stats.sockets_dropped,
             "connections": 0 if other is not None else ctx.connections(),
             "rates": {"published": 0, "delivered": 0, "failed": 0} if other is not None else t["rates"], "scheduled": sum(scheduled.values()),
