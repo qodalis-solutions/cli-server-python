@@ -99,9 +99,13 @@ class CliIdentityPlugin:
             self._open_route(route)
 
     def on_mount(self, server: Any) -> None:
-        """Opens the public routes on the server's gate (its live ``public_cli_routes`` list)."""
+        """Opens the public routes on the server's gate (its live ``public_cli_routes`` list); lists each sign-in provider in the health list."""
         if not self.active:
             return
+        services = getattr(getattr(server, "builder", None), "plugin_services", None)
+        if services is not None:
+            # Each sign-in provider is listed in the health list (``identity:<provider id>``, contract 37)
+            self.service.set_health_services(services)
         routes = getattr(server, "public_cli_routes", None)
         if isinstance(routes, list):
             self._server_routes = routes
@@ -131,6 +135,7 @@ class CliIdentityPlugin:
                 pass
 
     def dispose(self) -> None:
+        self.service.clear_health()
         if self._unsubscribe is not None:
             self._unsubscribe()
             self._unsubscribe = None

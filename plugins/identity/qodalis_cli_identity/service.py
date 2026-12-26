@@ -11,6 +11,7 @@ from collections import deque
 from dataclasses import dataclass
 from typing import Any, Callable, Optional, Union
 
+from qodalis_cli_server_abstractions import register_plugin_health
 from qodalis_cli_users import AuthContext, SessionMetadata, User, UsersApiError
 from qodalis_cli_users._http import trusted_hops
 from qodalis_cli_users.permissions import ADMIN_GROUP
@@ -198,6 +199,9 @@ class IdentityService:
         self.store = store
         self._settings = settings
         self._providers: list[ICliIdentityProvider] = []
+        #: The health list (contract 37): one entry per sign-in provider, ``identity:<provider id>``.
+        self._health_services: Any = None
+        self._health_handles: dict[str, Any] = {}
         self._last_sweep = now_ms()
         import os
 
@@ -227,6 +231,26 @@ class IdentityService:
         if any(p.id == pid for p in self._providers):
             raise ValueError(f"[identity] provider already registered: {pid}")
         self._providers.append(provider)
+        self._list_health(provider)
+
+    def set_health_services(self, services: Any) -> None:
+        """Gets the server's plugin services: every provider is listed in the health list, ``unknown`` until its first profile read."""
+        self._health_services = services
+        for provider in self._providers:
+            self._list_health(provider)
+
+    def _list_health(self, provider: ICliIdentityProvider) -> None:
+        if self._health_services is None or provider.id in self._health_handles:
+            return
+        self._health_handles[provider.id] = register_plugin_health(
+            self._health_services, f"identity:{provider.id}", f"Sign-in: {provider.title}", f"{provider.title} sign-in",
+        )
+
+    def clear_health(self) -> None:
+        """Takes the entries out of the health list (the plugin stops)."""
+        for handle in self._health_handles.values():
+            handle.unregister()
+        self._health_handles.clear()
 
     def registered(self) -> list[ICliIdentityProvider]:
         """Every registered provider, in registration order."""
@@ -399,12 +423,16 @@ class IdentityService:
             try:
                 raw = await provider.profile(ProfileContext(self._redirect_uri(request, provider_id), query, attempt.verifier))
                 profile = _normalize_profile(raw)
+                self._health_report(provider_id, None)
             except IdentityProviderError as exc:
+                # A refusal about the person (a code they cannot use) says the provider answered; anything else is the provider failing
+                self._health_report(provider_id, exc if exc.code == "provider_error" or exc.code not in IDENTITY_ERROR_CODES else None)
                 if exc.code in IDENTITY_ERROR_CODES:
                     return await failed(exc.code)
                 self.logger.error("[identity] %s: the profile could not be read: %s", provider_id, exc)
                 return await failed("provider_error")
             except Exception as exc:  # noqa: BLE001
+                self._health_report(provider_id, exc)
                 self.logger.error("[identity] %s: the profile could not be read: %s", provider_id, exc)
                 return await failed("provider_error")
             if attempt.mode == "link":
@@ -416,6 +444,15 @@ class IdentityService:
                 return await failed("provider_error")
             except Exception:  # noqa: BLE001
                 return CallbackResult(with_query(return_to, {"identityError": "provider_error"}), clear)
+
+    def _health_report(self, provider_id: str, error: Optional[BaseException]) -> None:
+        handle = self._health_handles.get(provider_id)
+        if handle is None:
+            return
+        if error is None:
+            handle.ok()
+        else:
+            handle.failing(str(error) or type(error).__name__)
 
     async def get_user_by_id(self, user_id: str) -> Optional[User]:
         user = await self.users.user_store.get_user(user_id)
