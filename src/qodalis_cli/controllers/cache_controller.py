@@ -18,7 +18,7 @@ MANAGE = "cache:manage"
 MAX_VALUE_CHARS = 4096
 
 
-def create_cache_router(cache: CliCache, audit: Optional[Callable[[str, str], None]] = None) -> APIRouter:
+def create_cache_router(cache: CliCache, audit: Optional[Callable[[str, str], None]] = None, copy: str = "") -> APIRouter:
     router = APIRouter()
 
     def can(request: Request, permission: str) -> bool:
@@ -123,7 +123,7 @@ def create_cache_router(cache: CliCache, audit: Optional[Callable[[str, str], No
             cleared = max(0, before - after)
             if audit:
                 audit("cache.clear", f"{actor(request)}: registered {name} (this copy only): {cleared} cleared")
-            return {"deleted": cleared}
+            return {"cleared": True, "copy": copy, "deleted": cleared}
         target = store_of(body)
         if isinstance(target, JSONResponse):
             return target

@@ -1345,7 +1345,7 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
             prefix="/api/v1/qcli/events",
         )
         # The cache: stats and keys need cache:read; values and clearing cache:manage (checked per route)
-        app.include_router(create_cache_router(cache, audit=audit_event), prefix="/api/v1/qcli/cache")
+        app.include_router(create_cache_router(cache, audit=audit_event, copy=instance_id), prefix="/api/v1/qcli/cache")
 
         if opts.base_path != "/api/v1/qcli":
             app.include_router(router, prefix=opts.base_path)
