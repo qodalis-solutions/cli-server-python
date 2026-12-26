@@ -14,12 +14,6 @@ ADMIN_EVENTS: list[CliEventDeclaration] = [
         triggers=False,
     ),
     CliEventDeclaration(
-        'log:remote', "A warning or error line of another copy of the server, forwarded so the logs page shows it with the copy's name (at most 20 per second per copy)", 'Admin',
-        audience='internal',
-        triggers=False,
-        history=False,
-    ),
-    CliEventDeclaration(
         'console:extensions-changed', 'A Console plugin was installed, updated or removed', 'Admin',
         audience={'permission': 'admin:access'},
         schema=event_fields({'action': 'string', 'name': 'string', 'version': 'string', 'id': 'string', 'previousVersion': 'string'}),
