@@ -57,10 +57,11 @@ from qodalis_cli_server_abstractions import (
     ICliAttentionProvider,
     cli_event_bus_with_source,
     CliServiceHealth,
+    HEALTH_SERVICE,
     DATA_EXPLORER_SERVICE,
 )
 from qodalis_cli_server_abstractions.events import EVENTS_SUBSCRIBERS_SERVICE, CliEventPublishOptions, CliEventSubscribeOptions
-from qodalis_cli_server_abstractions.config import create_custom_config_provider
+from qodalis_cli_server_abstractions.config import create_custom_config_provider, describe_cli_config_store, describe_cli_config_store_name
 from qodalis_cli_filesystem.providers.os_provider import OsFileStorageProvider, OsProviderOptions
 
 from .controllers import create_cli_router, create_cli_version_router
@@ -97,6 +98,7 @@ from .mcp import (
     create_mcp_router,
     resolve_mcp_options,
 )
+from .health_descriptions import describe_cache_store, describe_event_transport
 from .config.config_reloader import CONFIG_RELOAD_HEALTH_ID, CONFIG_RELOAD_TITLE, ConfigReloader, ConfigReloaderOptions
 from .config import (
     CliConfigCommandProcessor,
@@ -953,7 +955,6 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
     # The event types the core and the plugins publish (plugin service ``events.catalog``)
     event_catalog = CliEventCatalog(lambda message: logger.warning("[events] %s", message))
     event_catalog.add("core", CORE_EVENT_DECLARATIONS)
-    # The service ``events`` appears in the health list only once the transport failed (and is ok again after it recovered)
     events_failing = [False]
 
     class _EventsHealth:
@@ -1061,6 +1062,15 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
     custom_event_types.on_changed = changed_types
     event_bus.subscribe("events:types-changed", lambda _event: reload_custom_types(), CliEventSubscribeOptions(title="Reloads the custom event types", system=True))
 
+    def _register_config_health() -> bool:
+        """Lists the settings store (contract 37) when settings are kept in one; not while they stay in memory."""
+        if not builder.config_registry.has_default_store:
+            return False
+        builder.service_health.register(
+            "config", "Settings store", describe_cli_config_store_name(describe_cli_config_store(builder.config_registry.default_store)),
+        )
+        return True
+
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         shell_session_manager.log_startup()
@@ -1072,14 +1082,34 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
             await server_ref[0].builder.server_plugins.ready()
         if server_ref:
             # Apply the stored settings before serving (a store that cannot be read fails startup)
-            await server_ref[0].builder.config.ready()
+            try:
+                await server_ref[0].builder.config.ready()
+            except Exception as exc:  # noqa: BLE001
+                if _register_config_health():
+                    builder.service_health.report_failure("config", exc)
+                raise
         # The plugins that load after the server started may set the transport: wait for them, then attach the bus to it
         if wanted_transport in ("database", "rabbitmq") and event_bus.transport_name != wanted_transport:
             raise RuntimeError(f"events.transport is {wanted_transport} but no plugin provides that transport: mount the events-{wanted_transport} plugin")
-        await event_bus.start()
+        try:
+            await event_bus.start()
+        except Exception as exc:  # noqa: BLE001
+            builder.service_health.register("events", "Events", describe_event_transport(event_bus.transport))
+            _EventsHealth().failing(str(exc) or type(exc).__name__)
+            raise
+        # The start is the first check: ``events`` is listed with its transport as soon as it started (contract 37)
+        builder.service_health.register("events", "Events", describe_event_transport(event_bus.transport))
+        if not events_failing[0]:
+            builder.service_health.report_ok("events")
         if wanted_cache_backend in ("redis", "hybrid") and cache.store.name != wanted_cache_backend:
             raise RuntimeError(f"cache.backend is {wanted_cache_backend} but no plugin provides that store: mount the cache-redis plugin")
         await cache.start(instance_id, event_bus.system_view("cache"), transport_shared=lambda: event_bus.transport_name != "memory")
+        builder.service_health.register("cache", "Cache", describe_cache_store(cache.store))
+        if not cache_failing[0]:
+            builder.service_health.report_ok("cache")
+        # Settings kept in a store (not in memory): listed with the store in use, ok once the store was read (``config.ready()`` above)
+        if _register_config_health():
+            builder.service_health.report_ok("config")
         copies.start()
         remote_logs.start()
         reload_task = asyncio.ensure_future(_reload_custom_types_every_minute())
@@ -1152,6 +1182,9 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
     builder = CliBuilder(registry)
     builder.app_info = CliAppInfo.resolve(opts.app)
     builder.instance_id = instance_id
+    # ``events`` and ``cache`` are in the health list from the start (contract 37); a transport or store that fails turns them to failing, and ok again after it recovered
+    builder.service_health.register("events", "Events")
+    builder.service_health.register("cache", "Cache")
 
     # Settings saved on another copy are read again here (contract 35.2); the admin plugin does the same for the Console plugins' settings
     config_reload_failing = [False]
@@ -1164,6 +1197,7 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
 
         def failing(self, message: str) -> None:
             config_reload_failing[0] = True
+            builder.service_health.register(CONFIG_RELOAD_HEALTH_ID, "Settings reload")
             builder.service_health.report_failure(CONFIG_RELOAD_HEALTH_ID, message)
 
     config_reloader = ConfigReloader(ConfigReloaderOptions(
@@ -1244,6 +1278,8 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
     builder.plugin_services.set(EVENTS_SUBSCRIBERS_SERVICE, event_subscribers)
     # Plugins get the cache without its local view and the server's own namespaces; the host keeps the whole of it (``result.cache``)
     builder.plugin_services.set(CACHE_SERVICE, CliCachePluginService(cache))
+    # Plugins list what they depend on outside the process in the health list (contract 37): ``register_plugin_health(services, id, name, description)``
+    builder.plugin_services.set(HEALTH_SERVICE, builder.service_health)
     # The attention list is this machine's health: kept in the process-memory cache, one computation at a time (contract 35.5)
     builder.attention.use_cache(lambda: cache.local.namespace("attention"))
     # Notifications: set up before the host's code (configure) and the plugins publish

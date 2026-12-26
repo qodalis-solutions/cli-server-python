@@ -307,6 +307,11 @@ class CliEventBus:
         t._stopped = False  # type: ignore[attr-defined]
 
     @property
+    def transport(self) -> Any:
+        """The transport in use (a transport plugin may replace the memory one while mounting)."""
+        return self._transport
+
+    @property
     def transport_name(self) -> str:
         return self._transport.name
 

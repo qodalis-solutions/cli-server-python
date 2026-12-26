@@ -31,13 +31,16 @@ __all__ = [
     "CLI_ATTENTION_LEVELS",
     "CLI_SERVICE_ERROR_MAX_LENGTH",
     "CLI_SERVICE_STATES",
+    "HEALTH_SERVICE",
     "CliAppInfo",
     "CliAttentionItem",
     "CliAttentionService",
+    "CliPluginHealthHandle",
     "CliServiceHealth",
     "ICliAttentionProvider",
     "iso_time",
     "normalize_time",
+    "register_plugin_health",
 ]
 
 #: Environment fallbacks of the app info (read once at start): a Docker build arg is enough.
@@ -177,6 +180,11 @@ class CliServiceHealth:
             if description is not None:
                 service.description = description
 
+    def unregister(self, service_id: str) -> None:
+        """Forgets a service (a plugin that stopped, a provider that was removed); an unknown id changes nothing."""
+        with self._lock:
+            self._services.pop(_id(service_id), None)
+
     def report_ok(self, service_id: str) -> None:
         now = self._clock()
         with self._lock:
@@ -244,6 +252,47 @@ class CliServiceHealth:
             "checks24h": sum(b[0] for b in live),
             "failures24h": sum(b[1] for b in live),
         }
+
+
+#: The plugin service that holds the registry (:class:`CliServiceHealth`): ``services.get(HEALTH_SERVICE)``.
+HEALTH_SERVICE = "health"
+
+
+class CliPluginHealthHandle:
+    """One entry of the health list as a plugin holds it: ``ok()`` after a successful use, ``failing(error)`` after a failed
+    one, ``unregister()`` when the plugin stops.  Does nothing without a registry."""
+
+    def __init__(self, health: Optional[CliServiceHealth], service_id: str) -> None:
+        self._health = health
+        self._id = service_id
+
+    def ok(self) -> None:
+        if self._health is not None:
+            self._health.report_ok(self._id)
+
+    def failing(self, error: Any = None) -> None:
+        if self._health is not None:
+            self._health.report_failure(self._id, error)
+
+    def unregister(self) -> None:
+        if self._health is not None:
+            self._health.unregister(self._id)
+
+
+def register_plugin_health(services: Any, service_id: str, name: str, description: Optional[str] = None) -> CliPluginHealthHandle:
+    """Lists something the plugin depends on outside the process in the server's health list (contract 37): registered now
+    with a name and a description, ``unknown`` until the first ``ok()`` or ``failing()``.  Without a registry (a test that
+    mounts the plugin alone) the handle does nothing.  Ids are stable and short: ``<plugin>`` or ``<plugin>:<what>``.
+    ``services`` is ``builder.plugin_services`` (or ``None``)."""
+    health = None
+    if services is not None:
+        try:
+            health = services.get(HEALTH_SERVICE)
+        except Exception:  # noqa: BLE001
+            health = None
+    if health is not None:
+        health.register(service_id, name, description)
+    return CliPluginHealthHandle(health, service_id)
 
 
 def _id(service_id: Any) -> str:
