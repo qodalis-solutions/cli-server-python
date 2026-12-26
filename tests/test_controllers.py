@@ -6,6 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from qodalis_cli.create_cli_server import create_cli_server, CliServerOptions
+from qodalis_cli.version import server_version
 
 from .conftest import (
     EchoProcessor,
@@ -52,7 +53,7 @@ class TestVersionEndpoints:
         resp = client.get("/api/v1/qcli/version")
         assert resp.status_code == 200
         data = resp.json()
-        assert data["version"] == "1.0.0"
+        assert data["version"] == server_version()
 
 
 # ---------------------------------------------------------------------------
