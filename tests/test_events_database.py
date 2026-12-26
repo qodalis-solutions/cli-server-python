@@ -66,7 +66,7 @@ class PostgresBackend(Backend):
         prefix = f"T{os.urandom(3).hex()}"
 
         async def cleanup() -> None:
-            for table in [*reversed(EVENTS_TABLES), "MigrationRuns", "Migrations"]:
+            for table in [*reversed(EVENTS_TABLES), "ScheduledEvents", "MigrationRuns", "Migrations"]:
                 await pools[0].execute(f'DROP TABLE IF EXISTS "{prefix}{table}"')
             for pool in pools:
                 await pool.close()
