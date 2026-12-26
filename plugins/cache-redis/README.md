@@ -43,24 +43,41 @@ Tests need a Redis: `docker run --rm -d -p 56381:6379 redis:7` and `QCLI_TEST_RE
 (the restart and idle-health tests also need `QCLI_TEST_REDIS_CONTAINER`, the name of that container; the `maxmemory` test changes the Redis's `maxmemory` while it runs, so
 give it a Redis of its own).
 
-## When Redis is slow, restarts or hangs
+## Redis: what happens when it is down or slow
 
 Measured with three copies of the server on one Redis (200 requests in flight, 100,000 keys; a restart, and `docker pause` for 20 seconds):
 
 - **The cache fails soft.** A read that cannot reach Redis is a miss, a write is dropped, `get_or_create` runs the factory and serves the caller uncached; no request
-  fails. The `cache` health entry turns `failing` at the first failed call and `ok` again by itself within a few seconds of Redis answering (the cache pings it
-  every 2, 5, 10, then 30 seconds while it is failing, so a quiet server does not stay `failing`). In hybrid mode a delete Redis refused is retried with backoff and
-  announced all the same.
-- **A Redis that hangs, not refuses,** costs each cache call 2 seconds (the socket timeout), then it is a miss. Routes that do not use the cache are not slowed
-  (`/status/live` answered in under 0.1 s throughout), and nothing blocks the event loop: every Redis call is `redis.asyncio`.
-- **At most 100 connections per process** (`max_connections`); a call beyond them waits up to 5 seconds for a free one instead of failing (redis-py's own default pool
-  raises at the 101st). Size `maxclients` of the Redis for copies × 100.
-- **Redis evicting keys** (`maxmemory` with `allkeys-lru`) is safe but not free: an evicted entry is a miss; an evicted **tag set** leaves its entries in Redis until
-  their own expiry, so `delete_by_tag` no longer removes them (it answers 0). Give the cache's Redis enough memory, or short TTLs on tagged entries, or
-  `noeviction` (writes then fail soft instead). An evicted step-cache key (`flows.steps-key:key`) makes the next copy that needs it create a new one: the old
-  entries are never found again, nothing else happens.
-- **Several copies and one missing key** (`get_or_create`): one run of the factory per key (the in-process single flight and the Redis lock); only a Redis that cannot be
-  reached lets every copy run it once.
+  fails. In hybrid mode a delete Redis refused is retried with backoff and announced all the same.
+- **Every command gets 2 seconds** (the socket timeout; `command_timeout_ms` of the settings store) and one connection attempt per call. A Redis that hangs (a paused
+  container, a dropped network) or refuses connections fails the call; nothing waits for ever. Routes that do not use the cache are not slowed (`/status/live`
+  answered in under 0.1 s throughout), and nothing blocks the event loop: every Redis call is `redis.asyncio`.
+- **Fail fast.** After a command was not answered (a timeout) or the connection was refused, the store answers "unavailable" **at once for 1 second** (nothing reaches
+  Redis; the error is a `ConnectionError`), then the next call asks Redis again. A `get_or_create` on an unavailable store runs the factory and returns its value without
+  storing it: one timeout at most, never one per step (read, lock, write). A reply of Redis itself (`WRONGTYPE`, a script error) does not open the window. The cache store
+  and the settings store both have it (option `breaker_seconds` of `RedisCacheStore`, `fail_fast_seconds` of `CliRedisConfigStore`; 0 turns it off).
+- **A timeout of the client library is a failed store**, never the caller's cancellation: the request is answered (a miss, the factory's value), not failed.
+- **Health.** `cache` (and `config`) is `failing` while Redis does not answer and turns `ok` only when Redis answered a ping: a hit answered from the hybrid's memory, or
+  a delete Redis refused, does not count. While failing, the server **pings every 5 seconds** until Redis answers, so an idle server recovers by itself. The ping stops
+  with the server.
+- **Settings while the store cannot be reached**: the config routes (`GET`/`PATCH /api/v1/qcli/config/...`) answer **503** `{"error": "the settings store (Redis) cannot
+  be reached: ...", "code": "store_unavailable"}`, not 500; reads the copy answers from its own state keep working, and other copies catch up when Redis is back (the
+  5-minute version comparison or the next `config:changed`).
+- **The pool waits.** At most 100 connections per process for the cache (32 for the settings, `max_connections`); a call beyond them waits up to 5 seconds (settings: the
+  command timeout) for a free one instead of failing (redis-py's own default pool raises at the 101st). Size `maxclients` of the Redis for copies x 132.
+- **One call per cached flow step.** A flow step with the `cache` option calls through `get_or_create` with the store's lock for its entry key: concurrent first runs of one
+  key (in one copy or in several copies of one Redis) make **one** call and the others answer its stored result (`cached: true`). A call that fails is not stored: the next
+  waiter calls. The wait is bounded by the step's own timeout; with the store unavailable the step calls without the lock. A debug run only reads.
+- **Limits to know**:
+  - An evicted tag set (`maxmemory` with `allkeys-lru`) leaves its entries until they expire, so a delete by tag finds nothing more (it answers 0). Use `noeviction`, or
+    `volatile-*` (every cache key has a TTL), and size `maxmemory` for the entries plus the tag sets. An evicted step-cache key (`flows.steps-key:key`) makes the next copy
+    that needs it create a new one: the old entries are never found again, nothing else happens.
+  - The Lua scripts need a **standalone Redis** (they touch keys beyond their arguments): no Redis Cluster; a primary with replicas works.
+  - The Console's Cache tab, `cache keys` and the stats **scan the whole keyspace** and read every value: they are for people, not hot paths (O(keys) per page). A delete by
+    a tag of thousands of members is heavy for Redis' single thread.
+  - The hybrid mode **announces every replacement and delete** on the event transport, so its write throughput is bounded by that transport (about half of the Redis
+    mode's on the database transport in a write-heavy mix); with the memory transport other copies learn nothing and their memory is stale for 30 seconds at most.
+  - The 1 second of "fail at once" also hides a Redis that came back within that second; the ping and the next call after the window recover.
 
 ## Security and sharing a Redis
 
