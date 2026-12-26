@@ -30,6 +30,7 @@ from .service import FlowsService
 from .sources import FlowSources, flow_directory, flow_files, package_flows, plugin_sources_from_services
 from .steps.registry import BuiltInStepDeps, FlowStepRegistry, register_built_in_steps
 from .steps.step_cache import STEP_CACHE_NAMESPACE, step_cache_tag
+from .steps.step_cache_key import STEP_KEY_NAMESPACE, StepCacheKey
 from .store import FlowsStore
 from .subflow import SubflowService
 from .tasks.service import FlowTasksService, TaskDirectory, users_directory
@@ -370,6 +371,8 @@ class _Impl:
         #: The server's cache service as plugins get it (``[service]``, set when the plugin is mounted): step results live in its namespace ``flows.steps``.
         self.cache_service: list[Any] = [None]
         self._unregister_caches: list[Callable[[], None]] = []
+        #: Unsubscribes the handler that drops the kept key of the step cache (contract 39).
+        self.unsubscribe_step_key: Optional[Callable[[], None]] = None
 
     def register_caches(self, cache: Any) -> None:
         """The caches this plugin keeps in its own process (contract 35.4): visible and clearable, never their content."""
@@ -509,6 +512,9 @@ class _Impl:
         if getattr(self, "_unsubscribe_actions", None):
             self._unsubscribe_actions()
             self._unsubscribe_actions = None
+        if self.unsubscribe_step_key is not None:
+            self.unsubscribe_step_key()
+            self.unsubscribe_step_key = None
         if self._unregister_subscribers is not None:
             self._unregister_subscribers()
             self._unregister_subscribers = None
@@ -787,12 +793,16 @@ class CliFlowsBuilder:
         executor = _Executor() if executor_get() is not None else None
         cache_service: list[Any] = [None]
         impl.cache_service = cache_service
+        # The key the step results' entry keys are keyed with (contract 39): read once per process from the private namespace, dropped by a cache:invalidated that covers it
+        step_key = StepCacheKey(lambda: cache_service[0].namespace(STEP_KEY_NAMESPACE, private=True) if cache_service[0] is not None else None)
+        impl.unsubscribe_step_key = bus.subscribe("cache:invalidated", lambda event: step_key.invalidated(event.data), CliEventSubscribeOptions(title="Drops the kept key of the flows step cache", system=True))
         register_built_in_steps(
             registry, schedule_available=lambda: scheduler is not None,
             deps=BuiltInStepDeps(executor=executor, http={"fetch": self._fetch, "allowed_hosts": lambda: list(settings()["httpAllowedHosts"])},
                                  event_bus=bus, catalog=catalog_entry, notifications=self._notifications,
                                  # The cache service as plugins get it (set when the plugin is mounted): step results live in its namespace flows.steps
                                  step_cache=lambda: cache_service[0].namespace(STEP_CACHE_NAMESPACE, private=True) if cache_service[0] is not None else None,
+                                 step_cache_key=step_key.get,
                                  cache_service=lambda: cache_service[0], cache_namespaces=lambda: list(settings().get("cacheNamespaces") or [])))
         for step, plugin in self._host_steps:
             registry.register(step, plugin)

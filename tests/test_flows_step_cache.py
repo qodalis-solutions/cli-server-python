@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import hashlib
 import json
 from datetime import datetime, timezone
@@ -14,10 +15,11 @@ import pytest
 from qodalis_cli.cache import CliCache, CliCachePluginService
 from qodalis_cli_flows.steps.cache_invalidate import create_cache_invalidate_step
 from qodalis_cli_flows.steps.registry import BuiltInStepDeps, FlowStepRegistry, register_built_in_steps
+from qodalis_cli_flows.steps.step_cache_key import StepCacheKey
 from qodalis_cli_flows.steps.step_cache import canonical_json, step_cache_entry_key, step_cache_request, step_cache_tag, with_step_cache
 from qodalis_cli_flows.validate import FlowValidationContext, validate_definition
 from qodalis_cli_server_abstractions import CliCaller, FlowContext, FlowStepContext, FlowStepError, FlowStepPort
-from qodalis_cli_server_abstractions.cache import MemoryCacheStore
+from qodalis_cli_server_abstractions.cache import CACHE_MISS, MemoryCacheStore
 
 VECTORS = json.loads((Path(__file__).parent / "fixtures" / "2026-12-26-cache-one-mechanism-vectors.json").read_text(encoding="utf-8"))
 STEP_CACHE = VECTORS["stepCache"]
@@ -40,7 +42,7 @@ def test_the_key_of_a_cached_step_result(k):
     request = step_cache_request(k["kind"], k["config"])
     assert request == k["request"]
     assert hashlib.sha256(request.encode("utf-8")).hexdigest() == k["requestDigest"]
-    assert step_cache_entry_key(k["flowId"], k["version"], k["nodeId"], k["key"], request) == k["entryKey"]
+    assert step_cache_entry_key(k["flowId"], k["version"], k["nodeId"], k["key"], request, base64.b64decode(k["secret"], validate=True)) == k["entryKey"]
     assert k["entryKey"].endswith(f":{k['hash']}")
     assert step_cache_tag(k["flowId"]) == k["tag"]
 
@@ -74,6 +76,11 @@ def rig():
     return cache, service, service.namespace("flows.steps"), clock
 
 
+def key_of(service) -> StepCacheKey:
+    """The holder of the step cache's key over the cache service, as the flows plugin builds it."""
+    return StepCacheKey(lambda: service.namespace("flows.steps-key", private=True))
+
+
 class Logger:
     def __init__(self) -> None:
         self.warnings: list[str] = []
@@ -95,7 +102,8 @@ def ctx(config: dict, flow_id: str, node_id: str, debug: bool = False, version: 
 
 @pytest.mark.parametrize("case", STEP_CACHE["behaviour"], ids=lambda c: c["name"])
 async def test_what_a_step_stores_and_when_it_answers_from_the_cache(case):
-    _, _, steps, clock = rig()
+    _, service, steps, clock = rig()
+    stepkey = key_of(service)
     state = {"executed": 0, "next": {}}
 
     async def execute(_ctx):
@@ -113,7 +121,7 @@ async def test_what_a_step_stores_and_when_it_answers_from_the_cache(case):
             state["next"] = call["result"]
             before = state["executed"]
             try:
-                wrapped = with_step_cache(execute, lambda: steps, call.get("kind", "http"))
+                wrapped = with_step_cache(execute, lambda: steps, call.get("kind", "http"), stepkey.get)
                 result = await wrapped(ctx({**call.get("config", {}), "cache": {"key": call["key"], "ttlSeconds": call["ttlSeconds"]}}, call["flowId"], call["nodeId"], call.get("debug") is True, call.get("version", 1)))
             except FlowStepError:
                 assert call["expect"]["executed"] is True
@@ -133,7 +141,7 @@ async def test_without_a_cache_service_the_step_simply_runs_a_cache_that_fails_d
         return FlowStepPort(port="out", output={"n": state["runs"]})
 
     config = {"cache": {"key": "k", "ttlSeconds": 10}}
-    assert (await with_step_cache(execute, lambda: None)(ctx(config, "f", "n"))).output == {"n": 1}
+    assert (await with_step_cache(execute, lambda: None, "http", key_of(rig()[1]).get)(ctx(config, "f", "n"))).output == {"n": 1}
 
     class Broken:
         async def get(self, key):
@@ -142,7 +150,7 @@ async def test_without_a_cache_service_the_step_simply_runs_a_cache_that_fails_d
         async def set(self, key, value, options=None):
             raise RuntimeError("down")
 
-    wrapped = with_step_cache(execute, lambda: Broken())
+    wrapped = with_step_cache(execute, lambda: Broken(), "http", key_of(rig()[1]).get)
     c = ctx(config, "f", "n")
     assert (await wrapped(c)).output == {"n": 2}
     assert len(c.logger.warnings) == 2
@@ -220,14 +228,14 @@ def test_cache_invalidate_is_unavailable_without_a_cache_service():
 
 async def test_an_output_with_a_lone_surrogate_succeeds_and_is_simply_not_cached():
     """Review 8, finding 4: a parsed response body with ``"\\ud800"`` made the size check raise after the call had succeeded."""
-    _, _, steps, _ = rig()
+    _, service, steps, _ = rig()
     runs = {"n": 0}
 
     async def execute(_ctx):
         runs["n"] += 1
         return FlowStepPort(port="out", output={"status": 200, "body": json.loads('"\\ud800"')})
 
-    wrapped = with_step_cache(execute, lambda: steps)
+    wrapped = with_step_cache(execute, lambda: steps, "http", key_of(service).get)
     c = ctx({"cache": {"key": "k", "ttlSeconds": 10}}, "f", "n")
     result = await wrapped(c)
     assert result.port == "out" and result.output["body"] == "\ud800"
@@ -235,3 +243,77 @@ async def test_an_output_with_a_lone_surrogate_succeeds_and_is_simply_not_cached
     # not kept: the next call runs again
     assert (await wrapped(ctx({"cache": {"key": "k", "ttlSeconds": 10}}, "f", "n"))).output.get("cached") is None
     assert runs["n"] == 2
+
+
+CONFIG = {"url": "https://rates.example/eur", "cache": {"key": "EUR", "ttlSeconds": 600}}
+
+
+def counted():
+    state = {"runs": 0}
+
+    async def execute(_ctx):
+        state["runs"] += 1
+        return FlowStepPort(port="out", output={"status": 200, "n": state["runs"]})
+
+    return state, execute
+
+
+async def test_the_entry_key_carries_a_hex_hmac_not_the_sha256_of_the_old_scheme():
+    _, service, steps, _ = rig()
+    holder = key_of(service)
+    _, execute = counted()
+    await with_step_cache(execute, lambda: steps, "http", holder.get)(ctx(CONFIG, "f1", "get"))
+    secret = await holder.get()
+    expected = step_cache_entry_key("f1", 1, "get", "EUR", step_cache_request("http", CONFIG), secret)
+    assert (await steps.get(expected))["n"] == 1
+    old = "f1:1:get:" + hashlib.sha256(("EUR\u0000" + hashlib.sha256(step_cache_request("http", CONFIG).encode()).hexdigest()).encode()).hexdigest()
+    assert expected != old
+    assert await steps.get(old) is CACHE_MISS
+
+
+async def test_a_lost_key_entry_makes_a_new_key_and_the_old_results_are_never_hit_they_expire_by_their_ttl():
+    _, service, steps, clock = rig()
+    holder = key_of(service)
+    state, execute = counted()
+    wrapped = with_step_cache(execute, lambda: steps, "http", holder.get)
+    assert "cached" not in (await wrapped(ctx(CONFIG, "f1", "get"))).output
+    assert (await wrapped(ctx(CONFIG, "f1", "get"))).output["cached"] is True
+    old_key = await holder.get()
+    # the entry is lost (a clear everywhere, an eviction) and the event that says so reaches the process
+    assert await service.namespace("flows.steps-key").delete("key") is True
+    holder.invalidated({"origin": "b", "namespace": "flows.steps-key", "keys": ["flows.steps-key:key"]})
+    assert "cached" not in (await wrapped(ctx(CONFIG, "f1", "get"))).output
+    assert state["runs"] == 2
+    new_key = await holder.get()
+    assert new_key != old_key
+    # the old result is still stored, under the old key's name, and nothing reads it
+    old_name = step_cache_entry_key("f1", 1, "get", "EUR", step_cache_request("http", CONFIG), old_key)
+    assert (await steps.get(old_name))["n"] == 1
+    again = (await wrapped(ctx(CONFIG, "f1", "get"))).output
+    assert again["n"] == 2 and again["cached"] is True
+    clock.now += 601_000
+    assert await steps.get(old_name) is CACHE_MISS
+
+
+async def test_a_key_that_cannot_be_had_never_fails_the_step_and_never_reaches_the_log_the_step_runs_uncached():
+    state, execute = counted()
+
+    async def down():
+        raise RuntimeError("the cache is down")
+
+    wrapped = with_step_cache(execute, lambda: object(), "http", down)
+    c = ctx(CONFIG, "f1", "get")
+    assert (await wrapped(c)).output["n"] == 1
+    assert (await wrapped(c)).output["n"] == 2
+    assert len(c.logger.warnings) == 2
+    assert "the cache is down" in "\n".join(c.logger.warnings)
+    assert state["runs"] == 2
+
+
+async def test_without_a_key_function_the_option_is_ignored():
+    _, _, steps, _ = rig()
+    state, execute = counted()
+    wrapped = with_step_cache(execute, lambda: steps)
+    await wrapped(ctx(CONFIG, "f1", "get"))
+    assert (await wrapped(ctx(CONFIG, "f1", "get"))).output["n"] == 2
+    assert state["runs"] == 2

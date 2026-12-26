@@ -144,6 +144,8 @@ class BuiltInStepDeps:
     notifications: Optional[Callable[[], Any]] = None
     #: The view of the cache namespace ``flows.steps`` that keeps step results (the ``cache`` option of ``action.http`` and ``action.command``); ``None``: the option is ignored.
     step_cache: Optional[Callable[[], Any]] = None
+    #: The key the step results' entry keys are keyed with (contract 39), an async callable answering bytes; without it the ``cache`` option is ignored.
+    step_cache_key: Optional[Callable[[], Any]] = None
     #: The server's cache service for the ``cache.invalidate`` step; the type is unavailable without it.
     cache_service: Optional[Callable[[], Any]] = None
     #: The plugin option ``cacheNamespaces``.
@@ -316,8 +318,12 @@ def register_built_in_steps(registry: FlowStepRegistry, schedule_available: Opti
         from .step_cache import with_step_cache
 
         step_cache = lambda: deps.step_cache() if deps.step_cache is not None else None  # noqa: E731
-        attach("action.command", deps.executor is not None, "the server has no command executor (commands.executor)", lambda: with_step_cache(create_command_step(deps.executor), step_cache, "command"))
-        attach("action.http", deps.http is not None, "the HTTP step is not configured", lambda: with_step_cache(create_http_step(deps.http["allowed_hosts"], deps.http.get("fetch")), step_cache, "http"))
+
+        async def step_key() -> Any:
+            return await deps.step_cache_key() if deps.step_cache_key is not None else None
+
+        attach("action.command", deps.executor is not None, "the server has no command executor (commands.executor)", lambda: with_step_cache(create_command_step(deps.executor), step_cache, "command", step_key))
+        attach("action.http", deps.http is not None, "the HTTP step is not configured", lambda: with_step_cache(create_http_step(deps.http["allowed_hosts"], deps.http.get("fetch")), step_cache, "http", step_key))
         # The cache service may come up after the types are registered: the type follows it
         invalidate = registry.get("cache.invalidate")
         if invalidate is not None:

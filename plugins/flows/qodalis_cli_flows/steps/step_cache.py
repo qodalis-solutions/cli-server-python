@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import hmac
 from decimal import Decimal
 from typing import Any, Awaitable, Callable, Optional
 
@@ -157,11 +158,12 @@ def step_cache_request(kind: str, config: dict[str, Any]) -> str:
     return canonical_json({"method": method if isinstance(method, str) and method else "GET", "url": _js_text(url), "headers": headers, "body": config.get("body")})
 
 
-def step_cache_entry_key(flow_id: str, version: int, node_id: str, key: str, request: str) -> str:
-    """The entry key inside the namespace: ``<flowId>:<version>:<nodeId>:<sha256 hex of (the rendered key, a NUL byte, the sha256 hex of the request's canonical
-    JSON)>``, all as UTF-8.  ``version`` is the flow version the run executes (0 for a draft); so a rotated secret, another URL or an edited draft never reads
-    another request's result (contract 36)."""
-    digest = _sha256(key + "\u0000" + _sha256(request))
+def step_cache_entry_key(flow_id: str, version: int, node_id: str, key: str, request: str, secret: bytes) -> str:
+    """The entry key inside the namespace: ``<flowId>:<version>:<nodeId>:<lower case hex of HMAC-SHA-256>`` (contract 39).  The HMAC's key is the 32 bytes of
+    the step cache's key (``secret``, see :class:`StepCacheKey`); its message is the UTF-8 bytes of the rendered key, a NUL byte, and the sha256 hex of the
+    request's canonical JSON.  ``version`` is the flow version the run executes (0 for a draft); so a rotated secret, another URL or an edited draft never
+    reads another request's result (contract 36), and nobody who can only read the cache's key names can work out what a request was."""
+    digest = hmac.new(secret, _utf8(key + "\u0000" + _sha256(request)), hashlib.sha256).hexdigest()
     return f"{flow_id}:{version}:{node_id}:{digest}"
 
 
@@ -170,23 +172,33 @@ def step_cache_tag(flow_id: str) -> str:
     return f"flow:{flow_id}"
 
 
-def with_step_cache(execute: Callable[[FlowStepContext], Awaitable[Any]], cache: Callable[[], Optional[Any]], kind: str = "http") -> Callable[[FlowStepContext], Awaitable[Any]]:
+def with_step_cache(execute: Callable[[FlowStepContext], Awaitable[Any]], cache: Callable[[], Optional[Any]], kind: str = "http",
+                    key: Optional[Callable[[], Awaitable[Optional[bytes]]]] = None) -> Callable[[FlowStepContext], Awaitable[Any]]:
     """Wraps the executor of ``action.http`` and ``action.command`` with the ``cache: { key, ttlSeconds }`` option: a hit skips the call and answers the stored
     output with ``cached: true``; a success with an output (not absent, not null) of at most 256 KB is stored under the key and the flow's tag.  A debug run reads but never stores.  A cache that
-    fails never fails the step; without a cache service the step just runs.  ``cache`` answers the view of the namespace ``flows.steps``."""
+    fails never fails the step; without a cache service the step just runs.  ``cache`` answers the view of the namespace ``flows.steps``; ``key`` the key the entry
+    keys are keyed with (contract 39): without it, or when it fails, the step just runs, uncached."""
 
     async def wrapped(ctx: FlowStepContext) -> Any:
         spec = ctx.config.get("cache")
         view = cache()
         if not isinstance(spec, dict) or view is None:
             return await execute(ctx)
-        key = spec.get("key") if isinstance(spec.get("key"), str) else None
+        rendered = spec.get("key") if isinstance(spec.get("key"), str) else None
         ttl_raw = spec.get("ttlSeconds")
         ttl = min(ttl_raw, STEP_CACHE_MAX_TTL_SECONDS) if isinstance(ttl_raw, (int, float)) and not isinstance(ttl_raw, bool) and float(ttl_raw).is_integer() and ttl_raw >= 1 else None
-        if key is None or ttl is None:
+        if rendered is None or ttl is None:
+            return await execute(ctx)
+        secret: Optional[bytes] = None
+        if key is not None:
+            try:
+                secret = await key()
+            except Exception as err:  # noqa: BLE001
+                _warn(ctx, f"flows: reading the key of the step cache failed: {err}")
+        if secret is None:
             return await execute(ctx)
         try:
-            entry_key = step_cache_entry_key(ctx.flow["id"], ctx.flow.get("version") or 0, ctx.node_id, key, step_cache_request(kind, ctx.config))
+            entry_key = step_cache_entry_key(ctx.flow["id"], ctx.flow.get("version") or 0, ctx.node_id, rendered, step_cache_request(kind, ctx.config), secret)
         except TypeError as err:
             _warn(ctx, f"flows: the step cache key could not be built: {err}")
             return await execute(ctx)
