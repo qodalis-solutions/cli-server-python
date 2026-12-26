@@ -256,47 +256,55 @@ async def test_two_servers_on_a_shared_transport_a_delete_on_one_clears_the_othe
 # --- a lost announcement is visible (contract 36) ---
 
 
-class BrokenBus:
-    """A bus whose publish always fails, as when the transport is down."""
-
-    async def publish(self, *args, **kwargs):
-        raise RuntimeError("the transport is down")
-
-    def subscribe(self, *args, **kwargs):
-        return lambda: None
-
-
-async def broken_cache(shared: bool = True):
+async def broken_cache(stack, shared: bool = True):
+    """A cache on the REAL bus, over a transport whose publish fails (the bus swallows that error for an ordinary publish)."""
     clock = {"now": 1_000_000.0}
     warnings: list[str] = []
+    transport = HubTransport(Hub())
+    bus = CliEventBus(instance_id="copy-a", transport=transport)
+    await bus.start()
+    stack.push_async_callback(bus.stop)
     cache = CliCache(MemoryCacheStore(), now=lambda: clock["now"], warn=warnings.append)
-    await cache.start("copy-a", BrokenBus(), transport_shared=lambda: shared)
-    return cache, warnings, clock
+    await cache.start("copy-a", bus.system_view("cache"), transport_shared=lambda: shared)
+    stack.push_async_callback(cache.stop)
+    return cache, warnings, clock, transport, bus
 
 
-async def test_every_announcement_that_could_not_be_published_is_counted_in_the_stats_and_warned_about_once_a_minute():
-    cache, warnings, clock = await broken_cache()
+async def test_every_announcement_that_could_not_be_published_is_counted_in_the_stats_and_warned_about_once_a_minute(stack):
+    cache, warnings, clock, transport, bus = await broken_cache(stack)
     await cache.set("x:k", 1)
-    assert (await cache.statistics()).announce_failures == 0
+    await cache.delete("x:k")
+    assert (await cache.statistics()).announce_failures == 0 and warnings == []
+    transport.refuse = True
     await cache.delete("x:k")
     await cache.delete("x:k")
     await cache.delete_by_tag("x:t")
     stats = await cache.statistics()
     assert stats.announce_failures == 3 and stats.to_dict()["announceFailures"] == 3
-    assert len(warnings) == 1 and "the transport is down" in warnings[0]
+    assert len(warnings) == 1 and "broker down" in warnings[0]
     clock["now"] += 61_000
     await cache.delete("x:k")
     assert len(warnings) == 2
     assert (await cache.statistics()).announce_failures == 4
-    await cache.stop()
 
 
-async def test_a_copy_that_announces_nothing_counts_nothing():
-    cache, warnings, _ = await broken_cache(shared=False)
+async def test_a_failed_announcement_is_dropped_not_retried_when_the_transport_is_back(stack):
+    cache, _, _, transport, bus = await broken_cache(stack)
+    seen: list = []
+    bus.subscribe("cache:invalidated", lambda e: seen.append(e.data))
+    transport.refuse = True
+    await cache.delete("x:k")
+    transport.refuse = False
+    await cache.delete("x:other")
+    assert [d["keys"] for d in seen] == [["x:other"]]
+
+
+async def test_a_copy_that_announces_nothing_counts_nothing(stack):
+    cache, warnings, _, transport, _ = await broken_cache(stack, shared=False)
+    transport.refuse = True
     await cache.delete("x:k")
     stats = await cache.statistics()
     assert stats.announce_failures == 0 and stats.to_dict()["announceFailures"] == 0 and warnings == []
-    await cache.stop()
 
 
 # --- a store swapped while the copies run (review 8, finding 1) ---
