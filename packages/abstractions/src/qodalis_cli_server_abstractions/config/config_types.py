@@ -411,15 +411,20 @@ class CliConfigError(Exception):
         message: str,
         errors: Optional[CliConfigErrors] = None,
         version: Optional[str] = None,
+        code: Optional[str] = None,
     ) -> None:
         super().__init__(message)
         self.status = status
         self.message = message
         self.errors = errors
         self.version = version
+        #: A stable machine-readable code (``store_unavailable``), next to the message.
+        self.code = code
 
     def to_dict(self) -> dict[str, Any]:
         body: dict[str, Any] = {"error": self.message}
+        if self.code:
+            body["code"] = self.code
         if self.errors:
             body["errors"] = dict(self.errors)
         if self.version is not None:
@@ -428,10 +433,10 @@ class CliConfigError(Exception):
 
 
 class CliConfigStoreUnavailableError(CliConfigError):
-    """The store behind a provider cannot be reached (a Redis or a database that is down, or does not answer in time): the API answers 503, not a server error."""
+    """The store behind a provider cannot be reached (a Redis or a database that is down, or does not answer in time): the API answers 503 ``{"error", "code": "store_unavailable"}``, not a server error (contract 40)."""
 
-    def __init__(self, message: str = "the config store cannot be reached") -> None:
-        super().__init__(503, message)
+    def __init__(self, message: str = "the settings store cannot be reached") -> None:
+        super().__init__(503, message, code="store_unavailable")
 
 
 class ICliConfigService(abc.ABC):

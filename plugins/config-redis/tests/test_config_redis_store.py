@@ -332,6 +332,41 @@ class TestCliRedisConfigStoreForOneProviderOfAServer:
             assert any(r[0] == "history" and r[6] == "Redis (cache:6379/0, prefix qcli:config)" for r in rows)
 
 
+    def test_a_save_while_redis_is_down_is_a_503_with_the_code_and_the_config_health_entry_fails(self, real_redis):
+        from redis import exceptions as rex
+
+        class Down(FakeRedis):
+            down = False
+
+            async def hgetall(self, key: str) -> Any:
+                if self.down:
+                    raise rex.TimeoutError("Timeout reading from socket")
+                return await super().hgetall(key)
+
+        redis = Down({"host": "cache", "port": 6379, "db": 0})
+        store = CliRedisConfigStore(client=redis)
+        provider = CliStoredConfigProvider(
+            id="history", title="History",
+            sections=[CliConfigSectionDefinition(id="main", settings=[CliConfigSettingDefinition(key="maxAge", type="string", default="30d")])],
+        )
+        cli = create_cli_server(CliServerOptions(
+            config=CliServerConfigOptions(store=InMemoryConfigStore(), stores={"history": store}),
+            configure=lambda b: b.add_config_provider(provider),
+        ))
+        cli.builder.service_health.register("config", "Settings store")
+        context = cli_config_context(None, "api")
+        with TestClient(cli.app) as client:
+            from qodalis_cli_server_abstractions.config import CliConfigError
+
+            redis.down = True  # after the start, which reads the stored values
+            with pytest.raises(CliConfigError) as info:
+                client.portal.call(cli.config.update, "history", "main", {"changes": {"maxAge": "7d"}}, context)
+            body = info.value.to_dict()
+            assert info.value.status == 503 and body["code"] == "store_unavailable" and body["error"].startswith("the settings store (Redis) cannot be reached")
+            assert next(s for s in cli.builder.service_health.state() if s["id"] == "config")["state"] == "failing"
+            cli.builder.stop_config_recovery()
+
+
 # ---------------------------------------------------------------------------
 # A real Redis (QCLI_TEST_REDIS)
 # ---------------------------------------------------------------------------
@@ -445,7 +480,9 @@ async def test_a_redis_that_cannot_be_reached_is_a_503_not_a_server_error(real_r
     for call in (lambda: store.read("p", "s"), lambda: store.write("p", "s", {"a": 1}, 0), lambda: store.versions([("p", "s")])):
         with pytest.raises(CliConfigStoreUnavailableError) as info:
             await call()
-        assert isinstance(info.value, CliConfigError) and info.value.status == 503 and "cannot be reached" in info.value.to_dict()["error"]
+        assert isinstance(info.value, CliConfigError) and info.value.status == 503 and info.value.code == "store_unavailable"
+        body = info.value.to_dict()
+        assert body["error"].startswith("the settings store (Redis) cannot be reached: ") and body["code"] == "store_unavailable" and set(body) == {"error", "code"}
 
     class Broken:
         async def hgetall(self, *a: Any) -> Any:
@@ -462,7 +499,7 @@ def test_the_config_route_answers_503_while_the_store_is_down():
     from qodalis_cli_server_abstractions.config import CliConfigStoreUnavailableError
 
     response = _error(CliConfigStoreUnavailableError("the config store (Redis) cannot be reached: TimeoutError"))
-    assert response.status_code == 503 and json.loads(response.body) == {"error": "the config store (Redis) cannot be reached: TimeoutError"}
+    assert response.status_code == 503 and json.loads(response.body) == {"error": "the config store (Redis) cannot be reached: TimeoutError", "code": "store_unavailable"}
     assert _error(rex.ConnectionError("x")).status_code == 500
 
 
