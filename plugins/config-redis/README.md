@@ -115,6 +115,12 @@ Entry point `config-redis = "qodalis_cli_config_redis.plugin:create_plugin"` (gr
 | `keyPrefix` | string | `"qcli:config:"` | Prepended to every key: <prefix><provider>:<section> |
 | `ttlSeconds` | number | `0` | A section expires this long after its last change; 0: never |
 
+## When Redis is down or hangs
+
+The store opens at most 32 connections per process (a call beyond them waits up to 5 seconds), and every connect, read and wait on Redis ends after 5 seconds
+(`timeout_seconds`). A Redis that cannot be reached raises `CliConfigStoreUnavailableError`, which the settings API answers as **503** (`{"error": "the config
+store (Redis) cannot be reached: ..."}`), not a server error; reads of the settings the server already holds do not touch Redis.
+
 ## License
 
 MIT
