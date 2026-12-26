@@ -48,6 +48,8 @@ def events_exchange(setting: str, deployment_id: str = "") -> str:
 def until_it_works(make: Any) -> Any:
     """``async def ready()``: runs ``make()`` once and shares its result; a run that failed is never remembered, so the next call tries again (a database that
     was down at start must not break delayed events until a restart)."""
+    import asyncio
+
     state: dict[str, Any] = {}
 
     async def ready() -> None:
@@ -55,10 +57,9 @@ def until_it_works(make: Any) -> Any:
         if task is not None and task.done() and (task.cancelled() or task.exception() is not None):
             del state["task"]
         if "task" not in state:
-            import asyncio
-
             state["task"] = asyncio.ensure_future(make())
-        await state["task"]
+        # shielded: a caller that is cancelled must not cancel the run the others wait for
+        await asyncio.shield(state["task"])
 
     return ready
 
