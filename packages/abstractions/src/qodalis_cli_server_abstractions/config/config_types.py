@@ -427,6 +427,13 @@ class CliConfigError(Exception):
         return body
 
 
+class CliConfigStoreUnavailableError(CliConfigError):
+    """The store behind a provider cannot be reached (a Redis or a database that is down, or does not answer in time): the API answers 503, not a server error."""
+
+    def __init__(self, message: str = "the config store cannot be reached") -> None:
+        super().__init__(503, message)
+
+
 class ICliConfigService(abc.ABC):
     """The server's configuration service (``builder.config``): the
     providers, filtered by permission, with secrets masked; changes

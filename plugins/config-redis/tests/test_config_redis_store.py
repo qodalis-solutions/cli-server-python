@@ -427,3 +427,40 @@ async def test_real_redis_hundreds_of_concurrent_reads_and_writes_wait_for_a_con
     finally:
         await store.close()
         await _remove_test_keys()
+
+
+async def test_a_redis_that_cannot_be_reached_is_a_503_not_a_server_error(real_redis):
+    from redis import exceptions as rex
+
+    from qodalis_cli_server_abstractions.config import CliConfigError, CliConfigStoreUnavailableError
+
+    class Down:
+        async def hgetall(self, *a: Any) -> Any:
+            raise rex.ConnectionError("Connection refused")
+
+        async def eval(self, *a: Any) -> Any:
+            raise rex.TimeoutError("Timeout reading")
+
+    store = CliRedisConfigStore(client=Down())
+    for call in (lambda: store.read("p", "s"), lambda: store.write("p", "s", {"a": 1}, 0), lambda: store.versions([("p", "s")])):
+        with pytest.raises(CliConfigStoreUnavailableError) as info:
+            await call()
+        assert isinstance(info.value, CliConfigError) and info.value.status == 503 and "cannot be reached" in info.value.to_dict()["error"]
+
+    class Broken:
+        async def hgetall(self, *a: Any) -> Any:
+            raise rex.ResponseError("WRONGTYPE")
+
+    with pytest.raises(rex.ResponseError):  # a wrong answer is not an outage
+        await CliRedisConfigStore(client=Broken()).read("p", "s")
+
+
+def test_the_config_route_answers_503_while_the_store_is_down():
+    from redis import exceptions as rex
+
+    from qodalis_cli_admin.controllers.config_controller import _error
+    from qodalis_cli_server_abstractions.config import CliConfigStoreUnavailableError
+
+    response = _error(CliConfigStoreUnavailableError("the config store (Redis) cannot be reached: TimeoutError"))
+    assert response.status_code == 503 and json.loads(response.body) == {"error": "the config store (Redis) cannot be reached: TimeoutError"}
+    assert _error(rex.ConnectionError("x")).status_code == 500
