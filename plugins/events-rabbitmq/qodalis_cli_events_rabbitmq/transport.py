@@ -12,7 +12,7 @@ import time
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any, Callable, Optional, Protocol
+from typing import Any, Callable, Optional
 
 from qodalis_cli_server_abstractions.events import (
     DEFAULT_EVENT_PARALLEL,
@@ -45,23 +45,11 @@ from .codec import (
     valid_signature,
 )
 
-__all__ = ["GROUP_CHANGED_EVENT", "GroupStateStore", "RETRY_SUFFIXES", "RabbitEventTransport"]
+__all__ = ["GROUP_CHANGED_EVENT", "RETRY_SUFFIXES", "RabbitEventTransport"]
 
 #: The internal broadcast announcing a pause or resume (contract 28.2): the other copies read the states again at once.
 GROUP_CHANGED_EVENT = "events:group-changed"
 
-
-class GroupStateStore(Protocol):
-    """The paused groups, as the config store keeps them: one entry per group, so two copies pausing different groups at the same moment cannot overwrite each
-    other (contract 30).  ``durable`` is false when that store is in memory (the answer of a pause then says so)."""
-
-    durable: bool
-
-    async def read(self) -> list:
-        """The names of the paused groups."""
-
-    async def set(self, group: str, paused: bool) -> None:
-        """Pauses or resumes one group; the others are not touched."""
 
 logger = logging.getLogger("qodalis_cli_events_rabbitmq")
 
@@ -126,7 +114,7 @@ class RabbitEventTransport:
     def __init__(self, url: str, secret: str, *, exchange: str = "qcli.events.default", prefetch: int = DEFAULT_EVENT_PARALLEL,
                  retry_delays_ms: tuple = tuple(EVENT_RETRY_DELAYS_MS), handler_timeout_ms: float = EVENT_HANDLER_TIMEOUT_MS, publish_timeout_ms: float = 10_000,
                  stop_wait_ms: float = 10_000, max_broadcast_age_ms: float = 5 * 60_000, driver: Any = None,
-                 scheduled_events: Any = None, group_states: Optional[GroupStateStore] = None, state_refresh_ms: float = 60_000,
+                 scheduled_events: Any = None, state_refresh_ms: float = 60_000,
                  monotonic: Optional[Callable[[], float]] = None) -> None:
         if not url:
             raise ValueError("events-rabbitmq: the broker url is required")
@@ -154,11 +142,12 @@ class RabbitEventTransport:
         self.dropped_broadcasts = 0
         #: The delayed events' store, when a database was configured for it (contract 28.1).
         self.scheduled_events = scheduled_events
-        #: Where the paused groups are kept so they survive a restart and reach every copy (the config store); without one the pause lives in this process.
-        self._group_states = group_states
         self._state_refresh_ms = state_refresh_ms
         self._monotonic = monotonic or time.monotonic
+        #: The paused groups as this copy last read them from the broker (a marker queue per paused group, contract 32).
         self._paused: set = set()
+        #: The groups whose state was read from the broker at least once; a group not in it is never consumed.
+        self._state_known: set = set()
         self._state_task: Optional["asyncio.Task"] = None
 
     # -- names --------------------------------------------------------------------------------------------------------------
@@ -171,6 +160,10 @@ class RabbitEventTransport:
 
     def _dead_queue(self, group: str) -> str:
         return f"{self._group_queue(group)}.dead"
+
+    def _marker_queue(self, group: str) -> str:
+        """The durable marker of a paused group: the queue exists while the group is paused and is deleted on resume (contract 32)."""
+        return f"{self.exchange_name}.paused.{group}"
 
     def _instance_queue(self) -> str:
         assert self._host is not None
@@ -188,7 +181,6 @@ class RabbitEventTransport:
     async def start(self, host: CliEventTransportHost) -> None:
         self._host = host
         self._stopped = False
-        await self._refresh_states()
         if self._state_task is None or self._state_task.done():
             self._state_task = asyncio.get_running_loop().create_task(self._refresh_loop())
             self._tasks.add(self._state_task)
@@ -445,6 +437,13 @@ class RabbitEventTransport:
         await channel.set_qos(prefetch_count=self.prefetch_of(group, self.prefetch))
         consume_queue = await channel.declare_queue(queue_name, durable=True)
         runtime.queue = consume_queue
+        # The broker holds the pause: never consume before this group's state is known (a failed read leaves it unstarted, the refresh tries again)
+        try:
+            await self._read_state(group.name)
+        except Exception as err:  # noqa: BLE001
+            if self._host:
+                self._host.log_warn(f"reading the state of {group.name} failed, it is not consumed until it is known: {_cut(err)}")
+            return
         if group.name not in self._paused:
             await self._start_consumer(runtime)
 
@@ -462,7 +461,7 @@ class RabbitEventTransport:
         return max(1, min(base, math.ceil(group.rate_per_second))) if group.rate_per_second else base
 
     async def _apply_announcement(self, event: CliEvent) -> None:
-        """Applies ``{group, state}`` of an ``events:group-changed`` announcement to this copy, then reads the store (a durable one is the truth)."""
+        """Applies ``{group, state}`` of an ``events:group-changed`` announcement to this copy, then reads the broker (its marker queues are the truth)."""
         group, state = (event.data or {}).get("group"), (event.data or {}).get("state")
         if isinstance(group, str) and state in ("paused", "running"):
             if state == "paused":
@@ -482,27 +481,45 @@ class RabbitEventTransport:
             if self._host:
                 self._host.log_warn(f"reading the paused event groups failed: {err}")
 
-    async def _refresh_states(self) -> None:
-        """Reads the paused groups from a durable store and applies what changed to the groups this copy consumes.  A store in memory holds only this process's
-        own changes, which ``_paused`` has."""
-        store = self._group_states
-        if store is None or not store.durable:
-            return
+    async def _read_paused(self, group: str) -> bool:
+        """Whether the group's marker queue exists: a passive declare on a channel of its own (a failed passive declare closes its channel)."""
+        self._require()
+        channel = await self._connection.channel()
         try:
-            names = set(await store.read())
+            await channel.declare_queue(self._marker_queue(group), passive=True)
+            return True
         except Exception as err:  # noqa: BLE001
-            if self._host:
-                self._host.log_warn(f"reading the paused event groups failed: {err}")
-            return
-        for name in [n for n in self._paused if n not in names]:
-            self._paused.discard(name)
-        self._paused.update(names)
-        for runtime in list(self._groups.values()):
+            if getattr(err, "reply_code", None) == 404 or type(err).__name__ in ("ChannelNotFoundEntity", "ChannelNotFound"):
+                return False
+            raise
+        finally:
             try:
+                await channel.close()
+            except Exception:  # noqa: BLE001
+                pass
+
+    async def _read_state(self, group: str) -> bool:
+        """Reads one group's state from the broker into ``_paused`` and marks it known."""
+        paused = await self._read_paused(group)
+        (self._paused.add if paused else self._paused.discard)(group)
+        self._state_known.add(group)
+        return paused
+
+    async def _refresh_states(self) -> None:
+        """Reads the state of every group this copy has from the broker and applies what changed.  A group whose read fails keeps what it had (and stays
+        unconsumed when it was never known)."""
+        if self._connection is None:
+            return
+        for runtime in list(self._groups.values()):
+            name = runtime.group.name
+            try:
+                await self._read_state(name)
                 await self._apply_state(runtime)
+            except asyncio.CancelledError:
+                raise
             except Exception as err:  # noqa: BLE001
                 if self._host:
-                    self._host.log_warn(f"applying the state of {runtime.group.name} failed: {err}")
+                    self._host.log_warn(f"reading the state of {name} failed: {_cut(err)}")
 
     async def _apply_state(self, runtime: _Runtime) -> None:
         """Cancels the consumer of a paused group (what it holds unstarted goes back to the queue, no attempt counted) and starts it again on resume."""
@@ -524,18 +541,21 @@ class RabbitEventTransport:
             rated, runtime.rated = runtime.rated, []
             for msg, _event in [*held, *rated]:
                 await self._safely(msg.nack(requeue=True))
-        elif not paused and not runtime.consumer_tag:
+        elif not paused and not runtime.consumer_tag and runtime.group.name in self._state_known:
             await self._start_consumer(runtime)
 
     async def set_group_state(self, name: str, state: str) -> dict:
-        """Pauses or resumes a group (contract 28.2); the other copies follow the announcement, or their next refresh."""
-        store = self._group_states
+        """Pauses or resumes a group (contract 28.2 and 32): the marker queue is declared or deleted in the broker, then the other copies follow the
+        announcement or their next read."""
+        self._require()
         if state == "paused":
+            await self._admin.declare_queue(self._marker_queue(name), durable=True)
             self._paused.add(name)
         else:
+            underlay = await self._admin.get_underlay_channel()
+            await underlay.queue_delete(self._marker_queue(name))
             self._paused.discard(name)
-        if store is not None:
-            await store.set(name, state == "paused")
+        self._state_known.add(name)
         runtime = self._groups.get(name)
         if runtime is not None:
             await self._apply_state(runtime)
@@ -546,7 +566,7 @@ class RabbitEventTransport:
         except Exception as err:  # noqa: BLE001
             if self._host:
                 self._host.log_warn(f"announcing the group change failed: {err}")
-        return {"durable": bool(store.durable) if store is not None else False}
+        return {"durable": True}
 
     async def purge_group(self, name: str) -> int:
         """Drops the pending messages of a group: its queue and its four retry queues (the answer is the sum).  Messages in flight are not purged, and if their
@@ -765,7 +785,7 @@ class RabbitEventTransport:
             groups.append(CliEventGroupStats(group=group.name, pattern=group.pattern, source=group.source, pending=pending, in_flight=runtime.in_flight, dead=dead,
                                              last_delivered_at=runtime.last_delivered_at, max_attempts=group.max_attempts,
                                              state="paused" if group.name in self._paused else None,
-                                             pause_durable=bool(self._group_states.durable) if self._group_states is not None else False))
+                                             pause_durable=True))
         return CliEventTransportStats(name=self.name, durable=True, groups=groups)
 
     async def _hold_dead(self, group: str, limit: int) -> Optional[tuple]:
