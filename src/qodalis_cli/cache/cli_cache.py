@@ -299,6 +299,10 @@ class CliCache:
         announcing = not getattr(self.store, "shared", False) and shared is not None and shared() is True
         if announcing and self._off_announce is None and self._bus is not None:
             self._off_announce = self._bus.subscribe(CACHE_INVALIDATED_EVENT, self._apply_announced, self._announce_options())
+        elif not announcing and self._off_announce is not None:
+            # A shared store announces its own deletes: still listening, a copy would delete (and the store announce) what it just heard, forever
+            self._off_announce()
+            self._off_announce = None
         self._announcing = announcing
 
     @staticmethod
