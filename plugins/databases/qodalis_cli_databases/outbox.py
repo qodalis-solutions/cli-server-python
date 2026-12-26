@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from typing import Any, Callable, Optional
 
 from qodalis_cli_server_abstractions import CliTableNameOptions, qcli_table_name
-from qodalis_cli_server_abstractions.events import CliEventAudience, CliEventPublishOptions
+from qodalis_cli_server_abstractions.events import CliEventAudience, CliEventPublishOptions, iso_from_ms, resolve_event_delay
 
 from .connection import CliSqlSession
 from .dialects import acquire_lock, quote_ident, quote_table, release_lock, table_exists
@@ -83,10 +83,10 @@ class _PluginHandle:
         self._outbox, self._source = outbox, source
 
     async def enqueue(self, session: CliSqlSession, type: str, data: Optional[dict] = None, audience: Optional[CliEventAudience] = None,  # noqa: A002
-                      options: Optional[CliEventPublishOptions] = None) -> str:
+                      options: Optional[CliEventPublishOptions] = None, delay_seconds: Optional[float] = None) -> str:
         from dataclasses import replace
 
-        return await self._outbox.enqueue(session, type, data, audience, replace(options or CliEventPublishOptions(), source=self._source))
+        return await self._outbox.enqueue(session, type, data, audience, replace(options or CliEventPublishOptions(), source=self._source), delay_seconds)
 
     async def ready(self) -> None:
         await self._outbox.ready()
@@ -136,13 +136,27 @@ class CliEventOutbox:
         return _PluginHandle(self, source)
 
     async def enqueue(self, session: CliSqlSession, type: str, data: Optional[dict] = None, audience: Optional[CliEventAudience] = None,  # noqa: A002
-                      options: Optional[CliEventPublishOptions] = None) -> str:
+                      options: Optional[CliEventPublishOptions] = None, delay_seconds: Optional[float] = None) -> str:
         """Writes the event in the caller's transaction (the caller owns it: the row appears with the change and goes with a rollback); answers the event id.
-        The relay publishes it as ``options.source`` (default ``core``) with the given id."""
+        The relay publishes it as ``options.source`` (default ``core``) with the given id.  ``delay_seconds`` (at most 7 days): the outbox stores the
+        absolute time (``not_before``, computed here), so an outage of the relay does not push the event later: a row relayed after its time is published at
+        once; before it, the event waits in the scheduled events store (contract 28.1)."""
         from dataclasses import fields
 
         event_id = (options.id if options else None) or str(uuid.uuid4())
         rest = {f.name: getattr(options, f.name) for f in fields(options) if f.name != "id" and getattr(options, f.name) is not None} if options else {}
+        if delay_seconds is not None and rest.get("not_before") is not None:
+            raise ValueError("give not_before or delay_seconds, not both")
+        # The absolute time and the time it was asked for are fixed now, in the caller's transaction
+        now_ms = time.time() * 1000
+        delay = resolve_event_delay(rest.get("not_before"), delay_seconds, now_ms)
+        if not delay["ok"]:
+            raise ValueError(delay["message"])
+        if delay.get("notBefore"):
+            rest["not_before"] = delay["notBefore"]
+            rest["requested_at"] = iso_from_ms(now_ms)
+        else:
+            rest.pop("not_before", None)
         d = session.dialect
         cols = ["Id", "Type", "DataJson", "AudienceJson", "OptionsJson", "CreatedAt"]
         await session.query(

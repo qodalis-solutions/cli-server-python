@@ -1212,7 +1212,7 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
             create_events_router(
                 event_catalog, event_bus, custom_event_types, event_socket_manager.get_connections,
                 sign_in_required=lambda: _requires_authentication(server_ref[0]) if server_ref else False,
-                audit=audit_event, subscribers=event_subscribers,
+                audit=audit_event, subscribers=event_subscribers, anonymous_admin_allowed=lambda: builder.anonymous_admin_allowed(),
             ),
             prefix="/api/v1/qcli/events",
         )
@@ -1470,7 +1470,9 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
         if registry.find_processor("cache") is None:
             builder.add_processor(CliCacheCommandProcessor(cache, lambda details: audit_event("cache.clear", f"{(getattr(get_cli_caller(), 'user_name', None) or 'anonymous')}: {details}")))
         builder.add_processor(CliEventsCommandProcessor(event_catalog, lambda: event_bus, custom_event_types, event_socket_manager.get_connections,
-                                                  lambda: event_socket_manager._revalidate, event_subscribers))
+                                                  lambda: event_socket_manager._revalidate, event_subscribers,
+                                                  lambda event, details: audit_event(event, f"{(getattr(get_cli_caller(), 'user_name', None) or 'anonymous')}: {details}"),
+                                                  lambda: builder.anonymous_admin_allowed()))
     if opts.cli_routes and result.registry.find_processor("attention") is None:
         builder.add_processor(CliAttentionCommandProcessor(builder.attention))
     # The server's own sources: the security warning, restart required (now and on every change)

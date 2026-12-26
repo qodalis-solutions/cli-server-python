@@ -43,6 +43,7 @@ CORE_NAMES = [
     "events:read",
     "events:publish",
     "events:admin",
+    "events:operate",
     "cache:read",
     "cache:manage",
 ]

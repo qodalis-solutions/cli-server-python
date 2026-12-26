@@ -112,7 +112,7 @@ def test_catalog_needs_events_read_on_a_protected_server():
 def test_the_three_permissions_are_in_the_permission_catalog_group_events():
     cli = create_cli_server()
     names = [p.name for p in cli.builder.permissions.all() if p.group == "Events"]
-    assert names == ["events:read", "events:publish", "events:admin"]
+    assert names == ["events:read", "events:publish", "events:admin", "events:operate"]
 
 
 # ---------------------------------------------------------------------------

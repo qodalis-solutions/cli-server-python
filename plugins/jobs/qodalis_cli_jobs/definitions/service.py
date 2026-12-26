@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable, Optional
 
 from qodalis_cli_server_abstractions import CliEventAudience, CliEventSubscribeOptions, ICliEventBus, cli_event_pattern_matches, has_cli_permission
-from qodalis_cli_server_abstractions.events import CliEventSubscriberDraft, check_event_trigger, event_triggers, trigger_requirement
+from qodalis_cli_server_abstractions.events import CliEventSubscriberDraft, check_event_trigger, event_group_declaration, event_triggers, trigger_requirement
 from urllib.parse import quote
 from qodalis_cli_server_abstractions.definitions import ParameterValuesError, check_parameter_values
 from qodalis_cli_server_abstractions.paging import PagingError, parse_page_required
@@ -225,7 +225,7 @@ class JobDefinitionsService:
         self._stop_listening()
         self._subscribed_to = bus
         try:
-            self._unsubscribe = bus.subscribe("*", self._on_event_handler, CliEventSubscribeOptions(group="jobs.events", max_attempts=5))
+            self._unsubscribe = bus.subscribe("*", self._on_event_handler, CliEventSubscribeOptions(group="jobs.events", max_attempts=5, **event_group_declaration("jobs.events")))
         except ValueError as err:
             # A second jobs plugin on one bus: the first one acts for the group
             logger.warning("jobs: on_event jobs are not subscribed: %s", err)

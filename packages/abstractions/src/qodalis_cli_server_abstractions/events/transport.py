@@ -135,6 +135,14 @@ class CliEventGroupStats:
 
     def to_dict(self) -> dict[str, Any]:
         out = {"group": self.group, "pattern": self.pattern, "source": self.source, "pending": self.pending, "inFlight": self.in_flight, "dead": self.dead}
+        if self.max_attempts is not None:
+            out["maxAttempts"] = self.max_attempts
+        if self.state:
+            out["state"] = self.state
+        if self.pause_durable is not None:
+            out["pauseDurable"] = self.pause_durable
+        if self.declaration is not None:
+            out["declaration"] = self.declaration.to_dict()
         if self.last_delivered_at:
             out["lastDeliveredAt"] = self.last_delivered_at
         return out

@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Optional
 
 from qodalis_cli_server_abstractions import FlowStepError, FlowStepWait, has_cli_permission
-from qodalis_cli_server_abstractions.events import CliEventSubscribeOptions, check_event_trigger, event_triggers, trigger_requirement
+from qodalis_cli_server_abstractions.events import CliEventSubscribeOptions, check_event_trigger, event_group_declaration, event_triggers, trigger_requirement
 from qodalis_cli_server_abstractions.expressions import evaluate, is_truthy, parse_expression
 
 from .clock import iso_utc, spawn
@@ -125,9 +125,9 @@ class EventWaiters:
             return
         # One handler of the group acts on each event, wherever it was published; a batch group: one call at a time per copy with what is ready
         if hasattr(self.bus, "subscribe_batch"):
-            self._unsubscribe = self.bus.subscribe_batch("*", self._collect, CliEventSubscribeOptions(group=WAITS_GROUP, max_batch=200, max_attempts=5))
+            self._unsubscribe = self.bus.subscribe_batch("*", self._collect, CliEventSubscribeOptions(group=WAITS_GROUP, max_batch=200, max_attempts=5, **event_group_declaration(WAITS_GROUP)))
         else:
-            self._unsubscribe = self.bus.subscribe("*", lambda event: self._collect([event]), CliEventSubscribeOptions(group=WAITS_GROUP, max_attempts=5))
+            self._unsubscribe = self.bus.subscribe("*", lambda event: self._collect([event]), CliEventSubscribeOptions(group=WAITS_GROUP, max_attempts=5, **event_group_declaration(WAITS_GROUP)))
 
         async def sweeping() -> None:
             while True:

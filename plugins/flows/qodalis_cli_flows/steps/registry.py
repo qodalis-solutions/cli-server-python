@@ -248,8 +248,11 @@ def register_built_in_steps(registry: FlowStepRegistry, schedule_available: Opti
     registry.register(FlowStepType(
         type="action.publishEvent", title="Publish an event", group="action", icon="📣", description="Publishes an event on the server's bus (source `flows`)",
         ports=["out"], required_permissions=["events:publish"],
-        config_schema=_object({"event": _string("Event", format="event-type"), "data": {"type": "object", "title": "Data"}}, ["event"]),
-        output_schema=_object({"id": {"type": "string"}})))
+        config_schema=_object({
+            "event": _string("Event", format="event-type"), "data": {"type": "object", "title": "Data"},
+            "delaySeconds": {"type": "number", "title": "Delay (seconds)", "description": "Deliver the event after this many seconds, at most 7 days: it waits in the scheduled events store until it is due", "minimum": 0, "maximum": 604800},
+        }, ["event"]),
+        output_schema=_object({"id": {"type": "string"}, "notBefore": {"type": "string"}})))
     registry.register(FlowStepType(
         type="action.notify", title="Notify", group="action", icon="🔔", description="Creates a system notification with the key `flows:<flowId>:<nodeId>`",
         ports=["out"],
