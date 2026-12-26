@@ -76,7 +76,7 @@ OFFICIAL_PLUGIN_IDS = frozenset({
     "data-explorer-mssql", "data-explorer-mysql", "data-explorer-postgres", "data-explorer-redis", "data-explorer-sql", "databases", "docker", "docs",
     "events-database", "events-rabbitmq", "filesystem", "filesystem-json", "filesystem-s3", "filesystem-sqlite", "flows", "identity", "identity-github",
     "jobs", "messaging", "messaging-fcm", "messaging-resend", "messaging-smtp", "messaging-telegram", "portal", "public-api", "reports", "reports-pdf",
-    "reports-xlsx", "users", "weather",
+    "reports-xlsx", "users", "users-postgres", "weather",
 })
 _OFFICIAL_DISTRIBUTION_PREFIX = "qodalis-cli-server-plugin-"
 

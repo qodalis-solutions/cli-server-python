@@ -103,6 +103,9 @@ class _Runtime:
     bucket: Optional[EventTokenBucket] = None
     rated: list = field(default_factory=list)
     rate_timer: Optional[asyncio.TimerHandle] = None
+    #: The group's queues exist in the broker on the current connection (declared by ``_attach``): only then may their depth be read, because a passive declare
+    #: of a missing queue is a 404 that closes the admin channel.
+    declared: bool = False
 
 
 class RabbitEventTransport:
@@ -245,6 +248,8 @@ class RabbitEventTransport:
     async def _close_connection(self) -> None:
         connection, self._connection = self._connection, None
         self._publisher = self._admin = self._exchange = None
+        for runtime in self._groups.values():
+            runtime.declared = False
         if connection is not None:
             try:
                 await connection.close()
@@ -433,6 +438,7 @@ class RabbitEventTransport:
             await admin.declare_queue(self._retry_queue(group.name, i), durable=True,
                                       arguments={"x-message-ttl": int(self.retry_delays[i]), "x-dead-letter-exchange": "", "x-dead-letter-routing-key": queue_name})
         await admin.declare_queue(self._dead_queue(group.name), durable=True)
+        runtime.declared = True
         # Registered without consuming (contract 28.2): the queues exist and are listed, another copy takes the deliveries
         if group.consume is False:
             return
@@ -779,7 +785,7 @@ class RabbitEventTransport:
         for runtime in sorted(self._groups.values(), key=lambda r: r.group.name):
             group = runtime.group
             pending = dead = 0
-            if self._admin is not None:
+            if self._admin is not None and runtime.declared:
                 try:
                     pending = await self._count(self._group_queue(group.name))
                     for i in range(len(RETRY_SUFFIXES)):
