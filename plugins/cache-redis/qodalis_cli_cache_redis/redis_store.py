@@ -27,8 +27,8 @@ DEFAULT_REDIS_CACHE_KEY_PREFIX = "qcli:cache:"
 TAG_BATCH = 500
 #: Connections one process opens to Redis at most; a call beyond them waits for a free one.
 REDIS_POOL_CONNECTIONS = 100
-#: Seconds a call waits for a free connection before it fails like any other Redis error.
-REDIS_POOL_WAIT_SECONDS = 5
+#: Seconds a call waits for a free connection before it fails like any other Redis error: the command timeout (contract 40).
+REDIS_POOL_WAIT_SECONDS = 2
 SET_SCRIPT = """
 local old = redis.call('GET', KEYS[1])
 local replaced = 0

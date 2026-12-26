@@ -698,3 +698,15 @@ async def test_a_real_refused_connection_costs_one_attempt_then_the_calls_fail_a
         assert time.monotonic() - started < 0.2
     finally:
         await store.stop()
+
+
+@pytest.mark.asyncio
+async def test_the_pool_waits_for_a_free_connection_no_longer_than_a_command_may_take():
+    """Contract 40: the wait for a connection is bounded by the command timeout (2 seconds), not longer."""
+    store = RedisCacheStore(url="redis://127.0.0.1:1/0")
+    try:
+        pool = store.client.connection_pool
+        assert pool.max_connections == 100
+        assert pool.timeout == 2 and pool.connection_kwargs["socket_timeout"] == 2 and pool.connection_kwargs["socket_connect_timeout"] == 2
+    finally:
+        await store.stop()

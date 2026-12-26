@@ -63,8 +63,7 @@ Measured with three copies of the server on one Redis (200 requests in flight, 1
 - **Settings while the store cannot be reached**: the config routes (`GET`/`PATCH /api/v1/qcli/config/...`) answer **503** `{"error": "the settings store (Redis) cannot
   be reached: ...", "code": "store_unavailable"}`, not 500; reads the copy answers from its own state keep working, and other copies catch up when Redis is back (the
   5-minute version comparison or the next `config:changed`).
-- **The pool waits.** At most 100 connections per process for the cache (32 for the settings, `max_connections`); a call beyond them waits up to 5 seconds (settings: the
-  command timeout) for a free one instead of failing (redis-py's own default pool raises at the 101st). Size `maxclients` of the Redis for copies x 132.
+- **The pool waits.** At most 100 connections per process for the cache (32 for the settings, `max_connections`); a call beyond them waits up to 2 seconds (the command timeout) for a free one instead of failing (redis-py's own default pool raises at the 101st). Size `maxclients` of the Redis for copies x 132.
 - **One call per cached flow step.** A flow step with the `cache` option calls through `get_or_create` with the store's lock for its entry key: concurrent first runs of one
   key (in one copy or in several copies of one Redis) make **one** call and the others answer its stored result (`cached: true`). A call that fails is not stored: the next
   waiter calls. The wait is bounded by the step's own timeout; with the store unavailable the step calls without the lock. A debug run only reads.
