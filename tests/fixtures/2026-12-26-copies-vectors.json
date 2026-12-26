@@ -1,0 +1,3829 @@
+{
+  "about": "Copies (contract 29.1): what a heartbeat from another copy is allowed to be (validateHeartbeat), the numbers added over copies (sumEvents) and the problems found over a timeline of what the copies say (ProblemTracker, 60 s grace). Times are in milliseconds from 0; a copy in a timeline is {version, plugins, runs}.",
+  "heartbeatValidation": [
+    {
+      "name": "a complete heartbeat is kept as it is",
+      "bytes": 900,
+      "input": {
+        "instanceId": "c1",
+        "role": "all",
+        "version": "1.0.0-beta.56",
+        "startedAt": "2026-12-26T10:00:00.000Z",
+        "host": "h-c1",
+        "plugins": [
+          "jobs@1.0.0",
+          "flows@1.0.0"
+        ],
+        "runs": {
+          "jobs": true,
+          "flows": true,
+          "outbox": null,
+          "groups": [
+            "flows.triggers",
+            "jobs.events"
+          ]
+        },
+        "health": [],
+        "status": {
+          "cpu": 116.5,
+          "cores": 8,
+          "memory": 120.25
+        },
+        "events": {
+          "published": 10,
+          "delivered": 8,
+          "failed": 1,
+          "groups": [
+            {
+              "group": "flows.triggers",
+              "delivered": 5,
+              "failed": 1,
+              "retried": 2,
+              "dead": 0
+            }
+          ],
+          "types": [
+            {
+              "type": "job:completed",
+              "published": 7
+            }
+          ]
+        }
+      },
+      "expected": {
+        "ok": true,
+        "heartbeat": {
+          "instanceId": "c1",
+          "role": "all",
+          "version": "1.0.0-beta.56",
+          "startedAt": "2026-12-26T10:00:00.000Z",
+          "host": "h-c1",
+          "plugins": [
+            "jobs@1.0.0",
+            "flows@1.0.0"
+          ],
+          "runs": {
+            "jobs": true,
+            "flows": true,
+            "outbox": null,
+            "groups": [
+              "flows.triggers",
+              "jobs.events"
+            ]
+          },
+          "health": [],
+          "status": {
+            "cpu": 116.5,
+            "cores": 8,
+            "memory": 120.25
+          },
+          "events": {
+            "published": 10,
+            "delivered": 8,
+            "failed": 1,
+            "groups": [
+              {
+                "group": "flows.triggers",
+                "delivered": 5,
+                "failed": 1,
+                "retried": 2,
+                "dead": 0
+              }
+            ],
+            "types": [
+              {
+                "type": "job:completed",
+                "published": 7
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "a heartbeat over 64 KB is dropped",
+      "bytes": 65537,
+      "input": {
+        "instanceId": "c1",
+        "role": "all",
+        "version": "1.0.0-beta.56",
+        "startedAt": "2026-12-26T10:00:00.000Z",
+        "host": "h-c1",
+        "plugins": [
+          "jobs@1.0.0",
+          "flows@1.0.0"
+        ],
+        "runs": {
+          "jobs": true,
+          "flows": true,
+          "outbox": null,
+          "groups": [
+            "flows.triggers",
+            "jobs.events"
+          ]
+        },
+        "health": [],
+        "status": {
+          "cpu": 1.5,
+          "memory": 120.25
+        },
+        "events": {
+          "published": 10,
+          "delivered": 8,
+          "failed": 1,
+          "groups": [
+            {
+              "group": "flows.triggers",
+              "delivered": 5,
+              "failed": 1,
+              "retried": 2,
+              "dead": 0
+            }
+          ],
+          "types": [
+            {
+              "type": "job:completed",
+              "published": 7
+            }
+          ]
+        }
+      },
+      "expected": {
+        "ok": false,
+        "reason": "too_large"
+      }
+    },
+    {
+      "name": "exactly 64 KB is accepted",
+      "bytes": 65536,
+      "input": {
+        "instanceId": "c1",
+        "role": "all",
+        "version": "1.0.0-beta.56",
+        "startedAt": "2026-12-26T10:00:00.000Z",
+        "host": "h-c1",
+        "plugins": [
+          "jobs@1.0.0",
+          "flows@1.0.0"
+        ],
+        "runs": {
+          "jobs": true,
+          "flows": true,
+          "outbox": null,
+          "groups": [
+            "flows.triggers",
+            "jobs.events"
+          ]
+        },
+        "health": [],
+        "status": {
+          "cpu": 1.5,
+          "memory": 120.25
+        },
+        "events": {
+          "published": 10,
+          "delivered": 8,
+          "failed": 1,
+          "groups": [
+            {
+              "group": "flows.triggers",
+              "delivered": 5,
+              "failed": 1,
+              "retried": 2,
+              "dead": 0
+            }
+          ],
+          "types": [
+            {
+              "type": "job:completed",
+              "published": 7
+            }
+          ]
+        }
+      },
+      "expected": {
+        "ok": true,
+        "heartbeat": {
+          "instanceId": "c1",
+          "role": "all",
+          "version": "1.0.0-beta.56",
+          "startedAt": "2026-12-26T10:00:00.000Z",
+          "host": "h-c1",
+          "plugins": [
+            "jobs@1.0.0",
+            "flows@1.0.0"
+          ],
+          "runs": {
+            "jobs": true,
+            "flows": true,
+            "outbox": null,
+            "groups": [
+              "flows.triggers",
+              "jobs.events"
+            ]
+          },
+          "health": [],
+          "status": {
+            "cpu": 1.5,
+            "memory": 120.25
+          },
+          "events": {
+            "published": 10,
+            "delivered": 8,
+            "failed": 1,
+            "groups": [
+              {
+                "group": "flows.triggers",
+                "delivered": 5,
+                "failed": 1,
+                "retried": 2,
+                "dead": 0
+              }
+            ],
+            "types": [
+              {
+                "type": "job:completed",
+                "published": 7
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "a heartbeat that is not an object is malformed",
+      "bytes": 10,
+      "input": "x",
+      "expected": {
+        "ok": false,
+        "reason": "malformed"
+      }
+    },
+    {
+      "name": "an array is malformed",
+      "bytes": 10,
+      "input": [
+        1
+      ],
+      "expected": {
+        "ok": false,
+        "reason": "malformed"
+      }
+    },
+    {
+      "name": "no instance id is malformed",
+      "bytes": 100,
+      "input": {
+        "role": "all",
+        "version": "1.0.0-beta.56",
+        "startedAt": "2026-12-26T10:00:00.000Z",
+        "host": "h-c1",
+        "plugins": [
+          "jobs@1.0.0",
+          "flows@1.0.0"
+        ],
+        "runs": {
+          "jobs": true,
+          "flows": true,
+          "outbox": null,
+          "groups": [
+            "flows.triggers",
+            "jobs.events"
+          ]
+        },
+        "health": [],
+        "status": {
+          "cpu": 1.5,
+          "memory": 120.25
+        },
+        "events": {
+          "published": 10,
+          "delivered": 8,
+          "failed": 1,
+          "groups": [
+            {
+              "group": "flows.triggers",
+              "delivered": 5,
+              "failed": 1,
+              "retried": 2,
+              "dead": 0
+            }
+          ],
+          "types": [
+            {
+              "type": "job:completed",
+              "published": 7
+            }
+          ]
+        }
+      },
+      "expected": {
+        "ok": false,
+        "reason": "malformed"
+      }
+    },
+    {
+      "name": "an unknown role is malformed",
+      "bytes": 100,
+      "input": {
+        "instanceId": "c1",
+        "role": "boss",
+        "version": "1.0.0-beta.56",
+        "startedAt": "2026-12-26T10:00:00.000Z",
+        "host": "h-c1",
+        "plugins": [
+          "jobs@1.0.0",
+          "flows@1.0.0"
+        ],
+        "runs": {
+          "jobs": true,
+          "flows": true,
+          "outbox": null,
+          "groups": [
+            "flows.triggers",
+            "jobs.events"
+          ]
+        },
+        "health": [],
+        "status": {
+          "cpu": 1.5,
+          "memory": 120.25
+        },
+        "events": {
+          "published": 10,
+          "delivered": 8,
+          "failed": 1,
+          "groups": [
+            {
+              "group": "flows.triggers",
+              "delivered": 5,
+              "failed": 1,
+              "retried": 2,
+              "dead": 0
+            }
+          ],
+          "types": [
+            {
+              "type": "job:completed",
+              "published": 7
+            }
+          ]
+        }
+      },
+      "expected": {
+        "ok": false,
+        "reason": "malformed"
+      }
+    },
+    {
+      "name": "a start time that is not a time is malformed",
+      "bytes": 100,
+      "input": {
+        "instanceId": "c1",
+        "role": "all",
+        "version": "1.0.0-beta.56",
+        "startedAt": "yesterday",
+        "host": "h-c1",
+        "plugins": [
+          "jobs@1.0.0",
+          "flows@1.0.0"
+        ],
+        "runs": {
+          "jobs": true,
+          "flows": true,
+          "outbox": null,
+          "groups": [
+            "flows.triggers",
+            "jobs.events"
+          ]
+        },
+        "health": [],
+        "status": {
+          "cpu": 1.5,
+          "memory": 120.25
+        },
+        "events": {
+          "published": 10,
+          "delivered": 8,
+          "failed": 1,
+          "groups": [
+            {
+              "group": "flows.triggers",
+              "delivered": 5,
+              "failed": 1,
+              "retried": 2,
+              "dead": 0
+            }
+          ],
+          "types": [
+            {
+              "type": "job:completed",
+              "published": 7
+            }
+          ]
+        }
+      },
+      "expected": {
+        "ok": false,
+        "reason": "malformed"
+      }
+    },
+    {
+      "name": "text is cleaned of control characters and cut to 200 characters; unknown fields are left out",
+      "bytes": 400,
+      "input": {
+        "instanceId": "c1",
+        "role": "all",
+        "version": "1.0.0-beta.56",
+        "startedAt": "2026-12-26T10:00:00.000Z",
+        "host": "a\u001b[31mb\ncxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "plugins": [
+          "jobs@1.0.0",
+          "flows@1.0.0"
+        ],
+        "runs": {
+          "jobs": true,
+          "flows": true,
+          "outbox": null,
+          "groups": [
+            "flows.triggers",
+            "jobs.events"
+          ]
+        },
+        "health": [],
+        "status": {
+          "cpu": 1.5,
+          "memory": 120.25
+        },
+        "events": {
+          "published": 10,
+          "delivered": 8,
+          "failed": 1,
+          "groups": [
+            {
+              "group": "flows.triggers",
+              "delivered": 5,
+              "failed": 1,
+              "retried": 2,
+              "dead": 0
+            }
+          ],
+          "types": [
+            {
+              "type": "job:completed",
+              "published": 7
+            }
+          ]
+        },
+        "extra": "<script>"
+      },
+      "expected": {
+        "ok": true,
+        "heartbeat": {
+          "instanceId": "c1",
+          "role": "all",
+          "version": "1.0.0-beta.56",
+          "startedAt": "2026-12-26T10:00:00.000Z",
+          "host": "a [31mb cxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "plugins": [
+            "jobs@1.0.0",
+            "flows@1.0.0"
+          ],
+          "runs": {
+            "jobs": true,
+            "flows": true,
+            "outbox": null,
+            "groups": [
+              "flows.triggers",
+              "jobs.events"
+            ]
+          },
+          "health": [],
+          "status": {
+            "cpu": 1.5,
+            "memory": 120.25
+          },
+          "events": {
+            "published": 10,
+            "delivered": 8,
+            "failed": 1,
+            "groups": [
+              {
+                "group": "flows.triggers",
+                "delivered": 5,
+                "failed": 1,
+                "retried": 2,
+                "dead": 0
+              }
+            ],
+            "types": [
+              {
+                "type": "job:completed",
+                "published": 7
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "negative, fractional and non-numbers in numbers become whole non-negative numbers (0 when not numbers)",
+      "bytes": 400,
+      "input": {
+        "instanceId": "c1",
+        "role": "all",
+        "version": "1.0.0-beta.56",
+        "startedAt": "2026-12-26T10:00:00.000Z",
+        "host": "h-c1",
+        "plugins": [
+          "jobs@1.0.0",
+          "flows@1.0.0"
+        ],
+        "runs": {
+          "jobs": true,
+          "flows": true,
+          "outbox": null,
+          "groups": [
+            "flows.triggers",
+            "jobs.events"
+          ]
+        },
+        "health": [],
+        "status": {
+          "cpu": 1.5,
+          "memory": 120.25
+        },
+        "events": {
+          "published": -5,
+          "delivered": "8",
+          "failed": 2.9,
+          "groups": [
+            {
+              "group": "g.one",
+              "delivered": -1,
+              "failed": 1.5,
+              "retried": "x",
+              "dead": 3
+            }
+          ],
+          "types": [
+            {
+              "type": "t:a",
+              "published": 4
+            }
+          ]
+        }
+      },
+      "expected": {
+        "ok": true,
+        "heartbeat": {
+          "instanceId": "c1",
+          "role": "all",
+          "version": "1.0.0-beta.56",
+          "startedAt": "2026-12-26T10:00:00.000Z",
+          "host": "h-c1",
+          "plugins": [
+            "jobs@1.0.0",
+            "flows@1.0.0"
+          ],
+          "runs": {
+            "jobs": true,
+            "flows": true,
+            "outbox": null,
+            "groups": [
+              "flows.triggers",
+              "jobs.events"
+            ]
+          },
+          "health": [],
+          "status": {
+            "cpu": 1.5,
+            "memory": 120.25
+          },
+          "events": {
+            "published": 0,
+            "delivered": 0,
+            "failed": 2,
+            "groups": [
+              {
+                "group": "g.one",
+                "delivered": 0,
+                "failed": 1,
+                "retried": 0,
+                "dead": 3
+              }
+            ],
+            "types": [
+              {
+                "type": "t:a",
+                "published": 4
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "lists are cut to their caps (200 plugins, 200 groups, 50 health entries, 50 types)",
+      "bytes": 60000,
+      "input": {
+        "instanceId": "c1",
+        "role": "all",
+        "version": "1.0.0-beta.56",
+        "startedAt": "2026-12-26T10:00:00.000Z",
+        "host": "h-c1",
+        "plugins": [
+          "p0@1",
+          "p1@1",
+          "p2@1",
+          "p3@1",
+          "p4@1",
+          "p5@1",
+          "p6@1",
+          "p7@1",
+          "p8@1",
+          "p9@1",
+          "p10@1",
+          "p11@1",
+          "p12@1",
+          "p13@1",
+          "p14@1",
+          "p15@1",
+          "p16@1",
+          "p17@1",
+          "p18@1",
+          "p19@1",
+          "p20@1",
+          "p21@1",
+          "p22@1",
+          "p23@1",
+          "p24@1",
+          "p25@1",
+          "p26@1",
+          "p27@1",
+          "p28@1",
+          "p29@1",
+          "p30@1",
+          "p31@1",
+          "p32@1",
+          "p33@1",
+          "p34@1",
+          "p35@1",
+          "p36@1",
+          "p37@1",
+          "p38@1",
+          "p39@1",
+          "p40@1",
+          "p41@1",
+          "p42@1",
+          "p43@1",
+          "p44@1",
+          "p45@1",
+          "p46@1",
+          "p47@1",
+          "p48@1",
+          "p49@1",
+          "p50@1",
+          "p51@1",
+          "p52@1",
+          "p53@1",
+          "p54@1",
+          "p55@1",
+          "p56@1",
+          "p57@1",
+          "p58@1",
+          "p59@1",
+          "p60@1",
+          "p61@1",
+          "p62@1",
+          "p63@1",
+          "p64@1",
+          "p65@1",
+          "p66@1",
+          "p67@1",
+          "p68@1",
+          "p69@1",
+          "p70@1",
+          "p71@1",
+          "p72@1",
+          "p73@1",
+          "p74@1",
+          "p75@1",
+          "p76@1",
+          "p77@1",
+          "p78@1",
+          "p79@1",
+          "p80@1",
+          "p81@1",
+          "p82@1",
+          "p83@1",
+          "p84@1",
+          "p85@1",
+          "p86@1",
+          "p87@1",
+          "p88@1",
+          "p89@1",
+          "p90@1",
+          "p91@1",
+          "p92@1",
+          "p93@1",
+          "p94@1",
+          "p95@1",
+          "p96@1",
+          "p97@1",
+          "p98@1",
+          "p99@1",
+          "p100@1",
+          "p101@1",
+          "p102@1",
+          "p103@1",
+          "p104@1",
+          "p105@1",
+          "p106@1",
+          "p107@1",
+          "p108@1",
+          "p109@1",
+          "p110@1",
+          "p111@1",
+          "p112@1",
+          "p113@1",
+          "p114@1",
+          "p115@1",
+          "p116@1",
+          "p117@1",
+          "p118@1",
+          "p119@1",
+          "p120@1",
+          "p121@1",
+          "p122@1",
+          "p123@1",
+          "p124@1",
+          "p125@1",
+          "p126@1",
+          "p127@1",
+          "p128@1",
+          "p129@1",
+          "p130@1",
+          "p131@1",
+          "p132@1",
+          "p133@1",
+          "p134@1",
+          "p135@1",
+          "p136@1",
+          "p137@1",
+          "p138@1",
+          "p139@1",
+          "p140@1",
+          "p141@1",
+          "p142@1",
+          "p143@1",
+          "p144@1",
+          "p145@1",
+          "p146@1",
+          "p147@1",
+          "p148@1",
+          "p149@1",
+          "p150@1",
+          "p151@1",
+          "p152@1",
+          "p153@1",
+          "p154@1",
+          "p155@1",
+          "p156@1",
+          "p157@1",
+          "p158@1",
+          "p159@1",
+          "p160@1",
+          "p161@1",
+          "p162@1",
+          "p163@1",
+          "p164@1",
+          "p165@1",
+          "p166@1",
+          "p167@1",
+          "p168@1",
+          "p169@1",
+          "p170@1",
+          "p171@1",
+          "p172@1",
+          "p173@1",
+          "p174@1",
+          "p175@1",
+          "p176@1",
+          "p177@1",
+          "p178@1",
+          "p179@1",
+          "p180@1",
+          "p181@1",
+          "p182@1",
+          "p183@1",
+          "p184@1",
+          "p185@1",
+          "p186@1",
+          "p187@1",
+          "p188@1",
+          "p189@1",
+          "p190@1",
+          "p191@1",
+          "p192@1",
+          "p193@1",
+          "p194@1",
+          "p195@1",
+          "p196@1",
+          "p197@1",
+          "p198@1",
+          "p199@1",
+          "p200@1",
+          "p201@1",
+          "p202@1",
+          "p203@1",
+          "p204@1",
+          "p205@1",
+          "p206@1",
+          "p207@1",
+          "p208@1",
+          "p209@1",
+          "p210@1",
+          "p211@1",
+          "p212@1",
+          "p213@1",
+          "p214@1",
+          "p215@1",
+          "p216@1",
+          "p217@1",
+          "p218@1",
+          "p219@1",
+          "p220@1",
+          "p221@1",
+          "p222@1",
+          "p223@1",
+          "p224@1",
+          "p225@1",
+          "p226@1",
+          "p227@1",
+          "p228@1",
+          "p229@1",
+          "p230@1",
+          "p231@1",
+          "p232@1",
+          "p233@1",
+          "p234@1",
+          "p235@1",
+          "p236@1",
+          "p237@1",
+          "p238@1",
+          "p239@1",
+          "p240@1",
+          "p241@1",
+          "p242@1",
+          "p243@1",
+          "p244@1",
+          "p245@1",
+          "p246@1",
+          "p247@1",
+          "p248@1",
+          "p249@1"
+        ],
+        "runs": {
+          "jobs": true,
+          "flows": null,
+          "outbox": null,
+          "groups": [
+            "g.0",
+            "g.1",
+            "g.2",
+            "g.3",
+            "g.4",
+            "g.5",
+            "g.6",
+            "g.7",
+            "g.8",
+            "g.9",
+            "g.10",
+            "g.11",
+            "g.12",
+            "g.13",
+            "g.14",
+            "g.15",
+            "g.16",
+            "g.17",
+            "g.18",
+            "g.19",
+            "g.20",
+            "g.21",
+            "g.22",
+            "g.23",
+            "g.24",
+            "g.25",
+            "g.26",
+            "g.27",
+            "g.28",
+            "g.29",
+            "g.30",
+            "g.31",
+            "g.32",
+            "g.33",
+            "g.34",
+            "g.35",
+            "g.36",
+            "g.37",
+            "g.38",
+            "g.39",
+            "g.40",
+            "g.41",
+            "g.42",
+            "g.43",
+            "g.44",
+            "g.45",
+            "g.46",
+            "g.47",
+            "g.48",
+            "g.49",
+            "g.50",
+            "g.51",
+            "g.52",
+            "g.53",
+            "g.54",
+            "g.55",
+            "g.56",
+            "g.57",
+            "g.58",
+            "g.59",
+            "g.60",
+            "g.61",
+            "g.62",
+            "g.63",
+            "g.64",
+            "g.65",
+            "g.66",
+            "g.67",
+            "g.68",
+            "g.69",
+            "g.70",
+            "g.71",
+            "g.72",
+            "g.73",
+            "g.74",
+            "g.75",
+            "g.76",
+            "g.77",
+            "g.78",
+            "g.79",
+            "g.80",
+            "g.81",
+            "g.82",
+            "g.83",
+            "g.84",
+            "g.85",
+            "g.86",
+            "g.87",
+            "g.88",
+            "g.89",
+            "g.90",
+            "g.91",
+            "g.92",
+            "g.93",
+            "g.94",
+            "g.95",
+            "g.96",
+            "g.97",
+            "g.98",
+            "g.99",
+            "g.100",
+            "g.101",
+            "g.102",
+            "g.103",
+            "g.104",
+            "g.105",
+            "g.106",
+            "g.107",
+            "g.108",
+            "g.109",
+            "g.110",
+            "g.111",
+            "g.112",
+            "g.113",
+            "g.114",
+            "g.115",
+            "g.116",
+            "g.117",
+            "g.118",
+            "g.119",
+            "g.120",
+            "g.121",
+            "g.122",
+            "g.123",
+            "g.124",
+            "g.125",
+            "g.126",
+            "g.127",
+            "g.128",
+            "g.129",
+            "g.130",
+            "g.131",
+            "g.132",
+            "g.133",
+            "g.134",
+            "g.135",
+            "g.136",
+            "g.137",
+            "g.138",
+            "g.139",
+            "g.140",
+            "g.141",
+            "g.142",
+            "g.143",
+            "g.144",
+            "g.145",
+            "g.146",
+            "g.147",
+            "g.148",
+            "g.149",
+            "g.150",
+            "g.151",
+            "g.152",
+            "g.153",
+            "g.154",
+            "g.155",
+            "g.156",
+            "g.157",
+            "g.158",
+            "g.159",
+            "g.160",
+            "g.161",
+            "g.162",
+            "g.163",
+            "g.164",
+            "g.165",
+            "g.166",
+            "g.167",
+            "g.168",
+            "g.169",
+            "g.170",
+            "g.171",
+            "g.172",
+            "g.173",
+            "g.174",
+            "g.175",
+            "g.176",
+            "g.177",
+            "g.178",
+            "g.179",
+            "g.180",
+            "g.181",
+            "g.182",
+            "g.183",
+            "g.184",
+            "g.185",
+            "g.186",
+            "g.187",
+            "g.188",
+            "g.189",
+            "g.190",
+            "g.191",
+            "g.192",
+            "g.193",
+            "g.194",
+            "g.195",
+            "g.196",
+            "g.197",
+            "g.198",
+            "g.199",
+            "g.200",
+            "g.201",
+            "g.202",
+            "g.203",
+            "g.204",
+            "g.205",
+            "g.206",
+            "g.207",
+            "g.208",
+            "g.209",
+            "g.210",
+            "g.211",
+            "g.212",
+            "g.213",
+            "g.214",
+            "g.215",
+            "g.216",
+            "g.217",
+            "g.218",
+            "g.219",
+            "g.220",
+            "g.221",
+            "g.222",
+            "g.223",
+            "g.224",
+            "g.225",
+            "g.226",
+            "g.227",
+            "g.228",
+            "g.229",
+            "g.230",
+            "g.231",
+            "g.232",
+            "g.233",
+            "g.234",
+            "g.235",
+            "g.236",
+            "g.237",
+            "g.238",
+            "g.239",
+            "g.240",
+            "g.241",
+            "g.242",
+            "g.243",
+            "g.244",
+            "g.245",
+            "g.246",
+            "g.247",
+            "g.248",
+            "g.249"
+          ]
+        },
+        "health": [
+          {
+            "id": "h0",
+            "name": "n"
+          },
+          {
+            "id": "h1",
+            "name": "n"
+          },
+          {
+            "id": "h2",
+            "name": "n"
+          },
+          {
+            "id": "h3",
+            "name": "n"
+          },
+          {
+            "id": "h4",
+            "name": "n"
+          },
+          {
+            "id": "h5",
+            "name": "n"
+          },
+          {
+            "id": "h6",
+            "name": "n"
+          },
+          {
+            "id": "h7",
+            "name": "n"
+          },
+          {
+            "id": "h8",
+            "name": "n"
+          },
+          {
+            "id": "h9",
+            "name": "n"
+          },
+          {
+            "id": "h10",
+            "name": "n"
+          },
+          {
+            "id": "h11",
+            "name": "n"
+          },
+          {
+            "id": "h12",
+            "name": "n"
+          },
+          {
+            "id": "h13",
+            "name": "n"
+          },
+          {
+            "id": "h14",
+            "name": "n"
+          },
+          {
+            "id": "h15",
+            "name": "n"
+          },
+          {
+            "id": "h16",
+            "name": "n"
+          },
+          {
+            "id": "h17",
+            "name": "n"
+          },
+          {
+            "id": "h18",
+            "name": "n"
+          },
+          {
+            "id": "h19",
+            "name": "n"
+          },
+          {
+            "id": "h20",
+            "name": "n"
+          },
+          {
+            "id": "h21",
+            "name": "n"
+          },
+          {
+            "id": "h22",
+            "name": "n"
+          },
+          {
+            "id": "h23",
+            "name": "n"
+          },
+          {
+            "id": "h24",
+            "name": "n"
+          },
+          {
+            "id": "h25",
+            "name": "n"
+          },
+          {
+            "id": "h26",
+            "name": "n"
+          },
+          {
+            "id": "h27",
+            "name": "n"
+          },
+          {
+            "id": "h28",
+            "name": "n"
+          },
+          {
+            "id": "h29",
+            "name": "n"
+          },
+          {
+            "id": "h30",
+            "name": "n"
+          },
+          {
+            "id": "h31",
+            "name": "n"
+          },
+          {
+            "id": "h32",
+            "name": "n"
+          },
+          {
+            "id": "h33",
+            "name": "n"
+          },
+          {
+            "id": "h34",
+            "name": "n"
+          },
+          {
+            "id": "h35",
+            "name": "n"
+          },
+          {
+            "id": "h36",
+            "name": "n"
+          },
+          {
+            "id": "h37",
+            "name": "n"
+          },
+          {
+            "id": "h38",
+            "name": "n"
+          },
+          {
+            "id": "h39",
+            "name": "n"
+          },
+          {
+            "id": "h40",
+            "name": "n"
+          },
+          {
+            "id": "h41",
+            "name": "n"
+          },
+          {
+            "id": "h42",
+            "name": "n"
+          },
+          {
+            "id": "h43",
+            "name": "n"
+          },
+          {
+            "id": "h44",
+            "name": "n"
+          },
+          {
+            "id": "h45",
+            "name": "n"
+          },
+          {
+            "id": "h46",
+            "name": "n"
+          },
+          {
+            "id": "h47",
+            "name": "n"
+          },
+          {
+            "id": "h48",
+            "name": "n"
+          },
+          {
+            "id": "h49",
+            "name": "n"
+          },
+          {
+            "id": "h50",
+            "name": "n"
+          },
+          {
+            "id": "h51",
+            "name": "n"
+          },
+          {
+            "id": "h52",
+            "name": "n"
+          },
+          {
+            "id": "h53",
+            "name": "n"
+          },
+          {
+            "id": "h54",
+            "name": "n"
+          },
+          {
+            "id": "h55",
+            "name": "n"
+          },
+          {
+            "id": "h56",
+            "name": "n"
+          },
+          {
+            "id": "h57",
+            "name": "n"
+          },
+          {
+            "id": "h58",
+            "name": "n"
+          },
+          {
+            "id": "h59",
+            "name": "n"
+          }
+        ],
+        "status": {
+          "cpu": 1.5,
+          "memory": 120.25
+        },
+        "events": {
+          "published": 0,
+          "delivered": 0,
+          "failed": 0,
+          "groups": [],
+          "types": [
+            {
+              "type": "t:0",
+              "published": 1
+            },
+            {
+              "type": "t:1",
+              "published": 1
+            },
+            {
+              "type": "t:2",
+              "published": 1
+            },
+            {
+              "type": "t:3",
+              "published": 1
+            },
+            {
+              "type": "t:4",
+              "published": 1
+            },
+            {
+              "type": "t:5",
+              "published": 1
+            },
+            {
+              "type": "t:6",
+              "published": 1
+            },
+            {
+              "type": "t:7",
+              "published": 1
+            },
+            {
+              "type": "t:8",
+              "published": 1
+            },
+            {
+              "type": "t:9",
+              "published": 1
+            },
+            {
+              "type": "t:10",
+              "published": 1
+            },
+            {
+              "type": "t:11",
+              "published": 1
+            },
+            {
+              "type": "t:12",
+              "published": 1
+            },
+            {
+              "type": "t:13",
+              "published": 1
+            },
+            {
+              "type": "t:14",
+              "published": 1
+            },
+            {
+              "type": "t:15",
+              "published": 1
+            },
+            {
+              "type": "t:16",
+              "published": 1
+            },
+            {
+              "type": "t:17",
+              "published": 1
+            },
+            {
+              "type": "t:18",
+              "published": 1
+            },
+            {
+              "type": "t:19",
+              "published": 1
+            },
+            {
+              "type": "t:20",
+              "published": 1
+            },
+            {
+              "type": "t:21",
+              "published": 1
+            },
+            {
+              "type": "t:22",
+              "published": 1
+            },
+            {
+              "type": "t:23",
+              "published": 1
+            },
+            {
+              "type": "t:24",
+              "published": 1
+            },
+            {
+              "type": "t:25",
+              "published": 1
+            },
+            {
+              "type": "t:26",
+              "published": 1
+            },
+            {
+              "type": "t:27",
+              "published": 1
+            },
+            {
+              "type": "t:28",
+              "published": 1
+            },
+            {
+              "type": "t:29",
+              "published": 1
+            },
+            {
+              "type": "t:30",
+              "published": 1
+            },
+            {
+              "type": "t:31",
+              "published": 1
+            },
+            {
+              "type": "t:32",
+              "published": 1
+            },
+            {
+              "type": "t:33",
+              "published": 1
+            },
+            {
+              "type": "t:34",
+              "published": 1
+            },
+            {
+              "type": "t:35",
+              "published": 1
+            },
+            {
+              "type": "t:36",
+              "published": 1
+            },
+            {
+              "type": "t:37",
+              "published": 1
+            },
+            {
+              "type": "t:38",
+              "published": 1
+            },
+            {
+              "type": "t:39",
+              "published": 1
+            },
+            {
+              "type": "t:40",
+              "published": 1
+            },
+            {
+              "type": "t:41",
+              "published": 1
+            },
+            {
+              "type": "t:42",
+              "published": 1
+            },
+            {
+              "type": "t:43",
+              "published": 1
+            },
+            {
+              "type": "t:44",
+              "published": 1
+            },
+            {
+              "type": "t:45",
+              "published": 1
+            },
+            {
+              "type": "t:46",
+              "published": 1
+            },
+            {
+              "type": "t:47",
+              "published": 1
+            },
+            {
+              "type": "t:48",
+              "published": 1
+            },
+            {
+              "type": "t:49",
+              "published": 1
+            },
+            {
+              "type": "t:50",
+              "published": 1
+            },
+            {
+              "type": "t:51",
+              "published": 1
+            },
+            {
+              "type": "t:52",
+              "published": 1
+            },
+            {
+              "type": "t:53",
+              "published": 1
+            },
+            {
+              "type": "t:54",
+              "published": 1
+            },
+            {
+              "type": "t:55",
+              "published": 1
+            },
+            {
+              "type": "t:56",
+              "published": 1
+            },
+            {
+              "type": "t:57",
+              "published": 1
+            },
+            {
+              "type": "t:58",
+              "published": 1
+            },
+            {
+              "type": "t:59",
+              "published": 1
+            },
+            {
+              "type": "t:60",
+              "published": 1
+            },
+            {
+              "type": "t:61",
+              "published": 1
+            },
+            {
+              "type": "t:62",
+              "published": 1
+            },
+            {
+              "type": "t:63",
+              "published": 1
+            },
+            {
+              "type": "t:64",
+              "published": 1
+            },
+            {
+              "type": "t:65",
+              "published": 1
+            },
+            {
+              "type": "t:66",
+              "published": 1
+            },
+            {
+              "type": "t:67",
+              "published": 1
+            },
+            {
+              "type": "t:68",
+              "published": 1
+            },
+            {
+              "type": "t:69",
+              "published": 1
+            }
+          ]
+        }
+      },
+      "expected": {
+        "ok": true,
+        "heartbeat": {
+          "instanceId": "c1",
+          "role": "all",
+          "version": "1.0.0-beta.56",
+          "startedAt": "2026-12-26T10:00:00.000Z",
+          "host": "h-c1",
+          "plugins": [
+            "p0@1",
+            "p1@1",
+            "p2@1",
+            "p3@1",
+            "p4@1",
+            "p5@1",
+            "p6@1",
+            "p7@1",
+            "p8@1",
+            "p9@1",
+            "p10@1",
+            "p11@1",
+            "p12@1",
+            "p13@1",
+            "p14@1",
+            "p15@1",
+            "p16@1",
+            "p17@1",
+            "p18@1",
+            "p19@1",
+            "p20@1",
+            "p21@1",
+            "p22@1",
+            "p23@1",
+            "p24@1",
+            "p25@1",
+            "p26@1",
+            "p27@1",
+            "p28@1",
+            "p29@1",
+            "p30@1",
+            "p31@1",
+            "p32@1",
+            "p33@1",
+            "p34@1",
+            "p35@1",
+            "p36@1",
+            "p37@1",
+            "p38@1",
+            "p39@1",
+            "p40@1",
+            "p41@1",
+            "p42@1",
+            "p43@1",
+            "p44@1",
+            "p45@1",
+            "p46@1",
+            "p47@1",
+            "p48@1",
+            "p49@1",
+            "p50@1",
+            "p51@1",
+            "p52@1",
+            "p53@1",
+            "p54@1",
+            "p55@1",
+            "p56@1",
+            "p57@1",
+            "p58@1",
+            "p59@1",
+            "p60@1",
+            "p61@1",
+            "p62@1",
+            "p63@1",
+            "p64@1",
+            "p65@1",
+            "p66@1",
+            "p67@1",
+            "p68@1",
+            "p69@1",
+            "p70@1",
+            "p71@1",
+            "p72@1",
+            "p73@1",
+            "p74@1",
+            "p75@1",
+            "p76@1",
+            "p77@1",
+            "p78@1",
+            "p79@1",
+            "p80@1",
+            "p81@1",
+            "p82@1",
+            "p83@1",
+            "p84@1",
+            "p85@1",
+            "p86@1",
+            "p87@1",
+            "p88@1",
+            "p89@1",
+            "p90@1",
+            "p91@1",
+            "p92@1",
+            "p93@1",
+            "p94@1",
+            "p95@1",
+            "p96@1",
+            "p97@1",
+            "p98@1",
+            "p99@1",
+            "p100@1",
+            "p101@1",
+            "p102@1",
+            "p103@1",
+            "p104@1",
+            "p105@1",
+            "p106@1",
+            "p107@1",
+            "p108@1",
+            "p109@1",
+            "p110@1",
+            "p111@1",
+            "p112@1",
+            "p113@1",
+            "p114@1",
+            "p115@1",
+            "p116@1",
+            "p117@1",
+            "p118@1",
+            "p119@1",
+            "p120@1",
+            "p121@1",
+            "p122@1",
+            "p123@1",
+            "p124@1",
+            "p125@1",
+            "p126@1",
+            "p127@1",
+            "p128@1",
+            "p129@1",
+            "p130@1",
+            "p131@1",
+            "p132@1",
+            "p133@1",
+            "p134@1",
+            "p135@1",
+            "p136@1",
+            "p137@1",
+            "p138@1",
+            "p139@1",
+            "p140@1",
+            "p141@1",
+            "p142@1",
+            "p143@1",
+            "p144@1",
+            "p145@1",
+            "p146@1",
+            "p147@1",
+            "p148@1",
+            "p149@1",
+            "p150@1",
+            "p151@1",
+            "p152@1",
+            "p153@1",
+            "p154@1",
+            "p155@1",
+            "p156@1",
+            "p157@1",
+            "p158@1",
+            "p159@1",
+            "p160@1",
+            "p161@1",
+            "p162@1",
+            "p163@1",
+            "p164@1",
+            "p165@1",
+            "p166@1",
+            "p167@1",
+            "p168@1",
+            "p169@1",
+            "p170@1",
+            "p171@1",
+            "p172@1",
+            "p173@1",
+            "p174@1",
+            "p175@1",
+            "p176@1",
+            "p177@1",
+            "p178@1",
+            "p179@1",
+            "p180@1",
+            "p181@1",
+            "p182@1",
+            "p183@1",
+            "p184@1",
+            "p185@1",
+            "p186@1",
+            "p187@1",
+            "p188@1",
+            "p189@1",
+            "p190@1",
+            "p191@1",
+            "p192@1",
+            "p193@1",
+            "p194@1",
+            "p195@1",
+            "p196@1",
+            "p197@1",
+            "p198@1",
+            "p199@1"
+          ],
+          "runs": {
+            "jobs": true,
+            "flows": null,
+            "outbox": null,
+            "groups": [
+              "g.0",
+              "g.1",
+              "g.2",
+              "g.3",
+              "g.4",
+              "g.5",
+              "g.6",
+              "g.7",
+              "g.8",
+              "g.9",
+              "g.10",
+              "g.11",
+              "g.12",
+              "g.13",
+              "g.14",
+              "g.15",
+              "g.16",
+              "g.17",
+              "g.18",
+              "g.19",
+              "g.20",
+              "g.21",
+              "g.22",
+              "g.23",
+              "g.24",
+              "g.25",
+              "g.26",
+              "g.27",
+              "g.28",
+              "g.29",
+              "g.30",
+              "g.31",
+              "g.32",
+              "g.33",
+              "g.34",
+              "g.35",
+              "g.36",
+              "g.37",
+              "g.38",
+              "g.39",
+              "g.40",
+              "g.41",
+              "g.42",
+              "g.43",
+              "g.44",
+              "g.45",
+              "g.46",
+              "g.47",
+              "g.48",
+              "g.49",
+              "g.50",
+              "g.51",
+              "g.52",
+              "g.53",
+              "g.54",
+              "g.55",
+              "g.56",
+              "g.57",
+              "g.58",
+              "g.59",
+              "g.60",
+              "g.61",
+              "g.62",
+              "g.63",
+              "g.64",
+              "g.65",
+              "g.66",
+              "g.67",
+              "g.68",
+              "g.69",
+              "g.70",
+              "g.71",
+              "g.72",
+              "g.73",
+              "g.74",
+              "g.75",
+              "g.76",
+              "g.77",
+              "g.78",
+              "g.79",
+              "g.80",
+              "g.81",
+              "g.82",
+              "g.83",
+              "g.84",
+              "g.85",
+              "g.86",
+              "g.87",
+              "g.88",
+              "g.89",
+              "g.90",
+              "g.91",
+              "g.92",
+              "g.93",
+              "g.94",
+              "g.95",
+              "g.96",
+              "g.97",
+              "g.98",
+              "g.99",
+              "g.100",
+              "g.101",
+              "g.102",
+              "g.103",
+              "g.104",
+              "g.105",
+              "g.106",
+              "g.107",
+              "g.108",
+              "g.109",
+              "g.110",
+              "g.111",
+              "g.112",
+              "g.113",
+              "g.114",
+              "g.115",
+              "g.116",
+              "g.117",
+              "g.118",
+              "g.119",
+              "g.120",
+              "g.121",
+              "g.122",
+              "g.123",
+              "g.124",
+              "g.125",
+              "g.126",
+              "g.127",
+              "g.128",
+              "g.129",
+              "g.130",
+              "g.131",
+              "g.132",
+              "g.133",
+              "g.134",
+              "g.135",
+              "g.136",
+              "g.137",
+              "g.138",
+              "g.139",
+              "g.140",
+              "g.141",
+              "g.142",
+              "g.143",
+              "g.144",
+              "g.145",
+              "g.146",
+              "g.147",
+              "g.148",
+              "g.149",
+              "g.150",
+              "g.151",
+              "g.152",
+              "g.153",
+              "g.154",
+              "g.155",
+              "g.156",
+              "g.157",
+              "g.158",
+              "g.159",
+              "g.160",
+              "g.161",
+              "g.162",
+              "g.163",
+              "g.164",
+              "g.165",
+              "g.166",
+              "g.167",
+              "g.168",
+              "g.169",
+              "g.170",
+              "g.171",
+              "g.172",
+              "g.173",
+              "g.174",
+              "g.175",
+              "g.176",
+              "g.177",
+              "g.178",
+              "g.179",
+              "g.180",
+              "g.181",
+              "g.182",
+              "g.183",
+              "g.184",
+              "g.185",
+              "g.186",
+              "g.187",
+              "g.188",
+              "g.189",
+              "g.190",
+              "g.191",
+              "g.192",
+              "g.193",
+              "g.194",
+              "g.195",
+              "g.196",
+              "g.197",
+              "g.198",
+              "g.199"
+            ]
+          },
+          "health": [
+            {
+              "id": "h0",
+              "name": "n"
+            },
+            {
+              "id": "h1",
+              "name": "n"
+            },
+            {
+              "id": "h2",
+              "name": "n"
+            },
+            {
+              "id": "h3",
+              "name": "n"
+            },
+            {
+              "id": "h4",
+              "name": "n"
+            },
+            {
+              "id": "h5",
+              "name": "n"
+            },
+            {
+              "id": "h6",
+              "name": "n"
+            },
+            {
+              "id": "h7",
+              "name": "n"
+            },
+            {
+              "id": "h8",
+              "name": "n"
+            },
+            {
+              "id": "h9",
+              "name": "n"
+            },
+            {
+              "id": "h10",
+              "name": "n"
+            },
+            {
+              "id": "h11",
+              "name": "n"
+            },
+            {
+              "id": "h12",
+              "name": "n"
+            },
+            {
+              "id": "h13",
+              "name": "n"
+            },
+            {
+              "id": "h14",
+              "name": "n"
+            },
+            {
+              "id": "h15",
+              "name": "n"
+            },
+            {
+              "id": "h16",
+              "name": "n"
+            },
+            {
+              "id": "h17",
+              "name": "n"
+            },
+            {
+              "id": "h18",
+              "name": "n"
+            },
+            {
+              "id": "h19",
+              "name": "n"
+            },
+            {
+              "id": "h20",
+              "name": "n"
+            },
+            {
+              "id": "h21",
+              "name": "n"
+            },
+            {
+              "id": "h22",
+              "name": "n"
+            },
+            {
+              "id": "h23",
+              "name": "n"
+            },
+            {
+              "id": "h24",
+              "name": "n"
+            },
+            {
+              "id": "h25",
+              "name": "n"
+            },
+            {
+              "id": "h26",
+              "name": "n"
+            },
+            {
+              "id": "h27",
+              "name": "n"
+            },
+            {
+              "id": "h28",
+              "name": "n"
+            },
+            {
+              "id": "h29",
+              "name": "n"
+            },
+            {
+              "id": "h30",
+              "name": "n"
+            },
+            {
+              "id": "h31",
+              "name": "n"
+            },
+            {
+              "id": "h32",
+              "name": "n"
+            },
+            {
+              "id": "h33",
+              "name": "n"
+            },
+            {
+              "id": "h34",
+              "name": "n"
+            },
+            {
+              "id": "h35",
+              "name": "n"
+            },
+            {
+              "id": "h36",
+              "name": "n"
+            },
+            {
+              "id": "h37",
+              "name": "n"
+            },
+            {
+              "id": "h38",
+              "name": "n"
+            },
+            {
+              "id": "h39",
+              "name": "n"
+            },
+            {
+              "id": "h40",
+              "name": "n"
+            },
+            {
+              "id": "h41",
+              "name": "n"
+            },
+            {
+              "id": "h42",
+              "name": "n"
+            },
+            {
+              "id": "h43",
+              "name": "n"
+            },
+            {
+              "id": "h44",
+              "name": "n"
+            },
+            {
+              "id": "h45",
+              "name": "n"
+            },
+            {
+              "id": "h46",
+              "name": "n"
+            },
+            {
+              "id": "h47",
+              "name": "n"
+            },
+            {
+              "id": "h48",
+              "name": "n"
+            },
+            {
+              "id": "h49",
+              "name": "n"
+            }
+          ],
+          "status": {
+            "cpu": 1.5,
+            "memory": 120.25
+          },
+          "events": {
+            "published": 0,
+            "delivered": 0,
+            "failed": 0,
+            "groups": [],
+            "types": [
+              {
+                "type": "t:0",
+                "published": 1
+              },
+              {
+                "type": "t:1",
+                "published": 1
+              },
+              {
+                "type": "t:2",
+                "published": 1
+              },
+              {
+                "type": "t:3",
+                "published": 1
+              },
+              {
+                "type": "t:4",
+                "published": 1
+              },
+              {
+                "type": "t:5",
+                "published": 1
+              },
+              {
+                "type": "t:6",
+                "published": 1
+              },
+              {
+                "type": "t:7",
+                "published": 1
+              },
+              {
+                "type": "t:8",
+                "published": 1
+              },
+              {
+                "type": "t:9",
+                "published": 1
+              },
+              {
+                "type": "t:10",
+                "published": 1
+              },
+              {
+                "type": "t:11",
+                "published": 1
+              },
+              {
+                "type": "t:12",
+                "published": 1
+              },
+              {
+                "type": "t:13",
+                "published": 1
+              },
+              {
+                "type": "t:14",
+                "published": 1
+              },
+              {
+                "type": "t:15",
+                "published": 1
+              },
+              {
+                "type": "t:16",
+                "published": 1
+              },
+              {
+                "type": "t:17",
+                "published": 1
+              },
+              {
+                "type": "t:18",
+                "published": 1
+              },
+              {
+                "type": "t:19",
+                "published": 1
+              },
+              {
+                "type": "t:20",
+                "published": 1
+              },
+              {
+                "type": "t:21",
+                "published": 1
+              },
+              {
+                "type": "t:22",
+                "published": 1
+              },
+              {
+                "type": "t:23",
+                "published": 1
+              },
+              {
+                "type": "t:24",
+                "published": 1
+              },
+              {
+                "type": "t:25",
+                "published": 1
+              },
+              {
+                "type": "t:26",
+                "published": 1
+              },
+              {
+                "type": "t:27",
+                "published": 1
+              },
+              {
+                "type": "t:28",
+                "published": 1
+              },
+              {
+                "type": "t:29",
+                "published": 1
+              },
+              {
+                "type": "t:30",
+                "published": 1
+              },
+              {
+                "type": "t:31",
+                "published": 1
+              },
+              {
+                "type": "t:32",
+                "published": 1
+              },
+              {
+                "type": "t:33",
+                "published": 1
+              },
+              {
+                "type": "t:34",
+                "published": 1
+              },
+              {
+                "type": "t:35",
+                "published": 1
+              },
+              {
+                "type": "t:36",
+                "published": 1
+              },
+              {
+                "type": "t:37",
+                "published": 1
+              },
+              {
+                "type": "t:38",
+                "published": 1
+              },
+              {
+                "type": "t:39",
+                "published": 1
+              },
+              {
+                "type": "t:40",
+                "published": 1
+              },
+              {
+                "type": "t:41",
+                "published": 1
+              },
+              {
+                "type": "t:42",
+                "published": 1
+              },
+              {
+                "type": "t:43",
+                "published": 1
+              },
+              {
+                "type": "t:44",
+                "published": 1
+              },
+              {
+                "type": "t:45",
+                "published": 1
+              },
+              {
+                "type": "t:46",
+                "published": 1
+              },
+              {
+                "type": "t:47",
+                "published": 1
+              },
+              {
+                "type": "t:48",
+                "published": 1
+              },
+              {
+                "type": "t:49",
+                "published": 1
+              }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "sumEvents": {
+    "cases": [
+      {
+        "name": "two copies are added, group by group and type by type",
+        "heartbeats": [
+          {
+            "instanceId": "a",
+            "role": "all",
+            "version": "1.0.0-beta.56",
+            "startedAt": "2026-12-26T10:00:00.000Z",
+            "host": "h-a",
+            "plugins": [
+              "jobs@1.0.0",
+              "flows@1.0.0"
+            ],
+            "runs": {
+              "jobs": true,
+              "flows": true,
+              "outbox": null,
+              "groups": [
+                "flows.triggers",
+                "jobs.events"
+              ]
+            },
+            "health": [],
+            "status": {
+              "cpu": 1.5,
+              "memory": 120.25
+            },
+            "events": {
+              "published": 100,
+              "delivered": 90,
+              "failed": 4,
+              "groups": [
+                {
+                  "group": "flows.triggers",
+                  "delivered": 50,
+                  "failed": 3,
+                  "retried": 2,
+                  "dead": 1
+                },
+                {
+                  "group": "jobs.events",
+                  "delivered": 5,
+                  "failed": 0,
+                  "retried": 0,
+                  "dead": 0
+                }
+              ],
+              "types": [
+                {
+                  "type": "job:completed",
+                  "published": 60
+                },
+                {
+                  "type": "a:only-a",
+                  "published": 3
+                }
+              ]
+            }
+          },
+          {
+            "instanceId": "b",
+            "role": "worker",
+            "version": "1.0.0-beta.56",
+            "startedAt": "2026-12-26T10:00:00.000Z",
+            "host": "h-b",
+            "plugins": [
+              "jobs@1.0.0",
+              "flows@1.0.0"
+            ],
+            "runs": {
+              "jobs": true,
+              "flows": true,
+              "outbox": null,
+              "groups": [
+                "flows.triggers",
+                "identity.links"
+              ]
+            },
+            "health": [],
+            "status": {
+              "cpu": 1.5,
+              "memory": 120.25
+            },
+            "events": {
+              "published": 40,
+              "delivered": 35,
+              "failed": 1,
+              "groups": [
+                {
+                  "group": "flows.triggers",
+                  "delivered": 30,
+                  "failed": 1,
+                  "retried": 1,
+                  "dead": 0
+                },
+                {
+                  "group": "identity.links",
+                  "delivered": 2,
+                  "failed": 0,
+                  "retried": 0,
+                  "dead": 0
+                }
+              ],
+              "types": [
+                {
+                  "type": "job:completed",
+                  "published": 10
+                }
+              ]
+            }
+          }
+        ],
+        "expected": {
+          "published": 140,
+          "delivered": 125,
+          "failed": 5,
+          "groups": [
+            {
+              "group": "flows.triggers",
+              "delivered": 80,
+              "failed": 4,
+              "retried": 3,
+              "dead": 1
+            },
+            {
+              "group": "identity.links",
+              "delivered": 2,
+              "failed": 0,
+              "retried": 0,
+              "dead": 0
+            },
+            {
+              "group": "jobs.events",
+              "delivered": 5,
+              "failed": 0,
+              "retried": 0,
+              "dead": 0
+            }
+          ],
+          "types": [
+            {
+              "type": "a:only-a",
+              "published": 3
+            },
+            {
+              "type": "job:completed",
+              "published": 70
+            }
+          ]
+        }
+      },
+      {
+        "name": "one copy is its own numbers (?copy=)",
+        "heartbeats": [
+          {
+            "instanceId": "b",
+            "role": "worker",
+            "version": "1.0.0-beta.56",
+            "startedAt": "2026-12-26T10:00:00.000Z",
+            "host": "h-b",
+            "plugins": [
+              "jobs@1.0.0",
+              "flows@1.0.0"
+            ],
+            "runs": {
+              "jobs": true,
+              "flows": true,
+              "outbox": null,
+              "groups": [
+                "flows.triggers",
+                "identity.links"
+              ]
+            },
+            "health": [],
+            "status": {
+              "cpu": 1.5,
+              "memory": 120.25
+            },
+            "events": {
+              "published": 40,
+              "delivered": 35,
+              "failed": 1,
+              "groups": [
+                {
+                  "group": "flows.triggers",
+                  "delivered": 30,
+                  "failed": 1,
+                  "retried": 1,
+                  "dead": 0
+                },
+                {
+                  "group": "identity.links",
+                  "delivered": 2,
+                  "failed": 0,
+                  "retried": 0,
+                  "dead": 0
+                }
+              ],
+              "types": [
+                {
+                  "type": "job:completed",
+                  "published": 10
+                }
+              ]
+            }
+          }
+        ],
+        "expected": {
+          "published": 40,
+          "delivered": 35,
+          "failed": 1,
+          "groups": [
+            {
+              "group": "flows.triggers",
+              "delivered": 30,
+              "failed": 1,
+              "retried": 1,
+              "dead": 0
+            },
+            {
+              "group": "identity.links",
+              "delivered": 2,
+              "failed": 0,
+              "retried": 0,
+              "dead": 0
+            }
+          ],
+          "types": [
+            {
+              "type": "job:completed",
+              "published": 10
+            }
+          ]
+        }
+      },
+      {
+        "name": "no copies is zero",
+        "heartbeats": [],
+        "expected": {
+          "published": 0,
+          "delivered": 0,
+          "failed": 0,
+          "groups": [],
+          "types": []
+        }
+      }
+    ],
+    "consumers": [
+      {
+        "group": "flows.triggers",
+        "heartbeats": [
+          {
+            "instanceId": "a",
+            "role": "all",
+            "version": "1.0.0-beta.56",
+            "startedAt": "2026-12-26T10:00:00.000Z",
+            "host": "h-a",
+            "plugins": [
+              "jobs@1.0.0",
+              "flows@1.0.0"
+            ],
+            "runs": {
+              "jobs": true,
+              "flows": true,
+              "outbox": null,
+              "groups": [
+                "flows.triggers",
+                "jobs.events"
+              ]
+            },
+            "health": [],
+            "status": {
+              "cpu": 1.5,
+              "memory": 120.25
+            },
+            "events": {
+              "published": 100,
+              "delivered": 90,
+              "failed": 4,
+              "groups": [
+                {
+                  "group": "flows.triggers",
+                  "delivered": 50,
+                  "failed": 3,
+                  "retried": 2,
+                  "dead": 1
+                },
+                {
+                  "group": "jobs.events",
+                  "delivered": 5,
+                  "failed": 0,
+                  "retried": 0,
+                  "dead": 0
+                }
+              ],
+              "types": [
+                {
+                  "type": "job:completed",
+                  "published": 60
+                },
+                {
+                  "type": "a:only-a",
+                  "published": 3
+                }
+              ]
+            }
+          },
+          {
+            "instanceId": "b",
+            "role": "worker",
+            "version": "1.0.0-beta.56",
+            "startedAt": "2026-12-26T10:00:00.000Z",
+            "host": "h-b",
+            "plugins": [
+              "jobs@1.0.0",
+              "flows@1.0.0"
+            ],
+            "runs": {
+              "jobs": true,
+              "flows": true,
+              "outbox": null,
+              "groups": [
+                "flows.triggers",
+                "identity.links"
+              ]
+            },
+            "health": [],
+            "status": {
+              "cpu": 1.5,
+              "memory": 120.25
+            },
+            "events": {
+              "published": 40,
+              "delivered": 35,
+              "failed": 1,
+              "groups": [
+                {
+                  "group": "flows.triggers",
+                  "delivered": 30,
+                  "failed": 1,
+                  "retried": 1,
+                  "dead": 0
+                },
+                {
+                  "group": "identity.links",
+                  "delivered": 2,
+                  "failed": 0,
+                  "retried": 0,
+                  "dead": 0
+                }
+              ],
+              "types": [
+                {
+                  "type": "job:completed",
+                  "published": 10
+                }
+              ]
+            }
+          }
+        ],
+        "expected": 2
+      },
+      {
+        "group": "identity.links",
+        "heartbeats": [
+          {
+            "instanceId": "a",
+            "role": "all",
+            "version": "1.0.0-beta.56",
+            "startedAt": "2026-12-26T10:00:00.000Z",
+            "host": "h-a",
+            "plugins": [
+              "jobs@1.0.0",
+              "flows@1.0.0"
+            ],
+            "runs": {
+              "jobs": true,
+              "flows": true,
+              "outbox": null,
+              "groups": [
+                "flows.triggers",
+                "jobs.events"
+              ]
+            },
+            "health": [],
+            "status": {
+              "cpu": 1.5,
+              "memory": 120.25
+            },
+            "events": {
+              "published": 100,
+              "delivered": 90,
+              "failed": 4,
+              "groups": [
+                {
+                  "group": "flows.triggers",
+                  "delivered": 50,
+                  "failed": 3,
+                  "retried": 2,
+                  "dead": 1
+                },
+                {
+                  "group": "jobs.events",
+                  "delivered": 5,
+                  "failed": 0,
+                  "retried": 0,
+                  "dead": 0
+                }
+              ],
+              "types": [
+                {
+                  "type": "job:completed",
+                  "published": 60
+                },
+                {
+                  "type": "a:only-a",
+                  "published": 3
+                }
+              ]
+            }
+          },
+          {
+            "instanceId": "b",
+            "role": "worker",
+            "version": "1.0.0-beta.56",
+            "startedAt": "2026-12-26T10:00:00.000Z",
+            "host": "h-b",
+            "plugins": [
+              "jobs@1.0.0",
+              "flows@1.0.0"
+            ],
+            "runs": {
+              "jobs": true,
+              "flows": true,
+              "outbox": null,
+              "groups": [
+                "flows.triggers",
+                "identity.links"
+              ]
+            },
+            "health": [],
+            "status": {
+              "cpu": 1.5,
+              "memory": 120.25
+            },
+            "events": {
+              "published": 40,
+              "delivered": 35,
+              "failed": 1,
+              "groups": [
+                {
+                  "group": "flows.triggers",
+                  "delivered": 30,
+                  "failed": 1,
+                  "retried": 1,
+                  "dead": 0
+                },
+                {
+                  "group": "identity.links",
+                  "delivered": 2,
+                  "failed": 0,
+                  "retried": 0,
+                  "dead": 0
+                }
+              ],
+              "types": [
+                {
+                  "type": "job:completed",
+                  "published": 10
+                }
+              ]
+            }
+          }
+        ],
+        "expected": 1
+      },
+      {
+        "group": "nobody.reads",
+        "heartbeats": [
+          {
+            "instanceId": "a",
+            "role": "all",
+            "version": "1.0.0-beta.56",
+            "startedAt": "2026-12-26T10:00:00.000Z",
+            "host": "h-a",
+            "plugins": [
+              "jobs@1.0.0",
+              "flows@1.0.0"
+            ],
+            "runs": {
+              "jobs": true,
+              "flows": true,
+              "outbox": null,
+              "groups": [
+                "flows.triggers",
+                "jobs.events"
+              ]
+            },
+            "health": [],
+            "status": {
+              "cpu": 1.5,
+              "memory": 120.25
+            },
+            "events": {
+              "published": 100,
+              "delivered": 90,
+              "failed": 4,
+              "groups": [
+                {
+                  "group": "flows.triggers",
+                  "delivered": 50,
+                  "failed": 3,
+                  "retried": 2,
+                  "dead": 1
+                },
+                {
+                  "group": "jobs.events",
+                  "delivered": 5,
+                  "failed": 0,
+                  "retried": 0,
+                  "dead": 0
+                }
+              ],
+              "types": [
+                {
+                  "type": "job:completed",
+                  "published": 60
+                },
+                {
+                  "type": "a:only-a",
+                  "published": 3
+                }
+              ]
+            }
+          },
+          {
+            "instanceId": "b",
+            "role": "worker",
+            "version": "1.0.0-beta.56",
+            "startedAt": "2026-12-26T10:00:00.000Z",
+            "host": "h-b",
+            "plugins": [
+              "jobs@1.0.0",
+              "flows@1.0.0"
+            ],
+            "runs": {
+              "jobs": true,
+              "flows": true,
+              "outbox": null,
+              "groups": [
+                "flows.triggers",
+                "identity.links"
+              ]
+            },
+            "health": [],
+            "status": {
+              "cpu": 1.5,
+              "memory": 120.25
+            },
+            "events": {
+              "published": 40,
+              "delivered": 35,
+              "failed": 1,
+              "groups": [
+                {
+                  "group": "flows.triggers",
+                  "delivered": 30,
+                  "failed": 1,
+                  "retried": 1,
+                  "dead": 0
+                },
+                {
+                  "group": "identity.links",
+                  "delivered": 2,
+                  "failed": 0,
+                  "retried": 0,
+                  "dead": 0
+                }
+              ],
+              "types": [
+                {
+                  "type": "job:completed",
+                  "published": 10
+                }
+              ]
+            }
+          }
+        ],
+        "expected": 0
+      },
+      {
+        "group": "jobs.events",
+        "heartbeats": [
+          {
+            "instanceId": "a",
+            "role": "all",
+            "version": "1.0.0-beta.56",
+            "startedAt": "2026-12-26T10:00:00.000Z",
+            "host": "h-a",
+            "plugins": [
+              "jobs@1.0.0",
+              "flows@1.0.0"
+            ],
+            "runs": {
+              "jobs": true,
+              "flows": true,
+              "outbox": null,
+              "groups": [
+                "flows.triggers",
+                "jobs.events"
+              ]
+            },
+            "health": [],
+            "status": {
+              "cpu": 1.5,
+              "memory": 120.25
+            },
+            "events": {
+              "published": 100,
+              "delivered": 90,
+              "failed": 4,
+              "groups": [
+                {
+                  "group": "flows.triggers",
+                  "delivered": 50,
+                  "failed": 3,
+                  "retried": 2,
+                  "dead": 1
+                },
+                {
+                  "group": "jobs.events",
+                  "delivered": 5,
+                  "failed": 0,
+                  "retried": 0,
+                  "dead": 0
+                }
+              ],
+              "types": [
+                {
+                  "type": "job:completed",
+                  "published": 60
+                },
+                {
+                  "type": "a:only-a",
+                  "published": 3
+                }
+              ]
+            }
+          },
+          {
+            "instanceId": "b",
+            "role": "worker",
+            "version": "1.0.0-beta.56",
+            "startedAt": "2026-12-26T10:00:00.000Z",
+            "host": "h-b",
+            "plugins": [
+              "jobs@1.0.0",
+              "flows@1.0.0"
+            ],
+            "runs": {
+              "jobs": true,
+              "flows": true,
+              "outbox": null,
+              "groups": [
+                "flows.triggers",
+                "identity.links"
+              ]
+            },
+            "health": [],
+            "status": {
+              "cpu": 1.5,
+              "memory": 120.25
+            },
+            "events": {
+              "published": 40,
+              "delivered": 35,
+              "failed": 1,
+              "groups": [
+                {
+                  "group": "flows.triggers",
+                  "delivered": 30,
+                  "failed": 1,
+                  "retried": 1,
+                  "dead": 0
+                },
+                {
+                  "group": "identity.links",
+                  "delivered": 2,
+                  "failed": 0,
+                  "retried": 0,
+                  "dead": 0
+                }
+              ],
+              "types": [
+                {
+                  "type": "job:completed",
+                  "published": 10
+                }
+              ]
+            }
+          }
+        ],
+        "expected": 1
+      }
+    ]
+  },
+  "problems": {
+    "graceMs": 60000,
+    "cases": [
+      {
+        "name": "a group with a backlog that nobody consumes is reported after 60 s, and not before",
+        "steps": [
+          {
+            "at": 60000,
+            "startedAt": 0,
+            "copies": [
+              {
+                "version": "1.0.0",
+                "plugins": [
+                  "jobs@1",
+                  "flows@1"
+                ],
+                "runs": {
+                  "jobs": true,
+                  "flows": true,
+                  "outbox": null,
+                  "groups": []
+                }
+              }
+            ],
+            "backlog": [
+              "mail.send"
+            ],
+            "expect": []
+          },
+          {
+            "at": 100000,
+            "copies": [
+              {
+                "version": "1.0.0",
+                "plugins": [
+                  "jobs@1",
+                  "flows@1"
+                ],
+                "runs": {
+                  "jobs": true,
+                  "flows": true,
+                  "outbox": null,
+                  "groups": []
+                }
+              }
+            ],
+            "backlog": [
+              "mail.send"
+            ],
+            "expect": []
+          },
+          {
+            "at": 120000,
+            "copies": [
+              {
+                "version": "1.0.0",
+                "plugins": [
+                  "jobs@1",
+                  "flows@1"
+                ],
+                "runs": {
+                  "jobs": true,
+                  "flows": true,
+                  "outbox": null,
+                  "groups": []
+                }
+              }
+            ],
+            "backlog": [
+              "mail.send"
+            ],
+            "expect": [
+              "no_consumer:mail.send"
+            ]
+          },
+          {
+            "at": 135000,
+            "copies": [
+              {
+                "version": "1.0.0",
+                "plugins": [
+                  "jobs@1",
+                  "flows@1"
+                ],
+                "runs": {
+                  "jobs": true,
+                  "flows": true,
+                  "outbox": null,
+                  "groups": [
+                    "flows.triggers"
+                  ]
+                }
+              }
+            ],
+            "backlog": [
+              "flows.triggers"
+            ],
+            "expect": []
+          }
+        ]
+      },
+      {
+        "name": "nothing is reported in the first 60 s after this copy started, even when the problem is older",
+        "steps": [
+          {
+            "at": 10000,
+            "startedAt": 0,
+            "copies": [
+              {
+                "version": "1.0.0",
+                "plugins": [
+                  "jobs@1",
+                  "flows@1"
+                ],
+                "runs": {
+                  "jobs": false,
+                  "flows": true,
+                  "outbox": null,
+                  "groups": []
+                }
+              }
+            ],
+            "backlog": [],
+            "expect": []
+          },
+          {
+            "at": 59000,
+            "copies": [
+              {
+                "version": "1.0.0",
+                "plugins": [
+                  "jobs@1",
+                  "flows@1"
+                ],
+                "runs": {
+                  "jobs": false,
+                  "flows": true,
+                  "outbox": null,
+                  "groups": []
+                }
+              }
+            ],
+            "backlog": [],
+            "expect": []
+          },
+          {
+            "at": 70000,
+            "copies": [
+              {
+                "version": "1.0.0",
+                "plugins": [
+                  "jobs@1",
+                  "flows@1"
+                ],
+                "runs": {
+                  "jobs": false,
+                  "flows": true,
+                  "outbox": null,
+                  "groups": []
+                }
+              }
+            ],
+            "backlog": [],
+            "expect": [
+              "jobs_not_run"
+            ]
+          }
+        ]
+      },
+      {
+        "name": "a problem that goes away in between starts its 60 s again",
+        "steps": [
+          {
+            "at": 60000,
+            "startedAt": 0,
+            "copies": [
+              {
+                "version": "1.0.0",
+                "plugins": [
+                  "jobs@1",
+                  "flows@1"
+                ],
+                "runs": {
+                  "jobs": true,
+                  "flows": false,
+                  "outbox": null,
+                  "groups": []
+                }
+              }
+            ],
+            "backlog": [],
+            "expect": []
+          },
+          {
+            "at": 100000,
+            "copies": [
+              {
+                "version": "1.0.0",
+                "plugins": [
+                  "jobs@1",
+                  "flows@1"
+                ],
+                "runs": {
+                  "jobs": true,
+                  "flows": false,
+                  "outbox": null,
+                  "groups": []
+                }
+              }
+            ],
+            "backlog": [],
+            "expect": []
+          },
+          {
+            "at": 110000,
+            "copies": [
+              {
+                "version": "1.0.0",
+                "plugins": [
+                  "jobs@1",
+                  "flows@1"
+                ],
+                "runs": {
+                  "jobs": true,
+                  "flows": true,
+                  "outbox": null,
+                  "groups": []
+                }
+              }
+            ],
+            "backlog": [],
+            "expect": []
+          },
+          {
+            "at": 120000,
+            "copies": [
+              {
+                "version": "1.0.0",
+                "plugins": [
+                  "jobs@1",
+                  "flows@1"
+                ],
+                "runs": {
+                  "jobs": true,
+                  "flows": false,
+                  "outbox": null,
+                  "groups": []
+                }
+              }
+            ],
+            "backlog": [],
+            "expect": []
+          },
+          {
+            "at": 170000,
+            "copies": [
+              {
+                "version": "1.0.0",
+                "plugins": [
+                  "jobs@1",
+                  "flows@1"
+                ],
+                "runs": {
+                  "jobs": true,
+                  "flows": false,
+                  "outbox": null,
+                  "groups": []
+                }
+              }
+            ],
+            "backlog": [],
+            "expect": []
+          },
+          {
+            "at": 180000,
+            "copies": [
+              {
+                "version": "1.0.0",
+                "plugins": [
+                  "jobs@1",
+                  "flows@1"
+                ],
+                "runs": {
+                  "jobs": true,
+                  "flows": false,
+                  "outbox": null,
+                  "groups": []
+                }
+              }
+            ],
+            "backlog": [],
+            "expect": [
+              "flows_not_run"
+            ]
+          }
+        ]
+      },
+      {
+        "name": "one copy that runs it is enough; a plugin that is not mounted anywhere is not a problem",
+        "steps": [
+          {
+            "at": 60000,
+            "startedAt": 0,
+            "copies": [
+              {
+                "version": "1.0.0",
+                "plugins": [
+                  "jobs@1",
+                  "flows@1"
+                ],
+                "runs": {
+                  "jobs": false,
+                  "flows": null,
+                  "outbox": null,
+                  "groups": []
+                }
+              },
+              {
+                "version": "1.0.0",
+                "plugins": [
+                  "jobs@1",
+                  "flows@1"
+                ],
+                "runs": {
+                  "jobs": true,
+                  "flows": null,
+                  "outbox": null,
+                  "groups": []
+                }
+              }
+            ],
+            "backlog": [],
+            "expect": []
+          },
+          {
+            "at": 130000,
+            "copies": [
+              {
+                "version": "1.0.0",
+                "plugins": [
+                  "jobs@1",
+                  "flows@1"
+                ],
+                "runs": {
+                  "jobs": false,
+                  "flows": null,
+                  "outbox": null,
+                  "groups": []
+                }
+              },
+              {
+                "version": "1.0.0",
+                "plugins": [
+                  "jobs@1",
+                  "flows@1"
+                ],
+                "runs": {
+                  "jobs": true,
+                  "flows": null,
+                  "outbox": null,
+                  "groups": []
+                }
+              }
+            ],
+            "backlog": [],
+            "expect": []
+          }
+        ]
+      },
+      {
+        "name": "the outbox is a problem only where it exists",
+        "steps": [
+          {
+            "at": 60000,
+            "startedAt": 0,
+            "copies": [
+              {
+                "version": "1.0.0",
+                "plugins": [
+                  "jobs@1",
+                  "flows@1"
+                ],
+                "runs": {
+                  "jobs": true,
+                  "flows": true,
+                  "outbox": false,
+                  "groups": []
+                }
+              },
+              {
+                "version": "1.0.0",
+                "plugins": [
+                  "jobs@1",
+                  "flows@1"
+                ],
+                "runs": {
+                  "jobs": true,
+                  "flows": true,
+                  "outbox": null,
+                  "groups": []
+                }
+              }
+            ],
+            "backlog": [],
+            "expect": []
+          },
+          {
+            "at": 120000,
+            "copies": [
+              {
+                "version": "1.0.0",
+                "plugins": [
+                  "jobs@1",
+                  "flows@1"
+                ],
+                "runs": {
+                  "jobs": true,
+                  "flows": true,
+                  "outbox": false,
+                  "groups": []
+                }
+              },
+              {
+                "version": "1.0.0",
+                "plugins": [
+                  "jobs@1",
+                  "flows@1"
+                ],
+                "runs": {
+                  "jobs": true,
+                  "flows": true,
+                  "outbox": null,
+                  "groups": []
+                }
+              }
+            ],
+            "backlog": [],
+            "expect": [
+              "outbox_not_run"
+            ]
+          }
+        ]
+      },
+      {
+        "name": "copies on different versions or plugin sets are reported after 60 s",
+        "steps": [
+          {
+            "at": 60000,
+            "startedAt": 0,
+            "copies": [
+              {
+                "version": "1.0.0",
+                "plugins": [
+                  "jobs@1",
+                  "flows@1"
+                ],
+                "runs": {
+                  "jobs": true,
+                  "flows": true,
+                  "outbox": null,
+                  "groups": []
+                }
+              },
+              {
+                "version": "2.0.0",
+                "plugins": [
+                  "jobs@1"
+                ],
+                "runs": {
+                  "jobs": true,
+                  "flows": true,
+                  "outbox": null,
+                  "groups": []
+                }
+              }
+            ],
+            "backlog": [],
+            "expect": []
+          },
+          {
+            "at": 125000,
+            "copies": [
+              {
+                "version": "1.0.0",
+                "plugins": [
+                  "jobs@1",
+                  "flows@1"
+                ],
+                "runs": {
+                  "jobs": true,
+                  "flows": true,
+                  "outbox": null,
+                  "groups": []
+                }
+              },
+              {
+                "version": "2.0.0",
+                "plugins": [
+                  "jobs@1"
+                ],
+                "runs": {
+                  "jobs": true,
+                  "flows": true,
+                  "outbox": null,
+                  "groups": []
+                }
+              }
+            ],
+            "backlog": [],
+            "expect": [
+              "versions",
+              "plugin_sets"
+            ]
+          }
+        ]
+      },
+      {
+        "name": "while the events service fails (suppressed) nothing is reported and every wait starts again",
+        "steps": [
+          {
+            "at": 60000,
+            "startedAt": 0,
+            "copies": [
+              {
+                "version": "1.0.0",
+                "plugins": [
+                  "jobs@1",
+                  "flows@1"
+                ],
+                "runs": {
+                  "jobs": false,
+                  "flows": true,
+                  "outbox": null,
+                  "groups": []
+                }
+              }
+            ],
+            "backlog": [],
+            "expect": []
+          },
+          {
+            "at": 100000,
+            "copies": [
+              {
+                "version": "1.0.0",
+                "plugins": [
+                  "jobs@1",
+                  "flows@1"
+                ],
+                "runs": {
+                  "jobs": false,
+                  "flows": true,
+                  "outbox": null,
+                  "groups": []
+                }
+              }
+            ],
+            "backlog": [],
+            "suppressed": true,
+            "expect": []
+          },
+          {
+            "at": 130000,
+            "copies": [
+              {
+                "version": "1.0.0",
+                "plugins": [
+                  "jobs@1",
+                  "flows@1"
+                ],
+                "runs": {
+                  "jobs": false,
+                  "flows": true,
+                  "outbox": null,
+                  "groups": []
+                }
+              }
+            ],
+            "backlog": [],
+            "expect": []
+          },
+          {
+            "at": 190000,
+            "copies": [
+              {
+                "version": "1.0.0",
+                "plugins": [
+                  "jobs@1",
+                  "flows@1"
+                ],
+                "runs": {
+                  "jobs": false,
+                  "flows": true,
+                  "outbox": null,
+                  "groups": []
+                }
+              }
+            ],
+            "backlog": [],
+            "expect": [
+              "jobs_not_run"
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}
