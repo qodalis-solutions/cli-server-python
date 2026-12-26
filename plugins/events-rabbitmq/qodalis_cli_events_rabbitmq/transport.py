@@ -152,6 +152,10 @@ class RabbitEventTransport:
         #: The groups whose state was read from the broker at least once; a group not in it is never consumed.
         self._state_known: set = set()
         self._state_task: Optional["asyncio.Task"] = None
+        #: Per group, the state read-and-apply, the attach and ``set_group_state`` run one at a time (contract 34); ``_state_gen`` counts ``set_group_state`` calls,
+        #: so a read that began before this copy's own pause or resume is thrown away when it finishes.
+        self._state_locks: dict[str, asyncio.Lock] = {}
+        self._state_gen: dict[str, int] = {}
 
     # -- names --------------------------------------------------------------------------------------------------------------
 
@@ -426,8 +430,18 @@ class RabbitEventTransport:
             except Exception:  # noqa: BLE001
                 pass
 
+    def _state_lock(self, group: str) -> asyncio.Lock:
+        lock = self._state_locks.get(group)
+        if lock is None:
+            lock = self._state_locks[group] = asyncio.Lock()
+        return lock
+
     async def _attach(self, runtime: _Runtime) -> None:
-        """Declares the queues of a group and starts consuming its queue."""
+        """Declares the queues of a group and starts consuming its queue (one at a time per group, with its state reads and ``set_group_state``)."""
+        async with self._state_lock(runtime.group.name):
+            await self._attach_locked(runtime)
+
+    async def _attach_locked(self, runtime: _Runtime) -> None:
         group = runtime.group
         self._require()
         queue_name = self._group_queue(group.name)
@@ -458,6 +472,9 @@ class RabbitEventTransport:
             await self._start_consumer(runtime)
 
     async def _start_consumer(self, runtime: _Runtime) -> None:
+        if runtime.consumer_tag or runtime.queue is None:  # a group that has a consumer gets no second one
+            return
+
         async def on_message(msg: Any) -> None:
             await self._on_group_message(runtime, msg)
 
@@ -471,25 +488,19 @@ class RabbitEventTransport:
         return max(1, min(base, math.ceil(group.rate_per_second))) if group.rate_per_second else base
 
     async def _apply_announcement(self, event: CliEvent) -> None:
-        """Applies ``{group, state}`` of an ``events:group-changed`` announcement to this copy, then reads the broker (its marker queues are the truth)."""
-        group, state = (event.data or {}).get("group"), (event.data or {}).get("state")
-        if isinstance(group, str) and state in ("paused", "running"):
-            if state == "paused":
-                self._paused.add(group)
-            else:
-                self._paused.discard(group)
-            runtime = self._groups.get(group)
-            if runtime is not None:
-                try:
-                    await self._apply_state(runtime)
-                except Exception as err:  # noqa: BLE001
-                    if self._host:
-                        self._host.log_warn(f"applying the state of {group} failed: {err}")
+        """An ``events:group-changed`` announcement names a group: this copy reads that group's marker queue from the broker (the truth) and applies what the
+        broker says, not what the announcement says (contract 34)."""
+        group = (event.data or {}).get("group")
+        runtime = self._groups.get(group) if isinstance(group, str) else None
+        if runtime is None:
+            return
         try:
-            await self._refresh_states()
+            await self._sync_group(runtime)
+        except asyncio.CancelledError:
+            raise
         except Exception as err:  # noqa: BLE001
             if self._host:
-                self._host.log_warn(f"reading the paused event groups failed: {err}")
+                self._host.log_warn(f"reading the state of {group} failed: {_cut(err)}")
 
     async def _read_paused(self, group: str) -> bool:
         """Whether the group's marker queue exists: a passive declare on a channel of its own (a failed passive declare closes its channel)."""
@@ -515,21 +526,34 @@ class RabbitEventTransport:
         self._state_known.add(group)
         return paused
 
+    async def _sync_group(self, runtime: _Runtime) -> None:
+        """Reads one group's state from the broker and applies it, one at a time per group.  A read that began before this copy's own ``set_group_state`` for the
+        group is thrown away: its answer may be older than that pause or resume."""
+        name = runtime.group.name
+        began = self._state_gen.get(name, 0)
+        async with self._state_lock(name):
+            if self._groups.get(name) is not runtime:
+                return
+            paused = await self._read_paused(name)
+            if self._state_gen.get(name, 0) != began:
+                return
+            (self._paused.add if paused else self._paused.discard)(name)
+            self._state_known.add(name)
+            await self._apply_state(runtime)
+
     async def _refresh_states(self) -> None:
         """Reads the state of every group this copy has from the broker and applies what changed.  A group whose read fails keeps what it had (and stays
         unconsumed when it was never known)."""
         if self._connection is None:
             return
         for runtime in list(self._groups.values()):
-            name = runtime.group.name
             try:
-                await self._read_state(name)
-                await self._apply_state(runtime)
+                await self._sync_group(runtime)
             except asyncio.CancelledError:
                 raise
             except Exception as err:  # noqa: BLE001
                 if self._host:
-                    self._host.log_warn(f"reading the state of {name} failed: {_cut(err)}")
+                    self._host.log_warn(f"reading the state of {runtime.group.name} failed: {_cut(err)}")
 
     async def _apply_state(self, runtime: _Runtime) -> None:
         """Cancels the consumer of a paused group (what it holds unstarted goes back to the queue, no attempt counted) and starts it again on resume."""
@@ -555,21 +579,23 @@ class RabbitEventTransport:
             await self._start_consumer(runtime)
 
     async def set_group_state(self, name: str, state: str) -> dict:
-        """Pauses or resumes a group (contract 28.2 and 32): the marker queue is declared or deleted in the broker, then the other copies follow the
-        announcement or their next read."""
+        """Pauses or resumes a group (contract 28.2, 32 and 34): the marker queue is declared or deleted in the broker, then the other copies follow the
+        announcement or their next read.  One at a time per group, and it makes an older state read of the group be thrown away."""
         self._require()
-        if state == "paused":
-            # ``robust=False``: the robust channel would remember the marker and declare it again after a reconnect, so a resumed group would come back paused
-            await self._admin.declare_queue(self._marker_queue(name), durable=True, robust=False)
-            self._paused.add(name)
-        else:
-            underlay = await self._admin.get_underlay_channel()
-            await underlay.queue_delete(self._marker_queue(name))
-            self._paused.discard(name)
-        self._state_known.add(name)
-        runtime = self._groups.get(name)
-        if runtime is not None:
-            await self._apply_state(runtime)
+        async with self._state_lock(name):
+            self._state_gen[name] = self._state_gen.get(name, 0) + 1
+            if state == "paused":
+                # ``robust=False``: the robust channel would remember the marker and declare it again after a reconnect, so a resumed group would come back paused
+                await self._admin.declare_queue(self._marker_queue(name), durable=True, robust=False)
+                self._paused.add(name)
+            else:
+                underlay = await self._admin.get_underlay_channel()
+                await underlay.queue_delete(self._marker_queue(name))
+                self._paused.discard(name)
+            self._state_known.add(name)
+            runtime = self._groups.get(name)
+            if runtime is not None:
+                await self._apply_state(runtime)
         # Best effort: a copy that misses it follows within a refresh
         announcement = create_cli_event(GROUP_CHANGED_EVENT, {"group": name, "state": state}, CliEventAudience(internal=True), CliEventPublishOptions(source="core", server_time=True))
         try:
