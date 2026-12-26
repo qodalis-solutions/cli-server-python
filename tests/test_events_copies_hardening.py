@@ -145,3 +145,17 @@ def test_the_links_of_flow_subscribers_are_percent_encoded():
     register_flow_subscribers(Registrar(), lambda: Store())
     assert asyncio.run(providers["flows.triggers"]())[0].link == "/flows/a%2Fb%3Fc%23d"
     assert asyncio.run(providers["flows.waits"]())[0].link == "/flows/w%2F1%3F"
+
+
+def test_head_of_the_probes_answers_like_get_without_a_body():
+    from fastapi.testclient import TestClient
+
+    from qodalis_cli import CliServerOptions, create_cli_server
+
+    from .command_helpers import V1
+
+    cli = create_cli_server(CliServerOptions(allow_anonymous_admin=True))
+    with TestClient(cli.app) as c:
+        for probe in ("live", "ready"):
+            got, head = c.get(f"{V1}/status/{probe}"), c.head(f"{V1}/status/{probe}")
+            assert head.status_code == got.status_code == 200 and head.content == b"" and head.headers["cache-control"] == "no-store"

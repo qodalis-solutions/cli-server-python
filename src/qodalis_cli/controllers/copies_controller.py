@@ -18,11 +18,11 @@ def create_copies_router(copies: Any, ready: Callable[[], bool], transport: Call
     """``copies`` is the :class:`CopiesService`, ``ready()`` says whether the stores, the transport and the plugins are started."""
     router = APIRouter()
 
-    @router.get("/live")
+    @router.api_route("/live", methods=["GET", "HEAD"])
     async def live() -> Any:
         return JSONResponse({"status": "ok"}, headers=NO_STORE)
 
-    @router.get("/ready")
+    @router.api_route("/ready", methods=["GET", "HEAD"])
     async def ready_route() -> Any:
         if ready():
             return JSONResponse({"status": "ok"}, headers=NO_STORE)
