@@ -403,7 +403,7 @@ class TestDelayedEvents:
         bus.subscribe("acme:*", lambda e: got.append(e))
         await bus.schedule_event("acme:x", {}, None, CliEventPublishOptions(source="acme", not_before=clock.iso(60)))
         stored = await bus.list_scheduled(None, 1, 10)
-        assert stored[0][0].audience.get("authenticated") is True or stored[0][0].audience  # resolved from the declaration at request time
+        assert stored[0][0].audience == {"authenticated": True}  # resolved from the declaration at request time
         current[0] = CliEventCatalog()  # the type is no longer declared
         clock.advance(61)
         await bus.sweep_scheduled()

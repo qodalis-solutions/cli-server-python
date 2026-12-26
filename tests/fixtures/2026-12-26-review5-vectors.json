@@ -308,5 +308,118 @@
         }
       ]
     }
+  },
+  "releasedAudience": {
+    "about": "Contract 33: a scheduled event is released with the audience an immediate publish of its type would have at release. The custom type 'app:note' is declared for 'authenticated' (publishable), an event is scheduled, then `change` is applied; a reader holding only `events:read` (not the new permission) and an administrator then look in the history. A deleted type is released as an undeclared type is published (internal: administrators only).",
+    "cases": [
+      {
+        "name": "type unchanged",
+        "change": "none",
+        "readerSees": true,
+        "adminSees": true
+      },
+      {
+        "name": "type narrowed to a permission",
+        "change": "narrow",
+        "readerSees": false,
+        "adminSees": true
+      },
+      {
+        "name": "type deleted",
+        "change": "delete",
+        "readerSees": false,
+        "adminSees": true
+      }
+    ]
+  },
+  "oldDeadLetterBodies": {
+    "about": "Bodies of POST /events/dead-letters/replay and /discard (contract 34), sent with `group` set to a group the server has. `ids` absent means the whole group; present it is a non-empty list of strings (at most 500). `before`, when present, is a time that can be read. The permission is checked before the body, and a refused body is audited (`<group> refused invalid_request`). The cases without `ids` are also sent to POST /groups/{group}/dead-letters/replay-all and discard-all.",
+    "cases": [
+      {
+        "body": {},
+        "status": 200
+      },
+      {
+        "body": {
+          "ids": [
+            "a"
+          ]
+        },
+        "status": 200
+      },
+      {
+        "body": {
+          "ids": []
+        },
+        "status": 400,
+        "code": "invalid_request"
+      },
+      {
+        "body": {
+          "ids": null
+        },
+        "status": 400,
+        "code": "invalid_request"
+      },
+      {
+        "body": {
+          "ids": "a"
+        },
+        "status": 400,
+        "code": "invalid_request"
+      },
+      {
+        "body": {
+          "ids": [
+            1
+          ]
+        },
+        "status": 400,
+        "code": "invalid_request"
+      },
+      {
+        "body": {
+          "before": "2026-12-26T10:00:00Z"
+        },
+        "status": 200
+      },
+      {
+        "body": {
+          "before": "not a time"
+        },
+        "status": 400,
+        "code": "invalid_request"
+      },
+      {
+        "body": {
+          "before": ""
+        },
+        "status": 400,
+        "code": "invalid_request"
+      },
+      {
+        "body": {
+          "before": null
+        },
+        "status": 400,
+        "code": "invalid_request"
+      },
+      {
+        "body": {
+          "before": 5
+        },
+        "status": 400,
+        "code": "invalid_request"
+      },
+      {
+        "body": {
+          "before": [
+            "2026-12-26T10:00:00Z"
+          ]
+        },
+        "status": 400,
+        "code": "invalid_request"
+      }
+    ]
   }
 }

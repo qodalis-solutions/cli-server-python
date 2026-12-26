@@ -438,7 +438,12 @@
       "my-plugin.do-it",
       "a.b",
       "a1.b2.c3",
-      "reports.schedule-runner"
+      "reports.schedule-runner",
+      "a.retry",
+      "a.dead.b",
+      "a.paused",
+      "pausedx.flows",
+      "instancex.abc"
     ],
     "invalid": [
       "",
@@ -456,7 +461,10 @@
       "a.b!",
       "a:b",
       "paused.flows",
-      "paused.a.b"
+      "paused.a.b",
+      "instance.abc",
+      "a.b.dead",
+      "a.b.retry.x"
     ]
   },
   "audiences": [
