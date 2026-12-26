@@ -615,6 +615,15 @@ store; a copy ignores its own, and an apply is never announced again.  The Plugi
 copy.  With the Redis store nothing is announced by the service (the store is shared; the two-level mode announces its memory in front with the same event),
 and `invalidate_on` is unchanged.  With the memory events transport there is nothing to tell.
 
+**Caches kept in the process register** (contract 35.4). A plugin that keeps something in its own memory (compiled code, parsed text, a few seconds of rows) makes it visible with
+`cache.register_local(CliLocalCacheRegistration(name, title, stats, clear=None))` (`stats` answers `{"entries", "bytes"?, "hits"?, "misses"?}`, `clear` may be a coroutine function; `name` is
+`<plugin>.<what>`, one per name; it returns the function that unregisters it, and the host drops a plugin's registrations when it stops). `GET /cache/stats` lists them in `stores` with
+`kind: "registered"`, `title`, `plugin`, `canClear` (and `unavailable: true` with zeros when `stats()` raises), never keys or values; they are this copy's numbers and cannot be chosen with
+`?store=`. One with a `clear` is emptied with `POST /cache/clear {"registered": "<name>"}` (answers `{deleted}`, the entries it held less the ones it holds) or
+`cache clear --registered <name> --yes`; both need `cache:manage`, are audited (`cache.clear`, "registered <name> (this copy only)") and touch this copy only. `cache stats` prints them
+under "Kept in this process". Registered by the server's own plugins: `flows.compiled-graphs`, `flows.expressions`, `events-database.groups` (stats only: the plugin passes the function,
+the events code never calls the cache) and `docker.folder-checks`.
+
 **Stores.** The default is memory (bounded, least recently used out first). The `qodalis-cli-server-plugin-cache-redis` plugin keeps the cache in Redis
 (`redis`) or in Redis with a small memory in front that the other copies empty through the event `cache:invalidated` (`hybrid`, the default mode; use a
 shared events transport with several copies). One store plugin only. Redis Cluster is not supported.
