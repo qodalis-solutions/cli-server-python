@@ -466,6 +466,8 @@ def test_the_marketplace_down_keeps_the_last_items_and_says_why(start):  # noqa:
     # the store's lists are kept for 300 seconds: a refresh makes the check ask the store again
     h.client.get(f"{CONSOLE_MARKETPLACE}/plugins?refresh=1", headers=h.auth())
     h.client.get(f"{SERVER_MARKETPLACE}/plugins?refresh=1", headers=h.auth())
+    # a check that ran less than a second ago is the one a new check takes (contract 36): the one-second marker is ended here instead of waiting
+    asyncio.run(h.result.cache.delete("admin:updates-check"))
     res = h.client.post(f"{UPDATES}/check", headers=h.auth()).json()
     assert res["error"] == "Console plugins: plugin store unreachable; server plugins: plugin store unreachable"
     assert [i["name"] for i in res["consolePlugins"]] == [TICKETS]
