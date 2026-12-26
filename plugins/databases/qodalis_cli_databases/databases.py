@@ -6,7 +6,9 @@ import asyncio
 import logging
 from typing import Any, Literal, Optional
 
-from qodalis_cli_server_abstractions import AuditEntry, CliEventAudience, IAuditStore, ICliEventBus
+from qodalis_cli_server_abstractions import AuditEntry, CliEventAudience, IAuditStore, ICliEventBus, register_plugin_health
+
+from .config_store import SQL_DIALECT_TITLES
 
 from .runner import CliMigrationError, CliMigrationRun, CliMigrationRunner, CliMigrationRunOptions
 from .stats import collect_size, collect_stats
@@ -21,11 +23,51 @@ DATABASES_MIGRATE = "databases:migrate"
 DATABASES_QUERY = "databases:query"
 
 
+class _Opening:
+    """The session of a watched connection: opening it tells the health list (ok, or failing when it could not be opened).
+    An error inside the ``async with`` body (a bad query) is the caller's and changes nothing."""
+
+    def __init__(self, inner: Any, handle: Any) -> None:
+        self._inner = inner
+        self._handle = handle
+
+    async def __aenter__(self) -> Any:
+        try:
+            session = await self._inner.__aenter__()
+        except BaseException as exc:
+            if self._handle() is not None and isinstance(exc, Exception):
+                self._handle().failing(exc)
+            raise
+        if self._handle() is not None:
+            self._handle().ok()
+        return session
+
+    async def __aexit__(self, *exc: Any) -> Any:
+        return await self._inner.__aexit__(*exc)
+
+
+class _WatchedConnection:
+    """A database's connection as the health list watches it (contract 37): every user of it (the stores of the jobs, flows,
+    reports, content and messaging plugins, the events transport, the outbox) is seen, whenever they took the connection:
+    the health handle is looked up per session."""
+
+    def __init__(self, connection: Any, handle: Any) -> None:
+        self._connection = connection
+        self._handle = handle
+
+    def session(self) -> Any:
+        return _Opening(self._connection.session(), self._handle)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._connection, name)
+
+
 class CliDatabases:
     """The registered databases: overview, stats, and migration runs with their event and audit entry."""
 
     def __init__(self) -> None:
         self._runners: dict[str, CliMigrationRunner] = {}
+        self._health_handles: dict[str, Any] = {}
         self.event_bus: ICliEventBus | None = None
         self.audit_store: IAuditStore | None = None
         self._event_relay: Any = None
@@ -54,8 +96,25 @@ class CliDatabases:
         outbox.start()
         return outbox
 
+    def set_health_services(self, services: Any) -> None:
+        """Lists every database as ``databases:<name>`` in the health list (contract 37): ``unknown`` until a session was opened, ``ok``
+        after a session was opened, ``failing`` when opening one failed (the connection, not a query that went wrong inside a session)."""
+        for runner in self._runners.values():
+            if runner.name in self._health_handles:
+                continue
+            self._health_handles[runner.name] = register_plugin_health(
+                services, f"databases:{runner.name}", f"Database: {runner.name}", SQL_DIALECT_TITLES.get(runner.dialect, runner.dialect),
+            )
+
+    def clear_health(self) -> None:
+        """Takes the entries out of the health list (the plugin stops)."""
+        for handle in self._health_handles.values():
+            handle.unregister()
+        self._health_handles.clear()
+
     def dispose(self) -> None:
         """Stops the relays (the server is shutting down)."""
+        self.clear_health()
         for outbox in self._outboxes.values():
             outbox.stop()
 
@@ -63,6 +122,8 @@ class CliDatabases:
         if runner.name in self._runners:
             raise ValueError(f"migration database already added: {runner.name}")
         self._runners[runner.name] = runner
+        # Every user of the connection is seen, whenever they took it: the handle is looked up per session
+        runner.options.connection = _WatchedConnection(runner.options.connection, lambda name=runner.name: self._health_handles.get(name))
 
     def database(self, name: str) -> CliMigrationRunner | None:
         return self._runners.get(name)
