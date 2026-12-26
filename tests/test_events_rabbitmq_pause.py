@@ -139,3 +139,14 @@ async def test_a_failed_check_of_the_delayed_events_table_is_tried_again_and_a_g
     await ready()
     await ready()
     assert calls["n"] == 2
+
+
+async def test_a_resumed_pause_does_not_come_back_after_a_reconnect(broker):
+    track(broker, "q.work")
+    a = await broker.make("copy-a", state_refresh_ms=100)
+    await a.transport.add_group(broker.group("q.work", "t:*", lambda e: None))
+    await a.transport.set_group_state("q.work", "paused")
+    await a.transport.set_group_state("q.work", "running")
+    await a.transport._connection.reconnect()
+    await asyncio.sleep(0.5)
+    assert await a.transport._read_paused("q.work") is False

@@ -559,7 +559,8 @@ class RabbitEventTransport:
         announcement or their next read."""
         self._require()
         if state == "paused":
-            await self._admin.declare_queue(self._marker_queue(name), durable=True)
+            # ``robust=False``: the robust channel would remember the marker and declare it again after a reconnect, so a resumed group would come back paused
+            await self._admin.declare_queue(self._marker_queue(name), durable=True, robust=False)
             self._paused.add(name)
         else:
             underlay = await self._admin.get_underlay_channel()
