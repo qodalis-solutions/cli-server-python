@@ -160,3 +160,60 @@ def test_cache_invalidate_needs_flows_cache_granted_by_the_flow_is_in_the_permis
     assert next(p for p in FLOWS_PERMISSION_ENTRIES if p["name"] == "flows:cache")["group"] == "Flows"
     found = next(s for s in flows_settings() if s.key == "cacheNamespaces")
     assert found.type == "string[]" and found.default == []
+
+
+def test_the_key_of_the_step_cache_never_shows_on_the_keys_list_the_entry_route_the_command_the_stats_or_a_run_clearing_everything_is_harmless():
+    import base64
+    from urllib.parse import quote
+
+    from .command_helpers import run_command
+
+    with target() as t:
+        r = t.r
+        assert r.api("post", "", body={"name": "rates", "definition": t.definition()}).status_code == 201
+        assert r.api("post", "/rates/publish", body={}).status_code < 300
+        first = t.run("EUR")
+        secret = r.client.portal.call(r.cli.cache.get, "flows.steps-key:key")
+        assert len(base64.b64decode(secret, validate=True)) == 32
+        listing = r.client.get(f"{V1}/cache/keys", params={"namespace": "flows.steps-key"}).json()
+        assert len(listing["items"]) == 1
+        assert listing["items"][0]["key"] == "flows.steps-key:key" and listing["items"][0]["private"] is True
+        entry = r.client.get(f"{V1}/cache/entry", params={"key": "flows.steps-key:key"}).json()
+        assert entry["key"] == "flows.steps-key:key" and entry["private"] is True and entry["value"] == ""
+        everything = "\n".join([
+            json.dumps(listing), json.dumps(entry), json.dumps(r.client.get(f"{V1}/cache/stats").json()),
+            json.dumps(r.client.get(f"{V1}/cache/keys", params={"namespace": "flows.steps"}).json()),
+            json.dumps(run_command(r.client, r.cli, "cache get flows.steps-key:key").body),
+            json.dumps(first), json.dumps(r.api("get", f"/runs/{first['id']}/steps").json()), json.dumps(r.api("get", "/rates").json()),
+        ])
+        assert secret not in everything and quote(secret, safe="") not in everything
+        # "Clear everything" removes the key entry with the results: the process keeps its copy, and the next run just calls and stores again
+        cleared = r.client.post(f"{V1}/cache/clear", json={"all": True})
+        assert cleared.status_code == 200 and cleared.json()["deleted"] >= 2
+        assert r.client.portal.call(r.cli.cache.get, "flows.steps-key:key") is CACHE_MISS
+        assert "cached" not in t.run("EUR")["output"]
+        assert t.run("EUR")["output"]["cached"] is True
+        assert t.calls == 2
+
+
+def test_a_cache_invalidated_for_the_key_namespace_reaches_the_plugin_through_the_bus_and_it_makes_a_new_key():
+    import time
+
+    with target() as t:
+        r = t.r
+        assert r.api("post", "", body={"name": "rates", "definition": t.definition()}).status_code == 201
+        assert r.api("post", "/rates/publish", body={}).status_code < 300
+        t.run("EUR")
+        before = r.client.portal.call(r.cli.cache.get, "flows.steps-key:key")
+        r.client.portal.call(r.cli.cache.delete_by_prefix, "flows.steps-key:")
+        r.client.portal.call(r.cli.event_bus.publish, "cache:invalidated", {"origin": "another-copy", "namespace": "flows.steps-key", "all": True})
+        after = CACHE_MISS
+        for _ in range(100):
+            if after is not CACHE_MISS:
+                break
+            t.run("EUR")
+            time.sleep(0.01)
+            after = r.client.portal.call(r.cli.cache.get, "flows.steps-key:key")
+        assert after is not CACHE_MISS and after != before
+        # the first run after the loss called again: the old result is never hit
+        assert t.calls == 2
