@@ -418,12 +418,21 @@ class _Impl:
         await self.triggers.start()
         self.worker.start()
         self.subflows.start()
+        # A custom action changed on another copy: read the actions again now, the periodic check stays as the safety net (contract 35.7)
+        self._unsubscribe_actions = self.bus.subscribe("flows:actions-changed", self._reload_actions, CliEventSubscribeOptions(title="Reloads the custom actions", system=True))
         self._unsubscribe = self.bus.subscribe("server:plugins-changed", lambda _e: (self.plugin_steps.plugins_changed(), self.plugins_changed()),
                                               CliEventSubscribeOptions(title="Collects the steps and definition sources other plugins share", system=True))
         if self.scheduler is not None:
             await self._register_prune_job()
         else:
             self._timer = asyncio.get_running_loop().create_task(self._prune_daily())
+
+    async def _reload_actions(self, _event: Any) -> None:
+        try:
+            await self.actions.refresh()
+        except Exception as err:  # noqa: BLE001
+            if self.logger is not None:
+                self.logger.warning("flows: refreshing actions: %s", err)
 
     async def _prune_daily(self) -> None:
         while True:
@@ -472,6 +481,9 @@ class _Impl:
             self.subflows.dispose()
         if self._unsubscribe:
             self._unsubscribe()
+        if getattr(self, "_unsubscribe_actions", None):
+            self._unsubscribe_actions()
+            self._unsubscribe_actions = None
         if self._unregister_subscribers is not None:
             self._unregister_subscribers()
             self._unregister_subscribers = None

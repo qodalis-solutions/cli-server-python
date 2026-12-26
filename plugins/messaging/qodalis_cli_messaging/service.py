@@ -157,6 +157,8 @@ class MessagingService:
         self._last_stuck: Optional[datetime] = None
         self._last_reload: Optional[datetime] = None
         self._reload_lock = asyncio.Lock()
+        #: The announcements of provider changes still being published (kept so they are not collected).
+        self._announcing: set = set()
         self._writes_in_flight = 0
         self._write_epoch = 0
         self._background: set[asyncio.Task[Any]] = set()
@@ -1283,10 +1285,31 @@ class MessagingService:
                 raise MessagingError("invalid settings", 400, "settings") from exc
             await self.store.save_provider(record)
             self.provider_errors.pop(provider_id, None)
+        self._providers_changed(provider_id)
         await self.audit("messaging.provider.create" if creating else "messaging.provider.update", caller, f"messaging:provider/{provider_id}",
                          f"Provider {'created' if creating else 'updated'}: {provider_id} ({t.type})",
                          {"id": provider_id, "type": t.type, "channels": channels, "enabled": enabled})
         return self._provider_json(provider_id)
+
+    def _providers_changed(self, provider_id: str) -> None:
+        """Tells every copy to read the providers again at once (contract 35.7); the one-minute reload is the safety net when this fails.  Not awaited: a slow
+        transport never delays the save."""
+        bus = self.event_bus
+        if bus is None:
+            return
+        try:
+            task = asyncio.get_running_loop().create_task(self._announce_providers(bus, provider_id))
+        except RuntimeError:
+            return
+        self._announcing.add(task)
+        task.add_done_callback(self._announcing.discard)
+
+    @staticmethod
+    async def _announce_providers(bus: Any, provider_id: str) -> None:
+        try:
+            await bus.publish("messaging:providers-changed", {"id": provider_id})
+        except Exception:  # noqa: BLE001
+            pass
 
     async def create_provider(self, caller: MessagingCaller, body: Any) -> Record:
         return await self._save_provider(caller, str(body.get("id") or "") if _is_obj(body) else "", body, True)
@@ -1304,6 +1327,7 @@ class MessagingService:
                 raise MessagingError("provider not found", 404)
             self.providers.pop(provider_id, None)
             self.provider_errors.pop(provider_id, None)
+        self._providers_changed(provider_id)
         await self.audit("messaging.provider.delete", caller, f"messaging:provider/{provider_id}", f"Provider deleted: {provider_id}", {"id": provider_id})
 
     async def test_provider(self, caller: MessagingCaller, provider_id: str) -> Record:

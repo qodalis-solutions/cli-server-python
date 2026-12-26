@@ -54,7 +54,12 @@ async def rig(stack: contextlib.AsyncExitStack, shared: bool = True):
     first.execute("PRAGMA journal_mode = WAL")
     second = sqlite3.connect(path, check_same_thread=False, timeout=10)
 
+    adapters = {}
+
     async def cleanup() -> None:
+        # sqlite3 crashes the process when a connection is closed while a statement runs on another thread: wait for them first
+        for adapter in adapters.values():
+            await adapter.drain()
         first.close()
         second.close()
         shutil.rmtree(directory, ignore_errors=True)
@@ -62,7 +67,8 @@ async def rig(stack: contextlib.AsyncExitStack, shared: bool = True):
     stack.push_async_callback(cleanup)
     copies = []
     for connection, name in ((first, "copy-a"), (second, "copy-b")):
-        transport = DatabaseEventTransport(sqlite_connection(connection), table_prefix="Qcli", **FAST)
+        adapters[name] = sqlite_connection(connection)
+        transport = DatabaseEventTransport(adapters[name], table_prefix="Qcli", **FAST)
         await transport.ready()
         catalog = CliEventCatalog()
         catalog.add("core", CORE_EVENT_DECLARATIONS)

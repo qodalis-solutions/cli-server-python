@@ -156,6 +156,12 @@ class FlowActionsService:
 
     async def _emit(self, event_type: str, data: dict[str, Any]) -> None:
         await self.bus.publish(event_type, data, CliEventAudience(permission="flows:read"))
+        # Every copy reads the actions again at once (contract 35.7); a failed publish leaves it to the 30 second check
+        if event_type.startswith("flow:action-"):
+            try:
+                await self.bus.publish("flows:actions-changed", {"name": data.get("name")})
+            except Exception:  # noqa: BLE001
+                pass
 
     @staticmethod
     def _paging(query: dict[str, Any]) -> tuple[int, int]:
