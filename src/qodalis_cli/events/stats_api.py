@@ -8,6 +8,7 @@ from typing import Any, Callable, Mapping, Optional
 
 from qodalis_cli_server_abstractions.events import event_subscriber_key, query_event_subscribers
 
+from .copies import sum_events
 from .stats import history_window, iso, rate_of, stats_answer
 
 
@@ -22,7 +23,7 @@ class StatsLookupError(Exception):
 
 class StatsContext:
     def __init__(self, bus: Any, subscribers: Any, can: Callable[[str], bool], connections: Callable[[], int], declared: Callable[[str], bool],
-                 now: Optional[Callable[[], float]] = None) -> None:
+                 now: Optional[Callable[[], float]] = None, copies: Any = None) -> None:
         self.bus = bus
         self.subscribers = subscribers
         self.can = can
@@ -30,6 +31,8 @@ class StatsContext:
         #: Whether a type is declared (a declared type that was never published answers zeros).
         self.declared = declared
         self.now = now
+        #: The copies service (contract 29.1): the numbers are summed over the copies, or read for one with ``copy``.
+        self.copies = copies
 
 
 def point_json(p: list) -> dict:
@@ -49,6 +52,7 @@ async def _visible_items(ctx: StatsContext) -> dict:
 
 async def _gauges_of(bus: Any) -> tuple:
     gauges: dict[str, dict] = {}
+    group_keys: dict[str, dict] = {}
     instances = 1
     try:
         t = await bus.transport_stats()
@@ -56,9 +60,10 @@ async def _gauges_of(bus: Any) -> tuple:
         for g in t.groups:
             key = event_subscriber_key({"kind": "handler", "pattern": g.pattern, "source": g.source, "group": g.group})
             gauges[key] = {"pending": g.pending, "inFlight": g.in_flight, "dead": g.dead}
+            group_keys[g.group] = {"key": key, "pattern": g.pattern, "source": g.source}
     except Exception:  # noqa: BLE001 - the transport does not answer: no backlog numbers
         pass
-    return gauges, instances
+    return gauges, instances, group_keys
 
 
 def _subscriber_row(c: Any, gauges: Mapping[str, Mapping[str, int]], item: Optional[Mapping[str, Any]]) -> Optional[dict]:
@@ -104,7 +109,7 @@ def _zero_row(key: str, item: Optional[Mapping[str, Any]], g: Optional[Mapping[s
 async def _all_subscriber_rows(ctx: StatsContext) -> tuple:
     """Every subscriber row: the counters, plus the groups of the transport that have a backlog and no counter yet."""
     stats = ctx.bus.stats
-    (gauges, instances), items = await _gauges_of(ctx.bus), await _visible_items(ctx)
+    (gauges, instances, group_keys), items = await _gauges_of(ctx.bus), await _visible_items(ctx)
     rows: list = []
     seen: set = set()
     for c in stats.all_subscribers():
@@ -116,7 +121,7 @@ async def _all_subscriber_rows(ctx: StatsContext) -> tuple:
         if key in seen or not (g["pending"] or g["inFlight"] or g["dead"]):
             continue
         rows.append(_zero_row(key, items.get(key), g))
-    return rows, instances, gauges
+    return rows, instances, gauges, group_keys
 
 
 def _limit_of(raw: Any, name: str, fallback: int, high: int) -> int:
@@ -132,28 +137,95 @@ def _now_seconds(ctx: StatsContext) -> int:
     return int((ctx.now or ctx.bus.stats.clock)())
 
 
+def _flag_of(value: Any, name: str) -> bool:
+    """A true/false query value: absent is true; ``0``/``false`` is false, ``1``/``true`` is true, anything else is a 400."""
+    if value is None:
+        return True
+    if value in ("0", "false"):
+        return False
+    if value in ("1", "true"):
+        return True
+    raise StatsLookupError(400, "invalid_request", f"{name} must be 0, 1, true or false")
+
+
+def _add_copies(others: list, rows: list, type_rows: list, group_keys: Mapping[str, Mapping[str, str]], items: Mapping[str, Any]) -> dict:
+    """What the other copies did, added to this copy's rows and totals (contract 29.1)."""
+    total = sum_events(others)
+    for g in total["groups"].values():
+        at = group_keys.get(g["group"])
+        row = next((r for r in rows if r["key"] == at["key"]), None) if at else next((r for r in rows if r.get("group") == g["group"] and r["kind"] == "handler"), None)
+        if row is not None:
+            row["delivered"] += g["delivered"]
+            row["failed"] += g["failed"]
+            row["retried"] += g["retried"]
+            row["deadLettered"] += g["dead"]
+        elif at is not None:
+            item = items.get(at["key"])
+            rows.append({
+                "key": at["key"], "kind": "handler", "source": at["source"], "group": g["group"], **({"title": item["title"]} if item and item.get("title") else {}),
+                "delivered": g["delivered"], "failed": g["failed"], "retried": g["retried"], "deadLettered": g["dead"], "pending": 0, "inFlight": 0, "dead": 0, "rate": 0,
+            })
+    for type_, published in total["types"].items():
+        row = next((t for t in type_rows if t["type"] == type_), None)
+        if row is not None:
+            row["published"] += published
+        else:
+            type_rows.append({"type": type_, "published": published, "delivered": 0, "rate": 0})
+    return {"published": total["published"], "delivered": total["delivered"], "failed": total["failed"]}
+
+
 async def event_stats(ctx: StatsContext, query: Mapping[str, Any]) -> dict:
-    """``GET /events/stats`` (and the command's overview)."""
+    """``GET /events/stats`` (and the command's overview): the numbers of every copy added together; ``copy`` asks for one copy's."""
     stats = ctx.bus.stats
     if stats is None:
         return {"enabled": False}
     n_types = _limit_of(query.get("types"), "types", 10, 100)
     n_subs = _limit_of(query.get("subscribers"), "subscribers", 10, 100)
-    rows, instances, gauges = await _all_subscriber_rows(ctx)
+    # ``?internal=0|false`` leaves the declared internal types out of ``types`` (the totals still count them)
+    include_internal = _flag_of(query.get("internal"), "internal")
+    raw_copy = query.get("copy")
+    copy = raw_copy if isinstance(raw_copy, str) and raw_copy else None
+    if raw_copy is not None and not copy:
+        raise StatsLookupError(400, "invalid_request", "copy must be the instance id of a copy")
+    other = ctx.copies.heartbeat_of(copy) if copy and copy != ctx.bus.instance_id and ctx.copies is not None else None
+    if copy and copy != ctx.bus.instance_id and other is None:
+        raise StatsLookupError(404, "unknown_copy", f"no copy {copy[:100]} sent a heartbeat in the last 2 minutes")
+    rows, instances, gauges, group_keys = await _all_subscriber_rows(ctx)
+    items = await _visible_items(ctx)
+    type_rows = [stats.type_row(c) for c in stats.all_types()]
+    t = stats.totals()
+    own = {"published": t["published"], "delivered": t["delivered"], "failed": t["failed"]}
+    added = {"published": 0, "delivered": 0, "failed": 0}
+    rows_out, types_out = rows, type_rows
+    if other is not None:
+        # One other copy: its heartbeat is all that is known, the backlog is the transport's and is shared
+        rows_out, types_out = [], []
+        own = {"published": 0, "delivered": 0, "failed": 0}
+        added = _add_copies([other], rows_out, types_out, group_keys, items)
+        for r in rows_out:
+            g = gauges.get(r["key"])
+            if g is not None:
+                r.update({"pending": g["pending"], "inFlight": g["inFlight"], "dead": g["dead"]})
+    elif copy is None and ctx.copies is not None:
+        added = _add_copies(ctx.copies.heartbeats()[1:], rows_out, types_out, group_keys, items)
     total_gauges = {"pending": 0, "inFlight": 0, "dead": 0}
     for g in gauges.values():
         for name in total_gauges:
             total_gauges[name] += g[name]
-    t = stats.totals()
-    answer = stats_answer([stats.type_row(c) for c in stats.all_types()], rows, {"types": n_types, "subscribers": n_subs})
+    for row in types_out:
+        if stats.internal is not None and stats.internal(row["type"]):
+            row["internal"] = True
+    answer = stats_answer(types_out, rows_out, {"types": n_types, "subscribers": n_subs, "includeInternal": include_internal})
     # The delayed events waiting for their time (contract 28.1): per type, and in all
     scheduled = await _scheduled_counts(ctx.bus)
     return {
-        "enabled": True, "instanceId": ctx.bus.instance_id, "instances": instances, "since": iso(stats.since),
+        "enabled": True, "instanceId": other["instanceId"] if other is not None else ctx.bus.instance_id, "instances": instances,
+        **({"copies": 1 if copy else len(ctx.copies.heartbeats())} if ctx.copies is not None else {}), "since": iso(stats.since),
         "totals": {
-            "published": t["published"], "delivered": t["delivered"], "failed": t["failed"], **total_gauges,
-            "socketsSent": stats.sockets_sent, "socketsDropped": stats.sockets_dropped, "connections": ctx.connections(), "rates": t["rates"],
-            "scheduled": sum(scheduled.values()),
+            "published": own["published"] + added["published"], "delivered": own["delivered"] + added["delivered"], "failed": own["failed"] + added["failed"],
+            **total_gauges, "socketsSent": 0 if other is not None else stats.sockets_sent, "socketsDropped": 0 if other is not None else stats.sockets_dropped,
+            "connections": 0 if other is not None else ctx.connections(),
+            "rates": {"published": 0, "delivered": 0, "failed": 0} if other is not None else t["rates"], "scheduled": sum(scheduled.values()),
         },
         "types": [{**row, "scheduled": scheduled.get(row["type"], 0)} for row in answer["types"]], "subscribers": answer["subscribers"],
     }
@@ -204,6 +276,8 @@ async def event_type_stats(ctx: StatsContext, type_: str) -> dict:
     if c is None and not ctx.declared(type_):
         raise StatsLookupError(404, "unknown_type", f"no event type {type_} was published or declared")
     row = stats.type_row(c) if c is not None else {"type": type_, "published": 0, "delivered": 0, "rate": 0}
+    if stats.internal is not None and stats.internal(type_):
+        row["internal"] = True
     scheduled = (await _scheduled_counts(ctx.bus)).get(type_, 0)
     return {"enabled": True, **row, "scheduled": scheduled, "step": 10, "points": _last_hour(ctx, "type", type_)}
 
@@ -213,7 +287,7 @@ async def event_subscriber_stats(ctx: StatsContext, key: str) -> dict:
     stats = ctx.bus.stats
     if stats is None:
         return {"enabled": False}
-    rows, _instances, _gauges = await _all_subscriber_rows(ctx)
+    rows, _instances, _gauges, _keys = await _all_subscriber_rows(ctx)
     row = next((r for r in rows if r["key"] == key), None)
     if row is None:
         # A subscriber that exists but was never counted (nothing delivered yet) answers zeros

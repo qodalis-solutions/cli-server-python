@@ -503,17 +503,20 @@ class EventsStatsProcessor(CliCommandProcessor):
         _JSON,
     ]
 
-    def __init__(self, bus: Callable[[], Optional[CliEventBus]], subscribers: Any, connections: Callable[[], list], declared: Callable[[str], bool]) -> None:
+    def __init__(self, bus: Callable[[], Optional[CliEventBus]], subscribers: Any, connections: Callable[[], list], declared: Callable[[str], bool],
+                 copies: Optional[Callable[[], Any]] = None) -> None:
         self._bus = bus
         self._subscribers = subscribers
         self._connections = connections
         self._declared = declared
+        #: The copies service (contract 29.1): the numbers are added over the copies.
+        self._copies = copies
 
     async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
         bus = self._bus()
         if bus is None:
             return _fail(out, "the events are not running")
-        ctx = StatsContext(bus, self._subscribers, _holds, lambda: len(self._connections()), self._declared)
+        ctx = StatsContext(bus, self._subscribers, _holds, lambda: len(self._connections()), self._declared, copies=self._copies() if self._copies else None)
         type_, subscriber, top = _text(command, "type"), _text(command, "subscriber"), _int_arg(command, "top", 10, 1, 100)
         try:
             if type_:
@@ -955,6 +958,7 @@ class CliEventsCommandProcessor(CliCommandProcessor):
         custom: Optional[CustomEventTypes] = None, connections: Optional[Callable[[], list]] = None,
         revalidate: Optional[Callable[[], Optional[Callable[[Any], Any]]]] = None, subscribers: Any = None,
         audit: Optional[Callable[[str, str], None]] = None, anonymous_allowed: Optional[Callable[[], bool]] = None,
+        copies: Optional[Callable[[], Any]] = None,
     ) -> None:
         self._list = EventsCatalogProcessor(catalog)
         processors: list[ICliCommandProcessor] = [
@@ -963,7 +967,7 @@ class CliEventsCommandProcessor(CliCommandProcessor):
         ]
         if subscribers is not None:
             processors.append(EventsSubscribersProcessor(subscribers))
-            processors.append(EventsStatsProcessor(bus, subscribers, connections or (lambda: []), lambda type_: catalog.find(type_) is not None))
+            processors.append(EventsStatsProcessor(bus, subscribers, connections or (lambda: []), lambda type_: catalog.find(type_) is not None, copies))
         if custom is not None:
             processors.append(EventsTypesProcessor(custom))
         processors += [
