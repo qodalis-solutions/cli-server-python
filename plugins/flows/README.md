@@ -78,6 +78,23 @@ curl -s $BASE/runs/<runId>                             # status, output, state
 Errors are `{ "error": "<code>", "message": "...", "field"?: "..." }` with details (for example `issues` of an invalid
 definition). Lists are `{ items, total }`.
 
+## Overview: `GET /stats`
+
+`GET /api/v1/qcli/flows/stats?range=1h|24h|7d` (`flows:read`; 24h by default, anything else, a repeated `range` too, is 400 `invalid_field` on `range`; the permission is checked first) answers whether the flows are healthy, computed from the stored runs when asked (the same on every copy and after a restart, no cache, no sampler). The route is declared before `/{id}`, so a flow named `stats` cannot be fetched at that path (as `runs` and `steps`).
+
+| Field | Meaning |
+|---|---|
+| `range`, `from`, `to`, `bucketSeconds` | `to` is the next bucket boundary after now (UTC), `from` is `to` minus the range; buckets are 60 s for `1h` and 3,600 s for `24h` and `7d` |
+| `flows` | `total` and `enabled` flows |
+| `now` | runs `running`, `waiting` and `queued` at this moment (not limited by the range) and `waitingSince`, the oldest time a waiting run has waited since (`null` when none waits) |
+| `runs` | runs **created** in `[from, to)` by their status now: `completed`, `failed`, `timedOut`, `cancelled`, `active` (queued, running, waiting) and `total` (their sum); debug runs count |
+| `durationMs` | `avg` (whole number, halves round up), `p95` (nearest rank) and `max` of `completedAt - startedAt` over the finished runs of the range that have both, the 5,000 most recently completed at most; `sample` is how many; all three `null` for an empty sample |
+| `buckets` | one per bucket, dense, oldest first: `at`, `started` (every run created in it), `completed`, `failed` (failed and timed out) |
+| `topFlows` | at most 10, most runs first, then name, then flow id: `runs`, `failed` (failed and timed out), `avgMs` (from the same sample, `null` without), `lastRunAt`; the name is the one stored on the flow's latest run, so a deleted flow keeps its name |
+| `failing` | at most 10 flows with a failed or timed-out run, most failures first, then the most recent failure, then flow id: `failed`, `lastFailedAt` (`completedAt`, else `createdAt`, of the latest failure) and `lastError` (its error code, `null` without) |
+
+The store groups the counts (`run_stats`: by flow and status, by bucket and status, active runs by status) and reads rows only for the duration sample; `last_failure_codes` reads one row per failing flow. Times are stored as ISO strings, so a bucket is a prefix of the string (`GROUP BY SUBSTR(CreatedAt, 1, 16)` per minute or `13` per hour; `SUBSTRING` on SQL Server) and the same statements run on SQLite, PostgreSQL, MySQL and SQL Server. The range uses the `CreatedAt` index. The answer is the Node server's, field for field (shared vectors `tests/fixtures/2026-12-26-flows-stats-vectors.json`).
+
 ## Flows as YAML
 
 YAML is how flows are written by hand, shown as code and moved between servers; the server owns the format (reader,
@@ -407,6 +424,7 @@ CliFlowsBuilder() \
 ```
 flows list [--q text] [--enabled true|false] [--skip n] [--take n] [--json]
 flows show <name> [--yaml] | flows validate <name> | flows steps
+flows stats [--range 1h|24h|7d]       # the overview of GET /stats: flows, runs now, runs by status, durations, the busiest and the failing flows
 flows check --definition '<yaml>' | flows export <name> | flows import --definition '<yaml|json>' [--overwrite]
 flows publish <name> [--note text] | flows enable <name> | flows disable <name>
 flows duplicate <name> --as <new-name>
@@ -422,7 +440,7 @@ flows actions list|show <name> | flows actions create|update|delete|test ...
 ```
 
 Every command has `--json` (the service's answer, as the API gives it). Each sub-command declares its
-`required_permissions` (read commands `flows:read`, `duplicate` and `delete` `flows:edit`, `publish`, `enable`, `disable`
+`required_permissions` (read commands, `stats` too, `flows:read`, `duplicate` and `delete` `flows:edit`, `publish`, `enable`, `disable`
 `flows:publish`, `run`, `runs cancel` and `retry` `flows:run`, `runs prune` `flows:admin`); the bare `flows` and `flows runs`
 list and are checked by the service.
 
@@ -431,7 +449,7 @@ list and are checked by the service.
 With MCP enabled on the server the plugin adds: `flows_list`, `flows_get`, `flows_steps`, `flows_sources`, `flows_schema`,
 `flows_check_yaml`, `flows_import`, `flows_export`, `flows_validate`, `flows_save_draft` (a definition object),
 `flows_publish`, `flows_set_enabled`, `flows_run` (`wait: true` waits up to 60 seconds and returns the steps' statuses),
-`flows_runs`, `flows_run_get` (with its first 100 steps), `flows_run_explain` (why a run failed or where it is stuck), `flows_run_retry`, `flows_run_cancel`, the custom actions
+`flows_runs`, `flows_stats` (the overview, `range`), `flows_run_get` (with its first 100 steps), `flows_run_explain` (why a run failed or where it is stuck), `flows_run_retry`, `flows_run_cancel`, the custom actions
 (`flows_actions_list`, `flows_action_get`, `flows_action_save`, `flows_action_delete`, `flows_action_test`) and the tasks
 (`flows_tasks`, `flows_task_get`, `flows_task_complete`). They need the permissions of the matching API routes; there is no delete tool.
 
