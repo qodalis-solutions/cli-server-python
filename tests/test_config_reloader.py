@@ -195,3 +195,14 @@ async def test_an_in_memory_store_answers_the_versions_of_the_sections_asked_for
     await store.write("p", "s", {"a": 1})
     await store.write("p", "s", {"a": 2})
     assert await store.versions([("p", "s"), ("p", "none")]) == [2, 0]
+
+
+async def test_start_after_stop_compares_again():
+    store = InMemoryConfigStore()
+    reloader, calls, health, scheduler = rig(store, {"v": 0})
+    reloader.start()
+    reloader.stop()
+    assert scheduler.live() == []
+    reloader.start()
+    assert [t["delay"] for t in scheduler.live()] == [300.0]
+    reloader.stop()

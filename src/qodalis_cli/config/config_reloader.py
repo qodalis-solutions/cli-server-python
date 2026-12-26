@@ -66,8 +66,10 @@ class ConfigReloader:
 
     def start(self) -> None:
         """Starts the periodic comparison of the sections' versions with the store (every 5 minutes); needs a running loop."""
-        if self._timer is not None or self._stopped:
+        if self._timer is not None:
             return
+        # A server that starts again after a stop (a restart, a second lifespan) compares again
+        self._stopped = False
         self._schedule_check()
 
     def _schedule_check(self) -> None:
