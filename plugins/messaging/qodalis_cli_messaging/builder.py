@@ -134,6 +134,9 @@ class CliMessagingPlugin:
         services = getattr(getattr(server, "builder", None), "plugin_services", None)
         if services is not None and not services.has("messaging"):
             services.set("messaging", self.service)
+        if services is not None:
+            # The providers are listed in the health list (``messaging:<provider id>``, contract 37)
+            self.service.set_health_services(services)
         bus = getattr(server, "event_bus", None) or getattr(getattr(server, "builder", None), "event_bus", None)
         if bus is not None and self.service.event_bus is None:
             self.service.event_bus = bus
@@ -210,6 +213,7 @@ class CliMessagingPlugin:
         if self._unsubscribe_providers is not None:
             self._unsubscribe_providers()
             self._unsubscribe_providers = None
+        self.service.clear_health()
         await self.service.close()
 
 

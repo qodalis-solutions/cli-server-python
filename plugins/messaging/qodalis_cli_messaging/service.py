@@ -19,6 +19,8 @@ from typing import Any, Awaitable, Callable, Iterator, Optional
 
 import httpx
 
+from qodalis_cli_server_abstractions import register_plugin_health
+
 from .builtin_providers import BUILTIN_PROVIDER_TYPES
 from .model import (BACKOFF_SECONDS, CATEGORIES, CHANNELS, DEFAULT_MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, MESSAGE_STATUSES, MESSAGING_ADMIN, MESSAGING_MANAGE, MESSAGING_READ,
                     MESSAGING_SEND, MESSAGING_STATUS_EVENT, PRIORITIES, SECRET_MASK_PREFIX, SUPPRESSION_REASONS, MessagingError,
@@ -145,6 +147,9 @@ class MessagingService:
         self.defaults: dict[tuple[str, str, str], TemplateDefault] = {}
         #: Stored providers that failed to start (type unknown, settings invalid): shown in the list.
         self.provider_errors: dict[str, str] = {}
+        #: The health list (contract 37): one entry per provider that reaches something outside the process, ``messaging:<provider id>``.
+        self._health_services: Any = None
+        self._health_handles: dict[str, Any] = {}
         self._deps = ProviderDeps(http=self._http, now=self._now, logger=self.log, allow_files=True, capture=self._capture, timeout=provider_timeout,
                                  allow_private_hosts=allow_private_webhook_hosts)
         self._stored_deps = ProviderDeps(http=self._http, now=self._now, logger=self.log, allow_files=False, capture=self._capture,
@@ -242,9 +247,35 @@ class MessagingService:
     def list_provider_types(self) -> list[ProviderType]:
         return list(self.provider_types.values())
 
+    def set_health_services(self, services: Any) -> None:
+        """Gets the server's plugin services: the providers are listed in the health list from now on (and again after every change)."""
+        self._health_services = services
+        self._sync_health()
+
+    def _sync_health(self) -> None:
+        """Lists every provider that reaches something outside the process (not ``console`` and ``capture``) as ``messaging:<id>``: ``unknown`` until its first send."""
+        if self._health_services is None:
+            return
+        wanted = {
+            pid: getattr(entry.provider, "type", None) or "custom"
+            for pid, entry in self.providers.items() if getattr(entry.provider, "type", None) not in ("console", "capture")
+        }
+        for pid in [pid for pid in self._health_handles if pid not in wanted]:
+            self._health_handles.pop(pid).unregister()
+        for pid, type_ in wanted.items():
+            if pid not in self._health_handles:
+                self._health_handles[pid] = register_plugin_health(self._health_services, f"messaging:{pid}", f"Messaging: {pid}", f"{type_} provider")
+
+    def clear_health(self) -> None:
+        """Takes the entries out of the health list (the plugin stops)."""
+        for handle in self._health_handles.values():
+            handle.unregister()
+        self._health_handles.clear()
+
     def add_provider(self, provider: Any, priority: int = 100) -> None:
         """A provider instance made in code (read-only in the Console); ``priority`` orders the failover (lower first)."""
         self.providers[provider.id] = _Entry(provider, priority, True)
+        self._sync_health()
 
     def add_builtin_provider(self, type_name: str, provider_id: Optional[str] = None, priority: int = 1000) -> None:
         pid = provider_id or type_name
@@ -295,7 +326,7 @@ class MessagingService:
                     if not entry.read_only and entry.record is not None and pid not in ids:
                         self.providers.pop(pid, None)
                         self.provider_errors.pop(pid, None)
-                await self.start_stored(records, only_changed=True)  # no await inside: one step
+                await self.start_stored(records, only_changed=True)  # no await inside: one step (it also syncs the health list)
                 return
 
     async def start_stored(self, records: Optional[list[Record]] = None, only_changed: bool = False) -> None:
@@ -316,6 +347,7 @@ class MessagingService:
                 text = exc.args[0] if isinstance(exc, (ProviderSettingsError, KeyError)) or str(exc).startswith("unknown provider type") else "invalid settings"
                 self.provider_errors[record["id"]] = str(text)
                 self.log.warning("messaging: provider %s did not start: %s", record["id"], text)
+        self._sync_health()
 
     def _instantiate(self, record: Record) -> None:
         t = self.provider_types.get(record["type"])
@@ -930,6 +962,8 @@ class MessagingService:
             message["providerMessageId"] = result.provider_message_id
             message["error"] = None
             message["nextAttemptAt"] = None
+            if provider.id in self._health_handles:
+                self._health_handles[provider.id].ok()
             note = getattr(result, "note", None)
             await self._move(message, result.status, f"{provider.id} accepted it (attempt {message['providerAttempts']})" + (f"; {note}" if note else ""),
                              token=token)
@@ -940,6 +974,9 @@ class MessagingService:
         provider_id = chain[index].provider.id
         pe = err if isinstance(err, ProviderError) else ProviderError(str(err) or type(err).__name__, False, "unexpected")
         message["error"] = str(pe)[:500]
+        # A temporary error (the provider unreachable, a deadline, a rate limit) fails the entry; a permanent one is about the message, not the provider
+        if not pe.permanent and provider_id in self._health_handles:
+            self._health_handles[provider_id].failing(str(pe))
         if pe.permanent:
             for address in pe.invalid_addresses or []:
                 await self._suppress(message["channel"], address, "invalid", str(pe))
@@ -1285,6 +1322,7 @@ class MessagingService:
                 raise MessagingError("invalid settings", 400, "settings") from exc
             await self.store.save_provider(record)
             self.provider_errors.pop(provider_id, None)
+        self._sync_health()
         self._providers_changed(provider_id)
         await self.audit("messaging.provider.create" if creating else "messaging.provider.update", caller, f"messaging:provider/{provider_id}",
                          f"Provider {'created' if creating else 'updated'}: {provider_id} ({t.type})",
@@ -1327,6 +1365,7 @@ class MessagingService:
                 raise MessagingError("provider not found", 404)
             self.providers.pop(provider_id, None)
             self.provider_errors.pop(provider_id, None)
+        self._sync_health()
         self._providers_changed(provider_id)
         await self.audit("messaging.provider.delete", caller, f"messaging:provider/{provider_id}", f"Provider deleted: {provider_id}", {"id": provider_id})
 
