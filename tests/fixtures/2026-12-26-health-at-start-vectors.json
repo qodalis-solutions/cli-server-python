@@ -1,0 +1,11 @@
+{
+    "contract": "events-transport-and-cache 37",
+    "note": "What the health list says right after the server started: the core entries, their names, the description per transport or store kind and the state. The same on the .NET, Node and Python servers.",
+    "core": [
+        { "id": "events", "name": "Events", "state": "ok", "descriptionByTransport": { "memory": "memory", "database": "database", "database:postgres": "database (PostgreSQL)", "database:mysql": "database (MySQL)", "database:mssql": "database (SQL Server)", "database:sqlite": "database (SQLite)", "rabbitmq": "RabbitMQ", "other": "<the transport's own name>" } },
+        { "id": "cache", "name": "Cache", "state": "ok", "descriptionByStore": { "memory": "memory", "redis": "Redis", "hybrid": "hybrid (memory and Redis)", "other": "<the store's own name>" } },
+        { "id": "config", "name": "Settings store", "state": "ok", "listedWhen": "settings are kept in a store (a default store was set); not listed while they stay in memory", "description": "<the store's title and detail, e.g. \"JSON file (qcli-config.json)\", \"Redis (host:6379/0, prefix qcli:config)\">" },
+        { "id": "config:reload", "name": "Settings reload", "listedWhen": "only while a section is behind (a reload failed), failing" }
+    ],
+    "attentionOnHealthyServer": []
+}

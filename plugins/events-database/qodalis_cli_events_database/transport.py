@@ -17,6 +17,7 @@ from typing import Any, Callable, Optional
 from qodalis_cli_databases import CodeSource, CliMigration, code_source, column_exists, quote_ident, quote_table, table_exists
 from qodalis_cli_databases.scheduled_events import DatabaseScheduledEventStore, create_scheduled_events_table
 from qodalis_cli_databases.connection import CliSqlConnection, CliSqlSession
+from qodalis_cli_databases.config_store import SQL_DIALECT_TITLES
 from qodalis_cli_databases.dialects import TRANSACTION
 from qodalis_cli_databases.runner import CliMigrationDatabaseOptions, CliMigrationRunner, CliMigrationRunOptions
 from qodalis_cli_server_abstractions import CliTableNameOptions, qcli_table_name
@@ -205,6 +206,10 @@ class DatabaseEventTransport:
 
     name = "database"
     durable = True
+
+    def describe(self) -> str:
+        """What the health entry ``events`` shows as the transport in use: ``database (PostgreSQL)``."""
+        return f"database ({SQL_DIALECT_TITLES.get(self.connection.dialect, self.connection.dialect)})"
 
     def __init__(self, connection: CliSqlConnection, *, table_prefix: Optional[str] = None, schema: Optional[str] = None, tables: Optional[dict[str, str]] = None,
                  history: Optional[dict[str, Any]] = None, poll_ms: float = 1000, retention_hours: float = 72, batch_window_ms: float = 0, batch_max: int = 100,
