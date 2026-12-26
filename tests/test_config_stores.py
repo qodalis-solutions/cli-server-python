@@ -384,6 +384,15 @@ class _OfflineConnection:
 
 
 class TestDatabaseConfigStore:
+    async def test_versions_come_from_one_query_without_the_values_0_for_a_section_with_nothing_stored(self):
+        db = memory_db()
+        store = CliDatabaseConfigStore(sqlite_connection(db))
+        await store.write("p", "s", {"a": 1})
+        await store.write("p", "s", {"a": 2})
+        await store.write("q", "t", {"a": 1})
+        assert await store.versions([("p", "s"), ("p", "none"), ("q", "t")]) == [2, 0, 1]
+        db.close()
+
     async def test_describes_itself_by_dialect_database_name_and_table_never_credentials(self):
         db = memory_db()
         memory = CliDatabaseConfigStore(sqlite_connection(db))
@@ -631,3 +640,10 @@ async def test_postgres_writes_reads_and_refuses_stale_version():
             pass
         await pool.close()
 
+
+
+async def test_the_memory_and_file_stores_answer_the_versions_of_the_sections_asked_for(tmp_path):
+    for store in (InMemoryConfigStore(), JsonFileConfigStore(tmp_path / "c.json")):
+        await store.write("p", "s", {"a": 1})
+        await store.write("p", "s", {"a": 2})
+        assert await store.versions([("p", "s"), ("p", "none")]) == [2, 0]

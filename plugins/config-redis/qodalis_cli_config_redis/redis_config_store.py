@@ -5,7 +5,7 @@ from __future__ import annotations
 import copy
 import json
 from datetime import datetime, timezone
-from typing import Any, Mapping, Optional
+from typing import Any, Mapping, Optional, Sequence
 
 from qodalis_cli_server_abstractions.config import (
     CliConfigConflictError,
@@ -37,6 +37,16 @@ if ttl > 0 then
     redis.call('EXPIRE', KEYS[1], ttl)
 end
 return {1, nextVersion}
+"""
+
+#: The versions of the keys in ``KEYS``, in order (``0`` for a key without one): one round trip, no values.  The same script as the Node
+#: server's.
+REDIS_CONFIG_VERSIONS_SCRIPT = """
+local out = {}
+for i, key in ipairs(KEYS) do
+    out[i] = tonumber(redis.call('HGET', key, 'version') or '0') or 0
+end
+return out
 """
 
 
@@ -140,6 +150,21 @@ class CliRedisConfigStore(ICliConfigStore):
 
     async def read(self, provider: str, section: str) -> CliConfigStoredSection:
         return _parse_hash(await self.client.hgetall(self.key_of(provider, section)))
+
+    async def versions(self, sections: Sequence[tuple[str, str]]) -> list[int]:
+        """The versions of the sections asked for, in one script call over their keys (``0`` for a section with nothing stored)."""
+        if not sections:
+            return []
+        reply = await self.client.eval(REDIS_CONFIG_VERSIONS_SCRIPT, len(sections), *[self.key_of(p, s) for p, s in sections])
+        if not isinstance(reply, (list, tuple)):
+            return [0] * len(sections)
+        out: list[int] = []
+        for v in reply:
+            try:
+                out.append(int(v))
+            except (TypeError, ValueError):
+                out.append(0)
+        return out
 
     async def write(
         self,

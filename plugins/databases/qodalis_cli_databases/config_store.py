@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 from datetime import datetime, timezone
-from typing import Any, Mapping, Optional
+from typing import Any, Mapping, Optional, Sequence
 
 from qodalis_cli_server_abstractions import CliTableNameOptions, qcli_table_name
 from qodalis_cli_server_abstractions.config import (
@@ -150,6 +150,20 @@ class CliDatabaseConfigStore(ICliConfigStore):
                 [provider, section],
             )
             return _parse(rows[0] if rows else None)
+
+    async def versions(self, sections: Sequence[tuple[str, str]]) -> list[int]:
+        """The versions of the sections asked for, from one query over the table (no values read)."""
+        await self.ready()
+        async with self.connection.session() as db:
+            q, table = self._sql(db.dialect)
+            rows = await db.query(f"SELECT {q('Provider')} AS {q('Provider')}, {q('Section')} AS {q('Section')}, {q('Version')} AS {q('Version')} FROM {table}")
+        by_key: dict[tuple[str, str], int] = {}
+        for row in rows:
+            try:
+                by_key[(str(row.get("Provider")), str(row.get("Section")))] = int(row.get("Version") or 0)
+            except (TypeError, ValueError):
+                pass
+        return [by_key.get((p, s), 0) for p, s in sections]
 
     async def write(
         self,

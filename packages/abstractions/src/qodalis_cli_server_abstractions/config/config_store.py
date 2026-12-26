@@ -9,7 +9,7 @@ import json
 import os
 import re
 from dataclasses import dataclass, field
-from typing import Any, Mapping, Optional
+from typing import Any, Mapping, Optional, Sequence
 
 from .config_types import (
     CliConfigConflictError,
@@ -60,6 +60,11 @@ class ICliConfigStore(abc.ABC):
     @abc.abstractmethod
     async def read(self, provider: str, section: str) -> CliConfigStoredSection:
         """A section's values; ``CliConfigStoredSection({}, 0)`` when nothing is stored."""
+
+    # Stores may define ``async versions(sections: Sequence[tuple[str, str]]) -> list[int]``: the versions of the sections asked for
+    # ``(provider, section)``, in the same order (0 for a section with nothing stored), in one query without the values.  A copy compares
+    # them with the versions it holds to find the sections that changed without it hearing of it (contract 36).  Without it a copy reads
+    # every section again instead.
 
     @abc.abstractmethod
     async def write(
@@ -171,6 +176,10 @@ def _write_section(
     return CliConfigStoredSection(copy.deepcopy(stored.values), stored.version)
 
 
+def _versions_of(data: _StoredData, sections: Sequence[tuple[str, str]]) -> list[int]:
+    return [(data.get(provider, {}).get(section) or CliConfigStoredSection()).version for provider, section in sections]
+
+
 def _read_section(data: _StoredData, provider: str, section: str) -> CliConfigStoredSection:
     current = data.get(provider, {}).get(section)
     if current is None:
@@ -191,6 +200,9 @@ class InMemoryConfigStore(ICliConfigStore):
 
     async def read(self, provider: str, section: str) -> CliConfigStoredSection:
         return _read_section(self._data, provider, section)
+
+    async def versions(self, sections: Sequence[tuple[str, str]]) -> list[int]:
+        return _versions_of(self._data, sections)
 
     async def write(
         self,
@@ -334,6 +346,9 @@ class JsonFileConfigStore(ICliConfigStore):
 
     async def read(self, provider: str, section: str) -> CliConfigStoredSection:
         return _read_section(self._load(), provider, section)
+
+    async def versions(self, sections: Sequence[tuple[str, str]]) -> list[int]:
+        return _versions_of(self._load(), sections)
 
     async def write(
         self,

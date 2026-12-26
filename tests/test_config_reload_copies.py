@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+from typing import Optional
 
 import pytest
 from fastapi.testclient import TestClient
@@ -38,11 +39,11 @@ class Rig:
         self.data = InMemoryConfigStore()
 
 
-async def make(rig: "Rig", boom_on: object = object()):
+async def make(rig: "Rig", boom_on: object = object(), catch_up: Optional[dict] = None):
     store = SharedStore(rig.data)
     applied: list = []
     provider = billing(applied, boom_on)
-    cli = await open_copy(rig.stack, rig.hub, config_store=store, providers=[provider])
+    cli = await open_copy(rig.stack, rig.hub, config_store=store, providers=[provider], catch_up=catch_up)
     return type("Copy", (), {"cli": cli, "store": store, "provider": provider, "applied": applied})()
 
 
@@ -117,3 +118,17 @@ async def test_the_reload_is_a_system_subscription_with_its_title_listed_on_ever
     body = TestClient(b.cli.app, base_url="http://localhost").get(f"{V1}/events/subscribers").json()
     items = body.get("items", body)
     assert any(i.get("title") == "Reloads changed settings" and i.get("system") is True for i in items)
+
+
+async def test_a_failed_reload_is_tried_again_with_no_new_event_and_a_lost_config_changed_is_repaired_by_the_comparison_of_versions(rig):
+    a, b = await make(rig), await make(rig, catch_up={"retry_base_ms": 20, "check_interval_ms": 40})
+    b.store.broken = True
+    await a.cli.config.update("billing", "invoices", {"changes": {"dueDays": 41}}, ANYONE)
+    await until(lambda: failing(b))
+    b.store.broken = False  # no other event: the retry reads it
+    await until(lambda: b.provider.value("invoices", "dueDays") == 41)
+    await until(lambda: next(s for s in b.cli.builder.service_health.state() if s["id"] == "config:reload")["state"] == "ok")
+    # A write that no event announced (a lost announcement): the comparison finds it
+    await rig.data.write("billing", "invoices", {"dueDays": 77})
+    await until(lambda: b.provider.value("invoices", "dueDays") == 77)
+    assert b.applied == [41, 77]

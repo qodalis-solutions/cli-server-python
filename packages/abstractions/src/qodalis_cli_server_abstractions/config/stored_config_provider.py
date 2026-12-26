@@ -85,6 +85,9 @@ class CliReloadableConfigProvider(Protocol):
         """Reads the section again and applies what changed; whether anything did.  Raises when it cannot, leaving the section as it was."""
         ...
 
+    # A provider may also define ``held_versions() -> {"store": store, "sections": [{"id": ..., "version": ...}]}``: the store of its sections
+    # and the version of each this copy holds, for the periodic comparison with the store (contract 36).
+
 
 def is_reloadable_config_provider(provider: Any) -> bool:
     return callable(getattr(provider, "reload_section", None))
@@ -178,6 +181,14 @@ class CliStoredConfigProvider(ICliConfigProvider, ICliConfigWriter):
             for setting in section.settings:
                 if setting.mutable and setting.key in stored.values and setting.apply is not None:
                     setting.apply(clone_cli_config_value(stored.values[setting.key]))
+
+    def held_versions(self) -> dict[str, Any]:
+        """The store of the sections and the version of each this copy holds (a section not loaded yet holds 0)."""
+        cache = self._cache
+        return {
+            "store": self._ensure_store(),
+            "sections": [{"id": s.id, "version": cache[s.id].version if s.id in cache else 0} for s in self._sections],
+        }
 
     async def reload_section(self, section_id: str) -> bool:
         """Reads a section again from the store and runs the ``apply`` of every setting whose effective value changed (another copy of the
