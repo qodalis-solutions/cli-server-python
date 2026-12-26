@@ -441,3 +441,24 @@ async def test_five_hundred_concurrent_calls_all_succeed_on_a_bounded_number_of_
 async def _slow_value():
     await asyncio.sleep(0.05)
     return {"made": 1}
+
+
+@needs_container
+@pytest.mark.asyncio
+async def test_after_a_redis_restart_an_idle_cache_turns_ok_again_by_itself(cleanup):
+    things, prefixes = cleanup
+    prefix = fresh_prefix()
+    prefixes.append(prefix)
+    states: list = []
+    cache = CliCache(RedisCacheStore(url=URL, key_prefix=prefix), health_ok=lambda: states.append("ok"), health_failing=lambda m: states.append("failing"), probe_seconds=(0.2,))
+    things.append(cache.stop)
+    await cache.start("copy-0", CliEventBus())
+    await docker("pause", CONTAINER)
+    try:
+        assert await cache.get("app:k") is CACHE_MISS  # the first call that fails reports it ...
+    finally:
+        await docker("unpause", CONTAINER)
+    deadline = time.time() + 10
+    while states != ["failing", "ok"] and time.time() < deadline:  # ... and nothing else calls the cache: the probe finds Redis again
+        await asyncio.sleep(0.1)
+    assert states == ["failing", "ok"], states

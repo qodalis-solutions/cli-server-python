@@ -74,7 +74,7 @@ class CliCache:
 
     def __init__(self, store: Any, *, default_ttl: float = DEFAULT_CACHE_TTL_SECONDS, max_entry_bytes: int = DEFAULT_CACHE_MAX_ENTRY_BYTES, now: Callable[[], float] = _now_ms,
                  health_ok: Optional[Callable[[], None]] = None, health_failing: Optional[Callable[[str], None]] = None, lock_ms: float = 10_000, make_local: bool = True,
-                 warn: Optional[Callable[[str], None]] = None) -> None:
+                 warn: Optional[Callable[[str], None]] = None, probe_seconds: tuple = (2, 5, 10, 30)) -> None:
         self.default_ttl = default_ttl
         self.max_entry_bytes = max_entry_bytes
         self._now = now
@@ -98,6 +98,9 @@ class CliCache:
         self._off_announce: Optional[Callable[[], None]] = None
         self._subscriptions: list[dict] = []
         self._failing = False
+        #: While the store is failing: the task that pings it until it answers, and the waits between its pings (the last one repeats).
+        self._probe_task: Optional["asyncio.Task"] = None
+        self._probe_seconds = probe_seconds
         #: Raised by every delete, tag delete, prefix delete and clear: a value read before a change is not stored after it (contract 20.1).
         self._generations: dict[str, int] = {}
         self._global_generation = 0
@@ -154,6 +157,33 @@ class CliCache:
             logger.warning(message)
             if self._health_failing:
                 self._health_failing(message)
+            self._start_probe()
+
+    def _start_probe(self) -> None:
+        """A store that failed is pinged until it answers, so a server with no cache call in between is ``ok`` again when Redis is back (contract 38)."""
+        ping = getattr(self.store, "ping", None)
+        if ping is None or (self._probe_task is not None and not self._probe_task.done()):
+            return
+
+        async def probe() -> None:
+            attempt = 0
+            while self._failing:
+                await asyncio.sleep(self._probe_seconds[min(attempt, len(self._probe_seconds) - 1)])
+                attempt += 1
+                if not self._failing:
+                    return
+                try:
+                    await ping()
+                except asyncio.CancelledError:
+                    raise
+                except Exception:  # noqa: BLE001
+                    continue
+                self._ok()
+
+        try:
+            self._probe_task = asyncio.get_running_loop().create_task(probe())
+        except RuntimeError:
+            self._probe_task = None
 
     async def _guard(self, call: Callable[[], Awaitable[Any]], fallback: Any) -> Any:
         """One store call; a failure is reported and answers ``fallback``."""
@@ -773,6 +803,9 @@ class CliCache:
                 sub["off"] = None
         for task in list(self._tasks):
             task.cancel()
+        if self._probe_task is not None:
+            self._probe_task.cancel()
+            self._probe_task = None
         stop = getattr(self.store, "stop", None)
         if stop is not None:
             await stop()
