@@ -657,54 +657,338 @@
     ]
   },
   "stepCache": {
-    "_comment": "Contract 35.6/35.8. keys: the entry key and tag of a step result (entryKey = <flowId>:<nodeId>:<sha256 hex of the UTF-8 key>, in the namespace flows.steps). behaviour: sequences against one cache; a run call says whether the step executed and whether the answer came from the cache (output then has cached: true); advance moves the clock. An output member {\"$repeat\": {text, count}} stands for that text repeated count times. A result is stored when it is a success of at most 262144 bytes of JSON and the run is not a debug run; a debug run reads. validation: one node of this type and its config; permissions are what the flow grants; the listed issues (code, field) of that node are exact.",
+    "_comment": "Contract 35.6/35.8. keys: the entry key and tag of a step result (entryKey = <flowId>:<version>:<nodeId>:<hash>, hash = sha256 hex of the UTF-8 bytes of (rendered key, one NUL byte, requestDigest), requestDigest = sha256 hex of the UTF-8 bytes of the request, in the namespace flows.steps; version 0 is a draft. request: the canonical JSON (keys sorted recursively by UTF-8 bytes, no whitespace, JSON string escapes, array order kept) of {method,url,headers,body} for kind http (method default GET, url default empty, body default null, header names lower-cased and sorted, names that collide once lower-cased joined with ', ' in the order of their original names, a null header skipped, a non-text header value as JSON) or {command,args,input} for kind command (args and input null when absent), taken after templates and secrets are rendered. Contract 36). behaviour: sequences against one cache; a run call says whether the step executed and whether the answer came from the cache (output then has cached: true); advance moves the clock. An output member {\"$repeat\": {text, count}} stands for that text repeated count times. A result is stored when it is a success of at most 262144 bytes of JSON and the run is not a debug run; a debug run reads. validation: one node of this type and its config; permissions are what the flow grants; the listed issues (code, field) of that node are exact.. A run call may carry version (default 1), kind (http by default) and config (the rest of the node's config); an output that is absent or null is not stored",
     "keys": [
       {
         "flowId": "f1",
+        "version": 1,
         "nodeId": "get_rate",
         "key": "EUR",
-        "hash": "57d4846cecee3fddcb443137723fd1b46d56e64331634ef3c922b72e57f3388e",
-        "entryKey": "f1:get_rate:57d4846cecee3fddcb443137723fd1b46d56e64331634ef3c922b72e57f3388e",
+        "kind": "http",
+        "config": {
+          "url": "https://rates.example/eur",
+          "headers": {
+            "Authorization": "Bearer one",
+            "Accept": "application/json"
+          }
+        },
+        "request": "{\"body\":null,\"headers\":{\"accept\":\"application/json\",\"authorization\":\"Bearer one\"},\"method\":\"GET\",\"url\":\"https://rates.example/eur\"}",
+        "requestDigest": "682e9513dca0eb7cd9ebcd1462b93cc78b181939768faf6704a964c6ee972f53",
+        "hash": "3f4046514607f99c505776c9b0a8952f09d874b4122b4a89ba0150b0a3e6ee4b",
+        "entryKey": "f1:1:get_rate:3f4046514607f99c505776c9b0a8952f09d874b4122b4a89ba0150b0a3e6ee4b",
         "tag": "flow:f1"
       },
       {
         "flowId": "f1",
+        "version": 1,
         "nodeId": "get_rate",
         "key": "EUR/SEK",
-        "hash": "5afc1f5f5b68729ef626bf274985d7ba4bcbef56c8d2bf90259864167b7dd194",
-        "entryKey": "f1:get_rate:5afc1f5f5b68729ef626bf274985d7ba4bcbef56c8d2bf90259864167b7dd194",
+        "kind": "http",
+        "config": {
+          "url": "https://rates.example/eur",
+          "headers": {
+            "Authorization": "Bearer one",
+            "Accept": "application/json"
+          }
+        },
+        "request": "{\"body\":null,\"headers\":{\"accept\":\"application/json\",\"authorization\":\"Bearer one\"},\"method\":\"GET\",\"url\":\"https://rates.example/eur\"}",
+        "requestDigest": "682e9513dca0eb7cd9ebcd1462b93cc78b181939768faf6704a964c6ee972f53",
+        "hash": "6ce57742ff06f4b038a4a9812f21c36723451f571e92aff4eb96245460995fa1",
+        "entryKey": "f1:1:get_rate:6ce57742ff06f4b038a4a9812f21c36723451f571e92aff4eb96245460995fa1",
         "tag": "flow:f1"
       },
       {
         "flowId": "f2",
+        "version": 1,
         "nodeId": "get_rate",
         "key": "EUR",
-        "hash": "57d4846cecee3fddcb443137723fd1b46d56e64331634ef3c922b72e57f3388e",
-        "entryKey": "f2:get_rate:57d4846cecee3fddcb443137723fd1b46d56e64331634ef3c922b72e57f3388e",
+        "kind": "http",
+        "config": {
+          "url": "https://rates.example/eur",
+          "headers": {
+            "Authorization": "Bearer one",
+            "Accept": "application/json"
+          }
+        },
+        "request": "{\"body\":null,\"headers\":{\"accept\":\"application/json\",\"authorization\":\"Bearer one\"},\"method\":\"GET\",\"url\":\"https://rates.example/eur\"}",
+        "requestDigest": "682e9513dca0eb7cd9ebcd1462b93cc78b181939768faf6704a964c6ee972f53",
+        "hash": "3f4046514607f99c505776c9b0a8952f09d874b4122b4a89ba0150b0a3e6ee4b",
+        "entryKey": "f2:1:get_rate:3f4046514607f99c505776c9b0a8952f09d874b4122b4a89ba0150b0a3e6ee4b",
         "tag": "flow:f2"
       },
       {
         "flowId": "f1",
+        "version": 1,
         "nodeId": "other",
         "key": "EUR",
-        "hash": "57d4846cecee3fddcb443137723fd1b46d56e64331634ef3c922b72e57f3388e",
-        "entryKey": "f1:other:57d4846cecee3fddcb443137723fd1b46d56e64331634ef3c922b72e57f3388e",
+        "kind": "http",
+        "config": {
+          "url": "https://rates.example/eur",
+          "headers": {
+            "Authorization": "Bearer one",
+            "Accept": "application/json"
+          }
+        },
+        "request": "{\"body\":null,\"headers\":{\"accept\":\"application/json\",\"authorization\":\"Bearer one\"},\"method\":\"GET\",\"url\":\"https://rates.example/eur\"}",
+        "requestDigest": "682e9513dca0eb7cd9ebcd1462b93cc78b181939768faf6704a964c6ee972f53",
+        "hash": "3f4046514607f99c505776c9b0a8952f09d874b4122b4a89ba0150b0a3e6ee4b",
+        "entryKey": "f1:1:other:3f4046514607f99c505776c9b0a8952f09d874b4122b4a89ba0150b0a3e6ee4b",
+        "tag": "flow:f1"
+      },
+      {
+        "flowId": "f1",
+        "version": 1,
+        "nodeId": "get_rate",
+        "key": "EUR",
+        "kind": "http",
+        "config": {
+          "url": "https://rates.example/sek",
+          "headers": {
+            "Authorization": "Bearer one",
+            "Accept": "application/json"
+          }
+        },
+        "request": "{\"body\":null,\"headers\":{\"accept\":\"application/json\",\"authorization\":\"Bearer one\"},\"method\":\"GET\",\"url\":\"https://rates.example/sek\"}",
+        "requestDigest": "813000ba35068470e661da0dbd25412dc24b3b6542efddc86e8a502c8ef0bf3c",
+        "hash": "b3bf2b885fc373e959bbf9f296bdf75e4ee62b276aab11c62f8267f31b920767",
+        "entryKey": "f1:1:get_rate:b3bf2b885fc373e959bbf9f296bdf75e4ee62b276aab11c62f8267f31b920767",
+        "tag": "flow:f1"
+      },
+      {
+        "flowId": "f1",
+        "version": 1,
+        "nodeId": "get_rate",
+        "key": "EUR",
+        "kind": "http",
+        "config": {
+          "url": "https://rates.example/eur",
+          "headers": {
+            "Authorization": "Bearer two",
+            "Accept": "application/json"
+          }
+        },
+        "request": "{\"body\":null,\"headers\":{\"accept\":\"application/json\",\"authorization\":\"Bearer two\"},\"method\":\"GET\",\"url\":\"https://rates.example/eur\"}",
+        "requestDigest": "34f88c65f0224d97a73facf975b0e0346c39595d1d3cde9e40c51f97492a94f2",
+        "hash": "210126cd7f070bc925e5bba4c4168fbf5b6927ef132095668fff2327b47cf72c",
+        "entryKey": "f1:1:get_rate:210126cd7f070bc925e5bba4c4168fbf5b6927ef132095668fff2327b47cf72c",
+        "tag": "flow:f1"
+      },
+      {
+        "flowId": "f1",
+        "version": 0,
+        "nodeId": "get_rate",
+        "key": "EUR",
+        "kind": "http",
+        "config": {
+          "url": "https://rates.example/eur",
+          "headers": {
+            "Authorization": "Bearer one",
+            "Accept": "application/json"
+          }
+        },
+        "request": "{\"body\":null,\"headers\":{\"accept\":\"application/json\",\"authorization\":\"Bearer one\"},\"method\":\"GET\",\"url\":\"https://rates.example/eur\"}",
+        "requestDigest": "682e9513dca0eb7cd9ebcd1462b93cc78b181939768faf6704a964c6ee972f53",
+        "hash": "3f4046514607f99c505776c9b0a8952f09d874b4122b4a89ba0150b0a3e6ee4b",
+        "entryKey": "f1:0:get_rate:3f4046514607f99c505776c9b0a8952f09d874b4122b4a89ba0150b0a3e6ee4b",
+        "tag": "flow:f1"
+      },
+      {
+        "flowId": "f1",
+        "version": 2,
+        "nodeId": "get_rate",
+        "key": "EUR",
+        "kind": "http",
+        "config": {
+          "url": "https://rates.example/eur",
+          "headers": {
+            "Authorization": "Bearer one",
+            "Accept": "application/json"
+          }
+        },
+        "request": "{\"body\":null,\"headers\":{\"accept\":\"application/json\",\"authorization\":\"Bearer one\"},\"method\":\"GET\",\"url\":\"https://rates.example/eur\"}",
+        "requestDigest": "682e9513dca0eb7cd9ebcd1462b93cc78b181939768faf6704a964c6ee972f53",
+        "hash": "3f4046514607f99c505776c9b0a8952f09d874b4122b4a89ba0150b0a3e6ee4b",
+        "entryKey": "f1:2:get_rate:3f4046514607f99c505776c9b0a8952f09d874b4122b4a89ba0150b0a3e6ee4b",
+        "tag": "flow:f1"
+      },
+      {
+        "flowId": "f1",
+        "version": 1,
+        "nodeId": "get_rate",
+        "key": "EUR",
+        "kind": "http",
+        "config": {
+          "url": "https://rates.example/eur",
+          "headers": {
+            "accept": "application/json",
+            "AUTHORIZATION": "Bearer one"
+          }
+        },
+        "request": "{\"body\":null,\"headers\":{\"accept\":\"application/json\",\"authorization\":\"Bearer one\"},\"method\":\"GET\",\"url\":\"https://rates.example/eur\"}",
+        "requestDigest": "682e9513dca0eb7cd9ebcd1462b93cc78b181939768faf6704a964c6ee972f53",
+        "hash": "3f4046514607f99c505776c9b0a8952f09d874b4122b4a89ba0150b0a3e6ee4b",
+        "entryKey": "f1:1:get_rate:3f4046514607f99c505776c9b0a8952f09d874b4122b4a89ba0150b0a3e6ee4b",
+        "tag": "flow:f1"
+      },
+      {
+        "flowId": "f1",
+        "version": 1,
+        "nodeId": "get_rate",
+        "key": "EUR",
+        "kind": "http",
+        "config": {
+          "method": "GET",
+          "url": "https://rates.example/eur",
+          "headers": {
+            "Authorization": "Bearer one",
+            "Accept": "application/json",
+            "X-Skip": null
+          },
+          "body": null
+        },
+        "request": "{\"body\":null,\"headers\":{\"accept\":\"application/json\",\"authorization\":\"Bearer one\"},\"method\":\"GET\",\"url\":\"https://rates.example/eur\"}",
+        "requestDigest": "682e9513dca0eb7cd9ebcd1462b93cc78b181939768faf6704a964c6ee972f53",
+        "hash": "3f4046514607f99c505776c9b0a8952f09d874b4122b4a89ba0150b0a3e6ee4b",
+        "entryKey": "f1:1:get_rate:3f4046514607f99c505776c9b0a8952f09d874b4122b4a89ba0150b0a3e6ee4b",
+        "tag": "flow:f1"
+      },
+      {
+        "flowId": "f1",
+        "version": 1,
+        "nodeId": "get_rate",
+        "key": "EUR",
+        "kind": "http",
+        "config": {
+          "url": "https://rates.example/eur",
+          "headers": {
+            "X-N": 5,
+            "X-Obj": {
+              "b": 1,
+              "a": [
+                1,
+                {
+                  "d": 2,
+                  "c": 3
+                }
+              ]
+            }
+          },
+          "body": {
+            "z": 1,
+            "a": "ü ✓   \"q\" \\ \n"
+          }
+        },
+        "request": "{\"body\":{\"a\":\"ü ✓   \\\"q\\\" \\\\ \\n\",\"z\":1},\"headers\":{\"x-n\":\"5\",\"x-obj\":\"{\\\"b\\\":1,\\\"a\\\":[1,{\\\"d\\\":2,\\\"c\\\":3}]}\"},\"method\":\"GET\",\"url\":\"https://rates.example/eur\"}",
+        "requestDigest": "05dd1218000b219f0505a8fea13ddca1250251ad277802c6ecbe7f36eb560e71",
+        "hash": "cea4a440fef9f13a1c23ad53171357b23c8e4a82a8c39804eabafa99899235af",
+        "entryKey": "f1:1:get_rate:cea4a440fef9f13a1c23ad53171357b23c8e4a82a8c39804eabafa99899235af",
+        "tag": "flow:f1"
+      },
+      {
+        "flowId": "f1",
+        "version": 1,
+        "nodeId": "get_rate",
+        "key": "EUR",
+        "kind": "http",
+        "config": {
+          "url": "https://rates.example/eur",
+          "headers": {
+            "X-A": "1",
+            "x-a": "2"
+          }
+        },
+        "request": "{\"body\":null,\"headers\":{\"x-a\":\"1, 2\"},\"method\":\"GET\",\"url\":\"https://rates.example/eur\"}",
+        "requestDigest": "2da16e3a531ea2f24afcbf94166add9eecdf3dbee313cce2f1407e5cb064791a",
+        "hash": "a64d83f2a5018d3c62d21b155114b724dfee6254e13ccad8d842c0f2a04e019a",
+        "entryKey": "f1:1:get_rate:a64d83f2a5018d3c62d21b155114b724dfee6254e13ccad8d842c0f2a04e019a",
+        "tag": "flow:f1"
+      },
+      {
+        "flowId": "f1",
+        "version": 1,
+        "nodeId": "run",
+        "key": "k",
+        "kind": "command",
+        "config": {
+          "command": "echo a"
+        },
+        "request": "{\"args\":null,\"command\":\"echo a\",\"input\":null}",
+        "requestDigest": "a65c2950200172757d1d2766aaf8d1166dbfd8f7d38b75aa2b7de6e368c1f673",
+        "hash": "7fd9a1f907654e40493a8b3d9bed33946f58911b927cf025f402905828b34e2d",
+        "entryKey": "f1:1:run:7fd9a1f907654e40493a8b3d9bed33946f58911b927cf025f402905828b34e2d",
+        "tag": "flow:f1"
+      },
+      {
+        "flowId": "f1",
+        "version": 1,
+        "nodeId": "run",
+        "key": "k",
+        "kind": "command",
+        "config": {
+          "command": "echo a",
+          "args": [
+            "--x",
+            "1"
+          ]
+        },
+        "request": "{\"args\":[\"--x\",\"1\"],\"command\":\"echo a\",\"input\":null}",
+        "requestDigest": "b46a53d796eaf1c0b314ef6b0803b14519d1366a6b0859bdeb6ecbb2b0e22755",
+        "hash": "01c2255f2c47645ad9b5286c3563680a46968250be61094b43a0a1b98d01346c",
+        "entryKey": "f1:1:run:01c2255f2c47645ad9b5286c3563680a46968250be61094b43a0a1b98d01346c",
+        "tag": "flow:f1"
+      },
+      {
+        "flowId": "f1",
+        "version": 1,
+        "nodeId": "run",
+        "key": "k",
+        "kind": "command",
+        "config": {
+          "command": "echo a",
+          "args": [
+            "--x",
+            "2"
+          ],
+          "input": "in"
+        },
+        "request": "{\"args\":[\"--x\",\"2\"],\"command\":\"echo a\",\"input\":\"in\"}",
+        "requestDigest": "b65b7192aec682e2f854085018d6450d07c630ef7d4dd119d6525ecb11a71e02",
+        "hash": "8447e09d6bbc2393746b4d28b5360ed2b011252fb7953ffec9c141bc1afa47fd",
+        "entryKey": "f1:1:run:8447e09d6bbc2393746b4d28b5360ed2b011252fb7953ffec9c141bc1afa47fd",
         "tag": "flow:f1"
       },
       {
         "flowId": "f-1",
+        "version": 3,
         "nodeId": "n_2",
         "key": "ünï ✓ 日本",
-        "hash": "e859d3b2fa8a27ea71340193f27e4e113ed4909b65f8f4e3928d14581e893225",
-        "entryKey": "f-1:n_2:e859d3b2fa8a27ea71340193f27e4e113ed4909b65f8f4e3928d14581e893225",
+        "kind": "command",
+        "config": {
+          "command": "status"
+        },
+        "request": "{\"args\":null,\"command\":\"status\",\"input\":null}",
+        "requestDigest": "e77771407e8e652ff8c0dd2c46537364384e7231d248e6b761fd3c9253107f32",
+        "hash": "8dee21d9709d42fe59cc264e0724f8a6b886c867db0babae729252a433bf2e0f",
+        "entryKey": "f-1:3:n_2:8dee21d9709d42fe59cc264e0724f8a6b886c867db0babae729252a433bf2e0f",
         "tag": "flow:f-1"
       },
       {
         "flowId": "f1",
+        "version": 1,
         "nodeId": "get_rate",
         "key": " EUR",
-        "hash": "e478239df8f20566633a5f48efaf3680c045bb685bac2e3ac9d853c2e2904a54",
-        "entryKey": "f1:get_rate:e478239df8f20566633a5f48efaf3680c045bb685bac2e3ac9d853c2e2904a54",
+        "kind": "http",
+        "config": {
+          "url": "https://rates.example/eur",
+          "headers": {
+            "Authorization": "Bearer one",
+            "Accept": "application/json"
+          }
+        },
+        "request": "{\"body\":null,\"headers\":{\"accept\":\"application/json\",\"authorization\":\"Bearer one\"},\"method\":\"GET\",\"url\":\"https://rates.example/eur\"}",
+        "requestDigest": "682e9513dca0eb7cd9ebcd1462b93cc78b181939768faf6704a964c6ee972f53",
+        "hash": "8bb1829a64f62d22c7907a4881a340717e7f21c67ff7c125327af4b80d8acb03",
+        "entryKey": "f1:1:get_rate:8bb1829a64f62d22c7907a4881a340717e7f21c67ff7c125327af4b80d8acb03",
         "tag": "flow:f1"
       }
     ],
@@ -1177,6 +1461,404 @@
             "expect": {
               "executed": false,
               "cached": true
+            }
+          }
+        ]
+      },
+      {
+        "name": "the same key with another URL is another request: it executes",
+        "calls": [
+          {
+            "op": "run",
+            "flowId": "f1",
+            "nodeId": "n",
+            "key": "a",
+            "ttlSeconds": 60,
+            "result": {
+              "output": {
+                "status": 200,
+                "body": "ok"
+              }
+            },
+            "expect": {
+              "executed": true,
+              "cached": false
+            },
+            "config": {
+              "url": "https://x/1"
+            }
+          },
+          {
+            "op": "run",
+            "flowId": "f1",
+            "nodeId": "n",
+            "key": "a",
+            "ttlSeconds": 60,
+            "result": {
+              "output": {
+                "status": 200,
+                "body": "ok"
+              }
+            },
+            "expect": {
+              "executed": true,
+              "cached": false
+            },
+            "config": {
+              "url": "https://x/2"
+            }
+          },
+          {
+            "op": "run",
+            "flowId": "f1",
+            "nodeId": "n",
+            "key": "a",
+            "ttlSeconds": 60,
+            "result": {
+              "output": {
+                "status": 200,
+                "body": "ok"
+              }
+            },
+            "expect": {
+              "executed": false,
+              "cached": true
+            },
+            "config": {
+              "url": "https://x/1"
+            }
+          }
+        ]
+      },
+      {
+        "name": "a rotated secret (another header value) never reads the old result",
+        "calls": [
+          {
+            "op": "run",
+            "flowId": "f1",
+            "nodeId": "n",
+            "key": "a",
+            "ttlSeconds": 60,
+            "result": {
+              "output": {
+                "status": 200,
+                "body": "ok"
+              }
+            },
+            "expect": {
+              "executed": true,
+              "cached": false
+            },
+            "config": {
+              "url": "https://x",
+              "headers": {
+                "Authorization": "Bearer old"
+              }
+            }
+          },
+          {
+            "op": "run",
+            "flowId": "f1",
+            "nodeId": "n",
+            "key": "a",
+            "ttlSeconds": 60,
+            "result": {
+              "output": {
+                "status": 200,
+                "body": "ok"
+              }
+            },
+            "expect": {
+              "executed": true,
+              "cached": false
+            },
+            "config": {
+              "url": "https://x",
+              "headers": {
+                "Authorization": "Bearer new"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "name": "a draft (version 0) and a published version (1) do not share entries",
+        "calls": [
+          {
+            "op": "run",
+            "flowId": "f1",
+            "nodeId": "n",
+            "key": "a",
+            "ttlSeconds": 60,
+            "result": {
+              "output": {
+                "status": 200,
+                "body": "ok"
+              }
+            },
+            "expect": {
+              "executed": true,
+              "cached": false
+            },
+            "version": 1
+          },
+          {
+            "op": "run",
+            "flowId": "f1",
+            "nodeId": "n",
+            "key": "a",
+            "ttlSeconds": 60,
+            "result": {
+              "output": {
+                "status": 200,
+                "body": "ok"
+              }
+            },
+            "expect": {
+              "executed": true,
+              "cached": false
+            },
+            "version": 0
+          },
+          {
+            "op": "run",
+            "flowId": "f1",
+            "nodeId": "n",
+            "key": "a",
+            "ttlSeconds": 60,
+            "result": {
+              "output": {
+                "status": 200,
+                "body": "ok"
+              }
+            },
+            "expect": {
+              "executed": false,
+              "cached": true
+            },
+            "version": 1
+          },
+          {
+            "op": "run",
+            "flowId": "f1",
+            "nodeId": "n",
+            "key": "a",
+            "ttlSeconds": 60,
+            "result": {
+              "output": {
+                "status": 200,
+                "body": "ok"
+              }
+            },
+            "expect": {
+              "executed": false,
+              "cached": true
+            },
+            "version": 0
+          },
+          {
+            "op": "run",
+            "flowId": "f1",
+            "nodeId": "n",
+            "key": "a",
+            "ttlSeconds": 60,
+            "result": {
+              "output": {
+                "status": 200,
+                "body": "ok"
+              }
+            },
+            "expect": {
+              "executed": true,
+              "cached": false
+            },
+            "version": 2
+          }
+        ]
+      },
+      {
+        "name": "command arguments are part of the request",
+        "calls": [
+          {
+            "op": "run",
+            "flowId": "f1",
+            "nodeId": "n",
+            "key": "a",
+            "ttlSeconds": 60,
+            "result": {
+              "output": {
+                "status": 200,
+                "body": "ok"
+              }
+            },
+            "expect": {
+              "executed": true,
+              "cached": false
+            },
+            "kind": "command",
+            "config": {
+              "command": "echo a",
+              "args": [
+                "1"
+              ]
+            }
+          },
+          {
+            "op": "run",
+            "flowId": "f1",
+            "nodeId": "n",
+            "key": "a",
+            "ttlSeconds": 60,
+            "result": {
+              "output": {
+                "status": 200,
+                "body": "ok"
+              }
+            },
+            "expect": {
+              "executed": true,
+              "cached": false
+            },
+            "kind": "command",
+            "config": {
+              "command": "echo a",
+              "args": [
+                "2"
+              ]
+            }
+          },
+          {
+            "op": "run",
+            "flowId": "f1",
+            "nodeId": "n",
+            "key": "a",
+            "ttlSeconds": 60,
+            "result": {
+              "output": {
+                "status": 200,
+                "body": "ok"
+              }
+            },
+            "expect": {
+              "executed": false,
+              "cached": true
+            },
+            "kind": "command",
+            "config": {
+              "command": "echo a",
+              "args": [
+                "1"
+              ]
+            }
+          },
+          {
+            "op": "run",
+            "flowId": "f1",
+            "nodeId": "n",
+            "key": "a",
+            "ttlSeconds": 60,
+            "result": {
+              "output": {
+                "status": 200,
+                "body": "ok"
+              }
+            },
+            "expect": {
+              "executed": true,
+              "cached": false
+            },
+            "kind": "command",
+            "config": {
+              "command": "echo b",
+              "args": [
+                "1"
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "name": "header name case and order do not matter",
+        "calls": [
+          {
+            "op": "run",
+            "flowId": "f1",
+            "nodeId": "n",
+            "key": "a",
+            "ttlSeconds": 60,
+            "result": {
+              "output": {
+                "status": 200,
+                "body": "ok"
+              }
+            },
+            "expect": {
+              "executed": true,
+              "cached": false
+            },
+            "config": {
+              "url": "https://x",
+              "headers": {
+                "Accept": "a",
+                "X-Token": "t"
+              }
+            }
+          },
+          {
+            "op": "run",
+            "flowId": "f1",
+            "nodeId": "n",
+            "key": "a",
+            "ttlSeconds": 60,
+            "result": {
+              "output": {
+                "status": 200,
+                "body": "ok"
+              }
+            },
+            "expect": {
+              "executed": false,
+              "cached": true
+            },
+            "config": {
+              "url": "https://x",
+              "headers": {
+                "x-token": "t",
+                "ACCEPT": "a"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "name": "an output of null is not stored",
+        "calls": [
+          {
+            "op": "run",
+            "flowId": "f1",
+            "nodeId": "n",
+            "key": "a",
+            "ttlSeconds": 60,
+            "result": {
+              "output": null
+            },
+            "expect": {
+              "executed": true,
+              "cached": false
+            }
+          },
+          {
+            "op": "run",
+            "flowId": "f1",
+            "nodeId": "n",
+            "key": "a",
+            "ttlSeconds": 60,
+            "result": {
+              "output": null
+            },
+            "expect": {
+              "executed": true,
+              "cached": false
             }
           }
         ]

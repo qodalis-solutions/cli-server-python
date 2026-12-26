@@ -316,8 +316,8 @@ def register_built_in_steps(registry: FlowStepRegistry, schedule_available: Opti
         from .step_cache import with_step_cache
 
         step_cache = lambda: deps.step_cache() if deps.step_cache is not None else None  # noqa: E731
-        attach("action.command", deps.executor is not None, "the server has no command executor (commands.executor)", lambda: with_step_cache(create_command_step(deps.executor), step_cache))
-        attach("action.http", deps.http is not None, "the HTTP step is not configured", lambda: with_step_cache(create_http_step(deps.http["allowed_hosts"], deps.http.get("fetch")), step_cache))
+        attach("action.command", deps.executor is not None, "the server has no command executor (commands.executor)", lambda: with_step_cache(create_command_step(deps.executor), step_cache, "command"))
+        attach("action.http", deps.http is not None, "the HTTP step is not configured", lambda: with_step_cache(create_http_step(deps.http["allowed_hosts"], deps.http.get("fetch")), step_cache, "http"))
         # The cache service may come up after the types are registered: the type follows it
         invalidate = registry.get("cache.invalidate")
         if invalidate is not None:
