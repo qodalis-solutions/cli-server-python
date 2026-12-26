@@ -61,6 +61,10 @@ class HybridCacheStore:
         self._retry_task: Optional["asyncio.Task"] = None
         self._attempts = 0
 
+    async def ping(self) -> None:
+        """Contacts Redis, the store behind the memory (raises when it does not answer)."""
+        await self.back.ping()
+
     async def start(self, host: CliCacheStoreHost) -> None:
         self._bus, self._instance_id = host.bus, host.instance_id
         start = getattr(self.front, "start", None)

@@ -14,6 +14,7 @@ from qodalis_cli import CliServerConfigOptions, CliServerOptions, create_cli_ser
 from qodalis_cli.events.memory_transport import MemoryEventTransport
 from qodalis_cli.health_descriptions import describe_cache_store, describe_event_transport
 from qodalis_cli_server_abstractions import HEALTH_SERVICE, CliServiceHealth, register_plugin_health
+from qodalis_cli_server_abstractions.cache import MemoryCacheStore
 from qodalis_cli_server_abstractions.config import InMemoryConfigStore
 
 V = json.loads((Path(__file__).parent / "fixtures" / "2026-12-26-health-at-start-vectors.json").read_text(encoding="utf-8"))
@@ -205,3 +206,75 @@ def test_a_report_after_unregister_is_ignored_until_the_id_is_registered_again()
     # an id that was never registered is still registered by its first report
     health.report_ok("other")
     assert [s["id"] for s in health.state()] == ["docker:a", "other"]
+
+
+# ---------------------------------------------------------------------------------------- ok means it answered (contract 38)
+
+
+class _RedisLike(MemoryCacheStore):
+    """A shared store that connects lazily and answers a ping, or does not."""
+
+    name = "redis"
+    shared = True
+
+    def __init__(self, down: bool = False) -> None:
+        super().__init__()
+        self.down = down
+        self.pings = 0
+
+    async def ping(self) -> None:
+        self.pings += 1
+        if self.down:
+            raise ConnectionError("connection refused")
+
+
+def test_a_cache_on_a_store_that_connects_lazily_is_ok_only_after_the_ping_at_start_answered():
+    store = _RedisLike()
+    result = create_cli_server()
+    result.cache.use_store(store)
+    assert _entry(result, "cache")["state"] == "unknown"
+    with TestClient(result.app):
+        assert store.pings == 1
+        assert (_entry(result, "cache")["state"], _entry(result, "cache")["description"]) == ("ok", "Redis")
+
+
+def test_a_cache_whose_ping_fails_at_start_is_failing_and_the_server_still_starts_and_it_is_ok_again_after_a_store_call_works():
+    store = _RedisLike(down=True)
+    result = create_cli_server()
+    result.cache.use_store(store)
+    with TestClient(result.app):
+        cache = _entry(result, "cache")
+        assert cache["state"] == "failing" and "connection refused" in cache["lastError"]
+        store.down = False
+        # the store works again: the next call that reaches it reports ok
+        loop = asyncio.new_event_loop()
+        try:
+            loop.run_until_complete(result.cache.set("x:k", 1))
+        finally:
+            loop.close()
+        assert _entry(result, "cache")["state"] == "ok"
+
+
+async def test_the_redis_and_hybrid_stores_ping_redis():
+    from qodalis_cli_cache_redis import HybridCacheStore, RedisCacheStore
+
+    class Client:
+        def __init__(self) -> None:
+            self.pings = 0
+            self.down = False
+
+        async def ping(self) -> bool:
+            self.pings += 1
+            if self.down:
+                raise ConnectionError("down")
+            return True
+
+    client = Client()
+    redis = RedisCacheStore(client=client)
+    hybrid = HybridCacheStore(redis, MemoryCacheStore())
+    await redis.ping()
+    await hybrid.ping()
+    assert client.pings == 2
+    client.down = True
+    with pytest.raises(ConnectionError):
+        await hybrid.ping()

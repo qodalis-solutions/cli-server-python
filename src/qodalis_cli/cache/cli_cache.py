@@ -746,6 +746,20 @@ class CliCache:
             if local_start is not None:
                 await local_start(host)
 
+    async def verify(self) -> bool:
+        """Contacts a store that connects lazily (``ping``: Redis, the hybrid) and reports the result to the health entry: failing when it does not answer,
+        ok when it does (contract 38).  A store without ``ping`` (memory) is up once started.  Never raises."""
+        ping = getattr(self.store, "ping", None)
+        if ping is None:
+            return True
+        try:
+            await ping()
+        except Exception as err:  # noqa: BLE001
+            self._fail(err)
+            return False
+        self._ok()
+        return True
+
     async def stop(self) -> None:
         if self._off_announce is not None:
             self._off_announce()
