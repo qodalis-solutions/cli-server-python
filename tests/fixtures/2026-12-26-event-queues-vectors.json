@@ -101,30 +101,35 @@
   "systemGroups": [
     {
       "group": "flows.triggers",
+      "title": "Starts the flows an event triggers",
       "system": true,
       "purge": true,
       "pauseEffect": "No flow is started by an event while this is paused"
     },
     {
       "group": "flows.waits",
+      "title": "Resumes the flow runs that wait for an event",
       "system": true,
       "purge": true,
       "pauseEffect": "Waiting runs still reach their timeouts while this is paused, and the events they missed are not delivered again after the timeout"
     },
     {
       "group": "jobs.events",
+      "title": "Starts the jobs set to run on an event",
       "system": true,
       "purge": true,
       "pauseEffect": "No job set to start on an event is started while this is paused"
     },
     {
       "group": "jobs.run-requests",
+      "title": "Starts the jobs that were asked to run now",
       "system": true,
       "purge": true,
       "pauseEffect": "No job that was asked to run now is started while this is paused"
     },
     {
       "group": "identity.links",
+      "title": "Unlinks the sign-in accounts of a deleted user",
       "system": true,
       "purge": false,
       "pauseEffect": "The linked sign-in accounts of a deleted user are not removed while this is paused"

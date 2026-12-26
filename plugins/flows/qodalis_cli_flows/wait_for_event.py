@@ -125,9 +125,9 @@ class EventWaiters:
             return
         # One handler of the group acts on each event, wherever it was published; a batch group: one call at a time per copy with what is ready
         if hasattr(self.bus, "subscribe_batch"):
-            self._unsubscribe = self.bus.subscribe_batch("*", self._collect, CliEventSubscribeOptions(group=WAITS_GROUP, max_batch=200, max_attempts=5, **event_group_declaration(WAITS_GROUP)))
+            self._unsubscribe = self.bus.subscribe_batch("*", self._collect, CliEventSubscribeOptions(group=WAITS_GROUP, source="qodalis-cli-server-plugin-flows", max_batch=200, max_attempts=5, **event_group_declaration(WAITS_GROUP)))
         else:
-            self._unsubscribe = self.bus.subscribe("*", lambda event: self._collect([event]), CliEventSubscribeOptions(group=WAITS_GROUP, max_attempts=5, **event_group_declaration(WAITS_GROUP)))
+            self._unsubscribe = self.bus.subscribe("*", lambda event: self._collect([event]), CliEventSubscribeOptions(group=WAITS_GROUP, source="qodalis-cli-server-plugin-flows", max_attempts=5, **event_group_declaration(WAITS_GROUP)))
 
         async def sweeping() -> None:
             while True:

@@ -125,7 +125,7 @@ class CliIdentityPlugin:
 
             # A group: one copy removes the links of a deleted user, wherever the user was deleted (an idempotent delete, tried again on failure)
             try:
-                self._unsubscribe = bus.subscribe("user:deleted", on_user_deleted, CliEventSubscribeOptions(group="identity.links", max_attempts=5, title="Unlinks the sign-in accounts of a deleted user", **event_group_declaration("identity.links")))
+                self._unsubscribe = bus.subscribe("user:deleted", on_user_deleted, CliEventSubscribeOptions(group="identity.links", source="qodalis-cli-server-plugin-identity", max_attempts=5, **event_group_declaration("identity.links")))
             except ValueError:
                 # A second identity plugin on one bus: the first one acts for the group
                 pass

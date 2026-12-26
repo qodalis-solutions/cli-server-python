@@ -8,23 +8,25 @@ from typing import Any
 #: The groups the server needs (contract 28.2).  The three servers flag the same list: ``system`` groups need ``confirm=<group>`` for every action,
 #: ``purge: False`` refuses a purge, ``pauseEffect`` is the sentence the Console shows.  The plugins that subscribe them spread their entry into the options.
 EVENT_GROUP_DECLARATIONS: dict[str, dict[str, Any]] = {
-    "flows.triggers": {"system": True, "purge": True, "pauseEffect": "No flow is started by an event while this is paused"},
+    "flows.triggers": {"title": "Starts the flows an event triggers", "system": True, "purge": True, "pauseEffect": "No flow is started by an event while this is paused"},
     "flows.waits": {
+        "title": "Resumes the flow runs that wait for an event",
         "system": True, "purge": True,
         "pauseEffect": "Waiting runs still reach their timeouts while this is paused, and the events they missed are not delivered again after the timeout",
     },
-    "jobs.events": {"system": True, "purge": True, "pauseEffect": "No job set to start on an event is started while this is paused"},
-    "jobs.run-requests": {"system": True, "purge": True, "pauseEffect": "No job that was asked to run now is started while this is paused"},
+    "jobs.events": {"title": "Starts the jobs set to run on an event", "system": True, "purge": True, "pauseEffect": "No job set to start on an event is started while this is paused"},
+    "jobs.run-requests": {"title": "Starts the jobs that were asked to run now", "system": True, "purge": True, "pauseEffect": "No job that was asked to run now is started while this is paused"},
     "identity.links": {
+        "title": "Unlinks the sign-in accounts of a deleted user",
         "system": True, "purge": False, "pauseEffect": "The linked sign-in accounts of a deleted user are not removed while this is paused",
     },
 }
 
 
 def event_group_declaration(group: str) -> dict[str, Any]:
-    """The options of ``subscribe`` a system group declares (``system``, ``purge``, ``pause_effect``); empty for any other group."""
+    """The options of ``subscribe`` a system group declares (``title``, ``system``, ``purge``, ``pause_effect``); empty for any other group."""
     d = EVENT_GROUP_DECLARATIONS.get(group)
-    return {"system": True, "purge": d["purge"], "pause_effect": d["pauseEffect"]} if d else {}
+    return {"title": d["title"], "system": True, "purge": d["purge"], "pause_effect": d["pauseEffect"]} if d else {}
 
 
 class EventTokenBucket:
