@@ -25,6 +25,7 @@ classifiers = [
 ]
 dependencies = [
     "qodalis-cli-server-abstractions>=1.0.0b31",
+    "qodalis-cli-server-plugin-databases>=1.0.0b29",
     "aio-pika>=9",
     "fastapi>=0.100",
 ]
