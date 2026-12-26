@@ -77,6 +77,10 @@ class _GroupState:
     paused: bool = False
 
 
+#: A full group is warned about at most this often.
+FULL_WARN_SECONDS = 60.0
+
+
 class MemoryEventTransport:
     """``ICliEventTransport`` for one process."""
 
@@ -96,6 +100,8 @@ class MemoryEventTransport:
         self._running: set = set()
         self._host: Optional[CliEventTransportHost] = None
         self._stopped = False
+        #: When each full group was last warned about (monotonic seconds).
+        self._full_warned: dict[str, float] = {}
 
     async def start(self, host: CliEventTransportHost) -> None:
         self._host = host
@@ -123,22 +129,15 @@ class MemoryEventTransport:
         # A publish that was not taken fails (contract 22)
         if self._stopped:
             raise RuntimeError("the events memory transport is stopped")
-        # A paused or rate-limited group that is full takes nothing more: the publish fails and the group is reported, instead of dead-lettering events
-        # nobody attempted (contract 30)
-        for state in self._groups.values():
-            if state.group is None or not (state.paused or state.bucket is not None):
-                continue
-            waiting = len(state.waiting) + len(state.queue)
-            if waiting < self._max_pending or not any(cli_event_pattern_matches(e.type, state.pattern) for e in events):
-                continue
-            why = "paused" if state.paused else "rate limited"
-            if self._host:
-                self._host.log_warn(f"the event group {state.name} is {why} and {waiting:,} events wait for it: publishes are refused until it is resumed or drained")
-            raise RuntimeError(f"the event group {state.name} is full ({why}): {waiting} events wait for it")
+        # A paused or rate-limited group that is full takes nothing more, and only that group's delivery fails: the event still reaches the other groups
+        # and the broadcast subscribers, and the group is reported (once a minute) instead of dead-lettering events nobody attempted (contract 30 and 32)
+        full = self._full_groups(events)
         touched: list = []
         for event in events:
             for state in list(self._groups.values()):
                 if not cli_event_pattern_matches(event.type, state.pattern):
+                    continue
+                if state.name in full:
                     continue
                 if state.group is None:
                     # Nobody consumes the group here (unsubscribed): the event waits for a subscriber, as it does on a durable transport
@@ -155,6 +154,23 @@ class MemoryEventTransport:
         # A batch group gets what is queued for it now, in one call (a synchronous handler is done when publish resolves)
         for state in touched:
             self._drain_batch(state)
+
+    def _full_groups(self, events: list) -> set:
+        """The names of the paused or rate-limited groups that hold ``max_pending`` events and match one of ``events``; each is warned about once a minute."""
+        full: set = set()
+        for state in self._groups.values():
+            if state.group is None or not (state.paused or state.bucket is not None):
+                continue
+            waiting = len(state.waiting) + len(state.queue)
+            if waiting < self._max_pending or not any(cli_event_pattern_matches(e.type, state.pattern) for e in events):
+                continue
+            full.add(state.name)
+            now = self._monotonic()
+            if self._host and now - self._full_warned.get(state.name, -FULL_WARN_SECONDS) >= FULL_WARN_SECONDS:
+                self._full_warned[state.name] = now
+                why = "paused" if state.paused else "rate limited"
+                self._host.log_warn(f"the event group {state.name} is {why} and {waiting:,} events wait for it: its deliveries are refused until it is resumed or drained")
+        return full
 
     async def idle(self) -> None:
         while True:

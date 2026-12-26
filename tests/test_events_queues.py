@@ -276,20 +276,32 @@ class TestPauseAndPurge:
         assert (second["count"], second["more"]) == (200, False)
         await bus.stop()
 
-    async def test_a_full_memory_queue_of_a_paused_group_refuses_publishes_instead_of_dead_lettering(self):
-        transport = MemoryEventTransport(max_pending=3)
+    async def test_a_full_memory_queue_of_a_paused_group_fails_only_that_groups_delivery_the_event_still_reaches_the_others_and_the_warning_is_once_a_minute(self):
+        clock = [1000.0]
+        transport = MemoryEventTransport(max_pending=3, monotonic=lambda: clock[0])
         bus = await started(transport=transport)
-        seen = group(bus, "w.work")
+        warned: list = []
+        bus._transport._host.log_warn = lambda message, *a: warned.append(message)  # type: ignore[union-attr]
+        paused = group(bus, "w.work")
+        other = group(bus, "w.other")
+        broadcast: list = []
+        bus.subscribe("w:*", lambda e: broadcast.append(e.data["n"]))
         await bus.set_group_state("w.work", "paused")
         for i in range(3):
-            await transport.publish([CliEvent(type="w:x", timestamp="2026-12-26T10:00:00.000Z", data={"n": i})])
-        # 3 waiting is the bound: the next publish fails and the group is reported
-        with pytest.raises(RuntimeError, match="is full"):
-            await transport.publish([CliEvent(type="w:x", timestamp="2026-12-26T10:00:00.000Z", data={"n": 3})])
-        stats = (await transport.stats()).groups[0]
-        assert stats.dead == 0 and seen == []
+            await bus.publish("w:x", {"n": i})
+        # 3 waiting is the bound: the next publish still reaches the other group and the broadcast subscribers, only the full group misses it
+        for i in range(3, 6):
+            await bus.publish("w:x", {"n": i})
+        await bus.idle()
+        assert [e for e in other] and len(other) == 6 and broadcast == [0, 1, 2, 3, 4, 5]
+        assert len([m for m in warned if "w.work" in m]) == 1
+        clock[0] += 61
+        await bus.publish("w:x", {"n": 6})
+        assert len([m for m in warned if "w.work" in m]) == 2
+        stats = {g.group: g for g in (await transport.stats()).groups}
+        assert stats["w.work"].dead == 0 and paused == []
         await bus.set_group_state("w.work", "running")
-        await until(lambda: len(seen) == 3)
+        await until(lambda: len(paused) == 3)
         assert (await transport.stats()).groups[0].dead == 0
         await bus.stop()
 
