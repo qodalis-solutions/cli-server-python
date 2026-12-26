@@ -1,0 +1,1887 @@
+{
+  "_comment": "Shared vectors of contract 35.8. Part one (cacheInvalidated): what is published for a delete, a tag invalidation, a clear and 101 keys, and what a receiving copy removes. The step cache key and cache.invalidate validation parts are added under their own top-level keys by the flows work.",
+  "cacheInvalidated": {
+    "origin": "copy-a",
+    "published": [
+      {
+        "name": "a delete of one key",
+        "change": {
+          "keys": [
+            "x:k"
+          ]
+        },
+        "expected": [
+          {
+            "origin": "copy-a",
+            "namespace": "x",
+            "keys": [
+              "x:k"
+            ]
+          }
+        ],
+        "operation": {
+          "op": "delete",
+          "key": "x:k"
+        }
+      },
+      {
+        "name": "a key without a namespace is in default",
+        "change": {
+          "keys": [
+            "plain"
+          ]
+        },
+        "expected": [
+          {
+            "origin": "copy-a",
+            "namespace": "default",
+            "keys": [
+              "plain"
+            ]
+          }
+        ],
+        "operation": {
+          "op": "delete",
+          "key": "plain"
+        }
+      },
+      {
+        "name": "a tag invalidation (the tag is the full name, its namespace is the prefix)",
+        "change": {
+          "tags": [
+            "x:t"
+          ]
+        },
+        "expected": [
+          {
+            "origin": "copy-a",
+            "namespace": "x",
+            "tags": [
+              "x:t"
+            ]
+          }
+        ],
+        "operation": {
+          "op": "deleteByTag",
+          "tag": "x:t"
+        }
+      },
+      {
+        "name": "a clear of a namespace is all for the namespace",
+        "change": {
+          "prefixes": [
+            "x:"
+          ]
+        },
+        "expected": [
+          {
+            "origin": "copy-a",
+            "namespace": "x",
+            "all": true
+          }
+        ],
+        "operation": {
+          "op": "deleteByPrefix",
+          "prefix": "x:"
+        }
+      },
+      {
+        "name": "a clear of everything is all without a namespace",
+        "change": {
+          "prefixes": [
+            ""
+          ]
+        },
+        "expected": [
+          {
+            "origin": "copy-a",
+            "all": true
+          }
+        ],
+        "operation": {
+          "op": "deleteByPrefix",
+          "prefix": ""
+        }
+      },
+      {
+        "name": "a prefix inside a namespace stays a prefix",
+        "change": {
+          "prefixes": [
+            "x:user:"
+          ]
+        },
+        "expected": [
+          {
+            "origin": "copy-a",
+            "namespace": "x",
+            "prefixes": [
+              "x:user:"
+            ]
+          }
+        ],
+        "operation": {
+          "op": "deleteByPrefix",
+          "prefix": "x:user:"
+        }
+      },
+      {
+        "name": "100 keys of one namespace are one event with the keys",
+        "change": {
+          "keys": [
+            "x:k0",
+            "x:k1",
+            "x:k2",
+            "x:k3",
+            "x:k4",
+            "x:k5",
+            "x:k6",
+            "x:k7",
+            "x:k8",
+            "x:k9",
+            "x:k10",
+            "x:k11",
+            "x:k12",
+            "x:k13",
+            "x:k14",
+            "x:k15",
+            "x:k16",
+            "x:k17",
+            "x:k18",
+            "x:k19",
+            "x:k20",
+            "x:k21",
+            "x:k22",
+            "x:k23",
+            "x:k24",
+            "x:k25",
+            "x:k26",
+            "x:k27",
+            "x:k28",
+            "x:k29",
+            "x:k30",
+            "x:k31",
+            "x:k32",
+            "x:k33",
+            "x:k34",
+            "x:k35",
+            "x:k36",
+            "x:k37",
+            "x:k38",
+            "x:k39",
+            "x:k40",
+            "x:k41",
+            "x:k42",
+            "x:k43",
+            "x:k44",
+            "x:k45",
+            "x:k46",
+            "x:k47",
+            "x:k48",
+            "x:k49",
+            "x:k50",
+            "x:k51",
+            "x:k52",
+            "x:k53",
+            "x:k54",
+            "x:k55",
+            "x:k56",
+            "x:k57",
+            "x:k58",
+            "x:k59",
+            "x:k60",
+            "x:k61",
+            "x:k62",
+            "x:k63",
+            "x:k64",
+            "x:k65",
+            "x:k66",
+            "x:k67",
+            "x:k68",
+            "x:k69",
+            "x:k70",
+            "x:k71",
+            "x:k72",
+            "x:k73",
+            "x:k74",
+            "x:k75",
+            "x:k76",
+            "x:k77",
+            "x:k78",
+            "x:k79",
+            "x:k80",
+            "x:k81",
+            "x:k82",
+            "x:k83",
+            "x:k84",
+            "x:k85",
+            "x:k86",
+            "x:k87",
+            "x:k88",
+            "x:k89",
+            "x:k90",
+            "x:k91",
+            "x:k92",
+            "x:k93",
+            "x:k94",
+            "x:k95",
+            "x:k96",
+            "x:k97",
+            "x:k98",
+            "x:k99"
+          ]
+        },
+        "expected": [
+          {
+            "origin": "copy-a",
+            "namespace": "x",
+            "keys": [
+              "x:k0",
+              "x:k1",
+              "x:k2",
+              "x:k3",
+              "x:k4",
+              "x:k5",
+              "x:k6",
+              "x:k7",
+              "x:k8",
+              "x:k9",
+              "x:k10",
+              "x:k11",
+              "x:k12",
+              "x:k13",
+              "x:k14",
+              "x:k15",
+              "x:k16",
+              "x:k17",
+              "x:k18",
+              "x:k19",
+              "x:k20",
+              "x:k21",
+              "x:k22",
+              "x:k23",
+              "x:k24",
+              "x:k25",
+              "x:k26",
+              "x:k27",
+              "x:k28",
+              "x:k29",
+              "x:k30",
+              "x:k31",
+              "x:k32",
+              "x:k33",
+              "x:k34",
+              "x:k35",
+              "x:k36",
+              "x:k37",
+              "x:k38",
+              "x:k39",
+              "x:k40",
+              "x:k41",
+              "x:k42",
+              "x:k43",
+              "x:k44",
+              "x:k45",
+              "x:k46",
+              "x:k47",
+              "x:k48",
+              "x:k49",
+              "x:k50",
+              "x:k51",
+              "x:k52",
+              "x:k53",
+              "x:k54",
+              "x:k55",
+              "x:k56",
+              "x:k57",
+              "x:k58",
+              "x:k59",
+              "x:k60",
+              "x:k61",
+              "x:k62",
+              "x:k63",
+              "x:k64",
+              "x:k65",
+              "x:k66",
+              "x:k67",
+              "x:k68",
+              "x:k69",
+              "x:k70",
+              "x:k71",
+              "x:k72",
+              "x:k73",
+              "x:k74",
+              "x:k75",
+              "x:k76",
+              "x:k77",
+              "x:k78",
+              "x:k79",
+              "x:k80",
+              "x:k81",
+              "x:k82",
+              "x:k83",
+              "x:k84",
+              "x:k85",
+              "x:k86",
+              "x:k87",
+              "x:k88",
+              "x:k89",
+              "x:k90",
+              "x:k91",
+              "x:k92",
+              "x:k93",
+              "x:k94",
+              "x:k95",
+              "x:k96",
+              "x:k97",
+              "x:k98",
+              "x:k99"
+            ]
+          }
+        ]
+      },
+      {
+        "name": "101 keys of one namespace become all for the namespace",
+        "change": {
+          "keys": [
+            "x:k0",
+            "x:k1",
+            "x:k2",
+            "x:k3",
+            "x:k4",
+            "x:k5",
+            "x:k6",
+            "x:k7",
+            "x:k8",
+            "x:k9",
+            "x:k10",
+            "x:k11",
+            "x:k12",
+            "x:k13",
+            "x:k14",
+            "x:k15",
+            "x:k16",
+            "x:k17",
+            "x:k18",
+            "x:k19",
+            "x:k20",
+            "x:k21",
+            "x:k22",
+            "x:k23",
+            "x:k24",
+            "x:k25",
+            "x:k26",
+            "x:k27",
+            "x:k28",
+            "x:k29",
+            "x:k30",
+            "x:k31",
+            "x:k32",
+            "x:k33",
+            "x:k34",
+            "x:k35",
+            "x:k36",
+            "x:k37",
+            "x:k38",
+            "x:k39",
+            "x:k40",
+            "x:k41",
+            "x:k42",
+            "x:k43",
+            "x:k44",
+            "x:k45",
+            "x:k46",
+            "x:k47",
+            "x:k48",
+            "x:k49",
+            "x:k50",
+            "x:k51",
+            "x:k52",
+            "x:k53",
+            "x:k54",
+            "x:k55",
+            "x:k56",
+            "x:k57",
+            "x:k58",
+            "x:k59",
+            "x:k60",
+            "x:k61",
+            "x:k62",
+            "x:k63",
+            "x:k64",
+            "x:k65",
+            "x:k66",
+            "x:k67",
+            "x:k68",
+            "x:k69",
+            "x:k70",
+            "x:k71",
+            "x:k72",
+            "x:k73",
+            "x:k74",
+            "x:k75",
+            "x:k76",
+            "x:k77",
+            "x:k78",
+            "x:k79",
+            "x:k80",
+            "x:k81",
+            "x:k82",
+            "x:k83",
+            "x:k84",
+            "x:k85",
+            "x:k86",
+            "x:k87",
+            "x:k88",
+            "x:k89",
+            "x:k90",
+            "x:k91",
+            "x:k92",
+            "x:k93",
+            "x:k94",
+            "x:k95",
+            "x:k96",
+            "x:k97",
+            "x:k98",
+            "x:k99",
+            "x:k100"
+          ]
+        },
+        "expected": [
+          {
+            "origin": "copy-a",
+            "namespace": "x",
+            "all": true
+          }
+        ]
+      },
+      {
+        "name": "keys of two namespaces are one event each",
+        "change": {
+          "keys": [
+            "x:1",
+            "y:1",
+            "x:2"
+          ]
+        },
+        "expected": [
+          {
+            "origin": "copy-a",
+            "namespace": "x",
+            "keys": [
+              "x:1",
+              "x:2"
+            ]
+          },
+          {
+            "origin": "copy-a",
+            "namespace": "y",
+            "keys": [
+              "y:1"
+            ]
+          }
+        ]
+      },
+      {
+        "name": "a delete that follows an event every copy received (invalidateOn) is not announced",
+        "change": {},
+        "expected": [],
+        "operation": {
+          "op": "invalidateOnFollowUp",
+          "tag": "x:t"
+        }
+      }
+    ],
+    "received": [
+      {
+        "name": "keys are removed, the others stay",
+        "entries": [
+          {
+            "key": "x:a"
+          },
+          {
+            "key": "x:b"
+          },
+          {
+            "key": "y:a"
+          }
+        ],
+        "event": {
+          "origin": "copy-b",
+          "namespace": "x",
+          "keys": [
+            "x:a"
+          ]
+        },
+        "remaining": [
+          "x:b",
+          "y:a"
+        ]
+      },
+      {
+        "name": "a tag removes the entries that carry it",
+        "entries": [
+          {
+            "key": "x:a",
+            "tags": [
+              "x:t"
+            ]
+          },
+          {
+            "key": "x:b"
+          },
+          {
+            "key": "y:a",
+            "tags": [
+              "y:t"
+            ]
+          }
+        ],
+        "event": {
+          "origin": "copy-b",
+          "namespace": "x",
+          "tags": [
+            "x:t"
+          ]
+        },
+        "remaining": [
+          "x:b",
+          "y:a"
+        ]
+      },
+      {
+        "name": "all with a namespace removes that namespace only",
+        "entries": [
+          {
+            "key": "x:a"
+          },
+          {
+            "key": "x:b"
+          },
+          {
+            "key": "xx:a"
+          },
+          {
+            "key": "y:a"
+          }
+        ],
+        "event": {
+          "origin": "copy-b",
+          "namespace": "x",
+          "all": true
+        },
+        "remaining": [
+          "xx:a",
+          "y:a"
+        ]
+      },
+      {
+        "name": "all without a namespace removes everything",
+        "entries": [
+          {
+            "key": "x:a"
+          },
+          {
+            "key": "y:a"
+          },
+          {
+            "key": "plain"
+          }
+        ],
+        "event": {
+          "origin": "copy-b",
+          "all": true
+        },
+        "remaining": []
+      },
+      {
+        "name": "a prefix removes the keys under it",
+        "entries": [
+          {
+            "key": "x:user:1"
+          },
+          {
+            "key": "x:user:2"
+          },
+          {
+            "key": "x:other"
+          }
+        ],
+        "event": {
+          "origin": "copy-b",
+          "namespace": "x",
+          "prefixes": [
+            "x:user:"
+          ]
+        },
+        "remaining": [
+          "x:other"
+        ]
+      },
+      {
+        "name": "the copy's own event is ignored",
+        "entries": [
+          {
+            "key": "x:a"
+          }
+        ],
+        "event": {
+          "origin": "copy-a",
+          "namespace": "x",
+          "keys": [
+            "x:a"
+          ]
+        },
+        "remaining": [
+          "x:a"
+        ],
+        "receiver": "copy-a"
+      },
+      {
+        "name": "a key that is not there changes nothing",
+        "entries": [
+          {
+            "key": "x:a"
+          }
+        ],
+        "event": {
+          "origin": "copy-b",
+          "namespace": "x",
+          "keys": [
+            "x:zzz"
+          ]
+        },
+        "remaining": [
+          "x:a"
+        ]
+      }
+    ]
+  },
+  "stepCache": {
+    "_comment": "Contract 35.6/35.8. keys: the entry key and tag of a step result (entryKey = <flowId>:<nodeId>:<sha256 hex of the UTF-8 key>, in the namespace flows.steps). behaviour: sequences against one cache; a run call says whether the step executed and whether the answer came from the cache (output then has cached: true); advance moves the clock. An output member {\"$repeat\": {text, count}} stands for that text repeated count times. A result is stored when it is a success of at most 262144 bytes of JSON and the run is not a debug run; a debug run reads. validation: one node of this type and its config; permissions are what the flow grants; the listed issues (code, field) of that node are exact.",
+    "keys": [
+      {
+        "flowId": "f1",
+        "nodeId": "get_rate",
+        "key": "EUR",
+        "hash": "57d4846cecee3fddcb443137723fd1b46d56e64331634ef3c922b72e57f3388e",
+        "entryKey": "f1:get_rate:57d4846cecee3fddcb443137723fd1b46d56e64331634ef3c922b72e57f3388e",
+        "tag": "flow:f1"
+      },
+      {
+        "flowId": "f1",
+        "nodeId": "get_rate",
+        "key": "EUR/SEK",
+        "hash": "5afc1f5f5b68729ef626bf274985d7ba4bcbef56c8d2bf90259864167b7dd194",
+        "entryKey": "f1:get_rate:5afc1f5f5b68729ef626bf274985d7ba4bcbef56c8d2bf90259864167b7dd194",
+        "tag": "flow:f1"
+      },
+      {
+        "flowId": "f2",
+        "nodeId": "get_rate",
+        "key": "EUR",
+        "hash": "57d4846cecee3fddcb443137723fd1b46d56e64331634ef3c922b72e57f3388e",
+        "entryKey": "f2:get_rate:57d4846cecee3fddcb443137723fd1b46d56e64331634ef3c922b72e57f3388e",
+        "tag": "flow:f2"
+      },
+      {
+        "flowId": "f1",
+        "nodeId": "other",
+        "key": "EUR",
+        "hash": "57d4846cecee3fddcb443137723fd1b46d56e64331634ef3c922b72e57f3388e",
+        "entryKey": "f1:other:57d4846cecee3fddcb443137723fd1b46d56e64331634ef3c922b72e57f3388e",
+        "tag": "flow:f1"
+      },
+      {
+        "flowId": "f-1",
+        "nodeId": "n_2",
+        "key": "ünï ✓ 日本",
+        "hash": "e859d3b2fa8a27ea71340193f27e4e113ed4909b65f8f4e3928d14581e893225",
+        "entryKey": "f-1:n_2:e859d3b2fa8a27ea71340193f27e4e113ed4909b65f8f4e3928d14581e893225",
+        "tag": "flow:f-1"
+      },
+      {
+        "flowId": "f1",
+        "nodeId": "get_rate",
+        "key": " EUR",
+        "hash": "e478239df8f20566633a5f48efaf3680c045bb685bac2e3ac9d853c2e2904a54",
+        "entryKey": "f1:get_rate:e478239df8f20566633a5f48efaf3680c045bb685bac2e3ac9d853c2e2904a54",
+        "tag": "flow:f1"
+      }
+    ],
+    "behaviour": [
+      {
+        "name": "a second call with the same key is answered from the cache and says cached: true",
+        "calls": [
+          {
+            "op": "run",
+            "flowId": "f1",
+            "nodeId": "n",
+            "key": "a",
+            "ttlSeconds": 60,
+            "result": {
+              "output": {
+                "status": 200,
+                "body": "ok"
+              }
+            },
+            "expect": {
+              "executed": true,
+              "cached": false
+            }
+          },
+          {
+            "op": "run",
+            "flowId": "f1",
+            "nodeId": "n",
+            "key": "a",
+            "ttlSeconds": 60,
+            "result": {
+              "output": {
+                "status": 200,
+                "body": "ok"
+              }
+            },
+            "expect": {
+              "executed": false,
+              "cached": true
+            }
+          }
+        ]
+      },
+      {
+        "name": "another key, another node and another flow each run",
+        "calls": [
+          {
+            "op": "run",
+            "flowId": "f1",
+            "nodeId": "n",
+            "key": "a",
+            "ttlSeconds": 60,
+            "result": {
+              "output": {
+                "status": 200,
+                "body": "ok"
+              }
+            },
+            "expect": {
+              "executed": true,
+              "cached": false
+            }
+          },
+          {
+            "op": "run",
+            "flowId": "f1",
+            "nodeId": "n",
+            "key": "b",
+            "ttlSeconds": 60,
+            "result": {
+              "output": {
+                "status": 200,
+                "body": "ok"
+              }
+            },
+            "expect": {
+              "executed": true,
+              "cached": false
+            }
+          },
+          {
+            "op": "run",
+            "flowId": "f1",
+            "nodeId": "m",
+            "key": "a",
+            "ttlSeconds": 60,
+            "result": {
+              "output": {
+                "status": 200,
+                "body": "ok"
+              }
+            },
+            "expect": {
+              "executed": true,
+              "cached": false
+            }
+          },
+          {
+            "op": "run",
+            "flowId": "f2",
+            "nodeId": "n",
+            "key": "a",
+            "ttlSeconds": 60,
+            "result": {
+              "output": {
+                "status": 200,
+                "body": "ok"
+              }
+            },
+            "expect": {
+              "executed": true,
+              "cached": false
+            }
+          },
+          {
+            "op": "run",
+            "flowId": "f1",
+            "nodeId": "n",
+            "key": "a",
+            "ttlSeconds": 60,
+            "result": {
+              "output": {
+                "status": 200,
+                "body": "ok"
+              }
+            },
+            "expect": {
+              "executed": false,
+              "cached": true
+            }
+          }
+        ]
+      },
+      {
+        "name": "an entry ends after ttlSeconds",
+        "calls": [
+          {
+            "op": "run",
+            "flowId": "f1",
+            "nodeId": "n",
+            "key": "a",
+            "ttlSeconds": 60,
+            "result": {
+              "output": {
+                "status": 200,
+                "body": "ok"
+              }
+            },
+            "expect": {
+              "executed": true,
+              "cached": false
+            }
+          },
+          {
+            "op": "advance",
+            "seconds": 59
+          },
+          {
+            "op": "run",
+            "flowId": "f1",
+            "nodeId": "n",
+            "key": "a",
+            "ttlSeconds": 60,
+            "result": {
+              "output": {
+                "status": 200,
+                "body": "ok"
+              }
+            },
+            "expect": {
+              "executed": false,
+              "cached": true
+            }
+          },
+          {
+            "op": "advance",
+            "seconds": 2
+          },
+          {
+            "op": "run",
+            "flowId": "f1",
+            "nodeId": "n",
+            "key": "a",
+            "ttlSeconds": 60,
+            "result": {
+              "output": {
+                "status": 200,
+                "body": "ok"
+              }
+            },
+            "expect": {
+              "executed": true,
+              "cached": false
+            }
+          }
+        ]
+      },
+      {
+        "name": "a failed step is not stored",
+        "calls": [
+          {
+            "op": "run",
+            "flowId": "f1",
+            "nodeId": "n",
+            "key": "a",
+            "ttlSeconds": 60,
+            "result": {
+              "error": {
+                "code": "command_failed"
+              }
+            },
+            "expect": {
+              "executed": true,
+              "cached": false
+            }
+          },
+          {
+            "op": "run",
+            "flowId": "f1",
+            "nodeId": "n",
+            "key": "a",
+            "ttlSeconds": 60,
+            "result": {
+              "output": {
+                "status": 200,
+                "body": "ok"
+              }
+            },
+            "expect": {
+              "executed": true,
+              "cached": false
+            }
+          }
+        ]
+      },
+      {
+        "name": "a result of exactly 256 KB is stored",
+        "calls": [
+          {
+            "op": "run",
+            "flowId": "f1",
+            "nodeId": "n",
+            "key": "a",
+            "ttlSeconds": 60,
+            "result": {
+              "output": {
+                "status": 200,
+                "body": {
+                  "$repeat": {
+                    "text": "x",
+                    "count": 262120
+                  }
+                }
+              }
+            },
+            "expect": {
+              "executed": true,
+              "cached": false
+            }
+          },
+          {
+            "op": "run",
+            "flowId": "f1",
+            "nodeId": "n",
+            "key": "a",
+            "ttlSeconds": 60,
+            "result": {
+              "output": {
+                "status": 200,
+                "body": "ok"
+              }
+            },
+            "expect": {
+              "executed": false,
+              "cached": true
+            }
+          }
+        ]
+      },
+      {
+        "name": "a result over 256 KB is not stored",
+        "calls": [
+          {
+            "op": "run",
+            "flowId": "f1",
+            "nodeId": "n",
+            "key": "a",
+            "ttlSeconds": 60,
+            "result": {
+              "output": {
+                "status": 200,
+                "body": {
+                  "$repeat": {
+                    "text": "x",
+                    "count": 262121
+                  }
+                }
+              }
+            },
+            "expect": {
+              "executed": true,
+              "cached": false
+            }
+          },
+          {
+            "op": "run",
+            "flowId": "f1",
+            "nodeId": "n",
+            "key": "a",
+            "ttlSeconds": 60,
+            "result": {
+              "output": {
+                "status": 200,
+                "body": "ok"
+              }
+            },
+            "expect": {
+              "executed": true,
+              "cached": false
+            }
+          }
+        ]
+      },
+      {
+        "name": "a debug run never stores, but reads what a normal run stored",
+        "calls": [
+          {
+            "op": "run",
+            "flowId": "f1",
+            "nodeId": "n",
+            "key": "a",
+            "ttlSeconds": 60,
+            "result": {
+              "output": {
+                "status": 200,
+                "body": "ok"
+              }
+            },
+            "expect": {
+              "executed": true,
+              "cached": false
+            },
+            "debug": true
+          },
+          {
+            "op": "run",
+            "flowId": "f1",
+            "nodeId": "n",
+            "key": "a",
+            "ttlSeconds": 60,
+            "result": {
+              "output": {
+                "status": 200,
+                "body": "ok"
+              }
+            },
+            "expect": {
+              "executed": true,
+              "cached": false
+            },
+            "debug": true
+          },
+          {
+            "op": "run",
+            "flowId": "f1",
+            "nodeId": "n",
+            "key": "a",
+            "ttlSeconds": 60,
+            "result": {
+              "output": {
+                "status": 200,
+                "body": "ok"
+              }
+            },
+            "expect": {
+              "executed": true,
+              "cached": false
+            }
+          },
+          {
+            "op": "run",
+            "flowId": "f1",
+            "nodeId": "n",
+            "key": "a",
+            "ttlSeconds": 60,
+            "result": {
+              "output": {
+                "status": 200,
+                "body": "ok"
+              }
+            },
+            "expect": {
+              "executed": false,
+              "cached": true
+            },
+            "debug": true
+          }
+        ]
+      },
+      {
+        "name": "invalidating flow:<flowId> drops the entries of that flow only",
+        "calls": [
+          {
+            "op": "run",
+            "flowId": "f1",
+            "nodeId": "n",
+            "key": "a",
+            "ttlSeconds": 60,
+            "result": {
+              "output": {
+                "status": 200,
+                "body": "ok"
+              }
+            },
+            "expect": {
+              "executed": true,
+              "cached": false
+            }
+          },
+          {
+            "op": "run",
+            "flowId": "f2",
+            "nodeId": "n",
+            "key": "a",
+            "ttlSeconds": 60,
+            "result": {
+              "output": {
+                "status": 200,
+                "body": "ok"
+              }
+            },
+            "expect": {
+              "executed": true,
+              "cached": false
+            }
+          },
+          {
+            "op": "invalidateFlow",
+            "flowId": "f1"
+          },
+          {
+            "op": "run",
+            "flowId": "f1",
+            "nodeId": "n",
+            "key": "a",
+            "ttlSeconds": 60,
+            "result": {
+              "output": {
+                "status": 200,
+                "body": "ok"
+              }
+            },
+            "expect": {
+              "executed": true,
+              "cached": false
+            }
+          },
+          {
+            "op": "run",
+            "flowId": "f2",
+            "nodeId": "n",
+            "key": "a",
+            "ttlSeconds": 60,
+            "result": {
+              "output": {
+                "status": 200,
+                "body": "ok"
+              }
+            },
+            "expect": {
+              "executed": false,
+              "cached": true
+            }
+          }
+        ]
+      }
+    ],
+    "validation": [
+      {
+        "name": "http GET with a cache",
+        "type": "action.http",
+        "config": {
+          "url": "https://example.com/r",
+          "cache": {
+            "key": "{{ trigger.input.code }}",
+            "ttlSeconds": 60
+          }
+        },
+        "issues": [],
+        "permissions": [
+          "http:request"
+        ]
+      },
+      {
+        "name": "http without a method is GET",
+        "type": "action.http",
+        "config": {
+          "url": "https://example.com/r",
+          "method": "GET",
+          "cache": {
+            "key": "k",
+            "ttlSeconds": 1
+          }
+        },
+        "issues": [],
+        "permissions": [
+          "http:request"
+        ]
+      },
+      {
+        "name": "http POST cannot cache",
+        "type": "action.http",
+        "config": {
+          "url": "https://example.com/r",
+          "method": "POST",
+          "cache": {
+            "key": "k",
+            "ttlSeconds": 60
+          }
+        },
+        "issues": [
+          {
+            "code": "invalid_field",
+            "field": "cache"
+          }
+        ],
+        "permissions": [
+          "http:request"
+        ]
+      },
+      {
+        "name": "http HEAD cannot cache",
+        "type": "action.http",
+        "config": {
+          "url": "https://example.com/r",
+          "method": "HEAD",
+          "cache": {
+            "key": "k",
+            "ttlSeconds": 60
+          }
+        },
+        "issues": [
+          {
+            "code": "invalid_field",
+            "field": "cache"
+          }
+        ],
+        "permissions": [
+          "http:request"
+        ]
+      },
+      {
+        "name": "command with a cache",
+        "type": "action.command",
+        "config": {
+          "command": "echo hi",
+          "cache": {
+            "key": "k",
+            "ttlSeconds": 86400
+          }
+        },
+        "issues": [],
+        "permissions": [
+          "commands:execute"
+        ]
+      },
+      {
+        "name": "ttlSeconds 0",
+        "type": "action.command",
+        "config": {
+          "command": "echo hi",
+          "cache": {
+            "key": "k",
+            "ttlSeconds": 0
+          }
+        },
+        "issues": [
+          {
+            "code": "invalid_field",
+            "field": "cache.ttlSeconds"
+          }
+        ],
+        "permissions": [
+          "commands:execute"
+        ]
+      },
+      {
+        "name": "ttlSeconds 86401",
+        "type": "action.command",
+        "config": {
+          "command": "echo hi",
+          "cache": {
+            "key": "k",
+            "ttlSeconds": 86401
+          }
+        },
+        "issues": [
+          {
+            "code": "invalid_field",
+            "field": "cache.ttlSeconds"
+          }
+        ],
+        "permissions": [
+          "commands:execute"
+        ]
+      },
+      {
+        "name": "ttlSeconds 1.5",
+        "type": "action.command",
+        "config": {
+          "command": "echo hi",
+          "cache": {
+            "key": "k",
+            "ttlSeconds": 1.5
+          }
+        },
+        "issues": [
+          {
+            "code": "invalid_field",
+            "field": "cache.ttlSeconds"
+          }
+        ],
+        "permissions": [
+          "commands:execute"
+        ]
+      },
+      {
+        "name": "no key",
+        "type": "action.command",
+        "config": {
+          "command": "echo hi",
+          "cache": {
+            "ttlSeconds": 60
+          }
+        },
+        "issues": [
+          {
+            "code": "missing_field",
+            "field": "cache.key"
+          }
+        ],
+        "permissions": [
+          "commands:execute"
+        ]
+      },
+      {
+        "name": "no ttlSeconds",
+        "type": "action.command",
+        "config": {
+          "command": "echo hi",
+          "cache": {
+            "key": "k"
+          }
+        },
+        "issues": [
+          {
+            "code": "missing_field",
+            "field": "cache.ttlSeconds"
+          }
+        ],
+        "permissions": [
+          "commands:execute"
+        ]
+      },
+      {
+        "name": "an unknown member",
+        "type": "action.command",
+        "config": {
+          "command": "echo hi",
+          "cache": {
+            "key": "k",
+            "ttlSeconds": 60,
+            "tags": [
+              "x"
+            ]
+          }
+        },
+        "issues": [
+          {
+            "code": "invalid_field",
+            "field": "cache.tags"
+          }
+        ],
+        "permissions": [
+          "commands:execute"
+        ]
+      },
+      {
+        "name": "cache is an object",
+        "type": "action.command",
+        "config": {
+          "command": "echo hi",
+          "cache": "yes"
+        },
+        "issues": [
+          {
+            "code": "invalid_field",
+            "field": "cache"
+          }
+        ],
+        "permissions": [
+          "commands:execute"
+        ]
+      }
+    ]
+  },
+  "cacheInvalidate": {
+    "_comment": "Contract 35.6/35.8: validation of the cache.invalidate step. cacheNamespaces is the plugin option (default none); flows.steps is always allowed; the issues (code, field) of the node are exact.",
+    "validation": [
+      {
+        "name": "tags in flows.steps",
+        "type": "cache.invalidate",
+        "config": {
+          "namespace": "flows.steps",
+          "tags": [
+            "flow:f1"
+          ]
+        },
+        "issues": [],
+        "permissions": [
+          "flows:cache"
+        ]
+      },
+      {
+        "name": "keys in flows.steps",
+        "type": "cache.invalidate",
+        "config": {
+          "namespace": "flows.steps",
+          "keys": [
+            "f1:n:abc"
+          ]
+        },
+        "issues": [],
+        "permissions": [
+          "flows:cache"
+        ]
+      },
+      {
+        "name": "tags and keys together",
+        "type": "cache.invalidate",
+        "config": {
+          "namespace": "flows.steps",
+          "tags": [
+            "a"
+          ],
+          "keys": [
+            "b"
+          ]
+        },
+        "issues": [],
+        "permissions": [
+          "flows:cache"
+        ]
+      },
+      {
+        "name": "without flows:cache granted",
+        "type": "cache.invalidate",
+        "config": {
+          "namespace": "flows.steps",
+          "tags": [
+            "a"
+          ]
+        },
+        "issues": [
+          {
+            "code": "missing_permission",
+            "field": "permissions"
+          }
+        ],
+        "permissions": []
+      },
+      {
+        "name": "neither tags nor keys",
+        "type": "cache.invalidate",
+        "config": {
+          "namespace": "flows.steps"
+        },
+        "issues": [
+          {
+            "code": "missing_field",
+            "field": "tags"
+          }
+        ],
+        "permissions": [
+          "flows:cache"
+        ]
+      },
+      {
+        "name": "empty lists are none",
+        "type": "cache.invalidate",
+        "config": {
+          "namespace": "flows.steps",
+          "tags": [],
+          "keys": []
+        },
+        "issues": [
+          {
+            "code": "missing_field",
+            "field": "tags"
+          }
+        ],
+        "permissions": [
+          "flows:cache"
+        ]
+      },
+      {
+        "name": "no namespace",
+        "type": "cache.invalidate",
+        "config": {
+          "tags": [
+            "a"
+          ]
+        },
+        "issues": [
+          {
+            "code": "missing_field",
+            "field": "namespace"
+          }
+        ],
+        "permissions": [
+          "flows:cache"
+        ]
+      },
+      {
+        "name": "another namespace is refused by default",
+        "type": "cache.invalidate",
+        "config": {
+          "namespace": "content",
+          "tags": [
+            "a"
+          ]
+        },
+        "issues": [
+          {
+            "code": "invalid_field",
+            "field": "namespace"
+          }
+        ],
+        "permissions": [
+          "flows:cache"
+        ]
+      },
+      {
+        "name": "a namespace of the option cacheNamespaces",
+        "type": "cache.invalidate",
+        "config": {
+          "namespace": "content",
+          "tags": [
+            "articles"
+          ]
+        },
+        "issues": [],
+        "permissions": [
+          "flows:cache"
+        ],
+        "cacheNamespaces": [
+          "content"
+        ]
+      },
+      {
+        "name": "flows.steps stays allowed with an option",
+        "type": "cache.invalidate",
+        "config": {
+          "namespace": "flows.steps",
+          "tags": [
+            "a"
+          ]
+        },
+        "issues": [],
+        "permissions": [
+          "flows:cache"
+        ],
+        "cacheNamespaces": [
+          "content"
+        ]
+      },
+      {
+        "name": "a namespace not in the option",
+        "type": "cache.invalidate",
+        "config": {
+          "namespace": "users",
+          "tags": [
+            "a"
+          ]
+        },
+        "issues": [
+          {
+            "code": "invalid_field",
+            "field": "namespace"
+          }
+        ],
+        "permissions": [
+          "flows:cache"
+        ],
+        "cacheNamespaces": [
+          "content"
+        ]
+      },
+      {
+        "name": "a namespace must be written, not a template",
+        "type": "cache.invalidate",
+        "config": {
+          "namespace": "{{ vars.ns }}",
+          "tags": [
+            "a"
+          ]
+        },
+        "issues": [
+          {
+            "code": "invalid_field",
+            "field": "namespace"
+          }
+        ],
+        "permissions": [
+          "flows:cache"
+        ],
+        "cacheNamespaces": [
+          "content"
+        ]
+      },
+      {
+        "name": "50 tags",
+        "type": "cache.invalidate",
+        "config": {
+          "namespace": "flows.steps",
+          "tags": [
+            "t0",
+            "t1",
+            "t2",
+            "t3",
+            "t4",
+            "t5",
+            "t6",
+            "t7",
+            "t8",
+            "t9",
+            "t10",
+            "t11",
+            "t12",
+            "t13",
+            "t14",
+            "t15",
+            "t16",
+            "t17",
+            "t18",
+            "t19",
+            "t20",
+            "t21",
+            "t22",
+            "t23",
+            "t24",
+            "t25",
+            "t26",
+            "t27",
+            "t28",
+            "t29",
+            "t30",
+            "t31",
+            "t32",
+            "t33",
+            "t34",
+            "t35",
+            "t36",
+            "t37",
+            "t38",
+            "t39",
+            "t40",
+            "t41",
+            "t42",
+            "t43",
+            "t44",
+            "t45",
+            "t46",
+            "t47",
+            "t48",
+            "t49"
+          ]
+        },
+        "issues": [],
+        "permissions": [
+          "flows:cache"
+        ]
+      },
+      {
+        "name": "51 tags",
+        "type": "cache.invalidate",
+        "config": {
+          "namespace": "flows.steps",
+          "tags": [
+            "t0",
+            "t1",
+            "t2",
+            "t3",
+            "t4",
+            "t5",
+            "t6",
+            "t7",
+            "t8",
+            "t9",
+            "t10",
+            "t11",
+            "t12",
+            "t13",
+            "t14",
+            "t15",
+            "t16",
+            "t17",
+            "t18",
+            "t19",
+            "t20",
+            "t21",
+            "t22",
+            "t23",
+            "t24",
+            "t25",
+            "t26",
+            "t27",
+            "t28",
+            "t29",
+            "t30",
+            "t31",
+            "t32",
+            "t33",
+            "t34",
+            "t35",
+            "t36",
+            "t37",
+            "t38",
+            "t39",
+            "t40",
+            "t41",
+            "t42",
+            "t43",
+            "t44",
+            "t45",
+            "t46",
+            "t47",
+            "t48",
+            "t49",
+            "t50"
+          ]
+        },
+        "issues": [
+          {
+            "code": "invalid_field",
+            "field": "tags"
+          }
+        ],
+        "permissions": [
+          "flows:cache"
+        ]
+      },
+      {
+        "name": "51 keys",
+        "type": "cache.invalidate",
+        "config": {
+          "namespace": "flows.steps",
+          "keys": [
+            "k0",
+            "k1",
+            "k2",
+            "k3",
+            "k4",
+            "k5",
+            "k6",
+            "k7",
+            "k8",
+            "k9",
+            "k10",
+            "k11",
+            "k12",
+            "k13",
+            "k14",
+            "k15",
+            "k16",
+            "k17",
+            "k18",
+            "k19",
+            "k20",
+            "k21",
+            "k22",
+            "k23",
+            "k24",
+            "k25",
+            "k26",
+            "k27",
+            "k28",
+            "k29",
+            "k30",
+            "k31",
+            "k32",
+            "k33",
+            "k34",
+            "k35",
+            "k36",
+            "k37",
+            "k38",
+            "k39",
+            "k40",
+            "k41",
+            "k42",
+            "k43",
+            "k44",
+            "k45",
+            "k46",
+            "k47",
+            "k48",
+            "k49",
+            "k50"
+          ]
+        },
+        "issues": [
+          {
+            "code": "invalid_field",
+            "field": "keys"
+          }
+        ],
+        "permissions": [
+          "flows:cache"
+        ]
+      },
+      {
+        "name": "tags are a list",
+        "type": "cache.invalidate",
+        "config": {
+          "namespace": "flows.steps",
+          "tags": "a"
+        },
+        "issues": [
+          {
+            "code": "invalid_field",
+            "field": "tags"
+          }
+        ],
+        "permissions": [
+          "flows:cache"
+        ]
+      },
+      {
+        "name": "a tag is text",
+        "type": "cache.invalidate",
+        "config": {
+          "namespace": "flows.steps",
+          "tags": [
+            1
+          ]
+        },
+        "issues": [
+          {
+            "code": "invalid_field",
+            "field": "tags.0"
+          }
+        ],
+        "permissions": [
+          "flows:cache"
+        ]
+      },
+      {
+        "name": "an unknown setting",
+        "type": "cache.invalidate",
+        "config": {
+          "namespace": "flows.steps",
+          "tags": [
+            "a"
+          ],
+          "all": true
+        },
+        "issues": [
+          {
+            "code": "invalid_field",
+            "field": "all"
+          }
+        ],
+        "permissions": [
+          "flows:cache"
+        ]
+      }
+    ]
+  }
+}
