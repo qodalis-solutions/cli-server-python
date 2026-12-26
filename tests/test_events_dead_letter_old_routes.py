@@ -111,3 +111,13 @@ async def test_listing_the_scheduled_events_is_one_paged_call_of_the_store_never
     bus._scheduled_store = lambda: Store()  # type: ignore[method-assign]
     assert await bus.list_scheduled("t:*", 3, 20) == ([], 100_000)
     assert calls == [("t:*", 40, 20)]
+
+
+def test_a_before_that_is_not_a_time_is_a_400_not_a_silent_now():
+    cli, sink = server()
+    with TestClient(cli.app) as c:
+        failing_group(cli, c, "w.work")
+        bad = c.post(f"{E}/groups/w.work/dead-letters/replay-all?before=yesterday-ish")
+        assert bad.status_code == 400 and bad.json()["code"] == "invalid_request"
+        settle(c)
+    assert ("events.group.replay-all", "w.work refused invalid_request") in sink.events()

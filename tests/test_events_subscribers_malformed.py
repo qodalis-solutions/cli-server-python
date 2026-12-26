@@ -41,3 +41,33 @@ def test_the_route_answers_200_incomplete_for_every_caller():
         assert res.status_code == 200
         body = res.json()
         assert body["incomplete"] is True and [e["id"] for e in body["items"]] == ["1"]
+
+
+def test_count_infers_the_kind_only_for_the_official_flows_and_jobs_plugins():
+    seen: list = []
+    reg = CliEventSubscribersRegistry(lambda: CliEventBus(), lambda: [], counter=lambda source, kind, id_, outcome: seen.append((source, kind, id_, outcome)))
+    reg.for_source("qodalis-cli-server-plugin-flows").count("f1", "started")
+    reg.for_source("qodalis-cli-server-plugin-jobs").count("j1", "started")
+    reg.for_source("acme-flows").count("x", "started")
+    reg.for_source("acme-flows").count("y", "started", "flow")
+    assert seen == [("qodalis-cli-server-plugin-flows", "flow", "f1", "started"), ("qodalis-cli-server-plugin-jobs", "job", "j1", "started"), ("acme-flows", "flow", "y", "started")]
+
+
+def test_a_plugin_view_of_the_bus_cannot_name_who_asked_or_when():
+    import asyncio as aio
+
+    from qodalis_cli_server_abstractions import CliEventPublishOptions, cli_event_bus_with_source
+
+    got: list = []
+
+    class Bus:
+        async def publish(self, type_, data=None, audience=None, options=None):
+            got.append(options)
+
+        async def publish_checked(self, type_, data=None, audience=None, options=None):
+            got.append(options)
+
+    view = cli_event_bus_with_source(Bus(), "acme")
+    aio.run(view.publish("a:b", {}, None, options=CliEventPublishOptions(requested_by="someone", requested_at="2026-01-01T00:00:00.000Z")))
+    aio.run(view.publish_checked("a:b", {}, None, options=CliEventPublishOptions(requested_by="someone", requested_at="2026-01-01T00:00:00.000Z")))
+    assert [(o.requested_by, o.requested_at, o.source) for o in got] == [(None, None, "acme")] * 2

@@ -587,6 +587,8 @@ class CliEventBus:
         info = await self.require_group(name)
         self._confirmed(info, confirm)
         asked = parse_iso_ms(before)
+        if before and asked is None:
+            raise CliEventGroupError(400, "invalid_request", "before is the time a run began, as the answer of the earlier run gave it")
         began = iso_from_ms(asked) if before and asked is not None else utc_timestamp()
         if action == "replay":
             count = await self._transport.replay(name, None, DEAD_LETTER_BATCH, began)
