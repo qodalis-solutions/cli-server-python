@@ -110,6 +110,11 @@ class CliBuilder:
         #: The outside services the host depends on (``GET /api/v1/qcli/status/services``): ``register(id, name)``,
         #: ``report_ok(id)``, ``report_failure(id, error)``.
         self.service_health = CliServiceHealth()
+        #: This copy's id (``create_cli_server`` sets it: the ``instance_id`` option, ``QCLI_INSTANCE_ID``, else a UUID made at start).
+        self.instance_id = ""
+        #: Reads a settings section again on ``config:changed`` from another copy (set by ``create_cli_server``; the admin plugin uses it for
+        #: its own providers, contract 35.2).
+        self.config_reloader: Any = None
         #: What needs attention (``GET /api/v1/qcli/attention``, the ``attention`` command): ``register(provider)``.
         #: The failing outside services are a built-in contributor; the jobs plugin adds its failing jobs.
         self.attention = CliAttentionService()
@@ -122,6 +127,7 @@ class CliBuilder:
         self.config = CliConfigService(
             self.config_registry, audit=self._config_audit_sink, restart=lambda: self.restart,
             anonymous_writes=lambda: self.anonymous_admin_allowed(),
+            instance_id=lambda: self.instance_id or None,
         )
 
     def add_permissions(

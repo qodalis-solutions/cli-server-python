@@ -38,7 +38,7 @@ CORE_EVENT_DECLARATIONS: tuple[CliEventDeclaration, ...] = (
     CliEventDeclaration(
         type="config:changed", description="A setting changed (API, config command or MCP)", group="Config",
         audience={"permission": "config:read"},
-        schema=event_fields({"provider": "string", "section": "string", "keys": "array", "version": "string", "requiresRestart": "boolean", "store": "string", "user": "string"}),
+        schema=event_fields({"provider": "string", "section": "string", "keys": "array", "version": "string", "requiresRestart": "boolean", "store": "string", "user": "string", "origin": "string"}),
         sample={"provider": "server", "section": "general", "keys": ["name"], "version": 3, "requiresRestart": False},
     ),
     CliEventDeclaration(

@@ -97,6 +97,7 @@ from .mcp import (
     create_mcp_router,
     resolve_mcp_options,
 )
+from .config.config_reloader import CONFIG_RELOAD_HEALTH_ID, CONFIG_RELOAD_TITLE, ConfigReloader, ConfigReloaderOptions
 from .config import (
     CliConfigCommandProcessor,
     CliHostConfigProvider,
@@ -1141,6 +1142,27 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
     registry = CliCommandRegistry()
     builder = CliBuilder(registry)
     builder.app_info = CliAppInfo.resolve(opts.app)
+    builder.instance_id = instance_id
+
+    # Settings saved on another copy are read again here (contract 35.2); the admin plugin does the same for the Console plugins' settings
+    config_reload_failing = [False]
+
+    class _ConfigReloadHealth:
+        def ok(self) -> None:
+            if config_reload_failing[0]:
+                config_reload_failing[0] = False
+                builder.service_health.report_ok(CONFIG_RELOAD_HEALTH_ID)
+
+        def failing(self, message: str) -> None:
+            config_reload_failing[0] = True
+            builder.service_health.report_failure(CONFIG_RELOAD_HEALTH_ID, message)
+
+    config_reloader = ConfigReloader(ConfigReloaderOptions(
+        registry=builder.config_registry, instance_id=instance_id, health=_ConfigReloadHealth(),
+        warn=lambda message: logger.warning("[config] %s", message),
+    ))
+    builder.config_reloader = config_reloader
+    event_bus.system_view("core").subscribe("config:changed", config_reloader.handler("core"), CliEventSubscribeOptions(title=CONFIG_RELOAD_TITLE))
 
     # Every copy is visible (contract 29.1): heartbeats, the copies list, the problems, and ``/status/live`` and ``/ready``
     startup = {"done": False}

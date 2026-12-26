@@ -13,6 +13,7 @@ import os
 import re
 import time
 from typing import Any, Optional
+from unittest.mock import ANY
 from urllib.parse import quote
 
 import pytest
@@ -270,7 +271,7 @@ def test_applies_valid_values_given_with_the_install_stored_audited_config_chang
         "config:changed",
         {
             "provider": "console-plugins", "section": "tickets", "keys": ["refreshSeconds", "mode"], "version": "1",
-            "requiresRestart": False, "store": "memory", "user": "admin",
+            "requiresRestart": False, "store": "memory", "origin": ANY, "user": "admin",
         },
         "config:read",
     )]
@@ -373,7 +374,7 @@ def test_update_keeps_the_stored_values_the_new_version_still_accepts_and_drops_
     assert saved_plugins(h)[0]["config"] == parsed(SETTINGS_V2)
     assert [e.data for e in events] == [{
         "provider": "console-plugins", "section": "tickets", "keys": ["refreshSeconds", "mode"], "version": "2",
-        "requiresRestart": False, "store": "memory", "user": "admin",
+        "requiresRestart": False, "store": "memory", "origin": ANY, "user": "admin",
     }]
     assert audit_of(h, "console.plugin.update").properties == {
         "name": TICKETS, "version": "2.0.0", "id": "tickets", "previousVersion": "1.0.0", "configDropped": ["refreshSeconds", "mode"],
@@ -460,7 +461,7 @@ def test_removing_a_plugin_deletes_its_section_and_stored_values_installed_again
     assert h.client.patch(SECTION, headers=h.auth(), json={"changes": {"mode": "full"}}).status_code == 404
     assert [e.data for e in events] == [{
         "provider": "console-plugins", "section": "tickets", "keys": ["refreshSeconds", "mode"], "version": "2",
-        "requiresRestart": False, "store": "memory", "user": "admin",
+        "requiresRestart": False, "store": "memory", "origin": ANY, "user": "admin",
     }]
 
     assert h.post({"name": TICKETS}).status_code == 201
@@ -578,11 +579,11 @@ def test_config_set_validated_by_the_existing_command_versions_audit_and_config_
     assert [(e.type, e.data) for e in events] == [
         ("config:changed", {
             "provider": "console-plugins", "section": "tickets", "keys": ["refreshSeconds"], "version": "1",
-            "requiresRestart": False, "store": "memory",
+            "requiresRestart": False, "store": "memory", "origin": ANY,
         }),
         ("config:changed", {
             "provider": "console-plugins", "section": "tickets", "keys": ["columns"], "version": "2",
-            "requiresRestart": False, "store": "memory",
+            "requiresRestart": False, "store": "memory", "origin": ANY,
         }),
     ]
     assert [(a.target, a.properties["changes"]) for a in h.audit if a.event == "config.update"] == [
