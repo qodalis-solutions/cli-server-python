@@ -117,6 +117,7 @@ def test_save_validate_publish_run_queued_and_with_wait_runs_run_get_retry_cance
         bad = m.call("flows_stats", {"range": "2h"}, "reader")
         assert bad["isError"] is True and bad["structuredContent"]["error"] == "invalid_field"
         assert m.call("flows_stats", {}, "reader")["structuredContent"]["range"] == "24h"
+        assert m.call("flows_stats", {"range": None}, "reader")["structuredContent"]["range"] == "24h"
         got = m.call("flows_run_get", {"id": sc["id"]}, "reader")["structuredContent"]
         assert got["status"] == "completed" and got["stepsTotal"] == 2 and len(got["steps"]) == 2
 
