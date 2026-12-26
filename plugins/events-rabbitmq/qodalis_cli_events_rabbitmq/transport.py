@@ -264,6 +264,10 @@ class RabbitEventTransport:
             self._broadcast_worker.cancel()
             self._running.discard(self._broadcast_worker)
         for runtime in list(self._groups.values()):
+            # A rate timer that fires while the transport stops must not start deliveries the awaited set does not know (they would run twice)
+            if runtime.rate_timer is not None:
+                runtime.rate_timer.cancel()
+                runtime.rate_timer = None
             await self._cancel(runtime)
         if self._running:
             await asyncio.wait(list(self._running), timeout=self.stop_wait_ms / 1000)
@@ -615,6 +619,8 @@ class RabbitEventTransport:
         """Starts the waiting deliveries of a rate-limited group while there are tokens; a timer comes back for the rest."""
         bucket = runtime.bucket
         assert bucket is not None
+        if self._stopped:
+            return
         channel = runtime.channel
         while runtime.rated and bucket.take(1, self._monotonic() * 1000) == 1:
             msg, event = runtime.rated.pop(0)
@@ -686,7 +692,7 @@ class RabbitEventTransport:
     async def _drain(self, runtime: _Runtime) -> None:
         """One call of a batch group's handler with what is ready (at most ``max_batch``); one at a time."""
         max_batch, batch_handler = runtime.group.batch  # type: ignore[misc]
-        if runtime.batch_running or not runtime.buffer:
+        if self._stopped or runtime.batch_running or not runtime.buffer:
             return
         # A rate-limited batch group takes as many events as it has tokens (a token is one event)
         allowed = runtime.bucket.take(min(max_batch, len(runtime.buffer)), self._monotonic() * 1000) if runtime.bucket is not None else max_batch

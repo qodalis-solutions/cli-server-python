@@ -104,3 +104,20 @@ async def test_a_group_whose_state_could_not_be_read_is_not_consumed_until_it_is
     assert got == [] and "q.work" in b.transport._paused
     await a.transport.set_group_state("q.work", "running")
     await until(lambda: got == [1])
+
+
+async def test_a_rate_timer_that_would_fire_while_the_transport_stops_starts_nothing(broker):
+    a = await broker.make("copy-a", stop_wait_ms=300)
+    handled: list = []
+    await a.transport.add_group(broker.group("q.rate", "t:*", lambda e: handled.append(e.data["n"]), rate_per_second=1))
+    await a.transport.publish([event("t:job", i) for i in range(5)])
+    await until(lambda: len(handled) >= 1)
+    runtime = a.transport._groups["q.rate"]
+    await until(lambda: runtime.rate_timer is not None)
+    await a.transport.stop()
+    assert runtime.rate_timer is None
+    before = len(handled)
+    waiting = len(runtime.rated)
+    a.transport._start_rated(runtime)  # what a timer that fired late would call
+    await asyncio.sleep(1.3)
+    assert len(handled) == before and len(runtime.rated) == waiting and runtime.rate_timer is None
