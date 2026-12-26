@@ -4,6 +4,7 @@ transport, history, connections and dead letters (contract section 9)."""
 from __future__ import annotations
 
 import re
+import time
 import uuid
 from urllib.parse import unquote
 from typing import Any, Callable, Optional
@@ -20,6 +21,7 @@ from qodalis_cli_server_abstractions.events import (
     cli_event_limit_problem,
     cli_event_pattern_matches,
     limit_wire_data,
+    resolve_event_delay,
     query_event_subscribers,
     validate_event_data,
 )
@@ -29,12 +31,14 @@ from ..events.custom_types import CustomEventTypes, CustomTypeError
 from ..events.stats import StatsInputError
 from ..events.stats_api import StatsContext, StatsLookupError, event_stats, event_stats_history, event_subscriber_stats, event_type_stats
 from ..paging import matches, parse_page_required, slice_page
-from ..security import auth_can, get_auth_context
-from ..services.cli_event_bus import CliEventBus
+from ..security import anonymous_admin_refused, auth_can, get_auth_context
+from ..services.cli_event_bus import CliEventBus, CliEventGroupError, CliEventScheduleError
 
 READ = "events:read"
 PUBLISH = "events:publish"
 ADMIN = "events:admin"
+OPERATE = "events:operate"
+_CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 _TYPE = re.compile(r"^[^\s:*]+:[^\s*]+$")
 
 
@@ -72,6 +76,7 @@ def create_events_router(
     sign_in_required: Callable[[], bool] = lambda: False,
     audit: Optional[Callable[[str, str], None]] = None,
     subscribers: Any = None,
+    anonymous_admin_allowed: Optional[Callable[[], bool]] = None,
 ) -> APIRouter:
     router = APIRouter()
 
@@ -87,6 +92,22 @@ def create_events_router(
 
     def refuse(permission: str) -> JSONResponse:
         return JSONResponse({"error": f"forbidden: missing permission {permission}"}, status_code=403)
+
+    def may_operate(request: Request) -> bool:
+        """``events:operate``; on a server without sign-in it is one of the permissions an anonymous caller does not have (contract 30), unless the
+        host set ``allow_anonymous_admin``."""
+        if get_auth_context(request) is None and anonymous_admin_allowed is not None and not anonymous_admin_allowed():
+            return False
+        return can(request, OPERATE)
+
+    def refuse_operate(request: Request) -> JSONResponse:
+        if get_auth_context(request) is None and anonymous_admin_allowed is not None and not anonymous_admin_allowed():
+            return JSONResponse({"error": anonymous_admin_refused(OPERATE)}, status_code=403)
+        return refuse(OPERATE)
+
+    def actor_name(request: Request) -> Optional[str]:
+        user = getattr(get_auth_context(request), "user", None)
+        return getattr(user, "name", None) or None
 
     def actor(request: Request) -> str:
         user = getattr(get_auth_context(request), "user", None)
@@ -142,10 +163,76 @@ def create_events_router(
         too_big = cli_event_limit_problem(type_, data)
         if too_big:
             return JSONResponse({"error": too_big, "code": "invalid_event"}, status_code=400)
+        # A delay (contract 28.1): ``notBefore`` or ``delaySeconds``, not both; the event waits in the scheduled events store until it is due
+        delay = resolve_event_delay(body.get("notBefore"), body.get("delaySeconds"), time.time() * 1000 if bus is None else bus._clock() * 1000)
+        if not delay["ok"]:
+            return JSONResponse({"error": delay["message"], "code": delay["code"]}, status_code=400)
         id_ = str(uuid.uuid4())
-        await bus.publish(type_, data, None, options=CliEventPublishOptions(source="manual", id=id_))
-        note(request, "events.publish", f"{type_} {id_}")
-        return JSONResponse({"id": id_, "type": type_}, status_code=201)
+        try:
+            if delay.get("notBefore"):
+                owner = actor_name(request)
+                await bus.publish_checked(
+                    type_, data, None,
+                    options=CliEventPublishOptions(source="manual", id=id_, not_before=delay["notBefore"], requested_by=owner),
+                )
+            else:
+                await bus.publish(type_, data, None, options=CliEventPublishOptions(source="manual", id=id_))
+        except CliEventScheduleError as err:
+            return JSONResponse({"error": str(err), "code": err.code}, status_code=err.status)
+        note(request, "events.publish", f"{type_} {id_}{' notBefore=' + delay['notBefore'] if delay.get('notBefore') else ''}")
+        return JSONResponse({"id": id_, "type": type_, **({"notBefore": delay["notBefore"]} if delay.get("notBefore") else {})}, status_code=201)
+
+    # The delayed events waiting for their time (contract 28.1); the data is shown only to a caller inside the event's audience, like the history
+    def in_audience(request: Request, e: Any) -> bool:
+        audience = CliEventAudience.from_dict(e.audience)
+        return not audience.internal and audience_allows(audience, principal(request), sign_in_required())
+
+    @router.get("/scheduled")
+    async def list_scheduled(request: Request) -> Any:
+        page, size = parse_page_required(request.query_params)
+        admin = can(request, ADMIN)
+        pattern = request.query_params.get("type") or None
+        # Rows whose audience the caller is not in are left out like in the history, and ``total`` counts what is left (contract 30)
+        items, total = await bus.list_scheduled(pattern, page, size, None if admin else (lambda e: in_audience(request, e))) if bus is not None else ([], 0)
+        out = []
+        for e in items:
+            inside = admin or in_audience(request, e)
+            row: dict[str, Any] = {"id": e.id, "type": e.type, "source": e.source, "notBefore": e.not_before, "requestedAt": e.requested_at}
+            if admin and e.requested_by:
+                row["requestedBy"] = e.requested_by
+            if e.correlation_id:
+                row["correlationId"] = e.correlation_id
+            if e.causation_id:
+                row["causationId"] = e.causation_id
+            row["hops"] = e.hops
+            if inside:
+                entry = catalog.find(e.type)
+                row["data"] = e.data if admin else limit_wire_data(entry.schema if entry else None, e.data)
+            out.append(row)
+        return {"total": total, "items": out}
+
+    @router.delete("/scheduled/{id}")
+    async def cancel_scheduled(id: str, request: Request) -> Any:  # noqa: A002
+        if not may_operate(request):
+            note(request, "events.scheduled.cancel", f"{id[:64]} refused forbidden")
+            return refuse_operate(request)
+
+        def gone() -> JSONResponse:
+            note(request, "events.scheduled.cancel", f"{_CONTROL.sub(' ', id)[:64]} refused unknown_scheduled")
+            return JSONResponse({"error": f"no scheduled event {id} (it may have gone out already)", "code": "unknown_scheduled"}, status_code=404)
+
+        if bus is None:
+            return gone()
+        # Cancelling needs that the caller could see the row (contract 30)
+        row = await bus.find_scheduled(id)
+        if row is None:
+            return gone()
+        if not can(request, ADMIN) and not in_audience(request, row):
+            return gone()
+        if not await bus.cancel_scheduled(id):
+            return gone()
+        note(request, "events.scheduled.cancel", id)
+        return Response(status_code=204)
 
     @router.get("/types")
     async def list_types(request: Request) -> Any:
@@ -232,7 +319,7 @@ def create_events_router(
             delivered = await bus.delivered_to(item["group"], page, size) if bus is not None and item.get("group") else None
             if delivered is None:
                 return {"items": [], "total": 0, "recorded": False}
-            return {"items": [e.to_dict() for e in delivered[0]], "total": delivered[1], "recorded": True}
+            return {"items": [_history_item(e, e.data) for e in delivered[0]], "total": delivered[1], "recorded": True}
         who = principal(request)
         type_ = request.query_params.get("type") or None
         correlation = request.query_params.get("correlationId")
@@ -334,6 +421,80 @@ def create_events_router(
                  "q": request.query_params.get("q") or None, "page": page, "size": size}
         answer = query_event_subscribers(entries, query, lambda permission: can(request, permission))
         return {**answer, **({"incomplete": True} if incomplete else {})}
+
+    # The groups, which are the queues (contract 28.3)
+    @router.get("/groups")
+    async def list_groups(request: Request) -> Any:
+        if not can(request, ADMIN):
+            return refuse(ADMIN)
+        page, size = parse_page_required(request.query_params)
+        every = await bus.list_groups() if bus is not None else []
+        items = sorted((g for g in every if matches(request.query_params.get("q"), g["group"], g["pattern"], g.get("title", ""), g["source"])), key=lambda g: g["group"])
+        return slice_page(items, page, size)
+
+    # Operating a group (contract 28.2): ``events:operate``, audited with who, group and count (or old and new state); a system group needs ``confirm=<group>``
+    async def operate(request: Request, group: str, event: str, action: Callable[[Optional[str]], Any]) -> Any:
+        if not may_operate(request):
+            note(request, event, f"{group} refused forbidden")
+            return refuse_operate(request)
+        if bus is None:
+            return JSONResponse({"error": "the event bus is not available"}, status_code=503)
+        raw = request.query_params.get("confirm")
+        if raw is None:
+            body = await body_of(request)
+            raw = body.get("confirm") if isinstance(body, dict) else None
+        confirm = raw if isinstance(raw, str) else None
+        try:
+            body, audit_text = await action(confirm)
+            note(request, event, f"{group} {audit_text}")
+            return body
+        except CliEventGroupError as err:
+            # Every attempt leaves an entry (contract 30): refused with the code, or failed with the message
+            note(request, event, f"{group} refused {err.code}")
+            return JSONResponse({"error": str(err), "code": err.code}, status_code=err.status)
+        except Exception as err:  # noqa: BLE001
+            note(request, event, f"{group} failed {_CONTROL.sub(' ', str(err))[:200]}")
+            return JSONResponse({"error": f"{group}: the action failed", "code": "action_failed"}, status_code=500)
+
+    def state_route(path: str, state: str) -> None:
+        @router.post(f"/groups/{{group}}/{path}")
+        async def change_state(group: str, request: Request) -> Any:
+            async def action(confirm: Optional[str]) -> tuple:
+                info = await bus.require_group(group)
+                done = await bus.set_group_state(group, state, confirm)
+                body: dict[str, Any] = {"group": group, "state": done["state"], "previous": done["previous"], "durable": done["durable"]}
+                if info.get("pauseEffect"):
+                    body["pauseEffect"] = info["pauseEffect"]
+                return body, f"{done['previous']} -> {done['state']}"
+
+            return await operate(request, group, f"events.group.{path}", action)
+
+    state_route("pause", "paused")
+    state_route("resume", "running")
+
+    @router.post("/groups/{group}/purge")
+    async def purge_group(group: str, request: Request) -> Any:
+        async def action(confirm: Optional[str]) -> tuple:
+            done = await bus.purge_group(group, confirm)
+            return {"group": group, "purged": done["purged"]}, str(done["purged"])
+
+        return await operate(request, group, "events.group.purge", action)
+
+    def dead_letter_run(name: str) -> None:
+        @router.post(f"/groups/{{group}}/dead-letters/{name}-all")
+        async def run_all(group: str, request: Request) -> Any:
+            async def action(confirm: Optional[str]) -> tuple:
+                asked = request.query_params.get("before")
+                if asked is None:
+                    body = await body_of(request)
+                    asked = body.get("before") if isinstance(body, dict) else None
+                done = await bus.act_on_all_dead_letters(group, name, confirm, asked if isinstance(asked, str) and len(asked) <= 40 else None)
+                return {"group": group, "count": done["count"], "more": done["more"], "before": done["before"]}, f"{done['count']}{'+' if done['more'] else ''}"
+
+            return await operate(request, group, f"events.group.{name}-all", action)
+
+    dead_letter_run("replay")
+    dead_letter_run("discard")
 
     async def known_group(group: str) -> bool:
         if bus is None:

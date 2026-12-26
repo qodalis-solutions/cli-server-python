@@ -121,11 +121,11 @@ class CliIdentityPlugin:
                 if isinstance(user_id, str) and user_id:
                     await store.remove_all_for_user(user_id)
 
-            from qodalis_cli_server_abstractions.events import CliEventSubscribeOptions
+            from qodalis_cli_server_abstractions.events import CliEventSubscribeOptions, event_group_declaration
 
             # A group: one copy removes the links of a deleted user, wherever the user was deleted (an idempotent delete, tried again on failure)
             try:
-                self._unsubscribe = bus.subscribe("user:deleted", on_user_deleted, CliEventSubscribeOptions(group="identity.links", max_attempts=5, title="Unlinks the sign-in accounts of a deleted user", system=True))
+                self._unsubscribe = bus.subscribe("user:deleted", on_user_deleted, CliEventSubscribeOptions(group="identity.links", max_attempts=5, title="Unlinks the sign-in accounts of a deleted user", **event_group_declaration("identity.links")))
             except ValueError:
                 # A second identity plugin on one bus: the first one acts for the group
                 pass

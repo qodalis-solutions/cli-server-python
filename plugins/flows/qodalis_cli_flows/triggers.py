@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Optional
 
 from qodalis_cli_server_abstractions import CliAttentionItem, ICliEventBus, has_cli_permission
-from qodalis_cli_server_abstractions.events import CliEventSubscribeOptions, event_triggers, trigger_requirement
+from qodalis_cli_server_abstractions.events import CliEventSubscribeOptions, event_group_declaration, event_triggers, trigger_requirement
 from qodalis_cli_server_abstractions.expressions import evaluate, is_truthy, parse_expression
 
 from .clock import REAL_TIMER, FlowTimer, iso_utc, spawn
@@ -179,9 +179,9 @@ class FlowTriggers:
         # One copy of the server starts the runs of each event (the runs keep their dedup key, so a repeated delivery starts nothing twice).
         # A batch group: every event passes through here, the few that match start runs; one call takes what is ready
         if hasattr(self.bus, "subscribe_batch"):
-            self._unsubscribe = self.bus.subscribe_batch("*", self._start_from_events, CliEventSubscribeOptions(group="flows.triggers", max_batch=200, max_attempts=5))
+            self._unsubscribe = self.bus.subscribe_batch("*", self._start_from_events, CliEventSubscribeOptions(group="flows.triggers", max_batch=200, max_attempts=5, **event_group_declaration("flows.triggers")))
         else:
-            self._unsubscribe = self.bus.subscribe("*", lambda event: self._start_from_events([event]), CliEventSubscribeOptions(group="flows.triggers", max_attempts=5))
+            self._unsubscribe = self.bus.subscribe("*", lambda event: self._start_from_events([event]), CliEventSubscribeOptions(group="flows.triggers", max_attempts=5, **event_group_declaration("flows.triggers")))
         self._schedule_check()
 
     async def dispose(self) -> None:

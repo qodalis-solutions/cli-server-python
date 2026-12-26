@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+import uuid
 from typing import Any, Callable, Optional
 
 from qodalis_cli_server_abstractions import (
@@ -28,19 +29,22 @@ from qodalis_cli_server_abstractions.events import (
     cli_event_limit_problem,
     cli_event_pattern_matches,
     limit_wire_data,
+    resolve_event_delay,
     query_event_subscribers,
     validate_event_data,
 )
 
 from ..events import CliEventCatalog
 from ..events.custom_types import CustomEventTypes, CustomTypeError
+from ..security import anonymous_admin_refused
 from ..events.stats_api import StatsContext, StatsLookupError, event_stats, event_subscriber_stats, event_type_stats
 from ..services.cli_command_executor_service import command_auth, get_cli_caller
-from ..services.cli_event_bus import CliEventBus
+from ..services.cli_event_bus import CliEventBus, CliEventGroupError, CliEventScheduleError
 
 READ = "events:read"
 PUBLISH = "events:publish"
 ADMIN = "events:admin"
+OPERATE = "events:operate"
 _TYPE_RE = re.compile(r"^[^\s:*]+:[^\s*]+$")
 _CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 
@@ -58,6 +62,12 @@ MAX_TAIL_PATTERNS = 20
 def _printable(value: Any) -> str:
     """Control characters out of text printed to a terminal (an event is data someone published)."""
     return _CONTROL.sub(" ", str("" if value is None else value))
+
+
+def _clean_table(out: CliOutput, rows: list, columns: list, **options: Any) -> None:
+    """A table whose text cells are cleaned like titles are (contract 30): an event type, a source, a pattern or a key can carry what a person's terminal
+    would act on."""
+    out.table([[_printable(c) if isinstance(c, str) else c for c in row] for row in rows], columns, **options)
 
 
 def _int_arg(command: CliProcessCommand, name: str, fallback: int, low: int, high: int) -> int:
@@ -163,7 +173,7 @@ class EventsCatalogProcessor(CliCommandProcessor):
         if not items:
             out.info("No events.")
             return 0
-        out.table(
+        _clean_table(out, 
             [[e.type, e.group, e.source, _audience_label(e.to_dict().get("audience")), e.description] for e in items],
             [col.code("Type"), col.text("Group"), col.text("Source"), col.code("Audience"), col.text("Description")],
             page={"skip": (page - 1) * size, "take": size}, total=len(found),
@@ -181,11 +191,15 @@ class EventsPublishProcessor(CliCommandProcessor):
     description = "Publishes an event (events publish <type> [--data <json>]); who receives it is the catalog entry's audience"
     value_required: Optional[bool] = True
     required_permissions = [PUBLISH]
-    parameters = [CliCommandParameterDescriptor("data", "The event data, a JSON object", False, "string")]
+    parameters = [
+        CliCommandParameterDescriptor("data", "The event data, a JSON object", False, "string"),
+        CliCommandParameterDescriptor("delay", "Deliver after this many seconds (at most 7 days); the event waits in the scheduled events store", False, "number"),
+    ]
 
-    def __init__(self, catalog: CliEventCatalog, bus: Callable[[], Optional[CliEventBus]]) -> None:
+    def __init__(self, catalog: CliEventCatalog, bus: Callable[[], Optional[CliEventBus]], audit: Optional[Callable[[str, str], None]] = None) -> None:
         self._catalog = catalog
         self._bus = bus
+        self._audit = audit
 
     async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
         positionals = get_positionals(command)
@@ -218,9 +232,37 @@ class EventsPublishProcessor(CliCommandProcessor):
             return _fail(out, f"invalid_event: {too_big}")
         from qodalis_cli_server_abstractions.events import CliEventPublishOptions
 
-        await bus.publish(type_, data, None, options=CliEventPublishOptions(source="manual"))
+        # ``--delay <seconds>`` becomes the absolute time the event is due (contract 28.1)
+        raw_delay = (command.args or {}).get("delay")
+        seconds: Any = None
+        if raw_delay is not None and raw_delay is not True:
+            try:
+                seconds = float(raw_delay)
+            except (TypeError, ValueError):
+                seconds = raw_delay
+        delay = resolve_event_delay(None, seconds, bus._clock() * 1000)
+        if not delay["ok"]:
+            return _fail(out, f"{delay['code']}: {delay['message']}")
+        id_ = str(uuid.uuid4())
+        caller = get_cli_caller()
+        if delay.get("notBefore"):
+            try:
+                await bus.publish_checked(type_, data, None, options=CliEventPublishOptions(
+                    source="manual", id=id_, not_before=delay["notBefore"], requested_by=caller.user_name if caller is not None and caller.user_name else None,
+                ))
+            except CliEventScheduleError as err:
+                return _fail(out, f"{err.code}: {err}")
+            self._note("events.publish", f"{type_} {id_} notBefore={delay['notBefore']}")
+            out.success(f"Scheduled {type_} for {delay['notBefore']}.")
+            return 0
+        await bus.publish(type_, data, None, options=CliEventPublishOptions(source="manual", id=id_))
+        self._note("events.publish", f"{type_} {id_}")
         out.success(f"Published {type_}.")
         return 0
+
+    def _note(self, event: str, details: str) -> None:
+        if self._audit:
+            self._audit(event, details)
 
 
 class EventsListProcessor(CliCommandProcessor):
@@ -263,7 +305,7 @@ class EventsListProcessor(CliCommandProcessor):
         if not rows:
             out.info("No events.")
             return 0
-        out.table(
+        _clean_table(out, 
             [[r["timestamp"], r["type"], r["source"], _printable(json.dumps(r["data"], default=str))[:120]] for r in rows],
             [col.text("Time"), col.code("Type"), col.text("Source"), col.text("Data")],
             page={"skip": (page - 1) * size, "take": size}, total=len(found),
@@ -378,7 +420,7 @@ class EventsTransportProcessor(CliCommandProcessor):
         extra = f", {stats.instances} instance(s)" if stats.instances is not None else ""
         out.info(f"Transport {stats.name} ({'durable' if stats.durable else 'not durable'}), instance {bus.instance_id}{extra}")
         if stats.groups:
-            out.table(
+            _clean_table(out, 
                 [[g.group, g.pattern, g.source, g.pending, g.in_flight, g.dead, g.last_delivered_at or ""] for g in stats.groups],
                 [col.code("Group"), col.code("Pattern"), col.text("Plugin"), col.number("Pending"), col.number("In flight"), col.number("Dead"), col.text("Last delivery")],
             )
@@ -403,7 +445,7 @@ class EventsConnectionsProcessor(CliCommandProcessor):
         if not items:
             out.info("No connections.")
             return 0
-        out.table(
+        _clean_table(out, 
             [[c["id"], c["connectedAt"], f"v{c['protocol']}", _printable(c.get("userName", "")), _printable(c["address"]), c["subscriptions"], c["sent"], c["dropped"]] for c in items],
             [col.code("Id"), col.text("Connected"), col.text("Protocol"), col.text("User"), col.text("Address"), col.number("Subs"), col.number("Sent"), col.number("Dropped")],
             page={"skip": (page - 1) * size, "take": size}, total=len(found),
@@ -440,7 +482,7 @@ class EventsSubscribersProcessor(CliCommandProcessor):
         if not result["items"]:
             out.info("No subscribers.")
         else:
-            out.table(
+            _clean_table(out, 
                 [[s["kind"], s["pattern"], _printable(s.get("title") or s.get("id") or s.get("group") or ""), s["source"], s.get("count", "")] for s in result["items"]],
                 [col.text("Kind"), col.code("Pattern"), col.text("Title"), col.text("Source"), col.number("Count")],
                 page={"skip": (page - 1) * size, "take": size}, total=result["total"],
@@ -489,10 +531,10 @@ class EventsStatsProcessor(CliCommandProcessor):
             out.info("The event numbers are off (QCLI_EVENT_STATS=0).")
             return 0
         if "points" in answer and "type" in answer:
-            out.table([[answer["type"], answer["published"], answer["delivered"], answer["rate"], answer.get("lastPublishedAt", "")]],
+            _clean_table(out, [[answer["type"], answer["published"], answer["delivered"], answer["rate"], answer.get("lastPublishedAt", "")]],
                       [col.code("Type"), col.number("Published"), col.number("Delivered"), col.number("Per second"), col.text("Last published")])
         elif "points" in answer:
-            out.table(
+            _clean_table(out, 
                 [[answer["key"], answer["kind"], answer["delivered"], answer["failed"], answer["retried"], answer["deadLettered"], answer["pending"],
                   answer["inFlight"], answer["dead"], answer["rate"]]],
                 [col.code("Key"), col.text("Kind"), col.number("Delivered"), col.number("Failed"), col.number("Retried"), col.number("Dead lettered"),
@@ -503,17 +545,17 @@ class EventsStatsProcessor(CliCommandProcessor):
                 out.warning(f"Last error{when}: {_printable(answer['lastError'])}")
         else:
             t = answer["totals"]
-            out.table(
+            _clean_table(out, 
                 [[t["published"], t["delivered"], t["failed"], t["pending"], t["inFlight"], t["dead"], t["socketsSent"], t["socketsDropped"], t["connections"],
                   t["rates"]["published"], t["rates"]["delivered"], t["rates"]["failed"]]],
                 [col.number("Published"), col.number("Delivered"), col.number("Failed"), col.number("Pending"), col.number("In flight"), col.number("Dead"),
                  col.number("Sockets sent"), col.number("Sockets dropped"), col.number("Connections"), col.number("Pub/s"), col.number("Del/s"), col.number("Fail/s")],
             )
             if answer["types"]:
-                out.table([[r["type"], r["published"], r["delivered"], r["rate"]] for r in answer["types"]],
+                _clean_table(out, [[r["type"], r["published"], r["delivered"], r["rate"]] for r in answer["types"]],
                           [col.code("Type"), col.number("Published"), col.number("Delivered"), col.number("Per second")])
             if answer["subscribers"]:
-                out.table(
+                _clean_table(out, 
                     [[r["key"], _printable(r.get("title", "")), r["delivered"], r["failed"], r["pending"], r["dead"], r["rate"]] for r in answer["subscribers"]],
                     [col.code("Subscriber"), col.text("Title"), col.number("Delivered"), col.number("Failed"), col.number("Pending"), col.number("Dead"), col.number("Per second")],
                 )
@@ -562,7 +604,7 @@ class EventsTypesProcessor(CliCommandProcessor):
             if not items:
                 out.info("No custom event types.")
                 return 0
-            out.table([[r["type"], _audience_label(r.get("audience")), r["description"]] for r in items], [col.code("Type"), col.code("Audience"), col.text("Description")])
+            _clean_table(out, [[r["type"], _audience_label(r.get("audience")), r["description"]] for r in items], [col.code("Type"), col.code("Audience"), col.text("Description")])
             return 0
         if not _holds(ADMIN):
             return _fail(out, f"forbidden: missing permission {ADMIN}")
@@ -622,7 +664,7 @@ class EventsDeadLettersProcessor(CliCommandProcessor):
         if not letters:
             out.info("No dead letters.")
             return 0
-        out.table(
+        _clean_table(out, 
             [[d.id, d.event.type, d.attempts, d.failed_at, _printable(d.error)[:100]] for d in letters],
             [col.code("Id"), col.code("Type"), col.number("Attempts"), col.text("Failed"), col.text("Error")],
             page={"skip": (page - 1) * size, "take": size}, total=total,
@@ -671,6 +713,235 @@ class EventsDeadLetterActionProcessor(CliCommandProcessor):
         return 0
 
 
+class EventsGroupsProcessor(CliCommandProcessor):
+    """The queues: the groups with their state, depth and limits (contract 28.3)."""
+
+    command = "groups"
+    description = "The event groups, which are the queues: state, depth and limits"
+    required_permissions = [ADMIN]
+    parameters = [CliCommandParameterDescriptor("q", "Text in the group, pattern or title", False, "string"), *_PAGE, _JSON]
+
+    def __init__(self, bus: Callable[[], Optional[CliEventBus]]) -> None:
+        self._bus = bus
+
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        bus = self._bus()
+        if bus is None:
+            return _fail(out, "the event bus is not available")
+        q = (_text(command, "q") or "").lower()
+        page = _int_arg(command, "page", 1, 1, 1_000_000)
+        size = _int_arg(command, "size", 20, 1, 100)
+        every = sorted(
+            (g for g in await bus.list_groups() if not q or q in f"{g['group']} {g['pattern']} {g.get('title', '')} {g['source']}".lower()),
+            key=lambda g: g["group"],
+        )
+        items = every[(page - 1) * size:page * size]
+        if _flag(command, "json"):
+            out.text(json.dumps({"items": items, "total": len(every)}, indent=2, ensure_ascii=False))
+            return 0
+        if not items:
+            out.info("No groups.")
+            return 0
+        _clean_table(
+            out,
+            [[g["group"], g["pattern"], g["state"] + (" (this copy only)" if g["state"] == "paused" and not g["durable"] else ""), g["pending"], g["inFlight"], g["dead"],
+              g.get("ratePerSecond", ""), g["parallel"], "system" if g.get("system") else ""] for g in items],
+            [col.code("Group"), col.code("Pattern"), col.text("State"), col.number("Pending"), col.number("In flight"), col.number("Dead"), col.number("Rate /s"),
+             col.number("Parallel"), col.text("")],
+            page={"skip": (page - 1) * size, "take": size}, total=len(every),
+        )
+        return 0
+
+
+class EventsGroupActionProcessor(CliCommandProcessor):
+    """``events group pause|resume|purge|replay-all|discard-all <group> [--confirm <group>]`` (``events:operate``; a system group needs its name in ``--confirm``)."""
+
+    value_required: Optional[bool] = True
+    required_permissions = [OPERATE]
+    parameters = [
+        CliCommandParameterDescriptor("confirm", "The group name again: a system group (flows, jobs, identity) needs it", False, "string"),
+        CliCommandParameterDescriptor("before", "replay-all and discard-all: the time a repeated run began (printed when more are left)", False, "string"),
+    ]
+
+    def __init__(self, action: str, description: str, bus: Callable[[], Optional[CliEventBus]], audit: Optional[Callable[[str, str], None]] = None,
+                 anonymous_allowed: Optional[Callable[[], bool]] = None) -> None:
+        self._action = action
+        self._description = description
+        self._bus = bus
+        self._audit = audit
+        self._anonymous_allowed = anonymous_allowed
+
+    @property
+    def command(self) -> str:  # type: ignore[override]
+        return self._action
+
+    @property
+    def description(self) -> str:  # type: ignore[override]
+        return self._description
+
+    def _note(self, details: str) -> None:
+        if self._audit:
+            self._audit(f"events.group.{self._action}", details)
+
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        bus = self._bus()
+        if bus is None:
+            return _fail(out, "the event bus is not available")
+        positionals = get_positionals(command)
+        group = positionals[0] if positionals else None
+        if not group:
+            return _fail(out, f"usage: events group {self._action} <group> [--confirm <group>]")
+        refusal = _anonymous_operate_refusal(self._anonymous_allowed)
+        if refusal:
+            self._note(f"{_printable(group)[:200]} refused forbidden")
+            return _fail(out, refusal)
+        confirm = _text(command, "confirm")
+        try:
+            if self._action in ("pause", "resume"):
+                info = await bus.require_group(group)
+                done = await bus.set_group_state(group, "paused" if self._action == "pause" else "running", confirm)
+                suffix = " (on this copy only, until it restarts)" if done["state"] == "paused" and not done["durable"] else ""
+                out.success(f"{group} is {'paused' if done['state'] == 'paused' else 'running'}{suffix}.")
+                if done["state"] == "paused" and info.get("pauseEffect"):
+                    out.warning(info["pauseEffect"])
+                audit = f"{done['previous']} -> {done['state']}"
+            elif self._action == "purge":
+                purged = await bus.purge_group(group, confirm)
+                out.success(f"Purged {purged['purged']} pending event(s) of {group}.")
+                audit = str(purged["purged"])
+            else:
+                action = "replay" if self._action == "replay-all" else "discard"
+                done = await bus.act_on_all_dead_letters(group, action, confirm, _text(command, "before"))
+                more = f"; more are left: run it again with --before {done['before']}" if done["more"] else ""
+                out.success(f"{'Replayed' if action == 'replay' else 'Discarded'} {done['count']} dead letter(s) of {group}{more}.")
+                audit = f"{done['count']}{'+' if done['more'] else ''}"
+            self._note(f"{group} {audit}")
+            return 0
+        except CliEventGroupError as err:
+            # Every attempt leaves an entry (contract 30)
+            self._note(f"{group} refused {err.code}")
+            return _fail(out, f"{err.code}: {err}")
+        except Exception as err:  # noqa: BLE001
+            self._note(f"{group} failed {_printable(err)[:200]}")
+            raise
+
+
+class EventsGroupProcessor(CliCommandProcessor):
+    command = "group"
+    description = "Operate an event group: pause, resume, purge, replay-all, discard-all (events group <action> <group>)"
+
+    def __init__(self, bus: Callable[[], Optional[CliEventBus]], audit: Optional[Callable[[str, str], None]] = None,
+                 anonymous_allowed: Optional[Callable[[], bool]] = None) -> None:
+        self._processors: list[ICliCommandProcessor] = [
+            EventsGroupActionProcessor("pause", "Stops a group from starting new deliveries; what runs finishes", bus, audit, anonymous_allowed),
+            EventsGroupActionProcessor("resume", "Lets a paused group start deliveries again", bus, audit, anonymous_allowed),
+            EventsGroupActionProcessor("purge", "Drops a group's pending deliveries (not the ones in flight, the dead letters or the events)", bus, audit, anonymous_allowed),
+            EventsGroupActionProcessor("replay-all", "Puts up to 500 dead letters of a group back for delivery", bus, audit, anonymous_allowed),
+            EventsGroupActionProcessor("discard-all", "Deletes up to 500 dead letters of a group", bus, audit, anonymous_allowed),
+        ]
+
+    @property
+    def processors(self) -> list[ICliCommandProcessor]:
+        return self._processors
+
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        out.info("events group pause|resume|purge|replay-all|discard-all <group> [--confirm <group>]")
+        return 0
+
+
+def _anonymous_operate_refusal(allowed: Optional[Callable[[], bool]]) -> Optional[str]:
+    """``events:operate`` is one of the permissions an anonymous caller of an unprotected server does not have (contract 30)."""
+    if get_cli_caller() is None and allowed is not None and not allowed():
+        return anonymous_admin_refused(OPERATE)
+    return None
+
+
+class EventsScheduledProcessor(CliCommandProcessor):
+    """The delayed events waiting for their time (contract 28.1)."""
+
+    command = "scheduled"
+    description = "The delayed events waiting for their time (events scheduled [--type <pattern>])"
+    required_permissions = [READ]
+    parameters = [CliCommandParameterDescriptor("type", "An event type, `ns:*` or `*`", False, "string"), *_PAGE, _JSON]
+
+    def __init__(self, catalog: CliEventCatalog, bus: Callable[[], Optional[CliEventBus]]) -> None:
+        self._catalog = catalog
+        self._bus = bus
+
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        bus = self._bus()
+        if bus is None:
+            return _fail(out, "the event bus is not available")
+        page = _int_arg(command, "page", 1, 1, 1_000_000)
+        size = _int_arg(command, "size", 20, 1, 100)
+        admin = _holds(ADMIN)
+        # Rows whose audience the caller is not in are left out like in the history, and the total counts what is left (contract 30); events:admin sees every one
+        items, total = await bus.list_scheduled(_text(command, "type"), page, size, None if admin else _scheduled_visible)
+        shown = []
+        for e in items:
+            row: dict[str, Any] = {"id": e.id, "type": e.type, "source": e.source, "notBefore": e.not_before, "requestedAt": e.requested_at}
+            if admin and e.requested_by:
+                row["requestedBy"] = e.requested_by
+            entry = self._catalog.find(e.type)
+            row["data"] = e.data if admin else limit_wire_data(entry.schema if entry else None, e.data)
+            shown.append(row)
+        if _flag(command, "json"):
+            out.text(json.dumps({"items": shown, "total": total}, indent=2, ensure_ascii=False, default=str))
+            return 0
+        if not shown:
+            out.info("Nothing is scheduled.")
+            return 0
+        _clean_table(
+            out, [[e["id"], e["type"], e["notBefore"], e["requestedAt"], e["source"]] for e in shown],
+            [col.code("Id"), col.code("Type"), col.text("Due"), col.text("Asked"), col.text("Source")],
+            page={"skip": (page - 1) * size, "take": size}, total=total,
+        )
+        return 0
+
+
+def _scheduled_visible(e: Any) -> bool:
+    audience = CliEventAudience.from_dict(e.audience)
+    return _visible_to(CliEvent(type=e.type, timestamp=e.requested_at, audience=audience))
+
+
+class EventsCancelProcessor(CliCommandProcessor):
+    command = "cancel"
+    description = "Cancels a scheduled event (events cancel <id>)"
+    value_required: Optional[bool] = True
+    required_permissions = [OPERATE]
+
+    def __init__(self, bus: Callable[[], Optional[CliEventBus]], audit: Optional[Callable[[str, str], None]] = None,
+                 anonymous_allowed: Optional[Callable[[], bool]] = None) -> None:
+        self._bus = bus
+        self._audit = audit
+        self._anonymous_allowed = anonymous_allowed
+
+    def _note(self, details: str) -> None:
+        if self._audit:
+            self._audit("events.scheduled.cancel", details)
+
+    async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        bus = self._bus()
+        if bus is None:
+            return _fail(out, "the event bus is not available")
+        positionals = get_positionals(command)
+        id_ = positionals[0] if positionals else None
+        if not id_:
+            return _fail(out, "usage: events cancel <id>")
+        refusal = _anonymous_operate_refusal(self._anonymous_allowed)
+        if refusal:
+            self._note(f"{_printable(id_)[:64]} refused forbidden")
+            return _fail(out, refusal)
+        row = await bus.find_scheduled(id_)
+        # Cancelling needs that the caller could see the row (contract 30)
+        if row is None or not (_holds(ADMIN) or _scheduled_visible(row)) or not await bus.cancel_scheduled(id_):
+            self._note(f"{_printable(id_)[:64]} refused unknown_scheduled")
+            return _fail(out, f"no scheduled event {id_} (it may have gone out already)")
+        self._note(id_)
+        out.success(f"Cancelled {id_}.")
+        return 0
+
+
 class CliEventsCommandProcessor(CliCommandProcessor):
     """The ``events`` command (see the module's docstring)."""
 
@@ -683,10 +954,11 @@ class CliEventsCommandProcessor(CliCommandProcessor):
         self, catalog: CliEventCatalog, bus: Callable[[], Optional[CliEventBus]],
         custom: Optional[CustomEventTypes] = None, connections: Optional[Callable[[], list]] = None,
         revalidate: Optional[Callable[[], Optional[Callable[[Any], Any]]]] = None, subscribers: Any = None,
+        audit: Optional[Callable[[str, str], None]] = None, anonymous_allowed: Optional[Callable[[], bool]] = None,
     ) -> None:
         self._list = EventsCatalogProcessor(catalog)
         processors: list[ICliCommandProcessor] = [
-            self._list, EventsPublishProcessor(catalog, bus), EventsListProcessor(catalog, bus), EventsTailProcessor(catalog, bus, revalidate),
+            self._list, EventsPublishProcessor(catalog, bus, audit), EventsListProcessor(catalog, bus), EventsTailProcessor(catalog, bus, revalidate),
             EventsTransportProcessor(bus), EventsConnectionsProcessor(connections or (lambda: [])),
         ]
         if subscribers is not None:
@@ -698,6 +970,8 @@ class CliEventsCommandProcessor(CliCommandProcessor):
             EventsDeadLettersProcessor(bus),
             EventsDeadLetterActionProcessor("replay", "Puts dead letters of a group back for delivery (--id <id>... or --all)", bus),
             EventsDeadLetterActionProcessor("discard", "Deletes dead letters of a group (--id <id>... or --all, with --yes)", bus),
+            EventsGroupsProcessor(bus), EventsGroupProcessor(bus, audit, anonymous_allowed), EventsScheduledProcessor(catalog, bus),
+            EventsCancelProcessor(bus, audit, anonymous_allowed),
         ]
         self._processors = processors
 
