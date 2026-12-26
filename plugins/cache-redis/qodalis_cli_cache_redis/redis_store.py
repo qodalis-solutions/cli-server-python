@@ -8,6 +8,8 @@ only: the scripts touch keys beyond their arguments (no Redis Cluster)."""
 
 from __future__ import annotations
 
+import asyncio
+import functools
 import json
 import re
 import secrets
@@ -26,6 +28,9 @@ TAG_BATCH = 500
 REDIS_POOL_CONNECTIONS = 100
 #: Seconds a call waits for a free connection before it fails like any other Redis error.
 REDIS_POOL_WAIT_SECONDS = 5
+#: After a call failed because Redis could not be reached (a refused connection, a timeout), the store answers the next calls with an error at once for this long
+#: instead of making each wait for its own timeout (a hung Redis cost a ``get_or_create`` read + lock + write = three timeouts, and every call a new connection).
+REDIS_BREAKER_SECONDS = 1.0
 
 SET_SCRIPT = """
 local old = redis.call('GET', KEYS[1])
@@ -88,6 +93,28 @@ return 0
 """
 
 
+def _unreachable(err: BaseException) -> bool:
+    """Redis does not answer (refused, reset, timed out, no connection to give), as opposed to a script or a value that is wrong."""
+    return isinstance(err, (OSError, asyncio.TimeoutError, aioredis.ConnectionError, aioredis.TimeoutError, aioredis.BusyLoadingError))
+
+
+def _gated(method: Callable[..., Any]) -> Callable[..., Any]:
+    """The store's calls to Redis: while the window after an unreachable Redis is open the call fails at once (``ConnectionError``), without asking."""
+
+    @functools.wraps(method)
+    async def wrapper(self: "RedisCacheStore", *args: Any, **kwargs: Any) -> Any:
+        if self._open_until and self._open_until > time.monotonic():
+            raise ConnectionError("Redis did not answer a moment ago: not asked again for a second")
+        try:
+            return await method(self, *args, **kwargs)
+        except Exception as err:
+            if self._breaker_seconds and _unreachable(err):
+                self._open_until = time.monotonic() + self._breaker_seconds
+            raise
+
+    return wrapper
+
+
 def _glob_escape(text: str) -> str:
     return re.sub(r"([\\*?\[\]])", r"\\\1", text)
 
@@ -102,7 +129,7 @@ class RedisCacheStore:
     lists = True
 
     def __init__(self, *, client: Any = None, url: Optional[str] = None, key_prefix: str = DEFAULT_REDIS_CACHE_KEY_PREFIX + "default:", now: Optional[Callable[[], float]] = None,
-                 max_connections: int = REDIS_POOL_CONNECTIONS) -> None:
+                 max_connections: int = REDIS_POOL_CONNECTIONS, breaker_seconds: Optional[float] = None) -> None:
         if client is not None:
             self.client, self._owns_client = client, False
         elif url:
@@ -112,6 +139,9 @@ class RedisCacheStore:
             self.client, self._owns_client = aioredis.Redis.from_pool(pool), True
         else:
             raise ValueError("RedisCacheStore needs a client or a url")
+        #: The window after an unreachable Redis (``REDIS_BREAKER_SECONDS``; none for a client the host gave: it manages its own retries) and when it ends (monotonic).
+        self._breaker_seconds = breaker_seconds if breaker_seconds is not None else (REDIS_BREAKER_SECONDS if url and client is None else 0)
+        self._open_until = 0.0
         self.key_prefix = key_prefix
         self._now = now or (lambda: time.time() * 1000)
         self.eviction_listener: Optional[Callable[[str], None]] = None
@@ -126,6 +156,7 @@ class RedisCacheStore:
     async def ping(self) -> None:
         """Contacts Redis (the client connects on the first command): raises when it does not answer.  The server calls it at start for the health entry."""
         await self.client.ping()
+        self._open_until = 0.0  # it answered
 
     async def stop(self) -> None:
         if self._owns_client:
@@ -139,6 +170,7 @@ class RedisCacheStore:
         """Keys that start with ``~`` are the store's own (tag sets, locks): no operation touches them."""
         return key.startswith("~")
 
+    @_gated
     async def get(self, key: str) -> Optional[CliCacheStored]:
         if self._internal(key):
             return None
@@ -151,6 +183,7 @@ class RedisCacheStore:
     async def set(self, key: str, entry: CliCacheStored) -> None:
         await self.write(key, entry)
 
+    @_gated
     async def write(self, key: str, entry: CliCacheStored) -> bool:
         """Writes the entry; answers whether it replaced one (the two-level mode announces only those)."""
         if self._internal(key):
@@ -162,12 +195,14 @@ class RedisCacheStore:
         replaced = await self.client.eval(SET_SCRIPT, len(keys), *keys, json.dumps(entry.to_dict(), separators=(",", ":"), ensure_ascii=False), px, key, self._tag_prefix, int(now), int(entry.stale_until))
         return int(replaced) == 1
 
+    @_gated
     async def delete(self, key: str) -> bool:
         if self._internal(key):
             return False
         n = await self.client.eval(DELETE_SCRIPT, 1, self._entry_key(key), key, self._tag_prefix)
         return int(n) > 0
 
+    @_gated
     async def delete_by_tag(self, tag: str, quiet: bool = False) -> int:
         if self._internal(tag):
             return 0
@@ -191,6 +226,7 @@ class RedisCacheStore:
             if int(cursor) == 0:
                 return
 
+    @_gated
     async def delete_by_prefix(self, prefix: str, quiet: bool = False) -> int:
         if self._internal(prefix):
             return 0
@@ -235,6 +271,7 @@ class RedisCacheStore:
             out.extend(keys)
         return out
 
+    @_gated
     async def keys(self, prefix: str, q: str, page: int, size: int) -> tuple:
         if self._internal(prefix):
             return [], 0
@@ -256,6 +293,7 @@ class RedisCacheStore:
                     items.append(CliCacheKeyInfo(key=key, bytes=len(stored.value.encode("utf-8")), expires_at=_iso(stored.expires_at), tags=list(stored.tags)))
         return items, len(names)
 
+    @_gated
     async def stats(self) -> CliCacheStoreStats:
         """Entries and bytes by namespace from the key names and ``STRLEN`` (the size of the stored text): no value is sent to this process."""
         by_ns: dict[str, list] = {}
@@ -275,6 +313,7 @@ class RedisCacheStore:
                 row[1] += int(size)
         return CliCacheStoreStats(entries=entries, bytes=total, namespaces=[{"name": n, "entries": v[0], "bytes": v[1]} for n, v in sorted(by_ns.items())])
 
+    @_gated
     async def lock(self, key: str, ms: float) -> Optional[Callable[[], Any]]:
         """``SET NX PX``, released by compare-and-delete; ``None`` when another holder has it."""
         if self._internal(key):

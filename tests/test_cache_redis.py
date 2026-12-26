@@ -520,3 +520,57 @@ def test_the_deployment_id_always_exists_so_the_redis_prefix_and_the_rabbitmq_ex
     with TestClient(result.app):
         pass
     assert seen == ["default"]
+
+
+# ---------------------------------------------------------------------------
+# A Redis that does not answer: the second call does not wait again
+# ---------------------------------------------------------------------------
+
+
+class _DownClient:
+    def __init__(self) -> None:
+        self.calls = 0
+        self.down = True
+
+    async def get(self, key):  # noqa: ANN001
+        self.calls += 1
+        if self.down:
+            from redis.exceptions import TimeoutError as RedisTimeout
+
+            raise RedisTimeout("Timeout reading from socket")
+        return None
+
+    async def ping(self):  # noqa: ANN201
+        return True
+
+
+@pytest.mark.asyncio
+async def test_after_a_timeout_the_store_answers_at_once_for_a_second_instead_of_waiting_for_the_next_timeout():
+    client = _DownClient()
+    store = RedisCacheStore(client=client, breaker_seconds=0.3)
+    with pytest.raises(Exception, match="Timeout"):
+        await store.get("a")  # reached Redis, waited, failed
+    started = time.monotonic()
+    for _ in range(50):
+        with pytest.raises(ConnectionError, match="not asked again"):
+            await store.get("a")
+    assert client.calls == 1 and time.monotonic() - started < 0.2
+    await asyncio.sleep(0.35)
+    client.down = False
+    assert await store.get("a") is None and client.calls == 2  # the window ended: asked again, answered, closed
+    client.down = True
+    with pytest.raises(Exception, match="Timeout"):
+        await store.get("a")
+    client.down = False
+    await store.ping()  # the probe of the cache's health always asks, and an answer closes the window
+    assert await store.get("a") is None and client.calls == 4
+
+
+@pytest.mark.asyncio
+async def test_a_store_made_from_a_client_given_by_the_host_is_never_gated():
+    client = _DownClient()
+    store = RedisCacheStore(client=client)
+    for _ in range(3):
+        with pytest.raises(Exception, match="Timeout"):
+            await store.get("a")
+    assert client.calls == 3
