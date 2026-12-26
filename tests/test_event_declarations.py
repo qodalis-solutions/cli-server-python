@@ -39,10 +39,10 @@ def test_every_type_in_the_readme_event_tables_is_declared():
         with open(os.path.join(ROOT, name), encoding="utf-8") as f:
             events_table = False
             for line in f:
-                # Only the event tables (header "| Type | Fields |"): other tables have cells such as the health id `config:reload`
+                # Only the event tables (header "| Event | Fields |"): other tables have cells such as the health id `config:reload`
                 if not line.startswith("|"):
                     events_table = False
-                elif re.match(r"^\|\s*Type\s*\|\s*Fields\s*\|", line):
+                elif re.match(r"^\|\s*(?:Event|Type)\s*\|\s*Fields\s*\|", line):
                     events_table = True
                 if not events_table:
                     continue
