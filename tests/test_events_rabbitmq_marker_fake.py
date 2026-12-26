@@ -53,3 +53,62 @@ async def test_the_same_when_another_copy_resumed():
     await transport.set_group_state("test.work", "running")
     assert marker_stored(transport) == []
     await transport.stop()
+
+
+# -- one consumer per group (contract 34) ---------------------------------------------------------------------------------------
+
+
+import asyncio  # noqa: E402
+
+from qodalis_cli_server_abstractions.events import create_cli_event  # noqa: E402
+
+
+def consumers(broker: FakeBroker) -> int:
+    return broker.group_consumers("test.work")
+
+
+async def test_two_overlapping_refreshes_leave_one_consumer_and_a_pause_cancels_it():
+    broker = FakeBroker()
+    t = await started(broker)
+    assert consumers(broker) == 1
+    await t.set_group_state("test.work", "paused")
+    assert consumers(broker) == 0
+    broker.queues.discard("qx.paused.test.work")
+    announcement = create_cli_event("events:group-changed", {"group": "test.work", "state": "paused"})
+    await asyncio.gather(t._refresh_states(), t._apply_announcement(announcement))
+    assert consumers(broker) == 1  # the broker says running: the announcement's own "paused" is not applied
+    broker.queues.add("qx.paused.test.work")
+    await t._refresh_states()
+    assert consumers(broker) == 0
+    await t.stop()
+
+
+async def test_a_refresh_that_began_before_this_copys_pause_does_not_resume_it():
+    broker = FakeBroker()
+    t = await started(broker)
+    broker.gate = asyncio.Event()
+    refresh = asyncio.ensure_future(t._refresh_states())
+    await asyncio.sleep(0.01)
+    pause = asyncio.ensure_future(t.set_group_state("test.work", "paused"))
+    await asyncio.sleep(0.08)
+    broker.gate.set()
+    broker.gate = None
+    await asyncio.gather(refresh, pause)
+    assert consumers(broker) == 0 and "test.work" in t._paused
+    await t.stop()
+
+
+async def test_a_refresh_that_began_before_this_copys_resume_does_not_pause_it_again():
+    broker = FakeBroker(paused=("qx.paused.test.work",))
+    t = await started(broker)
+    assert consumers(broker) == 0
+    broker.gate = asyncio.Event()
+    refresh = asyncio.ensure_future(t._refresh_states())
+    await asyncio.sleep(0.01)
+    resume = asyncio.ensure_future(t.set_group_state("test.work", "running"))
+    await asyncio.sleep(0.08)
+    broker.gate.set()
+    broker.gate = None
+    await asyncio.gather(refresh, resume)
+    assert consumers(broker) == 1 and "test.work" not in t._paused
+    await t.stop()
