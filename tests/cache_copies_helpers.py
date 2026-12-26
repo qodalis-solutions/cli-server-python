@@ -48,14 +48,15 @@ class SharedStore(ICliConfigStore):
 ANYONE = CliConfigContext()
 
 
-async def open_copy(stack: contextlib.AsyncExitStack, hub: Hub, *, config_store: Any = None, providers: Any = (), **options: Any) -> Any:
+async def open_copy(stack: contextlib.AsyncExitStack, hub: Hub, *, config_store: Any = None, providers: Any = (), transport: bool = True, **options: Any) -> Any:
     """A server with the hub as its event transport, its lifespan running until the stack closes."""
     cli = create_cli_server(CliServerOptions(
         allow_anonymous_admin=True, config=CliServerConfigOptions(store=config_store) if config_store is not None else None, **options,
     ))
     for provider in providers:
         cli.builder.add_config_provider(provider)
-    cli.event_bus.use_transport(HubTransport(hub))
+    if transport:
+        cli.event_bus.use_transport(HubTransport(hub))
     await stack.enter_async_context(cli.app.router.lifespan_context(cli.app))
     await cli.config.ready()
     return cli

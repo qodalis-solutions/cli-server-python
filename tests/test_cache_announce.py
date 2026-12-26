@@ -1,0 +1,232 @@
+"""Deletes on a store that is not shared are announced (contract 35.3): with a memory store and an event transport shared between copies, an explicit
+delete, tag invalidation or clear publishes ``cache:invalidated`` and the other copies apply it.  Ported from cli-server-node ``cache-announce.test.ts``."""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import os
+import shutil
+import sqlite3
+import tempfile
+
+import pytest
+
+from qodalis_cli.cache import CliCache
+from qodalis_cli.events import CliEventCatalog
+from qodalis_cli.events.core_declarations import CORE_EVENT_DECLARATIONS
+from qodalis_cli.services.cli_event_bus import CliEventBus
+from qodalis_cli_admin.services.store_list_cache import StoreListCache
+from qodalis_cli_cache_redis import HybridCacheStore
+from qodalis_cli_data_explorer import DataExplorerRegistry
+from qodalis_cli_databases import sqlite_connection
+from qodalis_cli_events_database import DatabaseEventTransport
+from qodalis_cli_server_abstractions import DataExplorerProviderOptions
+from qodalis_cli_server_abstractions.cache import CACHE_MISS, CliCacheOptions, MemoryCacheStore
+from qodalis_cli_server_abstractions.data_explorer_types import DataExplorerSchemaResult, DataExplorerSchemaTable
+
+from .cache_copies_helpers import open_copy, until
+from .events_copies_helpers import Hub, HubTransport
+from .test_events_database import FAST
+
+
+class Copy:
+    def __init__(self, cache: CliCache, bus: CliEventBus) -> None:
+        self.cache, self.bus = cache, bus
+        self.published: list[dict] = []
+        bus.subscribe("cache:invalidated", lambda e: self.published.append(e.data))
+
+    def own(self) -> list[dict]:
+        return [d for d in self.published if d["origin"] == self.bus.instance_id]
+
+
+@pytest.fixture
+async def stack():
+    async with contextlib.AsyncExitStack() as s:
+        yield s
+
+
+async def rig(stack: contextlib.AsyncExitStack, shared: bool = True):
+    """Two copies of the cache over the database transport (two SQLite handles on one file), each with its own memory store."""
+    directory = tempfile.mkdtemp(prefix="qcli-cache-announce-")
+    path = os.path.join(directory, "events.db")
+    first = sqlite3.connect(path, check_same_thread=False, timeout=10)
+    first.execute("PRAGMA journal_mode = WAL")
+    second = sqlite3.connect(path, check_same_thread=False, timeout=10)
+
+    async def cleanup() -> None:
+        first.close()
+        second.close()
+        shutil.rmtree(directory, ignore_errors=True)
+
+    stack.push_async_callback(cleanup)
+    copies = []
+    for connection, name in ((first, "copy-a"), (second, "copy-b")):
+        transport = DatabaseEventTransport(sqlite_connection(connection), table_prefix="Qcli", **FAST)
+        await transport.ready()
+        catalog = CliEventCatalog()
+        catalog.add("core", CORE_EVENT_DECLARATIONS)
+        bus = CliEventBus(catalog=lambda c=catalog: c, instance_id=name, transport=transport)
+        await bus.start()
+        cache = CliCache(MemoryCacheStore())
+        await cache.start(name, bus.system_view("cache"), transport_shared=lambda: shared)
+        copy = Copy(cache, bus)
+        stack.push_async_callback(bus.stop)
+        stack.push_async_callback(cache.stop)
+        copies.append(copy)
+    return copies
+
+
+async def gone(cache, key) -> bool:
+    return await cache.get(key) is CACHE_MISS
+
+
+async def test_a_delete_on_a_removes_the_key_on_b_a_published_one_event_and_did_not_apply_its_own(stack):
+    a, b = await rig(stack)
+    await a.cache.set("x:k", 1)
+    await b.cache.set("x:k", 1)
+    await b.cache.set("x:other", 2)
+    assert await a.cache.delete("x:k") is True
+    await until(lambda: gone(b.cache, "x:k"))
+    assert await b.cache.get("x:other") == 2
+    await asyncio.sleep(0.1)
+    assert a.own() == [{"origin": "copy-a", "namespace": "x", "keys": ["x:k"]}]
+    assert b.own() == []  # B did not announce what it applied
+
+
+async def test_a_tag_invalidation_and_a_namespace_clear_reach_the_other_copy(stack):
+    a, b = await rig(stack)
+    await b.cache.set("x:1", 1, CliCacheOptions(tags=["x:t"]))
+    await b.cache.set("x:2", 2)
+    await b.cache.set("y:1", 3)
+    await a.cache.delete_by_tag("x:t")
+    await until(lambda: gone(b.cache, "x:1"))
+    assert await b.cache.get("x:2") == 2
+    await a.cache.delete_by_prefix("x:")
+    await until(lambda: gone(b.cache, "x:2"))
+    assert await b.cache.get("y:1") == 3
+    assert a.own() == [{"origin": "copy-a", "namespace": "x", "tags": ["x:t"]}, {"origin": "copy-a", "namespace": "x", "all": True}]
+
+
+async def test_a_follow_up_delete_of_invalidate_on_is_not_announced_again_every_copy_received_the_event(stack):
+    a, b = await rig(stack)
+    a.cache.invalidate_on("config:changed", lambda e: ["t"])
+    b.cache.invalidate_on("config:changed", lambda e: ["t"])
+    await a.cache.set("t", 1, CliCacheOptions(tags=["t"]))
+    await b.cache.set("t", 1, CliCacheOptions(tags=["t"]))
+    await a.bus.publish("config:changed", {"provider": "p", "section": "s", "keys": []})
+    await until(lambda: _both_gone(a, b))
+    await asyncio.sleep(0.15)
+    assert len(a.published) + len(b.published) == 0
+
+
+async def _both_gone(a: Copy, b: Copy) -> bool:
+    return await gone(a.cache, "t") and await gone(b.cache, "t")
+
+
+async def test_a_memory_transport_announces_nothing_and_neither_does_a_shared_store(stack):
+    (a, _b) = await rig(stack, shared=False)
+    await a.cache.set("x:k", 1)
+    await a.cache.delete("x:k")
+    await asyncio.sleep(0.1)
+    assert a.published == []
+
+
+async def test_the_plugin_store_refresh_and_the_data_explorer_refresh_clear_both_copies(stack):
+    a, b = await rig(stack)
+    list_a, list_b = StoreListCache("console"), StoreListCache("console")
+    list_a.cache, list_b.cache = a.cache.namespace("admin"), b.cache.namespace("admin")
+    calls = [0]
+
+    async def load():
+        calls[0] += 1
+        return calls[0]
+
+    await list_a.read("search:q", load)
+    await list_b.read("search:q", load)
+    assert calls[0] == 2
+    assert await list_a.refresh("search") is True
+
+    async def b_asks_again() -> bool:
+        before = calls[0]
+        await list_b.read("search:q", load)
+        return calls[0] > before
+
+    # B read from its own memory: after the announcement it asks the store again
+    await until(b_asks_again)
+
+    # the data explorer's schema: each copy reads its own source; a refresh on A makes B read again
+    version = [0]
+
+    class Provider:
+        async def get_schema_async(self, options):
+            version[0] += 1
+            return DataExplorerSchemaResult(source="main", tables=[DataExplorerSchemaTable(name=f"t{version[0]}", type="table")])
+
+    options = DataExplorerProviderOptions(name="main", description="d")
+    reg_a, reg_b = DataExplorerRegistry(), DataExplorerRegistry()
+    reg_a.schema_cache, reg_b.schema_cache = a.cache.namespace("data-explorer"), b.cache.namespace("data-explorer")
+    provider = Provider()
+
+    async def names(registry, refresh: bool = False) -> list[str]:
+        return [t["name"] for t in (await registry.schema_of(provider, options, refresh=refresh))["tables"]]
+
+    await names(reg_a)
+    assert await names(reg_b) == ["t2"]
+    assert await names(reg_a, True) == ["t3"]
+    await until(lambda: _differs(names, reg_b, ["t2"]))
+
+
+async def _differs(names, registry, old) -> bool:
+    return await names(registry) != old
+
+
+class FakeRedis(MemoryCacheStore):
+    """What the hybrid needs of Redis, in memory and shared by the two copies."""
+
+    shared = True
+
+    async def write(self, key, entry) -> bool:
+        had = await self.get(key) is not None
+        await self.set(key, entry)
+        return had
+
+    async def lock(self, key, ms):
+        return None
+
+
+async def test_one_delete_on_a_hybrid_store_publishes_one_cache_invalidated_the_stores_none_from_the_cache_service(stack):
+    hub, redis = Hub(), FakeRedis()
+    copies = []
+    for name in ("a", "b"):
+        bus = CliEventBus(instance_id=name, transport=HubTransport(hub))
+        await bus.start()
+        cache = CliCache(HybridCacheStore(redis, MemoryCacheStore(max_entries=100)))
+        await cache.start(name, bus.system_view("cache"), transport_shared=lambda: True)
+        stack.push_async_callback(bus.stop)
+        stack.push_async_callback(cache.stop)
+        copies.append(Copy(cache, bus))
+    a, b = copies
+    await a.cache.set("x:k", 1)
+    await b.cache.get("x:k")
+    await a.cache.delete("x:k")
+    await asyncio.sleep(0.15)
+    assert a.published == [{"origin": "a", "namespace": "x", "keys": ["x:k"]}]
+    assert b.published == [{"origin": "a", "namespace": "x", "keys": ["x:k"]}]
+
+
+async def test_two_servers_on_a_shared_transport_a_delete_on_one_clears_the_other_declared_by_the_core_with_a_system_subscription(stack):
+    hub = Hub()
+    a, b = await open_copy(stack, hub), await open_copy(stack, hub)
+    declared = a.event_catalog.find("cache:invalidated")
+    assert declared.source == "core" and declared.audience == "internal" and declared.triggers is False and declared.history is False
+    await a.cache.set("x:k", 1)
+    await b.cache.set("x:k", 1)
+    await a.cache.delete("x:k")
+    await until(lambda: gone(b.cache, "x:k"))
+    assert not any(e.type == "cache:invalidated" for e in a.event_bus.history())
+    subs = [s for s in b.event_bus.subscriptions() if s["pattern"] == "cache:invalidated"]
+    assert len(subs) == 1 and subs[0]["source"] == "cache" and subs[0].get("system") is True and subs[0]["title"]
+    # a server on the memory transport announces nothing and subscribes to nothing
+    solo = await open_copy(stack, hub, transport=False)
+    assert [s for s in solo.event_bus.subscriptions() if s["pattern"] == "cache:invalidated"] == []

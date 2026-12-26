@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable, Optional
 
 from qodalis_cli_server_abstractions.cache import (
+    CACHE_INVALIDATED_EVENT,
     CACHE_MAX_TAGS,
     CACHE_MISS,
     DEFAULT_CACHE_MAX_ENTRY_BYTES,
@@ -23,7 +24,10 @@ from qodalis_cli_server_abstractions.cache import (
     CliCacheStats,
     CliCacheStored,
     CliCacheStoreStats,
+    CacheChange,
     MemoryCacheStore,
+    cache_invalidation_events,
+    cache_invalidation_targets,
     cache_key_problem,
     cache_namespace_of,
 )
@@ -77,6 +81,11 @@ class CliCache:
         #: Until when a failed stale-while-revalidate refresh of a key is not tried again.
         self._refresh_backoff: dict[str, float] = {}
         self._bus: Any = None
+        #: This copy's id and whether it announces its deletes: a store that is not shared, on an event transport the copies share (contract 35.3).
+        self._origin = ""
+        self._announcing = False
+        self._transport_shared: Optional[Callable[[], bool]] = None
+        self._off_announce: Optional[Callable[[], None]] = None
         self._subscriptions: list[dict] = []
         self._failing = False
         #: Raised by every delete, tag delete, prefix delete and clear: a value read before a change is not stored after it (contract 20.1).
@@ -97,6 +106,8 @@ class CliCache:
         """Replaces the store (a plugin's, while mounting).  A store set after the cache started (a plugin installed while the server runs) is started here."""
         self.store = store
         store.eviction_listener = self._on_eviction
+        if getattr(self, "_host", None) is not None:
+            self._decide_announcing()
         host = getattr(self, "_host", None)
         start = getattr(store, "start", None)
         if host is not None and start is not None:
@@ -261,10 +272,52 @@ class CliCache:
 
     async def delete(self, key: str) -> bool:
         self._check(key)
-        return await self._invalidating(cache_namespace_of(key), lambda: self._guard(lambda: self.store.delete(key), False))
+        existed = await self._invalidating(cache_namespace_of(key), lambda: self._guard(lambda: self.store.delete(key), False))
+        await self._announce(CacheChange(keys=[key]))
+        return existed
+
+    def _decide_announcing(self) -> None:
+        """Announces only when the store is not shared and the event transport is (decided at start, and again when a plugin replaces the store)."""
+        shared = self._transport_shared
+        announcing = not getattr(self.store, "shared", False) and shared is not None and shared() is True
+        if announcing and self._off_announce is None and self._bus is not None:
+            self._off_announce = self._bus.subscribe(CACHE_INVALIDATED_EVENT, self._apply_announced, self._announce_options())
+        self._announcing = announcing
+
+    @staticmethod
+    def _announce_options() -> Any:
+        from qodalis_cli_server_abstractions.events import CliEventSubscribeOptions
+
+        return CliEventSubscribeOptions(title="Drops the entries another copy deleted")
+
+    async def _announce(self, change: CacheChange) -> None:
+        """Tells the other copies what this one deleted (contract 35.3).  A store that announces its own deletes (the Redis hybrid) is shared, so this does
+        nothing for it.  A refused or failed publish never fails the delete."""
+        if not self._announcing or self._bus is None:
+            return
+        for data in cache_invalidation_events(self._origin, change):
+            try:
+                await self._bus.publish(CACHE_INVALIDATED_EVENT, data)
+            except Exception:  # noqa: BLE001
+                pass
+
+    async def _apply_announced(self, event: Any) -> None:
+        """What another copy announced: removes it here (never announced again)."""
+        data = event.data or {}
+        if data.get("origin") == self._origin:
+            return
+        keys, tags, prefixes = cache_invalidation_targets(data)
+        for key in keys:
+            await self._invalidating(cache_namespace_of(key), lambda key=key: self._guard(lambda: self.store.delete(key), False))
+        for tag in tags:
+            await self._quiet(self._delete_tag(tag, True))
+        for prefix in prefixes:
+            await self._quiet(self._delete_prefix(prefix, True))
 
     async def delete_by_tag(self, tag: str) -> int:
-        return await self._delete_tag(tag, False)
+        n = await self._delete_tag(tag, False)
+        await self._announce(CacheChange(tags=[tag]))
+        return n
 
     async def _delete_tag(self, tag: str, quiet: bool) -> int:
         """``quiet``: the delete follows an event every copy received (``invalidate_on``): a store that announces its deletes does not."""
@@ -275,7 +328,9 @@ class CliCache:
         return await self._invalidating(cache_namespace_of(tag), lambda: self._guard(lambda: self.store.delete_by_tag(tag, quiet), 0))
 
     async def delete_by_prefix(self, prefix: str) -> int:
-        return await self._delete_prefix(prefix, False)
+        n = await self._delete_prefix(prefix, False)
+        await self._announce(CacheChange(prefixes=[prefix]))
+        return n
 
     async def _delete_prefix(self, prefix: str, quiet: bool) -> int:
         if not isinstance(prefix, str):
@@ -579,10 +634,13 @@ class CliCache:
     async def clear_all(self) -> int:
         return await self.delete_by_prefix("")
 
-    async def start(self, instance_id: str, bus: Any) -> None:
+    async def start(self, instance_id: str, bus: Any, transport_shared: Optional[Callable[[], bool]] = None) -> None:
         from qodalis_cli_server_abstractions.cache import CliCacheStoreHost
 
         self.attach_bus(bus)
+        self._origin = instance_id
+        self._transport_shared = transport_shared
+        self._decide_announcing()
         host = CliCacheStoreHost(instance_id=instance_id, bus=bus)
         self._host = host
         start = getattr(self.store, "start", None)
@@ -594,6 +652,10 @@ class CliCache:
                 await local_start(host)
 
     async def stop(self) -> None:
+        if self._off_announce is not None:
+            self._off_announce()
+            self._off_announce = None
+        self._announcing = False
         if self.local is not None:
             await self.local.stop()
         for sub in self._subscriptions:
