@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 import logging
+import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Callable, Optional
@@ -20,6 +21,7 @@ from qodalis_cli_server_abstractions.events import (
     CliEventGroupStats,
     CliEventTransportHost,
     CliEventTransportStats,
+    EventTokenBucket,
     cli_event_pattern_matches,
     event_retry_delay,
 )
@@ -68,6 +70,11 @@ class _GroupState:
     pumping: bool = False
     dead: dict = field(default_factory=dict)
     last_delivered_at: Optional[str] = None
+    #: ``rate_per_second`` of the group this copy consumes: a delivery starts only with a token.
+    bucket: Optional[EventTokenBucket] = None
+    rate_timer: Optional[asyncio.TimerHandle] = None
+    #: Paused: nothing new starts; what is running finishes, the rest waits (lost with a restart: memory).
+    paused: bool = False
 
 
 class MemoryEventTransport:
@@ -76,7 +83,12 @@ class MemoryEventTransport:
     name = "memory"
     durable = False
 
-    def __init__(self, *, retry_delay: Optional[Callable[[int], int]] = None, handler_timeout_ms: Optional[int] = None, stop_wait_ms: int = 10_000) -> None:
+    def __init__(self, *, retry_delay: Optional[Callable[[int], int]] = None, handler_timeout_ms: Optional[int] = None, stop_wait_ms: int = 10_000,
+                 max_pending: Optional[int] = None, monotonic: Optional[Callable[[], float]] = None) -> None:
+        #: The most deliveries of one group that wait in memory (default 100,000); tests lower it.
+        self._max_pending = max_pending if max_pending is not None else MAX_PENDING_EVENTS
+        #: Seconds on a clock that never goes back: the token bucket's time (tests move it).
+        self._monotonic = monotonic or time.monotonic
         self._retry_delay = retry_delay or event_retry_delay
         self._handler_timeout_ms = handler_timeout_ms if handler_timeout_ms is not None else EVENT_HANDLER_TIMEOUT_MS
         self._stop_wait_ms = stop_wait_ms
@@ -96,6 +108,9 @@ class MemoryEventTransport:
             for entry in state.pending:
                 if entry.timer:
                     entry.timer.cancel()
+            if state.rate_timer is not None:
+                state.rate_timer.cancel()
+                state.rate_timer = None
         running = [t for t in self._running if not t.done()]
         if running:
             _, still = await asyncio.wait(running, timeout=self._stop_wait_ms / 1000)
@@ -108,6 +123,18 @@ class MemoryEventTransport:
         # A publish that was not taken fails (contract 22)
         if self._stopped:
             raise RuntimeError("the events memory transport is stopped")
+        # A paused or rate-limited group that is full takes nothing more: the publish fails and the group is reported, instead of dead-lettering events
+        # nobody attempted (contract 30)
+        for state in self._groups.values():
+            if state.group is None or not (state.paused or state.bucket is not None):
+                continue
+            waiting = len(state.waiting) + len(state.queue)
+            if waiting < self._max_pending or not any(cli_event_pattern_matches(e.type, state.pattern) for e in events):
+                continue
+            why = "paused" if state.paused else "rate limited"
+            if self._host:
+                self._host.log_warn(f"the event group {state.name} is {why} and {waiting:,} events wait for it: publishes are refused until it is resumed or drained")
+            raise RuntimeError(f"the event group {state.name} is full ({why}): {waiting} events wait for it")
         touched: list = []
         for event in events:
             for state in list(self._groups.values()):
@@ -142,10 +169,15 @@ class MemoryEventTransport:
     def add_group_now(self, group: CliEventGroup) -> None:
         """The synchronous body of :meth:`add_group`: a plugin subscribes while mounting, before any event loop runs."""
         known = self._groups.get(group.name)
+        # Registered without consuming (contract 28.2): the group is known and listed, its events wait for a copy that consumes it
+        consume = group.consume is not False
         if known is not None:
             if known.pattern != group.pattern and self._host:
                 self._host.log_warn(f"event group {group.name} is subscribed with the pattern {group.pattern} here and {known.pattern} before")
+            if not consume:
+                return
             known.group = group
+            known.bucket = EventTokenBucket(group.rate_per_second, self._monotonic() * 1000) if group.rate_per_second else None
             self._release(known)
             self._pump(known)
             self._drain_batch(known)
@@ -154,7 +186,9 @@ class MemoryEventTransport:
             known.max_attempts = group.max_attempts
             return
         self._groups[group.name] = _GroupState(
-            name=group.name, pattern=group.pattern, source=group.source, max_attempts=group.max_attempts or DEFAULT_EVENT_ATTEMPTS, group=group,
+            name=group.name, pattern=group.pattern, source=group.source, max_attempts=group.max_attempts or DEFAULT_EVENT_ATTEMPTS,
+            group=group if consume else None,
+            bucket=EventTokenBucket(group.rate_per_second, self._monotonic() * 1000) if consume and group.rate_per_second else None,
         )
 
     async def remove_group(self, name: str) -> None:
@@ -171,11 +205,38 @@ class MemoryEventTransport:
         if len(state.held) > MAX_HELD_EVENTS:
             del state.held[: len(state.held) - MAX_HELD_EVENTS]
 
+    async def set_group_state(self, name: str, state: str) -> dict:
+        """Pauses or resumes a group of this copy (contract 28.2); the state is lost with the process."""
+        group = self._groups.get(name)
+        if group is None:
+            return {"durable": False}
+        group.paused = state == "paused"
+        if not group.paused:
+            self._pump(group)
+            self._drain_batch(group)
+        return {"durable": False}
+
+    async def purge_group(self, name: str) -> int:
+        """Drops the group's pending deliveries of this copy: waiting, queued, held and waiting for a retry.  In flight and dead letters stay."""
+        state = self._groups.get(name)
+        if state is None:
+            return 0
+        purged = len(state.waiting) + len(state.queue) + len(state.held) + len(state.pending)
+        for entry in state.pending:
+            if entry.timer:
+                entry.timer.cancel()
+        state.pending.clear()
+        state.waiting.clear()
+        state.queue.clear()
+        state.held.clear()
+        return purged
+
     async def stats(self) -> CliEventTransportStats:
         groups = [
             CliEventGroupStats(
                 group=s.name, pattern=s.pattern, source=s.source, pending=len(s.pending) + len(s.queue) + len(s.waiting) + len(s.held),
                 in_flight=s.in_flight, dead=len(s.dead), last_delivered_at=s.last_delivered_at,
+                max_attempts=s.max_attempts, state="paused" if s.paused else None, pause_durable=False,
             )
             for s in sorted(self._groups.values(), key=lambda g: g.name)
         ]
@@ -187,11 +248,16 @@ class MemoryEventTransport:
         start = (max(page, 1) - 1) * size
         return every[start:start + size], len(every)
 
-    async def replay(self, group: str, ids: Optional[list] = None) -> int:
+    @staticmethod
+    def _chosen(state: _GroupState, ids: Optional[list], limit: Optional[int], before: Optional[str]) -> list:
+        chosen = [d for d in state.dead.values() if (ids is None or d.id in ids) and (before is None or d.failed_at < before)]
+        return chosen if limit is None else chosen[:limit]
+
+    async def replay(self, group: str, ids: Optional[list] = None, limit: Optional[int] = None, before: Optional[str] = None) -> int:
         state = self._groups.get(group)
         if state is None:
             return 0
-        chosen = [d for d in state.dead.values() if ids is None or d.id in ids]
+        chosen = self._chosen(state, ids, limit, before)
         for letter in chosen:
             del state.dead[letter.id]
             # Delivered again from the first attempt, outside this call
@@ -202,11 +268,11 @@ class MemoryEventTransport:
                 self._deliver(state, _Entry(letter.event))
         return len(chosen)
 
-    async def discard(self, group: str, ids: Optional[list] = None) -> int:
+    async def discard(self, group: str, ids: Optional[list] = None, limit: Optional[int] = None, before: Optional[str] = None) -> int:
         state = self._groups.get(group)
         if state is None:
             return 0
-        chosen = [d for d in state.dead.values() if ids is None or d.id in ids]
+        chosen = self._chosen(state, ids, limit, before)
         for letter in chosen:
             del state.dead[letter.id]
         return len(chosen)
@@ -234,7 +300,7 @@ class MemoryEventTransport:
         except asyncio.TimeoutError:
             raise RuntimeError(f"the handler took more than {timeout:g} seconds") from None
 
-    def _deliver(self, state: _GroupState, entry: _Entry) -> None:
+    def _deliver(self, state: _GroupState, entry: _Entry, from_pump: bool = False) -> None:
         """One delivery.  A handler that finishes synchronously is done when this returns (so ``publish`` resolves after it); an asynchronous
         one goes on in a background task, retried if it fails or runs over the limit."""
         group = state.group
@@ -246,6 +312,17 @@ class MemoryEventTransport:
         if state.in_flight >= (group.parallel or DEFAULT_EVENT_PARALLEL):
             state.waiting.append(entry)
             self._limit_pending(state, state.waiting)
+            return
+        # A paused group starts nothing new; the delivery waits for the resume (a held one waits for a subscriber, above)
+        if state.paused:
+            state.waiting.append(entry)
+            self._limit_pending(state, state.waiting)
+            return
+        # A rate-limited group starts a delivery only with a token, and never ahead of the ones that already wait for one
+        if state.bucket is not None and ((not from_pump and state.waiting) or state.bucket.take(1, self._monotonic() * 1000) == 0):
+            state.waiting.append(entry)
+            self._limit_pending(state, state.waiting)
+            self._arm_rate(state)
             return
         state.in_flight += 1
 
@@ -294,11 +371,16 @@ class MemoryEventTransport:
     def _drain_batch(self, state: _GroupState) -> None:
         """One call of a batch group's handler with what is queued (at most ``max_batch``); one at a time, the next starts when it ends."""
         group = state.group
-        if group is None or group.batch is None or state.batch_running or not state.queue or self._stopped:
+        if group is None or group.batch is None or state.batch_running or not state.queue or self._stopped or state.paused:
             return
         max_batch, batch_handler = group.batch
-        take = state.queue[:max_batch]
-        del state.queue[:max_batch]
+        # A rate-limited batch group takes only as many events as it has tokens (a token is one event)
+        allowed = state.bucket.take(min(max_batch, len(state.queue)), self._monotonic() * 1000) if state.bucket is not None else max_batch
+        if allowed == 0:
+            self._arm_rate(state)
+            return
+        take = state.queue[:allowed]
+        del state.queue[:allowed]
         state.batch_running = True
         state.in_flight += len(take)
 
@@ -361,7 +443,7 @@ class MemoryEventTransport:
 
     def _limit_pending(self, state: _GroupState, queue: list) -> None:
         """A handler slower than the publishers must not grow memory for ever: past the bound the oldest delivery is dead-lettered."""
-        while len(queue) > MAX_PENDING_EVENTS:
+        while len(queue) > self._max_pending:
             entry = queue.pop(0)
             entry.error = "the group's queue is full: the handler is slower than the events"
             self._bury(state, entry)
@@ -379,8 +461,24 @@ class MemoryEventTransport:
 
     def _pump_waiting(self, state: _GroupState) -> None:
         limit = (state.group.parallel if state.group else None) or DEFAULT_EVENT_PARALLEL
-        while not self._stopped and state.group is not None and state.group.batch is None and state.waiting and state.in_flight < limit:
-            self._deliver(state, state.waiting.pop(0))
+        while not self._stopped and state.group is not None and state.group.batch is None and not state.paused and state.waiting and state.in_flight < limit:
+            # Without a token the entry stays where it is; the timer comes back for it
+            if state.bucket is not None and state.bucket.available(self._monotonic() * 1000) < 1:
+                self._arm_rate(state)
+                break
+            self._deliver(state, state.waiting.pop(0), True)
+
+    def _arm_rate(self, state: _GroupState) -> None:
+        """Comes back when the bucket has a token again: a plain group's waiting deliveries start, a batch group drains what is queued."""
+        if state.bucket is None or state.rate_timer is not None or self._stopped:
+            return
+
+        def fire() -> None:
+            state.rate_timer = None
+            self._pump(state)
+            self._drain_batch(state)
+
+        state.rate_timer = asyncio.get_running_loop().call_later(max(1, state.bucket.ms_until_token(self._monotonic() * 1000)) / 1000, fire)
 
     def _hold(self, state: _GroupState, entry: _Entry) -> None:
         """An event of a group nobody consumes here waits for a subscriber; at most 10,000 wait, the oldest dropped."""

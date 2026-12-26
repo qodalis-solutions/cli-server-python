@@ -1,0 +1,594 @@
+{
+  "about": "Pure parts of groups as queues (contract 28): the token bucket over a timeline, the system groups with their purge and pauseEffect, scheduled-event validation and release. Times are milliseconds from 0 unless ISO.",
+  "tokenBucket": [
+    {
+      "name": "a bucket of 2 starts full and refills 2 per second",
+      "ratePerSecond": 2,
+      "steps": [
+        {
+          "at": 0,
+          "take": 5,
+          "expect": 2
+        },
+        {
+          "at": 250,
+          "take": 1,
+          "expect": 0
+        },
+        {
+          "at": 500,
+          "take": 1,
+          "expect": 1
+        },
+        {
+          "at": 500,
+          "take": 1,
+          "expect": 0
+        },
+        {
+          "at": 10000,
+          "take": 9,
+          "expect": 2
+        }
+      ]
+    },
+    {
+      "name": "0.1 per second holds one token: one delivery now, the next after ten seconds",
+      "ratePerSecond": 0.1,
+      "steps": [
+        {
+          "at": 0,
+          "take": 50,
+          "expect": 1,
+          "msUntilToken": 10000
+        },
+        {
+          "at": 9999,
+          "take": 1,
+          "expect": 0,
+          "msUntilToken": 1
+        },
+        {
+          "at": 10000,
+          "take": 1,
+          "expect": 1
+        },
+        {
+          "at": 10001,
+          "take": 1,
+          "expect": 0
+        }
+      ]
+    },
+    {
+      "name": "1000 per second holds 1000 tokens",
+      "ratePerSecond": 1000,
+      "steps": [
+        {
+          "at": 0,
+          "take": 5000,
+          "expect": 1000
+        },
+        {
+          "at": 10,
+          "take": 5000,
+          "expect": 10
+        }
+      ]
+    },
+    {
+      "name": "a clock stepped back resets the bucket to its new time instead of freezing it",
+      "ratePerSecond": 10,
+      "steps": [
+        {
+          "at": 0,
+          "take": 10,
+          "expect": 10
+        },
+        {
+          "at": -3600000,
+          "take": 1,
+          "expect": 0
+        },
+        {
+          "at": -3595000,
+          "take": 20,
+          "expect": 10
+        }
+      ]
+    }
+  ],
+  "systemGroups": [
+    {
+      "group": "flows.triggers",
+      "system": true,
+      "purge": true,
+      "pauseEffect": "No flow is started by an event while this is paused"
+    },
+    {
+      "group": "flows.waits",
+      "system": true,
+      "purge": true,
+      "pauseEffect": "Waiting runs still reach their timeouts while this is paused, and the events they missed are not delivered again after the timeout"
+    },
+    {
+      "group": "jobs.events",
+      "system": true,
+      "purge": true,
+      "pauseEffect": "No job set to start on an event is started while this is paused"
+    },
+    {
+      "group": "jobs.run-requests",
+      "system": true,
+      "purge": true,
+      "pauseEffect": "No job that was asked to run now is started while this is paused"
+    },
+    {
+      "group": "identity.links",
+      "system": true,
+      "purge": false,
+      "pauseEffect": "The linked sign-in accounts of a deleted user are not removed while this is paused"
+    }
+  ],
+  "scheduledValidation": {
+    "now": "2026-12-26T10:00:00.000Z",
+    "cases": [
+      {
+        "name": "nothing asked: published at once",
+        "input": {},
+        "expected": {
+          "ok": true
+        }
+      },
+      {
+        "name": "notBefore a few seconds ahead",
+        "input": {
+          "notBefore": "2026-12-26T10:00:05Z"
+        },
+        "expected": {
+          "ok": true,
+          "notBefore": "2026-12-26T10:00:05.000Z"
+        }
+      },
+      {
+        "name": "notBefore with an offset is turned into UTC",
+        "input": {
+          "notBefore": "2026-12-26T14:00:00+02:00"
+        },
+        "expected": {
+          "ok": true,
+          "notBefore": "2026-12-26T12:00:00.000Z"
+        }
+      },
+      {
+        "name": "notBefore now or in the past: published at once",
+        "input": {
+          "notBefore": "2026-12-26T09:59:59Z"
+        },
+        "expected": {
+          "ok": true
+        }
+      },
+      {
+        "name": "notBefore without a time zone",
+        "input": {
+          "notBefore": "2026-12-26T18:00:00"
+        },
+        "expected": {
+          "ok": false,
+          "code": "invalid_event"
+        }
+      },
+      {
+        "name": "notBefore that is not a time",
+        "input": {
+          "notBefore": "tomorrow"
+        },
+        "expected": {
+          "ok": false,
+          "code": "invalid_event"
+        }
+      },
+      {
+        "name": "notBefore exactly 7 days ahead",
+        "input": {
+          "notBefore": "2027-01-02T10:00:00Z"
+        },
+        "expected": {
+          "ok": true,
+          "notBefore": "2027-01-02T10:00:00.000Z"
+        }
+      },
+      {
+        "name": "notBefore one second over 7 days",
+        "input": {
+          "notBefore": "2027-01-02T10:00:01Z"
+        },
+        "expected": {
+          "ok": false,
+          "code": "invalid_event"
+        }
+      },
+      {
+        "name": "delaySeconds 90",
+        "input": {
+          "delaySeconds": 90
+        },
+        "expected": {
+          "ok": true,
+          "notBefore": "2026-12-26T10:01:30.000Z"
+        }
+      },
+      {
+        "name": "delaySeconds can be a fraction",
+        "input": {
+          "delaySeconds": 0.5
+        },
+        "expected": {
+          "ok": true,
+          "notBefore": "2026-12-26T10:00:00.500Z"
+        }
+      },
+      {
+        "name": "delaySeconds 0 is at once",
+        "input": {
+          "delaySeconds": 0
+        },
+        "expected": {
+          "ok": true
+        }
+      },
+      {
+        "name": "delaySeconds negative",
+        "input": {
+          "delaySeconds": -1
+        },
+        "expected": {
+          "ok": false,
+          "code": "invalid_event"
+        }
+      },
+      {
+        "name": "delaySeconds as text",
+        "input": {
+          "delaySeconds": "5"
+        },
+        "expected": {
+          "ok": false,
+          "code": "invalid_event"
+        }
+      },
+      {
+        "name": "delaySeconds 7 days",
+        "input": {
+          "delaySeconds": 604800
+        },
+        "expected": {
+          "ok": true,
+          "notBefore": "2027-01-02T10:00:00.000Z"
+        }
+      },
+      {
+        "name": "delaySeconds over 7 days",
+        "input": {
+          "delaySeconds": 604801
+        },
+        "expected": {
+          "ok": false,
+          "code": "invalid_event"
+        }
+      },
+      {
+        "name": "both notBefore and delaySeconds",
+        "input": {
+          "notBefore": "2026-12-26T10:00:05Z",
+          "delaySeconds": 5
+        },
+        "expected": {
+          "ok": false,
+          "code": "invalid_event"
+        }
+      },
+      {
+        "name": "an impossible date (February 30) is refused, not rolled over",
+        "input": {
+          "notBefore": "2026-02-30T12:00:00Z"
+        },
+        "expected": {
+          "ok": false,
+          "code": "invalid_event"
+        }
+      },
+      {
+        "name": "April 31 is refused",
+        "input": {
+          "notBefore": "2026-04-31T12:00:00Z"
+        },
+        "expected": {
+          "ok": false,
+          "code": "invalid_event"
+        }
+      },
+      {
+        "name": "February 29 of a year that is not a leap year is refused",
+        "input": {
+          "notBefore": "2027-02-29T12:00:00Z"
+        },
+        "expected": {
+          "ok": false,
+          "code": "invalid_event"
+        }
+      },
+      {
+        "name": "hour 24 is refused",
+        "input": {
+          "notBefore": "2026-12-27T24:00:00Z"
+        },
+        "expected": {
+          "ok": false,
+          "code": "invalid_event"
+        }
+      },
+      {
+        "name": "minute 60 is refused",
+        "input": {
+          "notBefore": "2026-12-27T10:60:00Z"
+        },
+        "expected": {
+          "ok": false,
+          "code": "invalid_event"
+        }
+      },
+      {
+        "name": "second 60 is refused",
+        "input": {
+          "notBefore": "2026-12-27T10:00:60Z"
+        },
+        "expected": {
+          "ok": false,
+          "code": "invalid_event"
+        }
+      },
+      {
+        "name": "month 13 is refused",
+        "input": {
+          "notBefore": "2026-13-01T10:00:00Z"
+        },
+        "expected": {
+          "ok": false,
+          "code": "invalid_event"
+        }
+      },
+      {
+        "name": "an offset of 24 hours is refused",
+        "input": {
+          "notBefore": "2026-12-27T10:00:00+24:00"
+        },
+        "expected": {
+          "ok": false,
+          "code": "invalid_event"
+        }
+      },
+      {
+        "name": "a leap day inside the 7 days is accepted",
+        "input": {
+          "notBefore": "2026-12-31T23:59:59Z"
+        },
+        "expected": {
+          "ok": true,
+          "notBefore": "2026-12-31T23:59:59.000Z"
+        }
+      },
+      {
+        "name": "a fraction of nine digits is cut to milliseconds",
+        "input": {
+          "notBefore": "2026-12-26T10:00:05.123456789Z"
+        },
+        "expected": {
+          "ok": true,
+          "notBefore": "2026-12-26T10:00:05.123Z"
+        }
+      }
+    ]
+  },
+  "scheduledRelease": {
+    "about": "A due row is published as an ordinary event: the same id, timestamp = the release time, requestedAt = the time it was asked for.",
+    "cases": [
+      {
+        "name": "a row released ten minutes after it was asked for",
+        "row": {
+          "id": "6f1c2d3e-0000-4000-8000-000000000001",
+          "type": "mail:send",
+          "data": {
+            "to": "a@b.c"
+          },
+          "audience": {
+            "permission": "mail:read"
+          },
+          "source": "mailer",
+          "correlationId": "run-1",
+          "causationId": "evt-0",
+          "hops": 2,
+          "notBefore": "2026-12-26T10:10:00.000Z",
+          "requestedAt": "2026-12-26T10:00:00.000Z"
+        },
+        "releasedAt": "2026-12-26T10:10:03.250Z",
+        "expected": {
+          "id": "6f1c2d3e-0000-4000-8000-000000000001",
+          "type": "mail:send",
+          "timestamp": "2026-12-26T10:10:03.250Z",
+          "requestedAt": "2026-12-26T10:00:00.000Z",
+          "data": {
+            "to": "a@b.c"
+          },
+          "audience": {
+            "permission": "mail:read"
+          },
+          "source": "mailer",
+          "hops": 2,
+          "correlationId": "run-1",
+          "causationId": "evt-0"
+        }
+      },
+      {
+        "name": "a row without a chain",
+        "row": {
+          "id": "6f1c2d3e-0000-4000-8000-000000000002",
+          "type": "x:y",
+          "data": {},
+          "audience": {},
+          "source": "core",
+          "hops": 0,
+          "notBefore": "2026-12-26T10:00:05.000Z",
+          "requestedAt": "2026-12-26T10:00:00.000Z"
+        },
+        "releasedAt": "2026-12-26T10:00:05.000Z",
+        "expected": {
+          "id": "6f1c2d3e-0000-4000-8000-000000000002",
+          "type": "x:y",
+          "timestamp": "2026-12-26T10:00:05.000Z",
+          "requestedAt": "2026-12-26T10:00:00.000Z",
+          "data": {},
+          "audience": {},
+          "source": "core",
+          "hops": 0
+        }
+      }
+    ]
+  },
+  "scheduledLimits": {
+    "memory": 10000,
+    "database": 100000,
+    "maxDelayMs": 604800000,
+    "sweepMs": 5000,
+    "claimMs": 60000,
+    "dataBytes": 16384,
+    "perCaller": 500,
+    "memoryBytes": 16777216,
+    "claimPage": 20,
+    "claimMarginMs": 10000
+  },
+  "eventTypeValidation": {
+    "about": "cliEventLimitProblem for a type (contract 30): control characters (C0, DEL, C1) are refused; the problem is a 400 invalid_event.",
+    "cases": [
+      {
+        "type": "user:created",
+        "refused": false
+      },
+      {
+        "type": "a.b:c-d_e",
+        "refused": false
+      },
+      {
+        "type": "x:\u001b[2J",
+        "refused": true
+      },
+      {
+        "type": "x:\u0007",
+        "refused": true
+      },
+      {
+        "type": "x:a\u0000b",
+        "refused": true
+      },
+      {
+        "type": "x:ab",
+        "refused": true
+      },
+      {
+        "type": "x:ab",
+        "refused": true
+      },
+      {
+        "type": "x:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "refused": true
+      },
+      {
+        "type": "é:ü",
+        "refused": false
+      }
+    ]
+  },
+  "groupDeclarations": {
+    "about": "What a copy says about a group it did not subscribe itself (contract 30): the declaration stored by the transport, else the official list, else system. Acting on a system group needs confirm=<group> (409 confirm_required); purge:false answers 409 not_purgeable.",
+    "order": [
+      "subscribed on this copy",
+      "stored by the transport with the group",
+      "the list of official groups (systemGroups)",
+      "unknown: system true, purge true"
+    ],
+    "cases": [
+      {
+        "group": "identity.links",
+        "expected": {
+          "system": true,
+          "purge": false
+        }
+      },
+      {
+        "group": "flows.triggers",
+        "expected": {
+          "system": true,
+          "purge": true
+        }
+      },
+      {
+        "group": "mystery.work",
+        "expected": {
+          "system": true,
+          "purge": true
+        }
+      }
+    ],
+    "actions": {
+      "missingConfirm": {
+        "status": 409,
+        "code": "confirm_required"
+      },
+      "notPurgeable": {
+        "status": 409,
+        "code": "not_purgeable"
+      }
+    }
+  },
+  "deadLetterRuns": {
+    "about": "Replay all and discard all handle at most 500 per call. The answer has count, more and before (the time the run began); a repeated call sends before back and only handles dead letters that failed before it. more is true only when this call handled 500 and a dead letter older than before is left.",
+    "batch": 500,
+    "cases": [
+      {
+        "name": "600 dead letters, a handler that fails again at once",
+        "dead": 600,
+        "calls": [
+          {
+            "count": 500,
+            "more": true
+          },
+          {
+            "count": 100,
+            "more": false
+          }
+        ]
+      },
+      {
+        "name": "500 exactly",
+        "dead": 500,
+        "calls": [
+          {
+            "count": 500,
+            "more": false
+          }
+        ]
+      },
+      {
+        "name": "30",
+        "dead": 30,
+        "calls": [
+          {
+            "count": 30,
+            "more": false
+          }
+        ]
+      }
+    ]
+  }
+}

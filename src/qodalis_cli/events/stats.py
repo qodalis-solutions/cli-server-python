@@ -21,6 +21,9 @@ FULL_RESOLUTION_SECONDS = 3600
 BUCKET_SECONDS = 300
 HISTORY_SECONDS = 24 * 3600
 MAX_COUNTED_TYPES = 2000
+#: The types that are not declared (anyone with ``events:publish`` can invent them) share this many counters; the rest are counted together (contract 30).
+MAX_UNDECLARED_TYPES = 200
+OTHER_UNDECLARED_TYPE = "(other undeclared)"
 MAX_COUNTED_SUBSCRIBERS = 2000
 #: Per interval, this many of the busiest types and subscriber keys get a point in their own series.
 BUSIEST_PER_INTERVAL = 50
@@ -288,6 +291,11 @@ class CliEventStats:
         self.since = self.clock()
         self._types = _Lru(MAX_COUNTED_TYPES)
         self._subs = _Lru(MAX_COUNTED_SUBSCRIBERS)
+        #: Says whether a type is declared (in the catalog); without it every type counts as declared.  Declared types are bounded by the catalog; a
+        #: publisher's invented ones are not.
+        self.declared: Optional[Callable[[str], bool]] = None
+        self._undeclared: dict[str, TypeCounter] = {}
+        self._other_undeclared: Optional[TypeCounter] = None
         self.published = 0
         self.delivered = 0
         self.failed = 0
@@ -305,24 +313,35 @@ class CliEventStats:
 
     # ---- counting (the hot paths: integer increments and one dict lookup) ------------------------------------------
 
-    def publish(self, type_: str) -> None:
-        self.published += 1
+    def _counter_of(self, type_: str) -> TypeCounter:
+        """The counter of a type, created on first use: declared types in the LRU, undeclared ones in a small set of their own, then one shared bucket (contract 30)."""
+        if self.declared is not None and not self.declared(type_):
+            known = self._undeclared.get(type_)
+            if known is not None:
+                return known
+            if len(self._undeclared) < MAX_UNDECLARED_TYPES:
+                c = self._undeclared[type_] = TypeCounter(type_)
+                return c
+            if self._other_undeclared is None:
+                self._other_undeclared = TypeCounter(OTHER_UNDECLARED_TYPE)
+            return self._other_undeclared
         c = self._types.use(type_)
         if c is None:
+            # Created by a publish, or by a delivery of an event published on another copy
             c = TypeCounter(type_)
             self._types.set(type_, c)
+        return c
+
+    def publish(self, type_: str) -> None:
+        self.published += 1
+        c = self._counter_of(type_)
         c.published += 1
         c.last_published_at = self.clock()
 
     def type_delivered(self, type_: str) -> None:
         """An event of ``type_`` was handed to a subscriber of this copy (a handler or a group)."""
         self.delivered += 1
-        c = self._types.use(type_)
-        if c is None:
-            # Published on another copy
-            c = TypeCounter(type_)
-            self._types.set(type_, c)
-        c.delivered += 1
+        self._counter_of(type_).delivered += 1
 
     def subscriber(self, key: str, meta: dict) -> SubscriberCounter:
         """The counter of a subscriber key (created from ``meta`` the first time; ``meta`` is not copied)."""
@@ -353,20 +372,23 @@ class CliEventStats:
 
     @property
     def type_count(self) -> int:
-        return len(self._types)
+        return len(self._types) + len(self._undeclared) + (1 if self._other_undeclared is not None else 0)
 
     @property
     def subscriber_count(self) -> int:
         return len(self._subs)
 
     def type_counter(self, type_: str) -> Optional[TypeCounter]:
-        return self._types.peek(type_)
+        if type_ == OTHER_UNDECLARED_TYPE and self._other_undeclared is not None:
+            return self._other_undeclared
+        found = self._types.peek(type_)
+        return found if found is not None else self._undeclared.get(type_)
 
     def subscriber_counter(self, key: str) -> Optional[SubscriberCounter]:
         return self._subs.peek(key)
 
     def all_types(self) -> list:
-        return self._types.values()
+        return [*self._types.values(), *self._undeclared.values(), *([self._other_undeclared] if self._other_undeclared is not None else [])]
 
     def all_subscribers(self) -> list:
         return self._subs.values()
@@ -428,13 +450,18 @@ class CliEventStats:
         self._total_series.compact(t)
 
         type_candidates = []
-        for c in self._types.values():
+        undeclared_candidates = []
+        for c in self.all_types():
             p, d = c.published - c.sp, c.delivered - c.sd
             c.sp, c.sd = c.published, c.delivered
             _push_ring(c.ring, p)
-            if p or d:
-                type_candidates.append({"name": c.type, "activity": p + d, "backlog": 0, "dp": p, "dd": d})
-        for b in busiest(type_candidates):
+            if not p and not d:
+                continue
+            # Declared types come first in the busiest list: invented ones only fill what is left (contract 30)
+            declared_type = self._types.peek(c.type) is c
+            (type_candidates if declared_type else undeclared_candidates).append({"name": c.type, "activity": p + d, "backlog": 0, "dp": p, "dd": d})
+        picked = busiest(type_candidates)
+        for b in [*picked, *busiest(undeclared_candidates)[: max(0, BUSIEST_PER_INTERVAL - len(picked))]]:
             self._record(self._type_series, b["name"], [t, b["dp"], b["dd"], 0, 0, 0, 0])
 
         sub_candidates = []
@@ -487,6 +514,8 @@ class CliEventStats:
 
     def reset(self) -> None:
         self._types.clear()
+        self._undeclared.clear()
+        self._other_undeclared = None
         self._subs.clear()
         self._type_series.clear()
         self._sub_series.clear()
