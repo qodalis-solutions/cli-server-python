@@ -93,6 +93,36 @@ def test_an_answer_kept_for_one_token_is_private_the_entry_route_and_the_command
         assert "SECRET" not in json.dumps(shown.body)
 
 
+def test_a_private_namespace_shows_key_size_expiry_and_tags_never_the_value_the_entry_route_the_command_and_the_keys_list():
+    cli, _ = rig()
+
+    async def put():
+        secrets = cli.cache.namespace("vault", private=True)
+        await secrets.set("k1", {"token": "SECRET-IN-VAULT"}, CliCacheOptions(tags=["t"]))
+        # a nested namespace of a private one is private too, and the step results of the flows plugin are
+        await cli.cache.namespace("flows.steps").set("f:1", {"auth": "SECRET-STEP"})
+        await secrets.namespace("inner").set("x", "SECRET-INNER")
+        # the same namespace seen through the local view and a store view stays private
+        await cli.cache.local.namespace("vault").set("k2", "SECRET-LOCAL")
+
+    with TestClient(cli.app) as c:
+        tokens = add_users(c, {"reader": ["cache:read"], "manager": ["cache:read", "cache:manage", "commands:execute"]})
+        c.portal.call(put)
+        entry = c.get(f"{C}/entry", params={"key": "vault:k1"}, headers=bearer(tokens["manager"])).json()
+        assert entry["key"] == "vault:k1" and entry["private"] is True and entry["tags"] == ["vault:t"]
+        assert entry["size"] > 10 and entry["expiresAt"][:2] == "20" and entry["value"] == ""
+        assert "SECRET" not in json.dumps(entry)
+        keys = c.get(f"{C}/keys?namespace=vault", headers=bearer(tokens["reader"])).json()
+        assert [k["key"] for k in keys["items"]] == ["vault:inner:x", "vault:k1"] and all(k["private"] is True for k in keys["items"])
+        shown = run_command(c, cli, "cache get vault:k1", tokens["manager"])
+        assert "SECRET" not in json.dumps(shown.body) and "private" in json.dumps(shown.body)
+        for key in ("flows.steps:f:1", "vault:inner:x"):
+            body = c.get(f"{C}/entry", params={"key": key}, headers=bearer(tokens["manager"])).json()
+            assert body["private"] is True and "SECRET" not in json.dumps(body)
+        local = c.get(f"{C}/entry", params={"key": "vault:k2", "store": "local"}, headers=bearer(tokens["manager"])).json()
+        assert local["private"] is True and "SECRET" not in json.dumps(local)
+
+
 def test_clear_takes_exactly_one_of_key_tag_namespace_and_all_needs_cache_manage_and_is_audited_with_what_was_cleared():
     cli, audits = rig()
     with TestClient(cli.app) as c:

@@ -17,7 +17,7 @@ from qodalis_cli_server_abstractions import (
 )
 from qodalis_cli_server_abstractions.config import has_cli_permission
 
-from ..cache import CliCache, is_private_cache_key
+from ..cache import CliCache
 from ..services.cli_command_executor_service import get_cli_caller
 
 READ = "cache:read"
@@ -157,14 +157,11 @@ class CacheGetProcessor(CliCommandProcessor):
             return _fail(out, str(err))
         if entry is None:
             return _fail(out, f"no cache entry {_printable(key)}")
-        if is_private_cache_key(entry["key"]):
-            out.info(f"{_printable(entry['key'])}: private, {entry['bytes']} bytes; its value is never shown")
-            return 0
         tags = f", tags {', '.join(_printable(t) for t in entry['tags'])}" if entry["tags"] else ""
-        out.info(f"{_printable(entry['key'])}: {entry['bytes']} bytes, expires {entry['expiresAt']}{tags}")
-        if is_private_cache_key(entry["key"]):
-            out.info("private: an answer kept for one token; its value is never shown")
+        if target.is_private(entry["key"]):
+            out.info(f"{_printable(entry['key'])}: private, {entry['bytes']} bytes, expires {entry['expiresAt']}{tags}; its value is never shown")
             return 0
+        out.info(f"{_printable(entry['key'])}: {entry['bytes']} bytes, expires {entry['expiresAt']}{tags}")
         value = entry["value"]
         out.text(_printable(f"{value[:4096]} ..." if len(value) > 4096 else value))
         return 0

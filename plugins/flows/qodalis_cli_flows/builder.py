@@ -792,7 +792,7 @@ class CliFlowsBuilder:
             deps=BuiltInStepDeps(executor=executor, http={"fetch": self._fetch, "allowed_hosts": lambda: list(settings()["httpAllowedHosts"])},
                                  event_bus=bus, catalog=catalog_entry, notifications=self._notifications,
                                  # The cache service as plugins get it (set when the plugin is mounted): step results live in its namespace flows.steps
-                                 step_cache=lambda: cache_service[0].namespace(STEP_CACHE_NAMESPACE) if cache_service[0] is not None else None,
+                                 step_cache=lambda: cache_service[0].namespace(STEP_CACHE_NAMESPACE, private=True) if cache_service[0] is not None else None,
                                  cache_service=lambda: cache_service[0], cache_namespaces=lambda: list(settings().get("cacheNamespaces") or [])))
         for step, plugin in self._host_steps:
             registry.register(step, plugin)
@@ -822,7 +822,7 @@ class CliFlowsBuilder:
             reserved_event_type=reserved_event_type,
             event_trigger=lambda event_type, permissions: check_event_trigger(catalog_entry(event_type), lambda p: has_cli_permission(permissions, p)),
             close_run_tasks=lambda run_id: holder["tasks"].cancel_for_run(run_id) if holder.get("tasks") is not None else asyncio.sleep(0), settings=live, on_run_queued=lambda: worker.wake(), origin_title=lambda source: holder["sources"].title_of(source), secrets=secrets)
-        service.step_cache = lambda: cache_service[0].namespace(STEP_CACHE_NAMESPACE) if cache_service[0] is not None else None
+        service.step_cache = lambda: cache_service[0].namespace(STEP_CACHE_NAMESPACE, private=True) if cache_service[0] is not None else None
         flows_port = _ActionFlows(service)
         actions = FlowActionsService(store, registry, bus, ActionStepDeps(executor=executor_get, http_fetch=self._fetch, http_hosts=lambda: list(settings()["httpAllowedHosts"]), flows=lambda: flows_port),
                                      audit=self._audit, secrets=secrets, logger=self._logger, clock=self._clock, may_run=service.may_run)
