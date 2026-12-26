@@ -41,6 +41,8 @@ def settings() -> list[CliConfigSettingDefinition]:
                                    type="enum", default="code", validation=CliConfigValidation(options=["code", "seed"])),
         CliConfigSettingDefinition(key="httpAllowedHosts", label="HTTP allowed hosts", description="Host names the HTTP step may call (entries may start with *.); empty: any public host",
                                    type="string[]", default=[]),
+        CliConfigSettingDefinition(key="cacheNamespaces", label="Cache namespaces flows may clear", description="Cache namespaces besides flows.steps that the cache.invalidate step may name; empty: only flows.steps",
+                                   type="string[]", default=[]),
         CliConfigSettingDefinition(key="maxRunSeconds", label="Max run seconds", description="A run that was active (since it started or was last resumed after a wait or a task) for longer than this ends timed_out",
                                    type="number", default=DEFAULT_FLOWS_SETTINGS["maxRunSeconds"], validation=CliConfigValidation(min=1, max=31_536_000)),
         CliConfigSettingDefinition(key="maxRunDays", label="Max run days", description="A run older than this, waits included, ends timed_out; a task due time or wait longer than this is an issue when a flow is published",
@@ -94,8 +96,12 @@ async def create_plugin(context: Any) -> Any:
         value = provider.value("settings", "httpAllowedHosts")
         return [str(h) for h in value if isinstance(h, str)] if isinstance(value, list) else []
 
+    def names(key: str) -> list[str]:
+        value = provider.value("settings", key)
+        return [str(h) for h in value if isinstance(h, str)] if isinstance(value, list) else []
+
     builder.set_settings(lambda: {"maxRunSeconds": number("maxRunSeconds"), "maxRunDays": number("maxRunDays"), "maxRunSteps": number("maxRunSteps"), "runRetentionDays": number("runRetentionDays"),
-                                  "workerIntervalMs": number("workerIntervalMs"), "maxParallelRuns": number("maxParallelRuns"), "httpAllowedHosts": hosts()})
+                                  "workerIntervalMs": number("workerIntervalMs"), "maxParallelRuns": number("maxParallelRuns"), "httpAllowedHosts": hosts(), "cacheNamespaces": names("cacheNamespaces")})
     builder.set_executor(lambda: service(COMMANDS_EXECUTOR_SERVICE))
     builder.set_event_catalog(lambda: service("events.catalog"))
     builder.set_notifications(lambda: context.notifications)

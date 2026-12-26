@@ -33,6 +33,7 @@ FLOWS_PERMISSION_ENTRIES = [
     {"name": FlowsPermissions.publish, "description": "Publish flows and enable or disable them", "group": "Flows"},
     {"name": FlowsPermissions.run, "description": "Run flows by hand, cancel and retry runs", "group": "Flows"},
     {"name": FlowsPermissions.tasks, "description": "Work on the tasks of flows", "group": "Flows"},
+    {"name": FlowsPermissions.cache, "description": "Let flows delete cache entries (the cache.invalidate step): a flow that deletes entries must grant it, and whoever publishes the flow must hold it", "group": "Flows"},
     {"name": FlowsPermissions.admin, "description": "Definition sources, pruning, and every task of every flow (reassign, cancel)", "group": "Flows"},
 ]
 

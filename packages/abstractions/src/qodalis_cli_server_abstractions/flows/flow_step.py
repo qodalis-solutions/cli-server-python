@@ -66,6 +66,8 @@ class FlowStepContext:
     timeout_ms: Optional[int] = None
     #: ``secrets.<NAME>`` as a step reads them while it runs (a custom action renders its own templates); values read are masked in the stored run.
     secrets: Optional[dict[str, Any]] = None
+    #: True in a debug run (a step that keeps results in the cache reads them there but never stores).
+    debug: bool = False
 
 
 @dataclass

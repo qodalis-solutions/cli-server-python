@@ -7,6 +7,8 @@ from typing import Any, Callable, Optional
 
 from qodalis_cli_server_abstractions import FlowStepType
 
+from .step_cache import STEP_CACHE_NAMESPACE
+
 __all__ = ["BuiltInStepDeps", "FlowStepRegistry", "register_built_in_steps"]
 
 Schema = dict[str, Any]
@@ -108,6 +110,20 @@ def _object(properties: dict[str, Schema], required: Optional[list[str]] = None)
     return out
 
 
+def _step_cache_schema() -> Schema:
+    """The ``cache`` option of ``action.http`` (GET) and ``action.command`` (contract 35.6): the key is a template (an expression's value goes in ``{{ }}``), the entry lives ``ttlSeconds``."""
+    return {
+        "type": "object", "title": "Cache the result",
+        "description": "Keeps a successful result under the key for ttlSeconds (1 to 86400): the same key answers from the cache without the call, with `cached: true` in the output. The key is evaluated per run; "
+                       "the entries of a flow are dropped when it is published again, disabled or deleted. HTTP: GET only",
+        "properties": {
+            "key": _string("Key", description="A template, for example {{ trigger.input.code }}; text around a single placeholder keeps the key text"),
+            "ttlSeconds": {"type": "integer", "title": "Lifetime (seconds)", "minimum": 1, "maximum": 86400},
+        },
+        "required": ["key", "ttlSeconds"],
+    }
+
+
 def _switch_ports(config: Optional[dict[str, Any]]) -> list[str]:
     cases = config.get("cases") if isinstance(config, dict) else None
     texts = [c for c in cases if isinstance(c, str)] if isinstance(cases, list) else []
@@ -126,6 +142,12 @@ class BuiltInStepDeps:
     #: ``catalog(type)`` answers the permission of a declared event type.
     catalog: Optional[Callable[[str], Optional[str]]] = None
     notifications: Optional[Callable[[], Any]] = None
+    #: The view of the cache namespace ``flows.steps`` that keeps step results (the ``cache`` option of ``action.http`` and ``action.command``); ``None``: the option is ignored.
+    step_cache: Optional[Callable[[], Any]] = None
+    #: The server's cache service for the ``cache.invalidate`` step; the type is unavailable without it.
+    cache_service: Optional[Callable[[], Any]] = None
+    #: The plugin option ``cacheNamespaces``.
+    cache_namespaces: Optional[Callable[[], list]] = None
 
 
 def register_built_in_steps(registry: FlowStepRegistry, schedule_available: Optional[Callable[[], bool]] = None, deps: Optional[BuiltInStepDeps] = None) -> None:
@@ -232,8 +254,8 @@ def register_built_in_steps(registry: FlowStepRegistry, schedule_available: Opti
     registry.register(FlowStepType(
         type="action.command", secrets=True, title="Run a command", group="action", icon="💻",
         description="Runs a terminal command as the flow; a non-zero exit is the error `command_failed`", ports=["out"],
-        required_permissions=["commands:execute"], config_schema=_object({"command": _string("Command", format="command")}, ["command"]),
-        output_schema=_object({"exitCode": {"type": "integer"}, "outputs": {"type": "array"}, "text": {"type": "string"}})))
+        required_permissions=["commands:execute"], config_schema=_object({"command": _string("Command", format="command"), "cache": _step_cache_schema()}, ["command"]),
+        output_schema=_object({"exitCode": {"type": "integer"}, "outputs": {"type": "array"}, "text": {"type": "string"}, "cached": {"type": "boolean", "description": "true when the result came from the cache"}})))
     registry.register(FlowStepType(
         type="action.http", secrets=True, title="HTTP request", group="action", icon="🌐",
         description="Calls an HTTP API (public hosts only; `httpAllowedHosts` narrows them)", ports=["out"], required_permissions=["http:request"],
@@ -243,8 +265,21 @@ def register_built_in_steps(registry: FlowStepRegistry, schedule_available: Opti
             "headers": {"type": "object", "title": "Headers"},
             "body": {"title": "Body", "description": "A string is sent as is, anything else as JSON"},
             "expectStatus": {"type": "array", "title": "Expected status", "description": 'Codes or classes such as 200, "2xx"; default 2xx', "items": {"type": "string"}},
+            "cache": _step_cache_schema(),
         }, ["url"]),
-        output_schema=_object({"status": {"type": "integer"}, "headers": {"type": "object"}, "body": {}, "truncated": {"type": "boolean"}})))
+        output_schema=_object({"status": {"type": "integer"}, "headers": {"type": "object"}, "body": {}, "truncated": {"type": "boolean"},
+                               "cached": {"type": "boolean", "description": "true when the result came from the cache"}})))
+    registry.register(FlowStepType(
+        type="cache.invalidate", title="Invalidate the cache", group="action", icon="🧹",
+        description=f"Deletes cache entries of a namespace by tag and by key: `{STEP_CACHE_NAMESPACE}` (the results kept by the `cache` option of steps) or a namespace named in the plugin option `cacheNamespaces`. "
+                    "At most 50 tags and 50 keys; the flow must grant flows:cache",
+        ports=["out"], required_permissions=["flows:cache"],
+        config_schema=_object({
+            "namespace": _string("Namespace", verbatim=True, description="flows.steps, or a namespace of the option cacheNamespaces; written out, not a template"),
+            "tags": {"type": "array", "title": "Tags", "description": "Tags of the namespace; every entry with one is deleted (at most 50)", "items": {"type": "string"}},
+            "keys": {"type": "array", "title": "Keys", "description": "Keys of the namespace (at most 50)", "items": {"type": "string"}},
+        }, ["namespace"]),
+        output_schema=_object({"namespace": {"type": "string"}, "deleted": {"type": "integer"}})))
     registry.register(FlowStepType(
         type="action.publishEvent", title="Publish an event", group="action", icon="📣", description="Publishes an event on the server's bus (source `flows`)",
         ports=["out"], required_permissions=["events:publish"],
@@ -277,8 +312,18 @@ def register_built_in_steps(registry: FlowStepRegistry, schedule_available: Opti
                 return
             registry.register(replace(step, execute=make()) if ready else replace(step, available=lambda: False, unavailable_reason=lambda: reason), "flows")
 
-        attach("action.command", deps.executor is not None, "the server has no command executor (commands.executor)", lambda: create_command_step(deps.executor))
-        attach("action.http", deps.http is not None, "the HTTP step is not configured", lambda: create_http_step(deps.http["allowed_hosts"], deps.http.get("fetch")))
+        from .cache_invalidate import create_cache_invalidate_step
+        from .step_cache import with_step_cache
+
+        step_cache = lambda: deps.step_cache() if deps.step_cache is not None else None  # noqa: E731
+        attach("action.command", deps.executor is not None, "the server has no command executor (commands.executor)", lambda: with_step_cache(create_command_step(deps.executor), step_cache))
+        attach("action.http", deps.http is not None, "the HTTP step is not configured", lambda: with_step_cache(create_http_step(deps.http["allowed_hosts"], deps.http.get("fetch")), step_cache))
+        # The cache service may come up after the types are registered: the type follows it
+        invalidate = registry.get("cache.invalidate")
+        if invalidate is not None:
+            service = lambda: deps.cache_service() if deps.cache_service is not None else None  # noqa: E731
+            registry.register(replace(invalidate, execute=create_cache_invalidate_step(service, lambda: (deps.cache_namespaces() if deps.cache_namespaces is not None else []) or []),
+                                      available=lambda: service() is not None, unavailable_reason=lambda: None if service() is not None else "the server has no cache service"), "flows")
         attach("action.publishEvent", deps.event_bus is not None, "the server has no event bus", lambda: create_publish_event_step(deps.event_bus, deps.catalog))
         # Notifications may come up after the types are registered: the type follows the service
         notify = registry.get("action.notify")

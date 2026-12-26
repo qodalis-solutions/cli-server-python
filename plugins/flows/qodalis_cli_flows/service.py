@@ -47,6 +47,7 @@ from .secrets import SecretMasker
 from .stats import DEFAULT_STATS_RANGE, STATS_RANGES, flow_stats
 from .steps.check_config import check_config, check_input, check_rendered_config
 from .steps.registry import FlowStepRegistry
+from .steps.step_cache import step_cache_tag
 from .store import ACTIVE_RUN_STATUSES, VersionCache, FINISHED_RUN_STATUSES, FlowNameTakenError, FlowsStore, PageRequest, Record
 from .validate import FlowValidationContext, is_valid, validate_definition
 from .waiting import STORED_WAIT_KINDS, WAIT_KINDS, WORKER_WAIT_MS, waiting_for
@@ -74,6 +75,7 @@ class FlowsPermissions:
     publish = "flows:publish"
     run = "flows:run"
     tasks = "flows:tasks"
+    cache = "flows:cache"
     admin = "flows:admin"
 
 
@@ -162,6 +164,8 @@ class FlowsService:
         self.store = store
         #: The server's cache, the namespace ``flows`` (given when the plugin is mounted): ``GET /flows/stats`` is kept in it (contract 35.5).
         self.cache: Any = None
+        #: The view of the cache namespace ``flows.steps`` (the plugin sets it): where the results kept by the ``cache`` option of steps live.
+        self.step_cache: Optional[Callable[[], Any]] = None
         self.version_cache = VersionCache(store)
         self.registry = registry
         self.bus = cli_event_bus_with_source(event_bus, "flows")
@@ -175,7 +179,7 @@ class FlowsService:
         self.event_trigger = event_trigger
         #: Closes the open tasks of a run (their notifications too): deleting a flow with ``force`` does it for every run it cancels, before the runs are deleted.
         self.close_run_tasks = close_run_tasks
-        self.settings = settings or {}
+        self.settings = settings if settings is not None else {}
         #: Called after a run is queued, so the worker looks for it now instead of at its next tick.
         self.on_run_queued = on_run_queued
         self.origin_title = origin_title
@@ -219,6 +223,15 @@ class FlowsService:
                 self.logger.warning("flows: audit failed: %s", err)
 
     async def _emit(self, event_type: str, flow: Record, **extra: Any) -> None:
+        # The results kept by the ``cache`` option of its steps go when a new version is published and when the flow is disabled or deleted (contract 35.6)
+        if event_type in ("flow:published", "flow:disabled", "flow:deleted") and self.step_cache is not None:
+            try:
+                view = self.step_cache()
+                if view is not None:
+                    await view.delete_by_tag(step_cache_tag(flow["id"]))
+            except Exception as err:  # noqa: BLE001
+                if self.logger is not None:
+                    self.logger.warning("flows: dropping the cached results of flow %s failed: %s", flow["name"], err)
         await self.bus.publish(event_type, {"flowId": flow["id"], "name": flow["name"], **extra}, CliEventAudience(permission=FlowsPermissions.read))
 
     @staticmethod
@@ -276,7 +289,7 @@ class FlowsService:
 
     def _issues_of(self, definition: dict[str, Any]) -> list[dict[str, Any]]:
         return validate_definition(definition, self.registry, FlowValidationContext(has_permission=lambda n: bool(self.permissions.has(n)), command_permissions=self.command_permissions, reserved_event_type=self.reserved_event_type, event_trigger=self.event_trigger,
-                                                                                                    max_run_days=self.settings.get("maxRunDays")))
+                                                                                                    max_run_days=self.settings.get("maxRunDays"), cache_namespaces=list(self.settings.get("cacheNamespaces") or [])))
 
     def _titled(self, row: Record) -> Record:
         title = self.origin_title(row["originSource"]) if self.origin_title and row.get("originSource") else None
@@ -907,6 +920,7 @@ class FlowsService:
 
         return read_flow_yaml(yaml_text, self.registry, {
             "has_permission": lambda n: bool(self.permissions.has(n)), "command_permissions": self.command_permissions, "reserved_event_type": self.reserved_event_type, "event_trigger": self.event_trigger, "defaults": defaults,
+            "cache_namespaces": lambda: list(self.settings.get("cacheNamespaces") or []),
         })
 
     async def yaml_check(self, caller: FlowsCaller, body: dict[str, Any]) -> Record:

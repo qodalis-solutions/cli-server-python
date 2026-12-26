@@ -535,7 +535,7 @@ class FlowEngine:
             config=config, raw_config=node.config, context=self._context(w), secrets=w.masker.reader(self.secrets), idempotency_key=f"{w.run['id']}:{node.id}:{w.state['visits'].get(node.id)}",
             cancellation_event=cancellation, timeout_ms=int(node.policy.timeout_ms), visit=w.state["visits"].get(node.id),
             caller=CliCaller(user_id=name, user_name=name, permissions=list(w.graph.permissions)),
-            logger=_MaskedLogger(self.logger, w.masker), now=self._now,
+            logger=_MaskedLogger(self.logger, w.masker), now=self._now, debug=bool(w.run.get("debug")),
             flow={"id": w.run["flowId"], "name": w.run["flowName"], "version": w.run["flowVersion"]}, run_id=w.run["id"], node_id=node.id,
             **({"from_body": self._from_body(w, node)} if node.body is not None else {}),
         )
@@ -673,6 +673,9 @@ class FlowEngine:
         row.update(status="completed", port=result.port, output=_limit_row(w.masker.value(output)), error=None, completedAt=self._iso())
         if w.run.get("debug"):
             self._decide(w, node, row, result.port, output)
+        # A step with the ``cache`` option that answered from the cache (contract 35.6)
+        if node.config.get("cache") and isinstance(output, dict) and output.get("cached") is True:
+            self._trace_event(w, row, "from cache")
         self._set_row(w, row)
         state["steps"][node.id] = {"output": output}
         if result.vars:

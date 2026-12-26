@@ -14,7 +14,7 @@ from .steps.registry import FlowStepRegistry
 __all__ = ["PluginSteps", "RESERVED_STEP_PREFIXES", "plugin_steps_from_services", "step_name_problem"]
 
 #: The prefixes the flows plugin owns.
-RESERVED_STEP_PREFIXES = ("trigger", "control", "action")
+RESERVED_STEP_PREFIXES = ("trigger", "control", "action", "cache")
 _PLUGIN_ID = re.compile(r"^[a-z][a-z0-9-]{0,39}$")
 _STEP_NAME = re.compile(r"^[a-z][a-zA-Z0-9_]{0,39}$")
 

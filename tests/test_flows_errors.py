@@ -17,4 +17,4 @@ def test_the_body_is_error_message_field_and_the_details():
 
 
 def test_reserved_flow_names_are_the_routes_below_flows():
-    assert RESERVED_FLOW_NAMES == ("steps", "runs", "schema", "yaml", "import", "sources", "actions", "tasks", "hooks", "validate")
+    assert RESERVED_FLOW_NAMES == ("steps", "runs", "schema", "yaml", "import", "sources", "stats", "actions", "tasks", "hooks", "validate")
