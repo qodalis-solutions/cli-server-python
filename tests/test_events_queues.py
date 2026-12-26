@@ -119,7 +119,7 @@ class TestDeclarations:
     async def test_the_groups_the_server_needs_are_flagged_system_with_their_pause_sentence_and_identity_links_is_not_purgeable(self):
         bus = await started()
         for name in EVENT_GROUP_DECLARATIONS:
-            bus.subscribe("x:*", lambda e: None, CliEventSubscribeOptions(group=name, source="qodalis-cli-server-core", **event_group_declaration(name)))
+            bus.subscribe("x:*", lambda e: None, CliEventSubscribeOptions(group=name, source="core", **event_group_declaration(name)))
         listed = {g["group"]: g for g in await bus.list_groups()}
         for name, wanted in EVENT_GROUP_DECLARATIONS.items():
             assert (listed[name]["system"], listed[name]["purge"], listed[name]["pauseEffect"]) == (True, wanted["purge"], wanted["pauseEffect"])
@@ -248,8 +248,8 @@ class TestPauseAndPurge:
 
     async def test_purge_not_purgeable_and_confirm_required_are_409(self):
         bus = await started()
-        bus.subscribe("x:*", lambda e: None, CliEventSubscribeOptions(group="identity.links", source="qodalis-cli-server-core", **event_group_declaration("identity.links")))
-        bus.subscribe("x:*", lambda e: None, CliEventSubscribeOptions(group="flows.triggers", source="qodalis-cli-server-core", **event_group_declaration("flows.triggers")))
+        bus.subscribe("x:*", lambda e: None, CliEventSubscribeOptions(group="identity.links", source="core", **event_group_declaration("identity.links")))
+        bus.subscribe("x:*", lambda e: None, CliEventSubscribeOptions(group="flows.triggers", source="core", **event_group_declaration("flows.triggers")))
         with pytest.raises(CliEventGroupError) as nope:
             await bus.purge_group("identity.links", "identity.links")
         assert (nope.value.status, nope.value.code) == (409, "not_purgeable")
