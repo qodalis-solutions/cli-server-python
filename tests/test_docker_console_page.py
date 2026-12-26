@@ -17,8 +17,10 @@ def _settings() -> DockerSettings:
 
 
 def test_without_the_console_module_there_is_no_page_and_the_plugin_still_works(tmp_path: object) -> None:
-    # no `console/` copy in the package in the tests (the wheel embeds it at publish time)
-    plugin = CliDockerBuilder().set_settings(_settings).build()
+    # an empty directory stands for "no build": the package's own `console/` copy exists only when a developer ran copy_console
+    empty = os.path.join(str(tmp_path), "empty")
+    os.makedirs(empty)
+    plugin = CliDockerBuilder().set_settings(_settings).set_console_dir(empty).build()
     assert plugin.console_pages == []
     result = create_cli_server(CliServerOptions())
     result.mount_plugin(plugin)

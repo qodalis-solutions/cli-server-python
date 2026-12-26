@@ -193,7 +193,7 @@ class TestEndpoint:
             )
             assert res.status_code == 200
             ids = [e["id"] for e in res.json()["extensions"]]  # the users/audit builds add their own when copy_console has put them in place
-            assert "marketplace" in ids and set(ids) <= {"marketplace", "users", "account", "audit"}
+            assert "marketplace" in ids and set(ids) <= {"marketplace", "users", "account", "audit", "tokens"}
 
 
 class TestAssetRoutes:
