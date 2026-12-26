@@ -51,7 +51,7 @@ anonymous request is a 401 before any body is read); the other messaging routes 
 
 An asyncio worker (a tick every 2 s, woken by each send) delivers queued messages that are due, a batch of 50, oldest first. A worker
 **claims** a row (a conditional update, locked on the databases that lock) and delivers the row it claimed; rows stuck in `sending` for
-10 minutes are requeued by every process every minute. Per provider: the first try + 5 retries (30 s, 2 m, 10 m, 30 m, 2 h; a
+10 minutes are requeued by every process every minute.  A stored provider created, changed or deleted on one copy is read by the others at once (internal event `messaging:providers-changed`, system subscription "Reloads the stored providers"); the one-minute reload stays as the safety net. Per provider: the first try + 5 retries (30 s, 2 m, 10 m, 30 m, 2 h; a
 provider's Retry-After replaces the delay), then the next provider (ascending `priority`), then `failed`. A permanent error fails at once
 and suppresses the addresses the provider names (`invalidAddresses`). Provider auth errors are temporary. The message keeps its current
 provider by id. Statuses: `queued`, `sending`, `sent`, `delivered`, `bounced`, `complained`, `failed`, `suppressed`, `rate_limited`,

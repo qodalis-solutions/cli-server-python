@@ -329,7 +329,8 @@ output: result.body.id         # optional; default: the whole result
   `flows.action.create|update|delete|test`.
 - In a flow's YAML: `type: custom.create_ticket` with its settings under `with`. In a runtime job the kind is `custom.<name>`.
 - Stored in the table `QcliFlowActions` (migration 2 of `qcli-flows`) or in memory; a change moves the step catalog's `ETag`;
-  other instances look at one cheap stamp every 30 seconds (`setActionRefresh(ms)`).
+  other instances are told at once by the internal event `flows:actions-changed` (system subscription "Reloads the custom actions") and look at one cheap
+  stamp every 30 seconds as the safety net (`setActionRefresh(ms)`).  `GET /flows/stats` is kept in the server's cache for 10 seconds per range (`flows:stats:<range>`, tag `flows:stats`).
 - **In code**: `CliFlowsBuilder().add_action({"name": "greet", "inputs": [...], "run": {"type": "command", "commands": ["echo Hello, {{ input.name }}"]}})`.
   It has origin `code`: listed, usable, read-only (409 `code_action` on update and delete) and its name cannot be taken by a stored one.
 
