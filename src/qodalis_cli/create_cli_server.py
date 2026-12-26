@@ -1105,6 +1105,8 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
             raise RuntimeError(f"cache.backend is {wanted_cache_backend} but no plugin provides that store: mount the cache-redis plugin")
         await cache.start(instance_id, event_bus.system_view("cache"), transport_shared=lambda: event_bus.transport_name != "memory")
         builder.service_health.register("cache", "Cache", describe_cache_store(cache.store))
+        # ``ok`` means it answered: a store that connects lazily (Redis, the hybrid) is pinged first; a ping that fails makes the entry failing, the start goes on
+        await cache.verify()
         if not cache_failing[0]:
             builder.service_health.report_ok("cache")
         # Settings kept in a store (not in memory): listed with the store in use, ok once the store was read (``config.ready()`` above)

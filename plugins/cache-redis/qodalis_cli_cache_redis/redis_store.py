@@ -116,6 +116,10 @@ class RedisCacheStore:
     def _tag_prefix(self) -> str:
         return f"{self.key_prefix}~tag:"
 
+    async def ping(self) -> None:
+        """Contacts Redis (the client connects on the first command): raises when it does not answer.  The server calls it at start for the health entry."""
+        await self.client.ping()
+
     async def stop(self) -> None:
         if self._owns_client:
             try:
