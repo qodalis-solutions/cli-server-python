@@ -32,6 +32,9 @@ from qodalis_cli_server_abstractions import render_plain_text
 from qodalis_cli_admin import AdminBuildDeps, CliAdminBuilder
 from qodalis_cli_users import CliUsersBuilder
 
+# Tests of a class build on what earlier ones left in the module's server: one xdist worker runs the file (``--dist loadgroup``)
+pytestmark = pytest.mark.xdist_group("config-command")
+
 V1 = "/api/v1/qcli"
 ROOT_PASS = "rootpass1"
 
