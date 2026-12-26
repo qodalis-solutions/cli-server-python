@@ -203,6 +203,9 @@ def test_a_report_after_unregister_is_ignored_until_the_id_is_registered_again()
     again = register_plugin_health(Services(), "docker:a", "Docker a", "tcp")
     again.failing("down")
     assert [(s["id"], s["description"], s["state"]) for s in health.state()] == [("docker:a", "tcp", "failing")]
+    # the old handle stays dead for good, the new one owns the entry
+    handle.ok()
+    assert health.state()[0]["state"] == "failing"
     # an id that was never registered is still registered by its first report
     health.report_ok("other")
     assert [s["id"] for s in health.state()] == ["docker:a", "other"]
