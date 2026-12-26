@@ -104,6 +104,9 @@ class UpdateCheckerDeps:
     #: The file the last result is kept in (``None``: memory only); the cold start when nothing is kept.
     file: Optional[str] = None
     now: Callable[[], datetime] = field(default=_utc_now)
+    #: The server's health list (contract 37; ``builder.service_health``): ``plugin-store`` and ``pypi-registry`` are ``ok`` after a check that read
+    #: them, ``failing`` after one that could not.
+    health: Callable[[], Any] = lambda: None
 
 
 def _with_console_plugins(result: dict[str, Any], items: list[dict[str, Any]]) -> dict[str, Any]:
@@ -424,6 +427,8 @@ class UpdateChecker:
         prefix = UPDATE_NOTIFICATION_PREFIX
         nxt = _empty_result()
 
+        console_store: Optional[str] = None
+        server_store: Optional[str] = None
         console = self._console
         if console is not None:
             try:
@@ -446,8 +451,10 @@ class UpdateChecker:
                             "install": {"node": _install_command("node", item["name"], latest)},
                         })
                 answered += [f"{prefix}dashboard:", f"{prefix}code:dashboard:"]
+                console_store = "ok"
             except Exception as exc:  # noqa: BLE001
                 errors.append(f"Console plugins: {_reason(exc)}")
+                console_store = _reason(exc)
 
         if self.deps.server is not None:
             try:
@@ -471,15 +478,30 @@ class UpdateChecker:
                             "install": install_commands(item.get("platforms"), base["package"], base["latest"]),
                         })
                 answered += [f"{prefix}server:", f"{prefix}code:server:"]
+                server_store = "ok"
             except Exception as exc:  # noqa: BLE001
                 errors.append(f"server plugins: {_reason(exc)}")
+                server_store = _reason(exc)
+
+        # The Plugin store as the health list sees it: a check that read it, or the first error of the ones that could not
+        health = self.deps.health()
+        store_error = next((r for r in (console_store, server_store) if r is not None and r != "ok"), None)
+        if health is not None:
+            if store_error is not None:
+                health.report_failure("plugin-store", store_error)
+            elif console_store == "ok" or server_store == "ok":
+                health.report_ok("plugin-store")
 
         current = self.deps.server_version()
         try:
             latest = await self._pypi_latest(SERVER_CORE_PACKAGE)
             nxt["server"] = self._server_item(current, latest)
             answered.append(f"{prefix}core:")
+            if health is not None:
+                health.report_ok("pypi-registry")
         except Exception as exc:  # noqa: BLE001
+            if health is not None:
+                health.report_failure("pypi-registry", _reason(exc))
             errors.append(f"server package: {_reason(exc)}")
             last = self._last.get("server")
             nxt["server"] = {**last, "current": current} if isinstance(last, dict) else None

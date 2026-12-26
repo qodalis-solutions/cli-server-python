@@ -601,14 +601,24 @@ class CliAdminBuilder:
                 services = getattr(deps.builder, "plugin_services", None)
                 return services.get("jobs.scheduler") if services is not None and services.has("jobs.scheduler") else None
 
+            # The Plugin store and the PyPI registry are read by the update check: listed from the start (contract 37), ok after the first check that read them
+            service_health = getattr(deps.builder, "service_health", None)
+            pypi_url = (m.pypi_url or DEFAULT_PYPI_URL).strip().rstrip("/")
+            if service_health is not None:
+                service_health.register(
+                    "plugin-store", "Plugin store",
+                    getattr(server_marketplace, "url", None) or getattr(marketplace, "url", None) or m.url,
+                )
+                service_health.register("pypi-registry", "PyPI registry", pypi_url)
             updates = UpdateChecker(UpdateCheckerDeps(
                 server_version=server_version,
                 fetch=m.download or m.fetch or default_wheel_fetch,
                 console=marketplace,
                 server=server_marketplace,
-                pypi_url=(m.pypi_url or DEFAULT_PYPI_URL).strip().rstrip("/"),
+                pypi_url=pypi_url,
                 timeout=m.timeout,
                 notifications=lambda: getattr(deps.builder, "notifications", None),
+                health=lambda: getattr(deps.builder, "service_health", None),
                 scheduler=job_scheduler,
                 file=os.path.join(data_dir, UPDATES_FILE),
             ), self._updates)

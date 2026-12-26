@@ -392,8 +392,8 @@ def test_the_routes_return_services_and_attention():
         attention = client.get(f"{V1}/attention", headers=h)
     assert services.status_code == 200
     items = services.json()["items"]
-    # failing first, then by name; ``events`` and ``cache`` are listed from the start (contract 37)
-    assert [s["id"] for s in items] == ["mail", "cache", "events", "push"]
+    # failing first, then by name; ``events``, ``cache`` and what the admin plugin's update check reads are listed from the start (contract 37)
+    assert [s["id"] for s in items] == ["mail", "cache", "events", "plugin-store", "push", "pypi-registry"]
     assert set(items[0]) == {"id", "name", "description", "state", "lastOkAt", "lastFailureAt", "lastError",
                              "failuresInRow", "since", "checks24h", "failures24h"}
     body = attention.json()
