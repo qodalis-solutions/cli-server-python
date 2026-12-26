@@ -379,3 +379,51 @@ async def test_real_redis_two_stores_racing_on_one_section_no_change_lost_stale_
         await a.close()
         await b.close()
         await _remove_test_keys()
+
+
+# ---------------------------------------------------------------------------
+# Pool and time limits
+# ---------------------------------------------------------------------------
+
+
+def test_the_store_has_a_pool_that_waits_and_every_wait_on_redis_ends():
+    import redis.asyncio as aioredis
+
+    store = CliRedisConfigStore(url="redis://localhost:1/0")
+    pool = store.client.connection_pool
+    assert isinstance(pool, aioredis.BlockingConnectionPool) and 8 <= pool.max_connections <= 256
+    assert pool.connection_kwargs["socket_timeout"] <= 5 and pool.connection_kwargs["socket_connect_timeout"] <= 5 and pool.timeout <= 5
+    assert store.describe().detail.startswith("localhost:1/0")
+
+
+async def test_a_redis_that_accepts_and_never_answers_fails_the_call_within_the_time_limit(real_redis):
+    """What a paused Redis does: the connection opens and nothing comes back.  The call raises; it does not hang."""
+    async def silent(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        await asyncio.sleep(30)
+
+    server = await asyncio.start_server(silent, "127.0.0.1", 0)
+    port = server.sockets[0].getsockname()[1]
+    store = CliRedisConfigStore(url=f"redis://127.0.0.1:{port}/0", timeout_seconds=0.3)
+    try:
+        started = time.monotonic()
+        for call in (lambda: store.read("p", "s"), lambda: store.write("p", "s", {"a": 1}), lambda: store.versions([("p", "s")])):
+            with pytest.raises(Exception) as info:
+                await call()
+            assert "imeout" in type(info.value).__name__ or "imeout" in str(info.value) or isinstance(info.value, (TimeoutError, ConnectionError))
+        assert time.monotonic() - started < 5
+    finally:
+        await store.close()
+        server.close()
+
+
+@pytest.mark.skipif(not REDIS_URL, reason="QCLI_TEST_REDIS not set")
+async def test_real_redis_hundreds_of_concurrent_reads_and_writes_wait_for_a_connection_and_none_fails(real_redis):
+    store = CliRedisConfigStore(url=REDIS_URL, key_prefix=f"{RUN_PREFIX}pool:")
+    try:
+        await store.write("p", "s", {"a": 1})
+        results = await asyncio.gather(*([store.read("p", "s") for _ in range(400)] + [store.write("p", f"w{i % 20}", {"i": i}) for i in range(100)]), return_exceptions=True)
+        assert [r for r in results if isinstance(r, Exception)] == []
+        assert (await store.versions([("p", "s")])) == [1]
+    finally:
+        await store.close()
+        await _remove_test_keys()
