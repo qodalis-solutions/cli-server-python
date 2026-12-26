@@ -251,3 +251,29 @@ async def test_a_failed_schema_check_is_tried_again_and_a_failed_cycle_is_logged
             await asyncio.sleep(0.05)
         assert "o:two" in published
         assert any("cycle failed" in r.getMessage() for r in caplog.records)
+
+
+@pytest.mark.parametrize("open_", OPENERS)
+async def test_delay_seconds_is_stored_as_an_absolute_time_a_row_relayed_after_it_goes_out_at_once_one_relayed_before_it_is_scheduled(open_):
+    from datetime import datetime, timedelta, timezone
+
+    bus = CliEventBus()
+    bus.trust("orders", ["o:soon", "o:late"])
+    seen: list = []
+    bus.subscribe("o:*", lambda e: seen.append(e))
+    await bus.start()
+    async with Rig(open_, Relay(lambda t, d, a, o: bus.publish_durable(t, d, a, o))) as rig:
+        async def enqueue(db) -> None:
+            await rig.outbox.enqueue(db, "o:late", {"n": 1}, None, CliEventPublishOptions(source="orders"), 600)
+            await rig.outbox.enqueue(db, "o:soon", {"n": 2}, None, CliEventPublishOptions(source="orders", id="due-id", not_before=(datetime.now(timezone.utc) - timedelta(seconds=5)).strftime("%Y-%m-%dT%H:%M:%S.000Z")))
+
+        await transaction(rig.connection, enqueue)
+        assert await rig.outbox.relay_once() == 2 and await rig.rows() == 0
+        assert [e.type for e in seen] == ["o:soon"] and seen[0].id == "due-id"
+        assert await bus.scheduled_counts() == {"o:late": 1}
+        # a relay that ran twice for one row is done, not failed: the same id and time stores one row
+        again = CliEventPublishOptions(source="orders", id="twice", not_before=(datetime.now(timezone.utc) + timedelta(seconds=300)).strftime("%Y-%m-%dT%H:%M:%S.000Z"))
+        await bus.publish_durable("o:late", {"n": 1}, None, again)
+        await bus.publish_durable("o:late", {"n": 1}, None, again)
+        assert await bus.scheduled_counts() == {"o:late": 2}
+    await bus.stop()
