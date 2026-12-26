@@ -100,6 +100,7 @@ def test_declare_only_what_was_verified_in_their_code():
         "messaging": {"optional": {"databases": "*"}},
         "data-explorer-sql": source,
         "events-database": {"optional": {"databases": "*"}},
+        "events-rabbitmq": {"optional": {"databases": "*"}},
         "flows": {"optional": {"databases": "*", "jobs": "*", "messaging": "*"}},
         "portal": {"optional": {"docs": "*", "public-api": "*"}},
         "public-api": {"optional": {"users": "*"}},
