@@ -11,7 +11,9 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional, Sequence
 from fastapi import APIRouter
 
 from qodalis_cli_server_abstractions import CliAttentionItem, CliModule, CliRoutePermission, FlowStepType, ICliCommandProcessor, has_cli_permission
+from qodalis_cli_server_abstractions.cache import CliLocalCacheRegistration
 from qodalis_cli_server_abstractions.events import CliEventSubscribeOptions, check_event_trigger
+from qodalis_cli_server_abstractions.expressions import clear_expression_caches, expression_cache_stats
 
 from .actions.service import FlowActionsService
 from .actions.step import ActionStepDeps
@@ -219,6 +221,7 @@ class CliFlowsPlugin:
     def set_cache(self, cache: Any) -> None:
         """The server's cache, the namespace ``flows``, given when the plugin is mounted: ``GET /flows/stats`` is kept in it (contract 35.5)."""
         self.service.cache = cache
+        self._impl.register_caches(cache)
 
     def set_event_subscribers(self, registrar: Any) -> None:
         """The server's handle on the subscribers registry (``GET /events/subscribers``): registers what the groups ``flows.triggers`` and
@@ -360,6 +363,22 @@ class _Impl:
         self.task_directory_explicit = False
         self._users_directory: Optional[Callable[[], Optional[TaskDirectory]]] = None
         self.action_refresh: float = 30.0
+        self.compiled: CompiledCache
+        self._unregister_caches: list[Callable[[], None]] = []
+
+    def register_caches(self, cache: Any) -> None:
+        """The caches this plugin keeps in its own process (contract 35.4): visible and clearable, never their content."""
+        self.unregister_caches()
+        compiled = self.compiled
+        self._unregister_caches.extend([
+            cache.register_local(CliLocalCacheRegistration("flows.compiled-graphs", "Compiled flow graphs", lambda: {"entries": compiled.size, "hits": compiled.hits, "misses": compiled.misses}, compiled.clear)),
+            cache.register_local(CliLocalCacheRegistration("flows.expressions", "Parsed expressions and templates", expression_cache_stats, clear_expression_caches)),
+        ])
+
+    def unregister_caches(self) -> None:
+        for off in self._unregister_caches:
+            off()
+        self._unregister_caches.clear()
 
     def task_directory(self) -> Optional[TaskDirectory]:
         """The directory tasks use: the host's own, else the users plugin's (found in the server's services)."""
@@ -468,6 +487,7 @@ class _Impl:
 
     async def _do_dispose(self) -> None:
         self._disposing = True
+        self.unregister_caches()
         self.actions.dispose()
         self.tasks.dispose()
         self.waiters.dispose()
@@ -829,6 +849,7 @@ class CliFlowsBuilder:
         if self._plugin_definition_sources is not None:
             sources.use_plugin_sources(self._plugin_definition_sources)
         impl.sources = sources
+        impl.compiled = compiled
 
         engine.versions = service.version_cache
         impl.plugin_steps, impl.store, impl.service, impl.worker, impl.triggers = plugin_steps, store, service, worker, triggers

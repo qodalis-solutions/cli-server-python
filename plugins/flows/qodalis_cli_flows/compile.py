@@ -180,6 +180,9 @@ class CompiledCache:
         self._limits_by_flow: dict[str, int] = {}
         #: How many definitions were compiled (tests count it).
         self.compiles = 0
+        #: Reads that found a graph and reads that did not (the Cache tab).
+        self.hits = 0
+        self.misses = 0
 
     @staticmethod
     def key(flow_id: str, version: int, run_id: str) -> str:
@@ -188,7 +191,10 @@ class CompiledCache:
     def peek(self, key: str) -> Optional[CompiledGraph]:
         hit = self._graphs.get(key)
         if hit is not None:
+            self.hits += 1
             self._graphs.move_to_end(key)
+        else:
+            self.misses += 1
         return hit
 
     def compile(self, key: str, flow_id: str, definition: dict[str, Any]) -> CompiledGraph:
@@ -205,6 +211,10 @@ class CompiledCache:
     def drop(self, key: str) -> None:
         """Drops a graph (a draft run's, when the run ends)."""
         self._graphs.pop(key, None)
+
+    def clear(self) -> None:
+        """Drops every graph (an administrator cleared the cache; they compile again on use)."""
+        self._graphs.clear()
 
     def max_concurrent_runs(self, flow_id: str) -> int:
         """``maxConcurrentRuns`` of the flow's newest compiled published version, else the default."""

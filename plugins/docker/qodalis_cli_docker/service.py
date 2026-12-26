@@ -304,6 +304,9 @@ class DockerService:
         self._registry_store = RegistryStore(data_dir)
         #: ``<folder>`` -> (when, forbidden) of the data-folder search of section 14.7 (kept for 10 s).
         self._folder_checks: dict[str, tuple[float, bool]] = {}
+        self._folder_check_hits = 0
+        self._folder_check_misses = 0
+        self._unregister_caches: list[Any] = []
         self._ignored_bind_mounts: set[str] = set()
         self._suffix = suffix
         self._progress_tick = progress_tick_seconds
@@ -1860,6 +1863,16 @@ class DockerService:
         roots = self.settings.compose_roots
         return [r.strip() for r in roots if isinstance(r, str) and r.strip() and os.path.isabs(r.strip())] if isinstance(roots, list) else []
 
+    def register_caches(self, cache: Any) -> None:
+        """Shows the folder checks on the Cache tab (contract 35.4): their count and hit rate, clearable on this copy; dropped by :meth:`dispose`."""
+        from qodalis_cli_server_abstractions.cache import CliLocalCacheRegistration
+
+        for off in self._unregister_caches:
+            off()
+        self._unregister_caches = [cache.register_local(CliLocalCacheRegistration(
+            "docker.folder-checks", "Stack folder checks",
+            lambda: {"entries": len(self._folder_checks), "hits": self._folder_check_hits, "misses": self._folder_check_misses}, self._folder_checks.clear))]
+
     def _forbidden_folder(self, folder: str) -> bool:
         """Section 14.7: a stack folder that is the server's data folder or the plugin's, lies inside one, or contains one (found by device
         and inode, searching at most 4 levels deep and 2000 entries, so another mount or a link to the same folder is found too) is never
@@ -1869,7 +1882,9 @@ class DockerService:
             return False
         cached = self._folder_checks.get(folder)
         if cached is not None and time.monotonic() - cached[0] < 10:
+            self._folder_check_hits += 1
             return cached[1]
+        self._folder_check_misses += 1
         ids: set[tuple[int, int]] = set()
         reals: list[str] = []
         for target in targets:
@@ -2919,6 +2934,9 @@ class DockerService:
 
     def dispose(self) -> None:
         """Stops the stats sampler and kills the compose processes that run now (the server stops)."""
+        for off in self._unregister_caches:
+            off()
+        self._unregister_caches.clear()
         self.stop_sampler()
         for proc in list(self._compose_processes):
             cmp._kill_group(proc)

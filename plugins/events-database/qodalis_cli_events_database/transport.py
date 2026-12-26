@@ -238,6 +238,8 @@ class DatabaseEventTransport:
         self._refresh_task: Optional[asyncio.Task] = None
         self._next_retention_at = 0.0
         self._cache: Optional[tuple[float, list[_GroupRow]]] = None
+        self._group_hits = 0
+        self._group_misses = 0
         self._queue: list[tuple[list[CliEvent], "asyncio.Future[None]"]] = []
         self._queued = 0
         self._flush_handle: Optional[asyncio.TimerHandle] = None
@@ -587,10 +589,16 @@ class DatabaseEventTransport:
         else:
             self._healthy(False, f"events database: {last}")
 
+    def group_row_stats(self) -> dict:
+        """What the group rows kept for ``group_cache_ms`` hold and how often a read used them: plain counters, for the plugin to show on the Cache tab (contract 35.4)."""
+        return {"entries": len(self._cache[1]) if self._cache else 0, "hits": self._group_hits, "misses": self._group_misses}
+
     async def _group_rows(self) -> list[_GroupRow]:
         now = asyncio.get_running_loop().time() * 1000
         if self._cache and now - self._cache[0] < self.group_cache_ms:
+            self._group_hits += 1
             return self._cache[1]
+        self._group_misses += 1
 
         async def read(db: CliSqlSession, t: Callable, q: Callable) -> list:
             return await db.query(f"SELECT {q('Name')}, {q('Pattern')}, {q('Source')}, {q('Kind')}, {q('MaxAttempts')}, {q('SeenAt')} FROM {t('EventGroups')}")
