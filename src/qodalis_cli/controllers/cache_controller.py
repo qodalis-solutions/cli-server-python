@@ -9,7 +9,7 @@ from typing import Any, Callable, Optional
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
-from ..cache import CliCache, is_private_cache_key
+from ..cache import CliCache
 from ..paging import parse_page_required
 from ..security import auth_can, get_auth_context
 
@@ -65,8 +65,8 @@ def create_cache_router(cache: CliCache, audit: Optional[Callable[[str, str], No
         if isinstance(target, JSONResponse):
             return target
         items, total = await target.keys(namespace, request.query_params.get("q") or "", page, size)
-        # A private entry (a principal, an answer kept for one token) is marked so a list can badge it
-        return {"items": [{**k.to_dict(), **({"private": True} if is_private_cache_key(k.key) else {})} for k in items], "total": total}
+        # A private entry (a principal, an answer kept for one token, a private namespace) is marked so a list can badge it
+        return {"items": [{**k.to_dict(), **({"private": True} if target.is_private(k.key) else {})} for k in items], "total": total}
 
     @router.get("/entry")
     async def entry(request: Request) -> Any:
@@ -84,9 +84,9 @@ def create_cache_router(cache: CliCache, audit: Optional[Callable[[str, str], No
             return invalid(str(err))
         if found is None:
             return JSONResponse({"error": "cache entry not found", "code": "not_found"}, status_code=404)
-        # An answer kept for one token is private: it exists and has a size, its value stays in the cache
-        if is_private_cache_key(found["key"]):
-            return {"key": found["key"], "private": True, "size": found["bytes"], "bytes": found["bytes"], "expiresAt": found["expiresAt"], "value": ""}
+        # A private entry (an answer kept for one token, a private namespace such as the step results): it exists and has a size, its value stays in the cache
+        if target.is_private(found["key"]):
+            return {"key": found["key"], "private": True, "size": found["bytes"], "bytes": found["bytes"], "expiresAt": found["expiresAt"], "tags": found["tags"], "value": ""}
         truncated = len(found["value"]) > MAX_VALUE_CHARS
         return {**found, "value": found["value"][:MAX_VALUE_CHARS] if truncated else found["value"], **({"truncated": True} if truncated else {})}
 

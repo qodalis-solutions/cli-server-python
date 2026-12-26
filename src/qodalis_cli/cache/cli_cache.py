@@ -98,12 +98,15 @@ class CliCache:
         self._namespace_owners: dict[str, str] = {}
         #: The caches plugins keep in their own process and registered (contract 35.4), by name: ``(registration, owner)``; one table for the cache and its ``local``
         self._registrations: dict[str, tuple] = {}
+        #: The key prefixes (``name:``) of the namespaces declared private (contract 36); one set for the cache, its ``local`` and the views of its stores.
+        self._private_prefixes: set[str] = {"flows.steps:"}
         self._tasks: set = set()
         self.local: Optional["CliCache"] = (
             CliCache(MemoryCacheStore(max_entries=5000, max_bytes=16 * 1024 * 1024, now=now), default_ttl=default_ttl, max_entry_bytes=max_entry_bytes, now=now, make_local=False) if make_local else None
         )
         if self.local is not None:
             self.local._registrations = self._registrations
+            self.local._private_prefixes = self._private_prefixes
         self.store = store
         store.eviction_listener = self._on_eviction
 
@@ -483,10 +486,20 @@ class CliCache:
         self._namespace_owners[name] = owner
         return self.namespace(name, owner)
 
-    def namespace(self, name: str, owner: Optional[str] = None) -> "CliCacheView":
+    def namespace(self, name: str, owner: Optional[str] = None, private: bool = False) -> "CliCacheView":
         if cache_key_problem(name) or ":" in name:
             raise ValueError("a namespace is text without `:` or control characters")
+        if private:
+            self._private_prefixes.add(f"{name}:")
         return CliCacheView(self, f"{name}:", owner)
+
+    def declare_private(self, prefix: str) -> None:
+        """Declares a namespace (a prefix ending in ``:``) private; used by the views for nested namespaces."""
+        self._private_prefixes.add(prefix)
+
+    def is_private(self, key: str) -> bool:
+        """Whether the entry's value is never shown: a private namespace (or one inside it), or what :func:`is_private_cache_key` says."""
+        return is_private_cache_key(key) or any(key.startswith(prefix) for prefix in self._private_prefixes)
 
     # ------------------------------------------------------------------ registered local caches (contract 35.4)
 
@@ -627,6 +640,7 @@ class CliCache:
         view = getattr(self, "_memory_view", None)
         if view is None or view.store is not level:
             view = CliCache(level, default_ttl=self.default_ttl, max_entry_bytes=self.max_entry_bytes, now=self._now, make_local=False)
+            view._private_prefixes = self._private_prefixes
             self._memory_view = view
         return view
 
@@ -762,7 +776,9 @@ class CliCacheView:
     async def delete_by_prefix(self, prefix: str) -> int:
         return await self._root.delete_by_prefix(self._prefix + prefix)
 
-    def namespace(self, name: str) -> "CliCacheView":
+    def namespace(self, name: str, private: bool = False) -> "CliCacheView":
+        if private:
+            self._root.declare_private(f"{self._prefix}{name}:")
         return CliCacheView(self._root, f"{self._prefix}{name}:", self._owner)
 
     def invalidate_on(self, pattern: str, tags: Callable[[Any], list], title: Optional[str] = None) -> Callable[[], None]:
@@ -821,10 +837,10 @@ class CliCachePluginService:
         self._check(prefix if ":" in prefix else prefix + ":")
         return await self._root.delete_by_prefix(prefix)
 
-    def namespace(self, name: str) -> "CliCacheView":
+    def namespace(self, name: str, private: bool = False) -> "CliCacheView":
         if name in RESERVED_NAMESPACES:
             raise ValueError(f"the cache namespace {name} is reserved for the server")
-        return self._root.namespace(name)
+        return self._root.namespace(name, private=private)
 
     def register_local(self, registration: CliLocalCacheRegistration) -> Callable[[], None]:
         return self._root.register_local(registration)
