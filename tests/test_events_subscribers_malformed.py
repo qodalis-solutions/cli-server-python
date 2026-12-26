@@ -71,3 +71,16 @@ def test_a_plugin_view_of_the_bus_cannot_name_who_asked_or_when():
     aio.run(view.publish("a:b", {}, None, options=CliEventPublishOptions(requested_by="someone", requested_at="2026-01-01T00:00:00.000Z")))
     aio.run(view.publish_checked("a:b", {}, None, options=CliEventPublishOptions(requested_by="someone", requested_at="2026-01-01T00:00:00.000Z")))
     assert [(o.requested_by, o.requested_at, o.source) for o in got] == [(None, None, "acme")] * 2
+
+
+def test_a_malformed_entry_is_logged_once_per_provider_not_on_every_request(caplog):
+    bus = CliEventBus()
+    reg = CliEventSubscribersRegistry(lambda: bus, lambda: [])
+    reg.for_source("acme-plugin").register(None, lambda: [{"kind": "flow", "title": "no pattern"}, {"kind": "mystery", "pattern": "a:b"}])
+    reg.for_source("other-plugin").register(None, lambda: [{"kind": "flow", "title": "no pattern"}])
+    with caplog.at_level("WARNING"):
+        for _ in range(3):
+            entries, incomplete = asyncio.run(reg.collect())
+            assert incomplete is True  # every answer still says so
+    lines = [r.getMessage() for r in caplog.records if "left out" in r.getMessage()]
+    assert len([line for line in lines if "acme-plugin" in line]) == 1 and len([line for line in lines if "other-plugin" in line]) == 1

@@ -82,6 +82,8 @@ class CliEventSubscribersRegistry:
         #: Counts what a flow or job did with an event (contract 27.1): the bus's ``count_subscriber(source, kind, id, outcome)``.
         self._counter = counter or (lambda source, kind, id, outcome: None)  # noqa: A006
         self.timeout_seconds = timeout_seconds
+        #: The providers whose malformed entries were already logged: once per provider, not on every request (the Console polls the route).
+        self._logged_malformed: set = set()
         self._registrations: list[_Registration] = []
 
     def for_source(self, source: str) -> _Registrar:
@@ -116,7 +118,9 @@ class CliEventSubscribersRegistry:
                 if problem:
                     # A malformed entry is left out and the answer says it is incomplete; it never fails the route (contract 32)
                     incomplete = True
-                    logger.warning("events: an entry of the subscribers of %s is left out: %s", registration.source, problem)
+                    if registration.source not in self._logged_malformed:
+                        self._logged_malformed.add(registration.source)
+                        logger.warning("events: an entry of the subscribers of %s is left out: %s", registration.source, problem)
                     continue
                 # ``system`` is for the core and the official plugins, as for a subscription
                 if entry.get("system") and not is_official_source(registration.source):
