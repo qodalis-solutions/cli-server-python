@@ -167,7 +167,7 @@ def with_step_cache(execute: Callable[[FlowStepContext], Awaitable[Any]], cache:
         except Exception as err:  # noqa: BLE001
             _warn(ctx, f"flows: reading the step cache failed: {err}")
         result = await execute(ctx)
-        if not ctx.debug and isinstance(result, FlowStepPort) and result.port == "out" and result.output is not None and len(compact_json(result.output).encode("utf-8")) <= STEP_CACHE_MAX_BYTES:
+        if not ctx.debug and isinstance(result, FlowStepPort) and result.port == "out" and result.output is not None and _fits(result.output):
             try:
                 await view.set(entry_key, result.output, CliCacheOptions(ttl=ttl, tags=[step_cache_tag(ctx.flow["id"])]))
             except Exception as err:  # noqa: BLE001
@@ -175,6 +175,15 @@ def with_step_cache(execute: Callable[[FlowStepContext], Awaitable[Any]], cache:
         return result
 
     return wrapped
+
+
+def _fits(output: Any) -> bool:
+    """Whether a result may be stored: its JSON is at most 256 KB.  A value that cannot be written as UTF-8 (a lone surrogate from a parsed response body) is
+    simply not stored: the step has succeeded and must stay so."""
+    try:
+        return len(compact_json(output).encode("utf-8")) <= STEP_CACHE_MAX_BYTES
+    except (UnicodeEncodeError, ValueError, TypeError, OverflowError):
+        return False
 
 
 def _warn(ctx: FlowStepContext, message: str) -> None:
