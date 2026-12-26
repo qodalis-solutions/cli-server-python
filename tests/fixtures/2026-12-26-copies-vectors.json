@@ -2509,6 +2509,253 @@
           }
         }
       }
+    },
+    {
+      "name": "bidirectional, zero-width and separator characters are replaced by a space (host, plugins, health, group, type)",
+      "bytes": 500,
+      "input": {
+        "instanceId": "c1",
+        "role": "all",
+        "version": "1.0.0",
+        "startedAt": "2026-12-26T10:00:00.000Z",
+        "host": "evil‮host​",
+        "plugins": [
+          "a⁦b@1"
+        ],
+        "runs": {
+          "jobs": null,
+          "flows": null,
+          "outbox": null,
+          "groups": []
+        },
+        "health": [
+          {
+            "id": "db‮",
+            "name": "D​b",
+            "error": "x y"
+          }
+        ],
+        "status": {
+          "cpu": 1,
+          "memory": 1
+        },
+        "events": {
+          "published": 0,
+          "delivered": 0,
+          "failed": 0,
+          "groups": [
+            {
+              "group": "g‮x",
+              "delivered": 1,
+              "failed": 0,
+              "retried": 0,
+              "dead": 0
+            }
+          ],
+          "types": [
+            {
+              "type": "t​:x",
+              "published": 2
+            }
+          ]
+        }
+      },
+      "expected": {
+        "ok": true,
+        "heartbeat": {
+          "instanceId": "c1",
+          "role": "all",
+          "version": "1.0.0",
+          "startedAt": "2026-12-26T10:00:00.000Z",
+          "host": "evil host",
+          "plugins": [
+            "a b@1"
+          ],
+          "runs": {
+            "jobs": null,
+            "flows": null,
+            "outbox": null,
+            "groups": []
+          },
+          "health": [
+            {
+              "id": "db",
+              "name": "D b",
+              "error": "x y"
+            }
+          ],
+          "status": {
+            "cpu": 1,
+            "memory": 1
+          },
+          "events": {
+            "published": 0,
+            "delivered": 0,
+            "failed": 0,
+            "groups": [
+              {
+                "group": "g x",
+                "delivered": 1,
+                "failed": 0,
+                "retried": 0,
+                "dead": 0
+              }
+            ],
+            "types": [
+              {
+                "type": "t :x",
+                "published": 2
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "numbers stop at 2^53 - 1 (9007199254740991)",
+      "bytes": 500,
+      "input": {
+        "instanceId": "c1",
+        "role": "all",
+        "version": "1.0.0",
+        "startedAt": "2026-12-26T10:00:00.000Z",
+        "host": "h",
+        "plugins": [],
+        "runs": {
+          "jobs": null,
+          "flows": null,
+          "outbox": null,
+          "groups": []
+        },
+        "health": [],
+        "status": {
+          "cpu": 1e+308,
+          "cores": 1e+30,
+          "memory": 1e+300
+        },
+        "events": {
+          "published": 1e+308,
+          "delivered": 9007199254740992,
+          "failed": 5,
+          "groups": [
+            {
+              "group": "g",
+              "delivered": 1e+300,
+              "failed": 0,
+              "retried": 0,
+              "dead": 0
+            }
+          ],
+          "types": [
+            {
+              "type": "t",
+              "published": 1e+308
+            }
+          ]
+        }
+      },
+      "expected": {
+        "ok": true,
+        "heartbeat": {
+          "instanceId": "c1",
+          "role": "all",
+          "version": "1.0.0",
+          "startedAt": "2026-12-26T10:00:00.000Z",
+          "host": "h",
+          "plugins": [],
+          "runs": {
+            "jobs": null,
+            "flows": null,
+            "outbox": null,
+            "groups": []
+          },
+          "health": [],
+          "status": {
+            "cpu": 9007199254740991,
+            "cores": 9007199254740991,
+            "memory": 9007199254740991
+          },
+          "events": {
+            "published": 9007199254740991,
+            "delivered": 9007199254740991,
+            "failed": 5,
+            "groups": [
+              {
+                "group": "g",
+                "delivered": 9007199254740991,
+                "failed": 0,
+                "retried": 0,
+                "dead": 0
+              }
+            ],
+            "types": [
+              {
+                "type": "t",
+                "published": 9007199254740991
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "a negative or non-numeric number is 0 (cpu and memory: null)",
+      "bytes": 500,
+      "input": {
+        "instanceId": "c1",
+        "role": "all",
+        "version": "1.0.0",
+        "startedAt": "2026-12-26T10:00:00.000Z",
+        "host": "h",
+        "plugins": [],
+        "runs": {
+          "jobs": null,
+          "flows": null,
+          "outbox": null,
+          "groups": []
+        },
+        "health": [],
+        "status": {
+          "cpu": -1,
+          "memory": "x"
+        },
+        "events": {
+          "published": -5,
+          "delivered": "x",
+          "failed": null,
+          "groups": [],
+          "types": []
+        }
+      },
+      "expected": {
+        "ok": true,
+        "heartbeat": {
+          "instanceId": "c1",
+          "role": "all",
+          "version": "1.0.0",
+          "startedAt": "2026-12-26T10:00:00.000Z",
+          "host": "h",
+          "plugins": [],
+          "runs": {
+            "jobs": null,
+            "flows": null,
+            "outbox": null,
+            "groups": []
+          },
+          "health": [],
+          "status": {
+            "cpu": null,
+            "memory": null
+          },
+          "events": {
+            "published": 0,
+            "delivered": 0,
+            "failed": 0,
+            "groups": [],
+            "types": []
+          }
+        }
+      }
     }
   ],
   "sumEvents": {
@@ -2757,6 +3004,148 @@
           "failed": 0,
           "groups": [],
           "types": []
+        }
+      },
+      {
+        "name": "sums stop at 2^53 - 1 (no Infinity, no loss of order)",
+        "heartbeats": [
+          {
+            "instanceId": "a",
+            "role": "all",
+            "version": "1",
+            "startedAt": "2026-12-26T10:00:00.000Z",
+            "host": "a",
+            "plugins": [],
+            "runs": {
+              "jobs": null,
+              "flows": null,
+              "outbox": null,
+              "groups": []
+            },
+            "health": [],
+            "status": {
+              "cpu": null,
+              "memory": null
+            },
+            "events": {
+              "published": 9007199254740991,
+              "delivered": 9007199254740991,
+              "failed": 1,
+              "groups": [
+                {
+                  "group": "g",
+                  "delivered": 9007199254740991,
+                  "failed": 0,
+                  "retried": 0,
+                  "dead": 0
+                }
+              ],
+              "types": [
+                {
+                  "type": "t",
+                  "published": 9007199254740991
+                }
+              ]
+            }
+          },
+          {
+            "instanceId": "b",
+            "role": "all",
+            "version": "1",
+            "startedAt": "2026-12-26T10:00:00.000Z",
+            "host": "b",
+            "plugins": [],
+            "runs": {
+              "jobs": null,
+              "flows": null,
+              "outbox": null,
+              "groups": []
+            },
+            "health": [],
+            "status": {
+              "cpu": null,
+              "memory": null
+            },
+            "events": {
+              "published": 9007199254740991,
+              "delivered": 9007199254740991,
+              "failed": 1,
+              "groups": [
+                {
+                  "group": "g",
+                  "delivered": 9007199254740991,
+                  "failed": 0,
+                  "retried": 0,
+                  "dead": 0
+                }
+              ],
+              "types": [
+                {
+                  "type": "t",
+                  "published": 9007199254740991
+                }
+              ]
+            }
+          },
+          {
+            "instanceId": "c",
+            "role": "all",
+            "version": "1",
+            "startedAt": "2026-12-26T10:00:00.000Z",
+            "host": "c",
+            "plugins": [],
+            "runs": {
+              "jobs": null,
+              "flows": null,
+              "outbox": null,
+              "groups": []
+            },
+            "health": [],
+            "status": {
+              "cpu": null,
+              "memory": null
+            },
+            "events": {
+              "published": 5,
+              "delivered": 5,
+              "failed": 1,
+              "groups": [
+                {
+                  "group": "g",
+                  "delivered": 5,
+                  "failed": 0,
+                  "retried": 0,
+                  "dead": 0
+                }
+              ],
+              "types": [
+                {
+                  "type": "t",
+                  "published": 5
+                }
+              ]
+            }
+          }
+        ],
+        "expected": {
+          "published": 9007199254740991,
+          "delivered": 9007199254740991,
+          "failed": 3,
+          "groups": [
+            {
+              "group": "g",
+              "delivered": 9007199254740991,
+              "failed": 0,
+              "retried": 0,
+              "dead": 0
+            }
+          ],
+          "types": [
+            {
+              "type": "t",
+              "published": 9007199254740991
+            }
+          ]
         }
       }
     ],

@@ -454,7 +454,9 @@
       "flows triggers",
       "-a.b",
       "a.b!",
-      "a:b"
+      "a:b",
+      "paused.flows",
+      "paused.a.b"
     ]
   },
   "audiences": [

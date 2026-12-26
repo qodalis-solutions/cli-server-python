@@ -1,0 +1,312 @@
+{
+  "about": "Rules added by the third round of reviews (contract 32) that every server copies. Node's plugin id is the part of the package name after `@qodalis/cli-server-plugin-`; the Python and .NET servers use their own package and assembly names for the same ids.",
+  "officialPlugins": {
+    "about": "`system: true` is honoured for the core and for these plugin ids only, never for a name prefix, a scope or an assembly-name pattern.",
+    "ids": [
+      "admin",
+      "audit",
+      "aws",
+      "cache-redis",
+      "config-redis",
+      "content",
+      "data-explorer",
+      "data-explorer-elasticsearch",
+      "data-explorer-mongo",
+      "data-explorer-mssql",
+      "data-explorer-mysql",
+      "data-explorer-postgres",
+      "data-explorer-redis",
+      "data-explorer-sql",
+      "databases",
+      "docker",
+      "docs",
+      "events-database",
+      "events-rabbitmq",
+      "filesystem",
+      "filesystem-json",
+      "filesystem-s3",
+      "filesystem-sqlite",
+      "flows",
+      "identity",
+      "identity-github",
+      "jobs",
+      "messaging",
+      "messaging-fcm",
+      "messaging-resend",
+      "messaging-smtp",
+      "messaging-telegram",
+      "portal",
+      "public-api",
+      "reports",
+      "reports-pdf",
+      "reports-xlsx",
+      "users",
+      "users-postgres",
+      "weather"
+    ],
+    "cases": [
+      {
+        "source": "core",
+        "official": true
+      },
+      {
+        "source": "@qodalis/cli-server-plugin-flows",
+        "official": true
+      },
+      {
+        "source": "@qodalis/cli-server-plugin-events-rabbitmq",
+        "official": true
+      },
+      {
+        "source": "@qodalis/anything",
+        "official": false
+      },
+      {
+        "source": "@qodalis/cli-server-plugin-evil",
+        "official": false
+      },
+      {
+        "source": "@qodalis/cli-server-plugin-flows-extra",
+        "official": false
+      },
+      {
+        "source": "@evil/cli-server-plugin-flows",
+        "official": false
+      },
+      {
+        "source": "flows",
+        "official": false
+      },
+      {
+        "source": "",
+        "official": false
+      }
+    ]
+  },
+  "providerEntries": {
+    "about": "An entry a plugin's subscribers provider returns is checked: a known kind (flow, flow-wait, job, handler, socket), a pattern that is non-empty text, text for id/title/link/group/readPermission when present, a whole count of 0 or more when present, a boolean system when present. A malformed entry is left out, the answer is `incomplete: true` and the route never fails.",
+    "cases": [
+      {
+        "name": "minimal handler",
+        "entry": {
+          "kind": "handler",
+          "pattern": "a:*"
+        },
+        "valid": true
+      },
+      {
+        "name": "full flow",
+        "entry": {
+          "kind": "flow",
+          "pattern": "user:*",
+          "id": "f1",
+          "title": "Welcome",
+          "link": "/flows/f1",
+          "readPermission": "flows:read"
+        },
+        "valid": true
+      },
+      {
+        "name": "flow-wait with count",
+        "entry": {
+          "kind": "flow-wait",
+          "pattern": "x:y",
+          "id": "f1",
+          "count": 3
+        },
+        "valid": true
+      },
+      {
+        "name": "no pattern",
+        "entry": {
+          "kind": "handler"
+        },
+        "valid": false
+      },
+      {
+        "name": "pattern is a number",
+        "entry": {
+          "kind": "handler",
+          "pattern": 5
+        },
+        "valid": false
+      },
+      {
+        "name": "empty pattern",
+        "entry": {
+          "kind": "handler",
+          "pattern": ""
+        },
+        "valid": false
+      },
+      {
+        "name": "unknown kind",
+        "entry": {
+          "kind": "webhook",
+          "pattern": "a:*"
+        },
+        "valid": false
+      },
+      {
+        "name": "title is not text",
+        "entry": {
+          "kind": "handler",
+          "pattern": "a:*",
+          "title": {
+            "x": 1
+          }
+        },
+        "valid": false
+      },
+      {
+        "name": "negative count",
+        "entry": {
+          "kind": "flow-wait",
+          "pattern": "a:*",
+          "count": -1
+        },
+        "valid": false
+      },
+      {
+        "name": "fractional count",
+        "entry": {
+          "kind": "flow-wait",
+          "pattern": "a:*",
+          "count": 1.5
+        },
+        "valid": false
+      },
+      {
+        "name": "not an object",
+        "entry": "handler",
+        "valid": false
+      },
+      {
+        "name": "null",
+        "entry": null,
+        "valid": false
+      },
+      {
+        "name": "an array",
+        "entry": [],
+        "valid": false
+      }
+    ]
+  },
+  "internalFlag": {
+    "about": "`GET /events/stats?internal=<v>`: absent is true; 0 and false leave the declared internal types out of `types` (totals unchanged), 1 and true keep them; anything else (including an empty value, other cases and a repeated parameter) is 400 invalid_request.",
+    "cases": [
+      {
+        "query": "",
+        "status": 200
+      },
+      {
+        "query": "internal=0",
+        "status": 200
+      },
+      {
+        "query": "internal=1",
+        "status": 200
+      },
+      {
+        "query": "internal=true",
+        "status": 200
+      },
+      {
+        "query": "internal=false",
+        "status": 200
+      },
+      {
+        "query": "internal=yes",
+        "status": 400
+      },
+      {
+        "query": "internal=",
+        "status": 400
+      },
+      {
+        "query": "internal=TRUE",
+        "status": 400
+      },
+      {
+        "query": "internal=2",
+        "status": 400
+      },
+      {
+        "query": "internal=0&internal=1",
+        "status": 400
+      }
+    ]
+  },
+  "routeRules": {
+    "about": "Who may do what after the third round (contract 32). `events:operate` is also refused to an anonymous caller on a server without sign-in (unless anonymous admin is allowed). Every attempt, allowed or refused, is audited with the group (or id) cleaned of control, bidirectional and zero-width characters and cut to 200 characters (64 for an id).",
+    "cases": [
+      {
+        "route": "GET /events/scheduled",
+        "needs": "events:admin",
+        "note": "every row, with data and requestedBy, one paged query; the command `events scheduled` the same"
+      },
+      {
+        "route": "DELETE /events/scheduled/{id}",
+        "needs": "events:operate",
+        "note": "and the caller could see the row (its audience) or holds events:admin; else 404 unknown_scheduled"
+      },
+      {
+        "route": "POST /events/dead-letters/replay",
+        "needs": "events:operate",
+        "note": "body {group, ids?, confirm?, before?}; the command `events replay --group g --id x | --all`"
+      },
+      {
+        "route": "POST /events/dead-letters/discard",
+        "needs": "events:operate",
+        "note": "same; the command `events discard ... --yes`"
+      },
+      {
+        "route": "POST /events/groups/{group}/dead-letters/replay-all",
+        "needs": "events:operate"
+      }
+    ],
+    "deadLetterActions": {
+      "about": "`POST /events/dead-letters/replay|discard` with `{group}`: with `ids` (a non-empty list of text) it acts on those letters; without ids it is the group's replay-all/discard-all. Answers `{replayed|discarded: n}` for ids and `{replayed|discarded: n, more, before}` for all.",
+      "cases": [
+        {
+          "name": "system group without confirm",
+          "status": 409,
+          "code": "confirm_required"
+        },
+        {
+          "name": "system group with confirm=<group>",
+          "status": 200
+        },
+        {
+          "name": "501 ids",
+          "status": 400,
+          "code": "too_many_ids"
+        },
+        {
+          "name": "ids is not a list of text",
+          "status": 400,
+          "code": "invalid_request"
+        },
+        {
+          "name": "no group",
+          "status": 400,
+          "code": "group_required"
+        },
+        {
+          "name": "unknown group or an instance.* group",
+          "status": 404,
+          "code": "unknown_group"
+        },
+        {
+          "name": "events:admin without events:operate",
+          "status": 403
+        },
+        {
+          "name": "anonymous caller on a server without sign-in",
+          "status": 403
+        }
+      ]
+    }
+  }
+}

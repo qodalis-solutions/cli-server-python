@@ -101,13 +101,13 @@ class TestTheSystemRule:
             "qodalis-cli-server-plugin-metrics", "qodalis-cli-flows", "qodalis-cli-evil", "qodalis-cli-server-plugin-",
         )] == [True, False, False, True, True, True, False, False, False, False, False, False, False]
 
-    def test_every_plugin_of_this_repo_is_in_the_official_list_and_nothing_else_is(self):
+    def test_every_plugin_of_this_repo_is_in_the_official_list(self):
         import pathlib
 
         from qodalis_cli_server_abstractions.events import OFFICIAL_PLUGIN_IDS
 
         folders = {p.name for p in (pathlib.Path(__file__).resolve().parent.parent / "plugins").iterdir() if p.is_dir()}
-        assert folders == set(OFFICIAL_PLUGIN_IDS)
+        assert folders <= set(OFFICIAL_PLUGIN_IDS)  # the list is shared with Node, which also has users-postgres
 
     def test_a_subscription_says_system_only_when_its_source_may_and_a_title_is_kept_for_anyone(self):
         cli = server()

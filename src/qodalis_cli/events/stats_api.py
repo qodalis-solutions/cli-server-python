@@ -203,6 +203,8 @@ async def event_stats(ctx: StatsContext, query: Mapping[str, Any]) -> dict:
     n_types = _limit_of(query.get("types"), "types", 10, 100)
     n_subs = _limit_of(query.get("subscribers"), "subscribers", 10, 100)
     # ``?internal=0|false`` leaves the declared internal types out of ``types`` (the totals still count them)
+    if hasattr(query, "getlist") and len(query.getlist("internal")) > 1:
+        raise StatsLookupError(400, "invalid_request", "internal must be 0, 1, true or false")
     include_internal = _flag_of(query.get("internal"), "internal")
     raw_copy = query.get("copy")
     copy = raw_copy if isinstance(raw_copy, str) and raw_copy else None
