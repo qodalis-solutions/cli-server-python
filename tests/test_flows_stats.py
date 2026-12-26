@@ -48,6 +48,7 @@ def run_record(r: dict[str, Any]) -> dict[str, Any]:
         "hops": 0, "cancelRequested": False, "startedBy": None, "createdAt": r["createdAt"], "startedAt": r["startedAt"], "completedAt": r["completedAt"],
         "waitSince": r["waitSince"], "wakeAt": None, "trigger": {"kind": "manual"}, "input": {}, "state": {"tokens": [], "vars": {}, "steps": {}, "visits": {}, "stepCount": 0},
         "output": None, "draftDefinition": None, "dedupKey": None, "claimToken": None, "leaseUntil": None,
+        **({"debug": True} if r.get("debug") else {}),
     }
 
 
@@ -58,8 +59,8 @@ def service_over(store: Any, now: str) -> FlowsService:
     return FlowsService(store, registry, RecordingBus(), Permissions(), clock=lambda: clock)
 
 
-async def seed(store: Any, runs: list[dict[str, Any]]) -> None:
-    for f in VECTORS["flows"]:
+async def seed(store: Any, runs: list[dict[str, Any]], flows: Any = None) -> None:
+    for f in flows if flows is not None else VECTORS["flows"]:
         await store.insert_flow(flow_record(f["id"], f["name"], f["enabled"]))
     await store.insert_runs([run_record(r) for r in runs])
 
@@ -74,6 +75,16 @@ async def store(request):
     await sql.ready()
     yield sql
     await close_db(db)
+
+
+RULES = [pytest.param(sc, c, id=f"{sc['name']}: {c['range']}") for sc in VECTORS["rules"] for c in sc["cases"]]
+
+
+@pytest.mark.parametrize("scenario,case", RULES)
+async def test_the_rules_of_the_review_on_the_store(store, scenario, case):
+    await seed(store, scenario["runs"], scenario["flows"])
+    answer = await service_over(store, scenario["now"]).stats(reader, {"range": case["range"]})
+    assert json.loads(json.dumps(answer)) == case["expected"]
 
 
 CASES = [pytest.param(c, id=f"{c['range']}{'-noRuns' if c.get('noRuns') else ''}") for c in VECTORS["cases"]]
