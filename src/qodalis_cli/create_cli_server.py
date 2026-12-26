@@ -710,6 +710,9 @@ class CliServerResult:
         dispose = getattr(plugin, "dispose", None)
         if callable(dispose):
             self.restart.on_shutdown(f"plugin {prefix or type(plugin).__name__}", dispose)
+        # A plugin that stops takes its registered local caches (contract 35.4) off the Cache tab
+        if self.cache is not None:
+            self.restart.on_shutdown(f"plugin {prefix or type(plugin).__name__} caches", lambda: self.cache.unregister_owner(plugin_source))
 
         console_prefix = _new_or_old(plugin, "console_prefix", "dashboard_prefix")
         console_app = _new_or_old(plugin, "console_app", "dashboard_app")

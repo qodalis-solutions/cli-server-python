@@ -24,6 +24,7 @@ from qodalis_cli_server_abstractions.cache import (
     CliCacheStats,
     CliCacheStored,
     CliCacheStoreStats,
+    CliLocalCacheRegistration,
     CacheChange,
     MemoryCacheStore,
     cache_invalidation_events,
@@ -40,6 +41,9 @@ RESERVED_NAMESPACES: dict[str, tuple] = {
     "users": ("users", "qodalis-cli-server-plugin-users", "qodalis_cli_users"),
     "http": (),
 }
+
+#: ``<plugin>.<what>``
+_REGISTERED_NAME = re.compile(r"^[a-z0-9][a-z0-9_-]*\.[a-z0-9][a-z0-9._-]*$", re.IGNORECASE)
 
 #: What a failed ``lock()`` answers (``None`` means another holder has it).
 _LOCK_FAILED: Any = object()
@@ -92,10 +96,14 @@ class CliCache:
         self._generations: dict[str, int] = {}
         self._global_generation = 0
         self._namespace_owners: dict[str, str] = {}
+        #: The caches plugins keep in their own process and registered (contract 35.4), by name: ``(registration, owner)``; one table for the cache and its ``local``
+        self._registrations: dict[str, tuple] = {}
         self._tasks: set = set()
         self.local: Optional["CliCache"] = (
             CliCache(MemoryCacheStore(max_entries=5000, max_bytes=16 * 1024 * 1024, now=now), default_ttl=default_ttl, max_entry_bytes=max_entry_bytes, now=now, make_local=False) if make_local else None
         )
+        if self.local is not None:
+            self.local._registrations = self._registrations
         self.store = store
         store.eviction_listener = self._on_eviction
 
@@ -473,12 +481,62 @@ class CliCache:
         if current is not None and current != owner:
             raise ValueError(f"the cache namespace {name} is used by {current} and {owner}: give one of the plugins another id")
         self._namespace_owners[name] = owner
-        return self.namespace(name)
+        return self.namespace(name, owner)
 
-    def namespace(self, name: str) -> "CliCacheView":
+    def namespace(self, name: str, owner: Optional[str] = None) -> "CliCacheView":
         if cache_key_problem(name) or ":" in name:
             raise ValueError("a namespace is text without `:` or control characters")
-        return CliCacheView(self, f"{name}:")
+        return CliCacheView(self, f"{name}:", owner)
+
+    # ------------------------------------------------------------------ registered local caches (contract 35.4)
+
+    def register_local(self, registration: CliLocalCacheRegistration, owner: Optional[str] = None) -> Callable[[], None]:
+        """A cache a plugin keeps in its own process.  ``owner`` (the plugin's source) lets the host drop its registrations when the plugin stops."""
+        name = registration.name
+        if not isinstance(name, str) or not _REGISTERED_NAME.match(name):
+            raise ValueError("the name of a registered cache is <plugin>.<what>")
+        if name in self._registrations:
+            raise ValueError(f"the cache {name} is already registered")
+        entry = (registration, owner)
+        self._registrations[name] = entry
+
+        def unregister() -> None:
+            if self._registrations.get(name) is entry:
+                del self._registrations[name]
+
+        return unregister
+
+    def unregister_owner(self, owner: str) -> None:
+        """Drops what a plugin registered (it stopped)."""
+        for name, (_, o) in list(self._registrations.items()):
+            if o == owner:
+                del self._registrations[name]
+
+    def registered(self, name: str) -> Optional[CliLocalCacheRegistration]:
+        found = self._registrations.get(name)
+        return found[0] if found else None
+
+    def registered_stats(self) -> list:
+        """The numbers of the registered caches, sorted by name; one whose ``stats()`` raises is listed with zeros.  Never keys or values."""
+
+        def count(n: Any) -> int:
+            return int(n) if isinstance(n, (int, float)) and not isinstance(n, bool) and n == n and n not in (float("inf"),) and n >= 0 else 0
+
+        out = []
+        for name, (r, _) in sorted(self._registrations.items()):
+            try:
+                numbers = r.stats()
+                if not isinstance(numbers, dict):
+                    numbers = None
+            except Exception:  # noqa: BLE001
+                numbers = None
+            row = {"id": r.name, "kind": "registered", "title": r.title, "plugin": name[:name.index(".")], "shared": False, "lists": False,
+                   "entries": count((numbers or {}).get("entries")), "bytes": count((numbers or {}).get("bytes")), "hits": count((numbers or {}).get("hits")),
+                   "misses": count((numbers or {}).get("misses")), "evictions": 0, "canClear": callable(r.clear)}
+            if numbers is None:
+                row["unavailable"] = True
+            out.append(row)
+        return out
 
     @staticmethod
     def _listen(bus: Any, sub: dict) -> Callable[[], None]:
@@ -589,7 +647,7 @@ class CliCache:
             if limits:
                 row["maxEntries"], row["maxBytes"] = limits[0], limits[1]
             out.append({**row, "hits": hits, "misses": misses, "evictions": evictions})
-        return out
+        return [*out, *self.registered_stats()]
 
     async def statistics(self) -> CliCacheStats:
         stored: CliCacheStoreStats = await self._guard(lambda: self.store.stats(), CliCacheStoreStats())
@@ -672,8 +730,8 @@ class CliCache:
 class CliCacheView:
     """A namespace of the cache: its keys, prefixes and tags carry ``name:`` in front."""
 
-    def __init__(self, root: CliCache, prefix: str) -> None:
-        self._root, self._prefix = root, prefix
+    def __init__(self, root: CliCache, prefix: str, owner: Optional[str] = None) -> None:
+        self._root, self._prefix, self._owner = root, prefix, owner
 
     def _options(self, options: Optional[CliCacheOptions]) -> Optional[CliCacheOptions]:
         if options is None or (not options.tags and not options.tags_from):
@@ -705,7 +763,7 @@ class CliCacheView:
         return await self._root.delete_by_prefix(self._prefix + prefix)
 
     def namespace(self, name: str) -> "CliCacheView":
-        return CliCacheView(self._root, f"{self._prefix}{name}:")
+        return CliCacheView(self._root, f"{self._prefix}{name}:", self._owner)
 
     def invalidate_on(self, pattern: str, tags: Callable[[Any], list], title: Optional[str] = None) -> Callable[[], None]:
         return self._root.invalidate_on(pattern, tags, self._prefix, title)
@@ -715,7 +773,10 @@ class CliCacheView:
 
     @property
     def local(self) -> "CliCacheView":
-        return CliCacheView(self._root.local, self._prefix)
+        return CliCacheView(self._root.local, self._prefix, self._owner)
+
+    def register_local(self, registration: CliLocalCacheRegistration) -> Callable[[], None]:
+        return self._root.register_local(registration, self._owner)
 
 
 ICliCacheView = CliCacheView
@@ -764,3 +825,6 @@ class CliCachePluginService:
         if name in RESERVED_NAMESPACES:
             raise ValueError(f"the cache namespace {name} is reserved for the server")
         return self._root.namespace(name)
+
+    def register_local(self, registration: CliLocalCacheRegistration) -> Callable[[], None]:
+        return self._root.register_local(registration)
