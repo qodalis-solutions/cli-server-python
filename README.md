@@ -619,10 +619,16 @@ and `invalidate_on` is unchanged.  With the memory events transport there is not
 `cache.register_local(CliLocalCacheRegistration(name, title, stats, clear=None))` (`stats` answers `{"entries", "bytes"?, "hits"?, "misses"?}`, `clear` may be a coroutine function; `name` is
 `<plugin>.<what>`, one per name; it returns the function that unregisters it, and the host drops a plugin's registrations when it stops). `GET /cache/stats` lists them in `stores` with
 `kind: "registered"`, `title`, `plugin`, `canClear` (and `unavailable: true` with zeros when `stats()` raises), never keys or values; they are this copy's numbers and cannot be chosen with
-`?store=`. One with a `clear` is emptied with `POST /cache/clear {"registered": "<name>"}` (answers `{deleted}`, the entries it held less the ones it holds) or
+`?store=`. One with a `clear` is emptied with `POST /cache/clear {"registered": "<name>"}` (answers `{cleared: true, copy, deleted}`: the copy cleared and the entries it held less the ones it holds) or
 `cache clear --registered <name> --yes`; both need `cache:manage`, are audited (`cache.clear`, "registered <name> (this copy only)") and touch this copy only. `cache stats` prints them
 under "Kept in this process". Registered by the server's own plugins: `flows.compiled-graphs`, `flows.expressions`, `events-database.groups` (stats only: the plugin passes the function,
 the events code never calls the cache) and `docker.folder-checks`.
+
+**Private namespaces** (contract 36). `cache.namespace("vault", private=True)` declares a namespace (and every namespace inside it) private: `GET /cache/entry`, `cache get` and the Console show its
+entries' key, size, expiry and tags, never the value (`private: true`; the keys list marks them). The flows plugin keeps the results of cached steps in the private namespace `flows.steps`. The value is stored
+as it was produced (a masked value would break the steps that use it): with a Redis store it is at rest there like any cached answer, so keep that Redis where only the server can reach it.
+
+**A lost announcement is visible.** When `cache:invalidated` cannot be published, the cache logs a warning (once a minute) and counts it: `announceFailures` in `GET /cache/stats`.
 
 **Stores.** The default is memory (bounded, least recently used out first). The `qodalis-cli-server-plugin-cache-redis` plugin keeps the cache in Redis
 (`redis`) or in Redis with a small memory in front that the other copies empty through the event `cache:invalidated` (`hybrid`, the default mode; use a
@@ -635,8 +641,8 @@ with `Authorization`, `Cookie`, `X-Api-Key` or a signed-in caller, nor an answer
 
 **What uses it.** The users plugin keeps who a session or token is on `cache.local` for `principal_cache_seconds` (0 to 60, default 10, 0 turns it off);
 the Plugin store's lists (`admin:marketplace:*`, 300 s, `?refresh=1` honoured at most once every 10 s), a data source's schema
-(`data-explorer:schema:<source>`, 600 s), the weather answers (10 min), the last update check (`admin:updates`, twice the check interval: one copy checks and
-the others read, `<data_dir>/updates.json` stays as the cold start), `GET /flows/stats` (`flows:stats:<range>`, 10 s, tag `flows:stats`) and, on `cache.local` because they are
+(`data-explorer:schema:<source>`, 600 s), the weather answers (10 min), the last update check (`admin:updates`, twice the check interval: one copy checks under the cache's lock `admin:updates-check` (60 s), without deleting the kept result first, and
+the others read; a failed check is not stored, `<data_dir>/updates.json` stays as the cold start), `GET /flows/stats` (`flows:stats:<range>`, 10 s, tag `flows:stats`) and, on `cache.local` because they are
 about this machine, the attention list (`attention:items`, 30 s) and the docker compose-version check (`docker:compose-check:*`, 60 s).
 
 **API and terminal.** Permissions `cache:read` (stats, keys) and `cache:manage` (values, clear). `GET /api/v1/qcli/cache/stats`, `/keys`, `/entry`,
@@ -1097,7 +1103,12 @@ when it implements the writer and the caller holds `config:write`; its `storage`
   copy, the core's stored providers and the Console plugins' settings (admin plugin) read the named section again from the store and run its `apply` as a
   local save does; a copy ignores its own event.  A section that cannot be read or applied keeps its old value, logs a warning and fails the health entry
   `config:reload` until a later reload of it works.  The subscription is a system one titled "Reloads changed settings" (source `core`, and the admin
-  plugin's for `console-plugins`) in `GET /events/subscribers`.
+  plugin's for `console-plugins`) in `GET /events/subscribers`.  **A reload never puts an older value over a newer one**: reloads and saves of one section run
+  one at a time, and a snapshot is applied only when its version is newer than the one the copy holds.  **Settings catch up**: a failed reload is tried again after
+  5 s, 10 s, 20 s ... at most 5 minutes, until it works, and every 5 minutes each copy compares the versions of its sections with the store (one query for all
+  sections when the store has `versions(sections)`: the database, Redis, memory and JSON file stores do; a store without it makes the copy read every section) and
+  reloads the ones that are behind, so a lost `config:changed` is repaired; `config:reload` fails while a section is behind.  `CliServerConfigOptions(catch_up={...})`
+  (`retry_base_ms`, `retry_max_ms`, `check_interval_ms`) is for tests.
 - **MCP** (when `mcp` is on): `config_list` (the default store, providers with their `storage` and `store`, and section summaries) and `config_get` (`provider`, `section?`, `key?`), read-only, need
   `config:read`; `config_set` (`provider`, `section`, `changes`, `version?`) needs `config:write` and is not
   read-only, so the MCP client's `QCLI_READ_ONLY` and the endpoint's own `CliMcpOptions(read_only=True)` hide and
