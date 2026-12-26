@@ -119,6 +119,9 @@ class CliDatabasesPlugin:
         services = getattr(getattr(server, "builder", None), "plugin_services", None)
         if services is not None and not services.has("databases"):
             services.set("databases", self.databases)
+        if services is not None:
+            # Each database is listed in the health list (``databases:<name>``, contract 37)
+            self.databases.set_health_services(services)
         bus = getattr(server, "event_bus", None)
         if self.databases.event_bus is None and bus is not None:
             self.databases.event_bus = bus
