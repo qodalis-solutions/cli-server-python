@@ -111,6 +111,10 @@ class CliDockerPlugin:
         and the exec WebSocket joins the server's own sockets (the versioned and the unversioned path)."""
         if self.event_bus is None:
             self.event_bus = getattr(server, "event_bus", None)
+        services = getattr(getattr(server, "builder", None), "plugin_services", None)
+        if services is not None:
+            # Each Docker host is listed in the health list (``docker:<host>``, contract 37)
+            self.service.set_health_services(services)
         self.service.start_sampler()  # a no-op without a running loop: the first request starts it
         app = getattr(server, "app", None)
         options = getattr(server, "options", None)

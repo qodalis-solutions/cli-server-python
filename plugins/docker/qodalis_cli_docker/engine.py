@@ -284,6 +284,8 @@ class EngineClient:
         self._endpoint = parse_endpoint(config)
         self._tls_context: Optional[ssl.SSLContext] = None
         self._tls_stamp: Any = None
+        #: The health list watches the host (contract 37): ``ok`` when the engine answered (any status), ``failing`` when it could not be reached.
+        self.reach: Any = None
 
     @property
     def display(self) -> str:
@@ -348,7 +350,14 @@ class EngineClient:
     def unreachable(self, err: BaseException) -> DockerError:
         if isinstance(err, DockerError):
             return err
-        return DockerError(502, f"cannot reach Docker at {self.name}: {network_message(err)}")
+        unreachable = DockerError(502, f"cannot reach Docker at {self.name}: {network_message(err)}")
+        if self.reach is not None:
+            self.reach.failing(str(unreachable))
+        return unreachable
+
+    def _answered(self) -> None:
+        if self.reach is not None:
+            self.reach.ok()
 
     def _head_bytes(self, method: str, path: str, query: Optional[Mapping[str, Any]], body: Any, extra: Optional[Mapping[str, str]] = None) -> bytes:
         headers = {"Host": "docker", "Connection": "close", "User-Agent": "qodalis-cli-docker"}
@@ -399,6 +408,7 @@ class EngineClient:
             writer.write(self._head_bytes(method, path, query, body, headers))
             await writer.drain()
             head = await _read_head(reader)
+            self._answered()
             if not 200 <= head.status < 300 and not (head.status == 304 and allow_304):
                 raise await self._refusal(reader, head)
             pieces: list[bytes] = []
@@ -449,6 +459,7 @@ class EngineClient:
             writer.write(self._head_bytes(method, path, query, body, headers))
             await writer.drain()
             head = await _read_head(reader)
+            self._answered()
             if not 200 <= head.status < 300:
                 raise await self._refusal(reader, head)
             return EngineStream(reader, writer, head)
@@ -471,6 +482,7 @@ class EngineClient:
             writer.write(self._head_bytes("POST", path, None, body, {"Connection": "Upgrade", "Upgrade": "tcp"}))
             await writer.drain()
             head = await _read_head(reader)
+            self._answered()
             if head.status != 101:
                 raise await self._refusal(reader, head)
             return EngineUpgrade(reader, writer)
