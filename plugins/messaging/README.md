@@ -101,3 +101,7 @@ Event `messaging:status` `{id, channel, status}` (audience `messaging:read`). Au
 
 `tests/test_messaging_*.py` (memory and SQLite). `MESSAGING_TEST_PG`, `MESSAGING_TEST_MYSQL` and `MESSAGING_TEST_MSSQL` (connection
 strings) add the real databases to the store matrix; every test gets tables of its own and drops them.
+
+## Health
+
+Every provider that reaches outside the process (every type but `console` and `capture`) is listed in the server's health list at start as `messaging:<provider id>` (name `Messaging: <id>`, description `<type> provider`): `unknown` until its first send, `ok` after a send the provider accepted, `failing` after a temporary error (a permanent one is about the message, not the provider). The entry leaves the list when the provider is deleted or the plugin stops.
