@@ -44,6 +44,31 @@ def test_create_edit_validate_publish_run_versions_duplicate_enable_disable_dele
         assert r.api("get", f"/{id_}").status_code == 404
 
 
+def test_get_stats_the_answer_400_for_a_bad_range_and_the_route_is_not_taken_for_a_flow_id() -> None:
+    with rig({"reader": ["flows:read"], "nobody": []}) as r:
+        id_ = r.api("post", "", "root", {"name": "f", "definition": HELLO}).json()["id"]
+        r.api("post", f"/{id_}/publish", "root", {})
+        r.finished(r.api("post", f"/{id_}/run", "root", {"input": {"name": "Ana"}}).json()["runId"], "root")
+        stats = r.api("get", "/stats", "reader")
+        assert stats.status_code == 200
+        body = stats.json()
+        assert body["range"] == "24h" and body["bucketSeconds"] == 3600 and body["flows"] == {"total": 1, "enabled": 0}
+        assert body["runs"]["total"] == 1 and body["runs"]["completed"] == 1 and body["runs"]["active"] == 0 and body["durationMs"]["sample"] == 1
+        assert len(body["buckets"]) == 24
+        assert [(t["flowId"], t["flowName"], t["runs"], t["failed"]) for t in body["topFlows"]] == [(id_, "f", 1, 0)]
+        assert r.api("get", "/stats?range=1h", "reader").json()["bucketSeconds"] == 60
+        assert len(r.api("get", "/stats?range=7d", "reader").json()["buckets"]) == 168
+        bad = r.api("get", "/stats?range=2h", "reader")
+        assert bad.status_code == 400 and bad.json()["error"] == "invalid_field" and bad.json()["field"] == "range"
+        assert r.api("get", "/stats?range=a&range=b", "reader").status_code == 400
+        assert r.api("get", "/stats?range=1h&range=24h", "reader").status_code == 400  # a repeated parameter is no range, even of valid values
+        assert r.api("get", "/stats", "nobody").status_code == 403
+        assert r.api("get", "/stats?range=2h", "nobody").status_code == 403  # forbidden before invalid
+        # the route comes before /{id}: GET /stats is the stats, not the flow named "stats"
+        r.api("post", "", "root", {"name": "stats", "definition": HELLO})
+        assert "buckets" in r.api("get", "/stats", "reader").json()
+
+
 def test_every_route_is_refused_without_its_permission() -> None:
     with rig({"reader": ["flows:read"], "runner": ["flows:read", "flows:run"], "nobody": []}) as r:
         made = r.api("post", "", "root", {"name": "f", "definition": HELLO})
@@ -52,6 +77,7 @@ def test_every_route_is_refused_without_its_permission() -> None:
         run = r.api("post", f"/{id_}/run", "root", {}).json()["runId"]
         denied = [
             ("get", "", "nobody", None), ("get", "/steps", "nobody", None), ("get", f"/{id_}", "nobody", None), ("get", "/runs", "nobody", None),
+            ("get", "/stats", "nobody", None),
             ("post", "", "reader", {"name": "g"}), ("put", f"/{id_}", "reader", {"title": "x", "expectedRevision": 1}), ("delete", f"/{id_}", "reader", None),
             ("post", f"/{id_}/duplicate", "reader", {"name": "g"}), ("post", f"/{id_}/publish", "reader", {}), ("post", f"/{id_}/enable", "reader", None),
             ("post", f"/{id_}/disable", "reader", None), ("post", f"/{id_}/versions/1/restore", "reader", None), ("post", f"/{id_}/run", "reader", {}),
