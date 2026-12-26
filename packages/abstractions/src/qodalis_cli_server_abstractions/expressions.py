@@ -27,6 +27,8 @@ __all__ = [
     "MAX_EXPRESSION_LENGTH",
     "check_expression",
     "check_template",
+    "clear_expression_caches",
+    "expression_cache_stats",
     "compact_json",
     "evaluate",
     "expression_roots",
@@ -399,14 +401,30 @@ class _Parser:
 # Parse and cache
 
 _cache: "OrderedDict[str, Node]" = OrderedDict()
+_parse_hits = 0
+_parse_misses = 0
+
+
+def expression_cache_stats() -> dict:
+    """What the parse caches hold (parsed expressions and templates) and how often they answered; for the Cache tab, never the text."""
+    return {"entries": len(_cache) + len(_template_cache), "hits": _parse_hits, "misses": _parse_misses}
+
+
+def clear_expression_caches() -> None:
+    """Empties the parse caches (they fill again on use)."""
+    _cache.clear()
+    _template_cache.clear()
 
 
 def parse_expression(source: str) -> Node:
     """Parses an expression (a small LRU keeps the last 1000).  Raises :class:`FlowExpressionError`."""
+    global _parse_hits, _parse_misses
     hit = _cache.get(source)
     if hit is not None:
+        _parse_hits += 1
         _cache.move_to_end(source)
         return hit
+    _parse_misses += 1
     if utf16_length(source) > MAX_EXPRESSION_LENGTH:
         raise FlowExpressionError("expression_limit", f"the expression is longer than {MAX_EXPRESSION_LENGTH} characters", 1)
     src = _Source(source)
@@ -828,10 +846,13 @@ _template_cache: "OrderedDict[str, tuple[list[tuple[Optional[str], Optional[Node
 def parse_template(template: str) -> tuple[list[tuple[Optional[str], Optional[Node]]], bool]:
     """Splits a string at its ``{{ expr }}`` placeholders and parses each; errors carry positions in the whole string.  Answers the
     parts (``(text, None)`` or ``(None, node)``) and whether the whole string is exactly one placeholder."""
+    global _parse_hits, _parse_misses
     hit = _template_cache.get(template)
     if hit is not None:
+        _parse_hits += 1
         _template_cache.move_to_end(template)
         return hit
+    _parse_misses += 1
     parts: list[tuple[Optional[str], Optional[Node]]] = []
     text: list[str] = []
     i = 0

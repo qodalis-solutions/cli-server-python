@@ -42,6 +42,13 @@ class _TransportPlugin:
         self.router = APIRouter()
         self.event_transport = transport
 
+    def set_cache(self, cache: Any) -> None:
+        """The cache the server gives the plugin: the transport's group rows are shown on the Cache tab, stats only (contract 35.4).  The transport never calls the
+        cache itself: the plugin passes the function that reads its numbers."""
+        from qodalis_cli_server_abstractions.cache import CliLocalCacheRegistration
+
+        cache.register_local(CliLocalCacheRegistration("events-database.groups", "Event group rows", self.event_transport.group_row_stats))
+
 
 async def create_plugin(context: Any) -> Any:
     provider = await context.settings(title="Events on a database", description="The database the server's events travel over", settings=settings())
