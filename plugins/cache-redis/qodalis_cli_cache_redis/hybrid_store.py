@@ -13,7 +13,15 @@ import time
 from dataclasses import replace
 from typing import Any, Awaitable, Callable, Optional
 
-from qodalis_cli_server_abstractions.cache import CACHE_INVALIDATED_EVENT, CliCacheStored, CliCacheStoreHost, CliCacheStoreStats
+from qodalis_cli_server_abstractions.cache import (
+    CACHE_INVALIDATED_EVENT,
+    CacheChange,
+    CliCacheStored,
+    CliCacheStoreHost,
+    CliCacheStoreStats,
+    cache_invalidation_events,
+    cache_invalidation_targets,
+)
 from qodalis_cli_server_abstractions.events import CliEventSubscribeOptions
 
 from .redis_store import RedisCacheStore
@@ -63,9 +71,8 @@ class HybridCacheStore:
             if event.data.get("origin") == self._instance_id:
                 return
 
-            def names(value: Any) -> list:
-                return [x for x in value if isinstance(x, str)] if isinstance(value, list) else []
-
+            # The same reading of the event as the cache service's: keys, tags and prefixes (``all`` is the namespace's prefix)
+            keys, tags, prefixes = cache_invalidation_targets(event.data)
             self._drops += 1
             pending = event.data.get("pending") is True
             until = self._now() + PENDING_REMOTE_MS
@@ -76,13 +83,13 @@ class HybridCacheStore:
                 else:
                     self._remote_pending[kind].pop(target, None)
 
-            for key in names(event.data.get("keys")):
+            for key in keys:
                 note("keys", key)
                 await self.front.delete(key)
-            for tag in names(event.data.get("tags")):
+            for tag in tags:
                 note("tags", tag)
                 await self.front.delete_by_tag(tag)
-            for prefix in names(event.data.get("prefixes")):
+            for prefix in prefixes:
                 note("prefixes", prefix)
                 await self.front.delete_by_prefix(prefix)
             self._drops += 1
@@ -103,10 +110,11 @@ class HybridCacheStore:
 
     async def _announce(self, **change: Any) -> None:
         if self._bus is not None:
-            try:
-                await self._bus.publish(CACHE_INVALIDATED_EVENT, {"origin": self._instance_id, **change})
-            except Exception:  # noqa: BLE001
-                pass
+            for data in cache_invalidation_events(self._instance_id, CacheChange(**change)):
+                try:
+                    await self._bus.publish(CACHE_INVALIDATED_EVENT, data)
+                except Exception:  # noqa: BLE001
+                    pass
 
     def _is_pending(self, key: str, tags: Optional[list] = None) -> bool:
         if key in self.pending["keys"] or any(t in self.pending["tags"] for t in (tags or [])):

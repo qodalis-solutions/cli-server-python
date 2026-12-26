@@ -1072,7 +1072,7 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
         await event_bus.start()
         if wanted_cache_backend in ("redis", "hybrid") and cache.store.name != wanted_cache_backend:
             raise RuntimeError(f"cache.backend is {wanted_cache_backend} but no plugin provides that store: mount the cache-redis plugin")
-        await cache.start(instance_id, event_bus.system_view("cache"))
+        await cache.start(instance_id, event_bus.system_view("cache"), transport_shared=lambda: event_bus.transport_name != "memory")
         copies.start()
         remote_logs.start()
         reload_task = asyncio.ensure_future(_reload_custom_types_every_minute())

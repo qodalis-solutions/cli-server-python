@@ -9,8 +9,8 @@ from typing import Any
 
 from fastapi import APIRouter
 
-from qodalis_cli_server_abstractions import CliEventDeclaration, CliPluginEntryInfo, event_fields
-from qodalis_cli_server_abstractions.cache import CACHE_INVALIDATED_EVENT, MemoryCacheStore
+from qodalis_cli_server_abstractions import CliPluginEntryInfo
+from qodalis_cli_server_abstractions.cache import MemoryCacheStore
 from qodalis_cli_server_abstractions.config import CliConfigSettingDefinition, CliConfigValidation
 
 from .hybrid_store import HYBRID_FRONT_ENTRIES, HybridCacheStore
@@ -20,13 +20,8 @@ plugin = CliPluginEntryInfo(id="cache-redis", package="qodalis-cli-server-plugin
 
 order = 40
 
-#: The event the hybrid mode broadcasts (declared here: the server's catalog gets it when the plugin is mounted).
-CACHE_EVENTS = [CliEventDeclaration(
-    type=CACHE_INVALIDATED_EVENT, description="Entries of the cache were deleted or replaced: the other copies drop them from their memory", group="Cache",
-    # The other copies' memory is all it is for: no socket, no flow, and not in the history ring (every write of a busy server is one)
-    audience="internal", triggers=False, history=False, sample={"origin": "instance-1", "keys": ["users:principal:abc"]},
-    schema=event_fields({"origin": "string", "keys": "array", "tags": "array", "prefixes": "array"}),
-)]
+#: The event the hybrid mode broadcasts, ``cache:invalidated``, is declared by the core since contract 35.3 (a store that is not shared announces its deletes with it too).
+CACHE_EVENTS: list[Any] = []
 
 
 def settings() -> list[CliConfigSettingDefinition]:

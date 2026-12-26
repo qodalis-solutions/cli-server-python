@@ -36,6 +36,15 @@ CORE_EVENT_DECLARATIONS: tuple[CliEventDeclaration, ...] = (
         group="Server", audience="internal", triggers=False, history=False,
     ),
     CliEventDeclaration(
+        type="cache:invalidated",
+        description="Entries of the cache were deleted or replaced: the other copies drop them (a store that is not shared announces its explicit deletes, the Redis hybrid its memory in front)",
+        group="Cache",
+        # The other copies' memory is all it is for: no socket, no flow, and not in the history ring (every write of a busy server is one)
+        audience="internal", triggers=False, history=False,
+        sample={"origin": "instance-1", "namespace": "users", "keys": ["users:principal:abc"]},
+        schema=event_fields({"origin": "string", "namespace": "string", "keys": "array", "tags": "array", "prefixes": "array", "all": "boolean", "pending": "boolean"}),
+    ),
+    CliEventDeclaration(
         type="config:changed", description="A setting changed (API, config command or MCP)", group="Config",
         audience={"permission": "config:read"},
         schema=event_fields({"provider": "string", "section": "string", "keys": "array", "version": "string", "requiresRestart": "boolean", "store": "string", "user": "string", "origin": "string"}),
