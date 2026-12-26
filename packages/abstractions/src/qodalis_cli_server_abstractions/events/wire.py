@@ -34,6 +34,8 @@ def event_to_cloud_event(event: CliEvent) -> dict[str, Any]:
     if event.causation_id:
         doc["qclicausationid"] = event.causation_id
     doc["qclihops"] = event.hops
+    if event.requested_at:
+        doc["qclirequestedat"] = event.requested_at
     return doc
 
 
@@ -87,6 +89,8 @@ def cloud_event_to_event(doc: Any) -> tuple[Optional[CliEvent], Optional[str]]:
             audience=CliEventAudience.from_dict(doc.get("qcliaudience")), source=source[len("qcli/"):],
             correlation_id=doc.get("qclicorrelationid") or None, causation_id=doc.get("qclicausationid") or None,
             hops=whole_hops(int(doc["qclihops"])) if doc.get("qclihops") is not None else 0,
+            # A delayed event released later: when it was asked for (contract 28.1); not an ISO time is left out
+            requested_at=doc["qclirequestedat"] if _text(doc.get("qclirequestedat")) and _iso_time(doc["qclirequestedat"]) else None,
         ),
         None,
     )

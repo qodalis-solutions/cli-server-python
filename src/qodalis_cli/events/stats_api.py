@@ -3,6 +3,7 @@ routes and the ``events stats`` command.  Shapes and rounding are the Node serve
 
 from __future__ import annotations
 
+import re
 from typing import Any, Callable, Mapping, Optional
 
 from qodalis_cli_server_abstractions.events import event_subscriber_key, query_event_subscribers
@@ -145,17 +146,30 @@ async def event_stats(ctx: StatsContext, query: Mapping[str, Any]) -> dict:
             total_gauges[name] += g[name]
     t = stats.totals()
     answer = stats_answer([stats.type_row(c) for c in stats.all_types()], rows, {"types": n_types, "subscribers": n_subs})
+    # The delayed events waiting for their time (contract 28.1): per type, and in all
+    scheduled = await _scheduled_counts(ctx.bus)
     return {
         "enabled": True, "instanceId": ctx.bus.instance_id, "instances": instances, "since": iso(stats.since),
         "totals": {
             "published": t["published"], "delivered": t["delivered"], "failed": t["failed"], **total_gauges,
             "socketsSent": stats.sockets_sent, "socketsDropped": stats.sockets_dropped, "connections": ctx.connections(), "rates": t["rates"],
+            "scheduled": sum(scheduled.values()),
         },
-        "types": answer["types"], "subscribers": answer["subscribers"],
+        "types": [{**row, "scheduled": scheduled.get(row["type"], 0)} for row in answer["types"]], "subscribers": answer["subscribers"],
     }
 
 
-def event_stats_history(ctx: StatsContext, query: Mapping[str, Any]) -> dict:
+async def _scheduled_counts(bus: Any) -> dict:
+    counts = getattr(bus, "scheduled_counts", None)
+    if counts is None:
+        return {}
+    try:
+        return await counts()
+    except Exception:  # noqa: BLE001 - the store does not answer: no scheduled numbers
+        return {}
+
+
+async def event_stats_history(ctx: StatsContext, query: Mapping[str, Any]) -> dict:
     """``GET /events/stats/history``."""
     stats = ctx.bus.stats
     if stats is None:
@@ -164,6 +178,9 @@ def event_stats_history(ctx: StatsContext, query: Mapping[str, Any]) -> dict:
     subscriber = query.get("subscriber") if isinstance(query.get("subscriber"), str) and query.get("subscriber") else None
     if type_ and subscriber:
         raise StatsLookupError(400, "invalid_request", "ask for a type or a subscriber, not both")
+    # A flow's or job's numbers are for a caller who may read it: for anyone else its key answers as one that does not exist (contract 30)
+    if subscriber and re.match(r"^(flow|job|flow-wait)~", subscriber) and subscriber not in await _visible_items(ctx):
+        raise StatsLookupError(404, "unknown_subscriber", f"no subscriber {subscriber}")
     kind = "type" if type_ else "subscriber" if subscriber else "total"
     window = history_window(query, _now_seconds(ctx))
     points = stats.history(kind, type_ or subscriber, window)
@@ -187,7 +204,8 @@ async def event_type_stats(ctx: StatsContext, type_: str) -> dict:
     if c is None and not ctx.declared(type_):
         raise StatsLookupError(404, "unknown_type", f"no event type {type_} was published or declared")
     row = stats.type_row(c) if c is not None else {"type": type_, "published": 0, "delivered": 0, "rate": 0}
-    return {"enabled": True, **row, "step": 10, "points": _last_hour(ctx, "type", type_)}
+    scheduled = (await _scheduled_counts(ctx.bus)).get(type_, 0)
+    return {"enabled": True, **row, "scheduled": scheduled, "step": 10, "points": _last_hour(ctx, "type", type_)}
 
 
 async def event_subscriber_stats(ctx: StatsContext, key: str) -> dict:

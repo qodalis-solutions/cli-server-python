@@ -109,6 +109,8 @@ class CliEvent:
     hops: int = 0
     #: Never leaves this process.
     local: bool = False
+    #: Set on a delayed event when it is released: the time the publish was asked for (``timestamp`` is then the release time).  Contract 28.1.
+    requested_at: Optional[str] = None
 
     def to_message(self) -> dict[str, Any]:
         """The flat wire object: ``type``, ``timestamp`` and the data fields (never the envelope: a data field such as
@@ -130,6 +132,8 @@ class CliEvent:
         out["hops"] = self.hops
         if self.local:
             out["local"] = True
+        if self.requested_at:
+            out["requestedAt"] = self.requested_at
         return out
 
     @staticmethod
@@ -139,6 +143,7 @@ class CliEvent:
             audience=CliEventAudience.from_dict(value.get("audience")), id=value["id"], source=value.get("source") or "core",
             correlation_id=value.get("correlationId") or None, causation_id=value.get("causationId") or None,
             hops=whole_hops(value.get("hops")), local=value.get("local") is True,
+            requested_at=value.get("requestedAt") if isinstance(value.get("requestedAt"), str) and value.get("requestedAt") else None,
         )
 
 
@@ -156,10 +161,21 @@ class CliEventPublishOptions:
     #: The time of the event is the server's: a ``timestamp`` inside ``data`` is not honoured.  Set for what a person or a flow hands over
     #: (``events publish``, the HTTP route, a ``publish_event`` step); server code that publishes its own time leaves it out (contract 21.3).
     server_time: bool = False
+    #: Deliver the event at this time, an ISO 8601 time with a zone at most 7 days ahead (earlier than now: at once).  The event waits in the scheduled
+    #: events store and is published as an ordinary event when due (contract 28.1).  Not with ``local``.
+    not_before: Optional[str] = None
+    #: Set by the bus when it releases a scheduled event: the time it was asked for.
+    requested_at: Optional[str] = None
+    #: A delayed event's owner: the user name of the signed-in person or token that asked.  At most 500 scheduled events per owner (contract 30); code that
+    #: schedules leaves it out.
+    requested_by: Optional[str] = None
 
 
 #: Limits the bus checks before a transport sees an event (contract 21.3).
 CLI_EVENT_LIMITS = {"type": 200, "id": 64, "source": 100, "dataBytes": 256 * 1024}
+
+
+_CONTROL_CHARACTERS = re.compile("[\u0000-\u001f\u007f-\u009f]")
 
 
 def cli_event_limit_problem(type: str, data: Optional[dict], options: Any = None) -> Optional[str]:  # noqa: A002
@@ -167,6 +183,9 @@ def cli_event_limit_problem(type: str, data: Optional[dict], options: Any = None
     answer 400 ``invalid_event``.  ``options`` may be anything with ``id`` and ``source`` attributes."""
     if len(type) > CLI_EVENT_LIMITS["type"]:
         return f"the event type is longer than {CLI_EVENT_LIMITS['type']} characters"
+    # A type is printed in terminals and tables: no control characters (contract 30)
+    if _CONTROL_CHARACTERS.search(type):
+        return "the event type contains control characters"
     event_id = getattr(options, "id", None)
     if event_id is not None and len(event_id) > CLI_EVENT_LIMITS["id"]:
         return f"the event id is longer than {CLI_EVENT_LIMITS['id']} characters"
@@ -316,6 +335,7 @@ def create_cli_event(
         type=type, timestamp=utc_timestamp() if o.server_time else _to_iso_timestamp(stamp), data=fields,
         audience=audience or CliEventAudience(), id=o.id or str(uuid.uuid4()), source=o.source or "core",
         correlation_id=o.correlation_id or None, causation_id=o.causation_id or None, hops=whole_hops(o.hops), local=bool(o.local),
+        requested_at=o.requested_at or None,
     )
 
 
@@ -386,9 +406,28 @@ class _SourceStampedEventBus:
         o = options or CliEventPublishOptions()
         stamped = CliEventPublishOptions(
             id=o.id, source=self._source, correlation_id=o.correlation_id, causation_id=o.causation_id, hops=o.hops,
-            local=o.local, server_time=o.server_time,
+            local=o.local, server_time=o.server_time, not_before=o.not_before, requested_at=o.requested_at, requested_by=o.requested_by,
         )
         await self._bus.publish(type, data, audience, options=stamped)
+
+    async def publish_checked(
+        self,
+        type: str,  # noqa: A002
+        data: dict[str, Any] | None = None,
+        audience: CliEventAudience | None = None,
+        *,
+        options: CliEventPublishOptions | None = None,
+    ) -> None:
+        o = options or CliEventPublishOptions()
+        stamped = CliEventPublishOptions(
+            id=o.id, source=self._source, correlation_id=o.correlation_id, causation_id=o.causation_id, hops=o.hops,
+            local=o.local, server_time=o.server_time, not_before=o.not_before, requested_at=o.requested_at, requested_by=o.requested_by,
+        )
+        checked = getattr(self._bus, "publish_checked", None)
+        if checked is None:
+            await self._bus.publish(type, data, audience, options=stamped)
+            return
+        await checked(type, data, audience, options=stamped)
 
     def subscribe(self, pattern: str, handler: CliEventHandler, options: Any = None) -> Callable[[], None]:
         from dataclasses import replace
