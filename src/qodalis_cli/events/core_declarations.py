@@ -31,6 +31,11 @@ CORE_EVENT_DECLARATIONS: tuple[CliEventDeclaration, ...] = (
         group="Server", audience="internal", triggers=False, history=False,
     ),
     CliEventDeclaration(
+        type="log:remote",
+        description="A warning or error line of another copy of the server, forwarded so the logs page shows it with the copy's name (at most 20 per second per copy)",
+        group="Server", audience="internal", triggers=False, history=False,
+    ),
+    CliEventDeclaration(
         type="config:changed", description="A setting changed (API, config command or MCP)", group="Config",
         audience={"permission": "config:read"},
         schema=event_fields({"provider": "string", "section": "string", "keys": "array", "version": "string", "requiresRestart": "boolean", "store": "string", "user": "string"}),

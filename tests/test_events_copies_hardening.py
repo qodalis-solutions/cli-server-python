@@ -114,3 +114,34 @@ def test_summed_type_rows_obey_the_200_undeclared_budget_in_one_pass():
     assert len(rows) == 1 + 1 + MAX_UNDECLARED_TYPES + 1 and OTHER_UNDECLARED_TYPE in names
     assert next(r for r in rows if r["type"] == "demo:real")["published"] == 12
     assert next(r for r in rows if r["type"] == OTHER_UNDECLARED_TYPE)["published"] == 5000 - MAX_UNDECLARED_TYPES
+
+
+def test_log_remote_is_declared_by_the_core_next_to_server_heartbeat_and_not_by_the_admin_plugin():
+    from qodalis_cli.events.core_declarations import CORE_EVENT_DECLARATIONS
+    from qodalis_cli_admin.events import ADMIN_EVENTS
+
+    core = {d.type: d for d in CORE_EVENT_DECLARATIONS}
+    assert core["log:remote"].audience == "internal" and core["log:remote"].history is False and core["log:remote"].triggers is False
+    assert "server:heartbeat" in core and "log:remote" not in {d.type for d in ADMIN_EVENTS}
+
+
+def test_the_links_of_flow_subscribers_are_percent_encoded():
+    from qodalis_cli_flows.subscribers import register_flow_subscribers
+
+    providers: dict = {}
+
+    class Registrar:
+        def register(self, name, fn):
+            providers[name] = fn
+            return lambda: None
+
+    class Store:
+        async def list_trigger_flows(self):
+            return [{"id": "a/b?c#d", "name": "Odd", "trigger": {"type": "trigger.event", "event": "x:y"}}]
+
+        async def event_wait_counts(self, limit):
+            return [{"flowId": "w/1?", "flowName": "Waiting", "type": "x:y", "count": 2}]
+
+    register_flow_subscribers(Registrar(), lambda: Store())
+    assert asyncio.run(providers["flows.triggers"]())[0].link == "/flows/a%2Fb%3Fc%23d"
+    assert asyncio.run(providers["flows.waits"]())[0].link == "/flows/w%2F1%3F"
