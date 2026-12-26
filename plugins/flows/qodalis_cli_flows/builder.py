@@ -29,6 +29,7 @@ from .service import FlowsPermissions as P
 from .service import FlowsService
 from .sources import FlowSources, flow_directory, flow_files, package_flows, plugin_sources_from_services
 from .steps.registry import BuiltInStepDeps, FlowStepRegistry, register_built_in_steps
+from .steps.step_cache import STEP_CACHE_NAMESPACE, step_cache_tag
 from .store import FlowsStore
 from .subflow import SubflowService
 from .tasks.service import FlowTasksService, TaskDirectory, users_directory
@@ -41,7 +42,7 @@ from .worker import FlowWorker
 
 __all__ = ["CliFlowsBuilder", "CliFlowsPlugin", "DEFAULT_FLOWS_SETTINGS", "FLOWS_PREFIX", "PRUNE_JOB_ID", "check_step_name"]
 
-DEFAULT_FLOWS_SETTINGS: dict[str, Any] = {"maxRunSeconds": 86_400, "maxRunDays": 30, "maxRunSteps": 10_000, "runRetentionDays": 30, "workerIntervalMs": 2000, "maxParallelRuns": 10, "httpAllowedHosts": []}
+DEFAULT_FLOWS_SETTINGS: dict[str, Any] = {"maxRunSeconds": 86_400, "maxRunDays": 30, "maxRunSteps": 10_000, "runRetentionDays": 30, "workerIntervalMs": 2000, "maxParallelRuns": 10, "httpAllowedHosts": [], "cacheNamespaces": []}
 PRUNE_JOB_ID = "flows:prune-runs"
 DAY_MS = 86_400_000
 SettingsFn = Callable[[], Dict[str, Any]]
@@ -234,6 +235,8 @@ class CliFlowsPlugin:
     def use_services(self, services: Any) -> None:
         """The server's plugin services: the steps other plugins share (``flows.steps:<pluginId>``) are read from them."""
         self._impl.plugin_steps.use_services(services)
+        if services.has("cache"):
+            self._impl.cache_service[0] = services.get("cache")
         sources = self.sources
         if sources is not None and not sources.has_plugin_sources:
             # a host that mounts the plugin itself: the sources other plugins share are read from the same services
@@ -364,6 +367,8 @@ class _Impl:
         self._users_directory: Optional[Callable[[], Optional[TaskDirectory]]] = None
         self.action_refresh: float = 30.0
         self.compiled: CompiledCache
+        #: The server's cache service as plugins get it (``[service]``, set when the plugin is mounted): step results live in its namespace ``flows.steps``.
+        self.cache_service: list[Any] = [None]
         self._unregister_caches: list[Callable[[], None]] = []
 
     def register_caches(self, cache: Any) -> None:
@@ -780,10 +785,15 @@ class CliFlowsBuilder:
                 return getattr(found, name)
 
         executor = _Executor() if executor_get() is not None else None
+        cache_service: list[Any] = [None]
+        impl.cache_service = cache_service
         register_built_in_steps(
             registry, schedule_available=lambda: scheduler is not None,
             deps=BuiltInStepDeps(executor=executor, http={"fetch": self._fetch, "allowed_hosts": lambda: list(settings()["httpAllowedHosts"])},
-                                 event_bus=bus, catalog=catalog_entry, notifications=self._notifications))
+                                 event_bus=bus, catalog=catalog_entry, notifications=self._notifications,
+                                 # The cache service as plugins get it (set when the plugin is mounted): step results live in its namespace flows.steps
+                                 step_cache=lambda: cache_service[0].namespace(STEP_CACHE_NAMESPACE) if cache_service[0] is not None else None,
+                                 cache_service=lambda: cache_service[0], cache_namespaces=lambda: list(settings().get("cacheNamespaces") or [])))
         for step, plugin in self._host_steps:
             registry.register(step, plugin)
         plugin_steps = PluginSteps(registry, self._plugin_steps or (lambda: []), self._logger)
@@ -812,6 +822,7 @@ class CliFlowsBuilder:
             reserved_event_type=reserved_event_type,
             event_trigger=lambda event_type, permissions: check_event_trigger(catalog_entry(event_type), lambda p: has_cli_permission(permissions, p)),
             close_run_tasks=lambda run_id: holder["tasks"].cancel_for_run(run_id) if holder.get("tasks") is not None else asyncio.sleep(0), settings=live, on_run_queued=lambda: worker.wake(), origin_title=lambda source: holder["sources"].title_of(source), secrets=secrets)
+        service.step_cache = lambda: cache_service[0].namespace(STEP_CACHE_NAMESPACE) if cache_service[0] is not None else None
         flows_port = _ActionFlows(service)
         actions = FlowActionsService(store, registry, bus, ActionStepDeps(executor=executor_get, http_fetch=self._fetch, http_hosts=lambda: list(settings()["httpAllowedHosts"]), flows=lambda: flows_port),
                                      audit=self._audit, secrets=secrets, logger=self._logger, clock=self._clock, may_run=service.may_run)

@@ -9,6 +9,7 @@ from qodalis_cli_server_abstractions.definitions.definition_yaml import camel_to
 #: The built-in step types by their short name.
 SHORT_STEP_TYPES = {
     "set": "control.set", "if": "control.if", "switch": "control.switch", "wait": "control.wait", "command": "action.command", "http": "action.http",
+    "invalidate_cache": "cache.invalidate",
     "publish_event": "action.publishEvent", "notify": "action.notify", "end": "control.end", "fail": "control.fail",
     "task": "human.task", "log": "action.log", "check": "control.assert", "run_flow": "control.subflow", "loop": "control.loop", "wait_for_event": "control.waitForEvent",
 }

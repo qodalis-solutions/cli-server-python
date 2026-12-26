@@ -31,6 +31,7 @@ from .model import (
 from .secret_rules import secret_issues, webhook_secret_issue
 from .steps.check_config import check_config
 from .steps.registry import FlowStepRegistry
+from .steps.step_cache import STEP_CACHE_NAMESPACE
 from .tasks.model import validate_task_config
 import re
 
@@ -53,6 +54,8 @@ class FlowValidationContext:
     #: Why an event type may not start or resume a flow holding these permissions (``{"code", "message"}``), or ``None``: a literal type in a
     #: ``trigger.event`` or ``control.waitForEvent`` step is the issue of that code (``event_permission``, ``event_not_triggerable``).
     event_trigger: Optional[Callable[[str, list[str]], Optional[dict[str, Any]]]] = None
+    #: The plugin option ``cacheNamespaces``: namespaces besides ``flows.steps`` a ``cache.invalidate`` step may name (default none).
+    cache_namespaces: Optional[list[str]] = None
 
 
 def _is_object(value: Any) -> bool:
@@ -176,6 +179,46 @@ def _too_large(definition: Any, nodes: list[Any], edges: list[Any]) -> bool:
         return len(compact_json(definition if definition is not None else {}).encode("utf-8", "surrogatepass")) > MAX_DEFINITION_BYTES
     except RecursionError:
         return True
+
+
+def _check_step_cache(node: dict[str, Any], config: dict[str, Any], out: list[dict[str, Any]]) -> None:
+    """The ``cache`` option of ``action.http`` (GET only) and ``action.command`` (contract 35.6): the generic check says missing members and wrong types; this adds the rules of the contract."""
+    if config.get("cache") is None:
+        return
+    if node["type"] == "action.http":
+        method = config.get("method")
+        if method is not None and method != "" and not (isinstance(method, str) and method == "GET"):
+            out.append(issue("invalid_field", "a step can cache its result only for method GET (written as GET, not a template)", node_id=node["id"], field="cache"))
+
+
+_MAX_INVALIDATE_ITEMS = 50
+
+
+def _check_cache_invalidate(node: dict[str, Any], config: dict[str, Any], options: list[str], out: list[dict[str, Any]]) -> None:
+    """The ``cache.invalidate`` step: a namespace the plugin allows, tags and/or keys, at most 50 of each (contract 35.6)."""
+    node_id = node["id"]
+    allowed = [STEP_CACHE_NAMESPACE, *options]
+    namespace = config.get("namespace")
+    if isinstance(namespace, str) and namespace != "" and namespace not in allowed:
+        out.append(issue("invalid_field", f"a flow may invalidate only {', '.join(allowed)} (the plugin option cacheNamespaces adds more), not {namespace}", node_id=node_id, field="namespace"))
+    given = 0
+    problems = False
+    for field in ("tags", "keys"):
+        value = config.get(field)
+        if value is None or not isinstance(value, list):
+            continue  # the generic check says it must be a list
+        if len(value) > _MAX_INVALIDATE_ITEMS:
+            out.append(issue("invalid_field", f"{field} has at most {_MAX_INVALIDATE_ITEMS} entries", node_id=node_id, field=field))
+            problems = True
+        else:
+            given += len(value)
+        for i, item in enumerate(value):
+            if not isinstance(item, str) or item == "":
+                out.append(issue("invalid_field", f"{field}.{i} must be text that is not empty", node_id=node_id, field=f"{field}.{i}"))
+                problems = True
+    # Nothing to delete (and no other problem with the lists to report instead)
+    if given == 0 and not problems and not any(i.get("nodeId") == node_id and (i.get("field") in ("tags", "keys") or str(i.get("field") or "").startswith(("tags.", "keys."))) for i in out):
+        out.append(issue("missing_field", "give tags or keys to delete", node_id=node_id, field="tags"))
 
 
 def validate_definition(definition: Any, registry: FlowStepRegistry, context: FlowValidationContext) -> list[dict[str, Any]]:
@@ -311,6 +354,11 @@ def validate_definition(definition: Any, registry: FlowStepRegistry, context: Fl
                     out.append(issue(p["code"], p["message"], node_id=node_id, field=p["field"]))
         else:
             _check_policy(node, node_id in error_from, out)
+
+        if node["type"] in ("action.http", "action.command"):
+            _check_step_cache(node, config, out)
+        if node["type"] == "cache.invalidate":
+            _check_cache_invalidate(node, config, context.cache_namespaces or [], out)
 
         required = list(step.required_permissions or [])
         command = config.get("command")

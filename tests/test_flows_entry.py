@@ -55,7 +55,7 @@ def test_default_settings_loaded_in_memory_the_shared_service_the_attention_noti
         item = next(i for i in attention["items"] if i["source"] == "flows")
         assert item["level"] == "warning" and item["title"] == "Flows are kept in memory and are lost on restart"
         found = {s.key: s for s in flows_settings()}
-        assert [(k, found[k].default) for k in found] == [("database", ""), ("definitionFiles", []), ("definitionDirectory", ""), ("definitionMode", "code"), ("httpAllowedHosts", []), ("maxRunSeconds", 86400), ("maxRunDays", 30), ("maxRunSteps", 10000), ("runRetentionDays", 30),
+        assert [(k, found[k].default) for k in found] == [("database", ""), ("definitionFiles", []), ("definitionDirectory", ""), ("definitionMode", "code"), ("httpAllowedHosts", []), ("cacheNamespaces", []), ("maxRunSeconds", 86400), ("maxRunDays", 30), ("maxRunSteps", 10000), ("runRetentionDays", 30),
                                                            ("workerIntervalMs", 2000), ("maxParallelRuns", 10)]
         assert found["database"].requires_restart is True
 

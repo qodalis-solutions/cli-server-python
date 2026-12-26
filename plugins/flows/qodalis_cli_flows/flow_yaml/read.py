@@ -105,7 +105,8 @@ class Reader(YamlTreeReader):
 
         definition = canonicalize(built["definition"], self.registry)
         has_permission = self.options.get("has_permission")
-        context = FlowValidationContext(has_permission=lambda p: has_permission(p) if has_permission else True, command_permissions=self.options.get("command_permissions"), reserved_event_type=self.options.get("reserved_event_type"))
+        context = FlowValidationContext(has_permission=lambda p: has_permission(p) if has_permission else True, command_permissions=self.options.get("command_permissions"), reserved_event_type=self.options.get("reserved_event_type"),
+                                           cache_namespaces=self.options["cache_namespaces"]() if callable(self.options.get("cache_namespaces")) else [])
         issues = validate_definition(definition, self.registry, context)
         warnings: list[dict[str, Any]] = []
         for issue in issues:
@@ -498,7 +499,7 @@ class Reader(YamlTreeReader):
             if prop is None:
                 self.error(e.key_node.start, "unknown_key", f"{key} is not a setting of {written}{'' if built_in else ' (settings of this step go under with)'}")
                 continue
-            config[prop] = self.to_js(e.value)
+            config[prop] = _cache_option(prop, self.to_js(e.value))
         for wired_name, key_node in wired_by_key.items():
             if wired_name in wired_by_outcome:
                 self.error(key_node.start, "invalid_field", f"{wired_name} is wired by its outcome already (outcomes[].next): remove the key {wired_name}")
@@ -566,6 +567,13 @@ class Reader(YamlTreeReader):
                 return source.keys.get("on_error") or source.id_key
         top = field_.split(".")[0]
         return source.keys.get(camel_to_snake(top)) or source.with_keys.get(top) or source.id_key
+
+
+def _cache_option(prop: str, value: Any) -> Any:
+    """``cache: { key, ttl_seconds }`` is written in snake_case like the other settings; the definition holds ``ttlSeconds``."""
+    if prop == "cache" and isinstance(value, dict) and "ttl_seconds" in value:
+        return {("ttlSeconds" if k == "ttl_seconds" else k): v for k, v in value.items()}
+    return value
 
 
 def read_flow_yaml(text: str, registry: Any, options: Optional[dict[str, Any]] = None) -> dict[str, Any]:

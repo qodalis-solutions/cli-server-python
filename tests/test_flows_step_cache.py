@@ -1,0 +1,199 @@
+"""The step result cache and the ``cache.invalidate`` step (contract 35.6, vectors 35.8): key derivation, what is stored, validation."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from qodalis_cli.cache import CliCache, CliCachePluginService
+from qodalis_cli_flows.steps.cache_invalidate import create_cache_invalidate_step
+from qodalis_cli_flows.steps.registry import BuiltInStepDeps, FlowStepRegistry, register_built_in_steps
+from qodalis_cli_flows.steps.step_cache import step_cache_entry_key, step_cache_tag, with_step_cache
+from qodalis_cli_flows.validate import FlowValidationContext, validate_definition
+from qodalis_cli_server_abstractions import CliCaller, FlowContext, FlowStepContext, FlowStepError, FlowStepPort
+from qodalis_cli_server_abstractions.cache import MemoryCacheStore
+
+VECTORS = json.loads((Path(__file__).parent / "fixtures" / "2026-12-26-cache-one-mechanism-vectors.json").read_text(encoding="utf-8"))
+STEP_CACHE = VECTORS["stepCache"]
+INVALIDATE = VECTORS["cacheInvalidate"]
+
+
+def expand(value: Any) -> Any:
+    """``{"$repeat": {text, count}}`` in a vector stands for the text repeated."""
+    if isinstance(value, list):
+        return [expand(v) for v in value]
+    if isinstance(value, dict):
+        if "$repeat" in value:
+            return str(value["$repeat"]["text"]) * value["$repeat"]["count"]
+        return {k: expand(v) for k, v in value.items()}
+    return value
+
+
+@pytest.mark.parametrize("k", STEP_CACHE["keys"], ids=lambda k: f"{k['flowId']}:{k['nodeId']}:{k['key']!r}")
+def test_the_key_of_a_cached_step_result(k):
+    assert step_cache_entry_key(k["flowId"], k["nodeId"], k["key"]) == k["entryKey"]
+    assert step_cache_tag(k["flowId"]) == k["tag"]
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.now = 1_800_000_000_000.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+def rig():
+    clock = Clock()
+    cache = CliCache(MemoryCacheStore(now=clock), now=clock)
+    service = CliCachePluginService(cache)
+    return cache, service, service.namespace("flows.steps"), clock
+
+
+class Logger:
+    def __init__(self) -> None:
+        self.warnings: list[str] = []
+
+    def warning(self, message: str, *args: Any) -> None:
+        self.warnings.append(message % args if args else message)
+
+    def debug(self, *a: Any) -> None: ...
+    def info(self, *a: Any) -> None: ...
+    def error(self, *a: Any) -> None: ...
+
+
+def ctx(config: dict, flow_id: str, node_id: str, debug: bool = False) -> FlowStepContext:
+    return FlowStepContext(
+        config=config, context=FlowContext(trigger={"kind": "manual", "input": {}, "data": {}}, steps={}, vars={}, run={"id": "r"}, flow={"id": flow_id, "name": "x", "version": 1}),
+        idempotency_key="r:n:1", cancellation_event=asyncio.Event(), caller=CliCaller(user_id="flow:x", user_name="flow:x", permissions=[]), logger=Logger(),
+        now=lambda: datetime.now(timezone.utc), flow={"id": flow_id, "name": "x", "version": 1}, run_id="r", node_id=node_id, debug=debug)
+
+
+@pytest.mark.parametrize("case", STEP_CACHE["behaviour"], ids=lambda c: c["name"])
+async def test_what_a_step_stores_and_when_it_answers_from_the_cache(case):
+    _, _, steps, clock = rig()
+    state = {"executed": 0, "next": {}}
+
+    async def execute(_ctx):
+        state["executed"] += 1
+        if state["next"].get("error"):
+            raise FlowStepError(state["next"]["error"]["code"], "failed")
+        return FlowStepPort(port="out", output=expand(state["next"]["output"]))
+
+    wrapped = with_step_cache(execute, lambda: steps)
+    for call in case["calls"]:
+        if call["op"] == "advance":
+            clock.now += call["seconds"] * 1000
+        elif call["op"] == "invalidateFlow":
+            await steps.delete_by_tag(step_cache_tag(call["flowId"]))
+        else:
+            state["next"] = call["result"]
+            before = state["executed"]
+            try:
+                result = await wrapped(ctx({"cache": {"key": call["key"], "ttlSeconds": call["ttlSeconds"]}}, call["flowId"], call["nodeId"], call.get("debug") is True))
+            except FlowStepError:
+                assert call["expect"]["executed"] is True
+                continue
+            assert (state["executed"] - before == 1) is call["expect"]["executed"], f"{case['name']}: executed"
+            assert (isinstance(result.output, dict) and result.output.get("cached") is True) is call["expect"]["cached"], f"{case['name']}: cached"
+            assert result.port == "out"
+            if call["expect"]["cached"]:
+                assert result.output["status"] == 200
+
+
+async def test_without_a_cache_service_the_step_simply_runs_a_cache_that_fails_does_not_fail_the_step():
+    state = {"runs": 0}
+
+    async def execute(_ctx):
+        state["runs"] += 1
+        return FlowStepPort(port="out", output={"n": state["runs"]})
+
+    config = {"cache": {"key": "k", "ttlSeconds": 10}}
+    assert (await with_step_cache(execute, lambda: None)(ctx(config, "f", "n"))).output == {"n": 1}
+
+    class Broken:
+        async def get(self, key):
+            raise RuntimeError("down")
+
+        async def set(self, key, value, options=None):
+            raise RuntimeError("down")
+
+    wrapped = with_step_cache(execute, lambda: Broken())
+    c = ctx(config, "f", "n")
+    assert (await wrapped(c)).output == {"n": 2}
+    assert len(c.logger.warnings) == 2
+    # a step without the option is untouched
+    assert (await wrapped(ctx({}, "f", "n"))).output == {"n": 3}
+
+
+def make_registry() -> FlowStepRegistry:
+    registry = FlowStepRegistry()
+    register_built_in_steps(registry)
+    return registry
+
+
+REGISTRY = make_registry()
+
+
+def issues_of(c: dict) -> list[tuple]:
+    definition = {
+        "schema": 1,
+        "nodes": [{"id": "trigger", "type": "trigger.manual", "config": {}}, {"id": "step", "type": c["type"], "config": expand(c["config"])}, {"id": "done", "type": "control.end", "config": {}}],
+        "edges": [{"id": "e1", "from": "trigger", "to": "step", "port": "out"}, {"id": "e2", "from": "step", "to": "done", "port": "out"}],
+        "permissions": c.get("permissions") or [],
+    }
+    context = FlowValidationContext(has_permission=lambda _n: True, cache_namespaces=c.get("cacheNamespaces") or [])
+    return sorted((i["code"], i.get("field") or "") for i in validate_definition(definition, REGISTRY, context) if i.get("nodeId") == "step" and i.get("severity", "error") == "error")
+
+
+CASES = [("step cache", c) for c in STEP_CACHE["validation"]] + [("cache.invalidate", c) for c in INVALIDATE["validation"]]
+
+
+@pytest.mark.parametrize("group,case", CASES, ids=[f"{g}: {c['name']}" for g, c in CASES])
+def test_validation_vector(group, case):
+    assert issues_of(case) == sorted((i["code"], i["field"]) for i in case["issues"])
+
+
+def invalidate(config: dict, namespaces: list | None = None):
+    cache, service, steps, _ = rig()
+    step = create_cache_invalidate_step(lambda: service, lambda: namespaces or [])
+    return cache, service, steps, (lambda: step(ctx(config, "f1", "n")))
+
+
+async def test_cache_invalidate_deletes_by_tag_and_by_key_in_the_namespace_and_answers_how_many():
+    from qodalis_cli_server_abstractions.cache import CliCacheOptions
+
+    _, _, steps, go = invalidate({"namespace": "flows.steps", "tags": ["flow:f1"], "keys": ["f2:n:x"]})
+    await steps.set("f1:n:a", 1, CliCacheOptions(tags=["flow:f1"]))
+    await steps.set("f1:n:b", 2, CliCacheOptions(tags=["flow:f1"]))
+    await steps.set("f2:n:x", 3)
+    await steps.set("f3:n:y", 4)
+    result = await go()
+    assert result.port == "out" and result.output == {"namespace": "flows.steps", "deleted": 3}
+    assert await steps.get("f3:n:y") == 4
+    from qodalis_cli_server_abstractions.cache import CACHE_MISS
+
+    assert await steps.get("f1:n:a") is CACHE_MISS
+
+
+async def test_cache_invalidate_refuses_a_namespace_that_is_not_flows_steps_or_in_the_option_even_when_the_definition_predates_it():
+    _, _, _, go = invalidate({"namespace": "content", "tags": ["a"]})
+    with pytest.raises(FlowStepError) as err:
+        await go()
+    assert err.value.code == "namespace_not_allowed"
+    _, _, _, allowed = invalidate({"namespace": "content", "tags": ["a"]}, ["content"])
+    assert (await allowed()).port == "out"
+
+
+def test_cache_invalidate_is_unavailable_without_a_cache_service():
+    registry = FlowStepRegistry()
+    register_built_in_steps(registry, deps=BuiltInStepDeps(step_cache=lambda: None, cache_service=lambda: None, cache_namespaces=lambda: []))
+    assert registry.is_available("cache.invalidate") is False
+    with_cache = FlowStepRegistry()
+    register_built_in_steps(with_cache, deps=BuiltInStepDeps(step_cache=lambda: None, cache_service=lambda: object(), cache_namespaces=lambda: []))
+    assert with_cache.is_available("cache.invalidate") is True

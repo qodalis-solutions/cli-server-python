@@ -23,6 +23,7 @@ TABLE = {
     "control.fail": ("control", [], ["message"], []),
     "action.command": ("action", ["out"], ["command"], ["commands:execute"]),
     "action.http": ("action", ["out"], ["url"], ["http:request"]),
+    "cache.invalidate": ("action", ["out"], ["namespace"], ["flows:cache"]),
     "action.publishEvent": ("action", ["out"], ["event"], ["events:publish"]),
     "action.notify": ("action", ["out"], ["title", "message"], []),
     "action.log": ("action", ["out"], ["message"], []),

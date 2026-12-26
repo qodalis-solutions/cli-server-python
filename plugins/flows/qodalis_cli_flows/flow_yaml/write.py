@@ -25,7 +25,22 @@ def _ordered_config(step_type: str, config: dict[str, Any], registry: Any, skip:
     keys = [k for k in config if k not in skip]
     first = [k for k in known if k in keys]
     rest = sorted((k for k in keys if k not in known), key=functools.cmp_to_key(utf16_compare))
-    return [(k, config[k]) for k in [*first, *rest]]
+    return [(k, _cache_for_yaml(config[k]) if k == "cache" else config[k]) for k in [*first, *rest]]
+
+
+def _cache_for_yaml(value: Any) -> Any:
+    """The ``cache`` option of a step as written: ``{ key, ttl_seconds }``."""
+    if not isinstance(value, dict):
+        return value
+    out: dict[str, Any] = {}
+    if "key" in value:
+        out["key"] = value["key"]
+    if "ttlSeconds" in value:
+        out["ttl_seconds"] = value["ttlSeconds"]
+    for k, v in value.items():
+        if k not in ("key", "ttlSeconds"):
+            out[k] = v
+    return out
 
 
 def _target(edges: list[dict[str, Any]], source: str, port: str) -> Optional[str]:
