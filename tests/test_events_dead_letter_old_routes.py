@@ -95,3 +95,19 @@ def test_the_command_refuses_an_anonymous_caller_of_a_server_without_sign_in():
         assert res.exit_code == 1 and "events:operate" in res.plain
         settle(c)
     assert ("events.discard", "w.work refused forbidden") in sink.events()
+
+
+async def test_listing_the_scheduled_events_is_one_paged_call_of_the_store_never_a_scan():
+    from qodalis_cli.services.cli_event_bus import CliEventBus
+
+    calls: list = []
+
+    class Store:
+        async def list(self, pattern, skip, take):
+            calls.append((pattern, skip, take))
+            return [], 100_000
+
+    bus = CliEventBus()
+    bus._scheduled_store = lambda: Store()  # type: ignore[method-assign]
+    assert await bus.list_scheduled("t:*", 3, 20) == ([], 100_000)
+    assert calls == [("t:*", 40, 20)]

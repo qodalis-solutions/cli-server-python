@@ -164,7 +164,7 @@ class TestScheduledRoutes:
             assert refused.status_code == 400 and refused.json()["code"] == "invalid_event"
             assert c.post(f"{E}/publish", json={"type": "free:x", "data": big}).status_code == 201
 
-    def test_the_list_leaves_out_rows_the_caller_is_not_in_the_audience_of_total_counts_what_is_left_paging_is_after_the_filter(self):
+    def test_the_list_needs_events_admin_and_shows_every_row_in_one_paged_query_cancelling_needs_events_operate_and_the_audience(self):
         cli, _ = server(allow_anonymous_admin=False)
         cli.event_catalog.add("test", [
             CliEventDeclaration("secret:x", "s", "D", audience={"permission": "secret:read"}, schema=event_fields("i"), publishable=True),
@@ -172,19 +172,21 @@ class TestScheduledRoutes:
         ])
         protect(cli)
         with TestClient(cli.app) as c:
-            tokens = add_users(c, {"reader": ["events:read"], "boss": ["events:read", "events:operate"], "seer": ["events:read", "secret:read", "events:operate"], "admin": ["events:read", "events:admin"]})
+            tokens = add_users(c, {"reader": ["events:read", "commands:execute"], "boss": ["events:read", "events:operate"], "seer": ["events:read", "secret:read", "events:operate"], "admin": ["events:read", "events:admin", "commands:execute"]})
             async def schedule(type_: str, data: dict, owner: Any = None) -> None:
                 await cli.event_bus.publish_checked(type_, data, None, options=CliEventPublishOptions(not_before=later(), requested_by=owner))
 
             for i in range(3):
                 c.portal.call(schedule, "secret:x", {"i": i}, "ann")
             c.portal.call(schedule, "open:x", {"i": 9})
-            reader = c.get(f"{E}/scheduled", headers=bearer(tokens["reader"])).json()
-            assert reader["total"] == 1 and reader["items"][0]["type"] == "open:x"
-            assert "requestedBy" not in reader["items"][0]
-            assert c.get(f"{E}/scheduled?size=1&page=1", headers=bearer(tokens["reader"])).json()["items"][0]["type"] == "open:x"
+            denied = c.get(f"{E}/scheduled", headers=bearer(tokens["reader"]))
+            assert denied.status_code == 403 and "events:admin" in denied.json()["error"]
+            assert c.get(f"{E}/scheduled", headers=bearer(tokens["boss"])).status_code == 403
+            assert run_command(c, cli, "events scheduled", tokens["reader"]).exit_code != 0
             admin = c.get(f"{E}/scheduled", headers=bearer(tokens["admin"])).json()
             assert admin["total"] == 4 and any(i.get("requestedBy") == "ann" for i in admin["items"]) and all("data" in i for i in admin["items"])
+            assert c.get(f"{E}/scheduled?size=1&page=2", headers=bearer(tokens["admin"])).json()["total"] == 4
+            assert run_command(c, cli, "events scheduled --json", tokens["admin"]).exit_code == 0
             hidden = next(i for i in admin["items"] if i["type"] == "secret:x")
             # cancelling needs events:operate and that the caller could see the row: 404 otherwise; the permission 403 first
             assert c.delete(f"{E}/scheduled/{hidden['id']}", headers=bearer(tokens["reader"])).status_code == 403

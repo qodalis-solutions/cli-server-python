@@ -766,31 +766,12 @@ class CliEventBus:
         if event is not None:
             await self._publish_prepared(event)
 
-    async def list_scheduled(self, pattern: Optional[str], page: int, size: int, visible: Optional[Callable[[CliScheduledEvent], bool]] = None) -> tuple:
-        """Lists the scheduled events (a bus pattern for the type), oldest due first.  With ``visible``, rows it refuses are left out and the total counts
-        what is left (contract 30: a caller sees a scheduled event like a stored one); the rows are read in pages of 200 and filtered, so the page is
-        taken after the filter.  Answers ``(items, total)``."""
+    async def list_scheduled(self, pattern: Optional[str], page: int, size: int) -> tuple:
+        """Lists the scheduled events (a bus pattern for the type), oldest due first, in one paged query of the store.  Answers ``(items, total)``."""
         store = self._scheduled_store()
         if store is None:
             return [], 0
-        skip = (max(page, 1) - 1) * size
-        if visible is None:
-            return await store.list(pattern or None, skip, size)
-        items: list = []
-        total = 0
-        at = 0
-        while True:
-            chunk, chunk_total = await store.list(pattern or None, at, 200)
-            for e in chunk:
-                if not visible(e):
-                    continue
-                if total >= skip and len(items) < size:
-                    items.append(e)
-                total += 1
-            if len(chunk) < 200 or at + 200 >= chunk_total:
-                break
-            at += 200
-        return items, total
+        return await store.list(pattern or None, (max(page, 1) - 1) * size, size)
 
     async def find_scheduled(self, id: str) -> Optional[CliScheduledEvent]:  # noqa: A002
         """One scheduled event that is still waiting."""
