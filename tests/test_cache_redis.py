@@ -567,6 +567,21 @@ async def test_after_a_timeout_the_store_answers_at_once_for_a_second_instead_of
 
 
 @pytest.mark.asyncio
+async def test_a_refused_connection_does_not_close_the_window_only_a_wait_that_timed_out_does():
+    class Refused(_DownClient):
+        async def get(self, key):  # noqa: ANN001
+            self.calls += 1
+            raise ConnectionError("Connection refused")
+
+    client = Refused()
+    store = RedisCacheStore(client=client, breaker_seconds=5)
+    for _ in range(3):
+        with pytest.raises(ConnectionError, match="refused"):
+            await store.get("a")
+    assert client.calls == 3
+
+
+@pytest.mark.asyncio
 async def test_a_store_made_from_a_client_given_by_the_host_is_never_gated():
     client = _DownClient()
     store = RedisCacheStore(client=client)

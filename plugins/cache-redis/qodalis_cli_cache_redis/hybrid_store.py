@@ -225,6 +225,7 @@ class HybridCacheStore:
         except Exception:  # noqa: BLE001
             pend()
             self._schedule_retry()
+            self.answered_without_redis = True  # the error stays here: the call answers, but Redis did not
             return fallback
         finally:
             # Raised again once Redis answered: a read that started while it was still deleting cannot refill the memory with the old value

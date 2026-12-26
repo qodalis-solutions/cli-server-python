@@ -94,8 +94,9 @@ return 0
 
 
 def _unreachable(err: BaseException) -> bool:
-    """Redis does not answer (refused, reset, timed out, no connection to give), as opposed to a script or a value that is wrong."""
-    return isinstance(err, (OSError, asyncio.TimeoutError, aioredis.ConnectionError, aioredis.TimeoutError, aioredis.BusyLoadingError))
+    """Redis did not answer in time: a call that waited for its timeout.  A refused connection is not one (it fails at once, so there is nothing to save by not asking:
+    the next call may well connect), nor is a script or a value that is wrong."""
+    return isinstance(err, (asyncio.TimeoutError, aioredis.TimeoutError))
 
 
 def _gated(method: Callable[..., Any]) -> Callable[..., Any]:
