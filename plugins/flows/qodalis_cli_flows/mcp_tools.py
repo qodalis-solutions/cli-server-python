@@ -46,7 +46,7 @@ def _paging(args: Dict[str, Any]) -> Dict[str, Any]:
 
 class FlowsMcpToolProvider:
     """``flows_list``, ``flows_get``, ``flows_steps``, ``flows_validate``, ``flows_save_draft``, ``flows_publish``, ``flows_set_enabled``,
-    ``flows_run``, ``flows_runs``, ``flows_run_get``, ``flows_run_explain``, ``flows_run_retry``, ``flows_run_cancel``."""
+    ``flows_run``, ``flows_runs``, ``flows_stats``, ``flows_run_get``, ``flows_run_explain``, ``flows_run_retry``, ``flows_run_cancel``."""
 
     name = "flows"
 
@@ -162,6 +162,9 @@ class FlowsMcpToolProvider:
                                        "debug": args.get("debug")}.items() if v is not None}
             return _json(await s.runs(caller(ctx), {**query, **_paging(args)}))
 
+        async def stats(args: Dict[str, Any], ctx: McpCallContext) -> McpToolResult:
+            return _json(await s.stats(caller(ctx), {"range": args.get("range")}))
+
         async def explain(args: Dict[str, Any], ctx: McpCallContext) -> McpToolResult:
             return _json(await s.explain_run(caller(ctx), str(args.get("id") or "")))
 
@@ -218,6 +221,8 @@ class FlowsMcpToolProvider:
                                    "waitingFor": {"type": "string", "description": "Only runs that wait for these kinds (task, event, timer, retry, subflow, debugger, queue, worker; comma separated)"},
                                    "waitingOver": {"type": "string", "description": "Only runs waiting for longer than this duration (30m, 1h, 2d)"},
                                    "debug": {"type": "boolean", "description": "Only debug runs (true) or only ordinary ones (false)"}, **paging}), _guarded(runs), [P.read], READ_ONLY),
+            McpTool("flows_stats", "The health of the flows over a range (1h, 24h or 7d): flows and enabled ones, runs now, runs in the range by status, durations, runs per bucket, the busiest flows and the failing ones",
+                    object_schema({"range": {"type": "string", "description": "The range: 1h, 24h (default) or 7d"}}), _guarded(stats), [P.read], READ_ONLY),
             McpTool("flows_run_get", "One run (status, input, output, error, state) with its first 100 steps (status, attempt, port, error per step)",
                     object_schema(run_id, ["id"]), _guarded(run_get), [P.read], READ_ONLY),
             McpTool("flows_run_explain", "Why a run failed or where it is stuck: its status, what it waits for (waitingFor: a task, an event, a timer, a retry, a child run, the debugger, a full queue or a missing worker), the failing step with its error and rendered input, and for a debug run the trace of every step (evaluations, variables, decision, events)",
