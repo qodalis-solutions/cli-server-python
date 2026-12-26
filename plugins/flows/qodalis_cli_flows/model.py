@@ -41,7 +41,7 @@ NODE_ID_PATTERN = re.compile(r"[a-z][a-z0-9_]{0,39}\Z", re.ASCII)
 #: The source text of :data:`NODE_ID_PATTERN` as the contract writes it (messages quote it).
 NODE_ID_PATTERN_SOURCE = "^[a-z][a-z0-9_]{0,39}$"
 #: Names no flow can take: they are the routes below ``/flows``.
-RESERVED_FLOW_NAMES = ("steps", "runs", "schema", "yaml", "import", "sources", "actions", "tasks", "hooks", "validate")
+RESERVED_FLOW_NAMES = ("steps", "runs", "schema", "yaml", "import", "sources", "stats", "actions", "tasks", "hooks", "validate")
 
 MAX_NODES = 200
 MAX_EDGES = 400
