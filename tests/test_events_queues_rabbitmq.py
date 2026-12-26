@@ -17,7 +17,6 @@ import pytest
 from qodalis_cli.services.cli_event_bus import CliEventBus, CliEventScheduleError
 from qodalis_cli_databases import DatabaseScheduledEventStore, create_scheduled_events_table
 from qodalis_cli_events_rabbitmq import RabbitEventTransport
-from qodalis_cli_events_rabbitmq.plugin import group_state_store
 from qodalis_cli_server_abstractions import CliEventPublishOptions, CliEventSubscribeOptions
 from qodalis_cli_server_abstractions.events import CliEvent
 
@@ -32,27 +31,6 @@ async def broker():
     b = Broker()
     yield b
     await b.close()
-
-
-class SharedStore:
-    """A durable store of paused groups two copies share (what the config store is on a shared drive)."""
-
-    durable = True
-
-    def __init__(self) -> None:
-        self.paused: set = set()
-        self.writes = 0
-
-    async def read(self) -> list:
-        return sorted(self.paused)
-
-    async def set(self, group: str, paused: bool) -> None:
-        self.writes += 1
-        (self.paused.add if paused else self.paused.discard)(group)
-
-
-class MemoryStore(SharedStore):
-    durable = False
 
 
 async def stats_of(copy: Any, name: str) -> Any:
@@ -71,17 +49,16 @@ async def test_a_rate_of_5_per_second_starts_five_deliveries_at_once_and_the_res
     assert (await stats_of(a, "q.rate")).dead == 0
 
 
-async def test_pause_cancels_the_consumer_events_wait_in_the_queue_resume_delivers_another_copy_follows_the_store_and_the_announcement(broker):
-    store = SharedStore()
-    a = await broker.make("copy-a", group_states=store)
-    b = await broker.make("copy-b", group_states=store)
+async def test_pause_cancels_the_consumer_events_wait_in_the_queue_resume_delivers_and_another_copy_follows_the_broker(broker):
+    broker.queues.append(f"{broker.exchange}.paused.q.work")
+    a = await broker.make("copy-a")
+    b = await broker.make("copy-b")
     got_a: list = []
     got_b: list = []
     await a.transport.add_group(broker.group("q.work", "t:*", lambda e: got_a.append(e.data["n"])))
     await b.transport.add_group(broker.group("q.work", "t:*", lambda e: got_b.append(e.data["n"])))
     assert await a.transport.set_group_state("q.work", "paused") == {"durable": True}
-    assert store.paused == {"q.work"}
-    await asyncio.sleep(0.4)  # the announcement reaches copy b
+    await until(lambda: "q.work" in b.transport._paused)  # the announcement reaches copy b
     await a.transport.publish([event("t:job", i) for i in range(4)])
     await asyncio.sleep(0.5)
     assert got_a == [] and got_b == []
@@ -90,82 +67,6 @@ async def test_pause_cancels_the_consumer_events_wait_in_the_queue_resume_delive
     await a.transport.set_group_state("q.work", "running")
     await until(lambda: len(got_a) + len(got_b) == 4)
     assert (await stats_of(a, "q.work")).state in (None, "running")
-
-
-async def test_without_a_shared_store_the_pause_is_in_this_process_and_the_answer_says_durable_false(broker):
-    a = await broker.make("copy-a", group_states=MemoryStore())
-    b = await broker.make("copy-b")
-    await a.transport.add_group(broker.group("q.work", "t:*", lambda e: None))
-    assert await a.transport.set_group_state("q.work", "paused") == {"durable": False}
-    assert await b.transport.set_group_state("q.work", "paused") == {"durable": False}
-
-
-async def test_a_pause_announcement_is_applied_from_its_own_data_with_a_memory_store_and_without_one(broker):
-    for store in (MemoryStore(), None):
-        broker.exchange = f"t{os.urandom(4).hex()}"
-        a = await broker.make("copy-a", group_states=store)
-        b = await broker.make("copy-b", group_states=store)
-        got: list = []
-        await b.transport.add_group(broker.group("q.work", "t:*", lambda e: got.append(e.data["n"])))
-        await a.transport.set_group_state("q.work", "paused")
-        await until(lambda: "q.work" in b.transport._paused)
-        await a.transport.publish([event("t:job", 1)])
-        await asyncio.sleep(0.4)
-        assert got == []
-        await a.transport.set_group_state("q.work", "running")
-        await until(lambda: got == [1])
-
-
-async def test_a_paused_group_stays_paused_for_a_copy_that_starts_later_and_each_group_is_one_entry_in_the_store(broker):
-    store = SharedStore()
-    a = await broker.make("copy-a", group_states=store)
-    got: list = []
-    await a.transport.add_group(broker.group("q.one", "t:*", lambda e: got.append(e.data["n"])))
-    await a.transport.add_group(broker.group("q.two", "t:*", lambda e: None))
-    await asyncio.gather(a.transport.set_group_state("q.one", "paused"), a.transport.set_group_state("q.two", "paused"))
-    assert store.paused == {"q.one", "q.two"}
-    b = await broker.make("copy-b", group_states=store, state_refresh_ms=100)
-    await b.transport._refresh_states()
-    await b.transport.add_group(broker.group("q.one", "t:*", lambda e: got.append(e.data["n"])))
-    await a.transport.publish([event("t:job", 7)])
-    await asyncio.sleep(0.4)
-    assert got == []
-    await a.transport.set_group_state("q.one", "running")
-    await until(lambda: len(got) == 1)
-
-
-async def test_the_group_state_store_keeps_one_config_entry_per_group_and_reads_them_back():
-    values: dict = {}
-
-    class Config:
-        source = "file"
-
-        async def read(self, plugin_id: str, section: str) -> Any:
-            assert (plugin_id, section) == ("events-rabbitmq", "groups")
-
-            class Read:
-                pass
-
-            result = Read()
-            result.values = dict(values)  # type: ignore[attr-defined]
-            return result
-
-        async def write(self, plugin_id: str, section: str, changes: dict) -> None:
-            for key, value in changes.items():
-                if value is None:
-                    values.pop(key, None)
-                else:
-                    values[key] = value
-
-    store = group_state_store(Config(), "events-rabbitmq")
-    assert store.durable is True
-    await store.set("a.one", True)
-    await store.set("b.two", True)
-    assert values == {"paused.a.one": True, "paused.b.two": True}
-    assert sorted(await store.read()) == ["a.one", "b.two"]
-    await store.set("a.one", False)
-    assert await store.read() == ["b.two"]
-    assert group_state_store(type("M", (), {"source": "runtime", "read": Config.read, "write": Config.write})(), "events-rabbitmq").durable is False
 
 
 async def test_pause_with_deliveries_the_broker_already_pushed_they_go_back_to_the_queue_and_no_attempt_is_counted(broker):

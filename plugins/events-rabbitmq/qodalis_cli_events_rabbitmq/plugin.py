@@ -12,7 +12,7 @@ from fastapi import APIRouter
 from qodalis_cli_server_abstractions import CliPluginEntryInfo
 from qodalis_cli_server_abstractions.config import CliConfigSettingDefinition, CliConfigValidation
 
-from .transport import GroupStateStore, RabbitEventTransport
+from .transport import RabbitEventTransport
 
 plugin = CliPluginEntryInfo(id="events-rabbitmq", package="qodalis-cli-server-plugin-events-rabbitmq", title="Events on RabbitMQ", icon="🐇", optional={"databases": "*"})
 
@@ -43,24 +43,6 @@ def events_exchange(setting: str, deployment_id: str = "") -> str:
     if setting and setting != "qcli.events":
         return setting
     return f"qcli.events.{deployment_id or 'default'}"
-
-
-def group_state_store(store: Any, plugin_id: str) -> GroupStateStore:
-    """The paused groups kept in the plugins' config store (contract 28.2 and 30): one entry per group (``paused.<group>``), read at start and every 60 s,
-    written on a pause or resume.  ``durable`` is false when that store is in memory, so the answer of a pause tells the person it does not survive a restart."""
-    prefix = "paused."
-
-    class _Store:
-        durable = getattr(store, "source", "runtime") != "runtime"
-
-        async def read(self) -> list:
-            values = (await store.read(plugin_id, "groups")).values
-            return [key[len(prefix):] for key, value in values.items() if key.startswith(prefix) and value is True]
-
-        async def set(self, group: str, paused: bool) -> None:
-            await store.write(plugin_id, "groups", {f"{prefix}{group}": True if paused else None})
-
-    return _Store()  # type: ignore[return-value]
 
 
 class _TransportPlugin:
@@ -129,10 +111,6 @@ async def create_plugin(context: Any) -> Any:
                 context.logger.warning("events-rabbitmq: the scheduled events table is not ready: %s", err)
             options["scheduled_events"] = DatabaseScheduledEventStore(
                 runner.options.connection, runner.options.table_prefix, runner.options.schema, runner.options.tables, ready)
-    # The paused groups live in the plugins' settings store, one entry per group (contract 30)
-    settings_store = getattr(context, "settings_file", None)
-    if settings_store is not None:
-        options["group_states"] = group_state_store(settings_store, plugin.id)
     if context.options.get("driver") is not None:
         options["driver"] = context.options["driver"]
     return _TransportPlugin(RabbitEventTransport(url, secret, **options))

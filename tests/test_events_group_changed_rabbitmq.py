@@ -20,14 +20,14 @@ pytestmark = [pytest.mark.xdist_group("events-rabbitmq"), pytest.mark.skipif(not
 
 async def test_a_pause_through_one_bus_is_applied_by_a_second_bus_from_the_announcement_alone_and_resume_delivers():
     broker = Broker()
-    broker.queues += [f"{broker.exchange}.q.work", f"{broker.exchange}.q.work.dead", *[f"{broker.exchange}.q.work.retry.{s}" for s in RETRY_SUFFIXES]]
+    broker.queues += [f"{broker.exchange}.paused.q.work", f"{broker.exchange}.q.work", f"{broker.exchange}.q.work.dead", *[f"{broker.exchange}.q.work.retry.{s}" for s in RETRY_SUFFIXES]]
     catalog = CliEventCatalog()
     catalog.add("core", CORE_EVENT_DECLARATIONS)
     got: dict[str, list] = {"a": [], "b": []}
     buses: dict[str, CliEventBus] = {}
     try:
         for name in ("a", "b"):
-            # no shared group-state store: the announcement is all the second bus has
+            # the pause lives in the broker (a marker queue), the announcement only makes the second bus read it at once
             transport = RabbitEventTransport(URL, SECRET, exchange=broker.exchange, **FAST)
             broker.copies.append(Copy(transport, f"copy-{name}"))
             bus = CliEventBus(catalog=lambda: catalog, instance_id=f"copy-{name}", transport=transport)
@@ -40,7 +40,7 @@ async def test_a_pause_through_one_bus_is_applied_by_a_second_bus_from_the_annou
             return next(g["state"] for g in await bus.list_groups() if g["group"] == "q.work")
 
         answer = await a.set_group_state("q.work", "paused")
-        assert answer["state"] == "paused" and answer["durable"] is False
+        assert answer["state"] == "paused" and answer["durable"] is True
 
         async def b_paused() -> bool:
             return await state_of(b) == "paused"
