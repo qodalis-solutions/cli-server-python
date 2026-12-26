@@ -215,6 +215,9 @@ class CliCacheStats:
     #: The caches the server holds (``main``, ``memory``, ``local``); ``None`` for a store that does not report them.
     stores: Optional[list] = None
     store: str = "main"
+    #: Announcements of deletes (``cache:invalidated``) that could not be published since this copy started: the other copies kept those entries until
+    #: they expired (contract 36).
+    announce_failures: int = 0
 
     def to_dict(self) -> dict:
         out = {"backend": self.backend, "shared": self.shared, "lists": self.lists, "entries": self.entries, "bytes": self.bytes}
@@ -223,6 +226,7 @@ class CliCacheStats:
             out["maxBytes"] = self.max_bytes
         out["defaultTtl"] = self.default_ttl
         out["namespaces"] = [n.to_dict() for n in self.namespaces]
+        out["announceFailures"] = self.announce_failures
         if self.stores is not None:
             out["store"] = self.store
             out["stores"] = self.stores

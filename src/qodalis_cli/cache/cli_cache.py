@@ -73,7 +73,8 @@ class CliCache:
     """``ICliCache`` over a store.  ``local`` is always this process's memory (5,000 entries, 16 MB), whatever the store (contract 20.1)."""
 
     def __init__(self, store: Any, *, default_ttl: float = DEFAULT_CACHE_TTL_SECONDS, max_entry_bytes: int = DEFAULT_CACHE_MAX_ENTRY_BYTES, now: Callable[[], float] = _now_ms,
-                 health_ok: Optional[Callable[[], None]] = None, health_failing: Optional[Callable[[str], None]] = None, lock_ms: float = 10_000, make_local: bool = True) -> None:
+                 health_ok: Optional[Callable[[], None]] = None, health_failing: Optional[Callable[[str], None]] = None, lock_ms: float = 10_000, make_local: bool = True,
+                 warn: Optional[Callable[[str], None]] = None) -> None:
         self.default_ttl = default_ttl
         self.max_entry_bytes = max_entry_bytes
         self._now = now
@@ -89,6 +90,10 @@ class CliCache:
         #: This copy's id and whether it announces its deletes: a store that is not shared, on an event transport the copies share (contract 35.3).
         self._origin = ""
         self._announcing = False
+        #: Announcements (``cache:invalidated``) that could not be published, and when the last warning was logged (contract 36).
+        self._announce_failures = 0
+        self._last_announce_warning = float("-inf")
+        self._warn = warn or (lambda message: logging.getLogger("qodalis_cli.cache").warning("%s", message))
         self._transport_shared: Optional[Callable[[], bool]] = None
         self._off_announce: Optional[Callable[[], None]] = None
         self._subscriptions: list[dict] = []
@@ -310,8 +315,17 @@ class CliCache:
         for data in cache_invalidation_events(self._origin, change):
             try:
                 await self._bus.publish(CACHE_INVALIDATED_EVENT, data)
-            except Exception:  # noqa: BLE001
-                pass
+            except Exception as err:  # noqa: BLE001
+                self._announce_failed(err)
+
+    def _announce_failed(self, err: BaseException) -> None:
+        """A lost announcement leaves other copies serving the entry until it expires: counted (``announce_failures``) and warned about once a minute (contract 36)."""
+        self._announce_failures += 1
+        now = self._now()
+        if now - self._last_announce_warning < 60_000:
+            return
+        self._last_announce_warning = now
+        self._warn(f"[cache] could not announce a delete to the other copies ({self._announce_failures} so far), they keep the entry until it expires: {err}")
 
     async def _apply_announced(self, event: Any) -> None:
         """What another copy announced: removes it here (never announced again)."""
@@ -670,7 +684,7 @@ class CliCache:
         namespaces = self._namespace_rows(self, "", stored.namespaces)
         limits = getattr(self.store, "limits", None)
         return CliCacheStats(backend=self.store.name, shared=self.store.shared, lists=self.store.lists, entries=stored.entries, bytes=stored.bytes, default_ttl=self.default_ttl,
-                             namespaces=namespaces, max_entries=limits[0] if limits else None, max_bytes=limits[1] if limits else None,
+                             namespaces=namespaces, max_entries=limits[0] if limits else None, max_bytes=limits[1] if limits else None, announce_failures=self._announce_failures,
                              stores=await self.stores_stats() if self.local is not None else None)
 
     async def keys(self, namespace: Optional[str], q: str, page: int, size: int) -> tuple:

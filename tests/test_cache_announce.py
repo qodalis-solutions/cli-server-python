@@ -236,3 +236,49 @@ async def test_two_servers_on_a_shared_transport_a_delete_on_one_clears_the_othe
     # a server on the memory transport announces nothing and subscribes to nothing
     solo = await open_copy(stack, hub, transport=False)
     assert [s for s in solo.event_bus.subscriptions() if s["pattern"] == "cache:invalidated"] == []
+
+
+# --- a lost announcement is visible (contract 36) ---
+
+
+class BrokenBus:
+    """A bus whose publish always fails, as when the transport is down."""
+
+    async def publish(self, *args, **kwargs):
+        raise RuntimeError("the transport is down")
+
+    def subscribe(self, *args, **kwargs):
+        return lambda: None
+
+
+async def broken_cache(shared: bool = True):
+    clock = {"now": 1_000_000.0}
+    warnings: list[str] = []
+    cache = CliCache(MemoryCacheStore(), now=lambda: clock["now"], warn=warnings.append)
+    await cache.start("copy-a", BrokenBus(), transport_shared=lambda: shared)
+    return cache, warnings, clock
+
+
+async def test_every_announcement_that_could_not_be_published_is_counted_in_the_stats_and_warned_about_once_a_minute():
+    cache, warnings, clock = await broken_cache()
+    await cache.set("x:k", 1)
+    assert (await cache.statistics()).announce_failures == 0
+    await cache.delete("x:k")
+    await cache.delete("x:k")
+    await cache.delete_by_tag("x:t")
+    stats = await cache.statistics()
+    assert stats.announce_failures == 3 and stats.to_dict()["announceFailures"] == 3
+    assert len(warnings) == 1 and "the transport is down" in warnings[0]
+    clock["now"] += 61_000
+    await cache.delete("x:k")
+    assert len(warnings) == 2
+    assert (await cache.statistics()).announce_failures == 4
+    await cache.stop()
+
+
+async def test_a_copy_that_announces_nothing_counts_nothing():
+    cache, warnings, _ = await broken_cache(shared=False)
+    await cache.delete("x:k")
+    stats = await cache.statistics()
+    assert stats.announce_failures == 0 and stats.to_dict()["announceFailures"] == 0 and warnings == []
+    await cache.stop()
