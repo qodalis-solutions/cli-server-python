@@ -9,10 +9,10 @@ import time
 import dataclasses
 from dataclasses import dataclass, field
 from collections.abc import Mapping
-from typing import Any, Callable, Awaitable
+from typing import Any, Callable, Awaitable, Optional
 
 from fastapi import APIRouter
-from qodalis_cli_server_abstractions import CliRoutePermission
+from qodalis_cli_server_abstractions import CliRoutePermission, redact_url
 from qodalis_cli_server_abstractions.config import CLI_CONFIG_CHANGED_EVENT, CliConfigPermissions
 from .framing import FramingHeaders, checked_framing_origins
 from .spa_static_files import SPAStaticFiles
@@ -77,6 +77,11 @@ def _package_version() -> str:
 
 
 BroadcastFn = Callable[[str], Awaitable[None]]
+
+
+def _described_url(url: Any) -> Optional[str]:
+    """A configured URL as the health list shows it: scheme, host, port and path (no user info, query or fragment); nothing when none is set."""
+    return redact_url(url) if url else None
 
 
 @dataclass
@@ -618,9 +623,9 @@ class CliAdminBuilder:
             if service_health is not None:
                 service_health.register(
                     "plugin-store", "Plugin store",
-                    getattr(server_marketplace, "url", None) or getattr(marketplace, "url", None) or m.url,
+                    _described_url(getattr(server_marketplace, "url", None) or getattr(marketplace, "url", None) or m.url),
                 )
-                service_health.register("pypi-registry", "PyPI registry", pypi_url)
+                service_health.register("pypi-registry", "PyPI registry", redact_url(pypi_url))
                 health_entries = (service_health, ["plugin-store", "pypi-registry"])
             updates = UpdateChecker(UpdateCheckerDeps(
                 server_version=server_version,

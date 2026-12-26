@@ -23,6 +23,8 @@ import time
 from dataclasses import dataclass
 from typing import Any, Callable, Optional
 
+from .redact_url import redact_urls_in_text
+
 __all__ = [
     "ATTENTION_CACHE_SECONDS",
     "ATTENTION_PROVIDER_TIMEOUT_SECONDS",
@@ -176,12 +178,12 @@ class CliServiceHealth:
             self._removed.discard(key)
             service = self._services.get(key)
             if service is None:
-                self._services[key] = _Service(key, name or key, description, self._clock())
+                self._services[key] = _Service(key, name or key, None if description is None else redact_urls_in_text(description), self._clock())
                 return
             if name:
                 service.name = name
             if description is not None:
-                service.description = description
+                service.description = redact_urls_in_text(description)
 
     def unregister(self, service_id: str) -> None:
         """Forgets a service (a plugin that stopped, a provider that was removed).  Reports for the id are ignored from now until it is registered again."""
@@ -324,7 +326,7 @@ def _error_text(error: Any) -> Optional[str]:
         text = str(error) or type(error).__name__
     else:
         text = str(error)
-    return text[:CLI_SERVICE_ERROR_MAX_LENGTH]
+    return redact_urls_in_text(text)[:CLI_SERVICE_ERROR_MAX_LENGTH]
 
 
 # ------------------------------------------------------------------------------------------------- attention
