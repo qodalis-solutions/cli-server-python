@@ -567,7 +567,7 @@ async def test_after_a_timeout_the_store_answers_at_once_for_a_second_instead_of
 
 
 @pytest.mark.asyncio
-async def test_a_refused_connection_does_not_close_the_window_only_a_wait_that_timed_out_does():
+async def test_a_refused_connection_opens_the_window_as_a_timeout_does():
     class Refused(_DownClient):
         async def get(self, key):  # noqa: ANN001
             self.calls += 1
@@ -575,17 +575,126 @@ async def test_a_refused_connection_does_not_close_the_window_only_a_wait_that_t
 
     client = Refused()
     store = RedisCacheStore(client=client, breaker_seconds=5)
+    with pytest.raises(ConnectionError, match="refused"):
+        await store.get("a")
     for _ in range(3):
-        with pytest.raises(ConnectionError, match="refused"):
+        with pytest.raises(ConnectionError, match="not asked again"):
+            await store.get("a")
+    assert client.calls == 1
+
+
+@pytest.mark.asyncio
+async def test_a_reply_of_redis_does_not_open_the_window():
+    from redis.exceptions import ResponseError
+
+    class Wrong(_DownClient):
+        async def get(self, key):  # noqa: ANN001
+            self.calls += 1
+            raise ResponseError("WRONGTYPE Operation against a key holding the wrong kind of value")
+
+    client = Wrong()
+    store = RedisCacheStore(client=client, breaker_seconds=5)
+    for _ in range(3):
+        with pytest.raises(ResponseError):
             await store.get("a")
     assert client.calls == 3
 
 
 @pytest.mark.asyncio
-async def test_a_store_made_from_a_client_given_by_the_host_is_never_gated():
+async def test_a_store_made_from_a_client_given_by_the_host_is_gated_too_and_zero_turns_the_gate_off():
     client = _DownClient()
     store = RedisCacheStore(client=client)
+    with pytest.raises(Exception, match="Timeout"):
+        await store.get("a")
+    with pytest.raises(ConnectionError, match="not asked again"):
+        await store.get("a")
+    assert client.calls == 1
+    off = _DownClient()
+    ungated = RedisCacheStore(client=off, breaker_seconds=0)
     for _ in range(3):
         with pytest.raises(Exception, match="Timeout"):
+            await ungated.get("a")
+    assert off.calls == 3
+
+
+@pytest.mark.asyncio
+async def test_a_ping_always_goes_to_redis_an_answer_closes_the_window_and_a_failure_opens_it():
+    client = _DownClient()
+    store = RedisCacheStore(client=client, breaker_seconds=60)
+    with pytest.raises(Exception, match="Timeout"):
+        await store.get("a")  # opens
+    with pytest.raises(ConnectionError, match="not asked again"):
+        await store.get("a")
+    pings = 0
+    real_ping = client.ping
+
+    async def ping():  # noqa: ANN202
+        nonlocal pings
+        pings += 1
+        if client.down:
+            from redis.exceptions import TimeoutError as RedisTimeout
+
+            raise RedisTimeout("Timeout reading from socket")
+        return await real_ping()
+
+    client.ping = ping
+    with pytest.raises(Exception, match="Timeout"):
+        await store.ping()  # asked although the window is open
+    assert pings == 1
+    client.down = False
+    await store.ping()  # answered: the window closes
+    assert pings == 2 and await store.get("a") is None
+    client.down = True
+    with pytest.raises(Exception, match="Timeout"):
+        await store.ping()  # a failed ping opens it
+    with pytest.raises(ConnectionError, match="not asked again"):
+        await store.get("a")
+
+
+@pytest.mark.asyncio
+async def test_a_command_of_a_pipeline_that_was_not_answered_opens_the_window():
+    from redis.exceptions import TimeoutError as RedisTimeout
+
+    class Pipe:
+        def __init__(self) -> None:
+            self.executed = 0
+
+        def get(self, key):  # noqa: ANN001
+            return self
+
+        async def execute(self, raise_on_error=True):  # noqa: ANN001, ANN201
+            self.executed += 1
+            return [RedisTimeout("Timeout reading from socket")]
+
+    class Client(_DownClient):
+        def __init__(self) -> None:
+            super().__init__()
+            self.pipe = Pipe()
+
+        def pipeline(self):  # noqa: ANN201
+            return self.pipe
+
+        async def scan(self, cursor, match=None, count=None):  # noqa: ANN001, ANN201
+            return 0, ["p:a"]
+
+    client = Client()
+    store = RedisCacheStore(client=client, key_prefix="p:", breaker_seconds=5)
+    await store.keys("", "", 1, 10)
+    with pytest.raises(ConnectionError, match="not asked again"):
+        await store.get("a")
+
+
+@pytest.mark.asyncio
+async def test_a_real_refused_connection_costs_one_attempt_then_the_calls_fail_at_once():
+    """Nothing listens on port 1: the first call is refused, the next fifty never try to connect."""
+    store = RedisCacheStore(url="redis://127.0.0.1:1/0")
+    try:
+        with pytest.raises(Exception):
             await store.get("a")
-    assert client.calls == 3
+        started = time.monotonic()
+        for _ in range(50):
+            with pytest.raises(ConnectionError, match="not asked again"):
+                await store.get("a")
+        assert time.monotonic() - started < 0.2
+    finally:
+        await store.stop()

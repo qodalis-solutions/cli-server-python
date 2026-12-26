@@ -464,3 +464,76 @@ def test_the_config_route_answers_503_while_the_store_is_down():
     response = _error(CliConfigStoreUnavailableError("the config store (Redis) cannot be reached: TimeoutError"))
     assert response.status_code == 503 and json.loads(response.body) == {"error": "the config store (Redis) cannot be reached: TimeoutError"}
     assert _error(rex.ConnectionError("x")).status_code == 500
+
+
+# ---------------------------------------------------------------------------
+# Fail fast (contract 40): after a command was not answered or the connection was refused, the store answers "unavailable" at once for a second
+# ---------------------------------------------------------------------------
+
+
+class _Counting:
+    def __init__(self, error: Exception) -> None:
+        self.calls = 0
+        self.error: Optional[Exception] = error
+        self.pings = 0
+
+    async def hgetall(self, *a: Any) -> Any:
+        self.calls += 1
+        if self.error is not None:
+            raise self.error
+        return {}
+
+    async def ping(self) -> Any:
+        self.pings += 1
+        if self.error is not None:
+            raise self.error
+        return True
+
+
+@pytest.mark.parametrize("make", [lambda rex: rex.TimeoutError("Timeout reading from socket"), lambda rex: rex.ConnectionError("Connection refused")], ids=["timeout", "refused"])
+async def test_after_a_timeout_or_a_refused_connection_the_store_answers_503_at_once_for_a_second(real_redis, make):
+    from redis import exceptions as rex
+
+    from qodalis_cli_server_abstractions.config import CliConfigStoreUnavailableError
+
+    client = _Counting(make(rex))
+    store = CliRedisConfigStore(client=client)
+    with pytest.raises(CliConfigStoreUnavailableError):
+        await store.read("p", "s")
+    for _ in range(20):
+        with pytest.raises(CliConfigStoreUnavailableError):
+            await store.read("p", "s")
+    assert client.calls == 1  # the other twenty never reached Redis
+    # a ping always goes to Redis: it fails while Redis is down, and an answer closes the window
+    with pytest.raises(CliConfigStoreUnavailableError):
+        await store.ping()
+    assert client.pings == 1
+    client.error = None
+    await store.ping()
+    assert (await store.read("p", "s")).version == 0 and client.calls == 2
+
+
+async def test_a_reply_of_redis_does_not_open_the_settings_window(real_redis):
+    from redis import exceptions as rex
+
+    client = _Counting(rex.ResponseError("WRONGTYPE"))
+    store = CliRedisConfigStore(client=client)
+    for _ in range(3):
+        with pytest.raises(rex.ResponseError):
+            await store.read("p", "s")
+    assert client.calls == 3
+
+
+async def test_the_window_ends_after_its_time(real_redis):
+    from redis import exceptions as rex
+
+    from qodalis_cli_server_abstractions.config import CliConfigStoreUnavailableError
+
+    client = _Counting(rex.TimeoutError("x"))
+    store = CliRedisConfigStore(client=client, fail_fast_seconds=0.2)
+    with pytest.raises(CliConfigStoreUnavailableError):
+        await store.read("p", "s")
+    await asyncio.sleep(0.25)
+    client.error = None
+    await store.read("p", "s")
+    assert client.calls == 2

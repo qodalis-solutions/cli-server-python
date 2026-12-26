@@ -6,8 +6,9 @@ import asyncio
 import copy
 import json
 from datetime import datetime, timezone
-from typing import Any, Mapping, Optional, Sequence
+from typing import Any, Awaitable, Callable, Mapping, Optional, Sequence
 
+from .fail_fast import RedisFailFast, redis_not_reached
 from qodalis_cli_server_abstractions.config import (
     CliConfigConflictError,
     CliConfigStoreDescription,
@@ -55,16 +56,8 @@ return out
 """
 
 
-def _unreachable(err: BaseException) -> bool:
-    """A Redis that is down, does not answer in time or has no connection to give (as opposed to a script or a value that is wrong)."""
-    if isinstance(err, (OSError, asyncio.TimeoutError)):
-        return True
-    try:
-        from redis import exceptions as rex
-    except ImportError:  # pragma: no cover
-        return False
-    names = ("ConnectionError", "TimeoutError", "BusyLoadingError", "MaxConnectionsError", "ReadOnlyError", "ClusterDownError", "MasterDownError", "TryAgainError")
-    return isinstance(err, tuple(c for c in (getattr(rex, n, None) for n in names) if isinstance(c, type)))
+def _reason(err: BaseException) -> str:
+    return str(err) or type(err).__name__
 
 
 def _text(value: Any) -> str:
@@ -125,6 +118,7 @@ class CliRedisConfigStore(ICliConfigStore):
         ttl_seconds: Optional[int] = None,
         max_retries: int = 10,
         command_timeout_ms: float = REDIS_CONFIG_COMMAND_TIMEOUT_MS,
+        fail_fast_seconds: Optional[float] = None,
     ) -> None:
         if client is not None:
             self.client = client
@@ -148,6 +142,8 @@ class CliRedisConfigStore(ICliConfigStore):
             raise ValueError("ttl_seconds must be a whole number of seconds")
         self.ttl_seconds = ttl_seconds or 0
         self.max_retries = max(0, max_retries)
+        #: After a command was not answered or the connection was refused, every call answers 503 at once for this long (default 1 second; 0: off; contract 40).
+        self._gate = RedisFailFast(fail_fast_seconds)
 
     def _connection(self) -> dict[str, Any]:
         """Where the client connects (its pool's connection arguments); never shown whole."""
@@ -171,23 +167,34 @@ class CliRedisConfigStore(ICliConfigStore):
         """The section's key: ``<prefix><provider>:<section>``."""
         return f"{self.key_prefix}{provider}:{section}"
 
-    async def _call(self, call: Any) -> Any:
-        """One Redis command: a Redis that cannot be reached becomes :class:`CliConfigStoreUnavailableError` (the API answers 503)."""
+    async def _call(self, call: Callable[[], Awaitable[Any]]) -> Any:
+        """One Redis command: a Redis that cannot be reached (a timeout, a refused connection, or the second after one) becomes :class:`CliConfigStoreUnavailableError`
+        (the API answers 503 ``store_unavailable``); a reply of Redis, a wrong answer, stays what it is."""
         try:
-            return await call
+            return await self._gate.run(call)
         except Exception as err:  # noqa: BLE001
-            if _unreachable(err):
-                raise CliConfigStoreUnavailableError(f"the config store (Redis) cannot be reached: {type(err).__name__}") from err
+            if redis_not_reached(err):
+                raise CliConfigStoreUnavailableError(f"the settings store (Redis) cannot be reached: {_reason(err)}") from err
+            raise
+
+    async def ping(self) -> None:
+        """Asks Redis (always, whatever the window): an answer closes the window, a failure opens it and raises :class:`CliConfigStoreUnavailableError`."""
+        ping = getattr(self.client, "ping", None)
+        try:
+            await self._gate.probe(ping if ping is not None else (lambda: self.client.hgetall(f"{self.key_prefix}~ping")))
+        except Exception as err:  # noqa: BLE001
+            if redis_not_reached(err):
+                raise CliConfigStoreUnavailableError(f"the settings store (Redis) cannot be reached: {_reason(err)}") from err
             raise
 
     async def read(self, provider: str, section: str) -> CliConfigStoredSection:
-        return _parse_hash(await self._call(self.client.hgetall(self.key_of(provider, section))))
+        return _parse_hash(await self._call(lambda: self.client.hgetall(self.key_of(provider, section))))
 
     async def versions(self, sections: Sequence[tuple[str, str]]) -> list[int]:
         """The versions of the sections asked for, in one script call over their keys (``0`` for a section with nothing stored)."""
         if not sections:
             return []
-        reply = await self._call(self.client.eval(REDIS_CONFIG_VERSIONS_SCRIPT, len(sections), *[self.key_of(p, s) for p, s in sections]))
+        reply = await self._call(lambda: self.client.eval(REDIS_CONFIG_VERSIONS_SCRIPT, len(sections), *[self.key_of(p, s) for p, s in sections]))
         if not isinstance(reply, (list, tuple)):
             return [0] * len(sections)
         out: list[int] = []
@@ -212,7 +219,7 @@ class CliRedisConfigStore(ICliConfigStore):
             if expected_version is not None and expected_version != current.version:
                 raise CliConfigConflictError(str(current.version))
             values = apply_cli_config_changes(current.values, changes)
-            reply = await self._call(self.client.eval(
+            reply = await self._call(lambda: self.client.eval(
                 REDIS_CONFIG_WRITE_SCRIPT,
                 1,
                 key,

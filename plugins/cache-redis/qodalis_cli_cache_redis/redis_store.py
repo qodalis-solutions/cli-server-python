@@ -19,6 +19,7 @@ from typing import Any, AsyncIterator, Callable, Optional
 
 import redis.asyncio as aioredis
 
+from .fail_fast import RedisFailFast
 from qodalis_cli_server_abstractions.cache import CliCacheKeyInfo, CliCacheStored, CliCacheStoreStats, cache_namespace_of
 
 DEFAULT_REDIS_CACHE_KEY_PREFIX = "qcli:cache:"
@@ -28,10 +29,6 @@ TAG_BATCH = 500
 REDIS_POOL_CONNECTIONS = 100
 #: Seconds a call waits for a free connection before it fails like any other Redis error.
 REDIS_POOL_WAIT_SECONDS = 5
-#: After a call failed because Redis could not be reached (a refused connection, a timeout), the store answers the next calls with an error at once for this long
-#: instead of making each wait for its own timeout (a hung Redis cost a ``get_or_create`` read + lock + write = three timeouts, and every call a new connection).
-REDIS_BREAKER_SECONDS = 1.0
-
 SET_SCRIPT = """
 local old = redis.call('GET', KEYS[1])
 local replaced = 0
@@ -93,25 +90,12 @@ return 0
 """
 
 
-def _unreachable(err: BaseException) -> bool:
-    """Redis did not answer in time: a call that waited for its timeout.  A refused connection is not one (it fails at once, so there is nothing to save by not asking:
-    the next call may well connect), nor is a script or a value that is wrong."""
-    return isinstance(err, (asyncio.TimeoutError, aioredis.TimeoutError))
-
-
 def _gated(method: Callable[..., Any]) -> Callable[..., Any]:
-    """The store's calls to Redis: while the window after an unreachable Redis is open the call fails at once (``ConnectionError``), without asking."""
+    """The store's calls to Redis: while the window after an unreachable Redis is open (contract 40) the call fails at once (``ConnectionError``), without asking."""
 
     @functools.wraps(method)
     async def wrapper(self: "RedisCacheStore", *args: Any, **kwargs: Any) -> Any:
-        if self._open_until and self._open_until > time.monotonic():
-            raise ConnectionError("Redis did not answer a moment ago: not asked again for a second")
-        try:
-            return await method(self, *args, **kwargs)
-        except Exception as err:
-            if self._breaker_seconds and _unreachable(err):
-                self._open_until = time.monotonic() + self._breaker_seconds
-            raise
+        return await self._gate.run(lambda: method(self, *args, **kwargs))
 
     return wrapper
 
@@ -140,9 +124,8 @@ class RedisCacheStore:
             self.client, self._owns_client = aioredis.Redis.from_pool(pool), True
         else:
             raise ValueError("RedisCacheStore needs a client or a url")
-        #: The window after an unreachable Redis (``REDIS_BREAKER_SECONDS``; none for a client the host gave: it manages its own retries) and when it ends (monotonic).
-        self._breaker_seconds = breaker_seconds if breaker_seconds is not None else (REDIS_BREAKER_SECONDS if url and client is None else 0)
-        self._open_until = 0.0
+        #: The window after a call that did not reach Redis (a timeout, a refused connection; contract 40): ``breaker_seconds`` (default 1, 0 turns it off).
+        self._gate = RedisFailFast(breaker_seconds)
         self.key_prefix = key_prefix
         self._now = now or (lambda: time.time() * 1000)
         self.eviction_listener: Optional[Callable[[str], None]] = None
@@ -156,8 +139,7 @@ class RedisCacheStore:
 
     async def ping(self) -> None:
         """Contacts Redis (the client connects on the first command): raises when it does not answer.  The server calls it at start for the health entry."""
-        await self.client.ping()
-        self._open_until = 0.0  # it answered
+        await self._gate.probe(self.client.ping)  # always asks Redis: an answer closes the window, a failure opens it
 
     async def stop(self) -> None:
         if self._owns_client:
@@ -236,7 +218,7 @@ class RedisCacheStore:
             pipe = self.client.pipeline()
             for key in keys:
                 pipe.eval(DELETE_SCRIPT, 1, self._entry_key(key), key, self._tag_prefix)
-            results = await pipe.execute(raise_on_error=False)
+            results = self._gate.results(await pipe.execute(raise_on_error=False))
             deleted += len([n for n in results if not isinstance(n, Exception) and int(n) > 0])
         if prefix == "":
             # Everything: also the tag sets left behind
@@ -257,7 +239,7 @@ class RedisCacheStore:
             pipe = self.client.pipeline()
             for key in keys:
                 pipe.get(self._entry_key(key))
-            results = await pipe.execute(raise_on_error=False)
+            results = self._gate.results(await pipe.execute(raise_on_error=False))
             for key, text in zip(keys, results):
                 if isinstance(text, str):
                     stored = CliCacheStored.from_dict(json.loads(text))
@@ -284,7 +266,7 @@ class RedisCacheStore:
         wanted = names[start:start + size]
         for key in wanted:
             pipe.get(self._entry_key(key))
-        results = await pipe.execute(raise_on_error=False)
+        results = self._gate.results(await pipe.execute(raise_on_error=False))
         now = self._now()
         items = []
         for key, text in zip(wanted, results):
@@ -303,7 +285,7 @@ class RedisCacheStore:
             pipe = self.client.pipeline()
             for key in keys:
                 pipe.strlen(self._entry_key(key))
-            sizes = await pipe.execute(raise_on_error=False)
+            sizes = self._gate.results(await pipe.execute(raise_on_error=False))
             for key, size in zip(keys, sizes):
                 if isinstance(size, Exception) or not size:
                     continue
