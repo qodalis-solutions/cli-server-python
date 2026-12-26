@@ -395,14 +395,32 @@ async def test_two_reloads_that_finish_out_of_order_keep_the_newer_snapshot() ->
     assert p.value("s", "k") == "two"
 
 
-async def test_a_snapshot_not_newer_than_the_one_held_is_not_applied() -> None:
+async def test_a_snapshot_with_the_version_already_held_is_not_applied_again() -> None:
     store = HeldStore()
-    p = _held_provider([])
+    applied: list[Any] = []
+    p = _held_provider(applied)
     await p.attach_store(store)
     store.values["k"] = "new"
     store.version = 5
     assert await p.reload_section("s") is True
-    store.values["k"] = "older"
-    store.version = 4
     assert await p.reload_section("s") is False
-    assert p.value("s", "k") == "new"
+    assert applied == ["new"]
+
+
+async def test_a_store_that_counts_again_from_1_is_applied_though_the_copy_holds_version_3() -> None:
+    """Contract 38: a Redis without persistence, an expired key or a restored file hands out version 1 again; the copy must follow the store."""
+    store = HeldStore()
+    applied: list[Any] = []
+    p = _held_provider(applied)
+    await p.attach_store(store)
+    store.values["k"] = "three"
+    store.version = 3
+    assert await p.reload_section("s") is True
+    assert p.value("s", "k") == "three"
+    store.values["k"] = "again-one"
+    store.version = 1  # the store lost the section and counts again
+    assert await p.reload_section("s") is True
+    assert p.value("s", "k") == "again-one" and applied[-1] == "again-one"
+    # and a save from here is not refused for ever: it carries the version the copy now holds
+    result = await p.update("s", {"k": "saved"}, None)
+    assert result.version == "2" and store.values["k"] == "saved"

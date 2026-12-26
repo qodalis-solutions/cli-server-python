@@ -94,7 +94,7 @@ class ConfigReloader:
 
     async def check(self) -> None:
         """Compares the versions this copy holds with the store's (one query per store, none for a store without ``versions``, which makes
-        every section be read again) and reloads the sections that are behind: a lost ``config:changed`` is repaired (contract 36)."""
+        every section be read again) and reloads the sections whose version differs (a store that counts again from 1 is followed too): a lost ``config:changed`` is repaired (contract 36)."""
         groups: dict[int, tuple[Any, list[tuple[Any, str, int]]]] = {}
         for provider in list(self._options.registry.providers):
             held_versions = getattr(provider, "held_versions", None)
@@ -114,7 +114,7 @@ class ConfigReloader:
                 except Exception as exc:  # noqa: BLE001
                     self._options.warn(f"could not compare the setting versions with the store: {exc}")
                     continue
-                behind = [item for n, item in enumerate(items) if known[n] > item[2]]
+                behind = [item for n, item in enumerate(items) if known[n] != item[2]]
             for item in behind:
                 provider, section, held_version = item
                 if known is not None:

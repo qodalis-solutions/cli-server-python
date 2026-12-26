@@ -801,14 +801,25 @@ async def test_a_save_during_a_reload_read_keeps_the_saved_value():
     assert (await provider.values("tickets"))["values"]["k"] == "B"
 
 
-async def test_a_snapshot_not_newer_than_the_one_held_is_not_applied():
+async def test_a_snapshot_with_the_version_already_held_is_not_applied_again():
     store = HeldStore()
     provider = _held_provider()
     await provider.attach_store(store)
     store.values["k"] = "new"
     store.version = 5
     assert await provider.reload_section("tickets") is True
-    store.values["k"] = "older"
-    store.version = 4
     assert await provider.reload_section("tickets") is False
     assert (await provider.values("tickets"))["values"]["k"] == "new"
+
+
+async def test_a_store_that_counts_again_from_1_is_applied_though_the_copy_holds_version_3():
+    store = HeldStore()
+    provider = _held_provider()
+    await provider.attach_store(store)
+    store.values["k"] = "three"
+    store.version = 3
+    assert await provider.reload_section("tickets") is True
+    store.values["k"] = "again-one"
+    store.version = 1
+    assert await provider.reload_section("tickets") is True
+    assert (await provider.values("tickets"))["values"]["k"] == "again-one"
