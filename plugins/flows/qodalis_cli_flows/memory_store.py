@@ -20,6 +20,7 @@ from .store import (
     PageRequest,
     Record,
 )
+from .stats import bucket_start
 
 _RUN_LIST_DROP = ("trigger", "input", "state", "output", "draftDefinition", "dedupKey", "claimToken", "leaseUntil")
 _PATCH_FIELDS = {
@@ -536,6 +537,54 @@ class MemoryFlowsStore(FlowsStore):
         else:
             rows.sort(key=lambda r: (r["createdAt"], r["id"]), reverse=True)
         return _page([_run_list_row(r) for r in rows], paging)
+
+    async def run_stats(self, from_, to, bucket_seconds, sample_limit):
+        now = {"queued": 0, "running": 0, "waiting": 0, "waitingSince": None}
+        by_flow: dict[tuple[str, str, str], Record] = {}
+        by_bucket: dict[tuple[str, str], Record] = {}
+        finished: list[Record] = []
+        for run in self._runs.values():
+            if run["status"] in ACTIVE_RUN_STATUSES:
+                now[run["status"]] += 1
+                wait = run.get("waitSince")
+                if run["status"] == "waiting" and wait and (now["waitingSince"] is None or wait < now["waitingSince"]):
+                    now["waitingSince"] = wait
+            created = run["createdAt"]
+            if created < from_ or created >= to:
+                continue
+            done = run.get("completedAt") or created
+            row = by_flow.get((run["flowId"], run["flowName"], run["status"]))
+            if row:
+                row["runs"] += 1
+                row["lastCreatedAt"] = max(row["lastCreatedAt"], created)
+                row["lastDoneAt"] = max(row["lastDoneAt"], done)
+            else:
+                by_flow[(run["flowId"], run["flowName"], run["status"])] = {"flowId": run["flowId"], "flowName": run["flowName"], "status": run["status"], "runs": 1,
+                                                                            "lastCreatedAt": created, "lastDoneAt": done}
+            at = bucket_start(created, bucket_seconds)
+            bucket = by_bucket.get((at, run["status"]))
+            if bucket:
+                bucket["runs"] += 1
+            else:
+                by_bucket[(at, run["status"])] = {"at": at, "status": run["status"], "runs": 1}
+            if run["status"] in FINISHED_RUN_STATUSES and run.get("startedAt") and run.get("completedAt"):
+                finished.append(run)
+        finished.sort(key=lambda r: (r["completedAt"], r["id"]), reverse=True)
+        flows = list(self._flows.values())
+        return {"flows": {"total": len(flows), "enabled": sum(1 for f in flows if f["enabled"])}, "now": now, "byFlow": list(by_flow.values()), "byBucket": list(by_bucket.values()),
+                "sample": [{"flowId": r["flowId"], "startedAt": r["startedAt"], "completedAt": r["completedAt"]} for r in finished[:sample_limit]]}
+
+    async def last_failure_codes(self, flow_ids, from_, to):
+        wanted = set(flow_ids)
+        latest: dict[str, Record] = {}
+        for run in self._runs.values():
+            if run["flowId"] not in wanted or run["status"] not in ("failed", "timed_out") or run["createdAt"] < from_ or run["createdAt"] >= to:
+                continue
+            best = latest.get(run["flowId"])
+            done = run.get("completedAt") or run["createdAt"]
+            if best is None or (done, run["id"]) > (best.get("completedAt") or best["createdAt"], best["id"]):
+                latest[run["flowId"]] = run
+        return {flow_id: (run.get("error") or {}).get("code") for flow_id, run in latest.items()}
 
     async def request_cancel(self, run_id):
         run = self._runs.get(run_id)
