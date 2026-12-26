@@ -100,7 +100,7 @@ def test_clear_needs_cache_manage_is_audited_this_copy_only_one_without_clear_is
         assert clear(t["manager"], {"registered": "demo.nothing"}).status_code == 404
         assert clear(t["manager"], {"registered": "demo.graphs", "all": True}).status_code == 400
         assert clear(t["manager"], {"registered": 5}).status_code == 400
-        assert clear(t["manager"], {"registered": "demo.graphs"}).json() == {"deleted": 2}
+        assert clear(t["manager"], {"registered": "demo.graphs"}).json() == {"cleared": True, "copy": cli.builder.instance_id, "deleted": 2}
         assert state["graphs"] == []
         assert [a.details for a in audits if a.event == "cache.clear"][-1].endswith("registered demo.graphs (this copy only): 2 cleared")
 
