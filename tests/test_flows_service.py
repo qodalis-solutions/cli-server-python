@@ -415,7 +415,7 @@ async def test_runs_lists_newest_first_filtered_by_flow_id_or_name_status_and_da
     assert (await t.service.runs(admin, {"from": "2999-01-01T00:00:00Z"}))["total"] == 0
     await fails(t.service.runs(admin, {"status": "bogus"}), 400, "invalid_field", "status")
     await fails(t.service.runs(admin, {"from": "yesterday"}), 400, "invalid_field", "from")
-    await fails(t.service.runs(admin, {"flow": "nope"}), 404, "not_found")
+    assert (await t.service.runs(admin, {"flow": "nope"}))["total"] == 0  # a value that names no flow is a flow id
 
 
 async def test_run_answers_the_run_without_its_claim_and_the_definition_it_runs_steps_are_paged_by_seq():
