@@ -563,7 +563,9 @@ Console and server plugins installed from the plugin store with a newer version 
 plugins the host adds in code whose package has a newer version (with the install command per platform), and a newer
 `qodalis-cli-server` on PyPI. Each update is a notification (`update:*`, permission `updates:read`), resolved once it
 no longer applies or right after the plugin is updated or removed. The last result is kept in
-`<data_dir>/updates.json`; a category that does not answer keeps its last items and says so in `error`.
+`<data_dir>/updates.json` (the cold start); a category that does not answer keeps its last items and says so in `error`.  With several copies the last result
+is also kept in the server's cache (`admin:updates`, twice the interval): one copy checks and the others read it (`UpdateChecker.current()`; a scheduled
+check is skipped when a copy checked less than 0.9 intervals ago).  A Console plugin's settings saved on another copy are read again here on `config:changed`.
 
 ```python
 CliAdminBuilder().set_update_checks({"interval": 3 * 3600, "initial_delay": 120})  # seconds

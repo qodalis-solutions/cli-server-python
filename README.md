@@ -601,6 +601,20 @@ factory caches nothing, and inside the stale window callers get the old value wh
 after it. `cache.local` is a second cache that is always this process's memory (5,000 entries, 16 MB); what must not come from a shared store lives there.
 If the service `cache` is failing (see the health routes) the cache behaves as empty.
 
+**The rule for a plugin author.** Anything kept only to avoid recomputing or refetching a value that can be written as JSON goes through `context.cache` (or
+`context.cache.local` when the value is about this machine), with `get_or_create`, a TTL and tags, and is invalidated with `invalidate_on(<the change event>)`,
+never by a local delete alone.  What stays in the process: live handles and clients, secrets, synchronous hot paths (compiled flow graphs, expression
+caches), state that is not derived from anything (trigger indexes, lockouts, rate limits), durable fallbacks (a last good file) and everything inside the
+events machinery (transports, the bus, the subscribers list, event numbers): **the events code never uses the cache**, because the cache's invalidation
+travels over events.
+
+**Several copies.** An explicit `delete`, `delete_by_tag`, `delete_by_prefix` or clear of a store that is not shared (memory), on an event transport the copies
+share (database or RabbitMQ), is announced as the internal event `cache:invalidated` (`{origin, namespace, keys? | tags? | prefixes? | all}`, at most 100
+keys an event, more become `all` for the namespace; declared by the core, never in the history, no flow triggers) and every other copy applies it to its own
+store; a copy ignores its own, and an apply is never announced again.  The Plugin store's `refresh=1` and the data explorer's refresh therefore clear every
+copy.  With the Redis store nothing is announced by the service (the store is shared; the two-level mode announces its memory in front with the same event),
+and `invalidate_on` is unchanged.  With the memory events transport there is nothing to tell.
+
 **Stores.** The default is memory (bounded, least recently used out first). The `qodalis-cli-server-plugin-cache-redis` plugin keeps the cache in Redis
 (`redis`) or in Redis with a small memory in front that the other copies empty through the event `cache:invalidated` (`hybrid`, the default mode; use a
 shared events transport with several copies). One store plugin only. Redis Cluster is not supported.
@@ -612,7 +626,9 @@ with `Authorization`, `Cookie`, `X-Api-Key` or a signed-in caller, nor an answer
 
 **What uses it.** The users plugin keeps who a session or token is on `cache.local` for `principal_cache_seconds` (0 to 60, default 10, 0 turns it off);
 the Plugin store's lists (`admin:marketplace:*`, 300 s, `?refresh=1` honoured at most once every 10 s), a data source's schema
-(`data-explorer:schema:<source>`, 600 s) and the weather answers (10 min).
+(`data-explorer:schema:<source>`, 600 s), the weather answers (10 min), the last update check (`admin:updates`, twice the check interval: one copy checks and
+the others read, `<data_dir>/updates.json` stays as the cold start), `GET /flows/stats` (`flows:stats:<range>`, 10 s, tag `flows:stats`) and, on `cache.local` because they are
+about this machine, the attention list (`attention:items`, 30 s) and the docker compose-version check (`docker:compose-check:*`, 60 s).
 
 **API and terminal.** Permissions `cache:read` (stats, keys) and `cache:manage` (values, clear). `GET /api/v1/qcli/cache/stats`, `/keys`, `/entry`,
 `POST /clear`; the terminal command `cache stats|keys|get|clear`. Every route and the command take `store` (`main`, `memory` in two-level mode, `local`); see the Node README for the contract.
@@ -1067,8 +1083,12 @@ when it implements the writer and the caller holds `config:write`; its `storage`
   `{provider, section, version, store, via, changes: [{key, old, new}]}` with secrets as `***` (`null` when unset);
   `store` is the kind of store written (`file`, `database`, `redis`, ...), never its detail, and absent for a provider
   that saves itself.
-- **Event**: `config:changed` `{provider, section, keys, version, requiresRestart, store, user}` (`store`: the kind
-  written), audience `config:read`, never values.
+- **Event**: `config:changed` `{provider, section, keys, version, requiresRestart, store, user, origin}` (`store`: the kind
+  written; `origin`: the id of the copy that saved), audience `config:read`, never values.  **Settings reach every copy**: on a `config:changed` from another
+  copy, the core's stored providers and the Console plugins' settings (admin plugin) read the named section again from the store and run its `apply` as a
+  local save does; a copy ignores its own event.  A section that cannot be read or applied keeps its old value, logs a warning and fails the health entry
+  `config:reload` until a later reload of it works.  The subscription is a system one titled "Reloads changed settings" (source `core`, and the admin
+  plugin's for `console-plugins`) in `GET /events/subscribers`.
 - **MCP** (when `mcp` is on): `config_list` (the default store, providers with their `storage` and `store`, and section summaries) and `config_get` (`provider`, `section?`, `key?`), read-only, need
   `config:read`; `config_set` (`provider`, `section`, `changes`, `version?`) needs `config:write` and is not
   read-only, so the MCP client's `QCLI_READ_ONLY` and the endpoint's own `CliMcpOptions(read_only=True)` hide and
