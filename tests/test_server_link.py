@@ -308,10 +308,15 @@ class TestLinkRoutes:
         assert any(e["event"] == "token_created" for e in entries)
 
     def test_second_terminal_gets_numbered_token(self, srv: Srv):
-        user_code = srv.create().json()["userCode"]
-        approved = srv.c.post(f"{BASE}/link/code/{user_code}/approve", headers=_h(srv.ann))
-        assert approved.status_code == 200, approved.text
-        assert approved.json()["tokenName"] == f"link {CLIENT} 2"
+        # Self-contained: a client name no other test uses, approved twice.
+        body = {"client": "numbered terminal"}
+        names = []
+        for _ in range(2):
+            user_code = srv.create(body).json()["userCode"]
+            approved = srv.c.post(f"{BASE}/link/code/{user_code}/approve", headers=_h(srv.ann))
+            assert approved.status_code == 200, approved.text
+            names.append(approved.json()["tokenName"])
+        assert names == ["link numbered terminal", "link numbered terminal 2"]
 
     def test_denial(self, srv: Srv):
         created = srv.create({"client": "denied term"}).json()
