@@ -166,11 +166,14 @@ class CliServiceHealth:
         self._clock = clock
         self._lock = threading.Lock()
         self._services: dict[str, _Service] = {}
+        #: Ids that were unregistered and not registered since: a late report (a request still running on a removed host) must not bring the entry back.
+        self._removed: set[str] = set()
 
     def register(self, service_id: str, name: Optional[str] = None, description: Optional[str] = None) -> None:
         """Adds a service (state ``unknown`` until it reports); registering again updates the name and description."""
         key = _id(service_id)
         with self._lock:
+            self._removed.discard(key)
             service = self._services.get(key)
             if service is None:
                 self._services[key] = _Service(key, name or key, description, self._clock())
@@ -181,14 +184,18 @@ class CliServiceHealth:
                 service.description = description
 
     def unregister(self, service_id: str) -> None:
-        """Forgets a service (a plugin that stopped, a provider that was removed); an unknown id changes nothing."""
+        """Forgets a service (a plugin that stopped, a provider that was removed).  Reports for the id are ignored from now until it is registered again."""
+        key = _id(service_id)
         with self._lock:
-            self._services.pop(_id(service_id), None)
+            if self._services.pop(key, None) is not None:
+                self._removed.add(key)
 
     def report_ok(self, service_id: str) -> None:
         now = self._clock()
         with self._lock:
             service = self._get(service_id)
+            if service is None:
+                return
             if service.state != "ok":
                 service.since = now
             service.state = "ok"
@@ -201,6 +208,8 @@ class CliServiceHealth:
         text = _error_text(error)
         with self._lock:
             service = self._get(service_id)
+            if service is None:
+                return
             if service.state != "failing":
                 service.since = now
             service.state = "failing"
@@ -220,9 +229,11 @@ class CliServiceHealth:
     def failing(self) -> list[dict[str, Any]]:
         return [s for s in self.state() if s["state"] == "failing"]
 
-    def _get(self, service_id: str) -> _Service:
+    def _get(self, service_id: str) -> Optional[_Service]:
         key = _id(service_id)
         service = self._services.get(key)
+        if service is None and key in self._removed:
+            return None
         if service is None:
             service = self._services[key] = _Service(key, key, None, self._clock())
         return service
