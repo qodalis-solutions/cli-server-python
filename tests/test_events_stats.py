@@ -447,18 +447,18 @@ class TestTheRoutes:
     def test_flows_and_jobs_report_started_resumed_and_failed_through_the_service_each_is_listed_under_its_own_key(self):
         cli = server()
         registry = cli.builder.plugin_services.get(EVENTS_SUBSCRIBERS_SERVICE)
-        flows = registry.for_source("qodalis-cli-flows")
+        flows = registry.for_source("qodalis-cli-server-plugin-flows")
         flows.register("flows.triggers", lambda: [{"kind": "flow", "pattern": "user:created", "id": "f1", "title": "welcome", "link": "/flows/f1"}])
         for outcome in ("started", "started", "resumed", "failed"):
             flows.count("f1", outcome)
         flows.count("gone", "started")  # a flow that is not listed (deleted): not shown
-        jobs = registry.for_source("qodalis-cli-jobs")
+        jobs = registry.for_source("qodalis-cli-server-plugin-jobs")
         jobs.register("jobs.events", lambda: [{"kind": "job", "pattern": "job:failed", "id": "def:on-fail", "title": "Tell on failure"}])
         jobs.count("def:on-fail", "started")
         with TestClient(cli.app) as c:
             rows = {r["key"]: r for r in c.get(f"{E}/stats?subscribers=100").json()["subscribers"]}
             f1 = rows["flow~f1"]
-            assert (f1["kind"], f1["id"], f1["title"], f1["delivered"], f1["failed"], f1["source"]) == ("flow", "f1", "welcome", 3, 1, "qodalis-cli-flows")
+            assert (f1["kind"], f1["id"], f1["title"], f1["delivered"], f1["failed"], f1["source"]) == ("flow", "f1", "welcome", 3, 1, "qodalis-cli-server-plugin-flows")
             job = rows["job~def%3Aon-fail"]
             assert (job["kind"], job["title"], job["delivered"]) == ("job", "Tell on failure", 1)
             assert "flow~gone" not in rows
@@ -473,7 +473,7 @@ class TestTheRoutes:
         cli = create_cli_server()
         protect(cli)
         registry = cli.builder.plugin_services.get(EVENTS_SUBSCRIBERS_SERVICE)
-        flows = registry.for_source("qodalis-cli-flows")
+        flows = registry.for_source("qodalis-cli-server-plugin-flows")
         flows.register("flows.triggers", lambda: [{"kind": "flow", "pattern": "user:created", "id": "secret-id", "title": "secret flow", "readPermission": "flows:read"}])
         flows.count("secret-id", "started")
         with TestClient(cli.app) as c:
