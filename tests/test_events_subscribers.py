@@ -94,14 +94,25 @@ class TestTheQuery:
 
 class TestTheSystemRule:
     def test_system_is_for_the_core_and_the_official_plugins(self):
-        assert [is_official_source(s) for s in ("core", "cache", "cache-redis", "qodalis-cli-server-plugin-flows", "qodalis_cli_users", "Qodalis.CLI-Admin", "third-party", "flows", "evil-qodalis-cli-x")] == [
-            True, False, False, True, True, True, False, False, False,
-        ]
+        assert [is_official_source(s) for s in (
+            "core", "cache", "cache-redis", "qodalis-cli-server-plugin-flows", "qodalis_cli_server_plugin_users", "Qodalis.CLI.Server.Plugin-Admin", "third-party", "flows",
+            "evil-qodalis-cli-x",
+            # a name that only starts with qodalis-cli- is not official: the list decides (contract 32)
+            "qodalis-cli-server-plugin-metrics", "qodalis-cli-flows", "qodalis-cli-evil", "qodalis-cli-server-plugin-",
+        )] == [True, False, False, True, True, True, False, False, False, False, False, False, False]
+
+    def test_every_plugin_of_this_repo_is_in_the_official_list_and_nothing_else_is(self):
+        import pathlib
+
+        from qodalis_cli_server_abstractions.events import OFFICIAL_PLUGIN_IDS
+
+        folders = {p.name for p in (pathlib.Path(__file__).resolve().parent.parent / "plugins").iterdir() if p.is_dir()}
+        assert folders == set(OFFICIAL_PLUGIN_IDS)
 
     def test_a_subscription_says_system_only_when_its_source_may_and_a_title_is_kept_for_anyone(self):
         cli = server()
         bus = cli.event_bus
-        bus.subscribe("a:*", lambda e: None, CliEventSubscribeOptions(source="qodalis-cli-server-plugin-x", system=True, title="Official bookkeeping"))
+        bus.subscribe("a:*", lambda e: None, CliEventSubscribeOptions(source="qodalis-cli-server-plugin-users", system=True, title="Official bookkeeping"))
         bus.subscribe("b:*", lambda e: None, CliEventSubscribeOptions(source="third-party", system=True, title="Claims to be system"))
         bus.subscribe("c:*", lambda e: None, CliEventSubscribeOptions(group="third.group", source="third-party", system=True, title="A group"))
         with TestClient(cli.app) as c:
@@ -113,7 +124,7 @@ class TestTheSystemRule:
 
     def test_a_provider_draft_follows_the_same_rule(self):
         cli = server()
-        registrar(cli, "qodalis-cli-server-plugin-ok").register(None, lambda: [{"kind": "handler", "pattern": "o:*", "system": True}])
+        registrar(cli, "qodalis-cli-server-plugin-users").register(None, lambda: [{"kind": "handler", "pattern": "o:*", "system": True}])
         registrar(cli, "stranger").register(None, lambda: [{"kind": "handler", "pattern": "s:*", "system": True}])
         with TestClient(cli.app) as c:
             find = {i["pattern"]: i for i in listing(c, "?size=500")["items"]}
@@ -299,12 +310,12 @@ class TestTheRoute:
         from qodalis_cli_server_abstractions import cli_event_bus_with_source
 
         cli = server()
-        view = cli_event_bus_with_source(cli.event_bus, "qodalis-cli-server-plugin-demo")
+        view = cli_event_bus_with_source(cli.event_bus, "qodalis-cli-server-plugin-weather")
         view.subscribe("v:*", lambda e: None, CliEventSubscribeOptions(title="Plain", system=True, source="forged"))
         view.subscribe("w:*", lambda e: None)
         with TestClient(cli.app) as c:
             find = {i["pattern"]: i for i in listing(c, "?size=500")["items"]}
-        assert find["v:*"]["source"] == "qodalis-cli-server-plugin-demo" and find["v:*"]["system"] is True and find["w:*"]["source"] == "qodalis-cli-server-plugin-demo"
+        assert find["v:*"]["source"] == "qodalis-cli-server-plugin-weather" and find["v:*"]["system"] is True and find["w:*"]["source"] == "qodalis-cli-server-plugin-weather"
 
 
 class TestFlowsAndJobs:
