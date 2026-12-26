@@ -216,3 +216,22 @@ def test_cache_invalidate_is_unavailable_without_a_cache_service():
     with_cache = FlowStepRegistry()
     register_built_in_steps(with_cache, deps=BuiltInStepDeps(step_cache=lambda: None, cache_service=lambda: object(), cache_namespaces=lambda: []))
     assert with_cache.is_available("cache.invalidate") is True
+
+
+async def test_an_output_with_a_lone_surrogate_succeeds_and_is_simply_not_cached():
+    """Review 8, finding 4: a parsed response body with ``"\\ud800"`` made the size check raise after the call had succeeded."""
+    _, _, steps, _ = rig()
+    runs = {"n": 0}
+
+    async def execute(_ctx):
+        runs["n"] += 1
+        return FlowStepPort(port="out", output={"status": 200, "body": json.loads('"\\ud800"')})
+
+    wrapped = with_step_cache(execute, lambda: steps)
+    c = ctx({"cache": {"key": "k", "ttlSeconds": 10}}, "f", "n")
+    result = await wrapped(c)
+    assert result.port == "out" and result.output["body"] == "\ud800"
+    assert c.logger.warnings == []
+    # not kept: the next call runs again
+    assert (await wrapped(ctx({"cache": {"key": "k", "ttlSeconds": 10}}, "f", "n"))).output.get("cached") is None
+    assert runs["n"] == 2
