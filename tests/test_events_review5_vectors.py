@@ -19,8 +19,10 @@ from .command_helpers import V1
 FILE = json.loads((Path(__file__).parent / "fixtures" / "2026-12-26-review5-vectors.json").read_text(encoding="utf-8"))
 
 
-def test_the_official_list_is_the_shared_one():
-    assert set(FILE["officialPlugins"]["ids"]) == set(OFFICIAL_PLUGIN_IDS)
+def test_the_official_list_is_the_shared_one_of_the_plugins_this_server_has():
+    folders = {p.name for p in (Path(__file__).resolve().parent.parent / "plugins").iterdir() if p.is_dir()}
+    assert set(FILE["officialPlugins"]["ids"]) & folders == set(OFFICIAL_PLUGIN_IDS)
+    assert set(OFFICIAL_PLUGIN_IDS) <= set(FILE["officialPlugins"]["ids"])
 
 
 @pytest.mark.parametrize("case", FILE["officialPlugins"]["cases"], ids=lambda c: c["source"] or "empty")

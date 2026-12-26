@@ -69,14 +69,14 @@ class CliEventSubscribersRegistrar(Protocol):
         else ignored).  Counting is cheap (an integer increment): call it without checking whether stats are on."""
 
 
-#: The ids of the official plugins (contract 32), the same list in all three servers: ``system`` is honoured for the core and for these, never for a name
+#: The ids of the official plugins (contract 32), each server's list names the plugins that server has: ``system`` is honoured for the core and for these, never for a name
 #: prefix.  The distribution of an official plugin is ``qodalis-cli-server-plugin-<id>``.
 OFFICIAL_PLUGIN_IDS = frozenset({
     "admin", "audit", "aws", "cache-redis", "config-redis", "content", "data-explorer", "data-explorer-elasticsearch", "data-explorer-mongo",
     "data-explorer-mssql", "data-explorer-mysql", "data-explorer-postgres", "data-explorer-redis", "data-explorer-sql", "databases", "docker", "docs",
     "events-database", "events-rabbitmq", "filesystem", "filesystem-json", "filesystem-s3", "filesystem-sqlite", "flows", "identity", "identity-github",
     "jobs", "messaging", "messaging-fcm", "messaging-resend", "messaging-smtp", "messaging-telegram", "portal", "public-api", "reports", "reports-pdf",
-    "reports-xlsx", "users", "users-postgres", "weather",
+    "reports-xlsx", "users", "weather",
 })
 _OFFICIAL_DISTRIBUTION_PREFIX = "qodalis-cli-server-plugin-"
 

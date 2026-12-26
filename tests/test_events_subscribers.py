@@ -107,7 +107,7 @@ class TestTheSystemRule:
         from qodalis_cli_server_abstractions.events import OFFICIAL_PLUGIN_IDS
 
         folders = {p.name for p in (pathlib.Path(__file__).resolve().parent.parent / "plugins").iterdir() if p.is_dir()}
-        assert folders <= set(OFFICIAL_PLUGIN_IDS)  # the list is shared with Node, which also has users-postgres
+        assert folders == set(OFFICIAL_PLUGIN_IDS)  # the list names the plugins this server has (Node has users-postgres, Python does not: contract 34)
 
     def test_a_subscription_says_system_only_when_its_source_may_and_a_title_is_kept_for_anyone(self):
         cli = server()
