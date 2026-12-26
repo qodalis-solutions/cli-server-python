@@ -104,8 +104,14 @@ class CliEventScheduleError(Exception):
 
     @property
     def refused(self) -> bool:
-        """Retrying never helps (a bad time, a limit): the outbox relay removes such a row instead of keeping it for ever."""
-        return self.status == 400
+        """Retrying never helps (a bad time, a size, a transport without a store for delayed events): the outbox relay removes such a row instead of keeping
+        it for ever."""
+        return self.status == 400 or self.code == "delay_needs_database"
+
+    @property
+    def retry_later(self) -> bool:
+        """The store is full right now (429): the row is kept and tried again after a pause, without holding up the rows behind it."""
+        return self.status == 429
 
 
 class CliEventGroupError(Exception):
