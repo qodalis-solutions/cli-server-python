@@ -9,6 +9,7 @@ from typing import Any, Awaitable, Callable, Optional
 from qodalis_cli_server_abstractions import FlowStepContext, FlowStepPort
 from qodalis_cli_server_abstractions.cache import CACHE_MISS, CliCacheOptions
 from qodalis_cli_server_abstractions.expressions import compact_json
+from qodalis_cli_server_abstractions.js_compat import js_number_to_string, to_double
 
 __all__ = ["canonical_json", "step_cache_request", "STEP_CACHE_MAX_BYTES", "STEP_CACHE_MAX_TTL_SECONDS", "STEP_CACHE_NAMESPACE", "step_cache_entry_key", "step_cache_tag", "with_step_cache"]
 
@@ -57,7 +58,7 @@ _SHORT_ESCAPES = {"\b": "\\b", "\f": "\\f", "\n": "\\n", "\r": "\\r", "\t": "\\t
 def _js_number(value: Any) -> str:
     """A number as ``JSON.stringify`` writes it (``Number::toString``): whole numbers without a point or exponent up to 1e21, the shortest digits
     that read back, exponents as ``e+21`` / ``e-7``; ``-0`` is ``0``; NaN and the infinities are ``null``."""
-    x = float(value)
+    x = to_double(value)  # an integer beyond a double is infinity here, as JavaScript reads it: written null
     if x != x or x in (float("inf"), float("-inf")):
         return "null"
     if x == 0:
@@ -79,7 +80,21 @@ def _js_number(value: Any) -> str:
     return f"{sign}{mantissa}e{'+' if e >= 0 else '-'}{abs(e)}"
 
 
+_MAX_INDEX = 4294967294
+
+
+def _is_index(key: str) -> bool:
+    """An array index as JavaScript sees it: canonical decimal digits up to 2**32 - 2."""
+    return key.isascii() and key.isdigit() and (key == "0" or key[0] != "0") and int(key) <= _MAX_INDEX
+
+
+def _js_order(keys: list[str]) -> list[str]:
+    """The order JavaScript keeps a plain object's keys in (and ``JSON.stringify`` writes them): array indexes ascending, then the others as inserted."""
+    return sorted((k for k in keys if _is_index(k)), key=int) + [k for k in keys if not _is_index(k)]
+
+
 def _write_json(value: Any, sort_keys: bool) -> str:
+    """``sort_keys``: object keys by their UTF-8 bytes (the canonical form); otherwise in JavaScript's own property order (``JSON.stringify``)."""
     if value is None:
         return "null"
     if value is True:
@@ -93,11 +108,26 @@ def _write_json(value: Any, sort_keys: bool) -> str:
     if isinstance(value, (list, tuple)):
         return "[" + ",".join(_write_json(v, sort_keys) for v in value) + "]"
     if isinstance(value, dict):
-        keys = [str(k) for k in value]
-        if sort_keys:
-            keys.sort(key=_utf8)
-        return "{" + ",".join(f"{_js_string(k)}:{_write_json(value[k], sort_keys)}" for k in keys) + "}"
+        by_text = {str(k): v for k, v in value.items()}
+        keys = sorted(by_text, key=_utf8) if sort_keys else _js_order(list(by_text))
+        return "{" + ",".join(f"{_js_string(k)}:{_write_json(by_text[k], sort_keys)}" for k in keys) + "}"
     raise TypeError(f"{type(value).__name__} is not JSON")
+
+
+def _js_text(value: Any) -> str:
+    """``String(value ?? '')`` as JavaScript does it, for a ``command`` or ``url`` that is not text: ``1``, ``true``, ``1e+21``, an array joined with commas
+    (null as empty), ``[object Object]``."""
+    if value is None:
+        return ""
+    if isinstance(value, str):
+        return value
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, (int, float)):
+        return js_number_to_string(value)
+    if isinstance(value, (list, tuple)):
+        return ",".join(_js_text(v) for v in value)
+    return "[object Object]"
 
 
 def canonical_json(value: Any) -> str:
@@ -113,7 +143,7 @@ def step_cache_request(kind: str, config: dict[str, Any]) -> str:
     ``command``: ``{args, command, input}`` (``args`` and ``input`` null when absent)."""
     if kind == "command":
         command = config.get("command")
-        return canonical_json({"command": "" if command is None else str(command), "args": config.get("args"), "input": config.get("input")})
+        return canonical_json({"command": _js_text(command), "args": config.get("args"), "input": config.get("input")})
     by_name: dict[str, list[tuple[str, str]]] = {}
     headers_in = config.get("headers")
     if isinstance(headers_in, dict):
@@ -124,7 +154,7 @@ def step_cache_request(kind: str, config: dict[str, Any]) -> str:
     headers = {lower: ", ".join(v for _n, v in sorted(entries, key=lambda e: _utf8(e[0]))) for lower, entries in by_name.items()}
     method = config.get("method")
     url = config.get("url")
-    return canonical_json({"method": method if isinstance(method, str) and method else "GET", "url": "" if url is None else str(url), "headers": headers, "body": config.get("body")})
+    return canonical_json({"method": method if isinstance(method, str) and method else "GET", "url": _js_text(url), "headers": headers, "body": config.get("body")})
 
 
 def step_cache_entry_key(flow_id: str, version: int, node_id: str, key: str, request: str) -> str:
