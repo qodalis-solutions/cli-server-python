@@ -286,8 +286,9 @@ class ConsolePluginsConfigProvider(ICliConfigProvider, ICliConfigWriter):
     async def _reload_now(self, section_id: str) -> bool:
         fresh = await self._ensure_store().read(self.id, section_id)
         old = self._cache.get(section_id)
-        # Only a snapshot newer than the one this copy holds is applied (contract 36)
-        if old is not None and fresh.version <= old.version:
+        # A snapshot is applied when its version differs from the one this copy holds, not only when it is greater: a store that lost the section
+        # counts again from 1 (contract 38)
+        if old is not None and fresh.version == old.version:
             return False
         self._cache[section_id] = fresh
         return old is None or old.values != fresh.values

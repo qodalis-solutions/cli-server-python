@@ -49,7 +49,7 @@ def fake_provider(store: ICliConfigStore, held: dict[str, int], failures: Option
                 failures["n"] -= 1
                 raise RuntimeError("the store is down")
             fresh = await store.read("billing", section)
-            if fresh.version <= held["v"]:
+            if fresh.version == held["v"]:
                 return False
             held["v"] = fresh.version
             return True
@@ -205,4 +205,17 @@ async def test_start_after_stop_compares_again():
     assert scheduler.live() == []
     reloader.start()
     assert [t["delay"] for t in scheduler.live()] == [300.0]
+    reloader.stop()
+
+
+async def test_a_store_that_counts_again_from_1_while_the_copy_holds_3_makes_the_section_behind():
+    store = InMemoryConfigStore()
+    await store.write("billing", "invoices", {"a": 1})
+    held = {"v": 3}
+    reloader, calls, health, scheduler = rig(store, held)
+    reloader.start()
+    scheduler.fire(300.0)
+    await reloader.join()
+    assert calls == ["invoices"] and held["v"] == 1
+    assert any("behind" in m for m in health.failures)
     reloader.stop()
