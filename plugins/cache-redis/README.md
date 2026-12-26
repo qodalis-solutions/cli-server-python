@@ -39,7 +39,28 @@ From code, `client` (a `redis.asyncio.Redis`) replaces `url`; the plugin never c
 - `delete_by_prefix`, `keys` and the sizes use `SCAN` (the Console's Cache page and `cache keys` are for people, not for hot paths). Keys
   starting with `~` are refused by every operation (a write throws, a read or delete finds nothing): they would collide with the plugin's own keys.
 
-Tests need a Redis: `docker run --rm -d -p 56381:6379 redis:7` and `QCLI_TEST_REDIS=redis://localhost:56381 pytest tests/test_cache_redis.py`.
+Tests need a Redis: `docker run --rm -d -p 56381:6379 redis:7` and `QCLI_TEST_REDIS=redis://localhost:56381 pytest tests/test_cache_redis.py tests/test_cache_redis_real.py`
+(the restart and idle-health tests also need `QCLI_TEST_REDIS_CONTAINER`, the name of that container; the `maxmemory` test changes the Redis's `maxmemory` while it runs, so
+give it a Redis of its own).
+
+## When Redis is slow, restarts or hangs
+
+Measured with three copies of the server on one Redis (200 requests in flight, 100,000 keys; a restart, and `docker pause` for 20 seconds):
+
+- **The cache fails soft.** A read that cannot reach Redis is a miss, a write is dropped, `get_or_create` runs the factory and serves the caller uncached; no request
+  fails. The `cache` health entry turns `failing` at the first failed call and `ok` again by itself within a few seconds of Redis answering (the cache pings it
+  every 2, 5, 10, then 30 seconds while it is failing, so a quiet server does not stay `failing`). In hybrid mode a delete Redis refused is retried with backoff and
+  announced all the same.
+- **A Redis that hangs, not refuses,** costs each cache call 2 seconds (the socket timeout), then it is a miss. Routes that do not use the cache are not slowed
+  (`/status/live` answered in under 0.1 s throughout), and nothing blocks the event loop: every Redis call is `redis.asyncio`.
+- **At most 100 connections per process** (`max_connections`); a call beyond them waits up to 5 seconds for a free one instead of failing (redis-py's own default pool
+  raises at the 101st). Size `maxclients` of the Redis for copies × 100.
+- **Redis evicting keys** (`maxmemory` with `allkeys-lru`) is safe but not free: an evicted entry is a miss; an evicted **tag set** leaves its entries in Redis until
+  their own expiry, so `delete_by_tag` no longer removes them (it answers 0). Give the cache's Redis enough memory, or short TTLs on tagged entries, or
+  `noeviction` (writes then fail soft instead). An evicted step-cache key (`flows.steps-key:key`) makes the next copy that needs it create a new one: the old
+  entries are never found again, nothing else happens.
+- **Several copies and one missing key** (`get_or_create`): one run of the factory per key (the in-process single flight and the Redis lock); only a Redis that cannot be
+  reached lets every copy run it once.
 
 ## Security and sharing a Redis
 
