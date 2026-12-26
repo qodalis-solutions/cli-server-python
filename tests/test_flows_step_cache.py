@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 from datetime import datetime, timezone
 from pathlib import Path
@@ -13,7 +14,7 @@ import pytest
 from qodalis_cli.cache import CliCache, CliCachePluginService
 from qodalis_cli_flows.steps.cache_invalidate import create_cache_invalidate_step
 from qodalis_cli_flows.steps.registry import BuiltInStepDeps, FlowStepRegistry, register_built_in_steps
-from qodalis_cli_flows.steps.step_cache import step_cache_entry_key, step_cache_tag, with_step_cache
+from qodalis_cli_flows.steps.step_cache import canonical_json, step_cache_entry_key, step_cache_request, step_cache_tag, with_step_cache
 from qodalis_cli_flows.validate import FlowValidationContext, validate_definition
 from qodalis_cli_server_abstractions import CliCaller, FlowContext, FlowStepContext, FlowStepError, FlowStepPort
 from qodalis_cli_server_abstractions.cache import MemoryCacheStore
@@ -34,10 +35,28 @@ def expand(value: Any) -> Any:
     return value
 
 
-@pytest.mark.parametrize("k", STEP_CACHE["keys"], ids=lambda k: f"{k['flowId']}:{k['nodeId']}:{k['key']!r}")
+@pytest.mark.parametrize("k", STEP_CACHE["keys"], ids=lambda k: f"{k['flowId']} v{k['version']} {k['nodeId']} {k['key']!r} {k['kind']} {json.dumps(k['config'], ensure_ascii=False)}")
 def test_the_key_of_a_cached_step_result(k):
-    assert step_cache_entry_key(k["flowId"], k["nodeId"], k["key"]) == k["entryKey"]
+    request = step_cache_request(k["kind"], k["config"])
+    assert request == k["request"]
+    assert hashlib.sha256(request.encode("utf-8")).hexdigest() == k["requestDigest"]
+    assert step_cache_entry_key(k["flowId"], k["version"], k["nodeId"], k["key"], request) == k["entryKey"]
+    assert k["entryKey"].endswith(f":{k['hash']}")
     assert step_cache_tag(k["flowId"]) == k["tag"]
+
+
+def test_canonical_json_keys_sorted_by_their_utf_8_bytes_recursively_no_whitespace_array_order_kept():
+    assert canonical_json({"b": 1, "a": {"d": [3, {"y": 1, "x": 2}], "c": None}}) == '{"a":{"c":null,"d":[3,{"x":2,"y":1}]},"b":1}'
+    # U+FF5E sorts before U+1F600 by code point (UTF-8), though not by UTF-16 code units
+    assert canonical_json({"\U0001F600": 1, "\uFF5E": 2}) == '{"\uFF5E":2,"\U0001F600":1}'
+
+
+def test_canonical_json_writes_strings_and_numbers_as_javascript_json_stringify_does():
+    assert canonical_json("a/b \u2028 \x7f \x01 \x1f \"\\ \b\f\n\r\t é") == '"a/b \u2028 \x7f \\u0001 \\u001f \\"\\\\ \\b\\f\\n\\r\\t é"'
+    assert canonical_json([1.0, 1.5, -0.0, 1e21, 1e-7, 123456789012345680000.0, 0.000001, 2 ** 53 + 1, 5, True, False, None, float("nan")]) == (
+        "[1,1.5,0,1e+21,1e-7,123456789012345680000,0.000001,9007199254740992,5,true,false,null,null]"
+    )
+    assert canonical_json("\ud800") == '"\\ud800"'
 
 
 class Clock:
@@ -67,11 +86,11 @@ class Logger:
     def error(self, *a: Any) -> None: ...
 
 
-def ctx(config: dict, flow_id: str, node_id: str, debug: bool = False) -> FlowStepContext:
+def ctx(config: dict, flow_id: str, node_id: str, debug: bool = False, version: int = 1) -> FlowStepContext:
     return FlowStepContext(
-        config=config, context=FlowContext(trigger={"kind": "manual", "input": {}, "data": {}}, steps={}, vars={}, run={"id": "r"}, flow={"id": flow_id, "name": "x", "version": 1}),
+        config=config, context=FlowContext(trigger={"kind": "manual", "input": {}, "data": {}}, steps={}, vars={}, run={"id": "r"}, flow={"id": flow_id, "name": "x", "version": version}),
         idempotency_key="r:n:1", cancellation_event=asyncio.Event(), caller=CliCaller(user_id="flow:x", user_name="flow:x", permissions=[]), logger=Logger(),
-        now=lambda: datetime.now(timezone.utc), flow={"id": flow_id, "name": "x", "version": 1}, run_id="r", node_id=node_id, debug=debug)
+        now=lambda: datetime.now(timezone.utc), flow={"id": flow_id, "name": "x", "version": version}, run_id="r", node_id=node_id, debug=debug)
 
 
 @pytest.mark.parametrize("case", STEP_CACHE["behaviour"], ids=lambda c: c["name"])
@@ -85,7 +104,6 @@ async def test_what_a_step_stores_and_when_it_answers_from_the_cache(case):
             raise FlowStepError(state["next"]["error"]["code"], "failed")
         return FlowStepPort(port="out", output=expand(state["next"]["output"]))
 
-    wrapped = with_step_cache(execute, lambda: steps)
     for call in case["calls"]:
         if call["op"] == "advance":
             clock.now += call["seconds"] * 1000
@@ -95,7 +113,8 @@ async def test_what_a_step_stores_and_when_it_answers_from_the_cache(case):
             state["next"] = call["result"]
             before = state["executed"]
             try:
-                result = await wrapped(ctx({"cache": {"key": call["key"], "ttlSeconds": call["ttlSeconds"]}}, call["flowId"], call["nodeId"], call.get("debug") is True))
+                wrapped = with_step_cache(execute, lambda: steps, call.get("kind", "http"))
+                result = await wrapped(ctx({**call.get("config", {}), "cache": {"key": call["key"], "ttlSeconds": call["ttlSeconds"]}}, call["flowId"], call["nodeId"], call.get("debug") is True, call.get("version", 1)))
             except FlowStepError:
                 assert call["expect"]["executed"] is True
                 continue
