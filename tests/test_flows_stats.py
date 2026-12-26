@@ -145,3 +145,13 @@ async def test_avg_rounds_half_up_not_half_to_even():
     await seed(store, runs)
     answer = await service_over(store, "2026-12-26T10:30:00.000Z").stats(reader, {"range": "1h"})
     assert answer["durationMs"]["avg"] == 101 and answer["topFlows"][0]["avgMs"] == 101
+
+
+async def test_a_value_that_names_no_flow_is_a_flow_id_the_runs_of_a_deleted_flow_or_an_empty_page():
+    store = MemoryFlowsStore()
+    await seed(store, VECTORS["runs"])
+    gone = next(r for r in VECTORS["runs"] if not any(f["id"] == r["flowId"] for f in VECTORS["flows"]))
+    service = service_over(store, VECTORS["now"])
+    page = await service.runs(reader, {"flow": gone["flowId"]})
+    assert page["total"] == len([r for r in VECTORS["runs"] if r["flowId"] == gone["flowId"]])
+    assert (await service.runs(reader, {"flow": "no-such-flow"}))["total"] == 0

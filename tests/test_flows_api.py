@@ -233,3 +233,17 @@ def test_stats_is_a_reserved_name_for_duplicate_and_import_too_and_get_stats_is_
         imported = r.api("post", "/import", body={"yaml": "name: stats\nsteps:\n  - type: control.end\n"})
         assert imported.status_code == 400
         assert "range" in r.api("get", "/stats").json()
+
+
+def test_runs_flow_with_no_such_flow_is_a_flow_id_the_runs_of_a_deleted_flow_or_an_empty_page() -> None:
+    with rig() as r:
+        created = r.api("post", "", body={"name": "hello", "definition": HELLO})
+        id_ = created.json()["id"]
+        r.api("post", "/hello/publish", body={})
+        run = r.api("post", "/hello/run", body={})
+        r.finished(run.json()["runId"])
+        assert r.api("delete", "/hello").status_code < 300
+        gone = r.api("get", f"/runs?flow={id_}")
+        assert gone.status_code == 200 and gone.json()["items"] == [] and gone.json()["total"] == 0
+        none = r.api("get", "/runs?flow=nothing-like-it")
+        assert none.status_code == 200 and none.json()["items"] == [] and none.json()["total"] == 0

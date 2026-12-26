@@ -714,7 +714,9 @@ class FlowsService:
         paging = self._paging(query)
         flow_id: Optional[str] = None
         if isinstance(query.get("flow"), str) and query["flow"]:
-            flow_id = (await self._load(query["flow"]))["id"]
+            # A value that names no flow is used as a flow id: the runs of a deleted flow, or an empty page
+            found = await self.store.get_flow(query["flow"])
+            flow_id = found["id"] if found else query["flow"]
         status: Any = None
         if isinstance(query.get("status"), str) and query["status"]:
             statuses = query["status"].split(",")
