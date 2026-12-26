@@ -9,7 +9,7 @@ import logging
 from dataclasses import dataclass
 from typing import Any, Callable, Optional
 
-from qodalis_cli_server_abstractions.events import CliEventSubscribersProvider, draft_to_dict, is_official_source
+from qodalis_cli_server_abstractions.events import EVENT_SUBSCRIBER_KINDS, CliEventSubscribersProvider, draft_to_dict, is_official_source
 
 logger = logging.getLogger(__name__)
 
@@ -44,6 +44,27 @@ class _Registrar:
         k = kind or ("flow" if self._source.endswith("flows") else "job" if self._source.endswith("jobs") else None)
         if k:
             self._registry._counter(self._source, k, id, outcome)
+
+
+_TEXT_FIELDS = ("title", "id", "link", "group", "readPermission", "pauseEffect")
+
+
+def _entry_problem(entry: dict) -> Optional[str]:
+    """Why a provider's entry cannot be listed, else ``None``: the pattern is a non-empty text, the kind one of the known kinds, the optional fields have their
+    types and ``count`` is a whole number of 0 or more."""
+    if entry.get("kind") not in EVENT_SUBSCRIBER_KINDS:
+        return "an unknown kind"
+    pattern = entry.get("pattern")
+    if not isinstance(pattern, str) or not pattern:
+        return "no pattern, or a pattern that is not text"
+    for name in _TEXT_FIELDS:
+        if name in entry and not isinstance(entry[name], str):
+            return f"{name} is not text"
+    if "system" in entry and not isinstance(entry["system"], bool):
+        return "system is not a boolean"
+    if "count" in entry and (isinstance(entry["count"], bool) or not isinstance(entry["count"], int) or entry["count"] < 0):
+        return "count is not a whole number of 0 or more"
+    return None
 
 
 class CliEventSubscribersRegistry:
@@ -86,6 +107,13 @@ class CliEventSubscribersRegistry:
                 try:
                     entry = draft_to_dict(draft)
                 except (TypeError, ValueError):
+                    incomplete = True
+                    continue
+                problem = _entry_problem(entry)
+                if problem:
+                    # A malformed entry is left out and the answer says it is incomplete; it never fails the route (contract 32)
+                    incomplete = True
+                    logger.warning("events: an entry of the subscribers of %s is left out: %s", registration.source, problem)
                     continue
                 # ``system`` is for the core and the official plugins, as for a subscription
                 if entry.get("system") and not is_official_source(registration.source):
