@@ -56,6 +56,7 @@ from .config_store import (
     describe_cli_config_store_line,
     describe_cli_config_store_name,
 )
+from .section_queue import CliSectionQueue
 from .stored_config_provider import (
     CliConfigSectionDefinition,
     CliConfigSettingDefinition,
@@ -66,6 +67,7 @@ from .stored_config_provider import (
 )
 
 __all__ = [
+    "CliSectionQueue",
     "CLI_CONFIG_AUDIT_EVENT",
     "CLI_CONFIG_CHANGED_EVENT",
     "CLI_CONFIG_ENTRY_TYPES",

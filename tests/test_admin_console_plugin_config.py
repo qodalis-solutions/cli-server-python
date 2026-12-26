@@ -19,6 +19,7 @@ from urllib.parse import quote
 import pytest
 
 from qodalis_cli import CliServerConfigOptions
+from qodalis_cli_admin.services.console_plugin_config import ConsolePluginsConfigProvider
 from qodalis_cli_admin import (
     CONSOLE_PLUGIN_CONFIG_MAX_ENTRIES,
     parse_console_plugin_config,
@@ -27,6 +28,7 @@ from qodalis_cli_admin import (
 from qodalis_cli_server_abstractions.config import InMemoryConfigStore, JsonFileConfigStore
 
 from .command_helpers import V1
+from .held_config_store import HeldStore, until
 from .console_marketplace_helpers import BASE, MARKET, TICKETS, FakeNet, Host, start  # noqa: F401 - start is a fixture
 
 CONFIG = f"{V1}/config"
@@ -772,3 +774,41 @@ def test_update_config_and_the_settings_it_drops_reported(start):
         f"Settings: admin console config {TICKETS}",
     ])
     assert values_of(h)["values"] == {"refreshSeconds": 15, "columns": ["name"], "theme": "dark"}
+
+
+# --- a reload never puts an older value over a newer one (contract 36) ---
+
+
+def _held_provider() -> ConsolePluginsConfigProvider:
+    provider = ConsolePluginsConfigProvider()
+    provider.set_section("tickets", "Tickets", parse_console_plugin_config({"entries": [{"key": "k", "type": "string", "default": "d"}]}))
+    return provider
+
+
+async def test_a_save_during_a_reload_read_keeps_the_saved_value():
+    store = HeldStore()
+    provider = _held_provider()
+    await provider.attach_store(store)
+    store.values["k"] = "A"
+    store.version += 1
+    store.hold = True
+    reload = asyncio.create_task(provider.reload_section("tickets"))
+    await until(lambda: len(store.gates) == 1)
+    store.hold = False
+    save = asyncio.create_task(provider.update("tickets", {"k": "B"}, None))
+    store.gates.pop(0).set()
+    await asyncio.gather(reload, save)
+    assert (await provider.values("tickets"))["values"]["k"] == "B"
+
+
+async def test_a_snapshot_not_newer_than_the_one_held_is_not_applied():
+    store = HeldStore()
+    provider = _held_provider()
+    await provider.attach_store(store)
+    store.values["k"] = "new"
+    store.version = 5
+    assert await provider.reload_section("tickets") is True
+    store.values["k"] = "older"
+    store.version = 4
+    assert await provider.reload_section("tickets") is False
+    assert (await provider.values("tickets"))["values"]["k"] == "new"

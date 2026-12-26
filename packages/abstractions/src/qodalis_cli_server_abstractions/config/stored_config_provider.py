@@ -22,6 +22,7 @@ from .config_types import (
     ICliConfigWriter,
 )
 from .config_validation import clone_cli_config_value, infer_cli_config_entry_type
+from .section_queue import CliSectionQueue
 
 
 @dataclass
@@ -149,6 +150,8 @@ class CliStoredConfigProvider(ICliConfigProvider, ICliConfigWriter):
         self._attached: Optional[ICliConfigStore] = None
         self._fallback: Optional[ICliConfigStore] = None
         self._cache: dict[str, CliConfigStoredSection] = {}
+        #: Reloads and saves of one section run one at a time.
+        self._queue = CliSectionQueue()
 
     @property
     def own_store(self) -> Optional[ICliConfigStore]:
@@ -183,8 +186,14 @@ class CliStoredConfigProvider(ICliConfigProvider, ICliConfigWriter):
         section = self._section(section_id)
         if section is None:
             return False
+        return await self._queue.run(section_id, lambda: self._reload_now(section_id, section))
+
+    async def _reload_now(self, section_id: str, section: CliConfigSectionDefinition) -> bool:
         fresh = await self._ensure_store().read(self.id, section_id)
         old = self._cache.get(section_id)
+        # Only a snapshot newer than the one this copy holds is applied (contract 36)
+        if old is not None and fresh.version <= old.version:
+            return False
 
         def effective(values: Optional[Mapping[str, CliConfigValue]], setting: CliConfigSettingDefinition) -> CliConfigValue:
             if values is not None and setting.key in values:
@@ -375,6 +384,15 @@ class CliStoredConfigProvider(ICliConfigProvider, ICliConfigWriter):
         section = self._section(section_id)
         if section is None:
             raise ValueError(f"unknown config section: {self.id}.{section_id}")
+        return await self._queue.run(section_id, lambda: self._update_now(section_id, section, changes, expected_version))
+
+    async def _update_now(
+        self,
+        section_id: str,
+        section: CliConfigSectionDefinition,
+        changes: Mapping[str, CliConfigValue],
+        expected_version: Optional[str],
+    ) -> CliConfigUpdateResult:
         expected: Optional[int] = None
         if expected_version is not None:
             if not _DIGITS.match(expected_version):
