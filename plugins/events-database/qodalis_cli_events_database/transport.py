@@ -8,12 +8,14 @@ import asyncio
 import inspect
 import json
 import logging
+import time
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Optional
 
-from qodalis_cli_databases import CodeSource, CliMigration, code_source, quote_ident, quote_table, table_exists
+from qodalis_cli_databases import CodeSource, CliMigration, code_source, column_exists, quote_ident, quote_table, table_exists
+from qodalis_cli_databases.scheduled_events import DatabaseScheduledEventStore, create_scheduled_events_table
 from qodalis_cli_databases.connection import CliSqlConnection, CliSqlSession
 from qodalis_cli_databases.dialects import TRANSACTION
 from qodalis_cli_databases.runner import CliMigrationDatabaseOptions, CliMigrationRunner, CliMigrationRunOptions
@@ -26,9 +28,11 @@ from qodalis_cli_server_abstractions.events import (
     CliEventAudience,
     CliEventDeadLetter,
     CliEventGroup,
+    CliEventGroupDeclaration,
     CliEventGroupStats,
     CliEventTransportHost,
     CliEventTransportStats,
+    EventTokenBucket,
     cli_event_pattern_matches,
     event_retry_delay,
 )
@@ -68,8 +72,9 @@ def table_names(table_prefix: Optional[str] = None, schema: Optional[str] = None
     return {base: qcli_table_name(base, options) for base in EVENTS_TABLES}
 
 
-def events_migrations(names: dict[str, str], schema: Optional[str] = None) -> CodeSource:
-    """The events tables as migrations (source ``qcli-events``, migration ``1``)."""
+def events_migrations(names: dict[str, str], schema: Optional[str] = None, table_prefix: Optional[str] = None, tables: Optional[dict] = None) -> CodeSource:
+    """The events tables as migrations (source ``qcli-events``): ``1`` the tables, ``2`` the pause of a group, ``3`` the scheduled events table and the time an
+    event was asked for, ``4`` the declaration of a group."""
 
     async def up(db: CliSqlSession) -> None:
         d = db.dialect
@@ -116,7 +121,34 @@ def events_migrations(names: dict[str, str], schema: Optional[str] = None) -> Co
         for base in ("EventDeliveries", "EventGroups", "Events"):
             await db.exec(f"DROP TABLE IF EXISTS {quote_table(db.dialect, names[base], schema)}")
 
-    return code_source(EVENTS_MIGRATION_SOURCE, [CliMigration(id="1", name="events tables", up=up, down=down)])
+    def add_column(d: str, table: str, column: str, kind: str, default: str = "") -> str:
+        return f"ALTER TABLE {quote_table(d, table, schema)} {'ADD' if d == 'mssql' else 'ADD COLUMN'} {quote_ident(d, column)} {kind}{default}"
+
+    async def up2(db: CliSqlSession) -> None:
+        # The pause of a group (contract 28.2): read by every copy with its poll
+        if not await column_exists(db, names["EventGroups"], "State", schema):
+            await db.exec(add_column(db.dialect, names["EventGroups"], "State", f"{_TYPES[db.dialect]['key']} NOT NULL", " DEFAULT 'running'"))
+
+    async def up3(db: CliSqlSession) -> None:
+        # When a delayed event was asked for, kept on the released event (contract 28.1)
+        if not await column_exists(db, names["Events"], "RequestedAt", schema):
+            await db.exec(add_column(db.dialect, names["Events"], "RequestedAt", f"{_TYPES[db.dialect]['time']} NULL"))
+        await create_scheduled_events_table(db, table_prefix, schema, tables)
+
+    async def up4(db: CliSqlSession) -> None:
+        # What the group's subscriber declared (system, purge, pauseEffect, title), kept with the group so every copy lists it the same way (contract 30)
+        if not await column_exists(db, names["EventGroups"], "DeclarationJson", schema):
+            await db.exec(add_column(db.dialect, names["EventGroups"], "DeclarationJson", f"{_TYPES[db.dialect]['long']} NULL"))
+
+    async def nothing(db: CliSqlSession) -> None:
+        return None
+
+    return code_source(EVENTS_MIGRATION_SOURCE, [
+        CliMigration(id="1", name="events tables", up=up, down=down),
+        CliMigration(id="2", name="group state (pause)", up=up2, down=nothing),
+        CliMigration(id="3", name="scheduled events and the time an event was asked for", up=up3, down=nothing),
+        CliMigration(id="4", name="group declaration", up=up4, down=nothing),
+    ])
 
 
 def _chunks(items: list, size: int) -> list[list]:
@@ -141,6 +173,7 @@ class _GroupRow:
     kind: str
     max_attempts: int
     seen_at: str
+    declaration: Optional[CliEventGroupDeclaration] = None
 
 
 @dataclass(eq=False)
@@ -151,6 +184,12 @@ class _Local:
     running: int = 0
     last_delivered_at: Optional[str] = None
     delivered_written_at: float = 0.0
+    #: ``rate_per_second``: a claim takes only as many deliveries as there are whole tokens (contract 28.2).
+    bucket: Optional[EventTokenBucket] = None
+    #: The group's ``State`` column as this copy last read it (its own pause or resume sets it at once).
+    paused: bool = False
+    #: False until the ``State`` column was read once: a group is never delivered to before that, so a paused group stays paused after a restart (contract 30).
+    state_known: bool = False
 
 
 @dataclass
@@ -171,11 +210,14 @@ class DatabaseEventTransport:
                  history: Optional[dict[str, Any]] = None, poll_ms: float = 1000, retention_hours: float = 72, batch_window_ms: float = 0, batch_max: int = 100,
                  group_cache_ms: float = 5000, lease_ms: float = 120_000, handler_timeout_ms: float = EVENT_HANDLER_TIMEOUT_MS, refresh_ms: float = 20_000,
                  instance_ttl_ms: float = 120_000, group_ttl_ms: float = 7 * 24 * HOUR_MS, stop_wait_ms: float = 10_000,
-                 clock: Optional[Callable[[], datetime]] = None, retry_delay: Optional[Callable[[int], float]] = None) -> None:
+                 clock: Optional[Callable[[], datetime]] = None, retry_delay: Optional[Callable[[int], float]] = None,
+                 monotonic: Optional[Callable[[], float]] = None) -> None:
         self.connection = connection
         self.schema = schema
         self.names = table_names(table_prefix, schema, tables)
-        self.migration_source = events_migrations(self.names, schema)
+        self.migration_source = events_migrations(self.names, schema, table_prefix, tables)
+        #: Seconds on a clock that never goes back: the token bucket's time (tests move it).
+        self._monotonic = monotonic or time.monotonic
         self._history = history or {"table_prefix": table_prefix, "schema": schema}
         self.poll_ms, self.retention_hours, self.batch_window_ms, self.batch_max = poll_ms, retention_hours, batch_window_ms, batch_max
         self.group_cache_ms, self.lease_ms, self.handler_timeout_ms, self.refresh_ms = group_cache_ms, lease_ms, handler_timeout_ms, refresh_ms
@@ -208,6 +250,10 @@ class DatabaseEventTransport:
         self._ready_lock: Optional[asyncio.Lock] = None
         self._is_ready = False
         self._tasks: set = set()
+        #: Groups this copy registered without consuming (the row is kept, no poll takes them).
+        self._register_only: dict[str, CliEventGroup] = {}
+        #: The delayed events of this database (contract 28.1): the bus keeps them here and releases them when due.
+        self.scheduled_events = DatabaseScheduledEventStore(connection, table_prefix, schema, tables, self.ready, (lambda: self._now()) if clock else None)
 
     # -- plumbing -----------------------------------------------------------------------------------------------------------
 
@@ -288,7 +334,7 @@ class DatabaseEventTransport:
         self._wake = asyncio.Event()
         self._flush_lock, self._tick_lock = asyncio.Lock(), asyncio.Lock()
         self._instance_name = f"{INSTANCE_PREFIX}{host.instance_id}"
-        self._local[self._instance_name] = _Local(self._instance_name, True)
+        self._local[self._instance_name] = _Local(self._instance_name, True, state_known=True)
         try:
             await self._register()
             host.health_ok()
@@ -376,7 +422,9 @@ class DatabaseEventTransport:
         await self._upsert_group(_GroupRow(self._instance_name, "*", "core", "instance", 1, ""))
         for local in list(self._local.values()):
             if local.group:
-                await self._upsert_group(_GroupRow(local.name, local.group.pattern, local.group.source, "group", local.group.max_attempts, ""))
+                await self._upsert_group(_GroupRow(local.name, local.group.pattern, local.group.source, "group", local.group.max_attempts, "", local.group.declaration))
+        for group in list(self._register_only.values()):
+            await self._upsert_group(_GroupRow(group.name, group.pattern, group.source, "group", group.max_attempts, "", group.declaration))
         self._registered = True
         self._cache = None
 
@@ -390,8 +438,9 @@ class DatabaseEventTransport:
             try:
                 if not existing:
                     async def insert(db: CliSqlSession, t: Callable, q: Callable) -> None:
-                        await db.query(f"INSERT INTO {t('EventGroups')} ({q('Name')}, {q('Pattern')}, {q('Source')}, {q('Kind')}, {q('MaxAttempts')}, {q('SeenAt')}) VALUES (?, ?, ?, ?, ?, ?)",
-                                       [row.name, row.pattern, row.source, row.kind, row.max_attempts, seen_at])
+                        await db.query(f"INSERT INTO {t('EventGroups')} ({q('Name')}, {q('Pattern')}, {q('Source')}, {q('Kind')}, {q('MaxAttempts')}, {q('SeenAt')}, {q('DeclarationJson')}) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                                       [row.name, row.pattern, row.source, row.kind, row.max_attempts, seen_at,
+                                        json.dumps(row.declaration.to_dict(), separators=(",", ":")) if row.declaration else None])
 
                     await self._session(insert)
                     return
@@ -407,8 +456,10 @@ class DatabaseEventTransport:
                     await self._session(touch)
                 else:
                     async def update(db: CliSqlSession, t: Callable, q: Callable) -> None:
-                        await db.query(f"UPDATE {t('EventGroups')} SET {q('Pattern')} = ?, {q('Source')} = ?, {q('MaxAttempts')} = ?, {q('SeenAt')} = ? WHERE {q('Name')} = ?",
-                                       [row.pattern, row.source, row.max_attempts, seen_at, row.name])
+                        declared = f", {q('DeclarationJson')} = ?" if row.declaration else ""
+                        await db.query(f"UPDATE {t('EventGroups')} SET {q('Pattern')} = ?, {q('Source')} = ?, {q('MaxAttempts')} = ?, {q('SeenAt')} = ?{declared} WHERE {q('Name')} = ?",
+                                       [row.pattern, row.source, row.max_attempts, seen_at,
+                                        *([json.dumps(row.declaration.to_dict(), separators=(",", ":"))] if row.declaration else []), row.name])
 
                     await self._session(update)
                 return
@@ -419,10 +470,25 @@ class DatabaseEventTransport:
 
     async def add_group(self, group: CliEventGroup) -> None:
         known = self._local.get(group.name)
-        self._local[group.name] = _Local(group.name, False, group, known.running if known else 0, known.last_delivered_at if known else None, known.delivered_written_at if known else 0.0)
+        # Registered without consuming (contract 28.2): the row says the group exists, no poll of this copy takes its deliveries
+        if group.consume is False:
+            self._register_only[group.name] = group
+            if not self._started or not self._registered:
+                return
+            await self._upsert_group(_GroupRow(group.name, group.pattern, group.source, "group", group.max_attempts, "", group.declaration))
+            self._cache = None
+            return
+        self._register_only.pop(group.name, None)
+        bucket = None
+        if group.rate_per_second:
+            bucket = known.bucket if known and known.bucket and known.bucket.rate_per_second == group.rate_per_second else EventTokenBucket(group.rate_per_second, self._monotonic() * 1000)
+        self._local[group.name] = _Local(
+            group.name, False, group, known.running if known else 0, known.last_delivered_at if known else None, known.delivered_written_at if known else 0.0,
+            bucket=bucket, paused=known.paused if known else False, state_known=known.state_known if known else False,
+        )
         if not self._started or not self._registered:
             return
-        await self._upsert_group(_GroupRow(group.name, group.pattern, group.source, "group", group.max_attempts, ""))
+        await self._upsert_group(_GroupRow(group.name, group.pattern, group.source, "group", group.max_attempts, "", group.declaration))
         self._cache = None
         self._wake_groups([group.name])
 
@@ -569,14 +635,15 @@ class DatabaseEventTransport:
                         # An event nobody takes is not stored
                         if anyone:
                             event_rows.append([event.id, event.type, event.source, event.timestamp, json.dumps(event.data or {}, separators=(",", ":"), default=str),
-                                               json.dumps(_audience_json(event.audience), separators=(",", ":")), event.correlation_id, event.causation_id, event.hops or 0, now])
+                                               json.dumps(_audience_json(event.audience), separators=(",", ":")), event.correlation_id, event.causation_id, event.hops or 0, now,
+                                               event.requested_at])
 
                     async def insert(table: str, columns: list[str], rows: list[list]) -> None:
                         for part in _chunks(rows, max(1, 1800 // len(columns))):
                             await db.query(f"INSERT INTO {t(table)} ({', '.join(q(c) for c in columns)}) VALUES {', '.join(f'({_marks(len(columns))})' for _ in part)}",
                                            [v for row in part for v in row])
 
-                    await insert("Events", ["Id", "Type", "Source", "Timestamp", "DataJson", "AudienceJson", "CorrelationId", "CausationId", "Hops", "CreatedAt"], event_rows)
+                    await insert("Events", ["Id", "Type", "Source", "Timestamp", "DataJson", "AudienceJson", "CorrelationId", "CausationId", "Hops", "CreatedAt", "RequestedAt"], event_rows)
                     await insert("EventDeliveries", ["Id", "EventId", "GroupName", "Status", "Attempts", "AvailableAt"], delivery_rows)
                     return list(woken)
 
@@ -619,8 +686,19 @@ class DatabaseEventTransport:
             except Exception as err:  # noqa: BLE001
                 self._healthy(False, f"events database: {err}")
                 return
+        if everything:
+            await self._refresh_states()
         targets = [g for g in list(self._local.values()) if (everything or g.name in only) and (g.instance or g.group)]
+        # A group whose state was never read (a new copy, a group just added) is read now, before anything is claimed for it
+        unread = [g.name for g in targets if not g.instance and not g.state_known]
+        if unread:
+            await self._refresh_states(unread)
         for g in targets:
+            # A paused group starts nothing new (a broadcast group is never paused)
+            if g.paused and not g.instance:
+                continue
+            if not g.instance and not g.state_known:
+                continue
             # A broadcast (an instance group) is never rationed: every pending one is taken at each poll, in pages, so a kick, a revocation or a cache drop
             # is not delayed behind a backlog or a stuck handler (contract 22).  A group is limited by ``parallel``; a batch group has one call at a time.
             while True:
@@ -630,6 +708,10 @@ class DatabaseEventTransport:
                     capacity = g.group.batch[0] if g.running == 0 else 0
                 else:
                     capacity = min(CLAIM_MAX, self._parallel_of(g) - g.running)
+                # A claim counts an attempt and leases the delivery: take only what can start now, or a low rate would let leases run out and dead-letter
+                # deliveries that never ran (contract 28.2)
+                if g.bucket is not None:
+                    capacity = min(capacity, g.bucket.available(self._monotonic() * 1000))
                 if capacity <= 0:
                     break
                 try:
@@ -639,6 +721,17 @@ class DatabaseEventTransport:
                     self._healthy(False, f"events database: {err}")
                     if self._host:
                         self._host.log_warn(f"reading the deliveries of {g.name} failed: {err}")
+                    break
+                if g.bucket is not None:
+                    g.bucket.take(len(claimed), self._monotonic() * 1000)
+                # Paused between the claim and the start: the claim is given back, and it was not an attempt
+                if claimed and g.paused and not g.instance:
+                    # If the release fails the lease runs out and the claim counts as an attempt; the other groups of this pass are still served
+                    try:
+                        await self._release_claims(claimed)
+                    except Exception as err:  # noqa: BLE001
+                        if self._host:
+                            self._host.log_warn(f"giving back the claimed deliveries of {g.name} failed; they are delivered when their lease runs out: {err}")
                     break
                 if claimed and g.group and g.group.batch:
                     self._run_batch(g, claimed)
@@ -667,7 +760,7 @@ class DatabaseEventTransport:
                            [token, lease, *ids, now, now])
             rows = await db.query(
                 f"SELECT d.{q('Id')} AS {q('DeliveryId')}, d.{q('Attempts')}, e.{q('Id')} AS {q('EventId')}, e.{q('Type')}, e.{q('Source')}, e.{q('Timestamp')}, e.{q('DataJson')}, "
-                f"e.{q('AudienceJson')}, e.{q('CorrelationId')}, e.{q('CausationId')}, e.{q('Hops')} FROM {t('EventDeliveries')} d INNER JOIN {t('Events')} e ON e.{q('Id')} = d.{q('EventId')} "
+                f"e.{q('AudienceJson')}, e.{q('CorrelationId')}, e.{q('CausationId')}, e.{q('Hops')}, e.{q('RequestedAt')} FROM {t('EventDeliveries')} d INNER JOIN {t('Events')} e ON e.{q('Id')} = d.{q('EventId')} "
                 f"WHERE d.{q('ClaimToken')} = ? AND d.{q('GroupName')} = ? ORDER BY d.{q('AvailableAt')}, d.{q('Id')}", [token, g.name])
             out: list[_Claimed] = []
             exhausted: list[_Claimed] = []
@@ -680,6 +773,71 @@ class DatabaseEventTransport:
             return out
 
         return await self._session(work)
+
+    async def _refresh_states(self, only: Optional[list] = None) -> None:
+        """The group states of the table, for the groups this copy consumes: a pause or resume by any copy takes effect within a poll."""
+        names = only if only is not None else [g.name for g in self._local.values() if not g.instance]
+        if not names:
+            return
+        try:
+            async def read(db: CliSqlSession, t: Callable, q: Callable) -> list:
+                return await db.query(f"SELECT {q('Name')}, {q('State')} FROM {t('EventGroups')} WHERE {q('Name')} IN ({_marks(len(names))})", names)
+
+            for r in await self._session(read):
+                g = self._local.get(str(r["Name"]))
+                if g is not None:
+                    g.paused = str(r["State"]) == "paused"
+                    g.state_known = True
+        except Exception as err:  # noqa: BLE001
+            self._healthy(False, f"events database: {err}")
+
+    async def _release_claims(self, claimed: list) -> None:
+        """Gives claimed deliveries back (``ClaimToken`` and lease cleared, ``Attempts`` as before the claim): none of them started."""
+        async def work(db: CliSqlSession, t: Callable, q: Callable) -> None:
+            for part in _chunks(claimed, IN_CHUNK):
+                await db.query(
+                    f"UPDATE {t('EventDeliveries')} SET {q('ClaimToken')} = NULL, {q('LeaseUntil')} = NULL, {q('Attempts')} = {q('Attempts')} - 1 "
+                    f"WHERE {q('ClaimToken')} = ? AND {q('Id')} IN ({_marks(len(part))})", [part[0].token, *[c.delivery_id for c in part]])
+
+        await self._session(work)
+
+    async def purge_group(self, name: str) -> int:
+        """Drops the group's pending deliveries that nobody holds (``pending`` and not under a live lease, which includes the ones waiting for a retry), in pages of
+        1,000 so a large backlog does not lock the table.  The events stay for the other groups (and for retention); in flight and dead letters are not touched."""
+        total = 0
+        while True:
+            async def work(db: CliSqlSession, t: Callable, q: Callable) -> int:
+                sql_page, params = _paging(db.dialect, RETENTION_BATCH)
+                now = self._iso()
+                rows = await db.query(
+                    f"SELECT {q('Id')} FROM {t('EventDeliveries')} WHERE {q('GroupName')} = ? AND {q('Status')} = 'pending' AND ({q('LeaseUntil')} IS NULL OR {q('LeaseUntil')} < ?) "
+                    f"ORDER BY {q('AvailableAt')}, {q('Id')}{sql_page}", [name, now, *params])
+                ids = [str(r["Id"]) for r in rows]
+                # The lease condition again: a delivery another copy claimed since the select is in flight now and stays
+                for part in _chunks(ids, IN_CHUNK):
+                    await db.query(f"DELETE FROM {t('EventDeliveries')} WHERE {q('Status')} = 'pending' AND ({q('LeaseUntil')} IS NULL OR {q('LeaseUntil')} < ?) "
+                                   f"AND {q('Id')} IN ({_marks(len(part))})", [now, *part])
+                return len(ids)
+
+            deleted = await self._session(work)
+            total += deleted
+            if deleted < RETENTION_BATCH:
+                break
+        return total
+
+    async def set_group_state(self, name: str, state: str) -> dict:
+        """Pauses or resumes a group (contract 28.2): the column is read by every copy with its poll, this copy applies it at once.  Survives a restart."""
+        async def work(db: CliSqlSession, t: Callable, q: Callable) -> None:
+            await db.query(f"UPDATE {t('EventGroups')} SET {q('State')} = ? WHERE {q('Name')} = ? AND {q('Kind')} = 'group'", [state, name])
+
+        await self._session(work)
+        local = self._local.get(name)
+        if local is not None:
+            local.paused = state == "paused"
+            local.state_known = True
+            if not local.paused:
+                self._wake_groups([name])
+        return {"durable": True}
 
     @staticmethod
     def _parallel_of(g: _Local) -> int:
@@ -863,7 +1021,7 @@ class DatabaseEventTransport:
         """The copy shows it is alive, dead copies' instance groups go, and (hourly) old events and forgotten groups are deleted."""
         if not self._started or self._stopped:
             return
-        names = [g.name for g in self._local.values()]
+        names = [g.name for g in self._local.values()] + list(self._register_only)
         try:
             if not self._registered:
                 await self._register()
@@ -939,7 +1097,7 @@ class DatabaseEventTransport:
     async def stats(self) -> CliEventTransportStats:
         async def work(db: CliSqlSession, t: Callable, q: Callable) -> CliEventTransportStats:
             now = self._iso()
-            group_rows = await db.query(f"SELECT {q('Name')}, {q('Pattern')}, {q('Source')}, {q('Kind')}, {q('SeenAt')}, {q('DeliveredAt')} FROM {t('EventGroups')}")
+            group_rows = await db.query(f"SELECT {q('Name')}, {q('Pattern')}, {q('Source')}, {q('Kind')}, {q('MaxAttempts')}, {q('State')}, {q('SeenAt')}, {q('DeliveredAt')}, {q('DeclarationJson')} FROM {t('EventGroups')}")
             by_status = await db.query(f"SELECT {q('GroupName')}, {q('Status')}, COUNT(*) AS {q('N')} FROM {t('EventDeliveries')} GROUP BY {q('GroupName')}, {q('Status')}")
             live = await db.query(f"SELECT {q('GroupName')}, COUNT(*) AS {q('N')} FROM {t('EventDeliveries')} WHERE {q('Status')} = 'pending' AND {q('LeaseUntil')} >= ? GROUP BY {q('GroupName')}", [now])
 
@@ -955,8 +1113,17 @@ class DatabaseEventTransport:
                 in_flight = sum(int(x["N"] or 0) for x in live if str(x["GroupName"]) == name)
                 local = self._local.get(name)
                 delivered = (local.last_delivered_at if local else None) or (str(r["DeliveredAt"]) if r["DeliveredAt"] else None)
-                groups.append(CliEventGroupStats(group=name, pattern=str(r["Pattern"]), source=str(r["Source"]), pending=max(0, count(by_status, name, "pending") - in_flight),
-                                                 in_flight=in_flight, dead=count(by_status, name, "dead"), last_delivered_at=delivered))
+                declared = None
+                if r.get("DeclarationJson"):
+                    try:
+                        declared = CliEventGroupDeclaration.from_dict(json.loads(str(r["DeclarationJson"])))
+                    except ValueError:
+                        declared = None
+                groups.append(CliEventGroupStats(
+                    group=name, pattern=str(r["Pattern"]), source=str(r["Source"]), pending=max(0, count(by_status, name, "pending") - in_flight),
+                    in_flight=in_flight, dead=count(by_status, name, "dead"), last_delivered_at=delivered, max_attempts=int(r["MaxAttempts"] or 0) or DEFAULT_EVENT_ATTEMPTS,
+                    state="paused" if str(r["State"]) == "paused" else None, pause_durable=True, declaration=declared,
+                ))
             groups.sort(key=lambda g: g.group)
             instances = sum(1 for r in group_rows if str(r["Kind"]) == "instance" and str(r["SeenAt"]) >= live_since)
             return CliEventTransportStats(name=self.name, durable=self.durable, groups=groups, instances=instances)
@@ -970,27 +1137,31 @@ class DatabaseEventTransport:
             sql_page, params = _paging(db.dialect, size, (max(page, 1) - 1) * size)
             rows = await db.query(
                 f"SELECT d.{q('Attempts')}, d.{q('Error')}, d.{q('FailedAt')}, e.{q('Id')} AS {q('EventId')}, e.{q('Type')}, e.{q('Source')}, e.{q('Timestamp')}, e.{q('DataJson')}, e.{q('AudienceJson')}, "
-                f"e.{q('CorrelationId')}, e.{q('CausationId')}, e.{q('Hops')} FROM {t('EventDeliveries')} d INNER JOIN {t('Events')} e ON e.{q('Id')} = d.{q('EventId')} "
+                f"e.{q('CorrelationId')}, e.{q('CausationId')}, e.{q('Hops')}, e.{q('RequestedAt')} FROM {t('EventDeliveries')} d INNER JOIN {t('Events')} e ON e.{q('Id')} = d.{q('EventId')} "
                 f"WHERE d.{q('GroupName')} = ? AND d.{q('Status')} = 'dead' ORDER BY d.{q('FailedAt')} DESC, d.{q('Id')}{sql_page}", [group, *params])
             return [CliEventDeadLetter(id=str(r["EventId"]), group=group, event=_event_of(r), attempts=int(r["Attempts"] or 0), error=str(r["Error"] or "")[:MAX_ERROR_CHARS],
                                        failed_at=str(r["FailedAt"] or "")) for r in rows], total
 
         return await self._session(work)
 
-    async def _dead_ids(self, group: str, ids: Optional[list]) -> list[str]:
+    async def _dead_ids(self, group: str, ids: Optional[list], limit: Optional[int] = None, before: Optional[str] = None) -> list[str]:
         async def work(db: CliSqlSession, t: Callable, q: Callable) -> list[str]:
             if ids is None:
-                return [str(r["EventId"]) for r in await db.query(f"SELECT {q('EventId')} FROM {t('EventDeliveries')} WHERE {q('GroupName')} = ? AND {q('Status')} = 'dead'", [group])]
+                sql_page, page = _paging(db.dialect, limit, 0) if limit else ("", [])
+                cut = f" AND {q('FailedAt')} < ?" if before else ""
+                return [str(r["EventId"]) for r in await db.query(
+                    f"SELECT {q('EventId')} FROM {t('EventDeliveries')} WHERE {q('GroupName')} = ? AND {q('Status')} = 'dead'{cut} ORDER BY {q('FailedAt')}, {q('Id')}{sql_page}",
+                    [group, *([before] if before else []), *page])]
             found: list[str] = []
             for part in _chunks(list(ids), IN_CHUNK):
                 found.extend(str(r["EventId"]) for r in await db.query(
                     f"SELECT {q('EventId')} FROM {t('EventDeliveries')} WHERE {q('GroupName')} = ? AND {q('Status')} = 'dead' AND {q('EventId')} IN ({_marks(len(part))})", [group, *part]))
-            return found
+            return found[:limit] if limit else found
 
         return await self._session(work)
 
-    async def replay(self, group: str, ids: Optional[list] = None) -> int:
-        chosen = await self._dead_ids(group, ids)
+    async def replay(self, group: str, ids: Optional[list] = None, limit: Optional[int] = None, before: Optional[str] = None) -> int:
+        chosen = await self._dead_ids(group, ids, limit, before)
 
         async def work(db: CliSqlSession, t: Callable, q: Callable) -> None:
             for part in _chunks(chosen, IN_CHUNK):
@@ -1003,8 +1174,8 @@ class DatabaseEventTransport:
             self._wake_groups([group])
         return len(chosen)
 
-    async def discard(self, group: str, ids: Optional[list] = None) -> int:
-        chosen = await self._dead_ids(group, ids)
+    async def discard(self, group: str, ids: Optional[list] = None, limit: Optional[int] = None, before: Optional[str] = None) -> int:
+        chosen = await self._dead_ids(group, ids, limit, before)
 
         async def work(db: CliSqlSession, t: Callable, q: Callable) -> None:
             for part in _chunks(chosen, IN_CHUNK):
@@ -1031,4 +1202,5 @@ def _event_of(r: dict) -> CliEvent:
         id=str(r["EventId"]), type=str(r["Type"]), source=str(r["Source"]), timestamp=str(r["Timestamp"]), data=data if isinstance(data, dict) else {},
         audience=CliEventAudience.from_dict(audience if isinstance(audience, dict) else {}), hops=int(r.get("Hops") or 0),
         correlation_id=str(r["CorrelationId"]) if r.get("CorrelationId") else None, causation_id=str(r["CausationId"]) if r.get("CausationId") else None,
+        requested_at=str(r["RequestedAt"]) if r.get("RequestedAt") else None,
     )
