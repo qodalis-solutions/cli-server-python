@@ -121,3 +121,21 @@ async def test_a_rate_timer_that_would_fire_while_the_transport_stops_starts_not
     a.transport._start_rated(runtime)  # what a timer that fired late would call
     await asyncio.sleep(1.3)
     assert len(handled) == before and len(runtime.rated) == waiting and runtime.rate_timer is None
+
+
+async def test_a_failed_check_of_the_delayed_events_table_is_tried_again_and_a_good_one_runs_once():
+    from qodalis_cli_events_rabbitmq.plugin import until_it_works
+
+    calls = {"n": 0}
+
+    async def check() -> None:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("the database is down")
+
+    ready = until_it_works(check)
+    with pytest.raises(RuntimeError):
+        await ready()
+    await ready()
+    await ready()
+    assert calls["n"] == 2

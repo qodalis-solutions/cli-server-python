@@ -45,6 +45,24 @@ def events_exchange(setting: str, deployment_id: str = "") -> str:
     return f"qcli.events.{deployment_id or 'default'}"
 
 
+def until_it_works(make: Any) -> Any:
+    """``async def ready()``: runs ``make()`` once and shares its result; a run that failed is never remembered, so the next call tries again (a database that
+    was down at start must not break delayed events until a restart)."""
+    state: dict[str, Any] = {}
+
+    async def ready() -> None:
+        task = state.get("task")
+        if task is not None and task.done() and (task.cancelled() or task.exception() is not None):
+            del state["task"]
+        if "task" not in state:
+            import asyncio
+
+            state["task"] = asyncio.ensure_future(make())
+        await state["task"]
+
+    return ready
+
+
 class _TransportPlugin:
     """A plugin result without routes: the server takes the transport from it (``event_transport``)."""
 
@@ -91,19 +109,12 @@ async def create_plugin(context: Any) -> Any:
             own = CliMigrationRunner(f"{schedule_database}:scheduled", CliMigrationDatabaseOptions(
                 runner.options.connection, table_prefix=runner.options.table_prefix, schema=runner.options.schema, tables=runner.options.tables))
             own.add_source(source)
-            state: dict[str, Any] = {}
+            async def up() -> None:
+                run = await own.up(CliMigrationRunOptions(trigger="startup", wait=True))
+                if getattr(run, "status", None) == "failed":
+                    raise RuntimeError(f"scheduled events schema: {getattr(run, 'error', '')}")
 
-            async def ready() -> None:
-                if "task" not in state:
-                    async def up() -> None:
-                        run = await own.up(CliMigrationRunOptions(trigger="startup", wait=True))
-                        if getattr(run, "status", None) == "failed":
-                            raise RuntimeError(f"scheduled events schema: {getattr(run, 'error', '')}")
-
-                    import asyncio
-
-                    state["task"] = asyncio.ensure_future(up())
-                await state["task"]
+            ready = until_it_works(up)
 
             try:
                 await ready()
