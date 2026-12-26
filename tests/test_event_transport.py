@@ -98,23 +98,23 @@ class TestGroups:
             if state["fail"]:
                 raise RuntimeError("x" * 3000)
 
-        bus.subscribe("a:one", handler, options("test.dead", max_attempts=3))
+        bus.subscribe("a:one", handler, options("test.dlq", max_attempts=3))
         await bus.publish("a:one")
         await wait_for(lambda: len(calls) == 3)
         await asyncio.sleep(0.02)
-        letters, total = await bus.dead_letters("test.dead", 1, 10)
+        letters, total = await bus.dead_letters("test.dlq", 1, 10)
         assert total == 1
-        assert (letters[0].id, letters[0].group, letters[0].attempts, len(letters[0].error), letters[0].event.type) == (calls[0], "test.dead", 3, 2000, "a:one")
+        assert (letters[0].id, letters[0].group, letters[0].attempts, len(letters[0].error), letters[0].event.type) == (calls[0], "test.dlq", 3, 2000, "a:one")
         assert (await bus.transport_stats()).groups[0].dead == 1
         state["fail"] = False
-        assert await bus.replay("test.dead") == 1
+        assert await bus.replay("test.dlq") == 1
         await wait_for(lambda: len(calls) == 4)
-        assert (await bus.dead_letters("test.dead", 1, 10))[1] == 0
+        assert (await bus.dead_letters("test.dlq", 1, 10))[1] == 0
         state["fail"] = True
         await bus.publish("a:one")
         await asyncio.sleep(0.06)
-        assert await bus.discard("test.dead") == 1
-        assert (await bus.dead_letters("test.dead", 1, 10))[1] == 0
+        assert await bus.discard("test.dlq") == 1
+        assert (await bus.dead_letters("test.dlq", 1, 10))[1] == 0
 
     async def test_a_handler_over_the_time_limit_is_a_failed_delivery(self):
         bus = bus_with(MemoryEventTransport(retry_delay=lambda n: 5, handler_timeout_ms=20))
@@ -413,7 +413,7 @@ class TestBatchGroups:
         def boom(events: list) -> None:
             raise RuntimeError("no")
 
-        bus.subscribe_batch("a:*", boom, options("test.dead", max_attempts=2))
+        bus.subscribe_batch("a:*", boom, options("test.dlq", max_attempts=2))
         await bus.publish("a:one", {"n": 1})
         await bus.publish("a:one", {"n": 2})
         await asyncio.sleep(0.1)

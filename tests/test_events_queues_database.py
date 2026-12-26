@@ -130,10 +130,10 @@ async def test_purge_drops_this_groups_pending_deliveries_only_another_group_the
         other: list = []
         await a.transport.add_group(group("q.work", "t:*", hold, 1, parallel=1))
         await a.transport.add_group(group("q.other", "t:*", lambda e: other.append(e.data["n"])))
-        await a.transport.add_group(group("q.dead", "d:*", lambda e: (_ for _ in ()).throw(RuntimeError("no")), 1))
+        await a.transport.add_group(group("q.dlq", "d:*", lambda e: (_ for _ in ()).throw(RuntimeError("no")), 1))
         await a.transport.publish([event("d:x", 0)])
         for _ in range(200):
-            if any(g.group == "q.dead" and g.dead == 1 for g in (await a.transport.stats()).groups):
+            if any(g.group == "q.dlq" and g.dead == 1 for g in (await a.transport.stats()).groups):
                 break
             await asyncio.sleep(0.05)
         await a.transport.publish([event("t:job", i) for i in range(1, 5)])
@@ -141,7 +141,7 @@ async def test_purge_drops_this_groups_pending_deliveries_only_another_group_the
         await asyncio.sleep(0.1)
         assert await a.transport.purge_group("q.work") == 3
         again = {g.group: g for g in (await a.transport.stats()).groups}
-        assert again["q.work"].pending == 0 and again["q.work"].in_flight == 1 and again["q.dead"].dead == 1
+        assert again["q.work"].pending == 0 and again["q.work"].in_flight == 1 and again["q.dlq"].dead == 1
         release.set()
 
 
