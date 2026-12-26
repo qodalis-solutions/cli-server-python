@@ -184,6 +184,9 @@ class CliAdminPlugin:
         # the plugin was built with one
         if self._server.get("event_bus") is None:
             self._server["event_bus"] = getattr(server, "event_bus", None)
+        subscribe_reload = self._server.get("subscribe_reload")
+        if callable(subscribe_reload):
+            subscribe_reload()
         # Log entries are published on the server's bus (``log:entry``, audience ``logs:read``)
         # unless the plugin was built with a bus or a broadcast function
         if self.log_buffer.event_bus is None and self.log_buffer.broadcast_fn is None:
@@ -482,7 +485,12 @@ class CliAdminBuilder:
                 if bus is not None:
                     from qodalis_cli_server_abstractions import CliEventAudience
 
-                    await bus.publish(CLI_CONFIG_CHANGED_EVENT, data, CliEventAudience(permission=CliConfigPermissions.READ))
+                    # ``origin``: the copies that did not save it read the section again (contract 35.2)
+                    origin = getattr(deps.builder, "instance_id", "")
+                    await bus.publish(
+                        CLI_CONFIG_CHANGED_EVENT, {**data, "origin": origin} if origin else data,
+                        CliEventAudience(permission=CliConfigPermissions.READ),
+                    )
 
             async def config_ready() -> None:
                 service = getattr(deps.builder, "config", None)
@@ -511,6 +519,25 @@ class CliAdminBuilder:
                 anonymous_allowed=anonymous_admin_allowed,
             ))
             marketplace.load()
+            # The Console plugins' settings saved on another copy are read again here (contract 35.2): once there is a bus (the build's,
+            # else the server's at mount) and the core's reloader
+            reload_subscribed: list[bool] = []
+
+            def subscribe_reload() -> None:
+                reloader = getattr(deps.builder, "config_reloader", None)
+                reload_bus = server.get("event_bus")
+                if reload_subscribed or reloader is None or reload_bus is None or marketplace is None:
+                    return
+                from qodalis_cli_server_abstractions import CliEventSubscribeOptions
+
+                reload_subscribed.append(True)
+                reload_bus.subscribe(
+                    CLI_CONFIG_CHANGED_EVENT, reloader.handler(marketplace.config.reload_source),
+                    CliEventSubscribeOptions(title="Reloads changed settings", system=True, source="qodalis-cli-server-plugin-admin"),
+                )
+
+            server["subscribe_reload"] = subscribe_reload
+            subscribe_reload()
             # One router, at the new path and the old one (Consoles before the rename call it)
             marketplace_router = create_console_marketplace_router(marketplace, auth_dep)
             router.include_router(marketplace_router, prefix="/console/marketplace")

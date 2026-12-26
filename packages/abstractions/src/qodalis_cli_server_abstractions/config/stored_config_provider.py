@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass, field
-from typing import Callable, Mapping, Optional, Sequence
+from typing import Any, Callable, Mapping, Optional, Protocol, Sequence, runtime_checkable
 
 from .config_store import CliConfigStoredSection, ICliConfigStore, InMemoryConfigStore, cli_config_store_storage
 from .config_types import (
@@ -69,6 +70,23 @@ class CliConfigSectionDefinition:
     description: Optional[str] = None
     #: Keys not in ``settings`` may be added and removed (``None``): a free key/value section.
     allow_custom_keys: bool = False
+
+
+@runtime_checkable
+class CliReloadableConfigProvider(Protocol):
+    """A provider that can read one of its sections again from its store when another copy of the server changed it (contract 35.2).
+    ``reload_source`` names the plugin that subscribes to ``config:changed`` for it (default: the core does, for every provider that has
+    ``reload_section``)."""
+
+    id: str
+
+    async def reload_section(self, section_id: str) -> bool:
+        """Reads the section again and applies what changed; whether anything did.  Raises when it cannot, leaving the section as it was."""
+        ...
+
+
+def is_reloadable_config_provider(provider: Any) -> bool:
+    return callable(getattr(provider, "reload_section", None))
 
 
 _DIGITS = re.compile(r"^\d+\Z")
@@ -157,6 +175,44 @@ class CliStoredConfigProvider(ICliConfigProvider, ICliConfigWriter):
             for setting in section.settings:
                 if setting.mutable and setting.key in stored.values and setting.apply is not None:
                     setting.apply(clone_cli_config_value(stored.values[setting.key]))
+
+    async def reload_section(self, section_id: str) -> bool:
+        """Reads a section again from the store and runs the ``apply`` of every setting whose effective value changed (another copy of the
+        server saved it, contract 35.2); whether anything changed.  A store that cannot be read, or an ``apply`` that raises, leaves the section
+        as it was (the values already applied are applied back) and raises."""
+        section = self._section(section_id)
+        if section is None:
+            return False
+        fresh = await self._ensure_store().read(self.id, section_id)
+        old = self._cache.get(section_id)
+
+        def effective(values: Optional[Mapping[str, CliConfigValue]], setting: CliConfigSettingDefinition) -> CliConfigValue:
+            if values is not None and setting.key in values:
+                return clone_cli_config_value(values[setting.key])
+            return clone_cli_config_value(setting.default)
+
+        old_values = old.values if old is not None else None
+        changed = [
+            s for s in section.settings
+            if s.mutable and json.dumps(effective(old_values, s), sort_keys=True) != json.dumps(effective(fresh.values, s), sort_keys=True)
+        ]
+        custom = section.allow_custom_keys and json.dumps(old_values or {}, sort_keys=True) != json.dumps(fresh.values, sort_keys=True)
+        done: list[CliConfigSettingDefinition] = []
+        try:
+            for setting in changed:
+                if setting.apply is not None:
+                    setting.apply(effective(fresh.values, setting))
+                done.append(setting)
+        except Exception:
+            for setting in done:
+                try:
+                    if setting.apply is not None:
+                        setting.apply(effective(old_values, setting))
+                except Exception:  # noqa: BLE001 - the old value could not be applied back either: nothing more to do
+                    pass
+            raise
+        self._cache[section_id] = fresh
+        return bool(changed) or custom
 
     def _ensure_store(self) -> ICliConfigStore:
         if self._attached is not None:
@@ -360,6 +416,8 @@ def create_custom_config_provider(
 
 
 __all__ = [
+    "CliReloadableConfigProvider",
+    "is_reloadable_config_provider",
     "CliConfigSettingDefinition",
     "CliConfigSectionDefinition",
     "CliStoredConfigProvider",

@@ -249,6 +249,8 @@ class ConsolePluginsConfigProvider(ICliConfigProvider, ICliConfigWriter):
     required_permission = None
     #: The provider has no store of its own (the registry's resolution picks one).
     own_store = None
+    #: The admin plugin subscribes to ``config:changed`` for this provider (contract 35.2); the core leaves it to it.
+    reload_source = "admin"
 
     def __init__(self) -> None:
         self.storage = cli_config_store_storage()
@@ -263,6 +265,16 @@ class ConsolePluginsConfigProvider(ICliConfigProvider, ICliConfigWriter):
     def store(self) -> Optional[ICliConfigStore]:
         """The store the server attached; ``None`` before the provider is registered and the settings loaded."""
         return self._attached
+
+    async def reload_section(self, section_id: str) -> bool:
+        """Another copy changed a section: reads it again from the store.  Whether the values differ; a store that cannot be read keeps the old
+        ones and raises."""
+        if section_id not in self._sections:
+            return False
+        fresh = await self._ensure_store().read(self.id, section_id)
+        old = self._cache.get(section_id)
+        self._cache[section_id] = fresh
+        return old is None or old.values != fresh.values
 
     async def attach_store(self, store: ICliConfigStore) -> None:
         """Called by the server when the provider is registered, with the store it resolved."""

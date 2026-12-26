@@ -59,8 +59,10 @@ from .config_store import (
 from .stored_config_provider import (
     CliConfigSectionDefinition,
     CliConfigSettingDefinition,
+    CliReloadableConfigProvider,
     CliStoredConfigProvider,
     create_custom_config_provider,
+    is_reloadable_config_provider,
 )
 
 __all__ = [
@@ -116,6 +118,8 @@ __all__ = [
     "describe_cli_config_store_name",
     "CliConfigSectionDefinition",
     "CliConfigSettingDefinition",
+    "CliReloadableConfigProvider",
     "CliStoredConfigProvider",
+    "is_reloadable_config_provider",
     "create_custom_config_provider",
 ]

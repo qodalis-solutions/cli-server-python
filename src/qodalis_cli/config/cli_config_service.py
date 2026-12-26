@@ -150,8 +150,11 @@ class CliConfigService(ICliConfigService):
         event_bus: Optional[Callable[[], Any]] = None,
         restart: Optional[Callable[[], Any]] = None,
         anonymous_writes: Optional[Callable[[], bool]] = None,
+        instance_id: Optional[Callable[[], Optional[str]]] = None,
     ) -> None:
         self.registry = registry
+        #: This copy's id, sent as ``origin`` in ``config:changed`` so the other copies read the section again and this one does not (contract 35.2).
+        self._instance_id = instance_id
         #: Whether a caller who is not signed in (no caller, through the ``config`` command or the ``config_set`` MCP
         #: tool) may change settings; ``None``: allowed.  The server's builder passes ``allow_anonymous_admin`` (or a
         #: protected server).  The host's own code (another ``via``) is not affected.
@@ -376,6 +379,7 @@ class CliConfigService(ICliConfigService):
             "provider": provider_id,
             "section": section_id,
             "keys": list(result.applied),
+            **({"origin": origin} if (origin := (self._instance_id() if self._instance_id is not None else None)) else {}),
             "version": result.version,
             "requiresRestart": result.requires_restart,
         }
