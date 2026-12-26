@@ -10,6 +10,7 @@ import shutil
 import sqlite3
 import tempfile
 import uuid
+from types import SimpleNamespace
 
 import pytest
 
@@ -296,3 +297,67 @@ async def test_a_copy_that_announces_nothing_counts_nothing():
     stats = await cache.statistics()
     assert stats.announce_failures == 0 and stats.to_dict()["announceFailures"] == 0 and warnings == []
     await cache.stop()
+
+
+# --- a store swapped while the copies run (review 8, finding 1) ---
+
+
+class SwapBus:
+    """A transport the copies share: every publish reaches every subscriber, the publisher's own too, delivered as tasks."""
+
+    def __init__(self) -> None:
+        self.subs: list = []
+        self.published: list[dict] = []
+
+    async def publish(self, type, data=None, audience=None, *, options=None):  # noqa: A002
+        self.published.append(data)
+        for pattern, handler in list(self.subs):
+            if pattern == type:
+                asyncio.get_running_loop().create_task(handler(SimpleNamespace(data=data)))
+
+    def subscribe(self, pattern, handler, options=None):
+        entry = (pattern, handler)
+        self.subs.append(entry)
+        return lambda: self.subs.remove(entry) if entry in self.subs else None
+
+
+class SharedAnnouncingStore(MemoryCacheStore):
+    """Stands for the Redis hybrid: shared, and it announces every key delete on the bus itself."""
+
+    shared = True
+
+    def __init__(self, bus: SwapBus, origin: str) -> None:
+        super().__init__()
+        self.bus, self.origin = bus, origin
+
+    async def delete(self, key):
+        existed = await super().delete(key)
+        await self.bus.publish("cache:invalidated", {"origin": self.origin, "namespace": "ns", "keys": [key]})
+        return existed
+
+
+async def test_a_store_swapped_to_a_shared_one_while_the_copies_run_stops_listening_so_one_delete_is_not_echoed_forever():
+    bus = SwapBus()
+    a, b = CliCache(MemoryCacheStore()), CliCache(MemoryCacheStore())
+    await a.start("A", bus, transport_shared=lambda: True)
+    await b.start("B", bus, transport_shared=lambda: True)
+    assert len(bus.subs) == 2
+    a.use_store(SharedAnnouncingStore(bus, "A"))
+    b.use_store(SharedAnnouncingStore(bus, "B"))
+    assert bus.subs == [] and not a._announcing and not b._announcing
+    bus.published.clear()
+    await a.delete("ns:k")
+    await asyncio.sleep(0.2)
+    assert len(bus.published) == 1
+    await a.stop()
+    await b.stop()
+
+
+async def test_a_store_swap_that_keeps_announcing_subscribes_once():
+    bus = SwapBus()
+    a = CliCache(MemoryCacheStore())
+    await a.start("A", bus, transport_shared=lambda: True)
+    a.use_store(MemoryCacheStore())
+    a.use_store(MemoryCacheStore())
+    assert len(bus.subs) == 1
+    await a.stop()
