@@ -90,13 +90,14 @@ async def test_a_heartbeat_that_is_malformed_too_large_or_claims_this_copys_id_i
     await b_bus.stop()
 
 
-async def test_no_more_than_200_copies_are_remembered_a_known_copy_can_still_update():
+async def test_no_more_than_200_copies_are_remembered_the_stalest_makes_room_for_a_new_one_and_a_known_copy_can_still_update():
     hub, clock, (a_bus, a), (b_bus, b) = await two_copies()
     for i in range(MAX_COPIES):
         a._receive(event_of(heartbeat(f"peer-{i}")))
     assert len(a.copies()) == MAX_COPIES + 1
     a._receive(event_of(heartbeat("one-more")))
-    assert a.dropped_heartbeats == 1 and len(a.copies()) == MAX_COPIES + 1
+    ids = [c["instanceId"] for c in a.copies()]
+    assert a.dropped_heartbeats == 0 and len(ids) == MAX_COPIES + 1 and "one-more" in ids and "peer-0" not in ids
     a._receive(event_of(heartbeat("peer-3", version="2.0.0")))
     assert next(c for c in a.copies() if c["instanceId"] == "peer-3")["version"] == "2.0.0"
     await a_bus.stop()

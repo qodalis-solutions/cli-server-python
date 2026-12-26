@@ -37,7 +37,11 @@ PROBLEM_GRACE_MS = 60_000
 HEARTBEAT_LIMITS = {"text": 200, "plugins": 200, "groups": 200, "health": 50, "types": 50}
 COPY_ROLES = ("all", "web", "worker")
 
-_CONTROL = re.compile("[\u0000-\u001f\u007f-\u009f]")
+#: Control characters, plus the format characters that reverse or hide text: soft hyphen, the Arabic letter mark, zero-width and bidirectional marks and
+#: overrides, line and paragraph separators, word joiners, the byte order mark and the interlinear annotation marks.
+_CONTROL = re.compile("[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb]")
+#: The largest number a peer's count or a sum may be (2^53 - 1: what every client can hold exactly).
+MAX_SAFE = 2**53 - 1
 
 
 def clean_peer_text(value: Any, max_chars: int = HEARTBEAT_LIMITS["text"]) -> str:
@@ -50,11 +54,15 @@ def _is_number(v: Any) -> bool:
 
 
 def _count(v: Any) -> int:
-    return math.floor(v) if _is_number(v) else 0
+    return min(math.floor(v), MAX_SAFE) if _is_number(v) else 0
 
 
 def _or_none(v: Any) -> Any:
-    return v if _is_number(v) else None
+    return min(v, MAX_SAFE) if _is_number(v) else None
+
+
+def _add(a: int, b: int) -> int:
+    return min(a + b, MAX_SAFE)
 
 
 def _flag(v: Any) -> Optional[bool]:
@@ -166,15 +174,15 @@ def sum_events(heartbeats: Iterable[Mapping[str, Any]]) -> dict:
     total: dict[str, Any] = {"published": 0, "delivered": 0, "failed": 0, "groups": {}, "types": {}}
     for hb in heartbeats:
         events = hb["events"]
-        total["published"] += events["published"]
-        total["delivered"] += events["delivered"]
-        total["failed"] += events["failed"]
+        total["published"] = _add(total["published"], events["published"])
+        total["delivered"] = _add(total["delivered"], events["delivered"])
+        total["failed"] = _add(total["failed"], events["failed"])
         for g in events["groups"]:
             at = total["groups"].setdefault(g["group"], {"group": g["group"], "delivered": 0, "failed": 0, "retried": 0, "dead": 0})
             for name in ("delivered", "failed", "retried", "dead"):
-                at[name] += g[name]
+                at[name] = _add(at[name], g[name])
         for t in events["types"]:
-            total["types"][t["type"]] = total["types"].get(t["type"], 0) + t["published"]
+            total["types"][t["type"]] = _add(total["types"].get(t["type"], 0), t["published"])
     return total
 
 
@@ -294,6 +302,8 @@ class CopiesService:
         self._reported_keys: set = set()
         self._lock: Optional[asyncio.Lock] = None
         self._last_error: Optional[str] = None
+        #: What the source said about this copy at the last beat (the CPU is a share over the last interval, so it is sampled once per beat and kept).
+        self._status: Optional[dict] = None
         self.host = clean_peer_text(source.host if source.host is not None else socket.gethostname())
         if hasattr(bus, "consumers_of"):
             bus.consumers_of = self.consumers_of
@@ -340,8 +350,14 @@ class CopiesService:
 
     # ---- this copy --------------------------------------------------------------------------------------------------
 
+    def _own_status(self) -> dict:
+        """The status of the last beat; the first call before any beat reads it once so there is something to say.  Building an answer never samples again."""
+        if self._status is None:
+            self._status = self.source.status()
+        return self._status
+
     def build(self) -> dict:
-        """This copy's heartbeat now."""
+        """This copy's heartbeat now (the status is the one of the last beat)."""
         stats = getattr(self.bus, "stats", None)
         groups: list = []
         types: list = []
@@ -371,7 +387,7 @@ class CopiesService:
             "plugins": list(self.source.plugins())[: HEARTBEAT_LIMITS["plugins"]],
             "runs": {**self.source.runs(), "groups": self.bus.consumed_groups()[: HEARTBEAT_LIMITS["groups"]]},
             "health": list(self.source.failing())[: HEARTBEAT_LIMITS["health"]],
-            "status": self.source.status(),
+            "status": self._own_status(),
             "events": {**totals, "groups": groups, "types": types},
         }
 
@@ -396,8 +412,8 @@ class CopiesService:
         now = self._clock()
         self._expire(now)
         if copy_id not in self._seen and len(self._seen) >= MAX_COPIES:
-            self._dropped += 1
-            return
+            # Full: the stalest copy makes room, a new one is never refused (contract 32)
+            del self._seen[min(self._seen, key=lambda i: self._seen[i].at)]
         self._seen[copy_id] = _Seen(heartbeat, now)
 
     def _expire(self, now: float) -> None:
@@ -433,7 +449,9 @@ class CopiesService:
         return [info(self.build(), True, now), *others]
 
     def consumers_of(self, group: str) -> int:
-        return consumers_of(self.heartbeats(), group)
+        """How many copies consume the group: this one by its own list, the others by their last heartbeat (no heartbeat is built)."""
+        self._expire(self._clock())
+        return (1 if group in self.bus.consumed_groups() else 0) + sum(1 for s in self._seen.values() if group in s.heartbeat["runs"]["groups"])
 
     @property
     def dropped_heartbeats(self) -> int:
@@ -451,6 +469,7 @@ class CopiesService:
         if self._lock is None:
             self._lock = asyncio.Lock()
         async with self._lock:
+            self._status = self.source.status()  # the only place the CPU is sampled: once per beat
             if getattr(self.bus, "transport_name", "memory") != "memory":
                 try:
                     # A heartbeat is internal data: never an error of the caller when the transport is away
