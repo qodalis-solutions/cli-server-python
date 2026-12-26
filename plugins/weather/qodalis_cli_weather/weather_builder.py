@@ -4,15 +4,18 @@ Console's Weather page (``@qodalis/console-module-weather``, served at ``/qcli/m
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
 from fastapi import APIRouter
 
+from qodalis_cli_server_abstractions import register_plugin_health
 from qodalis_cli_server_abstractions.console_modules import CONSOLE_MODULES_PREFIX, module_page_of
 
 from .weather_api import WEATHER_API_PREFIX, create_weather_router
 from .weather_data import WeatherCache, WeatherFetch, fetch_json
+from . import weather_module
 from .weather_module import DEFAULT_WEATHER_LOCATION, WeatherLocation, WeatherModule, _resolve
 
 #: The Console's Weather page: its registration (entry and styles are added when served), at
@@ -41,6 +44,22 @@ class CliWeatherPlugin:
     cache: WeatherCache
     #: The Console's Weather page, when the package carries its build (mounted with the plugin).
     console_pages: list[Any] = field(default_factory=list)
+    #: Open-Meteo in the server's health list (``weather``, contract 37): set by :meth:`on_mount`.
+    _health: Any = field(default=None, repr=False)
+
+    def on_mount(self, server: Any) -> None:
+        """Hook of ``CliServerResult.mount_plugin``: Open-Meteo is listed in the health list as ``weather``, ``unknown`` until a call was made."""
+        services = getattr(getattr(server, "builder", None), "plugin_services", None)
+        if services is not None:
+            if self._health is not None:
+                self._health.unregister()
+            self._health = register_plugin_health(services, "weather", "Weather", "Open-Meteo")
+
+    def dispose(self) -> None:
+        """The plugin stops: ``weather`` leaves the health list."""
+        if self._health is not None:
+            self._health.unregister()
+            self._health = None
 
     def set_cache(self, shared: Any) -> None:
         """The server hands over its cache (the namespace ``weather``) when the plugin is mounted: the answers are kept there."""
@@ -80,12 +99,37 @@ class CliWeatherBuilder:
     def build(self) -> CliWeatherPlugin:
         default = self._default
         cache = self._cache if self._cache is not None else WeatherCache()
-        router = create_weather_router(lambda: _resolve(default), self._fetch or fetch_json, cache)
+        plugin_ref: list[CliWeatherPlugin] = []
+
+        def watch(resolve: Any) -> Any:
+            def watched(url: str) -> Any:
+                # Open-Meteo is the outside service: ``ok`` when it answered, ``failing`` when it could not be reached or answered 5xx (a place it does not know is not a failure)
+                try:
+                    answer = resolve()(url)
+                except Exception as exc:  # noqa: BLE001
+                    status = re.match(r"HTTP (\d+)", str(exc))
+                    health = plugin_ref[0]._health if plugin_ref else None
+                    if health is not None:
+                        if status and int(status.group(1)) < 500:
+                            health.ok()
+                        else:
+                            health.failing(exc)
+                    raise
+                health = plugin_ref[0]._health if plugin_ref else None
+                if health is not None:
+                    health.ok()
+                return answer
+
+            return watched
+
+        router = create_weather_router(lambda: _resolve(default), watch(lambda: self._fetch or fetch_json), cache)
         page = module_page_of(
             os.path.dirname(os.path.abspath(__file__)), self._console_dir,
             f"{CONSOLE_MODULES_PREFIX}/weather", WEATHER_CONSOLE_PAGE,
         )
-        return CliWeatherPlugin(
-            prefix=WEATHER_API_PREFIX, router=router, module=WeatherModule(default, self._fetch), cache=cache,
+        plugin = CliWeatherPlugin(
+            prefix=WEATHER_API_PREFIX, router=router, module=WeatherModule(default, watch(lambda: self._fetch or weather_module._fetch_json)), cache=cache,
             console_pages=[page] if page else [],
         )
+        plugin_ref.append(plugin)
+        return plugin
