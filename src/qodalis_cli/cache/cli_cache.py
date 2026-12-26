@@ -105,7 +105,7 @@ class CliCache:
         #: The caches plugins keep in their own process and registered (contract 35.4), by name: ``(registration, owner)``; one table for the cache and its ``local``
         self._registrations: dict[str, tuple] = {}
         #: The key prefixes (``name:``) of the namespaces declared private (contract 36); one set for the cache, its ``local`` and the views of its stores.
-        self._private_prefixes: set[str] = {"flows.steps:"}
+        self._private_prefixes: set[str] = {"flows.steps:", "flows.steps-key:"}
         self._tasks: set = set()
         self.local: Optional["CliCache"] = (
             CliCache(MemoryCacheStore(max_entries=5000, max_bytes=16 * 1024 * 1024, now=now), default_ttl=default_ttl, max_entry_bytes=max_entry_bytes, now=now, make_local=False) if make_local else None
