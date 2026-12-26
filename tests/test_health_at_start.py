@@ -180,3 +180,28 @@ def test_register_plugin_health_without_a_registry_does_nothing():
         handle.ok()
         handle.failing("e")
         handle.unregister()
+
+
+def test_a_report_after_unregister_is_ignored_until_the_id_is_registered_again():
+    """Review 8, finding 7: a request still running on a removed Docker host reported ok and put ``docker:<host>`` back, nameless, for good."""
+    health = CliServiceHealth()
+
+    class Services:
+        def get(self, name):
+            return health if name == HEALTH_SERVICE else None
+
+    handle = register_plugin_health(Services(), "docker:a", "Docker a", "unix socket")
+    handle.ok()
+    handle.unregister()
+    handle.ok()
+    handle.failing("late")
+    health.report_ok("docker:a")
+    health.report_failure("docker:a", "late")
+    assert health.state() == []
+    # registered again: reports count, with the new name
+    again = register_plugin_health(Services(), "docker:a", "Docker a", "tcp")
+    again.failing("down")
+    assert [(s["id"], s["description"], s["state"]) for s in health.state()] == [("docker:a", "tcp", "failing")]
+    # an id that was never registered is still registered by its first report
+    health.report_ok("other")
+    assert [s["id"] for s in health.state()] == ["docker:a", "other"]
