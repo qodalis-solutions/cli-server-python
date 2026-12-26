@@ -70,3 +70,44 @@ async def test_a_call_that_works_ends_the_probe_and_stop_cancels_it():
     await cache.stop()
     await asyncio.sleep(0.05)
     assert cache._probe_task is None or cache._probe_task.done()
+
+
+class _FrontBack(MemoryCacheStore):
+    """The store behind a hybrid: reachable or not."""
+
+    name = "redis"
+    shared = True
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.down = False
+
+    async def ping(self) -> None:
+        if self.down:
+            raise ConnectionError("down")
+
+    async def get(self, key):  # noqa: ANN001
+        if self.down:
+            raise ConnectionError("down")
+        return await super().get(key)
+
+
+async def test_a_hybrid_read_answered_by_the_memory_does_not_make_a_failing_cache_ok():
+    from qodalis_cli_cache_redis import HybridCacheStore
+    from qodalis_cli_server_abstractions.cache import CliCacheStored
+
+    back = _FrontBack()
+    front = MemoryCacheStore()
+    store = HybridCacheStore(back, front)
+    states: list = []
+    cache = CliCache(store, health_ok=lambda: states.append("ok"), health_failing=lambda m: states.append("failing"), probe_seconds=(30,))
+    now = 1e12
+    await front.set("app:near", CliCacheStored(value="1", written_at=now, expires_at=now * 2, stale_until=now * 2, tags=[]))
+    back.down = True
+    assert await cache.get("app:far") is not None and states == ["failing"]
+    assert await cache.get("app:near") == 1  # the memory answers; Redis was not asked
+    assert states == ["failing"], "the memory answered, Redis is still down"
+    back.down = False
+    assert await cache.get("app:far") is not None  # a call that reached Redis and worked
+    assert states == ["failing", "ok"]
+    await cache.stop()

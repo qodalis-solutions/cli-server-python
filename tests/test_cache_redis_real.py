@@ -462,3 +462,45 @@ async def test_after_a_redis_restart_an_idle_cache_turns_ok_again_by_itself(clea
     while states != ["failing", "ok"] and time.time() < deadline:  # ... and nothing else calls the cache: the probe finds Redis again
         await asyncio.sleep(0.1)
     assert states == ["failing", "ok"], states
+
+
+@needs_container
+@pytest.mark.asyncio
+async def test_while_redis_hangs_a_get_or_create_waits_for_one_timeout_not_three_and_the_loop_stays_free(cleanup):
+    things, prefixes = cleanup
+    prefix = fresh_prefix()
+    prefixes.append(prefix)
+    cache = CliCache(RedisCacheStore(url=URL, key_prefix=prefix), probe_seconds=(0.2,))
+    things.append(cache.stop)
+    await cache.start("copy-0", CliEventBus())
+    runs = {"n": 0}
+
+    async def factory():
+        runs["n"] += 1
+        return {"v": runs["n"]}
+
+    lag = {"max": 0.0}
+
+    async def watch():
+        while True:
+            t = time.perf_counter()
+            await asyncio.sleep(0.01)
+            lag["max"] = max(lag["max"], time.perf_counter() - t - 0.01)
+
+    watcher = asyncio.ensure_future(watch())
+    await docker("pause", CONTAINER)
+    try:
+        started = time.monotonic()
+        # The read waits for the socket timeout (2 s); the lock and the write after it are refused at once: before, each waited its own 2 s (6+ s in all)
+        assert await cache.get_or_create("app:hung", factory, CliCacheOptions(ttl=30)) == {"v": 1}
+        first = time.monotonic() - started
+        started = time.monotonic()
+        answers = await asyncio.gather(*[cache.get_or_create(f"app:hung{i}", factory, CliCacheOptions(ttl=30)) for i in range(50)])
+        second = time.monotonic() - started
+    finally:
+        await docker("unpause", CONTAINER)
+        watcher.cancel()
+    assert len(answers) == 50 and runs["n"] == 51
+    assert first < 3.5, first  # one timeout, not three
+    assert second < 0.5, second  # inside the window: nothing waits at all
+    assert lag["max"] < 0.5, lag

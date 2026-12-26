@@ -189,7 +189,11 @@ class CliCache:
         """One store call; a failure is reported and answers ``fallback``."""
         try:
             result = await call()
-            self._ok()
+            if getattr(self.store, "answered_without_redis", False):
+                # The memory in front answered: Redis was not asked, so this is no proof that it is back
+                self.store.answered_without_redis = False
+            else:
+                self._ok()
             return result
         except asyncio.CancelledError:
             raise

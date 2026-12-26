@@ -60,6 +60,8 @@ class HybridCacheStore:
         self._remote_pending: dict[str, dict[str, float]] = {"keys": {}, "tags": {}, "prefixes": {}}
         self._retry_task: Optional["asyncio.Task"] = None
         self._attempts = 0
+        #: Set by a read the memory (or a pending delete) answered without asking Redis: the cache does not take it as proof that Redis answers.
+        self.answered_without_redis = False
 
     async def ping(self) -> None:
         """Contacts Redis, the store behind the memory (raises when it does not answer)."""
@@ -185,11 +187,14 @@ class HybridCacheStore:
             self._attempts = 0
 
     async def get(self, key: str) -> Optional[CliCacheStored]:
+        self.answered_without_redis = False
         if self._is_pending(key):
+            self.answered_without_redis = True
             return None
         near = await self.front.get(key)
         if near is not None:
             self.front_hits += 1
+            self.answered_without_redis = True
             return near
         self.front_misses += 1
         drops_before = self._drops
