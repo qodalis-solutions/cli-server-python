@@ -825,7 +825,7 @@ class CliEventBus:
         """One due row becomes an ordinary event: the same id, ``timestamp`` now, ``requestedAt`` the time it was asked for, the audience of the type's
         declaration as it is now.  The row is deleted as soon as the transport took the event, before any local handler runs (contract 30).  A publish
         that fails leaves the row for the next sweep."""
-        r = release_scheduled_event(claim.event, utc_timestamp())
+        r = release_scheduled_event(claim.event, iso_from_ms(self._clock() * 1000))
         event = CliEvent(
             id=r["id"], type=r["type"], timestamp=r["timestamp"], requested_at=r["requestedAt"], data=r["data"], audience=CliEventAudience.from_dict(r["audience"]),
             source=r["source"], hops=r["hops"], correlation_id=r.get("correlationId"), causation_id=r.get("causationId"),
