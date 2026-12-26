@@ -22,6 +22,10 @@ from qodalis_cli_server_abstractions.cache import CliCacheKeyInfo, CliCacheStore
 DEFAULT_REDIS_CACHE_KEY_PREFIX = "qcli:cache:"
 #: Members a delete by tag removes per script run.
 TAG_BATCH = 500
+#: Connections one process opens to Redis at most; a call beyond them waits for a free one.
+REDIS_POOL_CONNECTIONS = 100
+#: Seconds a call waits for a free connection before it fails like any other Redis error.
+REDIS_POOL_WAIT_SECONDS = 5
 
 SET_SCRIPT = """
 local old = redis.call('GET', KEYS[1])
@@ -97,12 +101,15 @@ class RedisCacheStore:
     shared = True
     lists = True
 
-    def __init__(self, *, client: Any = None, url: Optional[str] = None, key_prefix: str = DEFAULT_REDIS_CACHE_KEY_PREFIX + "default:", now: Optional[Callable[[], float]] = None) -> None:
+    def __init__(self, *, client: Any = None, url: Optional[str] = None, key_prefix: str = DEFAULT_REDIS_CACHE_KEY_PREFIX + "default:", now: Optional[Callable[[], float]] = None,
+                 max_connections: int = REDIS_POOL_CONNECTIONS) -> None:
         if client is not None:
             self.client, self._owns_client = client, False
         elif url:
-            # Connects on the first command; errors surface on the commands
-            self.client, self._owns_client = aioredis.from_url(url, decode_responses=True, socket_timeout=2, socket_connect_timeout=2), True
+            # Connects on the first command; errors surface on the commands.  The pool waits for a free connection (up to ``REDIS_POOL_WAIT_SECONDS``): redis-py's
+            # default pool raises at its 101st connection, so a server with more calls in flight than that lost them (reads missed, locks failed, health flapped)
+            pool = aioredis.BlockingConnectionPool.from_url(url, decode_responses=True, socket_timeout=2, socket_connect_timeout=2, max_connections=max_connections, timeout=REDIS_POOL_WAIT_SECONDS)
+            self.client, self._owns_client = aioredis.Redis.from_pool(pool), True
         else:
             raise ValueError("RedisCacheStore needs a client or a url")
         self.key_prefix = key_prefix

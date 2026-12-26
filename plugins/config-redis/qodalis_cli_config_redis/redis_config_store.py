@@ -18,6 +18,9 @@ from qodalis_cli_server_abstractions.config import (
 
 #: The key prefix when none is given: ``qcli:config:<provider>:<section>``.
 DEFAULT_REDIS_CONFIG_KEY_PREFIX = "qcli:config:"
+#: Connections the store opens to Redis at most, and the seconds a connect, a read or a wait for a free connection may take.
+REDIS_CONFIG_POOL_CONNECTIONS = 32
+REDIS_CONFIG_TIMEOUT_SECONDS = 5
 
 #: The atomic write: sets the section's values and the next version only when
 #: the stored version is still the one the change was computed from
@@ -95,7 +98,8 @@ class CliRedisConfigStore(ICliConfigStore):
     ends it.  ``key_prefix`` is prepended to every key (default
     ``qcli:config:``); ``ttl_seconds`` expires a section that long after its
     last change (default none); ``max_retries``: how often a write without an
-    expected version is retried when another write came first (default 10)."""
+    expected version is retried when another write came first (default 10);
+    ``timeout_seconds``: how long a connect, a read or a wait for a free connection (at most 32 are opened) may take before the call fails (default 5)."""
 
     source = "database"
 
@@ -106,6 +110,7 @@ class CliRedisConfigStore(ICliConfigStore):
         key_prefix: Optional[str] = None,
         ttl_seconds: Optional[int] = None,
         max_retries: int = 10,
+        timeout_seconds: float = REDIS_CONFIG_TIMEOUT_SECONDS,
     ) -> None:
         if client is not None:
             self.client = client
@@ -113,8 +118,12 @@ class CliRedisConfigStore(ICliConfigStore):
         elif url:
             import redis.asyncio as aioredis
 
-            # Connects on the first command
-            self.client = aioredis.Redis.from_url(url)
+            # Connects on the first command.  The pool waits for a free connection (redis-py's default pool raises at its 101st) and every wait on Redis ends
+            pool = aioredis.BlockingConnectionPool.from_url(
+                url, max_connections=REDIS_CONFIG_POOL_CONNECTIONS, timeout=timeout_seconds,
+                socket_timeout=timeout_seconds, socket_connect_timeout=timeout_seconds,
+            )
+            self.client = aioredis.Redis.from_pool(pool)
             self._owns_client = True
         else:
             raise ValueError("CliRedisConfigStore needs a client or a url")

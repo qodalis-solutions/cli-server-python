@@ -406,3 +406,38 @@ async def test_real_eviction_under_maxmemory_allkeys_lru_never_makes_an_operatio
         await admin.config_set("maxmemory", old_max)
         await admin.aclose()
         del filler
+
+
+# ---------------------------------------------------------------------------
+# More callers than connections
+# ---------------------------------------------------------------------------
+
+
+def test_the_store_has_a_pool_that_waits_for_a_free_connection_instead_of_refusing_the_one_after_the_limit():
+    """redis-py's default pool raises MaxConnectionsError at its 101st connection: a busy server then lost its cache calls (reads missed, locks failed, health flapped)."""
+    import redis.asyncio as aioredis
+
+    store = RedisCacheStore(url="redis://localhost:1/0")
+    pool = store.client.connection_pool
+    assert isinstance(pool, aioredis.BlockingConnectionPool) and 16 <= pool.max_connections <= 512 and pool.timeout >= 1
+    assert pool.connection_kwargs["socket_timeout"] <= 5 and pool.connection_kwargs["socket_connect_timeout"] <= 5
+
+
+@needs_redis
+@pytest.mark.asyncio
+async def test_five_hundred_concurrent_calls_all_succeed_on_a_bounded_number_of_connections(cleanup):
+    store = await make_store(cleanup)
+    await store.set("c:k", entry({"v": 1}))
+    before = int((await store.client.info("clients"))["connected_clients"])
+    results = await asyncio.gather(*[store.get("c:k") if i % 2 else store.set(f"c:{i}", entry(i, ["g"])) for i in range(500)], return_exceptions=True)
+    assert [r for r in results if isinstance(r, Exception)] == []
+    after = int((await store.client.info("clients"))["connected_clients"])
+    assert after - before <= store.client.connection_pool.max_connections
+    cache = CliCache(store)
+    got = await asyncio.gather(*[cache.get_or_create("c:made", _slow_value, CliCacheOptions(ttl=30)) for _ in range(400)])
+    assert got == [{"made": 1}] * 400
+
+
+async def _slow_value():
+    await asyncio.sleep(0.05)
+    return {"made": 1}
