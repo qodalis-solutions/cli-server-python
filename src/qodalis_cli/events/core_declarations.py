@@ -22,6 +22,10 @@ CORE_EVENT_DECLARATIONS: tuple[CliEventDeclaration, ...] = (
         group="Events", audience="internal", triggers=False, history=False,
     ),
     CliEventDeclaration(
+        type="events:group-changed", description="An event group was paused or resumed (RabbitMQ): the other copies read the group states again at once",
+        group="Events", audience="internal", triggers=False, history=False,
+    ),
+    CliEventDeclaration(
         type="config:changed", description="A setting changed (API, config command or MCP)", group="Config",
         audience={"permission": "config:read"},
         schema=event_fields({"provider": "string", "section": "string", "keys": "array", "version": "string", "requiresRestart": "boolean", "store": "string", "user": "string"}),

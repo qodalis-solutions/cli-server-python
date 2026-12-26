@@ -287,6 +287,16 @@ async def test_publish_event_publishes_with_source_flows_the_correlation_of_the_
     assert result.port == "out" and result.output == {"id": e.id}
 
 
+async def test_publish_event_delay_seconds_becomes_not_before_and_a_refusal_fails_the_step_with_its_code():
+    seen, step = publish_setup()
+    result = await step(step_ctx({"event": "shop:later", "data": {"id": 1}, "delaySeconds": 600}))
+    assert seen == [] and result.port == "out" and result.output["notBefore"].endswith("Z") and "id" in result.output
+    err = await fails(step(step_ctx({"event": "shop:later", "delaySeconds": 8 * 86400})))
+    assert err.code == "config_error"
+    err = await fails(step(step_ctx({"event": "shop:later", "delaySeconds": "soon"})))
+    assert err.code == "config_error"
+
+
 async def test_publish_event_has_no_cause_for_a_manual_or_schedule_run_and_defaults_data():
     seen, step = publish_setup()
     await step(step_ctx({"event": "a:b"}))
