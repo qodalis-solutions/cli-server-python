@@ -81,7 +81,7 @@ definition). Lists are `{ items, total }`.
 
 ## Overview: `GET /stats`
 
-`GET /api/v1/qcli/flows/stats?range=1h|24h|7d` (`flows:read`; 24h by default, anything else, a repeated `range` too, is 400 `invalid_field` on `range`; the permission is checked first) answers whether the flows are healthy, computed from the stored runs when asked (the same on every copy and after a restart, no cache, no sampler). The route is declared before `/{id}`, so a flow named `stats` cannot be fetched at that path (as `runs` and `steps`).
+`GET /api/v1/qcli/flows/stats?range=1h|24h|7d` (`flows:read`; 24h by default, anything else, a repeated `range` too, is 400 `invalid_field` on `range`; the permission is checked first) answers whether the flows are healthy, computed from the stored runs (the same on every copy and after a restart, no sampler) and kept in the server's cache for 10 seconds per range (`flows:stats:<range>`, tag `flows:stats`). The route is declared before `/{id}`, so a flow named `stats` cannot be fetched at that path (as `runs` and `steps`).
 
 | Field | Meaning |
 |---|---|
