@@ -154,6 +154,8 @@ def _row(flow: Record) -> Record:
 
 #: Seconds ``GET /flows/stats`` is kept in the cache (contract 35.5).
 FLOW_STATS_CACHE_SECONDS = 10
+#: The grouped reads of a large runs table may take longer than the cache's default of 30 seconds for a factory; the lock outlives it.
+FLOW_STATS_FACTORY_SECONDS = 120
 
 
 class FlowsService:
@@ -791,7 +793,7 @@ class FlowsService:
             return await flow_stats(self.store, raw, self.clock())
         # The answer does not depend on the caller (only ``flows:read``, checked above): one computation per range for 10 seconds, whichever copy and viewer
         # asks; its ``to`` and buckets are those of the computation that is kept.  Nothing invalidates it: the time is the bound (contract 35.5).
-        return await cache.get_or_create(f"stats:{raw}", lambda: flow_stats(self.store, raw, self.clock()), CliCacheOptions(ttl=FLOW_STATS_CACHE_SECONDS, tags=["stats"]))
+        return await cache.get_or_create(f"stats:{raw}", lambda: flow_stats(self.store, raw, self.clock()), CliCacheOptions(ttl=FLOW_STATS_CACHE_SECONDS, tags=["stats"], factory_timeout=FLOW_STATS_FACTORY_SECONDS, lock_seconds=FLOW_STATS_FACTORY_SECONDS + 30))
 
     async def _load_run(self, run_id: str) -> Record:
         run = await self.store.get_run(run_id)

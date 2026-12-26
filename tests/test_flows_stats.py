@@ -166,3 +166,21 @@ async def test_a_value_that_names_no_flow_is_a_flow_id_the_runs_of_a_deleted_flo
     page = await service.runs(reader, {"flow": gone["flowId"]})
     assert page["total"] == len([r for r in VECTORS["runs"] if r["flowId"] == gone["flowId"]])
     assert (await service.runs(reader, {"flow": "no-such-flow"}))["total"] == 0
+
+
+async def test_the_cached_stats_run_under_a_longer_factory_timeout_than_the_default_of_the_cache():
+    """Review 8, finding 3: a large runs table must not be cut at the cache's default of 30 seconds."""
+    from qodalis_cli_server_abstractions.cache import CliCacheOptions
+
+    seen: list[CliCacheOptions] = []
+
+    class Spy:
+        async def get_or_create(self, key, factory, options=None):
+            seen.append(options)
+            return await factory()
+
+    service = service_over(MemoryFlowsStore(), "2026-12-02T00:00:00.000Z")
+    service.cache = Spy()
+    await service.stats(reader, {})
+    assert seen[0].factory_timeout is not None and seen[0].factory_timeout > 30
+    assert seen[0].lock_seconds is not None and seen[0].lock_seconds > seen[0].factory_timeout
