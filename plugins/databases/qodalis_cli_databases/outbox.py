@@ -166,6 +166,11 @@ class CliEventOutbox:
         )
         return event_id
 
+    @property
+    def is_running(self) -> bool:
+        """The relay is on."""
+        return self._task is not None and not self._task.done()
+
     def start(self) -> None:
         """Starts relaying every ``relay_ms``."""
         if self._task is not None:

@@ -55,6 +55,11 @@ class FlowWorker:
     def running(self) -> int:
         return len(self._in_flight)
 
+    @property
+    def is_started(self) -> bool:
+        """The worker's loop is on: this copy runs the flows (contract 29.1)."""
+        return self._started and not self._draining
+
     def start(self) -> None:
         if self._started:
             return

@@ -26,6 +26,11 @@ CORE_EVENT_DECLARATIONS: tuple[CliEventDeclaration, ...] = (
         group="Events", audience="internal", triggers=False, history=False,
     ),
     CliEventDeclaration(
+        type="server:heartbeat",
+        description="A copy of the server says what it runs, its health and its event numbers (every 15 seconds, on a shared transport): the other copies keep the last one for 2 minutes",
+        group="Server", audience="internal", triggers=False, history=False,
+    ),
+    CliEventDeclaration(
         type="config:changed", description="A setting changed (API, config command or MCP)", group="Config",
         audience={"permission": "config:read"},
         schema=event_fields({"provider": "string", "section": "string", "keys": "array", "version": "string", "requiresRestart": "boolean", "store": "string", "user": "string"}),

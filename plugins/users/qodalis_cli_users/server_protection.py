@@ -49,6 +49,8 @@ PUBLIC_PATHS: list[tuple[re.Pattern[str], frozenset[str] | None]] = [
     (re.compile(r"^/api/(qcli|cli|v1/qcli|v1/cli)/versions?/?$"), frozenset({"GET", "HEAD"})),
     (re.compile(r"^/api/(qcli|cli|v1/qcli|v1/cli)/capabilities/?$"), frozenset({"GET", "HEAD"})),
     (re.compile(r"^/(api/)?(qcli/)?health(z|/.*)?$"), None),
+    # The probes of a deployment (contract 29.1): nothing is revealed
+    (re.compile(r"^/api/v1/qcli/status/(live|ready)/?$"), frozenset({"GET", "HEAD"})),
     # Admin dashboard: which sign-in to show (password form or the host's).
     (re.compile(r"^/api/v1/qcli/auth/mode/?$"), frozenset({"GET", "HEAD"})),
 ]

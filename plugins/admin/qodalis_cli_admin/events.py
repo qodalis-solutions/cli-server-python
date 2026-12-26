@@ -8,10 +8,16 @@ ADMIN_EVENTS: list[CliEventDeclaration] = [
     CliEventDeclaration(
         'log:entry', 'A server log line was captured', 'Admin',
         audience={'permission': 'logs:read'},
-        schema=event_fields({'level': 'string', 'message': 'string', 'source': 'string'}),
+        schema=event_fields({'level': 'string', 'message': 'string', 'source': 'string', 'copy': 'string', 'instanceId': 'string'}),
         sample={'level': 'information', 'message': 'started'},
         local=True,
         triggers=False,
+    ),
+    CliEventDeclaration(
+        'log:remote', "A warning or error line of another copy of the server, forwarded so the logs page shows it with the copy's name (at most 20 per second per copy)", 'Admin',
+        audience='internal',
+        triggers=False,
+        history=False,
     ),
     CliEventDeclaration(
         'console:extensions-changed', 'A Console plugin was installed, updated or removed', 'Admin',

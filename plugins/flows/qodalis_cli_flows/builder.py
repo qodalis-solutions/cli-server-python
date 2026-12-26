@@ -208,6 +208,11 @@ class CliFlowsPlugin:
             return []
         return [FlowsMcpToolProvider(self.service, self.actions, self.tasks)]
 
+    @property
+    def copy_runs(self) -> Dict[str, Any]:
+        """What this copy runs of the plugin's background work, for its heartbeat (contract 29.1): the flows worker."""
+        return {"flows": lambda: self.worker.is_started}
+
     def set_event_bus(self, bus: Any) -> None:
         self._impl.set_event_bus(bus)
 

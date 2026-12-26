@@ -100,6 +100,11 @@ class CliDatabasesPlugin:
             return []
         return [DatabasesMcpToolProvider(self.databases)]
 
+    @property
+    def copy_runs(self) -> dict[str, Any]:
+        """What this copy runs of the plugin's background work, for its heartbeat (contract 29.1): the event outbox relays."""
+        return {"outbox": self.databases.outbox_running}
+
     def set_event_relay(self, relay: Any) -> None:
         """Hook called by ``CliServerResult.mount_plugin``: the relay the event outboxes publish through."""
         self.databases.set_event_relay(relay)

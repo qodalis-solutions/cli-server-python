@@ -356,6 +356,11 @@ class CliJobScheduler:
                         self._launch(reg, self._admit(reg))
         return job_id
 
+    @property
+    def is_running(self) -> bool:
+        """The scheduler is started: this copy runs the jobs (contract 29.1)."""
+        return self._running
+
     async def start(self) -> None:
         """Finish runs a previous process left running, load persisted states
         and start timers for active jobs."""

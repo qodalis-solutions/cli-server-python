@@ -22,6 +22,10 @@ class LogEntry:
     level: str
     message: str
     logger_name: str = ""
+    #: The name of the copy that wrote it, for a line forwarded from another copy (contract 29.1); empty for this copy's own.
+    copy: str = ""
+    #: That copy's instance id.
+    instance_id: str = ""
 
 
 BroadcastFn = Callable[[str], Awaitable[None]]
@@ -100,12 +104,17 @@ def _wire_entry(entry: LogEntry) -> dict[str, Any]:
     """The fields of an entry's ``log:entry`` event, as ``query`` returns them
     (the timestamp in ISO 8601 UTC with milliseconds when it parses)."""
     stamp = _entry_time(entry)
-    return {
+    fields = {
         "timestamp": iso_ms(stamp) if stamp is not None else entry.timestamp,
         "level": _normalize_level(entry.level),
         "message": entry.message,
         "source": entry.logger_name,
     }
+    if entry.copy:
+        fields["copy"] = entry.copy
+    if entry.instance_id:
+        fields["instanceId"] = entry.instance_id
+    return fields
 
 
 #: The levels of the ``logs`` config provider's lowest level, lowest first.
@@ -182,6 +191,14 @@ class LogRingBuffer:
         self._buffer.append(entry)
         self._publish(entry)
 
+    def add_remote(self, entry: dict[str, Any]) -> None:
+        """Append a warning or error another copy forwarded (contract 29.1): ``timestamp``, ``level``, ``message``, ``source``, ``copy`` (its host
+        name) and ``instanceId``.  The text came from another process, so it is redacted like this copy's own."""
+        self.add(LogEntry(
+            timestamp=str(entry.get("timestamp") or ""), level=str(entry.get("level") or "WARN"), message=redact(str(entry.get("message") or "")),
+            logger_name=str(entry.get("source") or ""), copy=str(entry.get("copy") or ""), instance_id=str(entry.get("instanceId") or ""),
+        ))
+
     def _publish(self, entry: LogEntry) -> None:
         if self._publishing or (self._broadcast_fn is None and self.event_bus is None):
             return
@@ -247,6 +264,8 @@ class LogRingBuffer:
                     "level": _normalize_level(e.level),
                     "message": e.message,
                     "source": e.logger_name,
+                    **({"copy": e.copy} if e.copy else {}),
+                    **({"instanceId": e.instance_id} if e.instance_id else {}),
                 }
                 for e in page
             ],
