@@ -43,7 +43,7 @@ MIN_EVENT_RATE = 0.1
 MAX_EVENT_RATE = 1000
 
 #: A group name: ``<plugin>.<purpose>``.
-EVENT_GROUP_NAME = re.compile(r"^(?!paused\.)[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$")
+EVENT_GROUP_NAME = re.compile(r"^(?!(?:paused|instance)\.)(?!.*\.dead\Z)(?!.*\.retry\.)[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+\Z")
 #: The fixed delays (milliseconds) before the 2nd, 3rd, ... delivery of one event to one group; the last repeats.
 EVENT_RETRY_DELAYS_MS = (5_000, 30_000, 180_000, 1_080_000)
 DEFAULT_EVENT_ATTEMPTS = 5
