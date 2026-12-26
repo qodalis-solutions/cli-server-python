@@ -179,9 +179,9 @@ class FlowTriggers:
         # One copy of the server starts the runs of each event (the runs keep their dedup key, so a repeated delivery starts nothing twice).
         # A batch group: every event passes through here, the few that match start runs; one call takes what is ready
         if hasattr(self.bus, "subscribe_batch"):
-            self._unsubscribe = self.bus.subscribe_batch("*", self._start_from_events, CliEventSubscribeOptions(group="flows.triggers", max_batch=200, max_attempts=5, **event_group_declaration("flows.triggers")))
+            self._unsubscribe = self.bus.subscribe_batch("*", self._start_from_events, CliEventSubscribeOptions(group="flows.triggers", source="qodalis-cli-server-plugin-flows", max_batch=200, max_attempts=5, **event_group_declaration("flows.triggers")))
         else:
-            self._unsubscribe = self.bus.subscribe("*", lambda event: self._start_from_events([event]), CliEventSubscribeOptions(group="flows.triggers", max_attempts=5, **event_group_declaration("flows.triggers")))
+            self._unsubscribe = self.bus.subscribe("*", lambda event: self._start_from_events([event]), CliEventSubscribeOptions(group="flows.triggers", source="qodalis-cli-server-plugin-flows", max_attempts=5, **event_group_declaration("flows.triggers")))
         self._schedule_check()
 
     async def dispose(self) -> None:

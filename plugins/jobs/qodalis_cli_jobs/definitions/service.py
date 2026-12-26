@@ -225,7 +225,7 @@ class JobDefinitionsService:
         self._stop_listening()
         self._subscribed_to = bus
         try:
-            self._unsubscribe = bus.subscribe("*", self._on_event_handler, CliEventSubscribeOptions(group="jobs.events", max_attempts=5, **event_group_declaration("jobs.events")))
+            self._unsubscribe = bus.subscribe("*", self._on_event_handler, CliEventSubscribeOptions(group="jobs.events", source="qodalis-cli-server-plugin-jobs", max_attempts=5, **event_group_declaration("jobs.events")))
         except ValueError as err:
             # A second jobs plugin on one bus: the first one acts for the group
             logger.warning("jobs: on_event jobs are not subscribed: %s", err)

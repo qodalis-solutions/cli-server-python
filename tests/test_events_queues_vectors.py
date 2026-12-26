@@ -49,7 +49,7 @@ def test_token_bucket(case):
 
 def test_system_groups_are_the_shared_list():
     declared = [
-        {"group": g, "system": True, "purge": event_group_declaration(g)["purge"], "pauseEffect": event_group_declaration(g)["pause_effect"]}
+        {"group": g, "title": event_group_declaration(g)["title"], "system": True, "purge": event_group_declaration(g)["purge"], "pauseEffect": event_group_declaration(g)["pause_effect"]}
         for g in EVENT_GROUP_DECLARATIONS
     ]
     assert declared == V["systemGroups"]
