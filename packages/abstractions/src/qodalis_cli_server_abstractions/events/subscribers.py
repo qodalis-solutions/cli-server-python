@@ -69,12 +69,26 @@ class CliEventSubscribersRegistrar(Protocol):
         else ignored).  Counting is cheap (an integer increment): call it without checking whether stats are on."""
 
 
+#: The ids of the official plugins (contract 32), the same list in all three servers: ``system`` is honoured for the core and for these, never for a name
+#: prefix.  The distribution of an official plugin is ``qodalis-cli-server-plugin-<id>``.
+OFFICIAL_PLUGIN_IDS = frozenset({
+    "admin", "audit", "aws", "cache-redis", "config-redis", "content", "data-explorer", "data-explorer-elasticsearch", "data-explorer-mongo",
+    "data-explorer-mssql", "data-explorer-mysql", "data-explorer-postgres", "data-explorer-redis", "data-explorer-sql", "databases", "docker", "docs",
+    "events-database", "events-rabbitmq", "filesystem", "filesystem-json", "filesystem-s3", "filesystem-sqlite", "flows", "identity", "identity-github",
+    "jobs", "messaging", "messaging-fcm", "messaging-resend", "messaging-smtp", "messaging-telegram", "portal", "public-api", "reports", "reports-pdf",
+    "reports-xlsx", "users", "weather",
+})
+_OFFICIAL_DISTRIBUTION_PREFIX = "qodalis-cli-server-plugin-"
+
+
 def is_official_source(source: str) -> bool:
-    """Whether ``system`` is honoured for this source: the core, the built-in services, and the official plugins (the distributions
-    ``qodalis-cli-...``; ``_``, ``.`` and ``-`` are the same in a Python distribution name)."""
+    """Whether ``system`` is honoured for this source: the core, and the official plugins by the fixed list ``OFFICIAL_PLUGIN_IDS`` (their distribution
+    ``qodalis-cli-server-plugin-<id>``; ``_``, ``.`` and ``-`` are the same in a Python distribution name).  A name that merely starts with
+    ``qodalis-cli-`` is not official."""
     if source == "core":
         return True
-    return re.sub(r"[-_.]+", "-", source.lower()).startswith("qodalis-cli-")
+    name = re.sub(r"[-_.]+", "-", source.lower())
+    return name[len(_OFFICIAL_DISTRIBUTION_PREFIX):] in OFFICIAL_PLUGIN_IDS if name.startswith(_OFFICIAL_DISTRIBUTION_PREFIX) else False
 
 
 def _part(text: str) -> str:
