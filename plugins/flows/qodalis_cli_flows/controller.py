@@ -275,6 +275,17 @@ def create_flows_router(service: FlowsService, registry: Any, ready: Optional[Ca
         await started()
         return ok(await service.import_yaml(caller_of(request), await _body(request, MAX_YAML_BODY_BYTES)))
 
+    # Before ``/{flow_id}``, which would take ``stats`` for a flow id
+    @router.get("/stats")
+    @guarded
+    async def stats(request: Request) -> Any:
+        await started()
+        asked = query(request)
+        repeated = request.query_params.getlist("range")
+        if len(repeated) > 1:
+            asked["range"] = repeated  # a repeated parameter is not one of the ranges
+        return ok(await service.stats(caller_of(request), asked))
+
     @router.get("/runs")
     @guarded
     async def runs(request: Request) -> Any:
