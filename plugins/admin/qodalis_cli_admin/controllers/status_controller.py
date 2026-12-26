@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import platform
 import time
 from datetime import datetime, timezone
@@ -18,6 +19,12 @@ from ..services.system_memory import read_system_memory
 #: ``GET /status/history``: default and longest window in minutes.
 DEFAULT_HISTORY_MINUTES = 60
 MAX_HISTORY_MINUTES = 1440
+
+
+def _cpu_cores() -> int | None:
+    """How many cores this process may use (what ``cpuUsagePercent`` is a percentage of one of)."""
+    available = getattr(os, "process_cpu_count", None)  # Python 3.13+: honours the CPU affinity
+    return (available() if callable(available) else None) or os.cpu_count() or None
 
 
 def status_snapshot(
@@ -38,7 +45,9 @@ def status_snapshot(
         "uptimeSeconds": time.time() - start_time,
         "memoryUsageMb": memory_usage_mb(),
         **read_system_memory(),
+        # Percent of ONE core (a process that keeps two cores busy reads 200); divide by ``cpuCores`` for the machine's share
         "cpuUsagePercent": latest.get("cpuPercent") if latest is not None else None,
+        "cpuCores": _cpu_cores(),
         "startedAt": started_at,
         "app": (app_info or CliAppInfo()).to_dict(started_at),
         "platform": "python",
