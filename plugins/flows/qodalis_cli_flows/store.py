@@ -36,6 +36,7 @@ __all__ = [
     "PageRequest",
     "Record",
     "SLOT_RUN_STATUSES",
+    "STATS_SAMPLE_LIMIT",
 ]
 
 Record = dict[str, Any]
@@ -49,6 +50,8 @@ SLOT_RUN_STATUSES = ("running", "waiting")
 CLAIM_CANDIDATE_FACTOR = 10
 MEMORY_FINISHED_RUN_CAP = 1000
 PRUNE_BATCH_SIZE = 500
+#: The duration sample of ``GET /flows/stats`` holds at most this many finished runs (the most recently completed).
+STATS_SAMPLE_LIMIT = 5000
 
 
 @dataclass
@@ -215,6 +218,22 @@ class FlowsStore(ABC):
         ``worker`` (queued before ``worker_before``, the flow has room) are read from the queued runs in the query, so ``total`` is right for paging.
         ``waiting_before``: only runs waiting since then or before; ``debug``: only debug runs (True) or only the others (False);
         ``sort="waiting"``: the longest-waiting first."""
+
+    @abstractmethod
+    async def run_stats(self, from_: str, to: str, bucket_seconds: int, sample_limit: int) -> dict[str, Any]:
+        """The grouped counts and the duration sample behind ``GET /flows/stats``: counts are grouped in the store, only the sample reads rows.
+        ``from_``/``to``: ISO times on ``createdAt`` (from inclusive, to exclusive); ``bucket_seconds``: 60 or 3600.  Answers
+        ``{flows: {total, enabled}, now: {queued, running, waiting, waitingSince}, byFlow, byBucket, sample}``: ``now`` counts the active runs at this moment
+        (not limited by the range) and the oldest ``waitSince`` of the waiting ones; ``byFlow``: runs created in the range by flow id, the name stored on the run and
+        status (``flowId, flowName, status, runs, lastCreatedAt, lastDoneAt`` = the latest ``createdAt`` and the latest ``completedAt ?? createdAt``); ``byBucket``:
+        by bucket start (an ISO time at a bucket boundary) and status, empty buckets absent (``at, status, runs``); ``sample``: finished runs created in the range
+        with ``startedAt`` and ``completedAt``, the most recently completed ``sample_limit`` of them, newest first (ties: the larger run id first)
+        (``flowId, startedAt, completedAt``)."""
+
+    @abstractmethod
+    async def last_failure_codes(self, flow_ids: list[str], from_: str, to: str) -> dict[str, Optional[str]]:
+        """The error code of the most recent failed or timed-out run (by ``completedAt ?? createdAt``, then the larger id) of each flow among the runs created in
+        ``[from_, to)``; None when that run has no error code.  A flow without such a run is absent."""
 
     @abstractmethod
     async def request_cancel(self, run_id: str) -> bool:

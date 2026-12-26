@@ -43,6 +43,7 @@ from .model import (
     parse_duration,
 )
 from .secrets import SecretMasker
+from .stats import DEFAULT_STATS_RANGE, STATS_RANGES, flow_stats
 from .steps.check_config import check_config, check_input, check_rendered_config
 from .steps.registry import FlowStepRegistry
 from .store import ACTIVE_RUN_STATUSES, VersionCache, FINISHED_RUN_STATUSES, FlowNameTakenError, FlowsStore, PageRequest, Record
@@ -755,6 +756,15 @@ class FlowsService:
             waiting = await waiting_for(r, self.store, self.clock, active, lambda fid: limits.get(fid, float("inf")))
             items.append({**r, **({"waitingFor": waiting} if waiting else {})})
         return {"items": items, "total": result["total"]}
+
+    async def stats(self, caller: FlowsCaller, query: Optional[dict[str, Any]] = None) -> Record:
+        """``GET /flows/stats`` (contract 25.1): computed from the stored runs when asked."""
+        self._require(caller, FlowsPermissions.read)
+        raw = (query or {}).get("range")
+        raw = DEFAULT_STATS_RANGE if raw is None or raw == "" else raw
+        if not isinstance(raw, str) or raw not in STATS_RANGES:
+            raise FlowsError.invalid_field("range", f"range must be one of {', '.join(STATS_RANGES)}")
+        return await flow_stats(self.store, raw, self.clock())
 
     async def _load_run(self, run_id: str) -> Record:
         run = await self.store.get_run(run_id)

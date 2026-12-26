@@ -1364,6 +1364,60 @@ class SqlFlowsStore(FlowsStore):
 
         return await self._run(go)
 
+    async def run_stats(self, from_, to, bucket_seconds, sample_limit):
+        async def go(db: CliSqlSession, t: Table, q: Quote) -> Record:
+            runs = t("FlowRuns")
+            span = f"{q('CreatedAt')} >= ? AND {q('CreatedAt')} < ?"
+            args = [from_, to]
+            # Times are stored as ISO strings, so a bucket is a prefix of the string (minute: 16 characters, hour: 13); epoch arithmetic is not portable.
+            # The length is a literal: a parameter would make the SELECT and GROUP BY expressions differ on PostgreSQL
+            length = 16 if bucket_seconds == 60 else 13
+            bucket = f"{'SUBSTRING' if db.dialect == 'mssql' else 'SUBSTR'}({q('CreatedAt')}, 1, {length})"
+            done = f"COALESCE({q('CompletedAt')}, {q('CreatedAt')})"
+            flow_rows = await db.query(f"SELECT COUNT(*) AS {q('Total')}, SUM(CASE WHEN {q('Enabled')} = 1 THEN 1 ELSE 0 END) AS {q('EnabledN')} FROM {t('Flows')}")
+            now_rows = await db.query(f"SELECT {q('Status')}, COUNT(*) AS {q('N')}, MIN({q('WaitSince')}) AS {q('Since')} FROM {runs} WHERE {q('Status')} IN ({_marks(len(ACTIVE_RUN_STATUSES))}) GROUP BY {q('Status')}",
+                                      list(ACTIVE_RUN_STATUSES))
+            flow_groups = await db.query(f"SELECT {q('FlowId')}, {q('FlowName')}, {q('Status')}, COUNT(*) AS {q('N')}, MAX({q('CreatedAt')}) AS {q('LastCreated')}, MAX({done}) AS {q('LastDone')} "
+                                         f"FROM {runs} WHERE {span} GROUP BY {q('FlowId')}, {q('FlowName')}, {q('Status')}", args)
+            bucket_groups = await db.query(f"SELECT {bucket} AS {q('Bucket')}, {q('Status')}, COUNT(*) AS {q('N')} FROM {runs} WHERE {span} GROUP BY {bucket}, {q('Status')}", args)
+            page_sql, page = _paging(db.dialect, PageRequest(1, sample_limit, 0))
+            sample = await db.query(f"SELECT {q('FlowId')}, {q('StartedAt')}, {q('CompletedAt')} FROM {runs} WHERE {span} AND {q('Status')} IN ({_marks(len(FINISHED_RUN_STATUSES))}) "
+                                    f"AND {q('StartedAt')} IS NOT NULL AND {q('CompletedAt')} IS NOT NULL ORDER BY {q('CompletedAt')} DESC, {q('Id')} DESC{page_sql}",
+                                    [*args, *FINISHED_RUN_STATUSES, *page])
+            now: Record = {"queued": 0, "running": 0, "waiting": 0, "waitingSince": None}
+            for r in now_rows:
+                status = str(r["Status"])
+                now[status] = _num(r["N"])
+                if status == "waiting":
+                    now["waitingSince"] = _iso(r["Since"])
+            rest = ":00.000Z" if bucket_seconds == 60 else ":00:00.000Z"
+            return {
+                "flows": {"total": _num(flow_rows[0]["Total"]) if flow_rows else 0, "enabled": _num(flow_rows[0]["EnabledN"]) if flow_rows else 0},
+                "now": now,
+                "byFlow": [{"flowId": str(r["FlowId"]), "flowName": str(r["FlowName"]), "status": str(r["Status"]), "runs": _num(r["N"]), "lastCreatedAt": _iso(r["LastCreated"]) or "",
+                            "lastDoneAt": _iso(r["LastDone"]) or ""} for r in flow_groups],
+                "byBucket": [{"at": f"{r['Bucket']}{rest}", "status": str(r["Status"]), "runs": _num(r["N"])} for r in bucket_groups],
+                "sample": [{"flowId": str(r["FlowId"]), "startedAt": _iso(r["StartedAt"]) or "", "completedAt": _iso(r["CompletedAt"]) or ""} for r in sample],
+            }
+
+        return await self._run(go)
+
+    async def last_failure_codes(self, flow_ids, from_, to):
+        codes: dict[str, Optional[str]] = {}
+        if not flow_ids:
+            return codes
+
+        async def go(db: CliSqlSession, t: Table, q: Quote) -> dict[str, Optional[str]]:
+            page_sql, page = _paging(db.dialect, PageRequest(1, 1, 0))
+            for flow_id in flow_ids:
+                rows = await db.query(f"SELECT {q('ErrorJson')} FROM {t('FlowRuns')} WHERE {q('FlowId')} = ? AND {q('Status')} IN (?, ?) AND {q('CreatedAt')} >= ? AND {q('CreatedAt')} < ? "
+                                      f"ORDER BY COALESCE({q('CompletedAt')}, {q('CreatedAt')}) DESC, {q('Id')} DESC{page_sql}", [flow_id, "failed", "timed_out", from_, to, *page])
+                if rows:
+                    codes[flow_id] = (_json(rows[0]["ErrorJson"], None) or {}).get("code")
+            return codes
+
+        return await self._run(go)
+
     async def request_cancel(self, run_id):
         async def go(db: CliSqlSession, t: Table, q: Quote) -> bool:
             hint, suffix = _lock(db.dialect)
