@@ -18,6 +18,8 @@ logger = logging.getLogger(__name__)
 
 #: Lines one copy forwards (and one peer is accepted) per second.
 LOG_REMOTE_PER_SECOND = 20
+#: A peer's rate bucket is forgotten after this long without a line from it (contract 32).
+PEER_TTL_MS = 2 * 60_000
 #: The plugin service that takes a forwarded line (the admin plugin's log buffer).
 LOGS_REMOTE_SERVICE = "logs.remote"
 
@@ -46,7 +48,8 @@ class RemoteLogs:
         self._sink = sink
         self._clock = clock or time.time
         self._send = EventTokenBucket(LOG_REMOTE_PER_SECOND, self._now_ms())
-        self._peers: dict[str, EventTokenBucket] = {}
+        #: One rate bucket and the time of its last line per sender (its instance id), forgotten after ``PEER_TTL_MS`` without a line.
+        self._peers: dict[str, list] = {}
         self._offs: list = []
         self._tasks: set = set()
         #: Lines not forwarded because of the rate limit.
@@ -106,11 +109,18 @@ class RemoteLogs:
         sink = self._sink()
         if sink is None:
             return
-        bucket = self._peers.get(entry["instanceId"])
-        if bucket is None:
+        peer = self._peers.get(entry["instanceId"])
+        if peer is None:
             if len(self._peers) >= MAX_COPIES:
-                return
-            bucket = self._peers[entry["instanceId"]] = EventTokenBucket(LOG_REMOTE_PER_SECOND, now)
-        if bucket.take(1, now) < 1:
+                self._forget_idle(now)
+            if len(self._peers) >= MAX_COPIES:  # all of them spoke within the last two minutes: the stalest makes room, a new copy is never refused
+                del self._peers[min(self._peers, key=lambda k: self._peers[k][1])]
+            peer = self._peers[entry["instanceId"]] = [EventTokenBucket(LOG_REMOTE_PER_SECOND, now), now]
+        peer[1] = now
+        if peer[0].take(1, now) < 1:
             return
         sink(entry)
+
+    def _forget_idle(self, now: float) -> None:
+        for key in [k for k, (_bucket, seen) in self._peers.items() if now - seen > PEER_TTL_MS]:
+            del self._peers[key]
