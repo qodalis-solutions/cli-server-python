@@ -50,6 +50,9 @@ test = [
     "pytest-asyncio>=0.21",
     "pytest-xdist>=3.5",
     "httpx>=0.24",
+    # The settings store contract runs on fakeredis, whose Lua scripts need lupa (without them those tests are skipped)
+    "fakeredis>=2.42",
+    "lupa>=2.9",
 ]
 
 [tool.pytest.ini_options]
