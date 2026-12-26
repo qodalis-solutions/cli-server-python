@@ -160,7 +160,7 @@ async def test_two_copies_that_tick_together_one_asks_pypi_both_end_with_the_res
     assert ra["server"]["latest"] == "1.0.0b99" and rb["server"]["latest"] == "1.0.0b99"
 
 
-async def test_the_check_takes_the_cache_lock_for_60_seconds_before_it_fetches_and_does_not_delete_the_kept_result_first():
+async def test_the_check_takes_the_cache_lock_for_longer_than_its_requests_can_take_before_it_fetches_and_does_not_delete_the_kept_result_first():
     clock = Clock()
     store = SharedMemory(clock)
     a = Copy(store, clock)
@@ -176,7 +176,7 @@ async def test_the_check_takes_the_cache_lock_for_60_seconds_before_it_fetches_a
     clock.now += 2  # the one-second marker of the first check is gone
     await a.checker.check()
     assert len(a.calls) == 2
-    assert store.locks[0] == ("admin:updates-check", 60_000)
+    assert store.locks[0] == ("admin:updates-check", 345_000)  # 21 requests of 15 s, and 30 s more
     assert deleted == []
 
 
@@ -212,3 +212,24 @@ async def test_a_check_that_failed_is_not_stored():
     result = await a.checker.check()
     assert result["error"]
     assert await a.cache.entry("admin:updates") is None
+
+
+async def test_the_check_runs_under_a_factory_timeout_and_a_lock_that_cover_every_fetch_it_can_make():
+    """Review 8, finding 3: the cache's 30 s default cut the check off when the Plugin store host stopped answering (15 s per request, many pages)."""
+    clock = Clock()
+    store = SharedMemory(clock)
+    a = Copy(store, clock)
+    seen: list = []
+    real = a.cache.get_or_create
+
+    async def spy(key, factory, options=None):
+        seen.append(options)
+        return await real(key, factory, options)
+
+    a.cache.get_or_create = spy  # type: ignore[method-assign]
+    await a.checker.check()
+    options = seen[0]
+    fetches = 2 * 10 + 1  # two stores of at most ten pages, and the package index
+    assert options.factory_timeout is not None and options.factory_timeout >= fetches * 15
+    assert options.lock_seconds > options.factory_timeout
+    assert store.locks[0][1] == options.lock_seconds * 1000

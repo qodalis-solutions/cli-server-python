@@ -265,7 +265,11 @@ class UpdateChecker:
             return result
 
         # The result is kept for a second only: what copies that were waiting for the lock take; the real entry is admin:updates
-        kept = await cache.get_or_create(UPDATES_CHECK_LOCK_KEY, produce, CliCacheOptions(ttl=1, lock_seconds=UPDATES_LOCK_SECONDS))
+        # The check may take as long as all its requests together (each with its own timeout: two stores of up to _MAX_PAGES pages, and the package index);
+        # the cache's default of 30 seconds would cut it off, and the lock has to outlive it or a second copy would start meanwhile
+        factory_timeout = (2 * _MAX_PAGES + 1) * self.deps.timeout
+        lock_seconds = max(UPDATES_LOCK_SECONDS, math.ceil(factory_timeout) + 30)
+        kept = await cache.get_or_create(UPDATES_CHECK_LOCK_KEY, produce, CliCacheOptions(ttl=1, factory_timeout=factory_timeout, lock_seconds=lock_seconds))
         if not ran[0]:
             self._adopt(kept)
         return self._last
