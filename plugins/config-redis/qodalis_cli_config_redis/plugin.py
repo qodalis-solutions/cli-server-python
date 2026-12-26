@@ -50,6 +50,7 @@ async def create_plugin(context: Any) -> Any:
         client=client, url=None if client is not None else url,
         key_prefix=str(provider.value("settings", "keyPrefix") or DEFAULT_REDIS_CONFIG_KEY_PREFIX),
         ttl_seconds=int(ttl) if isinstance(ttl, (int, float)) and ttl > 0 else None,
+        **({"command_timeout_ms": context.options["command_timeout_ms"]} if isinstance(context.options.get("command_timeout_ms"), (int, float)) else {}),
     )
     context.builder.replace_config_store(store)
     if context.restart is not None and hasattr(context.restart, "on_shutdown"):

@@ -392,7 +392,7 @@ def test_the_store_has_a_pool_that_waits_and_every_wait_on_redis_ends():
     store = CliRedisConfigStore(url="redis://localhost:1/0")
     pool = store.client.connection_pool
     assert isinstance(pool, aioredis.BlockingConnectionPool) and 8 <= pool.max_connections <= 256
-    assert pool.connection_kwargs["socket_timeout"] <= 5 and pool.connection_kwargs["socket_connect_timeout"] <= 5 and pool.timeout <= 5
+    assert pool.connection_kwargs["socket_timeout"] == 2 and pool.connection_kwargs["socket_connect_timeout"] == 2 and pool.timeout == 2
     assert store.describe().detail.startswith("localhost:1/0")
 
 
@@ -403,7 +403,7 @@ async def test_a_redis_that_accepts_and_never_answers_fails_the_call_within_the_
 
     server = await asyncio.start_server(silent, "127.0.0.1", 0)
     port = server.sockets[0].getsockname()[1]
-    store = CliRedisConfigStore(url=f"redis://127.0.0.1:{port}/0", timeout_seconds=0.3)
+    store = CliRedisConfigStore(url=f"redis://127.0.0.1:{port}/0", command_timeout_ms=300)
     try:
         started = time.monotonic()
         for call in (lambda: store.read("p", "s"), lambda: store.write("p", "s", {"a": 1}), lambda: store.versions([("p", "s")])):
