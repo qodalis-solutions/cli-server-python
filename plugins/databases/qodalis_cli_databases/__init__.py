@@ -43,6 +43,13 @@ from .dialects import (
 )
 from .databases import MIGRATION_RUN_EVENT, DATABASES_READ, DATABASES_MIGRATE, DATABASES_QUERY, CliDatabases
 from .outbox import OUTBOX_MIGRATION_SOURCE, CliEventOutbox, outbox_migrations
+from .scheduled_events import (
+    SCHEDULED_MIGRATION_SOURCE,
+    DatabaseScheduledEventStore,
+    create_scheduled_events_table,
+    is_unique_violation,
+    scheduled_events_migrations,
+)
 from .stats import collect_size, collect_stats
 from .runner import (
     CliMigrationDatabaseOptions,
@@ -57,6 +64,11 @@ from .runner import (
 from .sources import CliMigration, CliMigrationSource, CliMigrationStep, CodeSource, SqlFolderSource, code_source, sql_folder_source
 
 __all__ = [
+    "SCHEDULED_MIGRATION_SOURCE",
+    "DatabaseScheduledEventStore",
+    "create_scheduled_events_table",
+    "is_unique_violation",
+    "scheduled_events_migrations",
     "CONFIG_STORE_MIGRATION_SOURCE",
     "CliDatabaseConfigStore",
     "config_store_migrations",
