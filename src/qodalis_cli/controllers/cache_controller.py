@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import inspect
 from typing import Any, Callable, Optional
 
 from fastapi import APIRouter, Request
@@ -98,12 +99,34 @@ def create_cache_router(cache: CliCache, audit: Optional[Callable[[str, str], No
         except ValueError:
             body = {}
         body = body if isinstance(body, dict) else {}
+        given = [k for k in ("key", "tag", "namespace", "all", "registered") if body.get(k) is not None]
+        if len(given) != 1:
+            return invalid("give exactly one of key, tag, namespace, all and registered")
+        if given[0] == "registered":
+            # A cache a plugin keeps in its own process (contract 35.4): this copy only
+            name = body["registered"]
+            if not isinstance(name, str) or not name:
+                return invalid("registered is text")
+            found = cache.registered(name)
+            if found is None:
+                return JSONResponse({"error": f"no registered cache {name}", "code": "not_found"}, status_code=404)
+            if not callable(found.clear):
+                return invalid(f"the cache {name} cannot be cleared")
+            before = next((s["entries"] for s in cache.registered_stats() if s["id"] == name), 0)
+            try:
+                result = found.clear()
+                if inspect.isawaitable(result):
+                    await result
+            except Exception as err:  # noqa: BLE001
+                return JSONResponse({"error": f"clearing {name} failed: {err}", "code": "clear_failed"}, status_code=500)
+            after = next((s["entries"] for s in cache.registered_stats() if s["id"] == name), 0)
+            cleared = max(0, before - after)
+            if audit:
+                audit("cache.clear", f"{actor(request)}: registered {name} (this copy only): {cleared} cleared")
+            return {"deleted": cleared}
         target = store_of(body)
         if isinstance(target, JSONResponse):
             return target
-        given = [k for k in ("key", "tag", "namespace", "all") if body.get(k) is not None]
-        if len(given) != 1:
-            return invalid("give exactly one of key, tag, namespace and all")
         what = given[0]
         try:
             if what == "key":

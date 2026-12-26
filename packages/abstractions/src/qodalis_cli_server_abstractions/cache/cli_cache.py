@@ -72,6 +72,19 @@ class CliCacheOptions:
 
 
 @dataclass
+class CliLocalCacheRegistration:
+    """A cache a plugin keeps in its own process (compiled graphs, parsed expressions, ...), made visible with ``cache.register_local`` (contract 35.4): the
+    Cache tab, ``GET /cache/stats`` and the ``cache`` command show its numbers, and ``clear`` (when given) can be run by an administrator, on this copy only.
+    Keys and values are never exposed.  ``name`` is ``<plugin>.<what>``, unique; ``stats()`` answers ``{"entries", "bytes"?, "hits"?, "misses"?}``; ``clear()`` may
+    be a coroutine function."""
+
+    name: str
+    title: str
+    stats: Callable[[], dict]
+    clear: Optional[Callable[[], Any]] = None
+
+
+@dataclass
 class CliCacheStored:
     """What a store keeps for a key.  ``value`` is the JSON text.  Times are epoch milliseconds."""
 
@@ -155,6 +168,10 @@ class ICliCache(Protocol):
     def namespace(self, name: str) -> "ICliCache": ...
     def invalidate_on(self, pattern: str, tags: Callable[[Any], list], title: Optional[str] = None) -> Callable[[], None]: ...
     def invalidate_prefix_on(self, pattern: str, prefixes: Callable[[Any], list], title: Optional[str] = None) -> Callable[[], None]: ...
+
+    def register_local(self, registration: CliLocalCacheRegistration) -> Callable[[], None]:
+        """Makes a cache the plugin keeps in its own process visible (contract 35.4); returns the function that unregisters it (the host also does when the plugin stops)."""
+        ...
 
     @property
     def local(self) -> "ICliCache": ...

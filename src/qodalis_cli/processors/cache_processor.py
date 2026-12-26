@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import re
 from typing import Any, Callable, Optional
 
@@ -88,10 +89,17 @@ class CacheStatsProcessor(CliCommandProcessor):
         limits = f", limits {stats.max_entries} entries / {stats.max_bytes} bytes" if stats.max_entries else ""
         out.info(f"Backend {stats.backend} ({'shared by the copies' if stats.shared else 'this copy only'}), {stats.entries} entries, {stats.bytes} bytes{limits}, default ttl {stats.default_ttl:g} s")
         rows = [n for n in stats.namespaces if not only or n.name == only]
+        registered = self._cache.registered_stats() if not only and not _text(command, "store") else []
         if rows:
             out.table(
                 [[n.name, n.entries, n.bytes, n.hits, n.misses, _percent(n.hits, n.misses), n.sets, n.evictions, n.rejected] for n in rows],
                 [col.code("Namespace"), col.number("Entries"), col.number("Bytes"), col.number("Hits"), col.number("Misses"), col.text("Hit rate"), col.number("Sets"), col.number("Evictions"), col.number("Rejected")],
+            )
+        if registered:
+            out.info("Kept in this process (registered by plugins, this copy only):")
+            out.table(
+                [[r["id"], _printable(r["title"]), r["entries"], r["bytes"], _percent(r["hits"], r["misses"]), "yes" if r["canClear"] else ""] for r in registered],
+                [col.code("Name"), col.text("What"), col.number("Entries"), col.number("Bytes"), col.text("Hit rate"), col.text("Clearable")],
             )
         return 0
 
@@ -171,6 +179,7 @@ class CacheClearProcessor(CliCommandProcessor):
         CliCommandParameterDescriptor("tag", "Every entry with this tag", False, "string"),
         CliCommandParameterDescriptor("namespace", "Every entry of this namespace", False, "string"),
         CliCommandParameterDescriptor("all", "Everything", False, "boolean"),
+        CliCommandParameterDescriptor("registered", "Empty a cache a plugin keeps in its own process (see `cache stats`), on this copy only", False, "string"),
         CliCommandParameterDescriptor("yes", "Confirm", False, "boolean", ["y"]),
         _STORE,
     ]
@@ -181,10 +190,28 @@ class CacheClearProcessor(CliCommandProcessor):
     async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
         key, tag, namespace = _text(command, "key"), _text(command, "tag"), _text(command, "namespace")
         every = (command.args or {}).get("all") in (True, "true")
-        if len([v for v in (key, tag, namespace, True if every else None) if v is not None]) != 1:
-            return _fail(out, "give exactly one of --key, --tag, --namespace and --all")
+        registered = _text(command, "registered")
+        if len([v for v in (key, tag, namespace, True if every else None, registered) if v is not None]) != 1:
+            return _fail(out, "give exactly one of --key, --tag, --namespace, --all and --registered")
         if (command.args or {}).get("yes") not in (True, "true"):
             return _fail(out, "this deletes cache entries: add --yes to confirm")
+        if registered:
+            found = self._cache.registered(registered)
+            if found is None:
+                return _fail(out, f"no registered cache {_printable(registered)}")
+            if not callable(found.clear):
+                return _fail(out, f"the cache {_printable(registered)} cannot be cleared")
+            before = next((s["entries"] for s in self._cache.registered_stats() if s["id"] == registered), 0)
+            try:
+                result = found.clear()
+                if inspect.isawaitable(result):
+                    await result
+            except Exception as err:  # noqa: BLE001
+                return _fail(out, f"clearing {_printable(registered)} failed: {err}")
+            cleared = max(0, before - next((s["entries"] for s in self._cache.registered_stats() if s["id"] == registered), 0))
+            self._audit(f"registered {registered} (this copy only): {cleared} cleared")
+            out.success(f"Cleared {_printable(registered)}: {cleared} entr{'y' if cleared == 1 else 'ies'} on this copy.")
+            return 0
         target = _store_of(self._cache, command, out)
         if target is None:
             return 1
