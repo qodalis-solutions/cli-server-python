@@ -580,18 +580,18 @@ except CliActionError as err:
 | id | name | description | `ok` when | `failing` when |
 |---|---|---|---|---|
 | `events` | Events | the transport in use: `memory`, `database (PostgreSQL)`, `RabbitMQ` | the transport started | it cannot start or a publish or read fails; `ok` again after it recovered |
-| `cache` | Cache | the store in use: `memory`, `Redis`, `hybrid (memory and Redis)` | the store started | a store call fails |
+| `cache` | Cache | the store in use: `memory`, `Redis`, `hybrid (memory and Redis)` | the store started; a Redis or hybrid store answered a ping at start | the ping failed, or a store call fails |
 | `config` | Settings store | the store in use (`JSON file (qcli-config.json)`, `Redis (...)`); listed only when settings are stored, not while they stay in memory | the store was read | it could not be read |
 | `config:reload` | Settings reload | only while a section is behind | | a section could not be reloaded |
 | `copies:<key>` | | the problems of [Copies](#copies-heartbeats-and-problems) | | the problem holds |
 
-`events` and `cache` are `ok` as soon as they started (the start is their first check). A transport or store describes itself with an optional `describe()` (never a connection string); without it the description is worded from its `name`. Plugins list what they reach outside the process the same way, with `register_plugin_health(services, id, name, description)` (`qodalis_cli_server_abstractions`; `services` is `builder.plugin_services`, where the registry is the plugin service `health`): registered at start, `ok` after the first successful use or an existing cheap check, `failing` after a failed one, removed when the plugin stops. No plugin adds a periodic network check of its own for this. Ids are `<plugin>` or `<plugin>:<what>`:
+`events` is `ok` as soon as it started and `cache` once its store answered (memory: at once; Redis and the hybrid store: after a ping, `failing` when it fails, the start goes on). After `unregister` reports for an id are ignored until it is registered again; `weather`, `plugin-store` and `pypi-registry` leave the list when their plugin stops. A transport or store describes itself with an optional `describe()` (never a connection string); without it the description is worded from its `name`. Plugins list what they reach outside the process the same way, with `register_plugin_health(services, id, name, description)` (`qodalis_cli_server_abstractions`; `services` is `builder.plugin_services`, where the registry is the plugin service `health`): registered at start, `ok` after the first successful use or an existing cheap check, `failing` after a failed one, removed when the plugin stops. No plugin adds a periodic network check of its own for this. Ids are `<plugin>` or `<plugin>:<what>`:
 
 | plugin | id | name | description | `ok` after | `failing` after |
 |---|---|---|---|---|---|
 | databases | `databases:<name>` | Database: `<name>` | `PostgreSQL`, `MySQL`, `SQL Server`, `SQLite` | a session was opened on it (any user of the connection: the jobs, flows, reports, content and messaging stores, the events transport) | opening a session failed (the connection; a query that fails inside a session does not count) |
 | messaging | `messaging:<provider id>` | Messaging: `<provider id>` | `<type> provider` (not for `console` and `capture`) | the provider accepted a send | a send failed with a temporary error (a permanent one is about the message) |
-| docker | `docker:<host>` | Docker: `<host>` | the endpoint | the engine answered (any status) | the engine could not be reached |
+| docker | `docker:<host>` | Docker: `<host>` | the endpoint | the engine answered (any status) | the connection could not be made (a timeout or abort after it connected does not count); a host removed from the settings leaves the list |
 | weather | `weather` | Weather | Open-Meteo | a call was answered | a call failed or answered 5xx |
 | identity | `identity:<provider id>` | Sign-in: `<title>` | `<title> sign-in` | a profile was read | the provider failed (not a person's refusal) |
 | admin | `plugin-store` | Plugin store | its URL | an update check read it | an update check could not |
@@ -668,7 +668,7 @@ with `Authorization`, `Cookie`, `X-Api-Key` or a signed-in caller, nor an answer
 
 **What uses it.** The users plugin keeps who a session or token is on `cache.local` for `principal_cache_seconds` (0 to 60, default 10, 0 turns it off);
 the Plugin store's lists (`admin:marketplace:*`, 300 s, `?refresh=1` honoured at most once every 10 s), a data source's schema
-(`data-explorer:schema:<source>`, 600 s), the weather answers (10 min), the last update check (`admin:updates`, twice the check interval: one copy checks under the cache's lock `admin:updates-check` (60 s), without deleting the kept result first, and
+(`data-explorer:schema:<source>`, 600 s), the weather answers (10 min), the last update check (`admin:updates`, twice the check interval: one copy checks under the cache's lock `admin:updates-check` (held 30 s longer than the check's budget, its fetches' timeouts summed: 345 s with the default 15 s), without deleting the kept result first, and
 the others read; a failed check is not stored, `<data_dir>/updates.json` stays as the cold start), `GET /flows/stats` (`flows:stats:<range>`, 10 s, tag `flows:stats`) and, on `cache.local` because they are
 about this machine, the attention list (`attention:items`, 30 s) and the docker compose-version check (`docker:compose-check:*`, 60 s).
 
@@ -1131,7 +1131,7 @@ when it implements the writer and the caller holds `config:write`; its `storage`
   local save does; a copy ignores its own event.  A section that cannot be read or applied keeps its old value, logs a warning and fails the health entry
   `config:reload` until a later reload of it works.  The subscription is a system one titled "Reloads changed settings" (source `core`, and the admin
   plugin's for `console-plugins`) in `GET /events/subscribers`.  **A reload never puts an older value over a newer one**: reloads and saves of one section run
-  one at a time, and a snapshot is applied only when its version is newer than the one the copy holds.  **Settings catch up**: a failed reload is tried again after
+  one at a time, and a snapshot is applied when its version differs from the one the copy holds (a store that lost a section counts again from 1, and the copies follow it).  **Settings catch up**: a failed reload is tried again after
   5 s, 10 s, 20 s ... at most 5 minutes, until it works, and every 5 minutes each copy compares the versions of its sections with the store (one query for all
   sections when the store has `versions(sections)`: the database, Redis, memory and JSON file stores do; a store without it makes the copy read every section) and
   reloads the ones that are behind, so a lost `config:changed` is repaired; `config:reload` fails while a section is behind.  `CliServerConfigOptions(catch_up={...})`
