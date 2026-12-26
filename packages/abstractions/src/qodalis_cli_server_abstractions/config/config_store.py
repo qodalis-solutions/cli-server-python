@@ -57,6 +57,9 @@ class ICliConfigStore(abc.ABC):
     # host, never credentials.  A store without it is shown as a ``custom``
     # store (:func:`describe_cli_config_store`).
 
+    # Stores may define ``async ping() -> None``: asks the store whether it answers (raises when it does not).  While a save met an unreachable store
+    # the ``config`` health entry fails, and every store that has it is pinged every 5 seconds until all answer (contract 40).
+
     @abc.abstractmethod
     async def read(self, provider: str, section: str) -> CliConfigStoredSection:
         """A section's values; ``CliConfigStoredSection({}, 0)`` when nothing is stored."""

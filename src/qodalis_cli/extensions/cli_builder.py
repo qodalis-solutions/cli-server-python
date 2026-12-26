@@ -23,6 +23,7 @@ from ..permissions import (
 )
 from ..config.cli_config_registry import CliConfigRegistry
 from ..config.cli_config_service import CliConfigService
+from ..health_recovery import RECOVERY_PING_SECONDS, RecoveryPing
 from ..restart.cli_server_restart import CliServerRestart
 from qodalis_cli_server_abstractions import CliAppInfo, CliAttentionService, CliServiceHealth
 from ..server_health import ServicesAttentionProvider
@@ -134,7 +135,32 @@ class CliBuilder:
             self.config_registry, audit=self._config_audit_sink, restart=lambda: self.restart,
             anonymous_writes=lambda: self.anonymous_admin_allowed(),
             instance_id=lambda: self.instance_id or None,
+            on_store_unavailable=lambda message: self.config_store_failing(message),
         )
+        #: Seconds between the pings of an unreachable settings store (contract 40).
+        self.config_recovery_seconds: float = RECOVERY_PING_SECONDS
+        self._config_recovery: Optional[RecoveryPing] = None
+
+    def config_store_failing(self, message: str) -> None:
+        """A settings store did not answer (contract 40): the ``config`` entry fails (when it is listed) and, when a store can be pinged, every store that can is pinged every
+        ``config_recovery_seconds`` until all answer; then the entry is ``ok`` again."""
+        self.service_health.report_failure("config", message)
+        if not any(callable(getattr(store, "ping", None)) for store in self.config_registry.stores):
+            return
+        if self._config_recovery is None:
+            async def ping_all() -> None:
+                for store in self.config_registry.stores:
+                    ping = getattr(store, "ping", None)
+                    if callable(ping):
+                        await ping()
+
+            self._config_recovery = RecoveryPing(ping_all, lambda: self.service_health.report_ok("config"), lambda: self.config_recovery_seconds)
+        self._config_recovery.start()
+
+    def stop_config_recovery(self) -> None:
+        """Ends the recovery pings (the server stops)."""
+        if self._config_recovery is not None:
+            self._config_recovery.stop()
 
     def add_permissions(
         self,

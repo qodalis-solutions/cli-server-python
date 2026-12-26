@@ -1128,6 +1128,7 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
         yield
         startup["done"] = False
         config_reloader.stop()
+        builder.stop_config_recovery()
         remote_logs.stop()
         await copies.stop()
         reload_task.cancel()
@@ -1323,6 +1324,7 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
         await shell_session_manager.close_all(reason, code)
         startup["done"] = False
         config_reloader.stop()
+        builder.stop_config_recovery()
         remote_logs.stop()
         await copies.stop()
         await event_bus.stop()

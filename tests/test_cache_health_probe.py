@@ -159,3 +159,27 @@ async def test_the_answer_of_one_call_never_clears_the_mark_of_another_running_a
     await asyncio.gather(*[cache.delete(f"app:k{i}") for i in range(5)], *[cache.get(f"app:g{i}") for i in range(5)])
     assert states == ["failing"]
     await cache.stop()
+
+
+async def test_a_failing_cache_is_pinged_every_5_seconds_by_default(monkeypatch):
+    """Contract 40: one wait of 5 seconds, repeated (not 2, 5, 10, 30)."""
+    waits: list = []
+    real_sleep = asyncio.sleep
+
+    async def fake_sleep(seconds, *args):  # noqa: ANN001, ANN202
+        if seconds >= 1:
+            waits.append(seconds)
+            seconds = 0.001
+        return await real_sleep(seconds, *args)
+
+    store = _Redisish()
+    store.down = True
+    states: list = []
+    cache = CliCache(store, health_ok=lambda: states.append("ok"), health_failing=lambda m: states.append("failing"))
+    monkeypatch.setattr(asyncio, "sleep", fake_sleep)
+    await cache.get("app:k")
+    await until(lambda: store.pings >= 4)
+    store.down = False
+    await until(lambda: states == ["failing", "ok"])
+    await cache.stop()
+    assert set(waits) == {5} and len(waits) >= 4

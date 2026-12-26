@@ -20,6 +20,7 @@ from qodalis_cli_server_abstractions.config import (
     CliConfigEntry,
     CliConfigError,
     CliConfigErrors,
+    CliConfigStoreUnavailableError,
     CliConfigPermissions,
     CliConfigProviderStorage,
     CliConfigSection,
@@ -151,8 +152,11 @@ class CliConfigService(ICliConfigService):
         restart: Optional[Callable[[], Any]] = None,
         anonymous_writes: Optional[Callable[[], bool]] = None,
         instance_id: Optional[Callable[[], Optional[str]]] = None,
+        on_store_unavailable: Optional[Callable[[str], None]] = None,
     ) -> None:
         self.registry = registry
+        #: Called with the message when a request failed because a store could not be reached (503): the host marks the ``config`` health entry failing (contract 40).
+        self._on_store_unavailable = on_store_unavailable
         #: This copy's id, sent as ``origin`` in ``config:changed`` so the other copies read the section again and this one does not (contract 35.2).
         self._instance_id = instance_id
         #: Whether a caller who is not signed in (no caller, through the ``config`` command or the ``config_set`` MCP
@@ -241,13 +245,23 @@ class CliConfigService(ICliConfigService):
             try:
                 views.append(await self._view(provider, context))
             except Exception as exc:  # one failing provider does not hide the others
+                self._unavailable(exc)
                 logger.error("Config provider '%s' failed: %s", provider.id, exc)
         return views
 
     async def get(self, provider_id: str, context: CliConfigContext) -> dict[str, Any]:
         self._require_permission(context, CliConfigPermissions.READ)
         await self.ready()
-        return await self._view(self._provider(provider_id, context), context)
+        try:
+            return await self._view(self._provider(provider_id, context), context)
+        except Exception as exc:
+            self._unavailable(exc)
+            raise
+
+    def _unavailable(self, exc: BaseException) -> None:
+        """A store that cannot be reached is told to the host (health); the error goes on to the caller (a 503)."""
+        if isinstance(exc, CliConfigStoreUnavailableError) and self._on_store_unavailable is not None:
+            self._on_store_unavailable(exc.message)
 
     async def update(
         self,
@@ -312,6 +326,9 @@ class CliConfigService(ICliConfigService):
             raise CliConfigError(409, "version conflict", None, exc.current_version) from exc
         except CliConfigValidationError as exc:
             raise CliConfigError(400, "validation failed", exc.errors) from exc
+        except CliConfigStoreUnavailableError as exc:
+            self._unavailable(exc)
+            raise
 
         updated = next((s for s in await self._sections(provider, context) if s.id == section_id), None)
         after = to_cli_config_section_view(updated or section, True)

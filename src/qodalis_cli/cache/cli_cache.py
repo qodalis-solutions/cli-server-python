@@ -74,7 +74,7 @@ class CliCache:
 
     def __init__(self, store: Any, *, default_ttl: float = DEFAULT_CACHE_TTL_SECONDS, max_entry_bytes: int = DEFAULT_CACHE_MAX_ENTRY_BYTES, now: Callable[[], float] = _now_ms,
                  health_ok: Optional[Callable[[], None]] = None, health_failing: Optional[Callable[[str], None]] = None, lock_ms: float = 10_000, make_local: bool = True,
-                 warn: Optional[Callable[[str], None]] = None, probe_seconds: tuple = (2, 5, 10, 30)) -> None:
+                 warn: Optional[Callable[[str], None]] = None, probe_seconds: tuple = (5,)) -> None:
         self.default_ttl = default_ttl
         self.max_entry_bytes = max_entry_bytes
         self._now = now
@@ -160,7 +160,8 @@ class CliCache:
             self._start_probe()
 
     def _start_probe(self) -> None:
-        """A store that failed is pinged until it answers, so a server with no cache call in between is ``ok`` again when Redis is back (contract 38)."""
+        """A store that failed is pinged every 5 seconds until it answers, so a server with no cache call in between is ``ok`` again when Redis is back
+        (contracts 38 and 40)."""
         ping = getattr(self.store, "ping", None)
         if ping is None or (self._probe_task is not None and not self._probe_task.done()):
             return
