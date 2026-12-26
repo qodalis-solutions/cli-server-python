@@ -369,3 +369,15 @@ async def test_a_store_swap_that_keeps_announcing_subscribes_once():
     a.use_store(MemoryCacheStore())
     assert len(bus.subs) == 1
     await a.stop()
+
+
+def test_the_second_positional_argument_of_namespace_is_private_as_the_documented_protocol_says():
+    """Review 8, finding 6: it was ``owner``, so ``cache.namespace("secrets", True)`` silently made a namespace that is not private."""
+    cache = CliCache(MemoryCacheStore())
+    cache.namespace("secrets", True)
+    assert cache.is_private("secrets:k")
+    cache.namespace("plain")
+    assert not cache.is_private("plain:k")
+    with pytest.raises(TypeError):
+        cache.namespace("x", "owner", False)  # type: ignore[misc]
+    assert cache.namespace("mine", owner="plugin-a")._owner == "plugin-a"

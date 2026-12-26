@@ -507,9 +507,9 @@ class CliCache:
         if current is not None and current != owner:
             raise ValueError(f"the cache namespace {name} is used by {current} and {owner}: give one of the plugins another id")
         self._namespace_owners[name] = owner
-        return self.namespace(name, owner)
+        return self.namespace(name, owner=owner)
 
-    def namespace(self, name: str, owner: Optional[str] = None, private: bool = False) -> "CliCacheView":
+    def namespace(self, name: str, private: bool = False, *, owner: Optional[str] = None) -> "CliCacheView":
         if cache_key_problem(name) or ":" in name:
             raise ValueError("a namespace is text without `:` or control characters")
         if private:
