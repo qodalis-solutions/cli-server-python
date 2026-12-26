@@ -138,3 +138,7 @@ builder.add_plugin(users_entry, {"defaultAdminPassword": password})
 builder.add_plugin(identity_entry, {"signUp": True, "secret": secret})
 builder.add_plugin(github_entry, {"clientId": client_id, "clientSecret": client_secret})
 ```
+
+## Health
+
+Every sign-in provider is listed in the server's health list at start as `identity:<provider id>` (name `Sign-in: <title>`, description `<title> sign-in`): `unknown` until its first profile read, `ok` after one, `failing` when the provider could not be read; a person's refusal (access denied, not allowed) says the provider answered and does not fail it.

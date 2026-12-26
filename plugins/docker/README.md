@@ -412,3 +412,7 @@ the streams it needs (logs, events, pulls, a hijacked exec) are controlled byte 
 answers (`fixtures/expected/commands.v2.jsonl`, `commands.v1.jsonl`) and REST answers (`fixtures/expected/rest/*.json`)
 are copied from the Node server (its generator writes them); the Python tests (`tests/test_docker_expected.py`) must
 produce the same, byte for byte for the commands.
+
+## Health
+
+Every Docker host is listed in the server's health list at start as `docker:<host>` (name `Docker: <host>`, description the endpoint): `unknown` until the engine was asked once, `ok` when it answered (any status), `failing` when it could not be reached. A host removed from the settings leaves the list.

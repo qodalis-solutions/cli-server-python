@@ -936,3 +936,7 @@ old values because they name what is still published or accepted: `DASHBOARD_EXT
 ## License
 
 MIT
+
+## Health
+
+The update check is also the check of what it reads: `plugin-store` (the Plugin store, description its URL) and `pypi-registry` (the PyPI registry) are listed in the server's health list at start, `unknown` until the first check, `ok` after a check that read them, `failing` after one that could not (the error is the entry's `lastError`).

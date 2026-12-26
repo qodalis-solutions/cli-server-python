@@ -363,6 +363,7 @@ CORS never combines `*` with credentials. With `allowed_origins` set, a WebSocke
 | GET | `/api/v1/qcli/capabilities` | OS, shell, streaming, `shellAuth`, `outputVersion` (2), `prompts`, `sessions`, and the fields plugins add (`jobs`, ...: a mounted plugin object's `capabilities()` returns its own dict, e.g. `{"reports": {"formats": [...]}}`, read on every request) |
 | GET | `/api/v1/qcli/status/live` | 200 `{ "status": "ok" }` while the process serves; no sign-in, nothing revealed (liveness probe) |
 | GET | `/api/v1/qcli/status/ready` | 200 `{ "status": "ok" }` once the events transport, the cache and the plugins' startup hooks are done; 503 with no body otherwise (readiness probe; no sign-in) |
+| GET | `/api/v1/qcli/status/services` | The health list (`admin:access`): what the server depends on outside the process, see [The health list](#the-health-list) |
 | GET | `/api/v1/qcli/status/copies` | The copies of this server and what each runs (`admin:access`), see [Copies](#copies-heartbeats-and-problems) |
 | GET | `/api/v1/qcli/commands` | Registered processors with their parameters |
 | GET | `/api/v1/qcli/commands/stats` | Command usage since start: executions, failures, average duration (ms), last execution and failure per root command (REST, stream and MCP) |
@@ -571,6 +572,32 @@ except CliActionError as err:
 - `run_command_action` runs the lines in order and stops at the first non-zero exit code unless `continue_on_error`; `exit_code` is the first non-zero one, `outputs` (the blocks as dicts) and `text` (joined with a newline) are those of every command that ran.
 - `run_http_action`: `method` defaults to `GET`; a string `body` is sent as is, `None` sends none, any other value as JSON (`Content-Type: application/json` unless `headers` set one); `idempotency_key` is sent as `Idempotency-Key`. Only `http` and `https`; every address the name resolves to is checked (no loopback, private or link-local), redirects are not followed (a 3xx is the answer), and `allowed_hosts`, when not empty, must match the host (`*.example.com` matches `sub.example.com`, not `example.com`). The answer has lower-case `headers`, a `body` parsed from JSON when the content type says so (else text) and at most 256 KB of it (`truncated` is `True` beyond). `expect_status` (default `["2xx"]`) lists codes or classes, as strings or numbers; another status is `http_status` and the answer is the error's `output`. `http_blocked` is a refused target, `http_error` a network failure, a cancellation or a timeout (`timeout_ms`, default 30000).
 - `guarded_fetch` (the guarded client the messaging webhook uses; needs `httpx`) lives in the abstractions now; the messaging plugin re-exports it from `qodalis_cli_messaging.builtin_providers`.
+
+## The health list
+
+`GET /api/v1/qcli/status/services` (the Console's System page, Health tab) is never empty on a running server: what the server depends on is registered **when it starts**, with an id, a name and a description that says what it is, and has the state it has. An entry is `unknown` only for something not used or checked yet; `failing` entries (and only those) are what the attention list and the Overview's "Needs attention" show, so a healthy server shows nothing there.
+
+| id | name | description | `ok` when | `failing` when |
+|---|---|---|---|---|
+| `events` | Events | the transport in use: `memory`, `database (PostgreSQL)`, `RabbitMQ` | the transport started | it cannot start or a publish or read fails; `ok` again after it recovered |
+| `cache` | Cache | the store in use: `memory`, `Redis`, `hybrid (memory and Redis)` | the store started | a store call fails |
+| `config` | Settings store | the store in use (`JSON file (qcli-config.json)`, `Redis (...)`); listed only when settings are stored, not while they stay in memory | the store was read | it could not be read |
+| `config:reload` | Settings reload | only while a section is behind | | a section could not be reloaded |
+| `copies:<key>` | | the problems of [Copies](#copies-heartbeats-and-problems) | | the problem holds |
+
+`events` and `cache` are `ok` as soon as they started (the start is their first check). A transport or store describes itself with an optional `describe()` (never a connection string); without it the description is worded from its `name`. Plugins list what they reach outside the process the same way, with `register_plugin_health(services, id, name, description)` (`qodalis_cli_server_abstractions`; `services` is `builder.plugin_services`, where the registry is the plugin service `health`): registered at start, `ok` after the first successful use or an existing cheap check, `failing` after a failed one, removed when the plugin stops. No plugin adds a periodic network check of its own for this. Ids are `<plugin>` or `<plugin>:<what>`:
+
+| plugin | id | name | description | `ok` after | `failing` after |
+|---|---|---|---|---|---|
+| databases | `databases:<name>` | Database: `<name>` | `PostgreSQL`, `MySQL`, `SQL Server`, `SQLite` | a session was opened on it (any user of the connection: the jobs, flows, reports, content and messaging stores, the events transport) | opening a session failed (the connection; a query that fails inside a session does not count) |
+| messaging | `messaging:<provider id>` | Messaging: `<provider id>` | `<type> provider` (not for `console` and `capture`) | the provider accepted a send | a send failed with a temporary error (a permanent one is about the message) |
+| docker | `docker:<host>` | Docker: `<host>` | the endpoint | the engine answered (any status) | the engine could not be reached |
+| weather | `weather` | Weather | Open-Meteo | a call was answered | a call failed or answered 5xx |
+| identity | `identity:<provider id>` | Sign-in: `<title>` | `<title> sign-in` | a profile was read | the provider failed (not a person's refusal) |
+| admin | `plugin-store` | Plugin store | its URL | an update check read it | an update check could not |
+| admin | `pypi-registry` | PyPI registry | its URL | an update check read it | an update check could not |
+
+The Python server checks PyPI (`qodalis-cli-server`) for its own update; the Node server's entry for the same check is `npm-registry` (npm registry). The jobs, flows, reports, content and users stores and the events-database transport reach their database through a `databases:<name>` entry; the Redis cache and settings stores and the RabbitMQ transport are `cache`, `config` and `events`.
 
 ## Cache
 

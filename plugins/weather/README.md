@@ -150,3 +150,7 @@ MIT
 ## Attribution
 
 Weather data by Open-Meteo.com (CC BY 4.0)
+
+## Health
+
+Open-Meteo is listed in the server's health list at start as `weather` (name `Weather`): `unknown` until the first call, `ok` after an answer, `failing` when a call fails or Open-Meteo answers 5xx (an unknown place is not a failure).
