@@ -291,6 +291,29 @@ def _idle_executor_worker(frame) -> bool:
     return any(f.name == "_worker" and f.filename.endswith("concurrent/futures/thread.py") for f in stack[-3:])
 
 
+# A database the run was told to use needs its driver: without it the data explorer tests' stand-ins (``dx_driver_stubs``,
+# ``test_data_explorer_providers``) take the driver's place in ``sys.modules`` and every real-database test fails later with
+# "MagicMock can't be used in 'await' expression" instead of saying what is missing.
+_DRIVER_OF_TEST_DATABASE = {"QCLI_TEST_POSTGRES": "asyncpg", "QCLI_TEST_MYSQL": "aiomysql", "QCLI_TEST_MSSQL": "pymssql"}
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    import importlib.util
+
+    for variable, driver in _DRIVER_OF_TEST_DATABASE.items():
+        if not os.environ.get(variable):
+            continue
+        try:
+            installed = importlib.util.find_spec(driver) is not None
+        except (ImportError, ValueError):
+            installed = False
+        if not installed:
+            raise pytest.UsageError(
+                f"{variable} is set but the {driver} driver is not installed (pip install {driver}, "
+                f"or pip install -e \"plugins/databases/[postgres,mysql,mssql]\")"
+            )
+
+
 def pytest_unconfigure(config: pytest.Config) -> None:
     frames = sys._current_frames()
     busy = []
