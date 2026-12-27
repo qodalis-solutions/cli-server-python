@@ -5,6 +5,7 @@ Times are ISO 8601 UTC text (fixed width, so they sort and compare as text), doc
 from __future__ import annotations
 
 import asyncio
+from datetime import datetime
 import json
 from typing import Any, Callable, Optional
 
@@ -50,7 +51,7 @@ _EPOCH = "1970-01-01T00:00:00.000Z"
 _FLOW_LIST_COLUMNS = (
     "Id", "Name", "Title", "Description", "Enabled", "PublishedVersion", "DraftChanged", "TriggerType", "TriggerEvent", "TriggerCron", "TriggerTimeZone",
     "TriggerFilter", "MaxConcurrentRuns", "Overlap", "MaxQueued", "RunnersJson", "Origin", "OriginSource", "OriginDetail", "ContentHash", "Missing", "EnabledBySource",
-    "LastRunId", "LastRunStatus", "LastRunAt", "CreatedAt", "CreatedBy", "UpdatedAt", "UpdatedBy",
+    "LastTriggerErrorJson", "LastRunId", "LastRunStatus", "LastRunAt", "CreatedAt", "CreatedBy", "UpdatedAt", "UpdatedBy",
 )
 #: The columns of a run row that are not documents (``ErrorJson`` is small and shown).
 _RUN_LIST_COLUMNS = ("Id", "FlowId", "FlowName", "FlowVersion", "Status", "ErrorJson", "CorrelationId", "Hops", "CancelRequested", "StartedBy", "CreatedAt", "StartedAt", "CompletedAt",
@@ -252,6 +253,13 @@ def flows_migrations(names: dict[str, str], schema: Optional[str] = None) -> Cod
         if await table_exists(db, names["FlowEventWaits"], schema):
             await db.exec(f"DROP TABLE {quote_table(db.dialect, names['FlowEventWaits'], schema)}")
 
+    # Migration 11 is the one the Node server has under this id
+    async def up_trigger_error(db: CliSqlSession) -> None:
+        await add_columns(db, [("Flows", "LastTriggerErrorJson", _TYPES[db.dialect]["long"])])
+
+    async def down_trigger_error(db: CliSqlSession) -> None:
+        await drop_columns(db, [("Flows", "LastTriggerErrorJson")])
+
     return code_source(FLOWS_MIGRATION_SOURCE, [
         CliMigration(id="1", name="flows tables", up=up, down=down), CliMigration(id="2", name="custom actions", up=up_actions, down=down_actions),
         CliMigration(id="3", name="tasks for people", up=up_tasks, down=down_tasks), CliMigration(id="4", name="who may start a flow", up=up_runners, down=down_runners),
@@ -260,7 +268,8 @@ def flows_migrations(names: dict[str, str], schema: Optional[str] = None) -> Cod
         CliMigration(id="7", name="why a run waits, and debug runs", up=up_waiting, down=down_waiting),
         CliMigration(id="8", name="what a waiting run waits for, kept for the list", up=up_wait_text, down=down_wait_text),
         CliMigration(id="9", name="runs waiting for an event", up=up_event_waits, down=down_event_waits),
-        CliMigration(id="10", name="the facts of a wait as data", up=up_wait_data, down=down_wait_data)])
+        CliMigration(id="10", name="the facts of a wait as data", up=up_wait_data, down=down_wait_data),
+        CliMigration(id="11", name="the last trigger error of a flow", up=up_trigger_error, down=down_trigger_error)])
 
 
 # -- value helpers ---------------------------------------------------------------------------------------------------------
@@ -317,6 +326,10 @@ def _paging(dialect: str, paging: Optional[PageRequest]) -> tuple[str, list[int]
     if dialect == "mssql":
         return " OFFSET ? ROWS FETCH NEXT ? ROWS ONLY", [paging.skip, paging.size]
     return " LIMIT ? OFFSET ?", [paging.size, paging.skip]
+
+
+def _epoch_ms(iso: str) -> float:
+    return datetime.fromisoformat(iso.replace("Z", "+00:00")).timestamp() * 1000
 
 
 def _lock(dialect: str) -> tuple[str, str]:
@@ -760,6 +773,7 @@ class SqlFlowsStore(FlowsStore):
             "runners": _json(r.get("RunnersJson"), None),
             "origin": "code" if str(r["Origin"]) == "code" else "ui", "originSource": _str(r.get("OriginSource")), "originDetail": _str(r.get("OriginDetail")),
             "contentHash": _str(r.get("ContentHash")), "missing": _flag(r["Missing"]), "enabledBySource": _flag(r["EnabledBySource"]),
+            **({"lastTriggerError": _json(r.get("LastTriggerErrorJson"), None)} if _json(r.get("LastTriggerErrorJson"), None) else {}),
             "lastRun": {"id": last, "status": str(r.get("LastRunStatus")), "startedAt": _iso(r.get("LastRunAt")) or ""} if last else None,
             "createdAt": _iso(r["CreatedAt"]) or "", "createdBy": _str(r.get("CreatedBy")), "updatedAt": _iso(r["UpdatedAt"]) or "", "updatedBy": _str(r.get("UpdatedBy")),
         }
@@ -805,8 +819,9 @@ class SqlFlowsStore(FlowsStore):
     async def list_trigger_flows(self):
         async def go(db: CliSqlSession, t: Table, qi: Quote) -> list[Record]:
             columns = ("Id", "Name", "PublishedVersion", "TriggerType", "TriggerEvent", "TriggerFilter", "TriggerCron", "TriggerTimeZone", "MaxConcurrentRuns", "Overlap", "MaxQueued")
-            rows = await db.query(f"SELECT {self._cols(qi, columns)} FROM {t('Flows')} WHERE {qi('Enabled')} = 1 AND {qi('PublishedVersion')} IS NOT NULL")
-            return [{"id": str(r["Id"]), "name": str(r["Name"]), "publishedVersion": _num(r["PublishedVersion"]), "trigger": self._trigger(r), "limits": self._limits(r)} for r in rows]
+            rows = await db.query(f"SELECT {self._cols(qi, columns)}, CASE WHEN {qi('LastTriggerErrorJson')} IS NULL THEN 0 ELSE 1 END AS {qi('HasError')} FROM {t('Flows')} WHERE {qi('Enabled')} = 1 AND {qi('PublishedVersion')} IS NOT NULL")
+            return [{"id": str(r["Id"]), "name": str(r["Name"]), "publishedVersion": _num(r["PublishedVersion"]), "trigger": self._trigger(r), "limits": self._limits(r),
+                     "hasTriggerError": _num(r.get("HasError")) == 1} for r in rows]
 
         return await self._run(go)
 
@@ -858,6 +873,33 @@ class SqlFlowsStore(FlowsStore):
             if is_unique_violation(err):
                 raise FlowNameTakenError(flow["name"]) from err
             raise
+
+    async def record_trigger_error(self, flow_id, error, min_interval_ms):
+        async def go(db: CliSqlSession, t: Table, qi: Quote) -> bool:
+            hint, suffix = _lock(db.dialect)
+            rows = await db.query(f"SELECT {qi('LastTriggerErrorJson')} FROM {t('Flows')}{hint} WHERE {qi('Id')} = ?{suffix}", [flow_id])
+            if not rows:
+                return False
+            stored = _json(rows[0].get("LastTriggerErrorJson"), None)
+            if stored and _epoch_ms(error["at"]) - _epoch_ms(stored["at"]) < min_interval_ms:
+                return False
+            await db.query(f"UPDATE {t('Flows')} SET {qi('LastTriggerErrorJson')} = ? WHERE {qi('Id')} = ?", [_dump(error), flow_id])
+            return True
+
+        return await self._tx(go)
+
+    async def clear_trigger_error(self, flow_ids):
+        if not flow_ids:
+            return 0
+
+        async def go(db: CliSqlSession, t: Table, qi: Quote) -> int:
+            where = f"{qi('Id')} IN ({', '.join('?' for _ in flow_ids)}) AND {qi('LastTriggerErrorJson')} IS NOT NULL"
+            have = _num((await db.query(f"SELECT COUNT(*) AS {qi('N')} FROM {t('Flows')} WHERE {where}", list(flow_ids)))[0].get("N"))
+            if have > 0:
+                await db.query(f"UPDATE {t('Flows')} SET {qi('LastTriggerErrorJson')} = NULL WHERE {where}", list(flow_ids))
+            return have
+
+        return await self._tx(go)
 
     async def set_flow_state(self, flow_id, patch, updated_at, updated_by=...):
         sets: list[tuple[str, Any]] = []

@@ -93,7 +93,7 @@ def test_save_validate_publish_run_queued_and_with_wait_runs_run_get_retry_cance
         assert m.call("flows_validate", {"name": "hello"}, "reader")["structuredContent"] == {"valid": True, "issues": []}
         bad = m.call("flows_validate", {"name": "hello", "definition": {"schema": 1, "nodes": [{"id": "x", "type": "nope.type", "config": {}}], "edges": []}}, "reader")
         assert bad["structuredContent"]["valid"] is False
-        assert m.call("flows_publish", {"name": "hello", "note": "n"}, "publisher")["structuredContent"] == {"version": 1}
+        assert m.call("flows_publish", {"name": "hello", "note": "n"}, "publisher")["structuredContent"] == {"version": 1, "issues": []}
         assert m.call("flows_set_enabled", {"name": "hello", "enabled": True}, "publisher")["structuredContent"]["enabled"] is True
         assert m.call("flows_set_enabled", {"name": "hello", "enabled": False}, "publisher")["structuredContent"]["enabled"] is False
 

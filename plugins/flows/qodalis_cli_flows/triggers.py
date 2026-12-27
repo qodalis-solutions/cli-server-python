@@ -150,7 +150,10 @@ class FlowTriggers:
         #: The step type of a name (the registry): a trigger type a plugin added has an ``event_trigger``.
         self.step_type = step_type
         self._plugin_configs: dict[str, dict[str, Any]] = {}
-        self._last_errors: dict[str, dict[str, str]] = {}
+        #: Flows whose stored trigger error this process knows of (from the index and from its own writes): only they are cleared when a run starts.
+        self._with_error: set[str] = set()
+        #: When this process last tried to store an error for a flow (seconds): a busy stream does not even ask the store more than once a minute.
+        self._error_tried: dict[str, float] = {}
         #: Tells the events subscribers service what an event did to a flow (contract 27.1): ``count(flow_id, "started" | "failed")``.
         self.count = count
         self.store = store
@@ -282,6 +285,7 @@ class FlowTriggers:
                     if self._disposed:
                         return
                     self.index.rebuild(rows, plugins)
+                    self._with_error.update(r["id"] for r in rows if r.get("hasTriggerError"))
                     self._stamp = stamp
                     await self._reconcile_jobs()
                     for flow_id, entry in self.index.bad_filters.items():
@@ -344,8 +348,7 @@ class FlowTriggers:
                         self._count_all(batch, "failed")
                         raise
                     self._count_all(batch, "started")
-                    for flow_id in flow_ids:
-                        self.clear_error(flow_id)
+                    await self._clear_errors(flow_ids)
                 try:
                     fresh = await self.store.run_counts(flow_ids)
                     for flow_id in flow_ids:
@@ -454,7 +457,7 @@ class FlowTriggers:
             if known is not None and not has_cli_permission(known, needs):
                 self._warn_once(f"{trigger['name']} is not started by {event.type}: its data needs {needs}, which the flow does not declare")
                 if plugin is not None:
-                    self.record_error(trigger["id"], event_permission_refusal(needs))
+                    self._record(trigger["id"], event_permission_refusal(needs))
                 return
         hops = event.hops or 0
         max_hops = (plugin["step"].event_trigger.max_hops if plugin is not None else None) or MAX_TRIGGER_HOPS
@@ -583,8 +586,7 @@ class FlowTriggers:
                 try:
                     await self.store.insert_runs([s.run for s in batch])
                     self._count_all(batch, "started")
-                    for flow_id in flow_ids:
-                        self.clear_error(flow_id)
+                    await self._clear_errors(flow_ids)
                 except Exception as err:  # noqa: BLE001
                     self._warn(f"inserting {len(batch)} runs", err)
                     self._count_all(batch, "failed")
@@ -652,7 +654,7 @@ class FlowTriggers:
                     continue
                 if decided.get("refused"):
                     # A refusal the flow's owner must fix: shown on the flow (an admission refusal is no error)
-                    self.record_error(entry["id"], {"message": decided["refused"]["message"], "code": decided["refused"]["code"]})
+                    self._record(entry["id"], {"message": decided["refused"]["message"], "code": decided["refused"]["code"]})
                     continue
                 start.run["input"] = decided.get("input")
                 start.run["trigger"] = {"kind": "event", "event": event.type, "data": event.data, "id": event.id, "timestamp": event.timestamp, "source": event.source, "input": decided.get("input")}
@@ -661,30 +663,37 @@ class FlowTriggers:
                 self._trigger_failed(entry, event, err)
         return kept
 
-    def last_error(self, flow_id: str) -> Optional[dict[str, str]]:
-        """The last time the plugin trigger of the flow failed or refused an event its owner must fix, in this process: ``{"message", "at", "code"?}``."""
-        return self._last_errors.get(flow_id)
+    def _record(self, flow_id: str, error: dict[str, str]) -> None:
+        """Stores a trigger error without holding the event path back; a failure of the store is logged."""
+        spawn(self.record_error(flow_id, error), lambda e: self._warn("storing the last trigger error", e))
 
-    def record_error(self, flow_id: str, error: dict[str, str]) -> None:
-        """Records a trigger error: at most once per flow per minute, so a busy stream does not write on every event."""
+    async def record_error(self, flow_id: str, error: dict[str, str]) -> None:
+        """Stores a trigger error with the flow, never more than once a minute per flow: this process checks its own clock, the store checks the stored ``at``, so
+        several copies write no more often than one."""
         now = self.clock()
-        stored = self._last_errors.get(flow_id)
-        if stored is not None:
-            try:
-                age = (now - datetime.fromisoformat(stored["at"].replace("Z", "+00:00"))).total_seconds()
-            except ValueError:
-                age = ERROR_WRITE_SECONDS
-            if age < ERROR_WRITE_SECONDS:
-                return
-        self._last_errors[flow_id] = {"message": error["message"], "at": iso_utc(now), **({"code": error["code"]} if error.get("code") else {})}
+        tried = self._error_tried.get(flow_id)
+        if tried is not None and (now.timestamp() - tried) * 1000 < ERROR_WRITE_SECONDS * 1000:
+            return
+        self._error_tried[flow_id] = now.timestamp()
+        self._with_error.add(flow_id)
+        await self.store.record_trigger_error(flow_id, {"message": error["message"], "at": iso_utc(now), **({"code": error["code"]} if error.get("code") else {})}, ERROR_WRITE_SECONDS * 1000)
 
-    def clear_error(self, flow_id: str) -> None:
-        """Forgets the last trigger error of a flow (a run was started by its trigger, a new version was published)."""
-        self._last_errors.pop(flow_id, None)
+    async def _clear_errors(self, flow_ids: list[str]) -> None:
+        """Clears the stored trigger error of flows this process knows have one (a run was started by their trigger): the others cost no statement."""
+        known = [i for i in flow_ids if i in self._with_error]
+        if not known:
+            return
+        for flow_id in known:
+            self._with_error.discard(flow_id)
+            self._error_tried.pop(flow_id, None)
+        try:
+            await self.store.clear_trigger_error(known)
+        except Exception as err:  # noqa: BLE001
+            self._warn("clearing the last trigger error", err)
 
     def _trigger_failed(self, entry: Record, event: Any, err: BaseException) -> None:
         message = str(err)
-        self.record_error(entry["id"], {"message": message, "code": "error"})
+        self._record(entry["id"], {"message": message, "code": "error"})
         if self.count is not None:
             try:
                 self.count(entry["id"], "failed")
@@ -710,7 +719,7 @@ class FlowTriggers:
                 # Never started: the counters are released by the caller with the rest of the batch
                 event = (start.run.get("trigger") or {}).get("event")
                 if start.accept is not None:
-                    self.record_error(start.flow_id, event_permission_refusal(start.needs))
+                    self._record(start.flow_id, event_permission_refusal(start.needs))
                 self._warn_once(f"{start.run['flowName']} is not started by {event}: its data needs {start.needs}, which the flow does not declare")
         return kept
 

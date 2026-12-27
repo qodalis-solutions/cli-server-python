@@ -52,7 +52,8 @@ def test_the_catalog_lists_the_steps_in_the_group_tasks_and_the_trigger_and_vali
         bad = made("bad-trigger", ["tasks:use"], {"type": "trigger.task", "config": {"on": ["deleted"], "toStatus": "Done"}}, {"ref": "RB-1", "status": "Done"})
         assert sorted({str(i.get("field")).split(".")[0] for i in bad["issues"] if i.get("nodeId") == "trigger"}) == ["on", "project", "toStatus"]
         good = made("good", ["tasks:use"], {"type": "trigger.task", "config": {"on": ["moved"], "project": "RB", "toCategory": "done"}}, {"ref": "{{ trigger.input.task.ref }}", "status": "Done"})
-        assert good["issues"] == []
+        # no error, and the one warning the guard gives: the flow is not a member of RB (yet)
+        assert [(i["code"], i["severity"]) for i in good["issues"]] == [("not_a_member", "warning")]
         wait_nodes = [{"id": "trigger", **MANUAL}, {"id": "s", "type": "tasks.wait", "config": {"ref": "RB-1", "status": "Done", "category": "done"}}, {"id": "end", "type": "control.end", "config": {}}]
         bad_wait = w.run(w.flows.service.create(SYSTEM_CALLER, {"name": "bad-wait", "definition": {"schema": 1, "permissions": ["tasks:use"], "nodes": wait_nodes, "edges": edges}}))
         assert "s.category" in [f"{i.get('nodeId')}.{i.get('field')}" for i in bad_wait["issues"]]

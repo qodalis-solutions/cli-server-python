@@ -111,7 +111,7 @@ def test_publish_enable_disable_duplicate_delete_each_changes_the_flow_and_delet
     with rig() as r:
         r.make("hello", HELLO, publish=False)
         s = r.flows.service
-        assert json.loads(cmd(r, "flows publish hello --note first --json").text) == {"version": 1}
+        assert json.loads(cmd(r, "flows publish hello --note first --json").text) == {"version": 1, "issues": []}
         assert '"enabled": true' in cmd(r, "flows enable hello --json").text
         assert call(r, s.get, SYSTEM_CALLER, "hello")["enabled"] is True
         assert cmd(r, "flows disable hello").exit_code == 0

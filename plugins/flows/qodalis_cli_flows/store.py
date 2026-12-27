@@ -130,6 +130,16 @@ class FlowsStore(ABC):
         ``expected_revision``, and sets the revision to ``expected_revision + 1``.  False (nothing written) when it moved."""
 
     @abstractmethod
+    async def record_trigger_error(self, flow_id: str, error: Record, min_interval_ms: float) -> bool:
+        """Stores the flow's last trigger error (``{"message", "at", "code"?}``) unless one is stored that is younger than ``min_interval_ms`` (judged by the stored
+        ``at`` against ``error["at"]``, so several copies write no more often than one); answers whether it wrote.  Not an edit: ``updatedAt``, ``updatedBy``, the
+        draft revision and the published version stay."""
+
+    @abstractmethod
+    async def clear_trigger_error(self, flow_ids: list[str]) -> int:
+        """Clears the stored trigger error of these flows; answers how many had one (no statement when none did)."""
+
+    @abstractmethod
     async def set_flow_state(self, flow_id: str, patch: Record, updated_at: str, updated_by: Any = ...) -> bool:
         """Changes state columns (``enabled, missing, enabledBySource, publishedVersion, draftChanged, trigger, limits,
         contentHash, origin, originSource, originDetail``) without touching the draft or its revision; ``updated_at`` moves the

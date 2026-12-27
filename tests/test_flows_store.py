@@ -253,8 +253,8 @@ async def test_list_trigger_flows_answers_enabled_flows_with_a_published_version
     await store.insert_flow(d)
     rows = sorted(await store.list_trigger_flows(), key=lambda r: r["name"])
     assert rows == [
-        {"id": a["id"], "name": "a", "publishedVersion": 2, "trigger": {"type": "trigger.event", "event": "x:y", "filter": "data.n > 1"}, "limits": lim},
-        {"id": d["id"], "name": "d", "publishedVersion": 1, "trigger": {"type": "trigger.schedule", "cron": "*/5 * * * *", "timeZone": "UTC"}, "limits": {"maxConcurrentRuns": 10, "overlap": "queue", "maxQueued": 1000}},
+        {"id": a["id"], "name": "a", "publishedVersion": 2, "trigger": {"type": "trigger.event", "event": "x:y", "filter": "data.n > 1"}, "limits": lim, "hasTriggerError": False},
+        {"id": d["id"], "name": "d", "publishedVersion": 1, "trigger": {"type": "trigger.schedule", "cron": "*/5 * * * *", "timeZone": "UTC"}, "limits": {"maxConcurrentRuns": 10, "overlap": "queue", "maxQueued": 1000}, "hasTriggerError": False},
     ]
 
 

@@ -290,7 +290,10 @@ def test_a_start_by_the_trigger_clears_it_and_so_does_publishing_a_new_version()
         assert "lastTriggerError" not in w.run(w.flows.service.get(SYSTEM_CALLER, flow_id))
         # the trigger itself starts a run: a stored error of that flow goes
         w.until(lambda: len(w.flows.triggers.index.match("demo:changed")) == 1)
-        w.flows.triggers.record_error(flow_id, {"message": "old", "code": "error"})
+        from datetime import datetime, timezone
+
+        w.run(w.flows.store.record_trigger_error(flow_id, {"message": "old", "code": "error", "at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"}, 60_000))
+        w.client.portal.call(w.flows.triggers.sync)
         assert "lastTriggerError" in w.run(w.flows.service.get(SYSTEM_CALLER, flow_id))
         w.publish_event("demo:changed", {"project": "P"})
         w.until(lambda: "lastTriggerError" not in w.run(w.flows.service.get(SYSTEM_CALLER, flow_id)))

@@ -221,17 +221,17 @@ async def test_publish_answers_permission_escalation_when_the_publisher_lacks_a_
     assert err.details == {"permissions": ["commands:execute"]}
     assert "commands:execute" in err.message
     assert (await t.store.get_flow(t.flow["id"]))["publishedVersion"] is None
-    assert await t.service.publish(user("flows:publish", "commands:execute"), "cmd") == {"version": 1}
+    assert await t.service.publish(user("flows:publish", "commands:execute"), "cmd") == {"version": 1, "issues": []}
     # The system (sources, jobs) may do everything
     await t.service.save_draft(admin, "cmd", {"definition": {**command(), "variables": {"v": 1}}, "expectedRevision": 1})
-    assert await t.service.publish(SYSTEM_CALLER, "cmd") == {"version": 2}
+    assert await t.service.publish(SYSTEM_CALLER, "cmd") == {"version": 2, "issues": []}
 
 
 async def test_publish_increments_the_version_and_keeps_older_versions_readable():
     t = await made()
-    assert await t.service.publish(admin, "orders", {"note": "first"}) == {"version": 1}
+    assert await t.service.publish(admin, "orders", {"note": "first"}) == {"version": 1, "issues": []}
     await t.service.save_draft(admin, "orders", {"definition": simple(variables={"v": 2}), "expectedRevision": 1})
-    assert await t.service.publish(admin, "orders") == {"version": 2}
+    assert await t.service.publish(admin, "orders") == {"version": 2, "issues": []}
     listing = await t.service.versions(admin, "orders")
     assert [(v["version"], v["note"], v["publishedBy"]) for v in listing["items"]] == [(2, None, "alice"), (1, "first", "alice")]
     assert "variables" not in (await t.service.version(admin, "orders", 1))["definition"]

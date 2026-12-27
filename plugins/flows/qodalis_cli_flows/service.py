@@ -149,6 +149,18 @@ def limits_of(definition: dict[str, Any]) -> dict[str, Any]:
     return {key: limits.get(key, DEFAULT_LIMITS[key]) for key in ("maxConcurrentRuns", "overlap", "maxQueued")}
 
 
+def _dedupe_issues(issues: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The same warning once: by code, node and field."""
+    seen: set[str] = set()
+    out: list[dict[str, Any]] = []
+    for issue in issues:
+        key = f"{issue.get('code')}|{issue.get('nodeId')}|{issue.get('field')}"
+        if key not in seen:
+            seen.add(key)
+            out.append(issue)
+    return out
+
+
 def _row(flow: Record) -> Record:
     return {k: v for k, v in flow.items() if k not in ("draft", "draftRevision")}
 
@@ -164,15 +176,10 @@ class FlowsService:
                  audit: Optional[Callable[[dict[str, Any]], Awaitable[None]]] = None, clock: Optional[Callable[[], datetime]] = None,
                  logger: Any = None, command_permissions: Optional[Callable[[str], list[str]]] = None, reserved_event_type: Optional[Callable[[str], bool]] = None, event_trigger: Optional[Callable[[str, list[str]], Optional[dict[str, Any]]]] = None, close_run_tasks: Optional[Callable[[str], Awaitable[Any]]] = None, settings: Optional[dict[str, Any]] = None,
                  on_run_queued: Optional[Callable[[], None]] = None, origin_title: Optional[Callable[[str], Optional[str]]] = None, secrets: Any = None,
-                 guards: Any = None, last_trigger_error: Optional[Callable[[str], Optional[dict[str, str]]]] = None,
-                 clear_trigger_error: Optional[Callable[[str], None]] = None) -> None:
+                 guards: Any = None) -> None:
         self.store = store
         #: What other plugins guard about flows: who reads run data, who puts a version live (a :class:`~.guards.FlowGuardSet`).
         self.guards = guards
-        #: The last error the trigger of a flow raised in this process (``lastTriggerError`` of a flow).
-        self.last_trigger_error = last_trigger_error
-        #: Forgets it (a new version was published).
-        self.clear_trigger_error = clear_trigger_error
         #: The server's cache, the namespace ``flows`` (given when the plugin is mounted): ``GET /flows/stats`` is kept in it (contract 35.5).
         self.cache: Any = None
         #: The view of the cache namespace ``flows.steps`` (the plugin sets it): where the results kept by the ``cache`` option of steps live.
@@ -211,11 +218,6 @@ class FlowsService:
     async def when_ready(self) -> None:
         """Resolves when the flows store is opened and migrated (raises when it could not be opened): other plugins ask names of flows only after it."""
         await self.store.ready()
-
-    def _trigger_error_of(self, flow_id: str) -> dict[str, Any]:
-        """``{"lastTriggerError"}`` for a flow whose trigger failed or refused an event lately (nothing otherwise)."""
-        error = self.last_trigger_error(flow_id) if self.last_trigger_error else None
-        return {"lastTriggerError": error} if error else {}
 
     async def fail_event_waits(self, flow_id: str, step_type: str, error: dict[str, str], filter: Optional[Callable[[dict[str, Any]], bool]] = None) -> int:  # noqa: A002
         """Ends the parked event waits of steps of ``step_type`` in the runs of a flow (a plugin took away what the wait stands on): each such run's step
@@ -383,6 +385,11 @@ class FlowsService:
         title = self.origin_title(row["originSource"]) if self.origin_title and row.get("originSource") else None
         return {**row, "originTitle": title} if title else row
 
+    async def _view_of(self, flow: Record) -> Record:
+        """The view of a flow with the warnings the guards of other plugins give its draft (every answer that carries ``issues`` carries them)."""
+        view = self._view(flow)
+        return {**view, "issues": _dedupe_issues([*view["issues"], *await self._guard_issues(flow, flow["draft"])])}
+
     def _view(self, flow: Record) -> Record:
         row = _row(flow)
         schema = manual_input_schema(flow["draft"])
@@ -442,15 +449,13 @@ class FlowsService:
         q = query["q"] if isinstance(query.get("q"), str) and query["q"] else None
         origin = query["origin"] if isinstance(query.get("origin"), str) and query["origin"] else None
         page = await self.store.list_flows(q=q, enabled=enabled, origin=origin, paging=paging)
-        return {**page, "items": [{**self._titled(r), "canRun": await self.can_run(caller, r.get("runners")), **self._trigger_error_of(r["id"])} for r in page["items"]]}
+        return {**page, "items": [{**self._titled(r), "canRun": await self.can_run(caller, r.get("runners"))} for r in page["items"]]}
 
     async def get(self, caller: FlowsCaller, id_or_name: str) -> Record:
         self._require(caller, FlowsPermissions.read)
         flow = await self._load(id_or_name)
-        view = self._view(flow)
-        warnings = await self._guard_issues(flow, flow["draft"])
-        last = self.last_trigger_error(flow["id"]) if self.last_trigger_error else None
-        return {**view, "issues": [*view["issues"], *warnings], **({"lastTriggerError": last} if last else {}), "canRun": await self.can_run(caller, flow.get("runners"))}
+        view = await self._view_of(flow)
+        return {**view, "canRun": await self.can_run(caller, flow.get("runners"))}
 
     async def create(self, caller: FlowsCaller, body: dict[str, Any], audit: bool = True) -> Record:
         self._require(caller, FlowsPermissions.edit)
@@ -471,7 +476,7 @@ class FlowsService:
         if audit:
             await self._audit("flows.create", caller, f"flow:{name}", f"Created flow {name}", {"flowId": flow["id"]})
         await self._emit("flow:created", flow)
-        return self._view(flow)
+        return await self._view_of(flow)
 
     async def _insert(self, flow: Record) -> None:
         try:
@@ -512,7 +517,7 @@ class FlowsService:
         if audit:
             await self._audit("flows.update", caller, f"flow:{flow['name']}", f"Updated the draft of flow {flow['name']}", {"flowId": flow["id"]})
         await self._emit("flow:updated", flow)
-        return self._view({**nxt, "draftRevision": revision + 1})
+        return await self._view_of({**nxt, "draftRevision": revision + 1})
 
     async def remove(self, caller: FlowsCaller, id_or_name: str, force: bool = False) -> None:
         self._require(caller, FlowsPermissions.edit)
@@ -554,7 +559,7 @@ class FlowsService:
         await self._insert(flow)
         await self._audit("flows.create", caller, f"flow:{name}", f"Duplicated flow {source['name']} as {name}", {"flowId": flow["id"], "from": source["id"]})
         await self._emit("flow:created", flow)
-        return self._view(flow)
+        return await self._view_of(flow)
 
     async def validate(self, caller: FlowsCaller, id_or_name: str, body: Optional[dict[str, Any]] = None) -> Record:
         self._require(caller, FlowsPermissions.read)
@@ -589,10 +594,10 @@ class FlowsService:
         await self.store.set_flow_state(flow["id"], {"publishedVersion": version, "draftChanged": False, "trigger": trigger_of(flow["draft"]), "limits": limits_of(flow["draft"]),
                                                       "runners": runners_of(flow["draft"])}, now, self._actor(caller))
         await self._audit("flows.publish", caller, f"flow:{flow['name']}", f"Published version {version} of flow {flow['name']}", {"flowId": flow["id"], "version": version})
-        if self.clear_trigger_error:
-            self.clear_trigger_error(flow["id"])
+        # A new version may fix what the trigger refused: the stored error goes (not an edit of the flow)
+        await self.store.clear_trigger_error([flow["id"]])
         await self._emit("flow:published", flow, version=version)
-        return {"version": version}
+        return {"version": version, "issues": _dedupe_issues([*issues, *await self._guard_issues(flow, flow["draft"])])}
 
     async def set_enabled(self, caller: FlowsCaller, id_or_name: str, enabled: bool) -> Record:
         self._require(caller, FlowsPermissions.publish)
@@ -641,7 +646,7 @@ class FlowsService:
             raise FlowsError.conflict(current["draftRevision"] if current else flow["draftRevision"])
         await self._audit("flows.restore", caller, f"flow:{flow['name']}", f"Restored version {version} of flow {flow['name']} into the draft", {"flowId": flow["id"], "version": version})
         await self._emit("flow:updated", flow)
-        return self._view({**nxt, "draftRevision": flow["draftRevision"] + 1})
+        return await self._view_of({**nxt, "draftRevision": flow["draftRevision"] + 1})
 
     # -- runs -------------------------------------------------------------------------------------------------------------
 
@@ -1058,7 +1063,14 @@ class FlowsService:
         raw = body.get("defaults")
         defaults = ({"name": raw["name"] if isinstance(raw.get("name"), str) else None, "title": raw["title"] if isinstance(raw.get("title"), str) else None}
                     if _is_object(raw) else None)
-        return self._read_yaml(body.get("yaml"), defaults)
+        read = self._read_yaml(body.get("yaml"), defaults)
+        # Each flow's warnings carry the guards' too: the stored flow of that name when there is one (so the membership is judged), else only what needs no id
+        flows = []
+        for flow in read["flows"]:
+            stored = await self.store.get_flow(flow["name"])
+            guard = await self._guard_issues(stored, flow["definition"])
+            flows.append({**flow, "issues": _dedupe_issues([*(flow.get("issues") or []), *guard])})
+        return {**read, "flows": flows}
 
     async def to_yaml(self, caller: FlowsCaller, body: dict[str, Any]) -> Record:
         """YAML text of the given flows (``ids``: stored flows, by id or name) or of one definition given in the body."""
@@ -1136,7 +1148,7 @@ class FlowsService:
                 await self.set_enabled(caller, view["id"], True)
             await self._audit("flows.import", caller, f"flow:{flow['name']}", f"{'Replaced the draft of' if before else 'Imported'} flow {flow['name']} from YAML",
                               {"flowId": view["id"], "overwrite": before is not None})
-            result.append({"id": view["id"], "name": flow["name"], "created": before is None})
+            result.append({"id": view["id"], "name": flow["name"], "created": before is None, "issues": view["issues"]})
         return {"flows": result}
 
     # -- definition sources -------------------------------------------------------------------------------------------------

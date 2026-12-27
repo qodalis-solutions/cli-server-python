@@ -4,6 +4,7 @@ steps.  Every method runs to completion without awaiting, so it is atomic."""
 from __future__ import annotations
 
 import copy
+from datetime import datetime
 from typing import Any, Callable, Optional
 
 from qodalis_cli_server_abstractions.definitions import actor_keys
@@ -32,6 +33,10 @@ _PATCH_FIELDS = {
 def _page(rows: list[Any], paging: Optional[PageRequest]) -> dict[str, Any]:
     paging = paging or PageRequest()
     return {"items": rows[paging.skip:paging.skip + paging.size], "total": len(rows)}
+
+
+def _ms(iso: str) -> float:
+    return datetime.fromisoformat(iso.replace("Z", "+00:00")).timestamp() * 1000
 
 
 def _list_row(flow: Record) -> Record:
@@ -255,7 +260,8 @@ class MemoryFlowsStore(FlowsStore):
 
     async def list_trigger_flows(self):
         return [
-            {"id": f["id"], "name": f["name"], "publishedVersion": f["publishedVersion"], "trigger": copy.deepcopy(f["trigger"]), "limits": dict(f["limits"])}
+            {"id": f["id"], "name": f["name"], "publishedVersion": f["publishedVersion"], "trigger": copy.deepcopy(f["trigger"]), "limits": dict(f["limits"]),
+             "hasTriggerError": bool(f.get("lastTriggerError"))}
             for f in self._flows.values() if f["enabled"] and f["publishedVersion"] is not None
         ]
 
@@ -286,8 +292,30 @@ class MemoryFlowsStore(FlowsStore):
             raise FlowNameTakenError(flow["name"])
         updated = copy.deepcopy(flow)
         updated.update(draftRevision=expected_revision + 1, createdAt=current["createdAt"], createdBy=current["createdBy"], lastRun=current["lastRun"])
+        updated.pop("lastTriggerError", None)
+        if current.get("lastTriggerError"):
+            updated["lastTriggerError"] = current["lastTriggerError"]
         self._flows[flow["id"]] = updated
         return True
+
+    async def record_trigger_error(self, flow_id, error, min_interval_ms):
+        flow = self._flows.get(flow_id)
+        if flow is None:
+            return False
+        stored = flow.get("lastTriggerError")
+        if stored and _ms(error["at"]) - _ms(stored["at"]) < min_interval_ms:
+            return False
+        flow["lastTriggerError"] = dict(error)
+        return True
+
+    async def clear_trigger_error(self, flow_ids):
+        cleared = 0
+        for flow_id in flow_ids:
+            flow = self._flows.get(flow_id)
+            if flow is not None and flow.get("lastTriggerError"):
+                del flow["lastTriggerError"]
+                cleared += 1
+        return cleared
 
     async def set_flow_state(self, flow_id, patch, updated_at, updated_by=...):
         flow = self._flows.get(flow_id)
