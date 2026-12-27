@@ -167,3 +167,37 @@ def both(order: str = "tasks-first", store: str = "memory", users: Optional[dict
     finally:
         if db is not None:
             asyncio.run(close_db(db))
+
+
+def step_context(flow_id: str, flow_name: str, permissions: list[str], config: dict[str, Any], **extra: Any) -> Any:
+    """What the engine hands a step, for a test that runs one step by itself."""
+    from datetime import datetime, timezone
+
+    from qodalis_cli_server_abstractions import CliCaller, FlowContext, FlowStepContext
+
+    return FlowStepContext(
+        config=config,
+        context=FlowContext(trigger={}, steps={}, vars={}, run={"id": "run-1", "correlationId": "corr-1", "hops": 0}, flow={"id": flow_id, "name": flow_name, "version": 1}),
+        idempotency_key=extra.pop("idempotency_key", "run-1:s:1"), cancellation_event=extra.pop("cancellation_event", asyncio.Event()),
+        caller=CliCaller(user_id=f"flow:{flow_name}", user_name=f"flow:{flow_name}", permissions=permissions), logger=None,
+        now=lambda: datetime.now(timezone.utc), flow={"id": flow_id, "name": flow_name, "version": 1}, run_id="run-1", node_id="s", visit=extra.pop("visit", 1), **extra)
+
+
+def step_of(w: "Both", type_: str) -> Any:
+    return w.flows.registry.get(type_)
+
+
+def run_step(w: "Both", type_: str, flow_id: str, config: dict[str, Any], permissions: Optional[list[str]] = None, **extra: Any) -> Any:
+    """Runs one step; returns its result."""
+    return w.run(step_of(w, type_).execute(step_context(flow_id, "unit", ["tasks:use"] if permissions is None else permissions, config, **extra)))
+
+
+def step_fails(w: "Both", type_: str, flow_id: str, config: dict[str, Any], permissions: Optional[list[str]] = None, **extra: Any) -> Any:
+    """Runs one step that must fail; returns the FlowStepError."""
+    from qodalis_cli_server_abstractions import FlowStepError
+
+    try:
+        run_step(w, type_, flow_id, config, permissions, **extra)
+    except FlowStepError as err:
+        return err
+    raise AssertionError(f"{type_} did not fail")
