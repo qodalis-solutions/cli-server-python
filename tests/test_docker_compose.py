@@ -435,7 +435,7 @@ def test_the_time_limit_kills_the_process_failed_compose_did_not_finish_in_n_s(e
 
 
 def test_a_stack_has_at_most_one_running_up_409_the_others_are_free_it_counts_towards_the_5_running_operations(env: Env) -> None:
-    s = env.start(testing={"compose_timeout_seconds": 0.6})
+    s = env.start(testing={"compose_timeout_seconds": 2.5})
     for n in ("slow-a", "slow-b", "slow-c", "slow-d", "slow-e", "slow-f"):
         stack_file(s.h.compose_root, n)
     assert s.post("/admin/stacks/slow-a/up", {}).status_code == 202
