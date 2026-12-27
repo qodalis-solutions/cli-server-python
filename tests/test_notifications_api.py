@@ -102,6 +102,8 @@ def test_persists_across_a_restart_same_data_directory(tmp_path):
     first = server(tmp_path, data_dir=data_dir)
     n = first.notifications.notify(note("kept"))
     assert TestClient(first.app).post(f"{NOTIF}/{n['id']}/read").status_code == 200
+    # The shutdown writes what the 250 ms wait still holds
+    first.notifications.flush()
     body = TestClient(server(tmp_path, data_dir=data_dir).app).get(NOTIF).json()
     assert body["unreadCount"] == 0
     assert [(i["id"], i["key"], i["read"]) for i in body["items"]] == [(n["id"], "kept", True)]
@@ -119,6 +121,7 @@ def test_options_choose_the_file_and_the_limits(tmp_path):
     cli.notifications.notify(note("a"))
     cli.notifications.notify(note("b"))
     assert cli.notifications.path == file
+    cli.notifications.flush()
     with open(file, encoding="utf-8") as f:
         assert [i["key"] for i in json.load(f)["items"]] == ["b"]
 

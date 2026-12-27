@@ -4,13 +4,19 @@ dismissed state, order and filters, persistence, retention, invalid input and th
 from __future__ import annotations
 
 import json
+import os
 import re
+import threading
 from datetime import datetime, timedelta, timezone
 
 import pytest
 
 from qodalis_cli import CliEventBus
-from qodalis_cli.notifications import CliNotificationService, CliNotificationViewer
+from qodalis_cli.notifications import (
+    CliNotificationService,
+    CliNotificationViewer,
+    flush_all_notification_services,
+)
 from qodalis_cli_server_abstractions import CLI_NOTIFICATION_CHANGED_EVENT
 
 
@@ -155,6 +161,7 @@ def test_persists_across_a_restart_read_and_dismissed_state_included(tmp_path):
     b = s1.notify(note("b"))
     s1.mark_read(ALICE, a["id"])
     s1.dismiss(BOB, b["id"])
+    s1.flush()
     with open(file, encoding="utf-8") as f:
         saved = json.load(f)
     assert saved["version"] == 1 and len(saved["items"]) == 2
@@ -165,6 +172,7 @@ def test_persists_across_a_restart_read_and_dismissed_state_included(tmp_path):
     assert (item["id"], item["read"], item["link"], item["data"]) == (a["id"], True, "/plugins", {"n": 1})
     assert s2.list(BOB)["items"] == []
     assert s2.resolve("a") is True
+    s2.flush()
     assert CliNotificationService(file=file).get("a") is None
     # no temporary file left behind
     assert sorted(p.name for p in (tmp_path / "data").iterdir()) == ["notifications.json"]
@@ -264,3 +272,198 @@ def test_publishes_from_synchronous_code_without_an_event_loop():
     s = CliNotificationService(event_bus=lambda: bus)
     s.notify(note("sync"))
     assert [e.data["action"] for e in events] == ["created"]
+
+
+# ---------------------------------------------------------------- limits per recipient
+
+
+def to(user: str) -> dict:
+    return {"audienceUsers": [user]}
+
+
+class Ticking:
+    def __init__(self) -> None:
+        self.now = at("2026-12-27T08:00:00Z")
+
+    def __call__(self) -> datetime:
+        return self.now
+
+    def tick(self) -> None:
+        self.now += timedelta(seconds=1)
+
+
+def test_keeps_the_newest_200_of_each_recipient_without_pushing_out_others_or_the_notices_for_everyone():
+    clock = Ticking()
+    s = CliNotificationService(now=clock)
+    s.notify(note("notice:1"))
+    s.notify(note("notice:2"))
+    for i in range(250):
+        clock.tick()
+        s.notify(note(f"ann:{i}", **to("ann")))
+    clock.tick()
+    s.notify(note("bob:1", **to("bob")))
+    assert len([n for n in s.list(viewer("ann"))["items"] if n["key"].startswith("ann:")]) == 200
+    # The oldest of ann's were dropped, the newest kept
+    assert s.get("ann:0") is None
+    assert s.get("ann:49") is None
+    assert s.get("ann:50") is not None
+    assert s.get("ann:249") is not None
+    assert s.get("bob:1") is not None
+    assert s.get("notice:1") is not None
+    assert s.get("notice:2") is not None
+
+
+def test_keeps_500_addressed_to_everyone_separately_from_the_per_recipient_limit():
+    clock = Ticking()
+    s = CliNotificationService(now=clock, max_items=5, max_items_per_user=2)
+    for i in range(8):
+        clock.tick()
+        s.notify(note(f"e:{i}"))
+        s.notify(note(f"u:{i}", **to("ann")))
+    assert sorted(n["key"] for n in s.list(viewer("ann"))["items"]) == ["e:3", "e:4", "e:5", "e:6", "e:7", "u:6", "u:7"]
+
+
+def test_the_defaults_are_200_per_recipient_and_500_for_everyone():
+    s = CliNotificationService()
+    for i in range(520):
+        s.notify(note(f"e:{i}"))
+    assert len(s.list(ALICE)["items"]) == 500
+    for i in range(201):
+        s.notify(note(f"u:{i}", **to("ann")))
+    assert len([n for n in s.list(viewer("ann"))["items"] if n["key"].startswith("u:")]) == 200
+
+
+def test_a_notification_for_two_people_stays_while_one_of_them_still_keeps_it():
+    clock = Ticking()
+    s = CliNotificationService(now=clock, max_items_per_user=1)
+    s.notify(note("both", audienceUsers=["ann", "bob"]))
+    clock.tick()
+    s.notify(note("ann-only", **to("ann")))
+    assert s.get("both") is not None
+    assert [n["key"] for n in s.list(viewer("ann"))["items"]] == ["ann-only", "both"]
+
+
+def test_the_limits_must_be_integers_of_at_least_one():
+    with pytest.raises(ValueError):
+        CliNotificationService(max_items_per_user=0)
+    with pytest.raises(ValueError):
+        CliNotificationService(max_items_per_user=True)
+
+
+# ---------------------------------------------------------------- saving
+
+
+class FakeScheduler:
+    """Collects the scheduled saves; ``advance`` runs those that are due."""
+
+    def __init__(self) -> None:
+        self.now = 0.0
+        self.pending: list[list] = []
+
+    def __call__(self, delay: float, fn):
+        entry = [self.now + delay, fn, False]
+        self.pending.append(entry)
+
+        class Handle:
+            def cancel(_self) -> None:
+                entry[2] = True
+
+        return Handle()
+
+    def advance(self, seconds: float) -> None:
+        self.now += seconds
+        for entry in list(self.pending):
+            if not entry[2] and entry[0] <= self.now + 1e-9:
+                self.pending.remove(entry)
+                entry[1]()
+
+    def active(self) -> int:
+        return sum(1 for e in self.pending if not e[2])
+
+
+def test_saves_250_ms_after_the_first_change_waiting_once_for_several_changes(tmp_path):
+    file = str(tmp_path / "notifications.json")
+    clock = FakeScheduler()
+    s = CliNotificationService(file=file, scheduler=clock)
+
+    def keys() -> list[str]:
+        with open(file, encoding="utf-8") as f:
+            return sorted(i["key"] for i in json.load(f)["items"])
+
+    s.notify(note("a"))
+    s.notify(note("b"))
+    assert not os.path.exists(file)
+    clock.advance(0.249)
+    assert not os.path.exists(file)
+    s.notify(note("c"))
+    clock.advance(0.001)
+    assert keys() == ["a", "b", "c"]
+    assert clock.active() == 0
+    # The next change starts a new wait
+    s.notify(note("d"))
+    clock.advance(0.249)
+    assert keys() == ["a", "b", "c"]
+    clock.advance(0.001)
+    assert keys() == ["a", "b", "c", "d"]
+
+
+def test_flush_writes_at_once_and_cancels_the_pending_save_nothing_pending_writes_nothing(tmp_path):
+    file = str(tmp_path / "notifications.json")
+    clock = FakeScheduler()
+    s = CliNotificationService(file=file, scheduler=clock)
+    s.flush()
+    assert not os.path.exists(file)
+    s.notify(note("a"))
+    s.flush()
+    with open(file, encoding="utf-8") as f:
+        assert len(json.load(f)["items"]) == 1
+    assert clock.active() == 0
+
+
+def test_the_default_wait_writes_off_the_call_and_never_keeps_the_process_alive(tmp_path):
+    file = str(tmp_path / "notifications.json")
+    before = threading.active_count()
+    s = CliNotificationService(file=file)
+    s.notify(note("a"))
+    assert not os.path.exists(file)
+    # Without a running loop the wait is a daemon timer thread
+    assert all(t.daemon for t in threading.enumerate() if isinstance(t, threading.Timer))
+    assert threading.active_count() <= before + 1
+    s.flush()
+    assert os.path.exists(file)
+
+
+async def test_with_a_running_loop_the_save_waits_on_the_loop(tmp_path):
+    import asyncio
+
+    file = str(tmp_path / "notifications.json")
+    s = CliNotificationService(file=file)
+    s.notify(note("a"))
+    assert not os.path.exists(file)
+    await asyncio.sleep(0.4)
+    assert os.path.exists(file)
+
+
+def test_a_service_that_was_never_flushed_still_writes_when_the_process_exits(tmp_path):
+    file = str(tmp_path / "notifications.json")
+    s = CliNotificationService(file=file, scheduler=FakeScheduler())
+    s.notify(note("a"))
+    assert not os.path.exists(file)
+    flush_all_notification_services()
+    with open(file, encoding="utf-8") as f:
+        assert len(json.load(f)["items"]) == 1
+    s.flush()
+
+
+def test_the_server_flushes_the_notifications_when_it_shuts_down(tmp_path):
+    from fastapi.testclient import TestClient
+
+    from qodalis_cli import CliServerOptions, create_cli_server
+
+    file = str(tmp_path / "n" / "notifications.json")
+    cli = create_cli_server(CliServerOptions(data_dir=str(tmp_path / "data"), notifications={"file": file}))
+    with TestClient(cli.app):
+        cli.notifications.notify(note("a"))
+        assert not os.path.exists(file)
+    with open(file, encoding="utf-8") as f:
+        assert "a" in [i["key"] for i in json.load(f)["items"]]

@@ -102,6 +102,13 @@ class ICliCommandProcessor(abc.ABC):
         return None
 
     @property
+    def expose_to_mcp(self) -> bool:
+        """When ``False``, the command (and its sub-commands) is not offered as MCP tools by the server's commands
+        provider: a plugin that has dedicated tools for the same work (the tasks plugin's ``tasks_*``) keeps the two
+        families from differing in what they can do.  Default ``True``."""
+        return True
+
+    @property
     def processors(self) -> list[ICliCommandProcessor] | None:
         """Optional nested sub-command processors."""
         return None

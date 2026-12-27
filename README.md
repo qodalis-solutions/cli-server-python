@@ -1248,8 +1248,9 @@ result.notifications.resolve("billing:quota")
 
 Plugins publish through `context.notifications` (their entry) or `builder.notifications`. A notification whose
 content changed is unread again for everyone. Kept in `<data_dir>/notifications.json` with each user's read and
-dismissed state, at most 500 and 30 days after their last change
-(`CliServerOptions(notifications={"file": False | path, "max_items": 500, "max_age_days": 30})`). A user sees those
+dismissed state, at most 200 for each recipient (`audienceUsers`) and 500 addressed to everyone, 30 days after their last
+change, written 250 ms after a change and when the server shuts down (call `notifications.flush()` to write at once)
+(`CliServerOptions(notifications={"file": False | path, "max_items": 500, "max_items_per_user": 200, "max_age_days": 30})`). A user sees those
 whose `requiredPermission` they hold; on a server without sign-in everyone sees everything with one shared read state.
 
 | Route | Answer |

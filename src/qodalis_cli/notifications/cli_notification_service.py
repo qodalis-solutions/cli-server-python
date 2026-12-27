@@ -1,7 +1,8 @@
 """The server's system notifications (``builder.notifications``): sources publish with :meth:`notify` (a key updates
 its notification) and :meth:`resolve` once the condition ended; users list, read and dismiss theirs.  Kept in
-``<data_dir>/notifications.json`` (at most 500, 30 days after their last change), with each user's read and dismissed
-state; every change is published as ``notification:changed`` (audience: the notification's permission, or the user
+``<data_dir>/notifications.json`` (at most 200 per recipient and 500 addressed to everyone, 30 days after their last
+change), with each user's read and dismissed state, written 250 ms after a change and when the server shuts down;
+every change is published as ``notification:changed`` (audience: the notification's permission, or the user
 for read and dismiss)."""
 
 from __future__ import annotations
@@ -12,7 +13,9 @@ import inspect
 import json
 import logging
 import os
+import atexit
 import secrets
+import threading
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Iterable, Optional
@@ -27,8 +30,13 @@ logger = logging.getLogger("qodalis_cli.notifications")
 
 #: The file below the data directory.
 NOTIFICATIONS_FILE = "notifications.json"
-#: The most notifications kept (the oldest dropped first).
+#: The most notifications kept that are addressed to everyone (the server's own notices; the oldest dropped first).
 DEFAULT_NOTIFICATIONS_MAX_ITEMS = 500
+#: The most notifications kept for one recipient (``audienceUsers``), so one busy source cannot push out the
+#: notices of the others.
+DEFAULT_NOTIFICATIONS_MAX_ITEMS_PER_USER = 200
+#: How long after a change the file is written, in seconds (several changes make one write, off the call that made them).
+NOTIFICATIONS_SAVE_DELAY_SECONDS = 0.25
 #: How long a notification is kept after its last change.
 DEFAULT_NOTIFICATIONS_MAX_AGE_DAYS = 30
 #: The reader id of every caller on a server without sign-in (one shared read state).
@@ -57,8 +65,10 @@ class CliNotificationsOptions:
 
     #: The file they are kept in (default ``<data_dir>/notifications.json``); ``False`` keeps them in memory.
     file: str | bool | None = None
-    #: The most notifications kept (default 500).
+    #: The most notifications kept that are addressed to everyone (default 500).
     max_items: Optional[int] = None
+    #: The most notifications kept for one recipient (default 200).
+    max_items_per_user: Optional[int] = None
     #: Days a notification is kept after its last change (default 30).
     max_age_days: Optional[float] = None
 
@@ -69,9 +79,50 @@ class CliNotificationsOptions:
         if isinstance(value, CliNotificationsOptions):
             return value
         if isinstance(value, dict):
-            snake = {"maxItems": "max_items", "maxAgeDays": "max_age_days"}
+            snake = {"maxItems": "max_items", "maxItemsPerUser": "max_items_per_user", "maxAgeDays": "max_age_days"}
             return CliNotificationsOptions(**{snake.get(k, k): v for k, v in value.items()})
         raise TypeError("notifications must be a CliNotificationsOptions or a dict")
+
+
+#: The services with a change not yet written: the process writes them when it exits, whatever stopped it.
+_unsaved: set["CliNotificationService"] = set()
+_unsaved_lock = threading.Lock()
+_exit_hooked = False
+
+
+def flush_all_notification_services() -> None:
+    """Writes the notifications of every service that has a change waiting for its save (what the process does on exit)."""
+    with _unsaved_lock:
+        pending = list(_unsaved)
+    for service in pending:
+        service.flush()
+
+
+def _hook_exit() -> None:
+    global _exit_hooked
+    if not _exit_hooked:
+        _exit_hooked = True
+        atexit.register(flush_all_notification_services)
+
+
+class _Handle:
+    """A scheduled save that can be cancelled."""
+
+    def __init__(self, cancel: Callable[[], None]) -> None:
+        self.cancel = cancel
+
+
+def _default_scheduler(delay: float, fn: Callable[[], None]) -> _Handle:
+    """Runs ``fn`` after ``delay`` seconds on the running loop, else on a daemon timer thread: never keeps the process alive."""
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        timer = threading.Timer(delay, fn)
+        timer.daemon = True
+        timer.start()
+        return _Handle(timer.cancel)
+    handle = loop.call_later(delay, fn)
+    return _Handle(handle.cancel)
 
 
 def _iso(value: datetime) -> str:
@@ -100,24 +151,32 @@ class CliNotificationService:
         *,
         file: str | bool | None = None,
         max_items: Optional[int] = None,
+        max_items_per_user: Optional[int] = None,
         max_age_days: Optional[float] = None,
         event_bus: Optional[Callable[[], Any]] = None,
         now: Optional[Callable[[], datetime]] = None,
+        scheduler: Optional[Callable[[float, Callable[[], None]], Any]] = None,
     ) -> None:
         self._items: list[dict[str, Any]] = []
         self._file: str | None = None
         self._max_items = DEFAULT_NOTIFICATIONS_MAX_ITEMS
+        self._max_items_per_user = DEFAULT_NOTIFICATIONS_MAX_ITEMS_PER_USER
+        self._scheduler = scheduler or _default_scheduler
+        self._save_handle: Any = None
         self._max_age = timedelta(days=DEFAULT_NOTIFICATIONS_MAX_AGE_DAYS)
         self._event_bus: Optional[Callable[[], Any]] = None
         self._now = now or (lambda: datetime.now(timezone.utc))
         self._tasks: set[asyncio.Future[Any]] = set()
-        self.configure(file=file, max_items=max_items, max_age_days=max_age_days, event_bus=event_bus)
+        self.configure(
+            file=file, max_items=max_items, max_items_per_user=max_items_per_user, max_age_days=max_age_days, event_bus=event_bus,
+        )
 
     def configure(
         self,
         *,
         file: str | bool | None = None,
         max_items: Optional[int] = None,
+        max_items_per_user: Optional[int] = None,
         max_age_days: Optional[float] = None,
         event_bus: Optional[Callable[[], Any]] = None,
     ) -> "CliNotificationService":
@@ -128,6 +187,10 @@ class CliNotificationService:
             if isinstance(max_items, bool) or not isinstance(max_items, int) or max_items < 1:
                 raise ValueError("notifications.max_items must be an integer >= 1")
             self._max_items = max_items
+        if max_items_per_user is not None:
+            if isinstance(max_items_per_user, bool) or not isinstance(max_items_per_user, int) or max_items_per_user < 1:
+                raise ValueError("notifications.max_items_per_user must be an integer >= 1")
+            self._max_items_per_user = max_items_per_user
         if max_age_days is not None:
             if isinstance(max_age_days, bool) or not isinstance(max_age_days, (int, float)) or not max_age_days > 0:
                 raise ValueError("notifications.max_age_days must be > 0")
@@ -304,14 +367,32 @@ class CliNotificationService:
         return {**self._base(n), "read": user_id is not None and user_id in n["readBy"]}
 
     def _prune(self) -> bool:
-        """Drops the notifications past their age and over the cap (oldest first); true when it dropped some."""
+        """Drops the notifications past their age and over the caps (oldest first): ``max_items`` of those addressed to
+        everyone and ``max_items_per_user`` of each recipient.  A notification for several people stays while one of
+        them still keeps it.  True when it dropped some."""
         before = len(self._items)
         cutoff = self._now() - self._max_age
         self._items = [n for n in self._items if (_parse(n["updatedAt"]) or cutoff) >= cutoff]
-        if len(self._items) > self._max_items:
-            # The oldest change goes first; of the same instant, the one added first
-            ranked = sorted(enumerate(self._items), key=lambda e: (e[1]["updatedAt"], e[0]), reverse=True)
-            self._items = [n for _, n in ranked[: self._max_items]]
+        # Newest first; of two changed in the same millisecond the later one is the newer
+        newest = sorted(enumerate(self._items), key=lambda e: (e[1]["updatedAt"], e[0]), reverse=True)
+        everyone = 0
+        per_user: dict[str, int] = {}
+        keep: set[int] = set()
+        for index, n in newest:
+            audience = n.get("audienceUsers")
+            if not audience:
+                if everyone < self._max_items:
+                    everyone += 1
+                    keep.add(index)
+                continue
+            for user in audience:
+                count = per_user.get(user, 0)
+                if count >= self._max_items_per_user:
+                    continue
+                per_user[user] = count + 1
+                keep.add(index)
+        if len(keep) != len(self._items):
+            self._items = [n for i, n in enumerate(self._items) if i in keep]
         return len(self._items) != before
 
     def _changed(self, action: str, n: Optional[dict[str, Any]], user_id: Optional[str] = None) -> None:
@@ -388,7 +469,30 @@ class CliNotificationService:
             })
         return items
 
+    def flush(self) -> None:
+        """Writes what is waiting for its save now (the server calls it when it shuts down); nothing waiting: nothing written."""
+        handle, self._save_handle = self._save_handle, None
+        if handle is not None:
+            handle.cancel()
+        with _unsaved_lock:
+            if self not in _unsaved:
+                return
+            _unsaved.discard(self)
+        self._write()
+
     def _save(self) -> None:
+        """Asks for the file to be written 250 ms from now (a change within that time is part of the same write).  The
+        wait never keeps the process alive."""
+        if not self._file:
+            return
+        with _unsaved_lock:
+            _unsaved.add(self)
+        _hook_exit()
+        if self._save_handle is not None:
+            return
+        self._save_handle = self._scheduler(NOTIFICATIONS_SAVE_DELAY_SECONDS, self.flush)
+
+    def _write(self) -> None:
         """Writes the file atomically (a temporary file renamed over it)."""
         if not self._file:
             return
@@ -396,10 +500,18 @@ class CliNotificationService:
         temp = f"{path}.{os.getpid()}.{secrets.token_hex(4)}.tmp"
         try:
             os.makedirs(os.path.dirname(path), exist_ok=True)
+            # A timer thread can meet a change in the middle of it: serialise again
+            for attempt in range(3):
+                try:
+                    text = json.dumps({"version": 1, "items": self._items}, indent=2, ensure_ascii=False) + "\n"
+                    break
+                except RuntimeError:
+                    if attempt == 2:
+                        raise
             with open(temp, "w", encoding="utf-8") as out:
-                out.write(json.dumps({"version": 1, "items": self._items}, indent=2, ensure_ascii=False) + "\n")
+                out.write(text)
             os.replace(temp, path)
-        except OSError as exc:
+        except (OSError, RuntimeError) as exc:
             logger.warning("Saving %s failed: %s", path, exc)
             try:
                 os.remove(temp)

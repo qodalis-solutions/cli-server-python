@@ -273,8 +273,9 @@ class CliServerOptions:
     #: open, secrets masked.  Only for a server nobody else can reach; a WARNING is logged at startup when set.
     allow_anonymous_admin: bool = False
     #: System notifications (``/api/v1/qcli/notifications``, the ``notifications`` command, the Console's bell):
-    #: kept in ``<data_dir>/notifications.json`` (``file``; ``False`` keeps them in memory), at most ``max_items``
-    #: (500), ``max_age_days`` (30) after their last change.  A :class:`CliNotificationsOptions` or a dict of its fields.
+    #: kept in ``<data_dir>/notifications.json`` (``file``; ``False`` keeps them in memory), at most ``max_items_per_user``
+    #: (200) for each recipient and ``max_items`` (500) addressed to everyone, ``max_age_days`` (30) after their last
+    #: change; the file is written 250 ms after a change and when the server shuts down.  A :class:`CliNotificationsOptions` or a dict of its fields.
     notifications: CliNotificationsOptions | dict[str, Any] | None = None
     #: The host application's name, version and build time, shown as ``app`` on ``GET /status`` and by ``admin status``:
     #: a :class:`CliAppInfo` (or a dict of its fields).  Without it name is null; version and build time fall back to
@@ -1141,6 +1142,7 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
                         await result
                 except Exception as exc:  # noqa: BLE001
                     logger.warning("A plugin's shutdown drain failed: %s", exc)
+        notifications.flush()  # a plain stop too: the file is written 250 ms after a change
         if server_ref:
             # A restart: the sockets closed with 1012, the shutdown hooks, then the mode's action
             await server_ref[0].builder.restart.server_stopped()
@@ -1292,6 +1294,7 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
             notification_options.file or os.path.join(builder.server_plugins.data_dir, NOTIFICATIONS_FILE)
         ),
         max_items=notification_options.max_items,
+        max_items_per_user=notification_options.max_items_per_user,
         max_age_days=notification_options.max_age_days,
         event_bus=lambda: event_bus,
     )
@@ -1338,6 +1341,8 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
         close_sockets=close_sockets,
         allow_anonymous_admin=lambda: bool(opts.allow_anonymous_admin),
     ))
+    # The notifications file is written 250 ms after a change: the shutdown writes what is still waiting
+    restart.on_shutdown("notifications", notifications.flush)
     # A server without sign-in answers only the hosts it knows (loopback names, IP addresses, the listed names)
     app.state.qcli_host_policy = host_policy
     app.state.qcli_trust_proxy = bool(opts.shell.trust_proxy)
@@ -1554,11 +1559,13 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
     fs_provider = wired["fs"]
     fs_limits: FileSystemApiLimits | None = wired["fs_limits"]
 
-    # The ``config`` command is served by the config_* tools instead
     mcp_tools.add_provider(CommandsMcpToolProvider(
         registry, executor,
-        # ``config`` is served by the config_* tools, ``data`` by the data_* tools (the command's sub-commands are the same operations)
-        skip=lambda root: isinstance(root, CliConfigCommandProcessor) or getattr(root, "served_by_mcp_tools", False) is True,
+        # ``config`` is served by the config_* tools, ``data`` by the data_* tools (the command's sub-commands are the same
+        # operations) and a command that says ``expose_to_mcp = False`` (the tasks plugin's ``todo``) by its own tools
+        skip=lambda root: isinstance(root, CliConfigCommandProcessor)
+        or getattr(root, "served_by_mcp_tools", False) is True
+        or getattr(root, "expose_to_mcp", True) is False,
     ))
     if mcp_options is not None and opts.cli_routes:
         mcp_tools.add_provider(NotificationsMcpToolProvider(notifications, notification_viewer), builtin=True)
