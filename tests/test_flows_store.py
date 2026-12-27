@@ -1341,3 +1341,21 @@ async def test_max_concurrent_runs_holds_across_instances_claims_at_once_on_thre
             result = close()
             if hasattr(result, "__await__"):
                 await result
+
+
+async def test_insert_event_waits_replaces_the_visit_and_delete_event_waits_drops_a_visit_by_run_step_and_token(store):
+    """The rows a step that parks on events registers (``ctx.events.wait``): inserting again for a visit replaces that visit's rows; a delete names
+    run, step and token."""
+    def row(id_: str, type_: str, token: str = "1", step: str = "w") -> dict[str, Any]:
+        return {"id": id_, "runId": "r1", "stepId": step, "tokenId": token, "type": type_, "matchJson": "{}", "createdAt": "2026-12-27T10:00:00.000Z"}
+
+    types = ["x:one", "x:two", "x:three"]
+    await store.insert_event_waits([row("a", "x:one"), row("b", "x:two")])
+    await store.insert_event_waits([row("c", "x:two"), row("d", "x:three"), row("o", "x:two", "1", "other")])
+    assert sorted(w["id"] for w in await store.event_waits_of_types(types)) == ["c", "d", "o"]
+    await store.delete_event_waits(run_id="r1", step_id="w", token_id="1")
+    assert [w["id"] for w in await store.event_waits_of_types(types)] == ["o"]
+    await store.insert_event_waits([])
+    assert [w["id"] for w in await store.event_waits_of_types(types)] == ["o"]
+    await store.delete_event_waits(run_id="r1")
+    assert await store.event_waits_of_types(types) == []
