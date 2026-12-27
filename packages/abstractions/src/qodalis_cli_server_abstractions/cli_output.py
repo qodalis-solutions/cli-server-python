@@ -869,7 +869,9 @@ class CliStreamingOutput(CliOutput):
 class ICliOutputCommandProcessor(abc.ABC):
     """Optional interface for processors that write output v2 blocks.
     ``handle_output`` comes first on every path (output, stream, structured,
-    text); returning ``None`` means exit code 0."""
+    text); returning ``None`` means exit code 0.  A processor may declare a third
+    parameter ``cancellation_event`` (an ``asyncio.Event``): the server sets it when
+    the caller goes away."""
 
     @abc.abstractmethod
     async def handle_output(self, command: Any, out: CliOutput) -> Union[int, None]:
@@ -881,7 +883,21 @@ def has_output_method(processor: object) -> bool:
     return callable(getattr(processor, "handle_output", None))
 
 
-async def run_output_method(processor: Any, command: Any, out: CliOutput) -> int:
-    """Runs ``handle_output``: its exit code (``None`` = 0)."""
-    code = await processor.handle_output(command, out)
+def _takes_cancellation(handler: Any) -> bool:
+    """Whether ``handle_output`` declares the ``cancellation_event`` parameter (``handle_output(command, out,
+    cancellation_event=None)``): the event the server sets when the caller goes away or cancels."""
+    try:
+        return "cancellation_event" in inspect.signature(handler).parameters
+    except (TypeError, ValueError):
+        return False
+
+
+async def run_output_method(processor: Any, command: Any, out: CliOutput, cancellation_event: Any = None) -> int:
+    """Runs ``handle_output``: its exit code (``None`` = 0).  A processor that declares ``cancellation_event`` is given the
+    event the server sets when the caller goes away (the other processors are called as before)."""
+    handler = processor.handle_output
+    if cancellation_event is not None and _takes_cancellation(handler):
+        code = await handler(command, out, cancellation_event)
+    else:
+        code = await handler(command, out)
     return 0 if code is None else int(code)
