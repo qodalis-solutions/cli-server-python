@@ -212,7 +212,7 @@ class TestTodoCommands:
             assert as_json(w, "todo add four-b --due 2026-12-30T23:15:00-08:00 --json")["dueAt"] == "2026-12-30T00:00:00.000Z"
             text = run(w, 'todo add "Write the docs" -p rb')
             assert text.exit_code == 0 and text.text == "Created RB-6: Write the docs"
-            assert re.match(r"^Error: .*someday is not a date.* \(due\)$", run(w, "todo add five --due someday").text)
+            assert re.match(r"^Error: .*someday is not a date.* \(dueAt\)$", run(w, "todo add five --due someday").text)
             assert re.search(r"nolabel is not a label of this project \(labels\)", run(w, "todo add six -l nolabel").text)
             assert run(w, "todo add").text == 'Error: give a title: todo add "title"'
             assert re.search(r"priority must be one of", run(w, "todo add seven --priority huge").text)
@@ -221,6 +221,19 @@ class TestTodoCommands:
             assert run(w, "todo add eight").text == "Error: name the project with -p KEY (OT, RB)"
             assert as_json(w, "todo add eight -p OT --json")["ref"] == "OT-1"
             assert run(w, "todo add nine -p NOPE").text == "Error: not found"
+
+    def test_due_passes_the_text_to_the_service(self, store):
+        with start(store, clock_at("2026-12-27T10:00:00.000Z")) as w:
+            # the commands pass the text to the service; none, clear and - are the command line's words for no date
+            spy = []
+            original = w.tasks.service.resolve_due_at
+            w.tasks.service.resolve_due_at = lambda value, field="dueAt": (spy.append((value, field)), original(value, field))[1]
+            try:
+                assert as_json(w, "todo add b --due Fri --json")["dueAt"] == "2027-01-01T00:00:00.000Z"
+            finally:
+                w.tasks.service.resolve_due_at = original
+            assert ("Fri", "dueAt") in spy
+            assert as_json(w, "todo add c --due none --json")["dueAt"] is None
 
     def test_edit(self, store):
         with start(store, clock_at("2026-12-27T10:00:00.000Z")) as w:
@@ -234,7 +247,10 @@ class TestTodoCommands:
             # one write: one activity row of each change, a single new version
             rows = w.api("get", "/tasks/RB-1/activity", "ann").json()["items"]
             assert sorted(a["field"] for a in rows if a["kind"] == "changed") == ["assignees", "dueAt", "labels", "priority", "title"]
-            assert as_json(w, "todo edit RB-1 --due none --json")["dueAt"] is None
+            for word in ("none", "CLEAR", "-"):
+                as_json(w, "todo edit RB-1 --due +1w --json")
+                assert as_json(w, f"todo edit RB-1 --due {word} --json")["dueAt"] is None, word
+            assert re.search(r"\(dueAt\)$", run(w, "todo edit RB-1 --due 2026-02-31").text)
             assert sorted(lb["name"] for lb in as_json(w, "todo edit RB-1 -l bug -l -ui --json")["labels"]) == ["bug", "docs"]
             assert re.match(r"^Error: nothing to change", run(w, "todo edit RB-1").text)
             assert run(w, "todo edit").text == 'Error: name the task: todo edit <ref> ["new title"]'

@@ -123,7 +123,7 @@ def test_create_get_list_update_move_comment_projects_and_my_work_with_the_permi
         assert commented["body"] == "hello @ann" and commented["author"]["name"] == "mem"
         assert call("tasks_get", {"ref": "RB-1"}, "ann")["structuredContent"]["comments"]["total"] == 1
 
-        updated = call("tasks_update", {"ref": "RB-1", "title": "Fix login", "dueAt": "none", "addAssignees": ["ann"], "removeAssignees": ["mem"], "removeLabels": ["bug"], "priority": "low"}, "mem")
+        updated = call("tasks_update", {"ref": "RB-1", "title": "Fix login", "dueAt": None, "addAssignees": ["ann"], "removeAssignees": ["mem"], "removeLabels": ["bug"], "priority": "low"}, "mem")
         assert updated["isError"] is False
         u = updated["structuredContent"]
         assert (u["title"], u["dueAt"], u["priority"], u["labels"], u["version"]) == ("Fix login", None, "low", [], 2) and [p["name"] for p in u["assignees"]] == ["ann"]
@@ -202,7 +202,7 @@ def test_bad_arguments_the_endpoint_refuses_the_unknown_the_missing_and_the_mist
         body = call("tasks_comment", {"ref": "RB-1", "body": "z" * 50_001}, "ann")["structuredContent"]
         assert (body["error"], body["field"]) == ("invalid_field", "body")
         due = call("tasks_create", {"project": "RB", "title": "d", "dueAt": "someday"}, "ann")["structuredContent"]
-        assert (due["error"], due["field"]) == ("invalid_field", "due")
+        assert (due["error"], due["field"]) == ("invalid_field", "dueAt")
         size = call("tasks_list", {"size": 500}, "ann")["structuredContent"]
         assert (size["error"], size["field"]) == ("invalid_field", "size")
         assert call("tasks_update", {"ref": "RB-1"}, "ann")["structuredContent"]["error"] == "invalid_request"

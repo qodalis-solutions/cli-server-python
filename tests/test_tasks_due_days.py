@@ -69,11 +69,11 @@ def test_every_input_keeps_only_the_date_part(store, input_, stored):
 def test_a_date_that_is_not_real_is_refused(store):
     ctx, w, _ = start(store, "2026-12-28T10:00:00.000Z")
     try:
-        for due in ["2026-02-31", "2026-12-30T24:00", "tomorrow", "30/12/2026", 5]:
+        for due in ["2026-02-31", "2026-12-30T24:00", "someday", "30/12/2026", 5]:
             res = w.api("post", "/tasks", "ann", {"project": "RB", "title": "x", "dueAt": due})
             assert res.status_code == 400, str(due)
             match(res.json(), {"error": "invalid_field", "field": "dueAt"})
-        match(w.api("post", "/tasks/bulk", "ann", {"refs": ["RB-1"], "set": {"dueAt": "tomorrow"}}).json(), {"error": "invalid_field", "field": "set.dueAt"})
+        match(w.api("post", "/tasks/bulk", "ann", {"refs": ["RB-1"], "set": {"dueAt": "someday"}}).json(), {"error": "invalid_field", "field": "set.dueAt"})
         t = make_task(w, "ann", "RB", title="x", dueAt="2026-12-30")
         assert expect(w.api("put", f"/tasks/{t['ref']}", "ann", {"expectedVersion": t["version"], "dueAt": None}), 200).json()["dueAt"] is None
         # the start of the 30th (any time of it) is not after the 30th

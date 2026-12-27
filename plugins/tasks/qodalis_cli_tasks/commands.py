@@ -87,6 +87,11 @@ def _page_params() -> list[Param]:
 
 
 #: The short forms the commands know: ``-p KEY``, ``-a @user``, ``-l label``, ``-d date``.
+def _is_clear_word(text: str) -> bool:
+    """The command line's words for no date: the API takes ``None`` for it."""
+    return text.strip().lower() in ("none", "clear", "-")
+
+
 SHORT = {"p": "project", "a": "assignee", "l": "label", "d": "due"}
 
 LIST_SPEC = {"values": ["project", "status", "assignee", "label", "priority", "q", "sort", "page", "size"], "lists": [],
@@ -259,7 +264,8 @@ class _Add(_TodoProcessor):
         v = line["values"]
         task = await self.actions.create(caller, {
             "project": v.get("project"), "title": title, "description": v.get("description"), "status": v.get("status"), "priority": v.get("priority"),
-            "assignees": split_list(line["lists"].get("assignee")), "labels": split_list(line["lists"].get("label")), "due": v.get("due"),
+            "assignees": split_list(line["lists"].get("assignee")), "labels": split_list(line["lists"].get("label")),
+            "due": None if v.get("due") is not None and _is_clear_word(v["due"]) else v.get("due"),
             "start": v.get("start"), "parent": v.get("parent"),
         })
         if "json" in line["bools"]:
@@ -291,10 +297,13 @@ class _Edit(_TodoProcessor):
         labels = signed(line["lists"].get("label"))
         assignees = signed(line["lists"].get("assignee"), True)
         v = line["values"]
-        task = await self.actions.edit(caller, ref, {
-            "title": title or None, "description": v.get("description"), "due": v.get("due"), "priority": v.get("priority"), "status": v.get("status"),
+        edits: dict[str, Any] = {
+            "title": title or None, "description": v.get("description"), "priority": v.get("priority"), "status": v.get("status"),
             "addLabels": labels["add"], "removeLabels": labels["remove"], "addAssignees": assignees["add"], "removeAssignees": assignees["remove"],
-        })
+        }
+        if v.get("due") is not None:
+            edits["due"] = None if _is_clear_word(v["due"]) else v["due"]
+        task = await self.actions.edit(caller, ref, edits)
         if "json" in line["bools"]:
             _json(out, task)
         else:

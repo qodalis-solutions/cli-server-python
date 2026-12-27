@@ -116,7 +116,7 @@ def test_create_limits(store):
         match(post(assignees=[f"person{i}" for i in range(21)]).json(), {"error": "invalid_field", "field": "assignees"})
         assert len(post(assignees=["bob", "bob", "ann"]).json()["assignees"]) == 2
         match(post(priority="asap").json(), {"field": "priority"})
-        match(post(dueAt="tomorrow").json(), {"field": "dueAt"})
+        match(post(dueAt="someday").json(), {"field": "dueAt"})
         match(post(dueAt="2026-02-31T00:00:00Z").json(), {"field": "dueAt"})
         match(post(startAt="2026-12-30", dueAt="2026-12-29").json(), {"field": "startAt"})
         match(post(statusId="nope").json(), {"field": "statusId"})

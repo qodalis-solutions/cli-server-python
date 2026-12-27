@@ -43,7 +43,7 @@ _PRIORITY = {"type": "string", "enum": list(PRIORITIES), "description": "none, l
 
 
 def _date_text(what: str) -> dict[str, Any]:
-    return {"type": "string", "description": f"{what}: an ISO date or time (2026-12-30, 2026-12-30T08:15Z), today, tomorrow, a weekday (fri) or +3d", "maxLength": 40}
+    return {"type": "string", "description": f"{what}: an ISO date or time (2026-12-30, 2026-12-30T08:15Z), today, tomorrow, a weekday (fri), +3d, -2d or +2w", "maxLength": 40}
 
 
 def _guarded(fn: Callable[[Dict[str, Any], Any], Awaitable[McpToolResult]]) -> Callable[[Dict[str, Any], McpCallContext], Awaitable[McpToolResult]]:
@@ -109,16 +109,19 @@ class TasksMcpToolProvider:
                 for key in ("title", "description", "priority", "assignees", "addAssignees", "removeAssignees", "addLabels", "removeLabels"):
                     if args.get(key) is not None:
                         body[key] = args[key]
-                if _str(args.get("dueAt")):
-                    body["dueAt"] = a.due(str(args["dueAt"]), "dueAt")
+                if args.get("dueAt") is None and "dueAt" in args or _str(args.get("dueAt")):
+                    body["dueAt"] = args["dueAt"]
                 if _str(args.get("status")):
                     body["statusId"] = (await a.status_of(caller, await a.project_of(caller, r), str(args["status"])))["id"]
                 return _ok(await s.update_task(caller, r, body))
-            return _ok(await a.edit(caller, str(args.get("ref") or ""), {
+            edits: dict[str, Any] = {
                 "title": _str(args.get("title")), "description": args["description"] if isinstance(args.get("description"), str) else None,
-                "status": _str(args.get("status")), "priority": _str(args.get("priority")), "due": _str(args.get("dueAt")),
+                "status": _str(args.get("status")), "priority": _str(args.get("priority")),
                 "assignees": _list(args.get("assignees")), "addAssignees": _list(args.get("addAssignees")), "removeAssignees": _list(args.get("removeAssignees")),
-                "addLabels": _list(args.get("addLabels")), "removeLabels": _list(args.get("removeLabels"))}))
+                "addLabels": _list(args.get("addLabels")), "removeLabels": _list(args.get("removeLabels"))}
+            if "dueAt" in args and (args["dueAt"] is None or _str(args["dueAt"])):
+                edits["due"] = args["dueAt"]
+            return _ok(await a.edit(caller, str(args.get("ref") or ""), edits))
 
         async def move(args: Dict[str, Any], caller: Any) -> McpToolResult:
             if not args.get("before") and not args.get("after"):
@@ -193,7 +196,7 @@ class TasksMcpToolProvider:
                   "description": {"type": "string", "maxLength": LIMITS["description"]},
                   "status": {"type": "string", "description": "A status of the project (name or id)"},
                   "priority": _PRIORITY,
-                  "dueAt": _date_text("The due date, or none to clear it"),
+                  "dueAt": {**_date_text("The due date, or null to clear it"), "type": ["string", "null"]},
                   "assignees": {"type": "array", "items": {"type": "string"}, "description": "Replace the assignees (user names)", "maxItems": LIMITS["assigneesPerTask"]},
                   "addAssignees": {"type": "array", "items": {"type": "string"}, "maxItems": LIMITS["assigneesPerTask"]},
                   "removeAssignees": {"type": "array", "items": {"type": "string"}, "maxItems": LIMITS["assigneesPerTask"]},

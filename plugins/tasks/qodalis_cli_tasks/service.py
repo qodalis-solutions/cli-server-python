@@ -65,7 +65,7 @@ from .notifications import (
     reminder_key,
 )
 from .store import MY_WORK_KINDS, TASK_SORT_FIELDS, KeyTakenError, PageRequest, StatusGoneError, TasksStore
-from .when import day_bounds, reminder_kind, reminder_windows, server_time_zone
+from .when import day_bounds, parse_due_text, reminder_kind, reminder_windows, server_time_zone
 
 __all__ = [
     "DEFAULT_TASKS_SETTINGS",
@@ -312,14 +312,22 @@ class TasksService:
             raise TasksError.invalid_field(field, f"{field} is at most {max_length} characters")
         return v
 
-    @staticmethod
-    def _due_day(value: Any, field: str) -> Optional[str]:
-        """A due date: a calendar day, from ``YYYY-MM-DD`` or an ISO date-time (only its date part counts), stored as ``YYYY-MM-DDT00:00:00.000Z``."""
+    def resolve_due_at(self, value: Any, field: str = "dueAt") -> Optional[str]:
+        """A due date (spec sections 17 and 18), the one place that reads it: ``YYYY-MM-DD``, an ISO date-time (only its date part counts) or a word
+        (``today``, ``tomorrow``, ``yesterday``, a weekday, ``+3d``, ``-2d``, ``+2w``) counted from today in the tasks time zone at the service's clock;
+        ``None`` clears.  Answers the stored day ``YYYY-MM-DDT00:00:00.000Z``.  ``none``, ``clear`` and ``-`` are not dates here (they are a
+        command-line convenience)."""
         if value is None:
             return None
-        day = parse_due_day(value) if isinstance(value, str) else None
+        message = f"{field} must be a date (2026-12-30), a word (today, tomorrow, fri, +3d) or null"
+        if not isinstance(value, str):
+            raise TasksError.invalid_field(field, message)
+        parsed = parse_due_text(value, self._now(), self.time_zone)
+        if not parsed["ok"]:
+            raise TasksError.invalid_field(field, parsed["message"])
+        day = parse_due_day(parsed["value"]) if parsed["value"] is not None else None
         if day is None:
-            raise TasksError.invalid_field(field, f"{field} must be a date (2026-12-30) or an ISO 8601 date-time, or null")
+            raise TasksError.invalid_field(field, message)
         return day
 
     @staticmethod
@@ -983,7 +991,7 @@ class TasksService:
         if "priority" in body:
             out["priority"] = self._one_of(body["priority"], "priority", PRIORITIES)
         if "dueAt" in body:
-            out["dueAt"] = self._due_day(body["dueAt"], "dueAt")
+            out["dueAt"] = self.resolve_due_at(body["dueAt"], "dueAt")
         if "startAt" in body:
             out["startAt"] = self._date(body["startAt"], "startAt")
         start = out["startAt"] if "startAt" in out else (task["startAt"] if task else None)
@@ -1312,8 +1320,8 @@ class TasksService:
         # The shape of the change is checked once, whatever the tasks
         if "priority" in set_:
             self._one_of(set_["priority"], "set.priority", PRIORITIES)
-        if "dueAt" in set_:
-            self._due_day(set_["dueAt"], "set.dueAt")
+        # Resolved once for the whole request, so every task gets the same day even across midnight
+        due_at = self.resolve_due_at(set_["dueAt"], "set.dueAt") if "dueAt" in set_ else None
         if "statusId" in set_ and not isinstance(set_["statusId"], str):
             raise TasksError.invalid_field("set.statusId", "statusId must be a status id")
         for f in ("addAssignees", "removeAssignees", "addLabels", "removeLabels"):
@@ -1327,9 +1335,11 @@ class TasksService:
                 # Each task is checked on its own: visible, writable, in a project that takes the change
                 ctx = await self._task(access, ref, "member")
                 patch: Record = dict(await self._relative_lists(set_, ctx))
-                for key in ("statusId", "priority", "dueAt"):
+                for key in ("statusId", "priority"):
                     if key in set_:
                         patch[key] = set_[key]
+                if "dueAt" in set_:
+                    patch["dueAt"] = due_at
                 fields = await self._update_input(patch, ctx, ctx["task"])
                 done = await self._apply_update(access, ctx, fields, ctx["task"]["version"], notes)
                 results.append({"ref": ref, "ok": True, "task": await self._task_view(done)})
@@ -1660,6 +1670,10 @@ class TasksService:
         mentions drop it, so it follows what they do at once."""
         access = await self._access(caller)
 
+        def day() -> Record:
+            # The day is not cached: it must not be yesterday's after midnight
+            return {"timeZone": self.time_zone, "today": day_bounds(self._now(), self.time_zone)["today"]}
+
         async def run() -> Record:
             q = self._my_work_query(access, 0)
 
@@ -1673,9 +1687,10 @@ class TasksService:
 
         cache = self.cache
         if cache is None:
-            return await run()
-        return await cache.get_or_create(f"mywork-count:{access['userId'] or 'system'}|{access['identity']}", run,
-                                         CliCacheOptions(ttl=LIST_CACHE_SECONDS, tags=["lists", *([f"mywork:{access['userId']}"] if access["userId"] else [])]))
+            return {**await run(), **day()}
+        counts = await cache.get_or_create(f"mywork-count:{access['userId'] or 'system'}|{access['identity']}", run,
+                                           CliCacheOptions(ttl=LIST_CACHE_SECONDS, tags=["lists", *([f"mywork:{access['userId']}"] if access["userId"] else [])]))
+        return {**counts, **day()}
 
     async def mark_mentions_read(self, caller: TasksCaller, input_: Any) -> Record:
         """Marks the caller's unread mentions read: ``{ refs: [<task ref or id>, ...] }`` (the id of a ``mentioned`` item of My work is its task's ref;

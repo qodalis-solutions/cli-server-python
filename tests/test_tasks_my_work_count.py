@@ -8,6 +8,7 @@ import asyncio
 import re
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
+from unittest.mock import ANY
 
 import pytest
 
@@ -15,6 +16,7 @@ from qodalis_cli_tasks.service import TasksService
 
 from .tasks_api_helpers import expect, make_project, make_task, match, world
 
+DAY = {"timeZone": ANY, "today": ANY}
 USERS = {"ann": ["tasks:use"], "bob": ["tasks:use"], "none": []}
 
 pytestmark = pytest.mark.parametrize("store", ["memory", "sql"])
@@ -34,12 +36,12 @@ def count(w, who):
 def test_answers_the_counts_per_kind_and_the_total(store):
     with world(store, USERS) as ctx:
         w = start(store, ctx)
-        assert count(w, "bob") == {"total": 0, "totals": {"assigned": 0, "due": 0, "mentioned": 0, "watching": 0}, "unavailable": []}
+        assert count(w, "bob") == {"total": 0, "totals": {"assigned": 0, "due": 0, "mentioned": 0, "watching": 0}, "unavailable": [], **DAY}
         tomorrow = (datetime.now(timezone.utc) + timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
         make_task(w, "ann", "RB", title="One", assignees=["bob"], dueAt=tomorrow)
         make_task(w, "ann", "RB", title="Two", description="ping @bob")
         make_task(w, "bob", "RB", title="Three")
-        assert count(w, "bob") == {"total": 2, "totals": {"assigned": 1, "due": 1, "mentioned": 1, "watching": 2}, "unavailable": []}
+        assert count(w, "bob") == {"total": 2, "totals": {"assigned": 1, "due": 1, "mentioned": 1, "watching": 2}, "unavailable": [], **DAY}
         assert count(w, "ann")["totals"] == {"assigned": 0, "due": 0, "mentioned": 0, "watching": 2}
         assert w.api("get", "/my-work/count", "none").status_code == 403
         assert w.api("get", "/my-work/count").status_code == 401
@@ -137,7 +139,7 @@ def test_the_providers_of_other_plugins_are_counted_too(store):
             return {"approval": 3}
 
         off = tasks.my_work.register(SimpleNamespace(source="flows", kinds=["approval"], list=lst, count=cnt))
-        assert count(w, "bob") == {"total": 3, "totals": {"assigned": 0, "due": 0, "mentioned": 0, "watching": 0, "approval": 3}, "unavailable": []}
+        assert count(w, "bob") == {"total": 3, "totals": {"assigned": 0, "due": 0, "mentioned": 0, "watching": 0, "approval": 3}, "unavailable": [], **DAY}
         off()
     with world(store, USERS, configure=lambda b: b.set_my_work_timeout(50)) as w2:
         async def forever(_u):

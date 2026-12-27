@@ -122,11 +122,11 @@ class TasksActions:
         self._clock = clock
         self._time_zone = time_zone
 
-    def due(self, text: str, field: str = "due") -> Optional[str]:
-        """A due text as the API's ``dueAt``: a date, a time or ``None`` (cleared)."""
+    def start(self, text: str) -> Optional[str]:
+        """A start text as the API's ``startAt``: a date or time, or ``None`` (cleared).  Words are counted here; the due date's are resolved by the service."""
         parsed = parse_due_text(text, self._clock(), self._time_zone(), True)
         if not parsed["ok"]:
-            raise TasksError.invalid_field(field, parsed["message"])
+            raise TasksError.invalid_field("start", parsed["message"])
         return parsed["value"]
 
     def priority(self, text: Any) -> str:
@@ -198,9 +198,9 @@ class TasksActions:
         if input.get("status"):
             body["statusId"] = (await self.status_of(caller, project, input["status"]))["id"]
         if input.get("due"):
-            body["dueAt"] = self.due(input["due"])
+            body["dueAt"] = input["due"]
         if input.get("start"):
-            body["startAt"] = self.due(input["start"], "start")
+            body["startAt"] = self.start(input["start"])
         if input.get("parent"):
             body["parentId"] = normalize_ref(input["parent"])
         return await self.service.create_task(caller, body)
@@ -214,8 +214,9 @@ class TasksActions:
             body["description"] = input["description"]
         if input.get("priority"):
             body["priority"] = self.priority(input["priority"])
-        if input.get("due") is not None:
-            body["dueAt"] = self.due(input["due"])
+        if "due" in input:
+            # The text as typed (the service resolves it), or None to clear it
+            body["dueAt"] = input["due"]
         if input.get("assignees") is not None:
             body["assignees"] = [person_name(a) for a in input["assignees"]]
         if input.get("addAssignees"):

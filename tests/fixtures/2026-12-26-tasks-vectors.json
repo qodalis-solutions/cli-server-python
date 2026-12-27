@@ -7219,5 +7219,1948 @@
         "expect": null
       }
     ]
+  },
+  "dueTexts": {
+    "about": "The text of a due date as the API takes it (POST /tasks, PUT /tasks/{ref}, bulk, MCP tools tasks_create / tasks_update; the commands pass the text through). `now` is the service's clock (an ISO instant), `timeZone` the tasks time zone (IANA); the words are counted from today in that zone. `day` is the resolved calendar day YYYY-MM-DD (stored and answered as `<day>T00:00:00.000Z`); an ISO date or date-time keeps its date part exactly as written. `error: true` means 400 invalid_field on dueAt. Words are case-insensitive and surrounding spaces are ignored; a weekday is the next one AFTER today (7 days ahead on the same weekday); offsets are +/-N followed by d or w, N up to 4 digits. none, clear, - and the empty text are refused (the API clears with null).",
+    "cases": [
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "today",
+        "day": "2026-12-27"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "tomorrow",
+        "day": "2026-12-28"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "yesterday",
+        "day": "2026-12-26"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "TODAY",
+        "day": "2026-12-27"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "Tomorrow",
+        "day": "2026-12-28"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "YESTERDAY",
+        "day": "2026-12-26"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "  today  ",
+        "day": "2026-12-27"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": " Tomorrow\t",
+        "day": "2026-12-28"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "sun",
+        "day": "2027-01-03"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "sunday",
+        "day": "2027-01-03"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "mon",
+        "day": "2026-12-28"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "monday",
+        "day": "2026-12-28"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "tue",
+        "day": "2026-12-29"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "tues",
+        "day": "2026-12-29"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "tuesday",
+        "day": "2026-12-29"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "wed",
+        "day": "2026-12-30"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "wednesday",
+        "day": "2026-12-30"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "thu",
+        "day": "2026-12-31"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "thur",
+        "day": "2026-12-31"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "thurs",
+        "day": "2026-12-31"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "thursday",
+        "day": "2026-12-31"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "fri",
+        "day": "2027-01-01"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "friday",
+        "day": "2027-01-01"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "sat",
+        "day": "2027-01-02"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "saturday",
+        "day": "2027-01-02"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "FRIDAY",
+        "day": "2027-01-01"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "  Wed ",
+        "day": "2026-12-30"
+      },
+      {
+        "now": "2026-12-25T12:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "fri",
+        "day": "2027-01-01"
+      },
+      {
+        "now": "2026-12-25T12:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "friday",
+        "day": "2027-01-01"
+      },
+      {
+        "now": "2026-12-25T12:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "sat",
+        "day": "2026-12-26"
+      },
+      {
+        "now": "2026-12-25T12:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "sun",
+        "day": "2026-12-27"
+      },
+      {
+        "now": "2026-12-25T12:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "mon",
+        "day": "2026-12-28"
+      },
+      {
+        "now": "2026-12-25T12:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "thu",
+        "day": "2026-12-31"
+      },
+      {
+        "now": "2026-12-25T12:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "Thursday",
+        "day": "2026-12-31"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "+3d",
+        "day": "2026-12-30"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "-2d",
+        "day": "2026-12-25"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "+2w",
+        "day": "2027-01-10"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "+0d",
+        "day": "2026-12-27"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "-0d",
+        "day": "2026-12-27"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "+1d",
+        "day": "2026-12-28"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "-1d",
+        "day": "2026-12-26"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "+1w",
+        "day": "2027-01-03"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "-3w",
+        "day": "2026-12-06"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "+9999d",
+        "day": "2054-05-13"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "-9999d",
+        "day": "1999-08-12"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "+9999w",
+        "day": "2218-08-16"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "+0w",
+        "day": "2026-12-27"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "+007d",
+        "day": "2027-01-03"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "+30d",
+        "day": "2027-01-26"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "+365d",
+        "day": "2027-12-27"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": " +3D ",
+        "day": "2026-12-30"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "+2W",
+        "day": "2027-01-10"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "+12345d",
+        "error": true
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "-12345d",
+        "error": true
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "+10000w",
+        "error": true
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "+d",
+        "error": true
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "3d",
+        "error": true
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "+3",
+        "error": true
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "+3m",
+        "error": true
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "+3y",
+        "error": true
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "+ 3d",
+        "error": true
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "+3 d",
+        "error": true
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "++3d",
+        "error": true
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "+-3d",
+        "error": true
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "+3.5d",
+        "error": true
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "+3dd",
+        "error": true
+      },
+      {
+        "now": "2026-12-27T09:59:00.000Z",
+        "timeZone": "Pacific/Kiritimati",
+        "text": "today",
+        "day": "2026-12-27"
+      },
+      {
+        "now": "2026-12-27T09:59:00.000Z",
+        "timeZone": "Pacific/Kiritimati",
+        "text": "tomorrow",
+        "day": "2026-12-28"
+      },
+      {
+        "now": "2026-12-27T09:59:00.000Z",
+        "timeZone": "Pacific/Kiritimati",
+        "text": "yesterday",
+        "day": "2026-12-26"
+      },
+      {
+        "now": "2026-12-27T09:59:00.000Z",
+        "timeZone": "Pacific/Kiritimati",
+        "text": "fri",
+        "day": "2027-01-01"
+      },
+      {
+        "now": "2026-12-27T09:59:00.000Z",
+        "timeZone": "Pacific/Kiritimati",
+        "text": "mon",
+        "day": "2026-12-28"
+      },
+      {
+        "now": "2026-12-27T09:59:00.000Z",
+        "timeZone": "Pacific/Kiritimati",
+        "text": "+3d",
+        "day": "2026-12-30"
+      },
+      {
+        "now": "2026-12-27T09:59:00.000Z",
+        "timeZone": "Pacific/Kiritimati",
+        "text": "-2d",
+        "day": "2026-12-25"
+      },
+      {
+        "now": "2026-12-27T09:59:00.000Z",
+        "timeZone": "Pacific/Kiritimati",
+        "text": "+2w",
+        "day": "2027-01-10"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "Pacific/Kiritimati",
+        "text": "today",
+        "day": "2026-12-28"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "Pacific/Kiritimati",
+        "text": "tomorrow",
+        "day": "2026-12-29"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "Pacific/Kiritimati",
+        "text": "yesterday",
+        "day": "2026-12-27"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "Pacific/Kiritimati",
+        "text": "fri",
+        "day": "2027-01-01"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "Pacific/Kiritimati",
+        "text": "mon",
+        "day": "2027-01-04"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "Pacific/Kiritimati",
+        "text": "+3d",
+        "day": "2026-12-31"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "Pacific/Kiritimati",
+        "text": "-2d",
+        "day": "2026-12-26"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "Pacific/Kiritimati",
+        "text": "+2w",
+        "day": "2027-01-11"
+      },
+      {
+        "now": "2026-12-27T10:59:00.000Z",
+        "timeZone": "Pacific/Pago_Pago",
+        "text": "today",
+        "day": "2026-12-26"
+      },
+      {
+        "now": "2026-12-27T10:59:00.000Z",
+        "timeZone": "Pacific/Pago_Pago",
+        "text": "tomorrow",
+        "day": "2026-12-27"
+      },
+      {
+        "now": "2026-12-27T10:59:00.000Z",
+        "timeZone": "Pacific/Pago_Pago",
+        "text": "yesterday",
+        "day": "2026-12-25"
+      },
+      {
+        "now": "2026-12-27T10:59:00.000Z",
+        "timeZone": "Pacific/Pago_Pago",
+        "text": "fri",
+        "day": "2027-01-01"
+      },
+      {
+        "now": "2026-12-27T10:59:00.000Z",
+        "timeZone": "Pacific/Pago_Pago",
+        "text": "mon",
+        "day": "2026-12-28"
+      },
+      {
+        "now": "2026-12-27T10:59:00.000Z",
+        "timeZone": "Pacific/Pago_Pago",
+        "text": "+3d",
+        "day": "2026-12-29"
+      },
+      {
+        "now": "2026-12-27T10:59:00.000Z",
+        "timeZone": "Pacific/Pago_Pago",
+        "text": "-2d",
+        "day": "2026-12-24"
+      },
+      {
+        "now": "2026-12-27T10:59:00.000Z",
+        "timeZone": "Pacific/Pago_Pago",
+        "text": "+2w",
+        "day": "2027-01-09"
+      },
+      {
+        "now": "2026-12-27T11:00:00.000Z",
+        "timeZone": "Pacific/Pago_Pago",
+        "text": "today",
+        "day": "2026-12-27"
+      },
+      {
+        "now": "2026-12-27T11:00:00.000Z",
+        "timeZone": "Pacific/Pago_Pago",
+        "text": "tomorrow",
+        "day": "2026-12-28"
+      },
+      {
+        "now": "2026-12-27T11:00:00.000Z",
+        "timeZone": "Pacific/Pago_Pago",
+        "text": "yesterday",
+        "day": "2026-12-26"
+      },
+      {
+        "now": "2026-12-27T11:00:00.000Z",
+        "timeZone": "Pacific/Pago_Pago",
+        "text": "fri",
+        "day": "2027-01-01"
+      },
+      {
+        "now": "2026-12-27T11:00:00.000Z",
+        "timeZone": "Pacific/Pago_Pago",
+        "text": "mon",
+        "day": "2026-12-28"
+      },
+      {
+        "now": "2026-12-27T11:00:00.000Z",
+        "timeZone": "Pacific/Pago_Pago",
+        "text": "+3d",
+        "day": "2026-12-30"
+      },
+      {
+        "now": "2026-12-27T11:00:00.000Z",
+        "timeZone": "Pacific/Pago_Pago",
+        "text": "-2d",
+        "day": "2026-12-25"
+      },
+      {
+        "now": "2026-12-27T11:00:00.000Z",
+        "timeZone": "Pacific/Pago_Pago",
+        "text": "+2w",
+        "day": "2027-01-10"
+      },
+      {
+        "now": "2026-12-28T04:59:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "today",
+        "day": "2026-12-27"
+      },
+      {
+        "now": "2026-12-28T04:59:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "tomorrow",
+        "day": "2026-12-28"
+      },
+      {
+        "now": "2026-12-28T04:59:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "yesterday",
+        "day": "2026-12-26"
+      },
+      {
+        "now": "2026-12-28T04:59:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "fri",
+        "day": "2027-01-01"
+      },
+      {
+        "now": "2026-12-28T04:59:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "mon",
+        "day": "2026-12-28"
+      },
+      {
+        "now": "2026-12-28T04:59:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "+3d",
+        "day": "2026-12-30"
+      },
+      {
+        "now": "2026-12-28T04:59:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "-2d",
+        "day": "2026-12-25"
+      },
+      {
+        "now": "2026-12-28T04:59:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "+2w",
+        "day": "2027-01-10"
+      },
+      {
+        "now": "2026-12-28T05:00:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "today",
+        "day": "2026-12-28"
+      },
+      {
+        "now": "2026-12-28T05:00:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "tomorrow",
+        "day": "2026-12-29"
+      },
+      {
+        "now": "2026-12-28T05:00:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "yesterday",
+        "day": "2026-12-27"
+      },
+      {
+        "now": "2026-12-28T05:00:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "fri",
+        "day": "2027-01-01"
+      },
+      {
+        "now": "2026-12-28T05:00:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "mon",
+        "day": "2027-01-04"
+      },
+      {
+        "now": "2026-12-28T05:00:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "+3d",
+        "day": "2026-12-31"
+      },
+      {
+        "now": "2026-12-28T05:00:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "-2d",
+        "day": "2026-12-26"
+      },
+      {
+        "now": "2026-12-28T05:00:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "+2w",
+        "day": "2027-01-11"
+      },
+      {
+        "now": "2026-12-27T21:59:00.000Z",
+        "timeZone": "Europe/Chisinau",
+        "text": "today",
+        "day": "2026-12-27"
+      },
+      {
+        "now": "2026-12-27T21:59:00.000Z",
+        "timeZone": "Europe/Chisinau",
+        "text": "tomorrow",
+        "day": "2026-12-28"
+      },
+      {
+        "now": "2026-12-27T21:59:00.000Z",
+        "timeZone": "Europe/Chisinau",
+        "text": "yesterday",
+        "day": "2026-12-26"
+      },
+      {
+        "now": "2026-12-27T21:59:00.000Z",
+        "timeZone": "Europe/Chisinau",
+        "text": "fri",
+        "day": "2027-01-01"
+      },
+      {
+        "now": "2026-12-27T21:59:00.000Z",
+        "timeZone": "Europe/Chisinau",
+        "text": "mon",
+        "day": "2026-12-28"
+      },
+      {
+        "now": "2026-12-27T21:59:00.000Z",
+        "timeZone": "Europe/Chisinau",
+        "text": "+3d",
+        "day": "2026-12-30"
+      },
+      {
+        "now": "2026-12-27T21:59:00.000Z",
+        "timeZone": "Europe/Chisinau",
+        "text": "-2d",
+        "day": "2026-12-25"
+      },
+      {
+        "now": "2026-12-27T21:59:00.000Z",
+        "timeZone": "Europe/Chisinau",
+        "text": "+2w",
+        "day": "2027-01-10"
+      },
+      {
+        "now": "2026-12-27T22:00:00.000Z",
+        "timeZone": "Europe/Chisinau",
+        "text": "today",
+        "day": "2026-12-28"
+      },
+      {
+        "now": "2026-12-27T22:00:00.000Z",
+        "timeZone": "Europe/Chisinau",
+        "text": "tomorrow",
+        "day": "2026-12-29"
+      },
+      {
+        "now": "2026-12-27T22:00:00.000Z",
+        "timeZone": "Europe/Chisinau",
+        "text": "yesterday",
+        "day": "2026-12-27"
+      },
+      {
+        "now": "2026-12-27T22:00:00.000Z",
+        "timeZone": "Europe/Chisinau",
+        "text": "fri",
+        "day": "2027-01-01"
+      },
+      {
+        "now": "2026-12-27T22:00:00.000Z",
+        "timeZone": "Europe/Chisinau",
+        "text": "mon",
+        "day": "2027-01-04"
+      },
+      {
+        "now": "2026-12-27T22:00:00.000Z",
+        "timeZone": "Europe/Chisinau",
+        "text": "+3d",
+        "day": "2026-12-31"
+      },
+      {
+        "now": "2026-12-27T22:00:00.000Z",
+        "timeZone": "Europe/Chisinau",
+        "text": "-2d",
+        "day": "2026-12-26"
+      },
+      {
+        "now": "2026-12-27T22:00:00.000Z",
+        "timeZone": "Europe/Chisinau",
+        "text": "+2w",
+        "day": "2027-01-11"
+      },
+      {
+        "now": "2026-12-27T23:59:59.000Z",
+        "timeZone": "UTC",
+        "text": "today",
+        "day": "2026-12-27"
+      },
+      {
+        "now": "2026-12-27T23:59:59.000Z",
+        "timeZone": "UTC",
+        "text": "tomorrow",
+        "day": "2026-12-28"
+      },
+      {
+        "now": "2026-12-27T23:59:59.000Z",
+        "timeZone": "UTC",
+        "text": "yesterday",
+        "day": "2026-12-26"
+      },
+      {
+        "now": "2026-12-27T23:59:59.000Z",
+        "timeZone": "UTC",
+        "text": "fri",
+        "day": "2027-01-01"
+      },
+      {
+        "now": "2026-12-27T23:59:59.000Z",
+        "timeZone": "UTC",
+        "text": "mon",
+        "day": "2026-12-28"
+      },
+      {
+        "now": "2026-12-27T23:59:59.000Z",
+        "timeZone": "UTC",
+        "text": "+3d",
+        "day": "2026-12-30"
+      },
+      {
+        "now": "2026-12-27T23:59:59.000Z",
+        "timeZone": "UTC",
+        "text": "-2d",
+        "day": "2026-12-25"
+      },
+      {
+        "now": "2026-12-27T23:59:59.000Z",
+        "timeZone": "UTC",
+        "text": "+2w",
+        "day": "2027-01-10"
+      },
+      {
+        "now": "2026-12-28T00:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "today",
+        "day": "2026-12-28"
+      },
+      {
+        "now": "2026-12-28T00:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "tomorrow",
+        "day": "2026-12-29"
+      },
+      {
+        "now": "2026-12-28T00:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "yesterday",
+        "day": "2026-12-27"
+      },
+      {
+        "now": "2026-12-28T00:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "fri",
+        "day": "2027-01-01"
+      },
+      {
+        "now": "2026-12-28T00:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "mon",
+        "day": "2027-01-04"
+      },
+      {
+        "now": "2026-12-28T00:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "+3d",
+        "day": "2026-12-31"
+      },
+      {
+        "now": "2026-12-28T00:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "-2d",
+        "day": "2026-12-26"
+      },
+      {
+        "now": "2026-12-28T00:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "+2w",
+        "day": "2027-01-11"
+      },
+      {
+        "now": "2026-03-08T06:59:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "today",
+        "day": "2026-03-08"
+      },
+      {
+        "now": "2026-03-08T06:59:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "tomorrow",
+        "day": "2026-03-09"
+      },
+      {
+        "now": "2026-03-08T06:59:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "yesterday",
+        "day": "2026-03-07"
+      },
+      {
+        "now": "2026-03-08T06:59:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "sun",
+        "day": "2026-03-15"
+      },
+      {
+        "now": "2026-03-08T06:59:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "+1d",
+        "day": "2026-03-09"
+      },
+      {
+        "now": "2026-03-08T06:59:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "+7d",
+        "day": "2026-03-15"
+      },
+      {
+        "now": "2026-03-08T06:59:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "+2w",
+        "day": "2026-03-22"
+      },
+      {
+        "now": "2026-03-08T07:00:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "today",
+        "day": "2026-03-08"
+      },
+      {
+        "now": "2026-03-08T07:00:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "tomorrow",
+        "day": "2026-03-09"
+      },
+      {
+        "now": "2026-03-08T07:00:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "yesterday",
+        "day": "2026-03-07"
+      },
+      {
+        "now": "2026-03-08T07:00:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "sun",
+        "day": "2026-03-15"
+      },
+      {
+        "now": "2026-03-08T07:00:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "+1d",
+        "day": "2026-03-09"
+      },
+      {
+        "now": "2026-03-08T07:00:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "+7d",
+        "day": "2026-03-15"
+      },
+      {
+        "now": "2026-03-08T07:00:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "+2w",
+        "day": "2026-03-22"
+      },
+      {
+        "now": "2026-03-09T03:59:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "today",
+        "day": "2026-03-08"
+      },
+      {
+        "now": "2026-03-09T03:59:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "tomorrow",
+        "day": "2026-03-09"
+      },
+      {
+        "now": "2026-03-09T03:59:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "yesterday",
+        "day": "2026-03-07"
+      },
+      {
+        "now": "2026-03-09T03:59:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "sun",
+        "day": "2026-03-15"
+      },
+      {
+        "now": "2026-03-09T03:59:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "+1d",
+        "day": "2026-03-09"
+      },
+      {
+        "now": "2026-03-09T03:59:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "+7d",
+        "day": "2026-03-15"
+      },
+      {
+        "now": "2026-03-09T03:59:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "+2w",
+        "day": "2026-03-22"
+      },
+      {
+        "now": "2026-03-09T04:00:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "today",
+        "day": "2026-03-09"
+      },
+      {
+        "now": "2026-03-09T04:00:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "tomorrow",
+        "day": "2026-03-10"
+      },
+      {
+        "now": "2026-03-09T04:00:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "yesterday",
+        "day": "2026-03-08"
+      },
+      {
+        "now": "2026-03-09T04:00:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "sun",
+        "day": "2026-03-15"
+      },
+      {
+        "now": "2026-03-09T04:00:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "+1d",
+        "day": "2026-03-10"
+      },
+      {
+        "now": "2026-03-09T04:00:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "+7d",
+        "day": "2026-03-16"
+      },
+      {
+        "now": "2026-03-09T04:00:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "+2w",
+        "day": "2026-03-23"
+      },
+      {
+        "now": "2026-11-01T03:59:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "today",
+        "day": "2026-10-31"
+      },
+      {
+        "now": "2026-11-01T03:59:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "tomorrow",
+        "day": "2026-11-01"
+      },
+      {
+        "now": "2026-11-01T03:59:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "yesterday",
+        "day": "2026-10-30"
+      },
+      {
+        "now": "2026-11-01T03:59:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "sun",
+        "day": "2026-11-01"
+      },
+      {
+        "now": "2026-11-01T03:59:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "+1d",
+        "day": "2026-11-01"
+      },
+      {
+        "now": "2026-11-01T03:59:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "+7d",
+        "day": "2026-11-07"
+      },
+      {
+        "now": "2026-11-01T03:59:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "+2w",
+        "day": "2026-11-14"
+      },
+      {
+        "now": "2026-11-01T04:59:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "today",
+        "day": "2026-11-01"
+      },
+      {
+        "now": "2026-11-01T04:59:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "tomorrow",
+        "day": "2026-11-02"
+      },
+      {
+        "now": "2026-11-01T04:59:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "yesterday",
+        "day": "2026-10-31"
+      },
+      {
+        "now": "2026-11-01T04:59:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "sun",
+        "day": "2026-11-08"
+      },
+      {
+        "now": "2026-11-01T04:59:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "+1d",
+        "day": "2026-11-02"
+      },
+      {
+        "now": "2026-11-01T04:59:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "+7d",
+        "day": "2026-11-08"
+      },
+      {
+        "now": "2026-11-01T04:59:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "+2w",
+        "day": "2026-11-15"
+      },
+      {
+        "now": "2026-11-02T04:59:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "today",
+        "day": "2026-11-01"
+      },
+      {
+        "now": "2026-11-02T04:59:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "tomorrow",
+        "day": "2026-11-02"
+      },
+      {
+        "now": "2026-11-02T04:59:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "yesterday",
+        "day": "2026-10-31"
+      },
+      {
+        "now": "2026-11-02T04:59:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "sun",
+        "day": "2026-11-08"
+      },
+      {
+        "now": "2026-11-02T04:59:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "+1d",
+        "day": "2026-11-02"
+      },
+      {
+        "now": "2026-11-02T04:59:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "+7d",
+        "day": "2026-11-08"
+      },
+      {
+        "now": "2026-11-02T04:59:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "+2w",
+        "day": "2026-11-15"
+      },
+      {
+        "now": "2026-11-02T05:00:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "today",
+        "day": "2026-11-02"
+      },
+      {
+        "now": "2026-11-02T05:00:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "tomorrow",
+        "day": "2026-11-03"
+      },
+      {
+        "now": "2026-11-02T05:00:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "yesterday",
+        "day": "2026-11-01"
+      },
+      {
+        "now": "2026-11-02T05:00:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "sun",
+        "day": "2026-11-08"
+      },
+      {
+        "now": "2026-11-02T05:00:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "+1d",
+        "day": "2026-11-03"
+      },
+      {
+        "now": "2026-11-02T05:00:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "+7d",
+        "day": "2026-11-09"
+      },
+      {
+        "now": "2026-11-02T05:00:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "+2w",
+        "day": "2026-11-16"
+      },
+      {
+        "now": "2026-03-28T21:59:00.000Z",
+        "timeZone": "Europe/Chisinau",
+        "text": "today",
+        "day": "2026-03-28"
+      },
+      {
+        "now": "2026-03-28T21:59:00.000Z",
+        "timeZone": "Europe/Chisinau",
+        "text": "tomorrow",
+        "day": "2026-03-29"
+      },
+      {
+        "now": "2026-03-28T21:59:00.000Z",
+        "timeZone": "Europe/Chisinau",
+        "text": "yesterday",
+        "day": "2026-03-27"
+      },
+      {
+        "now": "2026-03-28T21:59:00.000Z",
+        "timeZone": "Europe/Chisinau",
+        "text": "sun",
+        "day": "2026-03-29"
+      },
+      {
+        "now": "2026-03-28T21:59:00.000Z",
+        "timeZone": "Europe/Chisinau",
+        "text": "+1d",
+        "day": "2026-03-29"
+      },
+      {
+        "now": "2026-03-28T21:59:00.000Z",
+        "timeZone": "Europe/Chisinau",
+        "text": "+7d",
+        "day": "2026-04-04"
+      },
+      {
+        "now": "2026-03-28T21:59:00.000Z",
+        "timeZone": "Europe/Chisinau",
+        "text": "+2w",
+        "day": "2026-04-11"
+      },
+      {
+        "now": "2026-03-28T22:00:00.000Z",
+        "timeZone": "Europe/Chisinau",
+        "text": "today",
+        "day": "2026-03-29"
+      },
+      {
+        "now": "2026-03-28T22:00:00.000Z",
+        "timeZone": "Europe/Chisinau",
+        "text": "tomorrow",
+        "day": "2026-03-30"
+      },
+      {
+        "now": "2026-03-28T22:00:00.000Z",
+        "timeZone": "Europe/Chisinau",
+        "text": "yesterday",
+        "day": "2026-03-28"
+      },
+      {
+        "now": "2026-03-28T22:00:00.000Z",
+        "timeZone": "Europe/Chisinau",
+        "text": "sun",
+        "day": "2026-04-05"
+      },
+      {
+        "now": "2026-03-28T22:00:00.000Z",
+        "timeZone": "Europe/Chisinau",
+        "text": "+1d",
+        "day": "2026-03-30"
+      },
+      {
+        "now": "2026-03-28T22:00:00.000Z",
+        "timeZone": "Europe/Chisinau",
+        "text": "+7d",
+        "day": "2026-04-05"
+      },
+      {
+        "now": "2026-03-28T22:00:00.000Z",
+        "timeZone": "Europe/Chisinau",
+        "text": "+2w",
+        "day": "2026-04-12"
+      },
+      {
+        "now": "2026-10-24T20:59:00.000Z",
+        "timeZone": "Europe/Chisinau",
+        "text": "today",
+        "day": "2026-10-24"
+      },
+      {
+        "now": "2026-10-24T20:59:00.000Z",
+        "timeZone": "Europe/Chisinau",
+        "text": "tomorrow",
+        "day": "2026-10-25"
+      },
+      {
+        "now": "2026-10-24T20:59:00.000Z",
+        "timeZone": "Europe/Chisinau",
+        "text": "yesterday",
+        "day": "2026-10-23"
+      },
+      {
+        "now": "2026-10-24T20:59:00.000Z",
+        "timeZone": "Europe/Chisinau",
+        "text": "sun",
+        "day": "2026-10-25"
+      },
+      {
+        "now": "2026-10-24T20:59:00.000Z",
+        "timeZone": "Europe/Chisinau",
+        "text": "+1d",
+        "day": "2026-10-25"
+      },
+      {
+        "now": "2026-10-24T20:59:00.000Z",
+        "timeZone": "Europe/Chisinau",
+        "text": "+7d",
+        "day": "2026-10-31"
+      },
+      {
+        "now": "2026-10-24T20:59:00.000Z",
+        "timeZone": "Europe/Chisinau",
+        "text": "+2w",
+        "day": "2026-11-07"
+      },
+      {
+        "now": "2026-10-24T21:00:00.000Z",
+        "timeZone": "Europe/Chisinau",
+        "text": "today",
+        "day": "2026-10-25"
+      },
+      {
+        "now": "2026-10-24T21:00:00.000Z",
+        "timeZone": "Europe/Chisinau",
+        "text": "tomorrow",
+        "day": "2026-10-26"
+      },
+      {
+        "now": "2026-10-24T21:00:00.000Z",
+        "timeZone": "Europe/Chisinau",
+        "text": "yesterday",
+        "day": "2026-10-24"
+      },
+      {
+        "now": "2026-10-24T21:00:00.000Z",
+        "timeZone": "Europe/Chisinau",
+        "text": "sun",
+        "day": "2026-11-01"
+      },
+      {
+        "now": "2026-10-24T21:00:00.000Z",
+        "timeZone": "Europe/Chisinau",
+        "text": "+1d",
+        "day": "2026-10-26"
+      },
+      {
+        "now": "2026-10-24T21:00:00.000Z",
+        "timeZone": "Europe/Chisinau",
+        "text": "+7d",
+        "day": "2026-11-01"
+      },
+      {
+        "now": "2026-10-24T21:00:00.000Z",
+        "timeZone": "Europe/Chisinau",
+        "text": "+2w",
+        "day": "2026-11-08"
+      },
+      {
+        "now": "2026-04-04T12:59:00.000Z",
+        "timeZone": "Australia/Sydney",
+        "text": "today",
+        "day": "2026-04-04"
+      },
+      {
+        "now": "2026-04-04T12:59:00.000Z",
+        "timeZone": "Australia/Sydney",
+        "text": "tomorrow",
+        "day": "2026-04-05"
+      },
+      {
+        "now": "2026-04-04T12:59:00.000Z",
+        "timeZone": "Australia/Sydney",
+        "text": "yesterday",
+        "day": "2026-04-03"
+      },
+      {
+        "now": "2026-04-04T12:59:00.000Z",
+        "timeZone": "Australia/Sydney",
+        "text": "sun",
+        "day": "2026-04-05"
+      },
+      {
+        "now": "2026-04-04T12:59:00.000Z",
+        "timeZone": "Australia/Sydney",
+        "text": "+1d",
+        "day": "2026-04-05"
+      },
+      {
+        "now": "2026-04-04T12:59:00.000Z",
+        "timeZone": "Australia/Sydney",
+        "text": "+7d",
+        "day": "2026-04-11"
+      },
+      {
+        "now": "2026-04-04T12:59:00.000Z",
+        "timeZone": "Australia/Sydney",
+        "text": "+2w",
+        "day": "2026-04-18"
+      },
+      {
+        "now": "2026-04-04T13:00:00.000Z",
+        "timeZone": "Australia/Sydney",
+        "text": "today",
+        "day": "2026-04-05"
+      },
+      {
+        "now": "2026-04-04T13:00:00.000Z",
+        "timeZone": "Australia/Sydney",
+        "text": "tomorrow",
+        "day": "2026-04-06"
+      },
+      {
+        "now": "2026-04-04T13:00:00.000Z",
+        "timeZone": "Australia/Sydney",
+        "text": "yesterday",
+        "day": "2026-04-04"
+      },
+      {
+        "now": "2026-04-04T13:00:00.000Z",
+        "timeZone": "Australia/Sydney",
+        "text": "sun",
+        "day": "2026-04-12"
+      },
+      {
+        "now": "2026-04-04T13:00:00.000Z",
+        "timeZone": "Australia/Sydney",
+        "text": "+1d",
+        "day": "2026-04-06"
+      },
+      {
+        "now": "2026-04-04T13:00:00.000Z",
+        "timeZone": "Australia/Sydney",
+        "text": "+7d",
+        "day": "2026-04-12"
+      },
+      {
+        "now": "2026-04-04T13:00:00.000Z",
+        "timeZone": "Australia/Sydney",
+        "text": "+2w",
+        "day": "2026-04-19"
+      },
+      {
+        "now": "2026-03-07T12:00:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "+3d",
+        "day": "2026-03-10"
+      },
+      {
+        "now": "2026-10-30T12:00:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "+3d",
+        "day": "2026-11-02"
+      },
+      {
+        "now": "2028-02-28T12:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "tomorrow",
+        "day": "2028-02-29"
+      },
+      {
+        "now": "2028-02-28T12:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "+2d",
+        "day": "2028-03-01"
+      },
+      {
+        "now": "2026-02-28T12:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "tomorrow",
+        "day": "2026-03-01"
+      },
+      {
+        "now": "2026-12-31T12:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "tomorrow",
+        "day": "2027-01-01"
+      },
+      {
+        "now": "2026-01-01T00:30:00.000Z",
+        "timeZone": "UTC",
+        "text": "yesterday",
+        "day": "2025-12-31"
+      },
+      {
+        "now": "2026-12-31T12:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "+1w",
+        "day": "2027-01-07"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "2026-12-30",
+        "day": "2026-12-30"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "Pacific/Kiritimati",
+        "text": "2026-12-30",
+        "day": "2026-12-30"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "2026-12-30",
+        "day": "2026-12-30"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "2026-12-30T08:15",
+        "day": "2026-12-30"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "Pacific/Kiritimati",
+        "text": "2026-12-30T08:15",
+        "day": "2026-12-30"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "2026-12-30T08:15",
+        "day": "2026-12-30"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "2026-12-30T23:15-08:00",
+        "day": "2026-12-30"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "Pacific/Kiritimati",
+        "text": "2026-12-30T23:15-08:00",
+        "day": "2026-12-30"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "2026-12-30T23:15-08:00",
+        "day": "2026-12-30"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "2026-12-30T00:30:00+14:00",
+        "day": "2026-12-30"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "Pacific/Kiritimati",
+        "text": "2026-12-30T00:30:00+14:00",
+        "day": "2026-12-30"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "2026-12-30T00:30:00+14:00",
+        "day": "2026-12-30"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "2026-12-30 08:15:30",
+        "day": "2026-12-30"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "Pacific/Kiritimati",
+        "text": "2026-12-30 08:15:30",
+        "day": "2026-12-30"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "2026-12-30 08:15:30",
+        "day": "2026-12-30"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "2026-12-30T23:59:59.999Z",
+        "day": "2026-12-30"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "Pacific/Kiritimati",
+        "text": "2026-12-30T23:59:59.999Z",
+        "day": "2026-12-30"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "2026-12-30T23:59:59.999Z",
+        "day": "2026-12-30"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "2026-12-30T00:00:00.000Z",
+        "day": "2026-12-30"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "Pacific/Kiritimati",
+        "text": "2026-12-30T00:00:00.000Z",
+        "day": "2026-12-30"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "2026-12-30T00:00:00.000Z",
+        "day": "2026-12-30"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "  2026-12-30  ",
+        "day": "2026-12-30"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "Pacific/Kiritimati",
+        "text": "  2026-12-30  ",
+        "day": "2026-12-30"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "  2026-12-30  ",
+        "day": "2026-12-30"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "2028-02-29",
+        "day": "2028-02-29"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "Pacific/Kiritimati",
+        "text": "2028-02-29",
+        "day": "2028-02-29"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "2028-02-29",
+        "day": "2028-02-29"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "0001-01-01",
+        "day": "0001-01-01"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "Pacific/Kiritimati",
+        "text": "0001-01-01",
+        "day": "0001-01-01"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "America/New_York",
+        "text": "0001-01-01",
+        "day": "0001-01-01"
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "2026-02-31",
+        "error": true
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "2026-02-29",
+        "error": true
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "2026-04-31",
+        "error": true
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "2026-13-01",
+        "error": true
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "2026-00-10",
+        "error": true
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "2026-12-00",
+        "error": true
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "2026-12-32",
+        "error": true
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "2026-12-30T24:00",
+        "error": true
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "2026-12-30T10:60",
+        "error": true
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "2026-12-30T",
+        "error": true
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "30/12/2026",
+        "error": true
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "2026/12/30",
+        "error": true
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "12-30-2026",
+        "error": true
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "2026-1-5",
+        "error": true
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "20261230",
+        "error": true
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "2026-12-30Tgarbage",
+        "error": true
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "2026-12-30T08:15+25:00",
+        "error": true
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "none",
+        "error": true
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "clear",
+        "error": true
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "-",
+        "error": true
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "None",
+        "error": true
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "CLEAR",
+        "error": true
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": " - ",
+        "error": true
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "",
+        "error": true
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "   ",
+        "error": true
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "nothing",
+        "error": true
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "soon",
+        "error": true
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "next week",
+        "error": true
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "someday",
+        "error": true
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "tomorow",
+        "error": true
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "mon day",
+        "error": true
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "fri,",
+        "error": true
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "today tomorrow",
+        "error": true
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "now",
+        "error": true
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "null",
+        "error": true
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "0",
+        "error": true
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "1",
+        "error": true
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "3d",
+        "error": true
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "end of month",
+        "error": true
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "tomorrow!",
+        "error": true
+      },
+      {
+        "now": "2026-12-27T10:00:00.000Z",
+        "timeZone": "UTC",
+        "text": "@fri",
+        "error": true
+      }
+    ]
   }
 }

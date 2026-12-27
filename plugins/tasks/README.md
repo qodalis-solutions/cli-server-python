@@ -67,7 +67,7 @@ All under `/api/v1/qcli/tasks`. Lists are `{ items, total }` with `page`/`size` 
 | `PUT/DELETE /tasks/{ref}/watch` | viewer | Watching (the reporter and assignees watch automatically) |
 | `GET /my-work` | use | The caller's work (`assigned`, `due` (today plus 3 days, and every overdue one), `mentioned`, `watching` and kinds other plugins add) |
 | `GET /people?project=` | viewer | Who may be assigned and mentioned in the project: for a project that is not private every enabled account with `tasks:use` or `tasks:admin`, for a private one its members (users and groups) and the accounts with `tasks:admin`; `q` filters by name; paged |
-| `GET /my-work/count` | use | Counts only, for a menu badge: `{ total, totals, unavailable }`; `total` is what is waiting on the person (assigned, mentioned and every kind of the providers; `due` is part of `assigned`, `watching` is for information); cached 10 seconds per person, dropped by any task write and by the person's own reading of mentions |
+| `GET /my-work/count` | use | Counts only, for a menu badge: `{ total, totals, unavailable, timeZone, today }` (`timeZone` is the tasks time zone, `today` its calendar day `YYYY-MM-DD`, never cached); `total` is what is waiting on the person (assigned, mentioned and every kind of the providers; `due` is part of `assigned`, `watching` is for information); cached 10 seconds per person, dropped by any task write and by the person's own reading of mentions |
 | `POST /my-work/mentions/read` | use | `{ refs: ["RB-42", ...] }` (task refs or ids; a task the caller cannot see is skipped; `ids` is the old name of `refs`) or `{ "all": true }` (`{ "ids": "all" }` too); answers `{ marked, mentioned }`: `marked` is the number of the caller's own mentions that changed (a task they cannot see, a deleted one or one already read counts for nothing), `mentioned` what is still unread. This is the only way a mention becomes read: **a read never writes**, so `GET /tasks/{ref}`, `tasks_get`, `todo show` and the lookups of the commands leave the mentions as they are (the Console's task drawer calls this for the task it opens) |
 
 A body field the API does not know is ignored (a client may send back what it read). `PUT /tasks/{ref}` also takes `addAssignees`, `removeAssignees`, `addLabels` and `removeLabels` (people and labels by id or name; the final lists are worked out from the task as it is, a full `assignees` or `labels` in the same body wins), and `GET /tasks` takes `category=open` (every status that is not `done`).
@@ -102,8 +102,12 @@ permissions) is read through the server cache too: 30 seconds in the memory of e
 A due date is a **calendar day**, not an instant (`dueAt` has no time of day in this version). Every input (routes, bulk, the `todo`
 commands, the MCP tools, flow steps) takes `YYYY-MM-DD` or an ISO date-time and keeps only the date part exactly as written
 (`2026-12-30T23:15-08:00` is 30 December); it is stored and answered as `YYYY-MM-DDT00:00:00.000Z`, which names the day, so
-everyone sees the same day whatever their time zone. The relative words of the commands and tools (`today`, `tomorrow`, a weekday,
-`+3d`) are counted from today in the **tasks time zone**.
+everyone sees the same day whatever their time zone. `dueAt` also takes words, in the routes (`POST /tasks`, `PUT /tasks/{ref}`, bulk), the
+MCP tools and the commands alike, ignoring case and surrounding spaces: `today`, `tomorrow`, `yesterday`, a day of the week (`fri`,
+`friday`: the next one after today, so on a Friday it is in 7 days) and an offset `+3d`, `-2d`, `+2w` (up to 4 digits). They are counted
+from today in the **tasks time zone** by the service, which answers the resolved day. `null` clears the date; `none`, `clear` and `-` are
+only the command line's words for it (the commands turn them into `null`) and the API refuses them, like any other text that is not a
+date, with 400 `invalid_field` on `dueAt`.
 
 "Today" is the calendar day in the tasks time zone, for every judgement of the plugin: a task is **overdue** when its day is
 before today and its status is not done (a task due today is not overdue); `due=today` is the day equal to today; `due=week` is
@@ -195,7 +199,7 @@ four reads are annotated `readOnlyHint: true`; the four writes are not, so the s
 `QCLI_READ_ONLY`) hides and refuses them. Schemas carry the limits (title 300, description and comment 50000, 20 assignees, 10
 labels, page size 1-100). People, labels and the status are written by name; `tasks_update` takes `expectedVersion` to fail with a
 conflict when someone changed the task meanwhile, and `tasks_move` takes `before` / `after` for a place in the column.
-`tasks_projects` lists each project's statuses and labels, the names a write takes. A tool reads like the routes: `tasks_get` does not read the caller's mentions. A date is `YYYY-MM-DD`, an ISO date-time (its date part counts), `today`, `tomorrow`, a weekday or `+3d`, counted in the tasks time zone. The `todo` commands are **not** offered as MCP tools next to these (the server's commands provider skips a command that sets `expose_to_mcp = False`), so there is no delete over MCP. A scoped API token (`qcli_pat_…`) that lacks `tasks:use` is refused by every tool, though its owner holds it.
+`tasks_projects` lists each project's statuses and labels, the names a write takes. A tool reads like the routes: `tasks_get` does not read the caller's mentions. A date is `YYYY-MM-DD`, an ISO date-time (its date part counts), `today`, `tomorrow`, `yesterday`, a weekday or `+3d`/`-2d`/`+2w`, counted in the tasks time zone; `tasks_update` clears `dueAt` with `null` (`none` is refused). The `todo` commands are **not** offered as MCP tools next to these (the server's commands provider skips a command that sets `expose_to_mcp = False`), so there is no delete over MCP. A scoped API token (`qcli_pat_…`) that lacks `tasks:use` is refused by every tool, though its owner holds it.
 
 ## Other plugins
 
