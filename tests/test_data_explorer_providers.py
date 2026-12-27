@@ -1,9 +1,10 @@
 """Tests for the 5 new data explorer providers.
 
-All five providers depend on third-party database drivers (redis, elasticsearch,
-pymssql, asyncpg, aiomysql) that are not installed in the test environment.
-We mock those modules at the sys.modules level before importing the providers,
-so we can test everything that does NOT require a live database connection:
+The providers depend on third-party database drivers (redis, elasticsearch,
+pymssql, asyncpg, aiomysql).  A driver that is not installed is replaced by a mock at the
+sys.modules level before the providers are imported (an installed one is left alone, so the
+workbench tests of the same run use the real drivers), so we can test everything that does NOT
+require a live database connection:
   - instantiation and attribute assignment
   - language / interface contract
   - module-level parsing utilities (_parse_connection_string, _normalise_result,
@@ -35,8 +36,18 @@ _MOCK_MODULES = [
     "asyncpg",
     "aiomysql",
 ]
+import importlib.util as _util
+
+
+def _installed(name: str) -> bool:
+    try:
+        return _util.find_spec(name) is not None
+    except (ImportError, ValueError):
+        return False
+
+
 for _mod in _MOCK_MODULES:
-    if _mod not in sys.modules:
+    if _mod not in sys.modules and not _installed(_mod):
         sys.modules[_mod] = MagicMock()
 
 # ---------------------------------------------------------------------------
@@ -67,9 +78,6 @@ from qodalis_cli_data_explorer_redis import RedisDataExplorerProvider  # noqa: E
 from qodalis_cli_data_explorer_redis.redis_provider import (  # noqa: E402
     _close,
     _ALLOWED_COMMANDS,
-    _LIST_COMMANDS,
-    _PAIR_LIST_COMMANDS,
-    _SCALAR_COMMANDS,
     _decode,
     _normalise_result,
     _parse_command_args,
@@ -377,94 +385,43 @@ class TestDecode:
     def test_none_unchanged(self) -> None:
         assert _decode(None) is None
 
-    def test_invalid_utf8_replaced(self) -> None:
-        result = _decode(b"\xff\xfe")
-        assert isinstance(result, str)
+    def test_invalid_utf8_stays_bytes(self) -> None:
+        # A value that is not text must not reach the client as replacement characters: the engine sends bytes as {$binary}
+        assert _decode(b"\xff\xfe") == b"\xff\xfe"
 
 
 class TestNormaliseResult:
-    """Unit-tests for _normalise_result — pure logic, no Redis connection."""
-
-    # --- HGETALL (pair list) ---
+    """Unit-tests for normalize_result: pure logic, no Redis connection.  The shapes are the Node provider's."""
 
     def test_hgetall_dict_form(self) -> None:
-        cols, rows = _normalise_result("HGETALL", {"field1": "v1", "field2": "v2"})
+        cols, rows = _normalise_result("HGETALL", ["u"], {"field1": "v1", "field2": "v2"})
         assert cols == ["field", "value"]
         assert ["field1", "v1"] in rows
         assert ["field2", "v2"] in rows
 
     def test_hgetall_alternating_list_form(self) -> None:
-        cols, rows = _normalise_result("HGETALL", ["f1", "v1", "f2", "v2"])
+        cols, rows = _normalise_result("HGETALL", ["u"], ["f1", "v1", "f2", "v2"])
         assert cols == ["field", "value"]
         assert rows == [["f1", "v1"], ["f2", "v2"]]
 
-    def test_hgetall_scalar_fallback(self) -> None:
-        # If somehow a non-dict, non-list value comes back
-        cols, rows = _normalise_result("HGETALL", "unexpected")
-        assert cols == ["value"]
-        assert rows == [["unexpected"]]
+    def test_keys_returns_one_key_column(self) -> None:
+        assert _normalise_result("KEYS", ["*"], ["key1", "key2"]) == (["key"], [["key1"], ["key2"]])
 
-    # --- LIST commands ---
+    def test_smembers_returns_member_column(self) -> None:
+        assert _normalise_result("SMEMBERS", ["s"], ["a", "b"]) == (["member"], [["a"], ["b"]])
 
-    def test_keys_returns_single_column(self) -> None:
-        cols, rows = _normalise_result("KEYS", ["key1", "key2", "key3"])
-        assert cols == ["value"]
-        assert rows == [["key1"], ["key2"], ["key3"]]
+    def test_lrange_returns_index_and_value(self) -> None:
+        assert _normalise_result("LRANGE", ["l", "0", "-1"], ["a", "b"]) == (["index", "value"], [[0, "a"], [1, "b"]])
 
-    def test_smembers_returns_single_column(self) -> None:
-        cols, rows = _normalise_result("SMEMBERS", ["member1", "member2"])
-        assert cols == ["value"]
-        assert len(rows) == 2
+    def test_get_answers_the_key_and_its_value(self) -> None:
+        assert _normalise_result("GET", ["greeting"], "hello") == (["key", "value"], [["greeting", "hello"]])
 
-    def test_lrange_returns_single_column(self) -> None:
-        cols, rows = _normalise_result("LRANGE", ["a", "b", "c"])
-        assert cols == ["value"]
-        assert rows == [["a"], ["b"], ["c"]]
+    def test_dbsize_and_ping_answer_property_rows(self) -> None:
+        assert _normalise_result("DBSIZE", [], 42) == (["property", "value"], [["dbsize", 42]])
+        assert _normalise_result("PING", [], "PONG") == (["property", "value"], [["response", "PONG"]])
 
-    def test_list_command_with_scalar_value(self) -> None:
-        # Edge case: a list command receiving a scalar
-        cols, rows = _normalise_result("KEYS", "single_value")
-        assert cols == ["value"]
-        assert rows == [["single_value"]]
-
-    # --- SCALAR commands ---
-
-    def test_get_returns_single_row(self) -> None:
-        cols, rows = _normalise_result("GET", "myvalue")
-        assert cols == ["value"]
-        assert rows == [["myvalue"]]
-
-    def test_dbsize_returns_integer(self) -> None:
-        cols, rows = _normalise_result("DBSIZE", 42)
-        assert cols == ["value"]
-        assert rows == [[42]]
-
-    def test_ping_decodes_bytes(self) -> None:
-        # bytes should be decoded by _decode before normalisation
-        cols, rows = _normalise_result("PING", b"PONG")
-        assert cols == ["value"]
-        assert rows == [["PONG"]]
-
-    def test_exists_returns_integer(self) -> None:
-        cols, rows = _normalise_result("EXISTS", 1)
-        assert rows == [[1]]
-
-    # --- Generic fallback ---
-
-    def test_unknown_command_str_fallback(self) -> None:
-        cols, rows = _normalise_result("SOMECOMMAND", "rawval")
-        assert cols == ["value"]
-        assert rows == [["rawval"]]
-
-    def test_unknown_command_list_fallback(self) -> None:
-        cols, rows = _normalise_result("SOMECOMMAND", ["x", "y"])
-        assert cols == ["value"]
-        assert rows == [["x"], ["y"]]
-
-    def test_unknown_command_dict_fallback(self) -> None:
-        cols, rows = _normalise_result("SOMECOMMAND", {"a": 1, "b": 2})
-        assert set(cols) == {"a", "b"}
-        assert len(rows) == 1
+    def test_unknown_command_falls_back_to_key_and_value(self) -> None:
+        assert _normalise_result("SOMECOMMAND", ["k"], "rawval") == (["key", "value"], [["k", "rawval"]])
 
 
 # ===========================================================================

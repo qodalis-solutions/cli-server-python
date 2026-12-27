@@ -55,19 +55,40 @@ class FakePgStatement:
     def get_attributes(self) -> list[Any]:
         attr = MagicMock()
         attr.name = "id"
+        attr.type.oid = 23
         return [attr]
+
+    def get_parameters(self) -> list[Any]:
+        return []
 
     async def fetch(self, *values: Any) -> list[Any]:
         self._log.append(("fetch", values))
-        return [[1]]
+        return [{"id": 1}]
+
+
+class FakePgTransaction:
+    def __init__(self, log: list[Any], readonly: bool) -> None:
+        self.log, self.readonly = log, readonly
+
+    async def start(self) -> None:
+        self.log.append(("execute", "BEGIN READ ONLY" if self.readonly else "BEGIN"))
+
+    async def commit(self) -> None:
+        self.log.append(("execute", "COMMIT"))
+
+    async def rollback(self) -> None:
+        self.log.append(("execute", "ROLLBACK"))
 
 
 class FakePgConnection:
     def __init__(self, log: list[Any]) -> None:
         self.log = log
 
-    async def execute(self, text: str) -> None:
-        self.log.append(("execute", text))
+    def transaction(self, readonly: bool = False) -> FakePgTransaction:
+        return FakePgTransaction(self.log, readonly)
+
+    async def fetchval(self, text: str, *values: Any) -> None:
+        self.log.append(("set_config", values[0]))
 
     async def prepare(self, text: str) -> FakePgStatement:
         self.log.append(("prepare", text))
@@ -84,7 +105,11 @@ def pg(monkeypatch) -> list[Any]:
     async def connect(_: str) -> FakePgConnection:
         return FakePgConnection(log)
 
+    async def no_init(_conn: Any) -> None:
+        return None
+
     monkeypatch.setattr(pg_mod, "asyncpg", MagicMock(connect=connect))
+    monkeypatch.setattr(pg_mod, "_init_connection", no_init)
     return log
 
 
@@ -98,6 +123,7 @@ class TestPostgres:
         assert result.success and result.rows == [[1]]
         assert pg == [
             ("execute", "BEGIN READ ONLY"),
+            ("set_config", "statement_timeout"),
             ("prepare", "SELECT id FROM t WHERE a = $1 AND id IN ($2, $3) AND d >= $4 AND b = $1"),
             ("fetch", ("x", 1, 2, frm)),
             ("execute", "ROLLBACK"),
@@ -131,8 +157,9 @@ class TestPostgres:
 class FakeMysqlCursor:
     def __init__(self, log: list[Any]) -> None:
         self.log = log
-        self.description = [("id",)]
+        self.description = [("id", 3)]
         self.rowcount = 1
+        self._result = None
 
     async def __aenter__(self) -> "FakeMysqlCursor":
         return self
@@ -140,38 +167,44 @@ class FakeMysqlCursor:
     async def __aexit__(self, *_: Any) -> None:
         return None
 
+    def __await__(self) -> Any:
+        async def me() -> "FakeMysqlCursor":
+            return self
+
+        return me().__await__()
+
     async def execute(self, query: str, args: Any = None) -> None:
         self.log.append(("execute", query, args))
 
     async def fetchall(self) -> list[Any]:
         return [(1,)]
 
+    async def fetchmany(self, count: int) -> list[Any]:
+        return [(1,)]
+
 
 class FakeMysqlConnection:
     def __init__(self, log: list[Any]) -> None:
         self.log = log
+        self.client_flag = 0
 
-    def cursor(self) -> FakeMysqlCursor:
+    def cursor(self, _cls: Any = None) -> FakeMysqlCursor:
         return FakeMysqlCursor(self.log)
 
-    async def rollback(self) -> None:
-        self.log.append(("rollback",))
+    async def _connect(self) -> None:
+        return None
 
-    async def commit(self) -> None:
-        self.log.append(("commit",))
+    async def ensure_closed(self) -> None:
+        self.log.append(("close",))
 
     def close(self) -> None:
-        self.log.append(("close",))
+        self.log.append(("drop",))
 
 
 @pytest.fixture()
 def mysql(monkeypatch) -> list[Any]:
     log: list[Any] = []
-
-    async def connect(**_: Any) -> FakeMysqlConnection:
-        return FakeMysqlConnection(log)
-
-    monkeypatch.setattr(mysql_mod, "aiomysql", MagicMock(connect=connect))
+    monkeypatch.setattr(mysql_mod.aiomysql, "Connection", lambda **_: FakeMysqlConnection(log))
     return log
 
 
@@ -204,12 +237,17 @@ class FakeMssqlCursor:
         self.log = log
         self.description = [("id",)]
         self.rowcount = 1
+        self._describe = False
 
-    def execute(self, query: str, args: Any = ()) -> None:
-        self.log.append(("execute", query, args))
+    def execute(self, query: str, args: Any = None) -> None:
+        self._describe = "dm_exec_describe_first_result_set" in query
+        self.log.append(("execute", query, () if args is None else args))
 
     def fetchall(self) -> list[Any]:
-        return [(1,)]
+        return [("int",)] if self._describe else [(1,)]
+
+    def nextset(self) -> None:
+        return None
 
 
 class FakeMssqlConnection:
@@ -219,12 +257,6 @@ class FakeMssqlConnection:
     def cursor(self) -> FakeMssqlCursor:
         return FakeMssqlCursor(self.log)
 
-    def rollback(self) -> None:
-        self.log.append(("rollback",))
-
-    def commit(self) -> None:
-        self.log.append(("commit",))
-
     def close(self) -> None:
         self.log.append(("close",))
 
@@ -232,7 +264,7 @@ class FakeMssqlConnection:
 @pytest.fixture()
 def mssql(monkeypatch) -> list[Any]:
     log: list[Any] = []
-    monkeypatch.setattr(mssql_mod.MssqlDataExplorerProvider, "_connect", lambda self: FakeMssqlConnection(log))
+    monkeypatch.setattr(mssql_mod.MssqlDataExplorerProvider, "_connect", lambda self, timeout_seconds=0: FakeMssqlConnection(log))
     return log
 
 
@@ -240,22 +272,22 @@ class TestMssql:
     def make(self) -> Any:
         return mssql_mod.MssqlDataExplorerProvider("Server=h;Database=d;User Id=u;Password=p")
 
-    def test_sync_path_passes_the_values_by_name_in_the_read_only_run_too(self, mssql) -> None:
-        result = self.make()._execute_sync(context(
+    async def test_passes_the_values_by_name_in_the_read_only_run_too(self, mssql) -> None:
+        result = await self.make().execute_async(context(
             "SELECT @@ROWCOUNT, id FROM t WHERE a = @a AND id IN (@ids) AND n LIKE 'x%'", {"a": "x", "ids": [1, 2]}, True,
         ))
         assert result.success
         assert ("execute", "SELECT @@ROWCOUNT, id FROM t WHERE a = %(a)s AND id IN (%(ids_0)s, %(ids_1)s) AND n LIKE 'x%%'",
                 {"a": "x", "ids_0": 1, "ids_1": 2}) in mssql
-        assert ("rollback",) in mssql
+        assert ("execute", "IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION", ()) in mssql
 
-    def test_a_missing_parameter_answers_its_code_without_connecting(self, mssql) -> None:
-        result = self.make()._execute_sync(context("SELECT @a", {"b": 1}))
+    async def test_a_missing_parameter_answers_its_code_without_connecting(self, mssql) -> None:
+        result = await self.make().execute_async(context("SELECT @a", {"b": 1}))
         assert result.error_code == "missing_parameter"
         assert mssql == []
 
-    def test_a_query_without_parameters_runs_as_it_is(self, mssql) -> None:
-        self.make()._execute_sync(context("SELECT @@version", {}))
+    async def test_a_query_without_parameters_runs_as_it_is(self, mssql) -> None:
+        await self.make().execute_async(context("SELECT @@version", {}))
         assert ("execute", "SELECT @@version", ()) in mssql
 
 

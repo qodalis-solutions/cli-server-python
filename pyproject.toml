@@ -54,6 +54,9 @@ test = [
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+markers = [
+    "slow: the hostile-input timing tests of the data explorer policy (a few minutes); CI runs them, `pytest -m \"not slow\"` skips them",
+]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/qodalis_cli"]
