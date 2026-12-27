@@ -1711,6 +1711,7 @@ pip install -e packages/abstractions/ -e plugins/filesystem/ -e plugins/filesyst
     -e plugins/jobs/ -e plugins/content/ -e plugins/reports/ -e plugins/reports-xlsx/ -e plugins/reports-pdf/ -e plugins/messaging/ -e plugins/audit/ -e plugins/users/ -e plugins/identity/ -e plugins/identity-github/ -e plugins/admin/ -e plugins/config-redis/
 pip install -e ".[test]"
 pytest tests/ plugins/aws/tests/ plugins/config-redis/tests/   # the suite CI runs (QCLI_TEST_REDIS adds a real Redis)
+# The data explorer's wall-clock ratio tests run locally; where CI is set they only check that each input completes (under 60 s): DX_TIMING=1 asserts the ratios there too.
 ```
 
 Run the demo server (port 8048, `root` / `admin`):

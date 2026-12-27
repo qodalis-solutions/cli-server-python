@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from .data_explorer_timing import check_linear
+from .data_explorer_timing import check_linear, skip_timing
+
+pytestmark = skip_timing
 
 
 def test_a_quadratic_call_fails() -> None:

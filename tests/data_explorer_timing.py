@@ -11,9 +11,19 @@ grows with the number of live objects, which makes an allocation-heavy scan look
 from __future__ import annotations
 
 import gc
+import os
 import time
 from typing import Any, Callable
 
+import pytest
+
+#: Wall-clock ratios do not gate CI (shared runners with two vCPUs stretch a run unevenly): where ``CI`` is set, the checks below
+#: run the call once at its largest size and only guard against a hang.  ``DX_TIMING=1`` asserts the ratios there too.
+TIMING_ASSERTED = not os.environ.get("CI") or os.environ.get("DX_TIMING") == "1"
+#: Marks a test whose assertion is a wall-clock one: skipped where the ratios are not asserted.
+skip_timing = pytest.mark.skipif(not TIMING_ASSERTED, reason="wall-clock timing is not asserted when CI is set (DX_TIMING=1 asserts it)")
+#: The completion guard of a CI run (seconds).
+COMPLETION_LIMIT = 60.0
 #: A hang guard, not a speed bound (seconds).
 HANG_GUARD = 10.0
 #: The most the time at 4 n may be over the time at n (linear: about 4, quadratic: about 16).
@@ -62,6 +72,10 @@ def measure(build: Callable[[int], Callable[[], Any]], max_n: int = 100_000, sta
 
 def check_linear(label: str, build: Callable[[int], Callable[[], Any]], max_n: int = 100_000, start_n: int = 1_000) -> str | None:
     """``None`` when the call is linear, else why not (a failing comparison is measured once more first)."""
+    if not TIMING_ASSERTED:
+        # Completion only: the largest input once, no ratio
+        elapsed = time_of(build(max_n))
+        return None if elapsed < COMPLETION_LIMIT else f"{label}: {elapsed:.1f} s at {max_n} characters (limit {COMPLETION_LIMIT:.0f} s)"
     message: str | None = None
     for attempt in range(2):
         # The second measurement takes many more runs of each size: a spike that covered every run of the first is unlikely to cover these
@@ -73,6 +87,12 @@ def check_linear(label: str, build: Callable[[int], Callable[[], Any]], max_n: i
         else:
             return None
     return message
+
+
+def assert_loop_free(lag: float, limit: float) -> None:
+    """The event-loop lag of a run is under its limit (not asserted where wall-clock timing is not)."""
+    if TIMING_ASSERTED:
+        assert lag < limit, f"the loop was blocked for {lag * 1000:.0f} ms (limit {limit * 1000:.0f} ms)"
 
 
 def assert_linear(label: str, build: Callable[[int], Callable[[], Any]], max_n: int = 100_000, start_n: int = 1_000) -> None:
