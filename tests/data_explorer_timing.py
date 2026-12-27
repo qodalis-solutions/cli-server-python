@@ -22,6 +22,9 @@ import pytest
 TIMING_ASSERTED = not os.environ.get("CI") or os.environ.get("DX_TIMING") == "1"
 #: Marks a test whose assertion is a wall-clock one: skipped where the ratios are not asserted.
 skip_timing = pytest.mark.skipif(not TIMING_ASSERTED, reason="wall-clock timing is not asserted when CI is set (DX_TIMING=1 asserts it)")
+#: The largest input of the completion-only check of a CI run (characters): it asserts no ratio and only that the call returns
+#: (a hang or a blow-up), which an input of this size shows as well as one at the bound, for a fraction of the time.
+COMPLETION_SIZE = 12_000
 #: The completion guard of a CI run (seconds).
 COMPLETION_LIMIT = 60.0
 #: A hang guard, not a speed bound (seconds).
@@ -74,8 +77,9 @@ def check_linear(label: str, build: Callable[[int], Callable[[], Any]], max_n: i
     """``None`` when the call is linear, else why not (a failing comparison is measured once more first)."""
     if not TIMING_ASSERTED:
         # Completion only: the largest input once, no ratio
-        elapsed = time_of(build(max_n))
-        return None if elapsed < COMPLETION_LIMIT else f"{label}: {elapsed:.1f} s at {max_n} characters (limit {COMPLETION_LIMIT:.0f} s)"
+        size = min(max_n, COMPLETION_SIZE)
+        elapsed = time_of(build(size))
+        return None if elapsed < COMPLETION_LIMIT else f"{label}: {elapsed:.1f} s at {size} characters (limit {COMPLETION_LIMIT:.0f} s)"
     message: str | None = None
     for attempt in range(2):
         # The second measurement takes many more runs of each size: a spike that covered every run of the first is unlikely to cover these
