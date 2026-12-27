@@ -18,7 +18,7 @@ BASE = "/api/v1/qcli"
 ROOT_PASS = "rootpass1"
 
 CORE_NAMES = [
-    "commands:execute", "shell:execute", "http:request", "files:read", "files:write", "data:query",
+    "commands:execute", "shell:execute", "http:request", "files:read", "files:write", "data:query", "data:manage",
     "jobs:read", "jobs:manage", "logs:read", "admin:access", "console:install", "plugins:install", "server:restart", "updates:read", "notifications:manage", "config:read", "config:write", "audit:read", "audit:clear",
 ]
 USERS_NAMES = [

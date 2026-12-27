@@ -151,8 +151,12 @@ class TestServiceInTheServer:
             assert (write.success, write.error_code) == (False, "read_only")
             assert count_sales(file) == 5
             # The API still writes on that source (the service's read-only is its own)
-            api = client.post(DE + "/execute", json={"source": "shop", "query": "INSERT INTO sales (region, amount) VALUES ('x', 1)"})
-            assert api.status_code == 200
+            body = {"source": "shop", "query": "INSERT INTO sales (region, amount) VALUES ('x', 1)"}
+            asked = client.post(DE + "/execute", json=body)
+            assert asked.status_code == 200 and asked.json()["errorCode"] == "confirmation_required"
+            assert count_sales(file) == 5
+            api = client.post(DE + "/execute", json={**body, "confirmationToken": asked.json()["confirmation"]["token"]})
+            assert api.status_code == 200 and api.json()["success"] is True
             assert count_sales(file) == 6
 
     def test_the_dialects_of_the_official_sources(self) -> None:

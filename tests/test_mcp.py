@@ -959,6 +959,6 @@ class TestDataExplorerPermissions:
             analyst = Client(client, p.user("analyst", ["data:query"]))
             tools = analyst.tools()
             assert tools["data_sources"]["annotations"] == {"readOnlyHint": True}
-            assert "annotations" not in tools["data_query"]
+            assert tools["data_query"]["annotations"] == {"destructiveHint": True}
             res = analyst.call("data_query", {"source": "mem", "query": "SELECT 2 AS n"})["result"]
             assert res["isError"] is False and res["structuredContent"]["rows"]

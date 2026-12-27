@@ -52,7 +52,8 @@ def assert_paging(get, url: str, key: str, ids: list[str], extract) -> None:
     last = get(f"{url}{sep}page=3&size=10").json()
     assert last["total"] == len(ids) and [extract(i) for i in last["items"]] == ids[20:]
     past = get(f"{url}{sep}page=9&size=10").json()
-    assert past == {"items": [], "total": len(ids)}
+    # the schema answer also names its source
+    assert {k: v for k, v in past.items() if k != "source"} == {"items": [], "total": len(ids)}
     assert_bounds(get, url)
 
 
@@ -247,7 +248,7 @@ def test_schema_filter_with_paging_and_compatibility(explorer_client):
     res = explorer_client.get(SCHEMA + "&page=1&size=3&q=ORDER").json()
     assert res["total"] == 5 and [t["name"] for t in res["items"]] == ["Order00", "Order05", "Order10"]
     assert explorer_client.get(SCHEMA + "&page=2&size=3&q=ORDER").json()["total"] == 5
-    assert explorer_client.get(SCHEMA + "&page=1&q=zzz").json() == {"items": [], "total": 0}
+    assert explorer_client.get(SCHEMA + "&page=1&q=zzz").json() == {"source": "main", "items": [], "total": 0}
     plain = explorer_client.get(SCHEMA).json()
     assert plain["source"] == "main" and len(plain["tables"]) == 25 and plain["tables"][0]["name"] == "t24"
 

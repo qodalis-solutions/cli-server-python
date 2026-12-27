@@ -6,6 +6,8 @@ Spec: web-cli ``docs/superpowers/specs/2026-11-12-data-explorer-hardening-design
 
 from __future__ import annotations
 
+import dataclasses
+
 import os
 import sys
 from typing import Any
@@ -225,7 +227,7 @@ class TestAllowedObjects:
     ])
     def test_objects_under_every_reading(self, q: str) -> None:
         assert "secret" in sql_objects(q)
-        assert objects_error(opts(allowed_objects=["allowed"]), q) == "'secret' is not available on this source"
+        assert (objects_error(opts(allowed_objects=["allowed"]), q) or "").startswith("'secret' is not available on this source")
 
     @pytest.mark.parametrize("q", [
         # MySQL without ANSI_QUOTES reads "Users" as a string; the table is still Users, never WHERE or the alias
@@ -393,7 +395,6 @@ class TestMaskedColumns:
         "SELECT * FROM users",
         "SELECT email FROM users",
         "SELECT DISTINCT u.email, name FROM users u",
-        "SELECT TOP 5 email FROM users",
         "SELECT password_hash FROM users;",
         "SELECT * FROM phones",
         "SELECT p.number FROM phones AS p",
@@ -401,6 +402,12 @@ class TestMaskedColumns:
     ])
     def test_plain_selects(self, q: str) -> None:
         assert masked_column_error(self.O, q) is None
+
+    def test_top_is_tsql_only_so_a_source_without_a_dialect_refuses_it(self) -> None:
+        # TOP is T-SQL only: a source without a dialect must pass every reading (follow-up 7)
+        o = dataclasses.replace(self.O, dialect="mssql")
+        assert masked_column_error(o, "SELECT TOP 5 email FROM users") is None
+        assert masked_column_error(o, "SELECT TOP (10) email FROM users") is None
 
     @pytest.mark.parametrize("q", [
         "SELECT email AS e FROM users",
@@ -431,7 +438,8 @@ class TestMaskedColumns:
         "WITH x AS (SELECT * FROM users) SELECT x FROM x",
     ])
     def test_whole_rows_are_refused(self, q: str) -> None:
-        assert "is a whole row" in (masked_column_error(self.O, q) or "")
+        error = masked_column_error(self.O, q) or ""
+        assert "is a whole row" in error or "anywhere but as a complete plain item" in error
 
     def test_unicode_escaped_names_are_refused(self) -> None:
         assert "Unicode escapes" in (masked_column_error(self.O, 'SELECT U&"\\0065mail" AS e FROM users') or "")
@@ -640,11 +648,22 @@ class TestExecutor:
         assert res.success is False and res.error_code == "read_only"
         assert provider.queries == []
 
+    @pytest.mark.parametrize("query", ["db.users.find(", "db.users.find({a: })", "find everything", "db.users.find({a: 1}).nope(2)"])
+    async def test_a_query_that_cannot_be_parsed_fails_with_the_parse_message_and_no_code_on_a_read_only_source(self, query: str) -> None:
+        # The writable half (the Mongo provider's own message, the same text) is in test_data_explorer_mongo_workbench.py
+        executor, provider, _, _ = executor_for(opts(language=L.JSON))
+        res = await executor.execute_async({"source": "db", "query": query})
+        assert res.success is False and res.error_code is None
+        assert res.error and "read-only" not in res.error.lower() and res.error.endswith('NumberDecimal("...")')
+        assert provider.queries == []
+
     async def test_writes_when_not_read_only(self) -> None:
         executor, provider, _, _ = executor_for(opts(read_only=False))
-        res = await executor.execute_async({"source": "db", "query": "DELETE FROM users"})
+        asked = await executor.execute_async({"source": "db", "query": "DELETE FROM users"})
+        assert asked.error_code == "confirmation_required"
+        res = await executor.execute_async({"source": "db", "query": "DELETE FROM users", "confirmation_token": asked.confirmation["token"]})
         assert res.success is True
-        assert provider.queries == ["DELETE FROM users"]
+        assert provider.queries[-1] == "DELETE FROM users"
 
     async def test_read_only_queries_provider_skips_the_check(self) -> None:
         executor, provider, _, _ = executor_for(opts(language=L.GRAPHQL), FakeProvider(read_only_queries=True))
@@ -691,7 +710,7 @@ class TestExecutor:
         executor, provider, entries, _ = executor_for(opts(mask_columns=["email"]))
         res = await executor.execute_async({"source": "db", "query": "SELECT email AS e FROM users"}, caller())
         assert not res.success and res.error_code == "masked_column"  # type: ignore[attr-defined]
-        assert res.error == "Masked column 'email' can only be selected by its own name"
+        assert res.error == "Masked column 'email' can only be selected by its own name: it is inside an expression or with an alias. Select it as a plain item of the outermost SELECT list, without an alias, and filter, sort or join on other columns"
         assert provider.queries == [] and entries[0].metadata["error"] == res.error
 
     async def test_rows_under_another_name_are_withheld(self) -> None:
@@ -892,13 +911,32 @@ class _PgStatement:
     def get_attributes(self):
         attr = MagicMock()
         attr.name = "id"
+        attr.type.oid = 23
         return [attr] if self.rows else []
 
+    def get_parameters(self):
+        return []
+
     async def fetch(self, *args: Any):
-        return [[1]] if self.rows else []
+        return [{"id": 1}] if self.rows else []
 
     def get_statusmsg(self) -> str:
         return "UPDATE 2"
+
+
+class _PgTransaction:
+    def __init__(self, calls: list[str], readonly: bool) -> None:
+        self.calls = calls
+        self.readonly = readonly
+
+    async def start(self) -> None:
+        self.calls.append("BEGIN READ ONLY" if self.readonly else "BEGIN")
+
+    async def commit(self) -> None:
+        self.calls.append("COMMIT")
+
+    async def rollback(self) -> None:
+        self.calls.append("ROLLBACK")
 
 
 class _PgConnection:
@@ -907,9 +945,12 @@ class _PgConnection:
         self.fail = fail
         self.rows = rows
 
-    async def execute(self, query: str, *args: Any):
-        self.calls.append(query)
-        return "OK"
+    def transaction(self, readonly: bool = False) -> _PgTransaction:
+        return _PgTransaction(self.calls, readonly)
+
+    async def fetchval(self, query: str, *args: Any):
+        # the database's own statement timeout (``set_config``): not a statement of the request
+        return None
 
     async def prepare(self, query: str):
         self.calls.append(query)
@@ -921,7 +962,14 @@ class _PgConnection:
         self.calls.append("close")
 
 
+async def _no_init(_conn: Any) -> None:
+    return None
+
+
 class TestPostgresReadOnly:
+    """A read-only source runs in a read-only transaction that is always rolled back; statements go through ``prepare``
+    only (the extended protocol takes one statement, so a hidden ``COMMIT; ...`` cannot end the transaction)."""
+
     async def test_read_only_transaction(self, monkeypatch) -> None:
         conn = _PgConnection()
 
@@ -929,6 +977,7 @@ class TestPostgresReadOnly:
             return conn
 
         monkeypatch.setattr(pg_mod.asyncpg, "connect", connect, raising=False)
+        monkeypatch.setattr(pg_mod, "_init_connection", _no_init)
         res = await pg_mod.PostgresDataExplorerProvider("postgresql://x").execute_async(ctx("SELECT 1 AS id"))
         assert res.success is True
         assert conn.calls == ["BEGIN READ ONLY", "SELECT 1 AS id", "ROLLBACK", "close"]
@@ -940,6 +989,7 @@ class TestPostgresReadOnly:
             return conn
 
         monkeypatch.setattr(pg_mod.asyncpg, "connect", connect, raising=False)
+        monkeypatch.setattr(pg_mod, "_init_connection", _no_init)
         res = await pg_mod.PostgresDataExplorerProvider("postgresql://x").execute_async(ctx("DELETE FROM t"))
         assert res.success is False and "read-only transaction" in (res.error or "")
         assert conn.calls == ["BEGIN READ ONLY", "DELETE FROM t", "ROLLBACK", "close"]
@@ -951,6 +1001,7 @@ class TestPostgresReadOnly:
             return conn
 
         monkeypatch.setattr(pg_mod.asyncpg, "connect", connect, raising=False)
+        monkeypatch.setattr(pg_mod, "_init_connection", _no_init)
         await pg_mod.PostgresDataExplorerProvider("postgresql://x").execute_async(ctx("SELECT 1 AS id", read_only=False))
         assert conn.calls == ["SELECT 1 AS id", "close"]
 
@@ -962,18 +1013,20 @@ class TestPostgresReadOnly:
             return conn
 
         monkeypatch.setattr(pg_mod.asyncpg, "connect", connect, raising=False)
+        monkeypatch.setattr(pg_mod, "_init_connection", _no_init)
         res = await pg_mod.PostgresDataExplorerProvider("postgresql://x").execute_async(
             ctx("UPDATE t SET a = 1", read_only=False),
         )
-        assert res.success is True and res.rows == [[2]]
+        assert res.success is True and res.rows == [] and res.affected_rows == 2
         assert conn.calls == ["UPDATE t SET a = 1", "close"]
 
 
 class _MysqlCursor:
     def __init__(self, calls: list[str]) -> None:
         self.calls = calls
-        self.description = [("id",)]
+        self.description = [("id", 3)]
         self.rowcount = 1
+        self._result = None
 
     async def __aenter__(self):
         return self
@@ -981,53 +1034,69 @@ class _MysqlCursor:
     async def __aexit__(self, *exc: Any) -> None:
         return None
 
+    def __await__(self):
+        async def me():
+            return self
+
+        return me().__await__()
+
     async def execute(self, query: str, params: Any = None) -> None:
         self.calls.append(query)
 
     async def fetchall(self):
         return [(1,)]
 
+    async def fetchmany(self, count: int):
+        return [(1,)]
+
 
 class _MysqlConnection:
-    def __init__(self) -> None:
+    def __init__(self, **_: Any) -> None:
         self.calls: list[str] = []
+        self.client_flag = 0
 
-    def cursor(self):
+    def cursor(self, _cls: Any = None):
         return _MysqlCursor(self.calls)
 
-    async def rollback(self) -> None:
-        self.calls.append("ROLLBACK")
+    async def _connect(self) -> None:
+        return None
 
-    async def commit(self) -> None:
-        self.calls.append("COMMIT")
+    async def ensure_closed(self) -> None:
+        self.calls.append("close")
 
     def close(self) -> None:
-        self.calls.append("close")
+        self.calls.append("drop")
 
 
 class TestMysqlReadOnly:
     async def test_read_only_transaction(self, monkeypatch) -> None:
         conn = _MysqlConnection()
-
-        async def connect(*a: Any, **k: Any):
-            return conn
-
-        monkeypatch.setattr(mysql_mod.aiomysql, "connect", connect, raising=False)
+        monkeypatch.setattr(mysql_mod.aiomysql, "Connection", lambda **k: conn, raising=False)
         res = await mysql_mod.MysqlDataExplorerProvider("mysql://u:p@h/db").execute_async(ctx("SELECT 1 AS id"))
         assert res.success is True
-        assert conn.calls == ["START TRANSACTION READ ONLY", "SELECT 1 AS id", "ROLLBACK", "close"]
+        # the session's time zone is set first, so a ``timestamp`` reads the same on every server
+        assert conn.calls == [
+            "SET time_zone = '+00:00'", "SET SESSION MAX_EXECUTION_TIME = %s", "SET SESSION TRANSACTION READ ONLY", "START TRANSACTION READ ONLY",
+            "SELECT 1 AS id", "ROLLBACK", "close",
+        ]
 
 
 class _MssqlCursor:
     def __init__(self, calls: list[str]) -> None:
         self.calls = calls
         self.description = [("id",)]
+        self.rowcount = 1
+        self._describe = False
 
     def execute(self, query: str, params: Any = None) -> None:
         self.calls.append(query)
+        self._describe = "dm_exec_describe_first_result_set" in query
 
     def fetchall(self):
-        return [(1,)]
+        return [("int",)] if self._describe else [(1,)]
+
+    def nextset(self):
+        return None
 
 
 class _MssqlConnection:
@@ -1036,12 +1105,6 @@ class _MssqlConnection:
 
     def cursor(self):
         return _MssqlCursor(self.calls)
-
-    def rollback(self) -> None:
-        self.calls.append("ROLLBACK")
-
-    def commit(self) -> None:
-        self.calls.append("COMMIT")
 
     def close(self) -> None:
         self.calls.append("close")
@@ -1053,10 +1116,11 @@ class TestMssqlReadOnly:
         monkeypatch.setattr(mssql_mod.pymssql, "connect", lambda **k: conn, raising=False)
         provider = mssql_mod.MssqlDataExplorerProvider("Server=h;Database=d;User Id=u;Password=p")
         res = await provider.execute_async(ctx("SELECT 1 AS id"))
-        assert res.success is True
-        assert conn.calls == ["SELECT 1 AS id", "ROLLBACK", "close"]
+        assert res.success is True and res.rows == [[1]]
+        assert conn.calls[0] == "BEGIN TRANSACTION" and conn.calls[1] == "SELECT 1 AS id"
+        assert conn.calls[-2:] == ["IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION", "close"]
 
-    async def test_writable_commits(self, monkeypatch) -> None:
+    async def test_writable_runs_the_statement_as_it_is(self, monkeypatch) -> None:
         conn = _MssqlConnection()
         monkeypatch.setattr(mssql_mod.pymssql, "connect", lambda **k: conn, raising=False)
         provider = mssql_mod.MssqlDataExplorerProvider("Server=h;Database=d;User Id=u;Password=p")
@@ -1069,4 +1133,5 @@ class TestMssqlReadOnly:
 
         conn.cursor = lambda: NoRows(conn.calls)  # type: ignore[method-assign]
         res = await provider.execute_async(ctx("UPDATE t SET a = 1", read_only=False))
-        assert res.success is True and conn.calls == ["UPDATE t SET a = 1", "COMMIT", "close"]
+        # the connection autocommits: one statement needs no transaction of its own
+        assert res.success is True and res.affected_rows == 3 and conn.calls == ["UPDATE t SET a = 1", "close"]

@@ -26,6 +26,7 @@ CORE_NAMES = [
     "files:read",
     "files:write",
     "data:query",
+    "data:manage",
     "jobs:read",
     "jobs:manage",
     "logs:read",
