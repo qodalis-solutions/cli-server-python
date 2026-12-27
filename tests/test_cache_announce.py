@@ -21,6 +21,7 @@ from qodalis_cli.services.cli_event_bus import CliEventBus
 from qodalis_cli_admin.services.store_list_cache import StoreListCache
 from qodalis_cli_cache_redis import HybridCacheStore
 from qodalis_cli_data_explorer import DataExplorerRegistry
+from qodalis_cli_data_explorer.data_explorer_registry import DataExplorerRegistryEntry
 from qodalis_cli_databases import sqlite_connection
 from qodalis_cli_events_database import DatabaseEventTransport
 from qodalis_cli_server_abstractions import DataExplorerProviderOptions
@@ -188,7 +189,7 @@ async def test_the_plugin_store_refresh_and_the_data_explorer_refresh_clear_both
     provider = Provider()
 
     async def names(registry, refresh: bool = False) -> list[str]:
-        return [t["name"] for t in (await registry.schema_of(provider, options, refresh=refresh))["tables"]]
+        return [t.name for t in (await registry.schema_of(DataExplorerRegistryEntry(provider, options), refresh=refresh)).tables]
 
     await names(reg_a)
     assert await names(reg_b) == ["t2"]
