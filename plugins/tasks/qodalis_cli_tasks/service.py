@@ -149,7 +149,7 @@ def _same_list(a: list[str], b: list[str]) -> bool:
 
 def _iso(dt: datetime) -> str:
     d = dt.astimezone(timezone.utc)
-    return d.strftime("%Y-%m-%dT%H:%M:%S.") + f"{d.microsecond // 1000:03d}Z"
+    return f"{d.year:04d}" + d.strftime("-%m-%dT%H:%M:%S.") + f"{d.microsecond // 1000:03d}Z"  # %Y is not zero-padded below year 1000 on glibc
 
 
 def _is_whole(value: Any) -> bool:

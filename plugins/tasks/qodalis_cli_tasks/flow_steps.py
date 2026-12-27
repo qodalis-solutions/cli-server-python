@@ -179,7 +179,7 @@ def _wait_ms(value: Any) -> float:
 
 def _iso_ms(moment: datetime) -> str:
     moment = moment.astimezone(timezone.utc)
-    return moment.strftime("%Y-%m-%dT%H:%M:%S.") + f"{moment.microsecond // 1000:03d}Z"
+    return f"{moment.year:04d}" + moment.strftime("-%m-%dT%H:%M:%S.") + f"{moment.microsecond // 1000:03d}Z"  # %Y is not zero-padded below year 1000 on glibc
 
 
 def _wait_problems_as_written(config: dict[str, Any]) -> list[dict[str, str]]:

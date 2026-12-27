@@ -257,3 +257,14 @@ def test_a_project_key_is_compared_exactly_the_store_finds_a_key_only_in_the_cas
         assert w.run(service_store.get_project({"key": "demo"})) is None
         assert w.api("get", "/projects/demo", "ann").status_code == 404
         assert w.api("get", "/tasks?project=demo", "ann").status_code == 404
+
+
+def test_a_year_below_1000_is_written_with_four_digits_on_every_platform():
+    # strftime("%Y") is not zero-padded by glibc (CI runs on Linux): year 1 came out as "1-01-01T..."
+    from datetime import datetime, timezone
+
+    from qodalis_cli_tasks import flow_steps, model, service
+
+    moment = datetime(1, 1, 1, tzinfo=timezone.utc)
+    for write in (service._iso, model._iso, flow_steps._iso_ms):
+        assert write(moment) == "0001-01-01T00:00:00.000Z", write
