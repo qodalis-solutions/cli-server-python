@@ -47,7 +47,8 @@ CREATE_ACCOUNT_ACTION = {
 async def seed_demo_people(users_plugin: Any) -> None:
     """The example flows' tasks go to the groups finance and it: two demo users on every start (the users plugin keeps its data in memory here).  Demo-only
     passwords: ann and bob both use ``demo``.  ann is in finance, bob is in it, and root is in both next to admin."""
-    tasks = ["commands:execute", "flows:read", "flows:tasks"]
+    # admin:access is the demo's server access permission: without it ann and bob could not sign in to try their tasks
+    tasks = ["admin:access", "commands:execute", "flows:read", "flows:tasks", "tasks:use"]
     for name in ("finance", "it"):
         if await users_plugin.group_store.get_group(name) is None:
             await users_plugin.group_store.create_group(name, f"Demo group for the example flows' tasks ({name})", tasks)
@@ -61,3 +62,30 @@ async def seed_demo_people(users_plugin: Any) -> None:
         groups = list(dict.fromkeys([*root.groups, "finance", "it"]))
         if len(groups) != len(root.groups):
             await users_plugin.user_store.update_user(root.id, groups=groups)
+
+
+async def seed_demo_tasks(tasks_plugin: Any, caller: Any) -> None:
+    """The project DEMO with a few tasks, made when the tasks database holds no project yet (anyone with ``tasks:use`` sees it)."""
+    from datetime import datetime, timedelta, timezone
+
+    await tasks_plugin.ready()
+    service = tasks_plugin.service
+    if (await service.list_projects(caller, {"archived": "all", "size": 1}))["total"] > 0:
+        return
+    await service.create_project(caller, {"key": "DEMO", "name": "Demo project", "description": "A few tasks to try the board, the list and My work."})
+    statuses = (await service.list_statuses(caller, "DEMO"))["items"]
+
+    def status(name: str) -> str:
+        return next(s["id"] for s in statuses if s["name"] == name)
+
+    bug = await service.add_label(caller, "DEMO", {"name": "bug", "color": "#ef4444"})
+    due = (datetime.now(timezone.utc) + timedelta(days=3)).strftime("%Y-%m-%d")
+    seed = [
+        {"title": "Write the welcome page", "priority": "high", "description": "Short and friendly."},
+        {"title": "Fix the sign-in redirect", "priority": "urgent", "labels": [bug["id"]], "statusId": status("In progress")},
+        {"title": "Review the pricing copy", "priority": "medium", "statusId": status("Review"), "dueAt": due},
+        {"title": "Set up the staging server", "priority": "low", "statusId": status("Done")},
+        {"title": "Plan the next release", "priority": "none", "statusId": status("To do")},
+    ]
+    for task in seed:
+        await service.create_task(caller, {"project": "DEMO", **task})

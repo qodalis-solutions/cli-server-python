@@ -78,7 +78,7 @@ from qodalis_cli_server_abstractions import (
     DataExplorerTemplate,
 )
 from jobs import SampleHealthCheckJob
-from demo_flows import CREATE_ACCOUNT_ACTION, GREET_ACTION, HELLO_FROM_CODE_FLOW, ROLL_DICE_STEP, seed_demo_people
+from demo_flows import CREATE_ACCOUNT_ACTION, GREET_ACTION, HELLO_FROM_CODE_FLOW, ROLL_DICE_STEP, seed_demo_people, seed_demo_tasks
 
 # The demo folder: the example flow and job files live in ``flows/`` and ``jobs/`` next to this file
 DEMO_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -531,6 +531,22 @@ def create_demo_server():  # noqa: ANN201
     )
     result.mount_plugin(flows_plugin)
 
+    # Tasks: projects with a board, tasks, comments and My work (/api/v1/qcli/tasks), kept in the demo SQLite database (tables QcliTasks*).
+    # A project DEMO with a few tasks is made at the start when the database holds no project yet (anyone with tasks:use sees it).
+    import sqlite3
+
+    from qodalis_cli_databases import sqlite_connection
+    from qodalis_cli_tasks import SYSTEM_CALLER, CliTasksBuilder
+
+    tasks_plugin = (
+        _from_env(CliTasksBuilder(), "set_console_dir", "QCLI_DEMO_TASKS_CONSOLE")
+        .use_connection(sqlite_connection(sqlite3.connect(DEMO_SQLITE, check_same_thread=False)))
+        .set_audit(users_plugin.audit_store)
+        .set_scheduler(jobs_plugin.scheduler)
+        .build()
+    )
+    result.mount_plugin(tasks_plugin)
+
     # The JSON list the `rest` provider reads: sign-ups per day in `data.items`, filtered by `from` and `to`
     demo_api = APIRouter()
 
@@ -570,6 +586,7 @@ def create_demo_server():  # noqa: ANN201
         await jobs_plugin.scheduler.start()
         await users_plugin.startup()
         await seed_demo_people(users_plugin)
+        await seed_demo_tasks(tasks_plugin, SYSTEM_CALLER)
         await content_plugin.start()
         await messaging_plugin.start()
         await reports_plugin.start()
