@@ -1,0 +1,3191 @@
+{
+  "version": 2,
+  "about": "Shared vectors of the pure rules of flows and tasks together (spec section 19, 2026-12-27): trigger filter matching (event kinds, project, the status moved to by name through the project's statuses with the commands matcher, category), the no-self-trigger rule and the depth limit of 5, trigger and wait config problems, and wait resolution. Every port runs this file. Version 2 (spec 19.1, review): config normalisation, null versus missing, rule precedence, the wait's timeout texts, the moved-based wait resolution and forbidden, the trigger prefilter, the run data guard, the publish decision, task limits and source references.",
+  "maxDepth": 5,
+  "triggerFilter": [
+    {
+      "name": "created in the project",
+      "config": {
+        "on": [
+          "created"
+        ],
+        "project": "DEMO"
+      },
+      "flowId": "f1",
+      "event": {
+        "type": "task:created",
+        "hops": 0,
+        "data": {
+          "projectKey": "DEMO",
+          "actor": {
+            "id": "u1"
+          }
+        }
+      },
+      "expect": {
+        "start": true
+      },
+      "statuses": [
+        {
+          "id": "s-backlog",
+          "name": "Backlog"
+        },
+        {
+          "id": "s-todo",
+          "name": "To do"
+        },
+        {
+          "id": "s-progress",
+          "name": "In progress"
+        },
+        {
+          "id": "s-review",
+          "name": "Review"
+        },
+        {
+          "id": "s-done",
+          "name": "Done"
+        },
+        {
+          "id": "s-cancelled",
+          "name": "Cancelled"
+        }
+      ]
+    },
+    {
+      "name": "created: project key compared ignoring case",
+      "config": {
+        "on": [
+          "created"
+        ],
+        "project": "demo"
+      },
+      "flowId": "f1",
+      "event": {
+        "type": "task:created",
+        "hops": 0,
+        "data": {
+          "projectKey": "DEMO"
+        }
+      },
+      "expect": {
+        "start": true
+      },
+      "statuses": [
+        {
+          "id": "s-backlog",
+          "name": "Backlog"
+        },
+        {
+          "id": "s-todo",
+          "name": "To do"
+        },
+        {
+          "id": "s-progress",
+          "name": "In progress"
+        },
+        {
+          "id": "s-review",
+          "name": "Review"
+        },
+        {
+          "id": "s-done",
+          "name": "Done"
+        },
+        {
+          "id": "s-cancelled",
+          "name": "Cancelled"
+        }
+      ]
+    },
+    {
+      "name": "other project",
+      "config": {
+        "on": [
+          "created"
+        ],
+        "project": "DEMO"
+      },
+      "flowId": "f1",
+      "event": {
+        "type": "task:created",
+        "hops": 0,
+        "data": {
+          "projectKey": "OPS"
+        }
+      },
+      "expect": {
+        "start": false,
+        "reason": "project"
+      },
+      "statuses": [
+        {
+          "id": "s-backlog",
+          "name": "Backlog"
+        },
+        {
+          "id": "s-todo",
+          "name": "To do"
+        },
+        {
+          "id": "s-progress",
+          "name": "In progress"
+        },
+        {
+          "id": "s-review",
+          "name": "Review"
+        },
+        {
+          "id": "s-done",
+          "name": "Done"
+        },
+        {
+          "id": "s-cancelled",
+          "name": "Cancelled"
+        }
+      ]
+    },
+    {
+      "name": "event not listed in on",
+      "config": {
+        "on": [
+          "created"
+        ],
+        "project": "DEMO"
+      },
+      "flowId": "f1",
+      "event": {
+        "type": "task:moved",
+        "hops": 0,
+        "data": {
+          "projectKey": "DEMO",
+          "toCategory": "done"
+        }
+      },
+      "expect": {
+        "start": false,
+        "reason": "event"
+      },
+      "statuses": [
+        {
+          "id": "s-backlog",
+          "name": "Backlog"
+        },
+        {
+          "id": "s-todo",
+          "name": "To do"
+        },
+        {
+          "id": "s-progress",
+          "name": "In progress"
+        },
+        {
+          "id": "s-review",
+          "name": "Review"
+        },
+        {
+          "id": "s-done",
+          "name": "Done"
+        },
+        {
+          "id": "s-cancelled",
+          "name": "Cancelled"
+        }
+      ]
+    },
+    {
+      "name": "an event of another kind",
+      "config": {
+        "on": [
+          "created",
+          "moved",
+          "commented"
+        ],
+        "project": "DEMO"
+      },
+      "flowId": "f1",
+      "event": {
+        "type": "task:deleted",
+        "hops": 0,
+        "data": {
+          "projectKey": "DEMO"
+        }
+      },
+      "expect": {
+        "start": false,
+        "reason": "event"
+      },
+      "statuses": [
+        {
+          "id": "s-backlog",
+          "name": "Backlog"
+        },
+        {
+          "id": "s-todo",
+          "name": "To do"
+        },
+        {
+          "id": "s-progress",
+          "name": "In progress"
+        },
+        {
+          "id": "s-review",
+          "name": "Review"
+        },
+        {
+          "id": "s-done",
+          "name": "Done"
+        },
+        {
+          "id": "s-cancelled",
+          "name": "Cancelled"
+        }
+      ]
+    },
+    {
+      "name": "several kinds: commented",
+      "config": {
+        "on": [
+          "created",
+          "commented"
+        ],
+        "project": "DEMO"
+      },
+      "flowId": "f1",
+      "event": {
+        "type": "task:commented",
+        "hops": 0,
+        "data": {
+          "projectKey": "DEMO"
+        }
+      },
+      "expect": {
+        "start": true
+      },
+      "statuses": [
+        {
+          "id": "s-backlog",
+          "name": "Backlog"
+        },
+        {
+          "id": "s-todo",
+          "name": "To do"
+        },
+        {
+          "id": "s-progress",
+          "name": "In progress"
+        },
+        {
+          "id": "s-review",
+          "name": "Review"
+        },
+        {
+          "id": "s-done",
+          "name": "Done"
+        },
+        {
+          "id": "s-cancelled",
+          "name": "Cancelled"
+        }
+      ]
+    },
+    {
+      "name": "moved with no filter",
+      "config": {
+        "on": [
+          "moved"
+        ],
+        "project": "DEMO"
+      },
+      "flowId": "f1",
+      "event": {
+        "type": "task:moved",
+        "hops": 0,
+        "data": {
+          "projectKey": "DEMO",
+          "toCategory": "active",
+          "toStatusId": "s-progress"
+        }
+      },
+      "expect": {
+        "start": true
+      },
+      "statuses": [
+        {
+          "id": "s-backlog",
+          "name": "Backlog"
+        },
+        {
+          "id": "s-todo",
+          "name": "To do"
+        },
+        {
+          "id": "s-progress",
+          "name": "In progress"
+        },
+        {
+          "id": "s-review",
+          "name": "Review"
+        },
+        {
+          "id": "s-done",
+          "name": "Done"
+        },
+        {
+          "id": "s-cancelled",
+          "name": "Cancelled"
+        }
+      ]
+    },
+    {
+      "name": "moved to the status named",
+      "config": {
+        "on": [
+          "moved"
+        ],
+        "project": "DEMO",
+        "toStatus": "Done"
+      },
+      "flowId": "f1",
+      "event": {
+        "type": "task:moved",
+        "hops": 0,
+        "data": {
+          "projectKey": "DEMO",
+          "toCategory": "done",
+          "toStatusId": "s-done"
+        }
+      },
+      "expect": {
+        "start": true
+      },
+      "statuses": [
+        {
+          "id": "s-backlog",
+          "name": "Backlog"
+        },
+        {
+          "id": "s-todo",
+          "name": "To do"
+        },
+        {
+          "id": "s-progress",
+          "name": "In progress"
+        },
+        {
+          "id": "s-review",
+          "name": "Review"
+        },
+        {
+          "id": "s-done",
+          "name": "Done"
+        },
+        {
+          "id": "s-cancelled",
+          "name": "Cancelled"
+        }
+      ]
+    },
+    {
+      "name": "status matched ignoring case",
+      "config": {
+        "on": [
+          "moved"
+        ],
+        "project": "DEMO",
+        "toStatus": "DONE"
+      },
+      "flowId": "f1",
+      "event": {
+        "type": "task:moved",
+        "hops": 0,
+        "data": {
+          "projectKey": "DEMO",
+          "toCategory": "done",
+          "toStatusId": "s-done"
+        }
+      },
+      "expect": {
+        "start": true
+      },
+      "statuses": [
+        {
+          "id": "s-backlog",
+          "name": "Backlog"
+        },
+        {
+          "id": "s-todo",
+          "name": "To do"
+        },
+        {
+          "id": "s-progress",
+          "name": "In progress"
+        },
+        {
+          "id": "s-review",
+          "name": "Review"
+        },
+        {
+          "id": "s-done",
+          "name": "Done"
+        },
+        {
+          "id": "s-cancelled",
+          "name": "Cancelled"
+        }
+      ]
+    },
+    {
+      "name": "status matched with dashes and underscores as spaces",
+      "config": {
+        "on": [
+          "moved"
+        ],
+        "project": "DEMO",
+        "toStatus": "in-progress"
+      },
+      "flowId": "f1",
+      "event": {
+        "type": "task:moved",
+        "hops": 0,
+        "data": {
+          "projectKey": "DEMO",
+          "toCategory": "active",
+          "toStatusId": "s-progress"
+        }
+      },
+      "expect": {
+        "start": true
+      },
+      "statuses": [
+        {
+          "id": "s-backlog",
+          "name": "Backlog"
+        },
+        {
+          "id": "s-todo",
+          "name": "To do"
+        },
+        {
+          "id": "s-progress",
+          "name": "In progress"
+        },
+        {
+          "id": "s-review",
+          "name": "Review"
+        },
+        {
+          "id": "s-done",
+          "name": "Done"
+        },
+        {
+          "id": "s-cancelled",
+          "name": "Cancelled"
+        }
+      ]
+    },
+    {
+      "name": "status matched with underscores",
+      "config": {
+        "on": [
+          "moved"
+        ],
+        "project": "DEMO",
+        "toStatus": "IN_PROGRESS"
+      },
+      "flowId": "f1",
+      "event": {
+        "type": "task:moved",
+        "hops": 0,
+        "data": {
+          "projectKey": "DEMO",
+          "toCategory": "active",
+          "toStatusId": "s-progress"
+        }
+      },
+      "expect": {
+        "start": true
+      },
+      "statuses": [
+        {
+          "id": "s-backlog",
+          "name": "Backlog"
+        },
+        {
+          "id": "s-todo",
+          "name": "To do"
+        },
+        {
+          "id": "s-progress",
+          "name": "In progress"
+        },
+        {
+          "id": "s-review",
+          "name": "Review"
+        },
+        {
+          "id": "s-done",
+          "name": "Done"
+        },
+        {
+          "id": "s-cancelled",
+          "name": "Cancelled"
+        }
+      ]
+    },
+    {
+      "name": "status without the separator does not match",
+      "config": {
+        "on": [
+          "moved"
+        ],
+        "project": "DEMO",
+        "toStatus": "inprogress"
+      },
+      "flowId": "f1",
+      "event": {
+        "type": "task:moved",
+        "hops": 0,
+        "data": {
+          "projectKey": "DEMO",
+          "toCategory": "active",
+          "toStatusId": "s-progress"
+        }
+      },
+      "expect": {
+        "start": false,
+        "reason": "status"
+      },
+      "statuses": [
+        {
+          "id": "s-backlog",
+          "name": "Backlog"
+        },
+        {
+          "id": "s-todo",
+          "name": "To do"
+        },
+        {
+          "id": "s-progress",
+          "name": "In progress"
+        },
+        {
+          "id": "s-review",
+          "name": "Review"
+        },
+        {
+          "id": "s-done",
+          "name": "Done"
+        },
+        {
+          "id": "s-cancelled",
+          "name": "Cancelled"
+        }
+      ]
+    },
+    {
+      "name": "moved to another status",
+      "config": {
+        "on": [
+          "moved"
+        ],
+        "project": "DEMO",
+        "toStatus": "Done"
+      },
+      "flowId": "f1",
+      "event": {
+        "type": "task:moved",
+        "hops": 0,
+        "data": {
+          "projectKey": "DEMO",
+          "toCategory": "done",
+          "toStatusId": "s-cancelled"
+        }
+      },
+      "expect": {
+        "start": false,
+        "reason": "status"
+      },
+      "statuses": [
+        {
+          "id": "s-backlog",
+          "name": "Backlog"
+        },
+        {
+          "id": "s-todo",
+          "name": "To do"
+        },
+        {
+          "id": "s-progress",
+          "name": "In progress"
+        },
+        {
+          "id": "s-review",
+          "name": "Review"
+        },
+        {
+          "id": "s-done",
+          "name": "Done"
+        },
+        {
+          "id": "s-cancelled",
+          "name": "Cancelled"
+        }
+      ]
+    },
+    {
+      "name": "an event that names no status does not match a status filter",
+      "config": {
+        "on": [
+          "moved"
+        ],
+        "project": "DEMO",
+        "toStatus": "Done"
+      },
+      "flowId": "f1",
+      "event": {
+        "type": "task:moved",
+        "hops": 0,
+        "data": {
+          "projectKey": "DEMO",
+          "toCategory": "done"
+        }
+      },
+      "expect": {
+        "start": false,
+        "reason": "status"
+      },
+      "statuses": [
+        {
+          "id": "s-backlog",
+          "name": "Backlog"
+        },
+        {
+          "id": "s-todo",
+          "name": "To do"
+        },
+        {
+          "id": "s-progress",
+          "name": "In progress"
+        },
+        {
+          "id": "s-review",
+          "name": "Review"
+        },
+        {
+          "id": "s-done",
+          "name": "Done"
+        },
+        {
+          "id": "s-cancelled",
+          "name": "Cancelled"
+        }
+      ]
+    },
+    {
+      "name": "moved to a category",
+      "config": {
+        "on": [
+          "moved"
+        ],
+        "project": "DEMO",
+        "toCategory": "done"
+      },
+      "flowId": "f1",
+      "event": {
+        "type": "task:moved",
+        "hops": 0,
+        "data": {
+          "projectKey": "DEMO",
+          "toCategory": "done",
+          "toStatusId": "s-cancelled"
+        }
+      },
+      "expect": {
+        "start": true
+      },
+      "statuses": [
+        {
+          "id": "s-backlog",
+          "name": "Backlog"
+        },
+        {
+          "id": "s-todo",
+          "name": "To do"
+        },
+        {
+          "id": "s-progress",
+          "name": "In progress"
+        },
+        {
+          "id": "s-review",
+          "name": "Review"
+        },
+        {
+          "id": "s-done",
+          "name": "Done"
+        },
+        {
+          "id": "s-cancelled",
+          "name": "Cancelled"
+        }
+      ]
+    },
+    {
+      "name": "moved to another category",
+      "config": {
+        "on": [
+          "moved"
+        ],
+        "project": "DEMO",
+        "toCategory": "done"
+      },
+      "flowId": "f1",
+      "event": {
+        "type": "task:moved",
+        "hops": 0,
+        "data": {
+          "projectKey": "DEMO",
+          "toCategory": "active",
+          "toStatusId": "s-review"
+        }
+      },
+      "expect": {
+        "start": false,
+        "reason": "category"
+      },
+      "statuses": [
+        {
+          "id": "s-backlog",
+          "name": "Backlog"
+        },
+        {
+          "id": "s-todo",
+          "name": "To do"
+        },
+        {
+          "id": "s-progress",
+          "name": "In progress"
+        },
+        {
+          "id": "s-review",
+          "name": "Review"
+        },
+        {
+          "id": "s-done",
+          "name": "Done"
+        },
+        {
+          "id": "s-cancelled",
+          "name": "Cancelled"
+        }
+      ]
+    },
+    {
+      "name": "the status filter applies to moved only: created passes",
+      "config": {
+        "on": [
+          "created",
+          "moved"
+        ],
+        "project": "DEMO",
+        "toStatus": "Done"
+      },
+      "flowId": "f1",
+      "event": {
+        "type": "task:created",
+        "hops": 0,
+        "data": {
+          "projectKey": "DEMO"
+        }
+      },
+      "expect": {
+        "start": true
+      },
+      "statuses": [
+        {
+          "id": "s-backlog",
+          "name": "Backlog"
+        },
+        {
+          "id": "s-todo",
+          "name": "To do"
+        },
+        {
+          "id": "s-progress",
+          "name": "In progress"
+        },
+        {
+          "id": "s-review",
+          "name": "Review"
+        },
+        {
+          "id": "s-done",
+          "name": "Done"
+        },
+        {
+          "id": "s-cancelled",
+          "name": "Cancelled"
+        }
+      ]
+    },
+    {
+      "name": "another flow made the change: it starts",
+      "config": {
+        "on": [
+          "created"
+        ],
+        "project": "DEMO"
+      },
+      "flowId": "f1",
+      "event": {
+        "type": "task:created",
+        "hops": 0,
+        "data": {
+          "projectKey": "DEMO",
+          "actor": {
+            "id": "flow:f2",
+            "flowId": "f2",
+            "runId": "r-f2"
+          }
+        }
+      },
+      "expect": {
+        "start": true
+      },
+      "statuses": [
+        {
+          "id": "s-backlog",
+          "name": "Backlog"
+        },
+        {
+          "id": "s-todo",
+          "name": "To do"
+        },
+        {
+          "id": "s-progress",
+          "name": "In progress"
+        },
+        {
+          "id": "s-review",
+          "name": "Review"
+        },
+        {
+          "id": "s-done",
+          "name": "Done"
+        },
+        {
+          "id": "s-cancelled",
+          "name": "Cancelled"
+        }
+      ]
+    },
+    {
+      "name": "the flow made the change itself: no self-trigger",
+      "config": {
+        "on": [
+          "created"
+        ],
+        "project": "DEMO"
+      },
+      "flowId": "f1",
+      "event": {
+        "type": "task:created",
+        "hops": 0,
+        "data": {
+          "projectKey": "DEMO",
+          "actor": {
+            "id": "flow:f1",
+            "flowId": "f1",
+            "runId": "r-f1"
+          }
+        }
+      },
+      "expect": {
+        "start": false,
+        "reason": "self"
+      },
+      "statuses": [
+        {
+          "id": "s-backlog",
+          "name": "Backlog"
+        },
+        {
+          "id": "s-todo",
+          "name": "To do"
+        },
+        {
+          "id": "s-progress",
+          "name": "In progress"
+        },
+        {
+          "id": "s-review",
+          "name": "Review"
+        },
+        {
+          "id": "s-done",
+          "name": "Done"
+        },
+        {
+          "id": "s-cancelled",
+          "name": "Cancelled"
+        }
+      ]
+    },
+    {
+      "name": "self-trigger on moved",
+      "config": {
+        "on": [
+          "moved"
+        ],
+        "project": "DEMO",
+        "toCategory": "done"
+      },
+      "flowId": "f1",
+      "event": {
+        "type": "task:moved",
+        "hops": 0,
+        "data": {
+          "projectKey": "DEMO",
+          "toCategory": "done",
+          "actor": {
+            "id": "flow:f1",
+            "flowId": "f1",
+            "runId": "r-f1"
+          }
+        }
+      },
+      "expect": {
+        "start": false,
+        "reason": "self"
+      },
+      "statuses": [
+        {
+          "id": "s-backlog",
+          "name": "Backlog"
+        },
+        {
+          "id": "s-todo",
+          "name": "To do"
+        },
+        {
+          "id": "s-progress",
+          "name": "In progress"
+        },
+        {
+          "id": "s-review",
+          "name": "Review"
+        },
+        {
+          "id": "s-done",
+          "name": "Done"
+        },
+        {
+          "id": "s-cancelled",
+          "name": "Cancelled"
+        }
+      ]
+    },
+    {
+      "name": "self is judged after the filters: another project wins",
+      "config": {
+        "on": [
+          "created"
+        ],
+        "project": "DEMO"
+      },
+      "flowId": "f1",
+      "event": {
+        "type": "task:created",
+        "hops": 0,
+        "data": {
+          "projectKey": "OPS",
+          "actor": {
+            "id": "flow:f1",
+            "flowId": "f1",
+            "runId": "r-f1"
+          }
+        }
+      },
+      "expect": {
+        "start": false,
+        "reason": "project"
+      },
+      "statuses": [
+        {
+          "id": "s-backlog",
+          "name": "Backlog"
+        },
+        {
+          "id": "s-todo",
+          "name": "To do"
+        },
+        {
+          "id": "s-progress",
+          "name": "In progress"
+        },
+        {
+          "id": "s-review",
+          "name": "Review"
+        },
+        {
+          "id": "s-done",
+          "name": "Done"
+        },
+        {
+          "id": "s-cancelled",
+          "name": "Cancelled"
+        }
+      ]
+    },
+    {
+      "name": "a person with the same id text as the flow is not the flow",
+      "config": {
+        "on": [
+          "created"
+        ],
+        "project": "DEMO"
+      },
+      "flowId": "f1",
+      "event": {
+        "type": "task:created",
+        "hops": 0,
+        "data": {
+          "projectKey": "DEMO",
+          "actor": {
+            "id": "f1"
+          }
+        }
+      },
+      "expect": {
+        "start": true
+      },
+      "statuses": [
+        {
+          "id": "s-backlog",
+          "name": "Backlog"
+        },
+        {
+          "id": "s-todo",
+          "name": "To do"
+        },
+        {
+          "id": "s-progress",
+          "name": "In progress"
+        },
+        {
+          "id": "s-review",
+          "name": "Review"
+        },
+        {
+          "id": "s-done",
+          "name": "Done"
+        },
+        {
+          "id": "s-cancelled",
+          "name": "Cancelled"
+        }
+      ]
+    },
+    {
+      "name": "depth 0 starts",
+      "config": {
+        "on": [
+          "created"
+        ],
+        "project": "DEMO"
+      },
+      "flowId": "f1",
+      "event": {
+        "type": "task:created",
+        "hops": 0,
+        "data": {
+          "projectKey": "DEMO",
+          "actor": {
+            "id": "flow:f2",
+            "flowId": "f2",
+            "runId": "r-f2"
+          }
+        }
+      },
+      "expect": {
+        "start": true
+      },
+      "statuses": [
+        {
+          "id": "s-backlog",
+          "name": "Backlog"
+        },
+        {
+          "id": "s-todo",
+          "name": "To do"
+        },
+        {
+          "id": "s-progress",
+          "name": "In progress"
+        },
+        {
+          "id": "s-review",
+          "name": "Review"
+        },
+        {
+          "id": "s-done",
+          "name": "Done"
+        },
+        {
+          "id": "s-cancelled",
+          "name": "Cancelled"
+        }
+      ]
+    },
+    {
+      "name": "depth 1 starts",
+      "config": {
+        "on": [
+          "created"
+        ],
+        "project": "DEMO"
+      },
+      "flowId": "f1",
+      "event": {
+        "type": "task:created",
+        "hops": 1,
+        "data": {
+          "projectKey": "DEMO",
+          "actor": {
+            "id": "flow:f2",
+            "flowId": "f2",
+            "runId": "r-f2"
+          }
+        }
+      },
+      "expect": {
+        "start": true
+      },
+      "statuses": [
+        {
+          "id": "s-backlog",
+          "name": "Backlog"
+        },
+        {
+          "id": "s-todo",
+          "name": "To do"
+        },
+        {
+          "id": "s-progress",
+          "name": "In progress"
+        },
+        {
+          "id": "s-review",
+          "name": "Review"
+        },
+        {
+          "id": "s-done",
+          "name": "Done"
+        },
+        {
+          "id": "s-cancelled",
+          "name": "Cancelled"
+        }
+      ]
+    },
+    {
+      "name": "depth 2 starts",
+      "config": {
+        "on": [
+          "created"
+        ],
+        "project": "DEMO"
+      },
+      "flowId": "f1",
+      "event": {
+        "type": "task:created",
+        "hops": 2,
+        "data": {
+          "projectKey": "DEMO",
+          "actor": {
+            "id": "flow:f2",
+            "flowId": "f2",
+            "runId": "r-f2"
+          }
+        }
+      },
+      "expect": {
+        "start": true
+      },
+      "statuses": [
+        {
+          "id": "s-backlog",
+          "name": "Backlog"
+        },
+        {
+          "id": "s-todo",
+          "name": "To do"
+        },
+        {
+          "id": "s-progress",
+          "name": "In progress"
+        },
+        {
+          "id": "s-review",
+          "name": "Review"
+        },
+        {
+          "id": "s-done",
+          "name": "Done"
+        },
+        {
+          "id": "s-cancelled",
+          "name": "Cancelled"
+        }
+      ]
+    },
+    {
+      "name": "depth 3 starts",
+      "config": {
+        "on": [
+          "created"
+        ],
+        "project": "DEMO"
+      },
+      "flowId": "f1",
+      "event": {
+        "type": "task:created",
+        "hops": 3,
+        "data": {
+          "projectKey": "DEMO",
+          "actor": {
+            "id": "flow:f2",
+            "flowId": "f2",
+            "runId": "r-f2"
+          }
+        }
+      },
+      "expect": {
+        "start": true
+      },
+      "statuses": [
+        {
+          "id": "s-backlog",
+          "name": "Backlog"
+        },
+        {
+          "id": "s-todo",
+          "name": "To do"
+        },
+        {
+          "id": "s-progress",
+          "name": "In progress"
+        },
+        {
+          "id": "s-review",
+          "name": "Review"
+        },
+        {
+          "id": "s-done",
+          "name": "Done"
+        },
+        {
+          "id": "s-cancelled",
+          "name": "Cancelled"
+        }
+      ]
+    },
+    {
+      "name": "depth 4 starts",
+      "config": {
+        "on": [
+          "created"
+        ],
+        "project": "DEMO"
+      },
+      "flowId": "f1",
+      "event": {
+        "type": "task:created",
+        "hops": 4,
+        "data": {
+          "projectKey": "DEMO",
+          "actor": {
+            "id": "flow:f2",
+            "flowId": "f2",
+            "runId": "r-f2"
+          }
+        }
+      },
+      "expect": {
+        "start": true
+      },
+      "statuses": [
+        {
+          "id": "s-backlog",
+          "name": "Backlog"
+        },
+        {
+          "id": "s-todo",
+          "name": "To do"
+        },
+        {
+          "id": "s-progress",
+          "name": "In progress"
+        },
+        {
+          "id": "s-review",
+          "name": "Review"
+        },
+        {
+          "id": "s-done",
+          "name": "Done"
+        },
+        {
+          "id": "s-cancelled",
+          "name": "Cancelled"
+        }
+      ]
+    },
+    {
+      "name": "depth 5 is dropped",
+      "config": {
+        "on": [
+          "created"
+        ],
+        "project": "DEMO"
+      },
+      "flowId": "f1",
+      "event": {
+        "type": "task:created",
+        "hops": 5,
+        "data": {
+          "projectKey": "DEMO",
+          "actor": {
+            "id": "flow:f2",
+            "flowId": "f2",
+            "runId": "r-f2"
+          }
+        }
+      },
+      "expect": {
+        "start": false,
+        "reason": "depth"
+      },
+      "statuses": [
+        {
+          "id": "s-backlog",
+          "name": "Backlog"
+        },
+        {
+          "id": "s-todo",
+          "name": "To do"
+        },
+        {
+          "id": "s-progress",
+          "name": "In progress"
+        },
+        {
+          "id": "s-review",
+          "name": "Review"
+        },
+        {
+          "id": "s-done",
+          "name": "Done"
+        },
+        {
+          "id": "s-cancelled",
+          "name": "Cancelled"
+        }
+      ]
+    },
+    {
+      "name": "depth 9 is dropped",
+      "config": {
+        "on": [
+          "created"
+        ],
+        "project": "DEMO"
+      },
+      "flowId": "f1",
+      "event": {
+        "type": "task:created",
+        "hops": 9,
+        "data": {
+          "projectKey": "DEMO"
+        }
+      },
+      "expect": {
+        "start": false,
+        "reason": "depth"
+      },
+      "statuses": [
+        {
+          "id": "s-backlog",
+          "name": "Backlog"
+        },
+        {
+          "id": "s-todo",
+          "name": "To do"
+        },
+        {
+          "id": "s-progress",
+          "name": "In progress"
+        },
+        {
+          "id": "s-review",
+          "name": "Review"
+        },
+        {
+          "id": "s-done",
+          "name": "Done"
+        },
+        {
+          "id": "s-cancelled",
+          "name": "Cancelled"
+        }
+      ]
+    },
+    {
+      "name": "an event without hops is depth 0",
+      "config": {
+        "on": [
+          "created"
+        ],
+        "project": "DEMO"
+      },
+      "flowId": "f1",
+      "event": {
+        "type": "task:created",
+        "data": {
+          "projectKey": "DEMO"
+        }
+      },
+      "expect": {
+        "start": true
+      },
+      "statuses": [
+        {
+          "id": "s-backlog",
+          "name": "Backlog"
+        },
+        {
+          "id": "s-todo",
+          "name": "To do"
+        },
+        {
+          "id": "s-progress",
+          "name": "In progress"
+        },
+        {
+          "id": "s-review",
+          "name": "Review"
+        },
+        {
+          "id": "s-done",
+          "name": "Done"
+        },
+        {
+          "id": "s-cancelled",
+          "name": "Cancelled"
+        }
+      ]
+    },
+    {
+      "name": "a ping-pong: flow A changes, flow B hears it at depth 1",
+      "config": {
+        "on": [
+          "moved"
+        ],
+        "project": "DEMO",
+        "toCategory": "done"
+      },
+      "flowId": "fb",
+      "event": {
+        "type": "task:moved",
+        "hops": 1,
+        "data": {
+          "projectKey": "DEMO",
+          "toCategory": "done",
+          "actor": {
+            "id": "flow:fa",
+            "flowId": "fa",
+            "runId": "r-fa"
+          }
+        }
+      },
+      "expect": {
+        "start": true
+      },
+      "statuses": [
+        {
+          "id": "s-backlog",
+          "name": "Backlog"
+        },
+        {
+          "id": "s-todo",
+          "name": "To do"
+        },
+        {
+          "id": "s-progress",
+          "name": "In progress"
+        },
+        {
+          "id": "s-review",
+          "name": "Review"
+        },
+        {
+          "id": "s-done",
+          "name": "Done"
+        },
+        {
+          "id": "s-cancelled",
+          "name": "Cancelled"
+        }
+      ]
+    },
+    {
+      "name": "a ping-pong at depth 5 stops",
+      "config": {
+        "on": [
+          "moved"
+        ],
+        "project": "DEMO",
+        "toCategory": "done"
+      },
+      "flowId": "fa",
+      "event": {
+        "type": "task:moved",
+        "hops": 5,
+        "data": {
+          "projectKey": "DEMO",
+          "toCategory": "done",
+          "actor": {
+            "id": "flow:fb",
+            "flowId": "fb",
+            "runId": "r-fb"
+          }
+        }
+      },
+      "expect": {
+        "start": false,
+        "reason": "depth"
+      },
+      "statuses": [
+        {
+          "id": "s-backlog",
+          "name": "Backlog"
+        },
+        {
+          "id": "s-todo",
+          "name": "To do"
+        },
+        {
+          "id": "s-progress",
+          "name": "In progress"
+        },
+        {
+          "id": "s-review",
+          "name": "Review"
+        },
+        {
+          "id": "s-done",
+          "name": "Done"
+        },
+        {
+          "id": "s-cancelled",
+          "name": "Cancelled"
+        }
+      ]
+    },
+    {
+      "name": "a comment that was added starts",
+      "config": {
+        "on": [
+          "commented"
+        ],
+        "project": "DEMO"
+      },
+      "flowId": "f1",
+      "event": {
+        "type": "task:commented",
+        "hops": 0,
+        "data": {
+          "projectKey": "DEMO",
+          "commentAction": "added"
+        }
+      },
+      "statuses": [
+        {
+          "id": "s-backlog",
+          "name": "Backlog"
+        },
+        {
+          "id": "s-todo",
+          "name": "To do"
+        },
+        {
+          "id": "s-progress",
+          "name": "In progress"
+        },
+        {
+          "id": "s-review",
+          "name": "Review"
+        },
+        {
+          "id": "s-done",
+          "name": "Done"
+        },
+        {
+          "id": "s-cancelled",
+          "name": "Cancelled"
+        }
+      ],
+      "expect": {
+        "start": true
+      }
+    },
+    {
+      "name": "a comment that was edited does not",
+      "config": {
+        "on": [
+          "commented"
+        ],
+        "project": "DEMO"
+      },
+      "flowId": "f1",
+      "event": {
+        "type": "task:commented",
+        "hops": 0,
+        "data": {
+          "projectKey": "DEMO",
+          "commentAction": "edited"
+        }
+      },
+      "statuses": [
+        {
+          "id": "s-backlog",
+          "name": "Backlog"
+        },
+        {
+          "id": "s-todo",
+          "name": "To do"
+        },
+        {
+          "id": "s-progress",
+          "name": "In progress"
+        },
+        {
+          "id": "s-review",
+          "name": "Review"
+        },
+        {
+          "id": "s-done",
+          "name": "Done"
+        },
+        {
+          "id": "s-cancelled",
+          "name": "Cancelled"
+        }
+      ],
+      "expect": {
+        "start": false,
+        "reason": "event"
+      }
+    },
+    {
+      "name": "a comment that was deleted does not",
+      "config": {
+        "on": [
+          "commented"
+        ],
+        "project": "DEMO"
+      },
+      "flowId": "f1",
+      "event": {
+        "type": "task:commented",
+        "hops": 0,
+        "data": {
+          "projectKey": "DEMO",
+          "commentAction": "deleted"
+        }
+      },
+      "statuses": [
+        {
+          "id": "s-backlog",
+          "name": "Backlog"
+        },
+        {
+          "id": "s-todo",
+          "name": "To do"
+        },
+        {
+          "id": "s-progress",
+          "name": "In progress"
+        },
+        {
+          "id": "s-review",
+          "name": "Review"
+        },
+        {
+          "id": "s-done",
+          "name": "Done"
+        },
+        {
+          "id": "s-cancelled",
+          "name": "Cancelled"
+        }
+      ],
+      "expect": {
+        "start": false,
+        "reason": "event"
+      }
+    },
+    {
+      "name": "a comment event that says nothing of the action starts",
+      "config": {
+        "on": [
+          "commented"
+        ],
+        "project": "DEMO"
+      },
+      "flowId": "f1",
+      "event": {
+        "type": "task:commented",
+        "hops": 0,
+        "data": {
+          "projectKey": "DEMO"
+        }
+      },
+      "statuses": [
+        {
+          "id": "s-backlog",
+          "name": "Backlog"
+        },
+        {
+          "id": "s-todo",
+          "name": "To do"
+        },
+        {
+          "id": "s-progress",
+          "name": "In progress"
+        },
+        {
+          "id": "s-review",
+          "name": "Review"
+        },
+        {
+          "id": "s-done",
+          "name": "Done"
+        },
+        {
+          "id": "s-cancelled",
+          "name": "Cancelled"
+        }
+      ],
+      "expect": {
+        "start": true
+      }
+    }
+  ],
+  "triggerConfigProblems": [
+    {
+      "name": "a valid trigger",
+      "config": {
+        "on": [
+          "created"
+        ],
+        "project": "DEMO"
+      },
+      "expect": []
+    },
+    {
+      "name": "on as one text",
+      "config": {
+        "on": "moved",
+        "project": "DEMO",
+        "toCategory": "done"
+      },
+      "expect": []
+    },
+    {
+      "name": "on is required",
+      "config": {
+        "project": "DEMO"
+      },
+      "expect": [
+        "on"
+      ]
+    },
+    {
+      "name": "on has an unknown kind",
+      "config": {
+        "on": [
+          "deleted"
+        ],
+        "project": "DEMO"
+      },
+      "expect": [
+        "on"
+      ]
+    },
+    {
+      "name": "project is required",
+      "config": {
+        "on": [
+          "created"
+        ]
+      },
+      "expect": [
+        "project"
+      ]
+    },
+    {
+      "name": "a blank project",
+      "config": {
+        "on": [
+          "created"
+        ],
+        "project": "  "
+      },
+      "expect": [
+        "project"
+      ]
+    },
+    {
+      "name": "toStatus and toCategory together",
+      "config": {
+        "on": [
+          "moved"
+        ],
+        "project": "DEMO",
+        "toStatus": "Done",
+        "toCategory": "done"
+      },
+      "expect": [
+        "toCategory"
+      ]
+    },
+    {
+      "name": "an unknown category",
+      "config": {
+        "on": [
+          "moved"
+        ],
+        "project": "DEMO",
+        "toCategory": "finished"
+      },
+      "expect": [
+        "toCategory"
+      ]
+    },
+    {
+      "name": "toStatus without moved",
+      "config": {
+        "on": [
+          "created"
+        ],
+        "project": "DEMO",
+        "toStatus": "Done"
+      },
+      "expect": [
+        "toStatus"
+      ]
+    }
+  ],
+  "waitResolution": [
+    {
+      "name": "default target is the category done: moved to Done",
+      "config": {},
+      "event": "task:moved",
+      "task": {
+        "status": {
+          "name": "Done",
+          "category": "done"
+        }
+      },
+      "expect": {
+        "resolved": true,
+        "port": "out"
+      }
+    },
+    {
+      "name": "default target: moved to a todo status keeps waiting",
+      "config": {},
+      "event": "task:moved",
+      "task": {
+        "status": {
+          "name": "To do",
+          "category": "todo"
+        }
+      },
+      "expect": {
+        "resolved": false
+      }
+    },
+    {
+      "name": "default target: Cancelled is done too",
+      "config": {},
+      "event": "task:moved",
+      "task": {
+        "status": {
+          "name": "Cancelled",
+          "category": "done"
+        }
+      },
+      "expect": {
+        "resolved": true,
+        "port": "out"
+      }
+    },
+    {
+      "name": "a category target",
+      "config": {
+        "category": "active"
+      },
+      "event": "task:moved",
+      "task": {
+        "status": {
+          "name": "Review",
+          "category": "active"
+        }
+      },
+      "expect": {
+        "resolved": true,
+        "port": "out"
+      }
+    },
+    {
+      "name": "a category target not reached",
+      "config": {
+        "category": "active"
+      },
+      "event": "task:moved",
+      "task": {
+        "status": {
+          "name": "Done",
+          "category": "done"
+        }
+      },
+      "expect": {
+        "resolved": false
+      }
+    },
+    {
+      "name": "a status target by name",
+      "config": {
+        "status": "Review"
+      },
+      "event": "task:moved",
+      "task": {
+        "status": {
+          "name": "Review",
+          "category": "active"
+        }
+      },
+      "expect": {
+        "resolved": true,
+        "port": "out"
+      }
+    },
+    {
+      "name": "a status target ignoring case and separators",
+      "config": {
+        "status": "in_progress"
+      },
+      "event": "task:moved",
+      "task": {
+        "status": {
+          "name": "In progress",
+          "category": "active"
+        }
+      },
+      "expect": {
+        "resolved": true,
+        "port": "out"
+      }
+    },
+    {
+      "name": "a status target not reached",
+      "config": {
+        "status": "Review"
+      },
+      "event": "task:moved",
+      "task": {
+        "status": {
+          "name": "In progress",
+          "category": "active"
+        }
+      },
+      "expect": {
+        "resolved": false
+      }
+    },
+    {
+      "name": "an update that reaches the target resolves too",
+      "config": {},
+      "event": "task:updated",
+      "task": {
+        "status": {
+          "name": "Done",
+          "category": "done"
+        }
+      },
+      "expect": {
+        "resolved": true,
+        "port": "out"
+      }
+    },
+    {
+      "name": "an update that does not reach it keeps waiting",
+      "config": {},
+      "event": "task:updated",
+      "task": {
+        "status": {
+          "name": "To do",
+          "category": "todo"
+        }
+      },
+      "expect": {
+        "resolved": false
+      }
+    },
+    {
+      "name": "a deleted event leaves by deleted",
+      "config": {},
+      "event": "task:deleted",
+      "task": null,
+      "expect": {
+        "resolved": true,
+        "port": "deleted"
+      }
+    },
+    {
+      "name": "a deleted event with a task still readable",
+      "config": {},
+      "event": "task:deleted",
+      "task": {
+        "status": {
+          "name": "Done",
+          "category": "done"
+        }
+      },
+      "expect": {
+        "resolved": true,
+        "port": "deleted"
+      }
+    },
+    {
+      "name": "a moved event for a task that cannot be read leaves by deleted",
+      "config": {},
+      "event": "task:moved",
+      "task": null,
+      "expect": {
+        "resolved": true,
+        "port": "deleted"
+      }
+    },
+    {
+      "name": "a comment does not matter",
+      "config": {},
+      "event": "task:commented",
+      "task": {
+        "status": {
+          "name": "Done",
+          "category": "done"
+        }
+      },
+      "expect": {
+        "resolved": false
+      }
+    },
+    {
+      "name": "an event of another kind does not matter",
+      "config": {},
+      "event": "task:created",
+      "task": {
+        "status": {
+          "name": "Done",
+          "category": "done"
+        }
+      },
+      "expect": {
+        "resolved": false
+      }
+    }
+  ],
+  "waitConfigProblems": [
+    {
+      "name": "nothing: the default",
+      "config": {},
+      "expect": []
+    },
+    {
+      "name": "a status",
+      "config": {
+        "status": "Done"
+      },
+      "expect": []
+    },
+    {
+      "name": "a category",
+      "config": {
+        "category": "done"
+      },
+      "expect": []
+    },
+    {
+      "name": "both",
+      "config": {
+        "status": "Done",
+        "category": "done"
+      },
+      "expect": [
+        "category"
+      ]
+    },
+    {
+      "name": "an unknown category",
+      "config": {
+        "category": "finished"
+      },
+      "expect": [
+        "category"
+      ]
+    }
+  ],
+  "triggerConfigRead": [
+    {
+      "name": "on with repeats becomes one list in the canonical order",
+      "config": {
+        "on": [
+          "moved",
+          "created",
+          "moved"
+        ],
+        "project": "RB"
+      },
+      "expect": {
+        "on": [
+          "created",
+          "moved"
+        ],
+        "project": "RB"
+      }
+    },
+    {
+      "name": "the project is trimmed and upper-cased",
+      "config": {
+        "on": [
+          "created"
+        ],
+        "project": "  rb "
+      },
+      "expect": {
+        "on": [
+          "created"
+        ],
+        "project": "RB"
+      }
+    },
+    {
+      "name": "on as one text is a list of one",
+      "config": {
+        "on": "commented",
+        "project": "RB"
+      },
+      "expect": {
+        "on": [
+          "commented"
+        ],
+        "project": "RB"
+      }
+    },
+    {
+      "name": "a blank toStatus reads as absent (and passes the problems check)",
+      "config": {
+        "on": [
+          "moved"
+        ],
+        "project": "RB",
+        "toStatus": "  "
+      },
+      "expect": {
+        "on": [
+          "moved"
+        ],
+        "project": "RB"
+      },
+      "problems": []
+    },
+    {
+      "name": "toStatus is trimmed",
+      "config": {
+        "on": [
+          "moved"
+        ],
+        "project": "RB",
+        "toStatus": " In progress "
+      },
+      "expect": {
+        "on": [
+          "moved"
+        ],
+        "project": "RB",
+        "toStatus": "In progress"
+      }
+    },
+    {
+      "name": "null toStatus and toCategory read as absent",
+      "config": {
+        "on": [
+          "moved"
+        ],
+        "project": "RB",
+        "toStatus": null,
+        "toCategory": null
+      },
+      "expect": {
+        "on": [
+          "moved"
+        ],
+        "project": "RB"
+      },
+      "problems": []
+    },
+    {
+      "name": "toCategory is kept when it is a category",
+      "config": {
+        "on": [
+          "moved"
+        ],
+        "project": "RB",
+        "toCategory": "done"
+      },
+      "expect": {
+        "on": [
+          "moved"
+        ],
+        "project": "RB",
+        "toCategory": "done"
+      }
+    }
+  ],
+  "waitTargetRead": [
+    {
+      "name": "nothing: the category done",
+      "config": {},
+      "expect": {
+        "category": "done"
+      }
+    },
+    {
+      "name": "a status wins, trimmed",
+      "config": {
+        "status": " Review "
+      },
+      "expect": {
+        "status": "Review"
+      }
+    },
+    {
+      "name": "a blank status is no status: the default category",
+      "config": {
+        "status": "  "
+      },
+      "expect": {
+        "category": "done"
+      }
+    },
+    {
+      "name": "a category",
+      "config": {
+        "category": "active"
+      },
+      "expect": {
+        "category": "active"
+      }
+    },
+    {
+      "name": "null status and null category: the default",
+      "config": {
+        "status": null,
+        "category": null
+      },
+      "expect": {
+        "category": "done"
+      }
+    }
+  ],
+  "waitTimeout": [
+    {
+      "value": "30s",
+      "expect": {
+        "ms": 30000
+      }
+    },
+    {
+      "value": "1.5h",
+      "expect": {
+        "ms": 5400000
+      }
+    },
+    {
+      "value": "2d",
+      "expect": {
+        "ms": 172800000
+      }
+    },
+    {
+      "value": "250ms",
+      "expect": {
+        "ms": 250
+      }
+    },
+    {
+      "value": "30d",
+      "expect": {
+        "ms": 2592000000
+      }
+    },
+    {
+      "value": "31d",
+      "expect": {
+        "error": "a wait is at most 30 days"
+      }
+    },
+    {
+      "value": "0s",
+      "expect": {
+        "error": "timeout must be a duration such as 30s, 5m or 2d"
+      }
+    },
+    {
+      "value": "5M",
+      "expect": {
+        "error": "timeout must be a duration such as 30s, 5m or 2d"
+      }
+    },
+    {
+      "value": "5 m",
+      "expect": {
+        "error": "timeout must be a duration such as 30s, 5m or 2d"
+      }
+    },
+    {
+      "value": "abc",
+      "expect": {
+        "error": "timeout must be a duration such as 30s, 5m or 2d"
+      }
+    },
+    {
+      "value": "",
+      "expect": {
+        "ms": 604800000
+      }
+    },
+    {
+      "value": null,
+      "expect": {
+        "ms": 604800000
+      }
+    },
+    {
+      "missing": true,
+      "expect": {
+        "ms": 604800000
+      }
+    }
+  ],
+  "nullVersusMissing": [
+    {
+      "name": "actor.flowId null is a person: starts",
+      "config": {
+        "on": [
+          "created"
+        ],
+        "project": "RB"
+      },
+      "flowId": "f1",
+      "event": {
+        "type": "task:created",
+        "hops": 0,
+        "data": {
+          "projectKey": "RB",
+          "actor": {
+            "id": "u1",
+            "flowId": null
+          }
+        }
+      },
+      "statuses": [],
+      "expect": {
+        "start": true
+      }
+    },
+    {
+      "name": "commentAction null starts like missing",
+      "config": {
+        "on": [
+          "commented"
+        ],
+        "project": "RB"
+      },
+      "flowId": "f1",
+      "event": {
+        "type": "task:commented",
+        "hops": 0,
+        "data": {
+          "projectKey": "RB",
+          "commentAction": null
+        }
+      },
+      "statuses": [],
+      "expect": {
+        "start": true
+      }
+    },
+    {
+      "name": "toStatusId null does not match a toStatus",
+      "config": {
+        "on": [
+          "moved"
+        ],
+        "project": "RB",
+        "toStatus": "Done"
+      },
+      "flowId": "f1",
+      "event": {
+        "type": "task:moved",
+        "hops": 0,
+        "data": {
+          "projectKey": "RB",
+          "toStatusId": null
+        }
+      },
+      "statuses": [
+        {
+          "id": "s1",
+          "name": "Done"
+        }
+      ],
+      "expect": {
+        "start": false,
+        "reason": "status"
+      }
+    },
+    {
+      "name": "hops missing is zero",
+      "config": {
+        "on": [
+          "created"
+        ],
+        "project": "RB"
+      },
+      "flowId": "f1",
+      "event": {
+        "type": "task:created",
+        "data": {
+          "projectKey": "RB"
+        }
+      },
+      "statuses": [],
+      "expect": {
+        "start": true
+      }
+    }
+  ],
+  "precedence": [
+    {
+      "name": "a wrong event beats everything",
+      "config": {
+        "on": [
+          "created"
+        ],
+        "project": "RB"
+      },
+      "flowId": "f1",
+      "event": {
+        "type": "task:moved",
+        "hops": 9,
+        "data": {
+          "projectKey": "OTHER",
+          "actor": {
+            "flowId": "f1"
+          }
+        }
+      },
+      "statuses": [],
+      "expect": {
+        "start": false,
+        "reason": "event"
+      }
+    },
+    {
+      "name": "project before self",
+      "config": {
+        "on": [
+          "created"
+        ],
+        "project": "RB"
+      },
+      "flowId": "f1",
+      "event": {
+        "type": "task:created",
+        "hops": 9,
+        "data": {
+          "projectKey": "OTHER",
+          "actor": {
+            "flowId": "f1"
+          }
+        }
+      },
+      "statuses": [],
+      "expect": {
+        "start": false,
+        "reason": "project"
+      }
+    },
+    {
+      "name": "self before depth",
+      "config": {
+        "on": [
+          "created"
+        ],
+        "project": "RB"
+      },
+      "flowId": "f1",
+      "event": {
+        "type": "task:created",
+        "hops": 9,
+        "data": {
+          "projectKey": "RB",
+          "actor": {
+            "flowId": "f1"
+          }
+        }
+      },
+      "statuses": [],
+      "expect": {
+        "start": false,
+        "reason": "self"
+      }
+    },
+    {
+      "name": "depth last",
+      "config": {
+        "on": [
+          "created"
+        ],
+        "project": "RB"
+      },
+      "flowId": "f1",
+      "event": {
+        "type": "task:created",
+        "hops": 5,
+        "data": {
+          "projectKey": "RB",
+          "actor": {
+            "flowId": "f2"
+          }
+        }
+      },
+      "statuses": [],
+      "expect": {
+        "start": false,
+        "reason": "depth"
+      }
+    }
+  ],
+  "waitResolutionMoved": [
+    {
+      "name": "moved to Done, reopened since: the move counts (category)",
+      "config": {},
+      "event": "task:moved",
+      "task": {
+        "status": {
+          "name": "Review",
+          "category": "active"
+        }
+      },
+      "moved": {
+        "toCategory": "done",
+        "toStatusName": "Done"
+      },
+      "expect": {
+        "resolved": true,
+        "port": "out"
+      }
+    },
+    {
+      "name": "moved to Review while the task is Done now: the move does not count",
+      "config": {},
+      "event": "task:moved",
+      "task": {
+        "status": {
+          "name": "Done",
+          "category": "done"
+        }
+      },
+      "moved": {
+        "toCategory": "active",
+        "toStatusName": "Review"
+      },
+      "expect": {
+        "resolved": false
+      }
+    },
+    {
+      "name": "a status by name, through the loose matcher",
+      "config": {
+        "status": "in-progress"
+      },
+      "event": "task:moved",
+      "task": {
+        "status": {
+          "name": "Done",
+          "category": "done"
+        }
+      },
+      "moved": {
+        "toCategory": "active",
+        "toStatusName": "In progress"
+      },
+      "expect": {
+        "resolved": true,
+        "port": "out"
+      }
+    },
+    {
+      "name": "task:updated uses the task as it is now",
+      "config": {},
+      "event": "task:updated",
+      "task": {
+        "status": {
+          "name": "Done",
+          "category": "done"
+        }
+      },
+      "moved": null,
+      "expect": {
+        "resolved": true,
+        "port": "out"
+      }
+    },
+    {
+      "name": "a task the flow cannot read any more: forbidden",
+      "config": {},
+      "event": "task:moved",
+      "task": "forbidden",
+      "moved": null,
+      "expect": {
+        "resolved": true,
+        "error": "forbidden"
+      }
+    },
+    {
+      "name": "deleted wins over forbidden",
+      "config": {},
+      "event": "task:deleted",
+      "task": "forbidden",
+      "moved": null,
+      "expect": {
+        "resolved": true,
+        "port": "deleted"
+      }
+    },
+    {
+      "name": "gone (null) is deleted",
+      "config": {},
+      "event": "task:updated",
+      "task": null,
+      "moved": null,
+      "expect": {
+        "resolved": true,
+        "port": "deleted"
+      }
+    }
+  ],
+  "prefilter": [
+    {
+      "name": "other project",
+      "config": {
+        "on": [
+          "created"
+        ],
+        "project": "RB"
+      },
+      "flowId": "f1",
+      "event": {
+        "type": "task:created",
+        "hops": 0,
+        "data": {
+          "projectKey": "X"
+        }
+      },
+      "expect": false
+    },
+    {
+      "name": "other kind",
+      "config": {
+        "on": [
+          "created"
+        ],
+        "project": "RB"
+      },
+      "flowId": "f1",
+      "event": {
+        "type": "task:moved",
+        "hops": 0,
+        "data": {
+          "projectKey": "RB"
+        }
+      },
+      "expect": false
+    },
+    {
+      "name": "matching",
+      "config": {
+        "on": [
+          "created"
+        ],
+        "project": "RB"
+      },
+      "flowId": "f1",
+      "event": {
+        "type": "task:created",
+        "hops": 0,
+        "data": {
+          "projectKey": "RB"
+        }
+      },
+      "expect": true
+    },
+    {
+      "name": "the status name is not judged here",
+      "config": {
+        "on": [
+          "moved"
+        ],
+        "project": "RB",
+        "toStatus": "Done"
+      },
+      "flowId": "f1",
+      "event": {
+        "type": "task:moved",
+        "hops": 0,
+        "data": {
+          "projectKey": "RB",
+          "toStatusId": "s9"
+        }
+      },
+      "expect": true
+    },
+    {
+      "name": "the category is judged",
+      "config": {
+        "on": [
+          "moved"
+        ],
+        "project": "RB",
+        "toCategory": "done"
+      },
+      "flowId": "f1",
+      "event": {
+        "type": "task:moved",
+        "hops": 0,
+        "data": {
+          "projectKey": "RB",
+          "toCategory": "active"
+        }
+      },
+      "expect": false
+    },
+    {
+      "name": "the flow's own change",
+      "config": {
+        "on": [
+          "created"
+        ],
+        "project": "RB"
+      },
+      "flowId": "f1",
+      "event": {
+        "type": "task:created",
+        "hops": 0,
+        "data": {
+          "projectKey": "RB",
+          "actor": {
+            "flowId": "f1"
+          }
+        }
+      },
+      "expect": false
+    },
+    {
+      "name": "the depth is not judged here",
+      "config": {
+        "on": [
+          "created"
+        ],
+        "project": "RB"
+      },
+      "flowId": "f1",
+      "event": {
+        "type": "task:created",
+        "hops": 7,
+        "data": {
+          "projectKey": "RB"
+        }
+      },
+      "expect": true
+    },
+    {
+      "name": "an edited comment",
+      "config": {
+        "on": [
+          "commented"
+        ],
+        "project": "RB"
+      },
+      "flowId": "f1",
+      "event": {
+        "type": "task:commented",
+        "hops": 0,
+        "data": {
+          "projectKey": "RB",
+          "commentAction": "edited"
+        }
+      },
+      "expect": false
+    }
+  ],
+  "runDataDecision": [
+    {
+      "name": "no projects",
+      "callerAdmin": false,
+      "projects": [],
+      "expect": true
+    },
+    {
+      "name": "a public project",
+      "callerAdmin": false,
+      "projects": [
+        {
+          "private": false,
+          "callerCanSee": false
+        }
+      ],
+      "expect": true
+    },
+    {
+      "name": "a private project the caller sees",
+      "callerAdmin": false,
+      "projects": [
+        {
+          "private": true,
+          "callerCanSee": true
+        }
+      ],
+      "expect": true
+    },
+    {
+      "name": "a private project the caller does not see",
+      "callerAdmin": false,
+      "projects": [
+        {
+          "private": true,
+          "callerCanSee": false
+        }
+      ],
+      "expect": false
+    },
+    {
+      "name": "one of two private projects hidden",
+      "callerAdmin": false,
+      "projects": [
+        {
+          "private": true,
+          "callerCanSee": true
+        },
+        {
+          "private": true,
+          "callerCanSee": false
+        }
+      ],
+      "expect": false
+    },
+    {
+      "name": "tasks:admin",
+      "callerAdmin": true,
+      "projects": [
+        {
+          "private": true,
+          "callerCanSee": false
+        }
+      ],
+      "expect": true
+    }
+  ],
+  "publishDecision": [
+    {
+      "name": "tasks:admin",
+      "callerAdmin": true,
+      "flowGrantsAdmin": true,
+      "projects": [
+        {
+          "key": "A",
+          "flowRole": "admin",
+          "callerRole": null
+        }
+      ],
+      "expect": {
+        "allowed": true,
+        "visible": [],
+        "hidden": 0,
+        "needsAdmin": false
+      },
+      "text": null
+    },
+    {
+      "name": "no projects",
+      "callerAdmin": false,
+      "flowGrantsAdmin": false,
+      "projects": [],
+      "expect": {
+        "allowed": true,
+        "visible": [],
+        "hidden": 0,
+        "needsAdmin": false
+      },
+      "text": null
+    },
+    {
+      "name": "equal role",
+      "callerAdmin": false,
+      "flowGrantsAdmin": false,
+      "projects": [
+        {
+          "key": "A",
+          "flowRole": "member",
+          "callerRole": "member"
+        }
+      ],
+      "expect": {
+        "allowed": true,
+        "visible": [],
+        "hidden": 0,
+        "needsAdmin": false
+      },
+      "text": null
+    },
+    {
+      "name": "higher role",
+      "callerAdmin": false,
+      "flowGrantsAdmin": false,
+      "projects": [
+        {
+          "key": "A",
+          "flowRole": "viewer",
+          "callerRole": "admin"
+        }
+      ],
+      "expect": {
+        "allowed": true,
+        "visible": [],
+        "hidden": 0,
+        "needsAdmin": false
+      },
+      "text": null
+    },
+    {
+      "name": "a lower role is named",
+      "callerAdmin": false,
+      "flowGrantsAdmin": false,
+      "projects": [
+        {
+          "key": "B",
+          "flowRole": "member",
+          "callerRole": "viewer"
+        }
+      ],
+      "expect": {
+        "allowed": false,
+        "visible": [
+          "B"
+        ],
+        "hidden": 0,
+        "needsAdmin": false
+      },
+      "text": "the flow acts in projects where you do not have its role: B"
+    },
+    {
+      "name": "a project the caller cannot see is counted, not named",
+      "callerAdmin": false,
+      "flowGrantsAdmin": false,
+      "projects": [
+        {
+          "key": "S",
+          "flowRole": "member",
+          "callerRole": null
+        }
+      ],
+      "expect": {
+        "allowed": false,
+        "visible": [],
+        "hidden": 1,
+        "needsAdmin": false
+      },
+      "text": "the flow acts in projects where you do not have its role: 1 they cannot see"
+    },
+    {
+      "name": "visible and hidden together, keys sorted",
+      "callerAdmin": false,
+      "flowGrantsAdmin": false,
+      "projects": [
+        {
+          "key": "Z",
+          "flowRole": "admin",
+          "callerRole": "member"
+        },
+        {
+          "key": "A",
+          "flowRole": "member",
+          "callerRole": "viewer"
+        },
+        {
+          "key": "S",
+          "flowRole": "member",
+          "callerRole": null
+        }
+      ],
+      "expect": {
+        "allowed": false,
+        "visible": [
+          "A",
+          "Z"
+        ],
+        "hidden": 1,
+        "needsAdmin": false
+      },
+      "text": "the flow acts in projects where you do not have its role: A, Z and 1 they cannot see"
+    },
+    {
+      "name": "granting tasks:admin needs tasks:admin",
+      "callerAdmin": false,
+      "flowGrantsAdmin": true,
+      "projects": [],
+      "expect": {
+        "allowed": false,
+        "visible": [],
+        "hidden": 0,
+        "needsAdmin": true
+      },
+      "text": "granting tasks:admin to a flow needs tasks:admin"
+    }
+  ],
+  "flowLimit": [
+    {
+      "perRun": 100,
+      "perHour": 1000,
+      "inRun": 99,
+      "inHour": 0,
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "perRun": 100,
+      "perHour": 1000,
+      "inRun": 100,
+      "inHour": 0,
+      "expect": {
+        "ok": false,
+        "limit": "run",
+        "max": 100
+      }
+    },
+    {
+      "perRun": 100,
+      "perHour": 1000,
+      "inRun": 0,
+      "inHour": 1000,
+      "expect": {
+        "ok": false,
+        "limit": "hour",
+        "max": 1000
+      }
+    },
+    {
+      "perRun": 0,
+      "perHour": 0,
+      "inRun": 99999,
+      "inHour": 99999,
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "perRun": 2,
+      "perHour": 2,
+      "inRun": 2,
+      "inHour": 2,
+      "expect": {
+        "ok": false,
+        "limit": "run",
+        "max": 2
+      }
+    }
+  ],
+  "sourceRef": [
+    {
+      "make": [
+        "run-1",
+        "make",
+        1
+      ],
+      "ref": "run-1:make:1"
+    },
+    {
+      "parse": "run-1:make:1",
+      "expect": {
+        "runId": "run-1",
+        "nodeId": "make",
+        "visit": 1
+      }
+    },
+    {
+      "parse": "run-1",
+      "expect": {
+        "runId": "run-1"
+      }
+    },
+    {
+      "parse": "run-1:a:b:3",
+      "expect": {
+        "runId": "run-1",
+        "nodeId": "a:b",
+        "visit": 3
+      }
+    },
+    {
+      "parse": "run-1:x",
+      "expect": {
+        "runId": "run-1"
+      }
+    },
+    {
+      "parse": "run-1:x:y",
+      "expect": {
+        "runId": "run-1"
+      }
+    },
+    {
+      "parse": ":x:1",
+      "expect": null
+    },
+    {
+      "parse": "",
+      "expect": null
+    },
+    {
+      "parse": null,
+      "expect": null
+    }
+  ]
+}
