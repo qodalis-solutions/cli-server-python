@@ -297,7 +297,7 @@ class CliCommandExecutorService(ICliCommandExecutorService):
             )
 
         if has_output_method(processor):
-            return await self._execute_output(processor, command, full_command, output_version, sessions)
+            return await self._execute_output(processor, command, full_command, output_version, sessions, cancellation_event)
 
         try:
             structured = await processor.handle_structured_async(command, cancellation_event)
@@ -335,6 +335,7 @@ class CliCommandExecutorService(ICliCommandExecutorService):
         full_command: str,
         output_version: int,
         sessions: bool = False,
+        cancellation_event: asyncio.Event | None = None,
     ) -> CliServerResponse:
         """Runs ``handle_output`` and collects its blocks (the last version of
         each id; v1 blocks for a v1 caller)."""
@@ -343,7 +344,7 @@ class CliCommandExecutorService(ICliCommandExecutorService):
             sessions=sessions,
         )
         try:
-            exit_code = await run_output_method(processor, command, out)
+            exit_code = await run_output_method(processor, command, out, cancellation_event)
             logger.info("Command completed (output): %s", full_command)
             return CliServerResponse.model_construct(exit_code=exit_code, outputs=out.blocks)
         except (CliPromptUnavailableError, CliSessionUnavailableError) as exc:

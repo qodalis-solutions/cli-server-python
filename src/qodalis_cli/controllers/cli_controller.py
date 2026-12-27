@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 import platform
@@ -39,6 +40,22 @@ from ..paging import matches, parse_page, slice_page
 from ..security import get_auth_context, missing_processor_permissions
 
 logger = logging.getLogger(__name__)
+
+
+async def _set_when_client_goes_away(request: Request, event: asyncio.Event) -> None:
+    """Sets ``event`` when the client disconnects.  Start it once the request body has been read (a plain handler is not
+    cancelled when the client goes away, so a command that waits on something slow, a database for one, never learns
+    it); stop it before the response is returned.  What is read here is what the ASGI server sends after the body: the
+    disconnect."""
+    try:
+        while True:
+            message = await request.receive()
+            if message.get("type") == "http.disconnect":
+                event.set()
+                return
+    except Exception:  # noqa: BLE001 - the connection is gone either way
+        event.set()
+
 
 SERVER_VERSION = "1.0.0"
 
@@ -250,11 +267,19 @@ def create_cli_router(
             data=request.data,
             positionals=request.positionals,
         )
-        with executing_as(get_auth_context(http_request), request_origin(http_request)):
-            result = await executor.execute_async(
-                cmd, cancellation_event=None, output_version=request.output_version or 1,
-                sessions=request.sessions is True,
-            )
+        # Set when the client goes away: the command's cancellation (it was never given one)
+        cancellation_event = asyncio.Event()
+        watcher = asyncio.get_running_loop().create_task(_set_when_client_goes_away(http_request, cancellation_event))
+        try:
+            with executing_as(get_auth_context(http_request), request_origin(http_request)):
+                result = await executor.execute_async(
+                    cmd, cancellation_event=cancellation_event, output_version=request.output_version or 1,
+                    sessions=request.sessions is True,
+                )
+        finally:
+            watcher.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await watcher
         return JSONResponse(result.model_dump(by_alias=True, exclude_none=True))
 
     @router.post("/execute/stream/answer")
@@ -348,7 +373,7 @@ def create_cli_router(
 
                     async def run_output() -> int:
                         try:
-                            return await run_output_method(processor, command, out)
+                            return await run_output_method(processor, command, out, cancellation_event)
                         finally:
                             out_queue.put_nowait(None)
 
@@ -371,6 +396,8 @@ def create_cli_router(
                         usage_failed = exit_code != 0
                     finally:
                         if not output_task.done():
+                            # The client went away: tell the command, then stop it
+                            cancellation_event.set()
                             output_task.cancel()
                         if stream is not None:
                             prompts.close(stream.id)
