@@ -107,6 +107,7 @@ def test_declare_only_what_was_verified_in_their_code():
         "reports": {"optional": {"data-explorer": "*", "jobs": "*", "messaging": "*"}},
         "reports-pdf": {"requires": {"reports": "*"}},
         "reports-xlsx": {"requires": {"reports": "*"}},
+        "tasks": {"requires": {"databases": "*", "users": "*"}, "optional": {"jobs": "*"}},
     }
 
 
