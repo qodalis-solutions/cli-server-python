@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+from collections.abc import Callable
 
 from ..models import User, now_ms
 from .interfaces import IUserStore
@@ -12,8 +13,11 @@ class InMemoryUserStore(IUserStore):
     """Keeps users in a dict.  Returns copies so callers never alias the
     stored records (changes must go through :meth:`update_user`)."""
 
-    def __init__(self) -> None:
+    def __init__(self, new_id: Callable[[str], str] | None = None) -> None:
+        """``new_id(name)`` gives a new account its id (a random one by default).  A host that keeps records by account id in a store that outlives the
+        process (the demo's tasks) gives its accounts the same ids on every start, so what points at them does not end up pointing at nobody."""
         self._users: dict[str, User] = {}
+        self._new_id = new_id
 
     async def get_users(self) -> list[User]:
         return [copy.deepcopy(u) for u in self._users.values()]
@@ -49,6 +53,7 @@ class InMemoryUserStore(IUserStore):
 
         now = now_ms()
         user = User(
+            **({"id": self._new_id(name)} if self._new_id else {}),
             name=name,
             email=email,
             groups=list(groups or []),

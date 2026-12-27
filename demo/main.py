@@ -54,7 +54,7 @@ from qodalis_cli_server_abstractions.jobs import CliJobOptions
 
 from qodalis_cli_jobs import CliJobsBuilder
 from qodalis_cli_admin import CliAdminBuilder, AdminBuildDeps
-from qodalis_cli_users import CliUsersBuilder, QcliCaller
+from qodalis_cli_users import CliUsersBuilder, InMemoryUserStore, QcliCaller
 from qodalis_cli_public_api import CliPublicApiBuilder, PublicApiQuota
 from qodalis_cli_docs import CliDocsBuilder
 from qodalis_cli_portal import CliPortalBuilder
@@ -78,7 +78,7 @@ from qodalis_cli_server_abstractions import (
     DataExplorerTemplate,
 )
 from jobs import SampleHealthCheckJob
-from demo_flows import CREATE_ACCOUNT_ACTION, GREET_ACTION, HELLO_FROM_CODE_FLOW, ROLL_DICE_STEP, seed_demo_flow, seed_demo_people, seed_demo_tasks
+from demo_flows import CREATE_ACCOUNT_ACTION, demo_user_id, GREET_ACTION, HELLO_FROM_CODE_FLOW, ROLL_DICE_STEP, seed_demo_flow, seed_demo_people, seed_demo_tasks
 
 # The demo folder: the example flow and job files live in ``flows/`` and ``jobs/`` next to this file
 DEMO_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -411,7 +411,7 @@ def create_demo_server():  # noqa: ANN201
     # version discovery and health stay public).  Seeded and started in the
     # app lifespan below.  The demo signs in as root / root (a well-known password, for the demo only).
     # It mounts the audit plugin too (the audit log, /api/v1/qcli/audit).
-    users_plugin = CliUsersBuilder().set_default_admin_password("root").build()
+    users_plugin = CliUsersBuilder().set_user_store(InMemoryUserStore(demo_user_id)).set_default_admin_password("root").build()
     result.mount_plugin(users_plugin)
 
     # Identity: "Continue with GitHub" when QCLI_GITHUB_CLIENT_ID and QCLI_GITHUB_CLIENT_SECRET are set (a GitHub OAuth app whose

@@ -3,6 +3,7 @@ flows' tasks go to."""
 
 from __future__ import annotations
 
+import hashlib
 import random
 from typing import Any
 
@@ -42,6 +43,13 @@ CREATE_ACCOUNT_ACTION = {
     "permissions": ["commands:execute"],
     "run": {"type": "command", "commands": ["echo create-account {{ input.email }} team={{ input.team }}"]}, "output": {"account": "{{ input.email }}", "team": "{{ input.team }}"},
 }
+
+
+def demo_user_id(name: str) -> str:
+    """The users are kept in memory and the tasks in the demo database: an account gets the same id on every start (a UUID made from its name), so the
+    members, reporters and assignees the tasks keep still point at someone after a restart."""
+    h = hashlib.sha256(f"qcli-demo-user:{name.lower()}".encode()).hexdigest()
+    return f"{h[:8]}-{h[8:12]}-{h[12:16]}-{h[16:20]}-{h[20:32]}"
 
 
 async def seed_demo_people(users_plugin: Any) -> None:
@@ -132,10 +140,12 @@ async def seed_demo_flow(flows_plugin: Any, tasks_plugin: Any, users_plugin: Any
         return
     root = await users_plugin.user_store.get_user("root")
     members = await tasks_plugin.store.get_members(project["id"])
-    wanted = list(members)
+    # Members that are accounts of an earlier start (the ids were random then) are dropped: they would read as raw ids
+    accounts = {u.id for u in await users_plugin.user_store.get_users()}
+    wanted = [m for m in members if m["kind"] != "user" or m["subjectId"] in accounts]
     if root is not None and not any(m["kind"] == "user" and m["subjectId"] == root.id and m["role"] == "admin" for m in wanted):
         wanted.append({"projectId": project["id"], "kind": "user", "subjectId": root.id, "role": "admin"})
     if not any(m["kind"] == "flow" and m["subjectId"] == flow["id"] for m in wanted):
         wanted.append({"projectId": project["id"], "kind": "flow", "subjectId": flow["id"], "role": "member"})
-    if len(wanted) != len(members):
+    if wanted != list(members):
         await tasks_plugin.store.replace_members(project["id"], wanted, datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z")
