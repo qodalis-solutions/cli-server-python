@@ -647,6 +647,9 @@ class FlowsService:
             if found is None:
                 raise FlowsError.not_found("version")
             definition, flow_version = found["definition"], found["version"]
+            # A version other than the published one was not put live as it is: whoever starts it must be allowed to publish it (spec 19.2)
+            if found["version"] != flow["publishedVersion"]:
+                await self._check_guards(caller, flow, definition)
         else:
             if flow["publishedVersion"] is None:
                 raise FlowsError.not_published()
@@ -676,6 +679,9 @@ class FlowsService:
             body = {**body, "input": source.get("input")}
             from_data = (source.get("trigger") or {}).get("data") if isinstance(source.get("trigger"), dict) else None
         debug = self._debug_options(caller, body, definition)
+        if debug and requested != "draft":
+            # A debug run (pause, breakpoints, mocks that steer a step) is not the published version run as it is (spec 19.2)
+            await self._check_guards(caller, flow, definition)
         trigger_node = next((n for n in definition["nodes"] if n["id"] == TRIGGER_NODE_ID), None)
         manual = trigger_node["config"] if trigger_node and trigger_node["type"] == "trigger.manual" and _is_object(trigger_node.get("config")) else None
         schema = manual.get("inputSchema") if manual else None
@@ -791,6 +797,10 @@ class FlowsService:
             definition = version["definition"] if version else {"schema": 1, "nodes": [], "edges": []}
         breakpoints = None if body.get("breakpoints") is None else self._check_breakpoints(body["breakpoints"], definition)
         mocks = None if body.get("mocks") is None else self._check_mocks(body["mocks"], definition)
+        if mocks:
+            flow = await self.store.get_flow(run["flowId"])
+            if flow is not None:
+                await self._check_guards(caller, flow, definition)
         outcome = await self.store.signal_run(run_id, tok["nodeId"], tok["visit"], {"port": "out", "output": {"action": action, **({"breakpoints": breakpoints} if breakpoints is not None else {}),
                                                                                                           **({"mocks": mocks} if mocks is not None else {})}}, self._now())
         if outcome == "not_waiting":

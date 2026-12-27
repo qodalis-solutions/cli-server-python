@@ -856,20 +856,23 @@ class SqlTasksStore(TasksStore):
 
     # ------------------------------------------------------------------ tasks
 
-    async def create_task(self, task: Record, now: str) -> Record:
+    async def create_task(self, task: Record, now: str, once: bool = False) -> Record:
         async def go(c: _Ctx) -> Record:
             q, t, db = c.q, c.t, c.db
-            # A step of a flow that runs again finds the task it made (its key is ``<runId>:<nodeId>:<visit>``): nothing is written
-            if task.get("source") == "flows" and task.get("sourceRef"):
+            # The status is locked first (a delete of it waits for this write); one that is gone refuses the create
+            if not await _lock_status(c, task["statusId"], task["projectId"]):
+                raise StatusGoneError(task["statusId"])
+            # The project's row lock is taken first (a no-op write): concurrent creates in one project queue here
+            await db.query(f"UPDATE {t('Projects')} SET {q('NextNumber')} = {q('NextNumber')} WHERE {q('Id')} = ?", [task["projectId"]])
+            # A step of a flow that runs again finds the task it made (its key is ``<runId>:<nodeId>:<visit>``): nothing is written.  Looked up under the
+            # lock, so two copies retrying one step make one task
+            if once and task.get("source") == "flows" and task.get("sourceRef"):
                 there = await db.query(f"SELECT {q('Id')} FROM {t('Tasks')} WHERE {q('Source')} = ? AND {q('SourceRef')} = ? AND {q('ProjectId')} = ? AND {q('DeletedAt')} IS NULL", ["flows", task["sourceRef"], task["projectId"]])
                 if there:
                     found = await _full_task(c, f"t.{q('Id')} = ?", [str(there[0]["Id"])])
                     if found:
                         return {**found, "existed": True}
-            # The status is locked first (a delete of it waits for this write); one that is gone refuses the create
-            if not await _lock_status(c, task["statusId"], task["projectId"]):
-                raise StatusGoneError(task["statusId"])
-            # The UPDATE takes the project's row lock first: concurrent creates in one project queue here, and a rollback gives the number back
+            # The number is taken next, in the same transaction, and a rollback gives it back
             await db.query(f"UPDATE {t('Projects')} SET {q('NextNumber')} = {q('NextNumber')} + 1 WHERE {q('Id')} = ?", [task["projectId"]])
             nxt = await db.query(f"SELECT {q('NextNumber')} FROM {t('Projects')} WHERE {q('Id')} = ?", [task["projectId"]])
             if not nxt:

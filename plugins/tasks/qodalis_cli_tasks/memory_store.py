@@ -271,11 +271,11 @@ class MemoryTasksStore(TasksStore):
             return sum(1 for t in flows if t.get("sourceRef") == by["runId"] or bool(t.get("sourceRef")) and t["sourceRef"].startswith(f"{by['runId']}:"))
         return sum(1 for t in self._tasks.values() if t.get("source") == "flows" and t.get("reporterId") == by["reporterId"] and t["createdAt"] >= by["since"])
 
-    async def create_task(self, task: Record, now: str) -> Record:
+    async def create_task(self, task: Record, now: str, once: bool = False) -> Record:
         project = self._projects.get(task["projectId"])
         if not project:
             raise ValueError("unknown project")
-        if task.get("source") and task.get("sourceRef"):
+        if once and task.get("source") and task.get("sourceRef"):
             there = next((t for t in self._tasks.values() if t["projectId"] == task["projectId"] and t.get("source") == task["source"] and t.get("sourceRef") == task["sourceRef"] and t["deletedAt"] is None), None)
             if there is not None and task["source"] == "flows":
                 return {**_clone(there), "existed": True}

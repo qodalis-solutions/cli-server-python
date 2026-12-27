@@ -328,3 +328,22 @@ def test_l5_a_template_in_a_trigger_task_setting_is_an_error(order):
             {"id": "trigger", "type": "trigger.task", "config": {"on": ["created"], "project": "{{ vars.key }}"}}, {"id": "finish", "type": "control.end", "config": {}}],
             "edges": [{"id": "e1", "from": "trigger", "to": "finish", "port": "out"}]}}))
         assert any(i["severity"] == "error" and i.get("nodeId") == "trigger" and i.get("field") == "project" for i in flow["issues"])
+
+
+@pytest.mark.parametrize("order", ORDERS)
+def test_s1_two_todo_add_commands_in_one_run_make_two_tasks(order):
+    """Only a step's own ``tasks.create`` (key ``<runId>:<nodeId>:<visit>``) is looked up; a command or tool gets ``sourceRef`` = the run id and is never deduplicated."""
+    with both(order=order, users=USERS, commands=True) as w:
+        w.new_project("ann", "LP")
+        f = w.publish_flow("twice", MANUAL, [
+            {"id": "a", "type": "action.command", "config": {"command": 'todo add "first" -p LP'}},
+            {"id": "b", "type": "action.command", "config": {"command": 'todo add "second" -p LP'}},
+        ], ["tasks:use", "commands:execute"])
+        w.add_flow_member("LP", f)
+        run = w.finished_run(w.start_run("twice"))
+        assert run["status"] == "completed"
+        titles = sorted(t["title"] for t in w.api("get", "/tasks?project=LP", "ann").json()["items"])
+        assert titles == ["first", "second"]
+        refs = {w.api("get", f"/tasks/LP-{n}", "ann").json()["sourceRef"] for n in (1, 2)}
+        assert refs == {run["id"]}
+        assert len(w.of_type("task:created")) == 2

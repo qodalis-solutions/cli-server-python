@@ -162,9 +162,9 @@ class TasksStore(ABC):
 
     # ---- tasks
     @abstractmethod
-    async def create_task(self, task: Record, now: str) -> Record:
+    async def create_task(self, task: Record, now: str, once: bool = False) -> Record:
         """Inserts a task with the next number of its project, taken in the same transaction (a failed insert takes none), with its activity,
-        watchers and mentions.  Raises :class:`StatusGoneError` when its status does not exist in the project at that moment.  When the task is made by a
+        watchers and mentions.  Raises :class:`StatusGoneError` when its status does not exist in the project at that moment.  With ``once`` (a step's own ``tasks.create``, key ``<runId>:<nodeId>:<visit>``; a command or tool of a step is never looked up), when the task is made by a
         flow (``source`` ``flows``) and has a ``sourceRef``, and the project already has a live task with the same source and reference, nothing is
         written and that task comes back with ``"existed": True``."""
 

@@ -189,3 +189,48 @@ def test_h2_the_same_hook_judges_the_service_the_system_always_may_and_a_flow_wi
         assert w.run(w.flows.service.publish(eve, free, {})) is not None
     finally:
         cm.__exit__(None, None, None)
+
+
+@pytest.mark.parametrize("order", ORDERS)
+def test_s2_the_guard_also_covers_a_named_older_version_a_debug_run_and_mocks_and_enable_is_really_called(order):
+    cm, w, flow_id = helper_world(order)
+    try:
+        # v1 is what was published before the flow joined the project (helper_world publishes, then adds the member); v2 is the reviewed one
+        current = w.flow_api("get", f"/{flow_id}", "root").json()
+        definition = {"schema": 1, "permissions": ["tasks:use"], "nodes": SPY_NODES, "edges": SPY_EDGES}
+        expect(w.flow_api("put", f"/{flow_id}", "root", {"definition": definition, "expectedRevision": current["draftRevision"]}), 200)
+        expect(w.flow_api("post", f"/{flow_id}/publish", "root", {}), 200)
+        # the published version, unchanged, needs no more than before
+        assert w.flow_api("post", f"/{flow_id}/run", "eve", {}).status_code in (200, 201, 202)
+        older = w.flow_api("post", f"/{flow_id}/run", "eve", {"version": 1})
+        assert older.status_code == 403 and older.json()["error"] == "forbidden"
+        assert w.flow_api("post", f"/{flow_id}/run", "root", {"version": 1}).status_code in (200, 201, 202)
+        debug = w.flow_api("post", f"/{flow_id}/run", "eve", {"debug": True})
+        assert debug.status_code == 403
+        mocked = w.flow_api("post", f"/{flow_id}/run", "eve", {"debug": True, "mocks": {"look": {"port": "out", "output": {}}}})
+        assert mocked.status_code == 403
+        # enable: really called (disable first)
+        expect(w.flow_api("post", f"/{flow_id}/disable", "root"), 200)
+        enable = w.flow_api("post", f"/{flow_id}/enable", "eve")
+        assert enable.status_code == 403 and enable.json()["error"] == "forbidden"
+    finally:
+        cm.__exit__(None, None, None)
+
+
+@pytest.mark.parametrize("order", ORDERS)
+def test_s2_mocks_sent_to_a_paused_run_are_judged_too(order):
+    cm, w, flow_id = helper_world(order)
+    try:
+        current = w.flow_api("get", f"/{flow_id}", "root").json()
+        definition = {"schema": 1, "permissions": ["tasks:use"], "nodes": SPY_NODES, "edges": SPY_EDGES}
+        expect(w.flow_api("put", f"/{flow_id}", "root", {"definition": definition, "expectedRevision": current["draftRevision"]}), 200)
+        expect(w.flow_api("post", f"/{flow_id}/publish", "root", {}), 200)
+        started = w.flow_api("post", f"/{flow_id}/run", "root", {"debug": True, "pause": "first"})
+        assert started.status_code in (200, 201, 202), started.text
+        run_id = started.json()["runId"]
+        w.waiting_run(run_id)
+        refused = w.flow_api("post", f"/runs/{run_id}/debug", "eve", {"action": "continue", "mocks": {"look": {"port": "out", "output": {}}}})
+        assert refused.status_code == 403 and refused.json()["error"] == "forbidden"
+        assert w.flow_api("post", f"/runs/{run_id}/debug", "eve", {"action": "stop"}).status_code == 200
+    finally:
+        cm.__exit__(None, None, None)

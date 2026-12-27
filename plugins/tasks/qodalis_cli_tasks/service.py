@@ -1291,6 +1291,8 @@ class TasksService:
         if flow:
             await self._check_flow_limits(flow)
         source_ref = (flow.get("key") or flow.get("runId")) if flow else None if body.get("sourceRef") is None else self._text(body["sourceRef"], "sourceRef", 200, 1)
+        # Only a step's own create (it has the key ``<runId>:<nodeId>:<visit>``) is looked up; a command or tool of a step has the bare run id
+        once = bool(flow and flow.get("key"))
         task = await self._guard_status(lambda: self.store.create_task(
             {
                 "id": id_,
@@ -1314,6 +1316,7 @@ class TasksService:
                 "mentions": mentions,
             },
             now,
+            once,
         ))
         # The step ran before and made this task: it is answered again, nothing is published a second time
         if task.get("existed"):

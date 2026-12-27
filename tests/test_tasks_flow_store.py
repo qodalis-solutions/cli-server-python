@@ -46,11 +46,11 @@ async def test_a_task_made_by_a_flow_with_the_same_source_ref_is_made_once_and_c
     store = ts.store
     s = await seed(store, {"key": "AA"})
     pid, sid = s.project["id"], s.statuses[0]["id"]
-    first = await store.create_task(new_task(pid, sid, source="flows", sourceRef="run-1:make:1", reporterId="flow:f-1"), at(1))
+    first = await store.create_task(new_task(pid, sid, source="flows", sourceRef="run-1:make:1", reporterId="flow:f-1"), at(1), once=True)
     assert not first.get("existed")
-    again = await store.create_task(new_task(pid, sid, source="flows", sourceRef="run-1:make:1", reporterId="flow:f-1"), at(2))
+    again = await store.create_task(new_task(pid, sid, source="flows", sourceRef="run-1:make:1", reporterId="flow:f-1"), at(2), once=True)
     assert again["existed"] is True and again["id"] == first["id"] and again["number"] == first["number"]
-    other_visit = await store.create_task(new_task(pid, sid, source="flows", sourceRef="run-1:make:2", reporterId="flow:f-1"), at(3))
+    other_visit = await store.create_task(new_task(pid, sid, source="flows", sourceRef="run-1:make:2", reporterId="flow:f-1"), at(3), once=True)
     assert not other_visit.get("existed") and other_visit["number"] == first["number"] + 1
     # a person's task with a source reference is not deduplicated
     p1 = await store.create_task(new_task(pid, sid, source="import", sourceRef="x"), at(4))
@@ -115,3 +115,25 @@ async def test_migration_3_adds_the_source_ref_column_and_the_indexes_on_the_sql
         assert await _column_exists(session, store.names["Comments"], "SourceRef", store.schema)
         for base, name in (("Tasks", "Source_SourceRef"), ("Comments", "TaskId_SourceRef"), ("Members", "Kind_SubjectId")):
             assert await _index_exists(session, store.names[base], f"IX_{store.names[base]}_{name}", store.schema), (base, name)
+
+
+async def test_without_once_a_task_with_a_run_id_as_source_ref_is_never_looked_up(ts):
+    store = ts.store
+    s = await seed(store, {"key": "AA"})
+    pid, sid = s.project["id"], s.statuses[0]["id"]
+    a = await store.create_task(new_task(pid, sid, source="flows", sourceRef="run-1", reporterId="flow:f-1"), at(1))
+    b = await store.create_task(new_task(pid, sid, source="flows", sourceRef="run-1", reporterId="flow:f-1"), at(2))
+    assert a["id"] != b["id"] and not b.get("existed") and b["number"] == a["number"] + 1
+
+
+async def test_two_concurrent_creates_of_one_step_key_make_one_task(ts):
+    """The lookup runs in the create transaction after the project row is locked: two copies retrying one step make one task."""
+    import asyncio
+
+    store = ts.store
+    s = await seed(store, {"key": "AA"})
+    pid, sid = s.project["id"], s.statuses[0]["id"]
+    made = await asyncio.gather(*[store.create_task(new_task(pid, sid, source="flows", sourceRef="run-9:make:1", reporterId="flow:f-1"), at(5), once=True) for _ in range(4)])
+    assert len({m["id"] for m in made}) == 1
+    assert sum(1 for m in made if not m.get("existed")) == 1
+    assert await store.count_flow_tasks({"sourceRef": "run-9:make:1"}) == 1
