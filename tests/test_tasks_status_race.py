@@ -131,7 +131,7 @@ async def test_refuses_a_create_into_it(kind):
         await s.made.close()
 
 
-async def test_reports_a_bulk_status_change_into_it_as_a_conflict_of_that_task(kind):
+async def test_a_bulk_status_change_into_it_is_read_again_and_refused_as_the_status_it_is_now_gone(kind):
     s = await setup(kind)
     try:
         s.gate.arm()
@@ -140,7 +140,7 @@ async def test_reports_a_bulk_status_change_into_it_as_a_conflict_of_that_task(k
         s.gate.release()
         res = await pending
         first = res["results"][0]
-        assert first["ok"] is False and first["error"] == "conflict"
+        assert first["ok"] is False and first["error"] == "invalid_field" and first["field"] == "statusId"
         await consistent(s, 1)
     finally:
         await s.made.close()

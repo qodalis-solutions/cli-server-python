@@ -1607,7 +1607,20 @@ class TasksService:
         results: list[Record] = []
         # What each task would have told: one notification per person for the whole request, sent when it is done
         notes: list[Record] = []
-        for ref in _unique(refs):
+        try:
+            for ref in _unique(refs):
+                results.append(await self._bulk_item(access, ref, set_, due_at, "dueAt" in set_, notes))
+        finally:
+            # Whatever happened to the last item, the people the earlier items touched are told (once each)
+            self._tell_bulk(access, notes, str(uuid.uuid4()))
+        return {"results": results, "succeeded": sum(1 for r in results if r["ok"]), "failed": sum(1 for r in results if not r["ok"])}
+
+    async def _bulk_item(self, access: Record, ref: str, set_: Record, due_at: Any, has_due: bool, notes: list[Record]) -> Record:
+        """One task of a bulk request, applied to the task as it is now: a version conflict (someone wrote between the read and the write) re-reads the task and
+        applies the change once more; a second conflict is the item's result ``conflict``.  Anything unexpected is ``internal`` (logged, nothing of it in the answer)."""
+        attempt = 0
+        while True:
+            attempt += 1
             try:
                 # Each task is checked on its own: visible, writable, in a project that takes the change
                 ctx = await self._task(access, ref, "member")
@@ -1615,18 +1628,22 @@ class TasksService:
                 for key in ("statusId", "priority"):
                     if key in set_:
                         patch[key] = set_[key]
-                if "dueAt" in set_:
+                if has_due:
                     patch["dueAt"] = due_at
                 fields = await self._update_input(patch, ctx, ctx["task"])
                 done = await self._apply_update(access, ctx, fields, ctx["task"]["version"], notes)
-                results.append({"ref": ref, "ok": True, "task": await self._task_view(done)})
+                return {"ref": ref, "ok": True, "task": await self._task_view(done)}
             except TasksError as err:
+                if err.code == "conflict" and attempt < 2:
+                    continue
                 entry: Record = {"ref": ref, "ok": False, "error": err.code, "message": err.message}
                 if err.field:
                     entry["field"] = err.field
-                results.append(entry)
-        self._tell_bulk(access, notes, str(uuid.uuid4()))
-        return {"results": results, "succeeded": sum(1 for r in results if r["ok"]), "failed": sum(1 for r in results if not r["ok"])}
+                return entry
+            except Exception as err:  # noqa: BLE001
+                if self.logger is not None:
+                    self.logger.warning(f"tasks: bulk change of {ref}: {type(err).__name__}: {err}", exc_info=True)
+                return {"ref": ref, "ok": False, "error": "internal"}
 
     async def _relative_lists(self, set_: Record, ctx: Record) -> Record:
         """``addAssignees``, ``removeAssignees``, ``addLabels`` and ``removeLabels`` of a write (a bulk ``set``, a terminal command's edit) as the
