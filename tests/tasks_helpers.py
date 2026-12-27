@@ -19,7 +19,10 @@ from qodalis_cli_tasks.store import PageRequest
 T0 = datetime(2026, 12, 26, 10, 0, 0, tzinfo=timezone.utc)
 PG = os.environ.get("QCLI_TEST_POSTGRES")
 #: The stores every contract test runs against; the SQL ones are skipped while ``sql_store`` cannot be imported.
-KINDS = ["memory", "sqlite"] + (["postgres"] if PG else [])
+MYSQL = os.environ.get("QCLI_TEST_MYSQL")
+MSSQL = os.environ.get("QCLI_TEST_MSSQL")
+KINDS = ["memory", "sqlite"] + (["postgres"] if PG else []) + (["mysql"] if MYSQL else []) + (["mssql"] if MSSQL else [])
+_REAL = {"postgres": PG, "mysql": MYSQL, "mssql": MSSQL}
 
 
 def at(seconds: int) -> str:
@@ -131,23 +134,37 @@ async def open_store(kind: str) -> TestStore:
             await close_db(db)
 
         return TestStore(store, rec.statements, close_sqlite, db)
-    from qodalis_cli_databases.plugin import open_connection  # needs a PostgreSQL
+    from qodalis_cli_databases.plugin import open_connection  # needs a real database (QCLI_TEST_POSTGRES / _MYSQL / _MSSQL)
 
     prefix = f"T{os.urandom(3).hex()}"
-    connection, close = await open_connection("postgres", PG, "")
+    connection, close = await open_connection(kind, _REAL[kind], "")
     store = cls(connection, table_prefix=prefix)
     await store.ready()
+    listing = {
+        "postgres": ("SELECT table_name AS t FROM information_schema.tables WHERE table_schema = current_schema() AND table_name LIKE ?", '"{}"', " CASCADE"),
+        "mysql": ("SELECT table_name AS t FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name LIKE ?", "`{}`", ""),
+        "mssql": ("SELECT name AS t FROM sys.tables WHERE name LIKE ?", "[{}]", ""),
+    }[kind]
 
-    async def close_pg() -> None:
+    async def close_real() -> None:
         async with connection.session() as session:
-            names = await session.query("SELECT table_name AS t FROM information_schema.tables WHERE table_schema = current_schema() AND table_name LIKE ?", (f"{prefix}%",))
-            for row in names:
-                await session.exec(f'DROP TABLE IF EXISTS "{row["t"]}" CASCADE')
+            names = [row["t"] for row in await session.query(listing[0], (f"{prefix}%",))]
+            # Children first is not known: drop foreign keys' tables in any order by retrying
+            for _ in range(len(names) + 1):
+                left = []
+                for name in names:
+                    try:
+                        await session.exec(f"DROP TABLE IF EXISTS {listing[1].format(name)}{listing[2]}")
+                    except Exception:
+                        left.append(name)
+                names = left
+                if not names:
+                    break
         result = close()
         if hasattr(result, "__await__"):
             await result
 
-    return TestStore(store, [], close_pg)
+    return TestStore(store, [], close_real)
 
 
 # ---------------------------------------------------------------------------------------------------------------- records

@@ -292,14 +292,7 @@ def test_my_work_order(c):
     assert [i["id"] for i in got] == c["expect"]
 
 
-@pytest.mark.parametrize("c", VECTORS["notifyPlan"]["cases"], ids=lambda c: c["name"])
-def test_who_is_told_what(c):
-    notifications = pytest.importorskip("qodalis_cli_tasks.notifications")
-    cannot_see = c.get("cannotSee", [])
-    disabled = c.get("disabled", [])
-    args = {k: v for k, v in c.items() if k not in ("name", "expect", "cannotSee", "disabled")}
-    got = notifications.plan_notifications(**{**{_snake(k): v for k, v in args.items()}, "can_see": lambda uid: uid not in cannot_see, "enabled": lambda kind: kind not in disabled})
-    assert [[t["userId"], t["kind"]] for t in got] == c["expect"]
+# The notifyPlan cases (who is told what) run in test_tasks_vectors_commands.py, which calls plan_notifications with its real signature.
 
 
 def test_the_notification_kinds_are_the_six_of_the_spec_in_order_of_precedence():
