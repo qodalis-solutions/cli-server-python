@@ -12,7 +12,7 @@ from qodalis_cli_server_abstractions.definitions import actors_empty
 
 from ..model import canonical_actors
 from ..tasks.model import task_ports
-from .names import PORT_KEYS, camel_to_snake, is_built_in_type, short_type_name
+from .names import camel_to_snake, is_built_in_type, port_keys_of, short_type_name
 from qodalis_cli_server_abstractions.definitions.definition_yaml import Ordered, emit_yaml_map as _emit_map, emit_yaml_seq as _emit_seq, yaml_scalar_text as _scalar_text
 from qodalis_cli_server_abstractions.definitions.definition_yaml import _entries
 
@@ -88,8 +88,8 @@ def _step_map(node: dict[str, Any], index: int, steps: list[dict[str, Any]], edg
         cases = [str(c) for c in config["cases"]] if isinstance(config.get("cases"), list) else []
         m["cases"] = Ordered((key, _target(edges, node["id"], f"case:{key}") or "end") for key in cases)
         m["default"] = _target(edges, node["id"], "default") or "end"
-    elif node_type in PORT_KEYS:
-        keys = PORT_KEYS[node_type]
+    elif port_keys_of(node_type, registry.ports(node_type) if registry is not None and registry.has(node_type) else None):
+        keys = port_keys_of(node_type, registry.ports(node_type) if registry is not None and registry.has(node_type) else None)
         for o in keys["others"]:
             m[o["key"]] = _target(edges, node["id"], o["port"]) or "end"
         nxt = _target(edges, node["id"], keys["primary"]["port"])

@@ -299,6 +299,9 @@ def validate_definition(definition: Any, registry: FlowStepRegistry, context: Fl
         config = node["config"] if _is_object(node.get("config")) else {}
         for found in check_config(step.config_schema, config):
             out.append({**found, "nodeId": node_id})
+        if step.check_config is not None:
+            for found in step.check_config(config) or []:
+                out.append(issue("invalid_field", found["message"], node_id=node_id, field=found["field"]))
         for found in secret_issues(step.config_schema, config, step.secrets, "secret" if node["type"] == "trigger.webhook" else None):
             out.append({**found, "nodeId": node_id})
         if node["type"] == "action.publishEvent" and isinstance(config.get("event"), str) and "{{" not in config["event"] and context.reserved_event_type and context.reserved_event_type(config["event"]):
@@ -411,7 +414,7 @@ def validate_definition(definition: Any, registry: FlowStepRegistry, context: Fl
 
     # Cycles that pass through no wait
     # A wait (also a task or an event wait), or a loop, makes a cycle harmless: a loop is the one cycle allowed without a wait
-    waits = {n.get("id") for n in unique if n.get("type") in ("control.wait", "control.waitForEvent", "human.task", "control.loop")}
+    waits = {n.get("id") for n in unique if n.get("type") in ("control.wait", "control.waitForEvent", "human.task", "control.loop") or (registry.get(n.get("type")) is not None and registry.get(n.get("type")).parks_on_events is True)}
     for node_id in _cycles_without_wait([n.get("id") for n in unique], waits, [(e.get("from"), e.get("to")) for e in valid_edges]):
         out.append(issue("cycle_without_wait", f"{node_id} is part of a cycle with no wait", node_id=node_id))
     # Two checks can find the same problem (the settings schema and a step's own rule): it is reported once

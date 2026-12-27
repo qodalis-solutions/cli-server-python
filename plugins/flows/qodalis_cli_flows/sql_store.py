@@ -511,8 +511,9 @@ class SqlFlowsStore(FlowsStore):
     async def count_tasks(self, mine: Record, now=None) -> Record:
         async def go(db: CliSqlSession, t: Table, qi: Quote) -> Record:
             clause, params = self._task_where(qi, t, ["open"], None, mine, None, now)
-            row = (await db.query(f"SELECT COUNT(*) AS {qi('N')}, SUM(CASE WHEN {qi('ClaimedBy')} = ? THEN 1 ELSE 0 END) AS {qi('C')} FROM {t('FlowTasks')}{clause}", [mine["userId"], *params]))[0]
-            return {"open": _num(row["N"]), "claimedByMe": _num(row["C"])}
+            row = (await db.query(f"SELECT COUNT(*) AS {qi('N')}, SUM(CASE WHEN {qi('ClaimedBy')} = ? THEN 1 ELSE 0 END) AS {qi('C')}, "
+                f"SUM(CASE WHEN {qi('ClaimedBy')} IS NOT NULL AND {qi('ClaimedBy')} <> ? THEN 1 ELSE 0 END) AS {qi('O')} FROM {t('FlowTasks')}{clause}", [mine["userId"], mine["userId"], *params]))[0]
+            return {"open": _num(row["N"]), "claimedByMe": _num(row["C"]), "claimedByOthers": _num(row["O"])}
 
         return await self._run(go)
 
@@ -1491,6 +1492,19 @@ class SqlFlowsStore(FlowsStore):
 
         await self._tx(go)
 
+    async def insert_event_waits(self, rows):
+        if not rows:
+            return
+        first = rows[0]
+
+        async def go(db: CliSqlSession, t: Table, q: Quote) -> None:
+            await db.query(f"DELETE FROM {t('FlowEventWaits')} WHERE {q('RunId')} = ? AND {q('StepId')} = ? AND {q('TokenId')} = ?", [first["runId"], first["stepId"], first["tokenId"]])
+            for row in rows:
+                await db.query(f"INSERT INTO {t('FlowEventWaits')} ({q('Id')}, {q('RunId')}, {q('StepId')}, {q('TokenId')}, {q('Type')}, {q('MatchJson')}, {q('CreatedAt')}) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                               [row["id"], row["runId"], row["stepId"], row["tokenId"], row["type"], row["matchJson"], row["createdAt"]])
+
+        await self._tx(go)
+
     async def event_waits_of_types(self, types):
         if not types:
             return []
@@ -1512,7 +1526,7 @@ class SqlFlowsStore(FlowsStore):
 
         return await self._tx(go)
 
-    async def delete_event_waits(self, *, ids=None, run_id=None, created_before=None):
+    async def delete_event_waits(self, *, ids=None, run_id=None, step_id=None, token_id=None, created_before=None):
         criteria: list[tuple[str, list[Any]]] = []
         if ids:
             criteria.append(("Id", list(ids)))
@@ -1525,6 +1539,13 @@ class SqlFlowsStore(FlowsStore):
             gone: set[str] = set()
             for column, params in criteria:
                 where = f"{q(column)} IN ({_marks(len(params))})" if column == "Id" else (f"{q(column)} < ?" if column == "CreatedAt" else f"{q(column)} = ?")
+                if column == "RunId":
+                    if step_id is not None:
+                        where += f" AND {q('StepId')} = ?"
+                        params = [*params, step_id]
+                    if token_id is not None:
+                        where += f" AND {q('TokenId')} = ?"
+                        params = [*params, token_id]
                 found = await db.query(f"SELECT {q('Id')} FROM {t('FlowEventWaits')} WHERE {where}", params)
                 gone.update(str(r["Id"]) for r in found)
                 await db.query(f"DELETE FROM {t('FlowEventWaits')} WHERE {where}", params)

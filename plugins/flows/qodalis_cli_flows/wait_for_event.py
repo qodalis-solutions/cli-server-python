@@ -6,12 +6,13 @@ can be satisfied by an event published just before it began (queue latency)."""
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Optional
 
-from qodalis_cli_server_abstractions import FlowStepError, FlowStepWait, has_cli_permission
+from qodalis_cli_server_abstractions import FlowParkedWait, FlowStepError, FlowStepEvents, FlowStepWait, has_cli_permission
 from qodalis_cli_server_abstractions.events import CliEventSubscribeOptions, check_event_trigger, event_group_declaration, event_triggers, trigger_requirement
 from qodalis_cli_server_abstractions.expressions import evaluate, is_truthy, parse_expression
 
@@ -64,7 +65,10 @@ def _scalar_text(v: Any) -> str:
 
 class EventWaiters:
     def __init__(self, service: Callable[[], Any], store: FlowsStore, event_bus: Any, clock: Callable[[], datetime], logger: Any = None,
-                 events: Optional[Callable[[str], Any]] = None, count: Optional[Callable[[str, str], None]] = None) -> None:
+                 events: Optional[Callable[[str], Any]] = None, count: Optional[Callable[[str, str], None]] = None,
+                 registry: Any = None) -> None:
+        #: The step registry: a wait a plugin's step registered is judged by the ``resolve_wait`` of its type.
+        self.registry = registry
         #: Tells the events subscribers service what an event did to the flow of a run (contract 27.1): ``count(flow_id, "resumed" | "failed")``.
         self.count = count
         self.service, self.store, self.bus, self.clock, self.logger, self.events = service, store, event_bus, clock, logger, events
@@ -74,6 +78,47 @@ class EventWaiters:
         #: Events skipped for lack of a permission (counted, each run and type warned once).
         self.skipped = 0
         self._warned: set[str] = set()
+
+    def events_for(self, run_id: str, node_id: str, visit: int, step_type: str, flow: dict[str, str], permissions: list[str], now: Callable[[], datetime]) -> FlowStepEvents:
+        """The event waits of one visit of a plugin's step (``FlowStepContext.events``): ``wait`` writes one row per event type in one write (replacing
+        the visit's earlier rows), ``clear`` drops them.  The rows are judged by ``resolve_wait`` of the step type when an event arrives."""
+        token_id = str(visit)
+
+        async def wait(specs: list[Any], until: str, data: Any = None) -> None:
+            try:
+                until_ms = datetime.fromisoformat(str(until).replace("Z", "+00:00")).timestamp() * 1000
+            except ValueError:
+                raise FlowStepError("config_error", "until must be an ISO time") from None
+            created_at = iso_utc(now())
+            rows = []
+            for spec in specs:
+                event = spec.event if hasattr(spec, "event") else spec.get("event")
+                match = spec.match if hasattr(spec, "match") else spec.get("match")
+                filter_text = spec.filter if hasattr(spec, "filter") else spec.get("filter")
+                if not isinstance(event, str) or not event or "*" in event:
+                    raise FlowStepError("config_error", f"an event wait names one event type, not a pattern ({event})")
+                stored: dict[str, Any] = {}
+                if match:
+                    stored["match"] = match
+                if filter_text:
+                    stored["filter"] = filter_text
+                stored["until"] = until_ms
+                stored["permissions"] = list(permissions)
+                step: dict[str, Any] = {"type": step_type, "flow": flow}
+                if data is not None:
+                    step["data"] = data
+                stored["step"] = step
+                rows.append({"id": str(uuid.uuid4()), "runId": run_id, "stepId": node_id, "tokenId": token_id, "type": event,
+                             "matchJson": json.dumps(stored, separators=(",", ":")), "createdAt": created_at})
+            if rows:
+                await self.store.insert_event_waits(rows)
+            else:
+                await self.store.delete_event_waits(run_id=run_id, step_id=node_id, token_id=token_id)
+
+        async def clear() -> None:
+            await self.store.delete_event_waits(run_id=run_id, step_id=node_id, token_id=token_id)
+
+        return FlowStepEvents(wait=wait, clear=clear)
 
     async def _count_run(self, run_id: str, outcome: str) -> None:
         """Tells the subscribers service what an event did to the flow of a run (one store read, only when something listens); never fails a delivery."""
@@ -180,6 +225,8 @@ class EventWaiters:
         now = self.clock().timestamp() * 1000
         done: set[str] = set()
         failure: Optional[BaseException] = None
+        # The visits of plugin steps that left: all their rows go, also those of event types this batch did not carry
+        left: dict[str, dict[str, str]] = {}
         for event in events:
             for row in rows:
                 if row["id"] in done or row["type"] != event.type:
@@ -215,9 +262,31 @@ class EventWaiters:
                             continue
                     except Exception:  # noqa: BLE001
                         continue
+                result: dict[str, Any] = {"port": "out", "output": {"event": root}}
+                step = stored.get("step")
+                if step:
+                    # A wait of a plugin's step: the step type judges the event (it may keep waiting)
+                    step_type = self.registry.get(step["type"]) if self.registry is not None else None
+                    if step_type is None or step_type.resolve_wait is None:
+                        if self.logger is not None:
+                            self.logger.warning("flows: run %s waits for %s in a step (%s) that cannot judge it", row["runId"], event.type, step["type"])
+                        continue
+                    try:
+                        judged = step_type.resolve_wait(event, FlowParkedWait(run_id=row["runId"], node_id=row["stepId"], visit=int(row["tokenId"]), flow=step["flow"],
+                                                                              permissions=list(stored.get("permissions") or []), data=step.get("data")))
+                        if inspect.isawaitable(judged):
+                            judged = await judged
+                    except Exception as err:  # noqa: BLE001
+                        if self.logger is not None:
+                            self.logger.warning("flows: judging %s for run %s: %s", event.type, row["runId"], err)
+                        failure = failure or err
+                        continue
+                    if not judged:
+                        continue
+                    result = judged
                 try:
                     # False: the run is no longer waiting there (it timed out or ended): the row goes either way
-                    await self.service().signal(row["runId"], row["stepId"], int(row["tokenId"]), {"port": "out", "output": {"event": root}})
+                    await self.service().signal(row["runId"], row["stepId"], int(row["tokenId"]), result)
                     if self.count is not None:
                         spawn(self._count_run(row["runId"], "resumed"), lambda _e: None)
                 except Exception as err:  # noqa: BLE001
@@ -230,7 +299,15 @@ class EventWaiters:
                     failure = failure or err
                     continue
                 done.add(row["id"])
+                # The other waits of the same visit are not needed any more
+                if step:
+                    for other in rows:
+                        if other["runId"] == row["runId"] and other["stepId"] == row["stepId"] and other["tokenId"] == row["tokenId"]:
+                            done.add(other["id"])
+                    left[f"{row['runId']}:{row['stepId']}:{row['tokenId']}"] = {"run_id": row["runId"], "step_id": row["stepId"], "token_id": row["tokenId"]}
         if done:
             await self.store.delete_event_waits(ids=list(done))
+        for visit in left.values():
+            await self.store.delete_event_waits(**visit)
         if failure is not None:
             raise failure

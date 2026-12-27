@@ -387,6 +387,8 @@ class CliServerResult:
     #: Plugin ``drain`` hooks: run on EVERY shutdown (a restart or a plain stop / SIGTERM), before the sockets close, so in-flight
     #: work (the messaging plugin's sends) can finish.
     stop_hooks: list = field(default_factory=list, repr=False)
+    #: The plugins mounted so far, told with ``plugins_changed()`` when another one is mounted after them (whatever the mounting order).
+    mounted_plugins: list = field(default_factory=list, repr=False)
     #: Plugin ``on_server_start`` hooks (sync or async): run once when the app's lifespan starts, on the serving event loop, so a
     #: plugin can start background tasks without waiting for a first request.  A failing hook is logged and never stops the server.
     start_hooks: list = field(default_factory=list, repr=False)
@@ -696,6 +698,15 @@ class CliServerResult:
         on_mount = getattr(plugin, "on_mount", None)
         if callable(on_mount):
             on_mount(_PluginServerView(self, plugin_bus))
+        # The plugins mounted before this one are told that another plugin (and what it shares) is there now
+        for earlier in list(self.mounted_plugins):
+            changed = getattr(earlier, "plugins_changed", None)
+            if callable(changed):
+                try:
+                    changed()
+                except Exception as err:  # noqa: BLE001
+                    logger.warning("[qcli] a plugin failed to read what %s shares: %s", plugin_source, err)
+        self.mounted_plugins.append(plugin)
 
         # A restart's graceful shutdown stops the plugin's job scheduler and releases its resources
         scheduler = getattr(plugin, "scheduler", None)

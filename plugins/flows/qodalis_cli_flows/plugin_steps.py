@@ -21,12 +21,21 @@ _STEP_NAME = re.compile(r"^[a-z][a-zA-Z0-9_]{0,39}$")
 PluginStepSource = Callable[[], list[dict[str, Any]]]
 
 
-def step_name_problem(step_type: str, plugin_id: Optional[str] = None) -> Optional[str]:
-    """The problem of a step type name given by the plugin ``plugin_id`` (``<plugin_id>.<name>``), or ``None``."""
+#: The built-in trigger types: a plugin's trigger type may not take their names.
+_BUILT_IN_TRIGGERS = ("trigger.manual", "trigger.event", "trigger.schedule", "trigger.webhook")
+
+
+def step_name_problem(step_type: str, plugin_id: Optional[str] = None, step: Optional[FlowStepType] = None) -> Optional[str]:
+    """The problem of a step type name given by the plugin ``plugin_id`` (``<plugin_id>.<name>``), or ``None``.  With ``step``, a trigger type of a
+    plugin (group ``trigger`` with an ``event_trigger``) may be named ``trigger.<name>``, the one use of the reserved prefix ``trigger`` by a plugin."""
     dot = step_type.find(".")
     if dot <= 0:
         return f"the step type {step_type} must be <prefix>.<name>"
     prefix, name = step_type[:dot], step_type[dot + 1:]
+    if prefix == "trigger" and step is not None and step.group == "trigger" and step.event_trigger is not None:
+        if step_type in _BUILT_IN_TRIGGERS:
+            return f"the step type {step_type} is a built-in trigger"
+        return None if _STEP_NAME.match(name) else f"the step type {step_type} has an invalid name (a letter, then letters, digits and _, at most 40)"
     if prefix in RESERVED_STEP_PREFIXES:
         return f"the step type {step_type} uses the reserved prefix {prefix}."
     if not _PLUGIN_ID.match(prefix):
@@ -92,7 +101,7 @@ class PluginSteps:
             mine = self._contributed.setdefault(plugin, {})
             now: set[str] = set()
             for step in entry.get("steps") or []:
-                problem = step_name_problem(step.type, plugin)
+                problem = step_name_problem(step.type, plugin, step)
                 if problem:
                     if strict:
                         raise ValueError(f"flows: the plugin {plugin} shares a wrong step type: {problem}")

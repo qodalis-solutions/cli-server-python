@@ -312,7 +312,7 @@ class FlowsStore(ABC):
 
     @abstractmethod
     async def count_tasks(self, mine: Record, now: Optional[str] = None) -> Record:
-        """``{open, claimedByMe}``."""
+        """``{open, claimedByMe, claimedByOthers}``."""
 
     @abstractmethod
     async def open_task_permissions(self) -> list[str]:
@@ -368,8 +368,14 @@ class FlowsStore(ABC):
         (``GET /events/subscribers``)."""
 
     @abstractmethod
-    async def delete_event_waits(self, *, ids: Optional[Sequence[str]] = None, run_id: Optional[str] = None, created_before: Optional[str] = None) -> int:
-        """Deletes waits by id, by run, or older than a time; answers how many went."""
+    async def insert_event_waits(self, rows: Sequence[Record]) -> None:
+        """Records the waits of one visit of a step (all rows share the run, step and token): the rows of that visit written before are replaced by
+        these.  An empty list writes nothing."""
+
+    @abstractmethod
+    async def delete_event_waits(self, *, ids: Optional[Sequence[str]] = None, run_id: Optional[str] = None, step_id: Optional[str] = None,
+                                 token_id: Optional[str] = None, created_before: Optional[str] = None) -> int:
+        """Deletes waits by id, by run (``step_id`` and ``token_id`` narrow the run's waits to one visit), or older than a time; answers how many went."""
 
     # -- webhook tokens (one per flow) ---------------------------------------------------------------------------------------
 

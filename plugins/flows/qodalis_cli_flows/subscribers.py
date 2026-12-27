@@ -14,13 +14,16 @@ MAX_WAIT_SUBSCRIBERS = 200
 READ = "flows:read"
 
 
-def register_flow_subscribers(registrar: Any, store: Callable[[], Any]) -> Callable[[], None]:
+def register_flow_subscribers(registrar: Any, store: Callable[[], Any], plugin_triggers: Callable[[], list] = lambda: []) -> Callable[[], None]:
     async def triggers() -> list:
-        return [
+        return [*[
             CliEventSubscriberDraft("flow", row["trigger"]["event"], id=row["id"], title=row["name"], link=f"/flows/{quote(str(row['id']), safe='')}", read_permission=READ)
             for row in await store().list_trigger_flows()
             if row["trigger"].get("type") == "trigger.event" and row["trigger"].get("event")
-        ]
+        ],
+            # The flows with a trigger type another plugin adds (``trigger.task``) listen to the events that trigger names
+            *[CliEventSubscriberDraft("flow", pattern, id=flow["id"], title=flow["name"], link=f"/flows/{quote(str(flow['id']), safe='')}", read_permission=READ)
+              for flow in plugin_triggers() for pattern in flow["patterns"]]]
 
     async def waits() -> list:
         return [

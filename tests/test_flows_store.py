@@ -1104,13 +1104,13 @@ async def test_tasks_insert_once_per_visit_list_mine_count_claim_release_complet
     assert (await store.list_tasks(run="run-t2", mine=mine, status=["open"], paging=paging()))["total"] == 1
     assert (await store.list_tasks(run="run-t4", mine=mine, paging=paging()))["total"] == 0
     assert (await store.list_tasks(run="nope", paging=paging()))["total"] == 0
-    assert await store.count_tasks(mine) == {"open": 3, "claimedByMe": 0}
+    assert await store.count_tasks(mine) == {"open": 3, "claimedByMe": 0, "claimedByOthers": 0}
     assert sorted(await store.open_task_permissions()) == ["flows:admin"]
     assert await store.claim_task("t1", ann, at(20)) is True
     assert await store.claim_task("t1", bob, at(21)) is False
     assert await store.claim_task("t1", ann, at(22)) is True
     assert (await store.get_task("t1"))["claimedBy"] == ann
-    assert await store.count_tasks(mine) == {"open": 3, "claimedByMe": 1}
+    assert await store.count_tasks(mine) == {"open": 3, "claimedByMe": 1, "claimedByOthers": 0}
     assert (await store.list_tasks(mine={"userId": bob["id"], "keys": []}, paging=paging()))["total"] == 0
     assert await store.release_task("t1", bob["id"]) is False
     assert await store.release_task("t1", ann["id"]) is True
@@ -1121,7 +1121,7 @@ async def test_tasks_insert_once_per_visit_list_mine_count_claim_release_complet
     assert await store.complete_task("t1", ann, {"outcome": "reject", "values": None, "comment": None}, at(26)) is False
     done = await store.get_task("t1")
     assert (done["status"], done["outcome"], done["values"], done["comment"], done["completedBy"], done["completedAt"]) == ("completed", "approve", {"note": "ok"}, "fine", ann, at(25))
-    assert await store.count_tasks(mine) == {"open": 2, "claimedByMe": 0}
+    assert await store.count_tasks(mine) == {"open": 2, "claimedByMe": 0, "claimedByOthers": 0}
     assert await store.reassign_task("t4", {"users": ["bob"]}) is True
     assert ids((await store.list_tasks(mine={"userId": bob["id"], "keys": [{"kind": "user", "value": "bob"}]}, paging=paging()))["items"]) == ["t4"]
     assert (await store.list_tasks(mine={"userId": ann["id"], "keys": [{"kind": "group", "value": "ops"}]}, status=["open"], paging=paging()))["total"] == 0
@@ -1218,9 +1218,9 @@ async def test_reads_at_a_time_an_open_task_past_its_due_time_is_not_open_is_exp
     assert await ids(["expired"], at(20)) == ["t1:expired", "t4:expired"]
     assert await ids(["open", "expired"], at(20)) == ["t1:expired", "t2:open", "t3:open", "t4:expired"]
     assert (await store.list_tasks(["open"], None, None, mine, paging(1, 50), now=at(20)))["total"] == 2
-    assert await store.count_tasks(mine, at(20)) == {"open": 2, "claimedByMe": 0}
-    assert await store.count_tasks(mine, at(60)) == {"open": 1, "claimedByMe": 0}
-    assert await store.count_tasks(mine) == {"open": 3, "claimedByMe": 0}
+    assert await store.count_tasks(mine, at(20)) == {"open": 2, "claimedByMe": 0, "claimedByOthers": 0}
+    assert await store.count_tasks(mine, at(60)) == {"open": 1, "claimedByMe": 0, "claimedByOthers": 0}
+    assert await store.count_tasks(mine) == {"open": 3, "claimedByMe": 0, "claimedByOthers": 0}
     assert (await store.get_task("t1"))["status"] == "open"
 
 

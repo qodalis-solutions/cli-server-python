@@ -10,6 +10,7 @@ from datetime import datetime
 from typing import Any, Awaitable, Callable, Optional, Union
 
 from ..cli_caller import CliCaller
+from ..events.cli_event import CliEvent
 
 #: A JSON Schema subset (section 7 of the flows contract): ``type``, ``properties``, ``required``, ``enum``, ``format``, ranges.
 FlowJsonSchema = dict[str, Any]
@@ -68,6 +69,8 @@ class FlowStepContext:
     secrets: Optional[dict[str, Any]] = None
     #: True in a debug run (a step that keeps results in the cache reads them there but never stores).
     debug: bool = False
+    #: Event waits of this visit; present when the host has them (the flows plugin).
+    events: Optional["FlowStepEvents"] = None
 
 
 @dataclass
@@ -130,6 +133,18 @@ class FlowStepType:
     unavailable_reason: Optional[Callable[[], Optional[str]]] = None
     #: Pure: no side effect, so the engine may run it again without a round trip.
     inline: Optional[bool] = None
+    #: The step parks the run on events (``FlowStepContext.events``): the run's end drops its waits, and the run page reads "waiting for an
+    #: event".  A cycle through such a step is not a busy loop.
+    parks_on_events: Optional[bool] = None
+    #: Extra checks of a node's config when a flow is validated (after the schema): the problems of the values as written (a field whose text
+    #: has a ``{{ }}`` template is for the step to skip).  Returns ``[{"field", "message"}]``; each is reported as ``invalid_field`` on the node.
+    check_config: Optional[Callable[[dict[str, Any]], list[dict[str, str]]]] = None
+    #: For a step that parks on events with ``events.wait(...)``: judges an event that reached one of its waits (after the wait's ``match`` and
+    #: ``filter``).  Returns the signal result that resumes the run (``{"port", "output"?, "vars"?, "error"?}``), or ``None`` to keep waiting.  It
+    #: is looked up by the step type when the event arrives, so a wait survives a restart of the server.  May be a coroutine function.
+    resolve_wait: Optional[Callable[[CliEvent, "FlowParkedWait"], Any]] = None
+    #: For a trigger type (group ``trigger``) a plugin adds: starts runs from events.  The type name may be ``trigger.<name>``.
+    event_trigger: Optional["FlowEventTriggerSpec"] = None
     execute: Optional[Callable[[FlowStepContext], Awaitable[FlowStepResult]]] = None
 
 
@@ -141,3 +156,60 @@ class FlowStepError(Exception):
         self.code = code
         self.message = message
         self.output = output
+
+
+@dataclass
+class FlowParkedWait:
+    """What a parked step stored for an event wait, handed back to ``FlowStepType.resolve_wait``."""
+
+    run_id: str
+    node_id: str
+    visit: int
+    #: ``{"id", "name"}``
+    flow: dict[str, str]
+    #: The permissions the run's flow holds.
+    permissions: list[str]
+    #: What the step gave ``events.wait`` as ``data``.
+    data: Any = None
+
+
+@dataclass
+class FlowEventWaitSpec:
+    """One event a parked step waits for."""
+
+    #: One event type (not a pattern).
+    event: str
+    #: Equal values of ``event.<path>`` (as the ``match`` of ``control.waitForEvent``), checked before ``resolve_wait``.
+    match: Optional[dict[str, Any]] = None
+    #: An expression over the event (as the ``filter`` of ``control.waitForEvent``).
+    filter: Optional[str] = None
+
+
+@dataclass
+class FlowStepEvents:
+    """Event waits for the visit of the step that is running (a step that returns a ``FlowStepWait(signal=True, until=...)`` afterwards).
+
+    ``wait(specs, until=..., data=...)`` registers the waits of this visit, replacing those it registered before.  They are rows of the store, so
+    they survive a restart and any copy of the server delivers.  ``clear()`` drops the waits of this visit (the step found its condition true
+    after registering them)."""
+
+    wait: Callable[..., Awaitable[None]]
+    clear: Callable[[], Awaitable[None]]
+
+
+@dataclass
+class FlowEventTriggerSpec:
+    """What a plugin's trigger type says about the events that start its flows."""
+
+    #: The event types (exact, or ``ns:*``) a flow with this trigger config listens to; an empty list: none.
+    events: Callable[[dict[str, Any]], list[str]]
+    #: ``accept(event, config, flow)`` (``flow`` is ``{"id", "name", "permissions"}``): decides whether one event starts a run of the flow, and with
+    #: which input: ``{"input": ...}``, or ``None`` when it does not.  May be a coroutine function and may read a store; a failure starts nothing.
+    accept: Callable[[CliEvent, dict[str, Any], dict[str, Any]], Any]
+    #: The most events deep (``CliEvent.hops``) that may still start a run: an event as deep or deeper is dropped and logged.  Default: the flows
+    #: plugin's limit (8).
+    max_hops: Optional[int] = None
+    #: A synchronous, pure test of the event against the flow's config, called before the flow is counted or admitted (overlap, queue limits,
+    #: depth): an event of another project never uses up the flow's slots.  ``False``: none of this flow's business.  Absent: every event of
+    #: ``events`` goes on to admission.  ``matches(event, config, flow)`` with ``flow`` ``{"id", "name"}``.
+    matches: Optional[Callable[[CliEvent, dict[str, Any], dict[str, Any]], bool]] = None

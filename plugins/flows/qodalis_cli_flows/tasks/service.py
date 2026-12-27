@@ -289,7 +289,14 @@ class FlowTasksService:
 
     async def count(self, caller: Any) -> Record:
         self._require(caller, TASKS_PERMISSION)
-        return await self.store.count_tasks(await self._mine_of(caller), self._now())
+        counted = await self.store.count_tasks(await self._mine_of(caller), self._now())
+        return {"open": counted["open"], "claimedByMe": counted["claimedByMe"]}
+
+    async def count_actable(self, caller: Any) -> int:
+        """The open tasks the caller may act on: those nobody else claimed (what My work counts)."""
+        self._require(caller, TASKS_PERMISSION)
+        counted = await self.store.count_tasks(await self._mine_of(caller), self._now())
+        return counted["open"] - counted["claimedByOthers"]
 
     async def _load(self, task_id: str) -> Record:
         task = await self.store.get_task(task_id)

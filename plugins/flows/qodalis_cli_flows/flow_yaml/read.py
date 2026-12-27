@@ -11,7 +11,7 @@ from ..model import FLOW_NAME_PATTERN, NODE_ID_PATTERN, TRIGGER_NODE_ID, canonic
 from ..validate import FlowValidationContext, validate_definition
 from ..model import RESERVED_FLOW_NAMES
 from ..tasks.model import DEFAULT_OUTCOMES
-from .names import DOCUMENT_KEYS, PORT_KEYS, STEP_RESERVED_KEYS, camel_to_snake, full_type_name, is_built_in_type, snake_to_camel, wiring_keys
+from .names import DOCUMENT_KEYS, STEP_RESERVED_KEYS, camel_to_snake, full_type_name, is_built_in_type, port_keys_of, snake_to_camel, wiring_keys
 from qodalis_cli_server_abstractions.definitions.definition_yaml import Pos, YEntry, YNode, YamlTreeReader
 
 MAX_YAML_BYTES = 256 * 1024
@@ -315,7 +315,7 @@ class Reader(YamlTreeReader):
                 nxt = self.target(e.value, known, "next")
                 continue
             known_type = self.registry.has(step_type)
-            prop = self.property_of(properties, e.key, not known_type) if (built_in or not known_type) else None
+            prop = self.property_of(properties, e.key, not known_type)
             if prop is None:
                 self.error(e.key_node.start, "unknown_key", f"{e.key} is not a setting of {written}")
                 continue
@@ -360,7 +360,8 @@ class Reader(YamlTreeReader):
         step_type = full_type_name(written)
         built_in = is_built_in_type(step_type)
         properties = self.properties(step_type)
-        wiring = wiring_keys(step_type)
+        type_ports = self.registry.ports(step_type) if self.registry.has(step_type) else None
+        wiring = wiring_keys(step_type, type_ports)
         # A task is wired by its outcomes (the names its ``outcomes`` list, else approve and reject) and by ``timeout``
         is_task = step_type == "human.task"
         task_keys: set[str] = set()
@@ -381,7 +382,7 @@ class Reader(YamlTreeReader):
         on_error_target: Optional[str] = None
         wired_by_outcome: set[str] = set()
         wired_by_key: dict[str, Any] = {}
-        port_keys = PORT_KEYS.get(step_type)
+        port_keys = port_keys_of(step_type, type_ports)
         for e in entries:
             key = e.key
             if key in ("id", "type"):

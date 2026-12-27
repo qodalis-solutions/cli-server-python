@@ -32,6 +32,7 @@ from .clock import iso_utc
 from qodalis_cli_server_abstractions.definitions import ParameterValuesError, actors_empty, check_parameter_values, parameters_to_schema, validate_parameters
 
 from .errors import FlowsError
+from .guards import hide_list_row, hide_run, hide_step
 from .model import (
     DEFAULT_LIMITS,
     FLOW_NAME_PATTERN,
@@ -162,8 +163,13 @@ class FlowsService:
     def __init__(self, store: FlowsStore, registry: FlowStepRegistry, event_bus: ICliEventBus, permissions: Any,
                  audit: Optional[Callable[[dict[str, Any]], Awaitable[None]]] = None, clock: Optional[Callable[[], datetime]] = None,
                  logger: Any = None, command_permissions: Optional[Callable[[str], list[str]]] = None, reserved_event_type: Optional[Callable[[str], bool]] = None, event_trigger: Optional[Callable[[str, list[str]], Optional[dict[str, Any]]]] = None, close_run_tasks: Optional[Callable[[str], Awaitable[Any]]] = None, settings: Optional[dict[str, Any]] = None,
-                 on_run_queued: Optional[Callable[[], None]] = None, origin_title: Optional[Callable[[str], Optional[str]]] = None, secrets: Any = None) -> None:
+                 on_run_queued: Optional[Callable[[], None]] = None, origin_title: Optional[Callable[[str], Optional[str]]] = None, secrets: Any = None,
+                 guards: Any = None, last_trigger_error: Optional[Callable[[str], Optional[dict[str, str]]]] = None) -> None:
         self.store = store
+        #: What other plugins guard about flows: who reads run data, who puts a version live (a :class:`~.guards.FlowGuardSet`).
+        self.guards = guards
+        #: The last error the trigger of a flow raised in this process (``lastTriggerError`` of a flow).
+        self.last_trigger_error = last_trigger_error
         #: The server's cache, the namespace ``flows`` (given when the plugin is mounted): ``GET /flows/stats`` is kept in it (contract 35.5).
         self.cache: Any = None
         #: The view of the cache namespace ``flows.steps`` (the plugin sets it): where the results kept by the ``cache`` option of steps live.
@@ -189,6 +195,44 @@ class FlowsService:
         self.secrets = secrets
         self._sources_port: Any = None
         self.actor_matcher = self._default_actor_matcher
+
+    async def flow_names(self, ids: list[str]) -> dict[str, str]:
+        """The names of the flows with these ids (what other plugins show: who did what, the members of a project); a flow that does not exist is left out."""
+        out: dict[str, str] = {}
+        for flow_id in dict.fromkeys(ids):
+            flow = await self.store.get_flow(flow_id)
+            if flow and flow["id"] == flow_id:
+                out[flow_id] = flow["name"]
+        return out
+
+    async def fail_event_waits(self, flow_id: str, step_type: str, error: dict[str, str], filter: Optional[Callable[[dict[str, Any]], bool]] = None) -> int:  # noqa: A002
+        """Ends the parked event waits of steps of ``step_type`` in the runs of a flow (a plugin took away what the wait stands on): each such run's step
+        fails with ``error``, so the flow's own error handling applies, and its wait rows are dropped.  ``filter`` judges a wait by ``waitingFor.data``.
+        Answers how many runs ended."""
+        ended = 0
+        page = 1
+        while True:
+            waiting = await self.store.list_runs(flow_id=flow_id, status="waiting", waiting_for=["event"], worker_before=iso_utc(self.clock()), paging=PageRequest(page, 100, (page - 1) * 100))
+            for row in waiting["items"]:
+                if filter is not None and not filter(row.get("waitData") or {}):
+                    continue
+                run = await self.store.get_run(row["id"])
+                token = (run["state"]["tokens"] or [None])[0] if run else None
+                if not run or not token:
+                    continue
+                definition = run.get("draftDefinition")
+                if definition is None:
+                    version = await self.store.get_version(run["flowId"], run["flowVersion"])
+                    definition = version["definition"] if version else None
+                node = next((n for n in (definition or {}).get("nodes", []) if n.get("id") == token["nodeId"]), None)
+                if not node or node.get("type") != step_type:
+                    continue
+                if await self.signal(run["id"], token["nodeId"], token["visit"], {"port": "out", "error": error}):
+                    await self.store.delete_event_waits(run_id=run["id"], step_id=token["nodeId"], token_id=str(token["visit"]))
+                    ended += 1
+            if page * 100 >= waiting["total"]:
+                return ended
+            page += 1
 
     def register_step(self, step: FlowStepType, plugin_id: str) -> None:
         self.registry.register(step, plugin_id)
@@ -269,6 +313,29 @@ class FlowsService:
 
     async def _default_actor_matcher(self, caller: FlowsCaller, actors: dict[str, Any]) -> bool:
         return bool(actors.get("permission")) and caller.can(actors["permission"])
+
+    async def _check_guards(self, caller: FlowsCaller, flow: Record, definition: dict[str, Any]) -> None:
+        """The guards of other plugins may refuse to let the caller put this definition of the flow live (403 ``forbidden``)."""
+        if self.guards is None:
+            return
+        refusal = await self.guards.publish_refusal(caller, {"id": flow["id"], "name": flow["name"]}, definition)
+        if refusal:
+            raise FlowsError(403, "forbidden", refusal["message"])
+
+    async def _data_hidden(self, caller: FlowsCaller, flow: dict[str, Any], memo: Optional[dict[str, bool]] = None) -> bool:
+        """Whether a guard hides the data of this flow's runs from the caller (cached for one answer by ``memo``)."""
+        if self.guards is None:
+            return False
+        if memo is not None and flow["id"] in memo:
+            return memo[flow["id"]]
+        hidden = await self.guards.hidden(caller, flow)
+        if memo is not None:
+            memo[flow["id"]] = hidden
+        return hidden
+
+    async def _guard_issues(self, flow: Optional[dict[str, Any]], definition: dict[str, Any]) -> list[dict[str, Any]]:
+        """The warnings the guards of other plugins give a definition (a flow that is not a member of the project its trigger names, ...)."""
+        return await self.guards.issues(flow or {}, definition) if self.guards is not None else []
 
     async def _check_subflow_runners(self, caller: FlowsCaller, definition: dict[str, Any]) -> None:
         """Saving a definition that starts other flows with ``run_flow``: the saver may start each of them (a name written out; a template is only known at run time)."""
@@ -361,7 +428,10 @@ class FlowsService:
     async def get(self, caller: FlowsCaller, id_or_name: str) -> Record:
         self._require(caller, FlowsPermissions.read)
         flow = await self._load(id_or_name)
-        return {**self._view(flow), "canRun": await self.can_run(caller, flow.get("runners"))}
+        view = self._view(flow)
+        warnings = await self._guard_issues(flow, flow["draft"])
+        last = self.last_trigger_error(flow["id"]) if self.last_trigger_error else None
+        return {**view, "issues": [*view["issues"], *warnings], **({"lastTriggerError": last} if last else {}), "canRun": await self.can_run(caller, flow.get("runners"))}
 
     async def create(self, caller: FlowsCaller, body: dict[str, Any], audit: bool = True) -> Record:
         self._require(caller, FlowsPermissions.edit)
@@ -473,7 +543,7 @@ class FlowsService:
         raw = (body or {}).get("definition")
         definition = flow["draft"] if raw is None else self._definition_of(raw)
         issues = self._issues_of(definition)
-        return {"valid": is_valid(issues), "issues": issues}
+        return {"valid": is_valid(issues), "issues": [*issues, *await self._guard_issues(flow, definition)]}
 
     # -- versions and publishing ------------------------------------------------------------------------------------------
 
@@ -492,6 +562,7 @@ class FlowsService:
         if lacking:
             raise FlowsError.permission_escalation(lacking)
         await self._check_subflow_runners(caller, flow["draft"])
+        await self._check_guards(caller, flow, flow["draft"])
         newest = (await self.store.list_versions(flow["id"], PageRequest(1, 1, 0)))["items"]
         version = max(newest[0]["version"] if newest else 0, flow["publishedVersion"] or 0) + 1
         now = self._now()
@@ -509,6 +580,9 @@ class FlowsService:
             raise FlowsError.code_flow()
         if enabled and flow["publishedVersion"] is None:
             raise FlowsError.not_published()
+        if enabled:
+            published = await self.store.get_version(flow["id"], flow["publishedVersion"])
+            await self._check_guards(caller, flow, published["definition"] if published else flow["draft"])
         now = self._now()
         await self.store.set_flow_state(flow["id"], {"enabled": enabled}, now, self._actor(caller))
         await self._audit("flows.enable" if enabled else "flows.disable", caller, f"flow:{flow['name']}", f"{'Enabled' if enabled else 'Disabled'} flow {flow['name']}", {"flowId": flow["id"]})
@@ -567,6 +641,7 @@ class FlowsService:
             if lacking:
                 raise FlowsError.permission_escalation(lacking)
             await self._check_subflow_runners(caller, flow["draft"])
+            await self._check_guards(caller, flow, flow["draft"])
         elif requested is not None:
             found = await self.store.get_version(flow["id"], requested) if isinstance(requested, int) and not isinstance(requested, bool) else None
             if found is None:
@@ -596,6 +671,8 @@ class FlowsService:
             source = await self.store.get_run(body["fromRun"])
             if source is None:
                 raise FlowsError.not_found("run")
+            if await self._data_hidden(caller, {"id": source["flowId"], "name": source["flowName"]}):
+                raise FlowsError(403, "forbidden", "the data of that run is hidden from you")
             body = {**body, "input": source.get("input")}
             from_data = (source.get("trigger") or {}).get("data") if isinstance(source.get("trigger"), dict) else None
         debug = self._debug_options(caller, body, definition)
@@ -776,9 +853,11 @@ class FlowsService:
             flow = await self.store.get_flow(fid) if active.get(fid, 0) > 0 else None
             limits[fid] = flow["limits"]["maxConcurrentRuns"] if flow else float("inf")
         items = []
+        memo: dict[str, bool] = {}
         for r in result["items"]:
             waiting = await waiting_for(r, self.store, self.clock, active, lambda fid: limits.get(fid, float("inf")))
-            items.append({**r, **({"waitingFor": waiting} if waiting else {})})
+            row = {**r, **({"waitingFor": waiting} if waiting else {})}
+            items.append(hide_list_row(row) if await self._data_hidden(caller, {"id": r["flowId"], "name": r["flowName"]}, memo) else row)
         return {"items": items, "total": result["total"]}
 
     async def stats(self, caller: FlowsCaller, query: Optional[dict[str, Any]] = None) -> Record:
@@ -793,7 +872,13 @@ class FlowsService:
             return await flow_stats(self.store, raw, self.clock())
         # The answer does not depend on the caller (only ``flows:read``, checked above): one computation per range for 10 seconds, whichever copy and viewer
         # asks; its ``to`` and buckets are those of the computation that is kept.  Nothing invalidates it: the time is the bound (contract 35.5).
-        return await cache.get_or_create(f"stats:{raw}", lambda: flow_stats(self.store, raw, self.clock()), CliCacheOptions(ttl=FLOW_STATS_CACHE_SECONDS, tags=["stats"], factory_timeout=FLOW_STATS_FACTORY_SECONDS, lock_seconds=FLOW_STATS_FACTORY_SECONDS + 30))
+        stats = await cache.get_or_create(f"stats:{raw}", lambda: flow_stats(self.store, raw, self.clock()), CliCacheOptions(ttl=FLOW_STATS_CACHE_SECONDS, tags=["stats"], factory_timeout=FLOW_STATS_FACTORY_SECONDS, lock_seconds=FLOW_STATS_FACTORY_SECONDS + 30))
+        if self.guards is None:
+            return stats
+        # The text of the last error of a flow may hold what its run read: left out for a caller a guard keeps from that data
+        memo: dict[str, bool] = {}
+        failing = [({**f, "lastError": None} if await self._data_hidden(caller, {"id": f["flowId"], "name": f["flowName"]}, memo) else f) for f in stats["failing"]]
+        return {**stats, "failing": failing}
 
     async def _load_run(self, run_id: str) -> Record:
         run = await self.store.get_run(run_id)
@@ -815,7 +900,8 @@ class FlowsService:
         flow = await self.store.get_flow(run["flowId"]) if active and active.get(run["flowId"], 0) > 0 else None
         limit = flow["limits"]["maxConcurrentRuns"] if flow else float("inf")
         waiting = await waiting_for(run, self.store, self.clock, active, lambda _fid: limit, with_child=True)
-        return {**run, "debug": run.get("debug") is True, "definition": definition, **({"waitingFor": waiting} if waiting else {})}
+        view = {**run, "debug": run.get("debug") is True, "definition": definition, **({"waitingFor": waiting} if waiting else {})}
+        return hide_run(view) if await self._data_hidden(caller, {"id": run["flowId"], "name": run["flowName"]}) else view
 
     async def explain_run(self, caller: FlowsCaller, run_id: str) -> Record:
         """Why a run failed or where it is stuck (23.4, ``flows_run_explain``): status, what it waits for, the failing step with its error and rendered input, and
@@ -833,15 +919,21 @@ class FlowsService:
         return {
             "runId": run["id"], "flow": run["flowName"], "version": run["flowVersion"], "status": run["status"], "debug": run.get("debug") is True,
             **({"waitingFor": run["waitingFor"]} if run.get("waitingFor") else {}), **({"error": run["error"]} if run.get("error") else {}),
-            **({"failingStep": {"nodeId": failing["nodeId"], "type": failing["type"], "status": failing["status"], "attempt": failing["attempt"], "error": failing["error"],
-                                "input": failing["input"], "output": failing["output"]}} if failing else {}),
-            "steps": [{"nodeId": r["nodeId"], "visit": r["visit"], "status": r["status"], "port": r["port"], **({"trace": r["trace"]} if r.get("trace") else {})} for r in rows],
+            **({"dataHidden": True} if run.get("dataHidden") else {}),
+            **(({"failingStep": {"nodeId": failing["nodeId"], "type": failing["type"], "status": failing["status"], "attempt": failing["attempt"],
+                                 "error": {"code": failing["error"]["code"], "message": "[hidden]"} if failing["error"] else None}} if run.get("dataHidden") else
+                {"failingStep": {"nodeId": failing["nodeId"], "type": failing["type"], "status": failing["status"], "attempt": failing["attempt"], "error": failing["error"],
+                                 "input": failing["input"], "output": failing["output"]}}) if failing else {}),
+            "steps": [{"nodeId": r["nodeId"], "visit": r["visit"], "status": r["status"], "port": r["port"], **({"trace": r["trace"]} if r.get("trace") and not run.get("dataHidden") else {})} for r in rows],
         }
 
     async def steps(self, caller: FlowsCaller, run_id: str, query: Optional[dict[str, Any]] = None) -> Record:
         self._require(caller, FlowsPermissions.read)
-        await self._load_run(run_id)
-        return await self.store.list_steps(run_id, self._paging(query or {}))
+        run = await self._load_run(run_id)
+        page = await self.store.list_steps(run_id, self._paging(query or {}))
+        if not await self._data_hidden(caller, {"id": run["flowId"], "name": run["flowName"]}):
+            return page
+        return {**page, "items": [hide_step(r) for r in page["items"]], "dataHidden": True}
 
     async def cancel(self, caller: FlowsCaller, run_id: str) -> Record:
         self._require(caller, FlowsPermissions.run)

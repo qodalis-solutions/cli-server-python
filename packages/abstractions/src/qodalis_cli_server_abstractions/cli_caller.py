@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import Any
 
 
 @dataclass(frozen=True)
@@ -16,3 +17,6 @@ class CliCaller:
     session_id: str | None = None
     #: Set when an API token signed the caller in (e.g. a terminal linked with ``server add``).
     token_id: str | None = None
+    #: Set when a step of a flow run acts (a command or a tool it runs): the plugins that know flows (tasks) treat the call as the flow's: its
+    #: membership, its name, one more level of depth.  ``{"id", "name", "runId"?, "hops"?, "correlationId"?}``; ``hops`` is how deep the run is.
+    flow: dict[str, Any] | None = None

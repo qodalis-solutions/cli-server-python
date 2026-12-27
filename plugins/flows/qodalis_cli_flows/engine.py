@@ -156,11 +156,13 @@ def _is_object(value: Any) -> bool:
     return isinstance(value, dict)
 
 
-def _node_kinds(graph: CompiledGraph) -> dict[str, bool]:
+def _node_kinds(graph: CompiledGraph, registry: Any = None) -> dict[str, bool]:
     kinds = getattr(graph, "_kinds", None)
     if kinds is None:
         types = {n.type for n in graph.nodes.values()}
-        kinds = {"task": "human.task" in types, "subflow": "control.subflow" in types, "eventWait": "control.waitForEvent" in types}
+        # A plugin's step that parks on events (``parks_on_events``) owes the same cleanup as ``control.waitForEvent``
+        parks = registry is not None and any((registry.get(t) is not None and registry.get(t).parks_on_events is True) for t in types)
+        kinds = {"task": "human.task" in types, "subflow": "control.subflow" in types, "eventWait": "control.waitForEvent" in types or parks}
         try:
             graph._kinds = kinds  # type: ignore[attr-defined]
         except AttributeError:  # pragma: no cover - a frozen graph
@@ -205,6 +207,11 @@ class FlowEngine:
     versions: Any = None
     #: Told when a run ended, only for runs that can have something to clean up (a graph with a task or subflow step, or a run another run started).
     on_run_end: Optional[Callable[[Record, dict[str, bool]], Any]] = None
+    #: The event waits of a step that parks on events (``FlowStepContext.events``): the flows plugin's ``EventWaiters.events_for``.  Called with
+    #: ``(run_id, node_id, visit, step_type, flow, permissions, now)``.
+    event_waits: Optional[Callable[..., Any]] = None
+    #: True when a guard of another plugin may hide the data of a flow's runs (events of its runs then carry no error text): ``restricts(flow)``.
+    restricts: Optional[Callable[[dict[str, Any]], Any]] = None
 
     async def _version(self, run: Any) -> Any:
         if self.versions is not None:
@@ -534,10 +541,15 @@ class FlowEngine:
         return FlowStepContext(
             config=config, raw_config=node.config, context=self._context(w), secrets=w.masker.reader(self.secrets), idempotency_key=f"{w.run['id']}:{node.id}:{w.state['visits'].get(node.id)}",
             cancellation_event=cancellation, timeout_ms=int(node.policy.timeout_ms), visit=w.state["visits"].get(node.id),
-            caller=CliCaller(user_id=name, user_name=name, permissions=list(w.graph.permissions)),
+            # ``flow`` says that a command or a tool this step runs acts as the flow (plugins that know flows, tasks among them, check its
+            # memberships and count one more level of depth)
+            caller=CliCaller(user_id=name, user_name=name, permissions=list(w.graph.permissions),
+                             flow={"id": w.run["flowId"], "name": w.run["flowName"], "runId": w.run["id"], "hops": w.run["hops"], "correlationId": w.run["correlationId"]}),
             logger=_MaskedLogger(self.logger, w.masker), now=self._now, debug=bool(w.run.get("debug")),
             flow={"id": w.run["flowId"], "name": w.run["flowName"], "version": w.run["flowVersion"]}, run_id=w.run["id"], node_id=node.id,
             **({"from_body": self._from_body(w, node)} if node.body is not None else {}),
+            **({"events": self.event_waits(w.run["id"], node.id, w.state["visits"].get(node.id), node.type, {"id": w.run["flowId"], "name": w.run["flowName"]}, list(w.graph.permissions), self._now)}
+               if self.event_waits is not None and (self.registry.get(node.type) is not None and self.registry.get(node.type).parks_on_events) else {}),
         )
 
     async def _run_step(self, w: _Work, node: CompiledNode, execute: FlowStepExecutor, config: dict[str, Any]) -> Any:
@@ -762,7 +774,7 @@ class FlowEngine:
         tok = w.state["tokens"][0] if w.state["tokens"] else None
         node = w.graph.nodes.get(tok["nodeId"]) if tok else None
         kind = ("debugger" if tok and tok.get("pause") else "retry" if not tok or not tok.get("wait") else "task" if node and node.type == "human.task"
-                else "event" if node and node.type == "control.waitForEvent" else "subflow" if node and node.type == "control.subflow" else "timer")
+                else "event" if node and (node.type == "control.waitForEvent" or (self.registry.get(node.type) is not None and self.registry.get(node.type).parks_on_events is True)) else "subflow" if node and node.type == "control.subflow" else "timer")
         raw = next((n for n in w.graph.definition.get("nodes", []) if tok and n["id"] == tok["nodeId"]), None) if getattr(w.graph, "definition", None) else None
         step_name = (raw or {}).get("title") or (tok["nodeId"] if tok else "")
         why = describe_wait(kind, w.rows.get(w.state["stepCount"]) if tok else None, tok["attempt"] - 1 if tok else None, node.policy.retries if node else None, wake_at, step_name)
@@ -786,7 +798,7 @@ class FlowEngine:
         completed_at = self._iso()
         # What the end owes others happens before the final save: if this process dies in between, the run is claimed again and ends again
         if self.on_run_end is not None and not w.lost:
-            flags = _node_kinds(w.graph)
+            flags = _node_kinds(w.graph, self.registry)
             trigger = w.run.get("trigger")
             child = _is_object(trigger) and trigger.get("kind") == "flow"
             if flags["task"] or flags["subflow"] or flags["eventWait"] or child:
@@ -856,10 +868,22 @@ class FlowEngine:
             await self._emit(w, "flow:run-started", "running")
         return True
 
+    async def _restricted(self, w: _Work) -> bool:
+        """True when a guard of another plugin may hide the data of this flow's runs: the error text then stays out of the events (anyone with flows:read gets them)."""
+        if self.restricts is None:
+            return False
+        try:
+            result = self.restricts({"id": w.run["flowId"], "name": w.run["flowName"]})
+            if asyncio.iscoroutine(result) or isinstance(result, asyncio.Future):
+                result = await result
+            return result is True
+        except Exception:  # noqa: BLE001
+            return True
+
     async def _emit(self, w: _Work, event_type: str, status: Optional[str] = None) -> None:
         data = {"flowId": w.run["flowId"], "name": w.run["flowName"], "runId": w.run["id"], "status": status or w.run["status"]}
         if w.run.get("error"):
-            data["error"] = w.run["error"]
+            data["error"] = {**w.run["error"], "message": "[hidden]"} if await self._restricted(w) else w.run["error"]
         try:
             await self.bus.publish(event_type, data, CliEventAudience(permission="flows:read"),
                                    options=CliEventPublishOptions(correlation_id=w.run["correlationId"], hops=w.run["hops"]))

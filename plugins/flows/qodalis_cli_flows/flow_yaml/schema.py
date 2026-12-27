@@ -28,9 +28,9 @@ def _settings_of(entry: Json, snake: bool, skip: tuple[str, ...] = ()) -> tuple[
     return properties, required
 
 
-def _wiring_schema(step_type: str) -> Json:
+def _wiring_schema(step_type: str, ports: Optional[list[str]] = None) -> Json:
     out: Json = {}
-    for key in wiring_keys(step_type):
+    for key in wiring_keys(step_type, ports):
         if key == "next":
             out["next"] = _target("The step after this one: a step id or end (the following step in the list when left out)")
         elif key == "then":
@@ -47,6 +47,8 @@ def _wiring_schema(step_type: str) -> Json:
             out["done"] = _target("The step after the last item: a step id or end (the following step in the list when left out)")
         elif key == "on_timeout":
             out["on_timeout"] = _target("The step when the timeout passes: a step id or end")
+        elif key.startswith("on_") and key != "on_error":
+            out[key] = _target(f"The step when the step leaves by its port {key[3:]}: a step id or end")
         elif key == "on_error":
             out["on_error"] = {"type": "string", "description": "A step id to go to on error, or continue, or fail"}
     return out
@@ -83,7 +85,7 @@ def _step_schema(entry: Json) -> Json:
             with_["required"] = required_
             required.append("with")
         properties["with"] = with_
-    properties.update(_wiring_schema(step_type))
+    properties.update(_wiring_schema(step_type, entry.get("ports")))
     if step_type == "control.switch":
         properties["cases"] = {"type": "object", "description": "case: step id or end, in order", "additionalProperties": {"type": "string"}}
     if step_type == "human.task":

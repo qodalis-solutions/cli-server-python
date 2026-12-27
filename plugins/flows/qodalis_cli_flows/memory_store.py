@@ -90,7 +90,8 @@ class MemoryFlowsStore(FlowsStore):
 
     async def count_tasks(self, mine: Record, now=None) -> Record:
         open_ = [t for t in self._tasks.values() if t["status"] == "open" and not (now and t.get("dueAt") and t["dueAt"] <= now) and self._mine(t, mine)]
-        return {"open": len(open_), "claimedByMe": sum(1 for t in open_ if t["claimedBy"] and t["claimedBy"]["id"] == mine["userId"])}
+        return {"open": len(open_), "claimedByMe": sum(1 for t in open_ if t["claimedBy"] and t["claimedBy"]["id"] == mine["userId"]),
+                "claimedByOthers": sum(1 for t in open_ if t["claimedBy"] and t["claimedBy"]["id"] != mine["userId"])}
 
     async def open_task_permissions(self) -> list[str]:
         return list(dict.fromkeys(t["actors"]["permission"] for t in self._tasks.values() if t["status"] == "open" and t["actors"].get("permission")))
@@ -622,6 +623,15 @@ class MemoryFlowsStore(FlowsStore):
             del self._event_waits[wait_id]
         self._event_waits[row["id"]] = dict(row)
 
+    async def insert_event_waits(self, rows):
+        if not rows:
+            return
+        first = rows[0]
+        for wait_id in [i for i, w in self._event_waits.items() if w["runId"] == first["runId"] and w["stepId"] == first["stepId"] and w["tokenId"] == first["tokenId"]]:
+            del self._event_waits[wait_id]
+        for row in rows:
+            self._event_waits[row["id"]] = dict(row)
+
     async def event_waits_of_types(self, types):
         return [dict(w) for w in self._event_waits.values() if w["type"] in types]
 
@@ -639,8 +649,11 @@ class MemoryFlowsStore(FlowsStore):
                 counts[(flow["id"], w["type"])] = {"flowId": flow["id"], "flowName": flow["name"], "type": w["type"], "count": 1}
         return sorted(counts.values(), key=lambda c: (c["flowName"], c["type"]))[:limit]
 
-    async def delete_event_waits(self, *, ids=None, run_id=None, created_before=None):
-        gone = [i for i, w in self._event_waits.items() if (ids and i in ids) or (run_id is not None and w["runId"] == run_id) or (created_before is not None and w["createdAt"] < created_before)]
+    async def delete_event_waits(self, *, ids=None, run_id=None, step_id=None, token_id=None, created_before=None):
+        def visit(w: Record) -> bool:
+            return run_id is not None and w["runId"] == run_id and (step_id is None or w["stepId"] == step_id) and (token_id is None or w["tokenId"] == token_id)
+
+        gone = [i for i, w in self._event_waits.items() if (ids and i in ids) or visit(w) or (created_before is not None and w["createdAt"] < created_before)]
         for wait_id in gone:
             del self._event_waits[wait_id]
         return len(gone)

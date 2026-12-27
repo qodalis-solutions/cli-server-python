@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from typing import Any, Optional, Sequence
 
 from qodalis_cli_server_abstractions.definitions.definition_yaml import camel_to_snake, snake_to_camel  # noqa: F401
 
@@ -46,7 +47,18 @@ PORT_KEYS = {
 }
 
 
-def wiring_keys(full: str) -> list[str]:
+def port_keys_of(full: str, ports: Optional[Sequence[str]] = None) -> Optional[dict[str, Any]]:
+    """The port keys of a step type: the built-in ones in :data:`PORT_KEYS`; for a type a plugin added that has ports besides ``out`` (and ``error``),
+    the primary port is ``next`` and every other port is the key ``on_<port>`` (``tasks.wait``: ``on_timeout``, ``on_deleted``)."""
+    if full in PORT_KEYS:
+        return PORT_KEYS[full]
+    if is_built_in_type(full) or not ports or "out" not in ports:
+        return None
+    others = [{"key": f"on_{camel_to_snake(p)}", "port": p} for p in ports if p not in ("out", "error")]
+    return {"primary": {"key": "next", "port": "out"}, "others": others} if others else None
+
+
+def wiring_keys(full: str, ports: Optional[Sequence[str]] = None) -> list[str]:
     """The wiring keys of a step type (``next`` unless the type has its own ports)."""
     # A task's wiring keys are its outcomes and ``timeout``, read from its settings
     if full == "human.task":
@@ -55,9 +67,9 @@ def wiring_keys(full: str) -> list[str]:
         return []
     if full == "control.if":
         return ["then", "else", "on_error"]
-    ports = PORT_KEYS.get(full)
-    if ports:
-        return [ports["primary"]["key"], *[o["key"] for o in ports["others"]], "on_error"]
+    keys = port_keys_of(full, ports)
+    if keys:
+        return [keys["primary"]["key"], *[o["key"] for o in keys["others"]], "on_error"]
     if full == "control.switch":
         return ["cases", "default", "on_error"]
     return ["next", "on_error"]

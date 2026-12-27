@@ -35,6 +35,8 @@ from .store import FlowsStore
 from .subflow import SubflowService
 from .tasks.service import FlowTasksService, TaskDirectory, users_directory
 from .tasks.step import create_task_step
+from .guards import FlowGuardSet, guards_from_services
+from .my_work import approvals_provider
 from .subscribers import register_flow_subscribers
 from .wait_for_event import EventWaiters
 from .webhooks import HOOKS_PREFIX, FlowWebhooks, create_hooks_router
@@ -236,6 +238,7 @@ class CliFlowsPlugin:
     def use_services(self, services: Any) -> None:
         """The server's plugin services: the steps other plugins share (``flows.steps:<pluginId>``) are read from them."""
         self._impl.plugin_steps.use_services(services)
+        self._impl.use_shared_services(services)
         if services.has("cache"):
             self._impl.cache_service[0] = services.get("cache")
         sources = self.sources
@@ -371,6 +374,11 @@ class _Impl:
         #: The server's cache service as plugins get it (``[service]``, set when the plugin is mounted): step results live in its namespace ``flows.steps``.
         self.cache_service: list[Any] = [None]
         self._unregister_caches: list[Callable[[], None]] = []
+        #: The guards other plugins share (``flows.guards:<id>``): who may read what runs hold, who may put a version live.
+        self.guards_fn: Callable[[], list[Any]] = lambda: []
+        self.latest_services: Any = None
+        self._unregister_my_work: Optional[Callable[[], None]] = None
+        self._my_work_with: Any = None
         #: Unsubscribes the handler that drops the kept key of the step cache (contract 39).
         self.unsubscribe_step_key: Optional[Callable[[], None]] = None
 
@@ -398,8 +406,35 @@ class _Impl:
         if not self.task_directory_explicit:
             self._users_directory = lambda: users_directory(services)
 
+    def register_my_work(self, services: Any) -> None:
+        """The My work provider (spec section 19), registered with the service ``tasks`` whenever it is there: at mount, or when the tasks plugin mounts later."""
+        port = services.get("tasks") if services is not None and services.has("tasks") else None
+        my_work = getattr(port, "my_work", None)
+        if my_work is None or not callable(getattr(my_work, "register", None)) or self._my_work_with is port:
+            return
+        if self._unregister_my_work is not None:
+            self._unregister_my_work()
+        try:
+            self._unregister_my_work = my_work.register(approvals_provider(self.tasks))
+            self._my_work_with = port
+        except Exception as err:  # noqa: BLE001
+            if self.logger is not None:
+                self.logger.warning("flows: registering My work: %s", err)
+
+    def use_shared_services(self, services: Any) -> None:
+        self.latest_services = services
+        self.guards_fn = guards_from_services(services)
+        self.register_my_work(services)
+
     def plugins_changed(self) -> None:
         """The steps and the definition sources other plugins share are read again (the sources load in the background)."""
+        if self.latest_services is not None:
+            self.register_my_work(self.latest_services)
+        if self.background and self._start is not None and self._start.done() and not self._start.cancelled() and self._start.exception() is None:
+            from .clock import spawn as _spawn
+
+            # A trigger type may have appeared or gone: the flows that use it are indexed again now, not at the next reconcile
+            _spawn(self.triggers.sync(), lambda err: self.logger and self.logger.warning("flows: re-indexing the triggers: %s", err))
         if self._start is None or not self._start.done() or self._start.cancelled() or self._start.exception() is not None:
             return
         from .clock import spawn
@@ -412,7 +447,7 @@ class _Impl:
     def set_event_subscribers(self, registrar: Any) -> None:
         if self._unregister_subscribers is not None:
             self._unregister_subscribers()
-        self._unregister_subscribers = register_flow_subscribers(registrar, lambda: self.store)
+        self._unregister_subscribers = register_flow_subscribers(registrar, lambda: self.store, lambda: self.triggers.index.plugin_triggers())
         self._registrar = registrar
 
     def count(self, flow_id: str, outcome: str) -> None:
@@ -496,6 +531,9 @@ class _Impl:
     async def _do_dispose(self) -> None:
         self._disposing = True
         self.unregister_caches()
+        if self._unregister_my_work is not None:
+            self._unregister_my_work()
+            self._unregister_my_work = None
         self.actions.dispose()
         self.tasks.dispose()
         self.waiters.dispose()
@@ -817,6 +855,9 @@ class CliFlowsBuilder:
         engine = FlowEngine(store, registry, compiled, self._clock, bus, {}, logger=self._logger, secrets=secrets, wake=lambda ms: holder["worker"].wake(ms))
         engine.settings = live
         engine.on_run_end = lambda run, flags: _on_run_end(holder, self._logger, run, flags)
+        guards = FlowGuardSet(lambda: impl.guards_fn(), self._logger)
+        engine.restricts = guards.restricts
+        engine.event_waits = lambda *a: holder["waiters"].events_for(*a)
         worker = FlowWorker(store, engine, self._clock, {}, lambda flow_id: holder["triggers"].index.limits(flow_id) or compiled.max_concurrent_runs(flow_id), logger=self._logger)
         worker.settings = live
         async def permissions_of(flow_id: str, version: int) -> list:
@@ -824,14 +865,16 @@ class CliFlowsBuilder:
             return list((found or {}).get("definition", {}).get("permissions") or [])
 
         triggers = FlowTriggers(store, bus, self._clock, scheduler=scheduler, logger=self._logger, audit=self._audit, wake=lambda: worker.wake(),
-                                events=catalog_entry, permissions_of=permissions_of, count=lambda flow_id, outcome: impl.count(flow_id, outcome))
+                                events=catalog_entry, permissions_of=permissions_of, count=lambda flow_id, outcome: impl.count(flow_id, outcome),
+                                step_type=registry.get)
         holder["worker"], holder["triggers"] = worker, triggers
         service = FlowsService(
             store, registry, bus, impl.permissions, audit=self._audit, clock=self._clock, logger=self._logger,
             command_permissions=lambda command: list(executor_get().required_permissions(command)) if executor_get() is not None else [],
             reserved_event_type=reserved_event_type,
             event_trigger=lambda event_type, permissions: check_event_trigger(catalog_entry(event_type), lambda p: has_cli_permission(permissions, p)),
-            close_run_tasks=lambda run_id: holder["tasks"].cancel_for_run(run_id) if holder.get("tasks") is not None else asyncio.sleep(0), settings=live, on_run_queued=lambda: worker.wake(), origin_title=lambda source: holder["sources"].title_of(source), secrets=secrets)
+            close_run_tasks=lambda run_id: holder["tasks"].cancel_for_run(run_id) if holder.get("tasks") is not None else asyncio.sleep(0), settings=live, on_run_queued=lambda: worker.wake(), origin_title=lambda source: holder["sources"].title_of(source), secrets=secrets,
+            guards=guards, last_trigger_error=lambda flow_id: triggers.last_error(flow_id))
         service.step_cache = lambda: cache_service[0].namespace(STEP_CACHE_NAMESPACE, private=True) if cache_service[0] is not None else None
         flows_port = _ActionFlows(service)
         actions = FlowActionsService(store, registry, bus, ActionStepDeps(executor=executor_get, http_fetch=self._fetch, http_hosts=lambda: list(settings()["httpAllowedHosts"]), flows=lambda: flows_port),
@@ -849,7 +892,7 @@ class CliFlowsBuilder:
         subflow_type = registry.get("control.subflow")
         if subflow_type is not None:
             registry.register(replace(subflow_type, execute=subflows.execute), "flows")
-        waiters = EventWaiters(lambda: service, store, bus, self._clock, self._logger, events=catalog_entry, count=lambda flow_id, outcome: impl.count(flow_id, outcome))
+        waiters = EventWaiters(lambda: service, store, bus, self._clock, self._logger, events=catalog_entry, count=lambda flow_id, outcome: impl.count(flow_id, outcome), registry=registry)
         holder["waiters"] = waiters
         wait_type = registry.get("control.waitForEvent")
         if wait_type is not None:
