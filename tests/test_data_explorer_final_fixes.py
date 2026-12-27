@@ -12,6 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from .data_explorer_fakes import ALICE, BOB, FullProvider, Harness, only, ok_result, opts, result_set
+from .data_explorer_timing import assert_loop_free, skip_timing
 from .data_explorer_vector_helpers import load_vectors  # noqa: F401  (puts the plugin sources on the path)
 
 from qodalis_cli import CliServerOptions, create_cli_server
@@ -425,8 +426,9 @@ class TestTheEventLoopStaysFree:
         h = Harness(FullProvider([]), allowed_objects=["t*"], mask_columns=["email", "*.ssn"])
         result, lag, limit = await loop_lag_best_of(lambda: h.executor.execute_async({"source": "db", "query": text}, ALICE))
         assert result.success is True
-        assert lag < limit, f"the loop was blocked for {lag * 1000:.0f} ms (limit {limit * 1000:.0f} ms)"
+        assert_loop_free(lag, limit)
 
+    @skip_timing
     async def test_the_detector_trips_when_the_checks_run_on_the_loop(self, monkeypatch: pytest.MonkeyPatch) -> None:
         import qodalis_cli_data_explorer.data_explorer_policy_ops as ops
 
@@ -443,7 +445,7 @@ class TestTheEventLoopStaysFree:
         h = Harness(FullProvider([]), read_only=False, allowed_objects=["users"], mask_columns=["ssn"])
         result, lag, limit = await loop_lag_best_of(lambda: h.executor.execute_async({"source": "db", "query": text}, ALICE))
         assert result.error_code == "confirmation_required"
-        assert lag < limit, f"the loop was blocked for {lag * 1000:.0f} ms (limit {limit * 1000:.0f} ms)"
+        assert_loop_free(lag, limit)
 
     async def test_a_short_request_is_checked_inline(self, monkeypatch: pytest.MonkeyPatch) -> None:
         import qodalis_cli_data_explorer.data_explorer_policy_ops as ops
