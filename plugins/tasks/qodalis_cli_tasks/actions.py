@@ -11,8 +11,8 @@ from datetime import datetime, timezone
 from typing import Any, Callable, Mapping, Optional, Sequence
 
 from .errors import TasksError
-from .model import PRIORITIES, parse_task_ref, role_at_least
-from .when import parse_due_text, server_time_zone
+from .model import PRIORITIES, loose_name, parse_task_ref, role_at_least
+from .when import server_time_zone
 
 __all__ = [
     "TasksActions",
@@ -43,11 +43,6 @@ def normalize_key(text: Any) -> str:
 def person_name(text: Any) -> str:
     """A person as typed: ``@ann`` and ``ann`` are ``ann``."""
     return re.sub(r"^@", "", ("" if text is None else str(text)).strip())
-
-
-def loose_name(text: Any) -> str:
-    """A name compared loosely: case, and spaces, ``-`` and ``_`` count alike (``in-progress`` is ``In progress``)."""
-    return re.sub(r"[\s_-]+", " ", ("" if text is None else str(text)).strip().lower())
 
 
 def _by_position(items: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
@@ -122,13 +117,6 @@ class TasksActions:
         self._clock = clock
         self._time_zone = time_zone
 
-    def start(self, text: str) -> Optional[str]:
-        """A start text as the API's ``startAt``: a date or time, or ``None`` (cleared).  Words are counted here; the due date's are resolved by the service."""
-        parsed = parse_due_text(text, self._clock(), self._time_zone(), True)
-        if not parsed["ok"]:
-            raise TasksError.invalid_field("start", parsed["message"])
-        return parsed["value"]
-
     def priority(self, text: Any) -> str:
         t = ("" if text is None else str(text)).strip().lower()
         p = t if t in PRIORITIES else _PRIORITY_ALIAS.get(t)
@@ -200,7 +188,7 @@ class TasksActions:
         if input.get("due"):
             body["dueAt"] = input["due"]
         if input.get("start"):
-            body["startAt"] = self.start(input["start"])
+            body["startAt"] = input["start"]
         if input.get("parent"):
             body["parentId"] = normalize_ref(input["parent"])
         return await self.service.create_task(caller, body)
@@ -217,6 +205,8 @@ class TasksActions:
         if "due" in input:
             # The text as typed (the service resolves it), or None to clear it
             body["dueAt"] = input["due"]
+        if "start" in input:
+            body["startAt"] = input["start"]
         if input.get("assignees") is not None:
             body["assignees"] = [person_name(a) for a in input["assignees"]]
         if input.get("addAssignees"):
@@ -232,7 +222,7 @@ class TasksActions:
         if input.get("status"):
             body["statusId"] = (await self.status_of(caller, await self._project_key_of(caller, r), input["status"]))["id"]
         if not body:
-            raise TasksError.invalid_request("nothing to change: give a title, --due, --priority, -l or -a")
+            raise TasksError.invalid_request("nothing to change: give a title, --due, --start, --priority, -l or -a")
         return await self.service.update_task_latest(caller, r, body)
 
     async def move(self, caller: Any, ref: str, status: str) -> Any:

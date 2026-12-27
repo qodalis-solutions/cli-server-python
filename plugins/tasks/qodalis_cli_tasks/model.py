@@ -57,6 +57,8 @@ __all__ = [
     "plan_placement_async",
     "role_at_least",
     "role_in",
+    "is_member_of",
+    "loose_name",
     "status_move_data",
     "text_length",
     "usable_rank",
@@ -174,6 +176,18 @@ def role_in(project: dict[str, Any], members: Sequence[dict[str, Any]], subject:
     if best:
         return best
     return None if project["private"] else "viewer"
+
+
+def is_member_of(members: Sequence[dict[str, Any]], subject: dict[str, Any]) -> bool:
+    """Whether the account, or one of its groups, is in the project's members list (``tasks:admin`` and a public project give a role without it)."""
+    groups = {g.lower() for g in subject.get("groups") or []}
+    user_id = subject.get("userId")
+    return any((user_id is not None and m["subjectId"] == user_id) if m["kind"] == "user" else m["subjectId"].lower() in groups for m in members)
+
+
+def loose_name(text: Any) -> str:
+    """A name compared loosely, the matcher of the commands and tools: case, and spaces, ``-`` and ``_`` count alike (``in-progress`` is ``In progress``)."""
+    return re.sub(r"[\s_-]+", " ", ("" if text is None else str(text)).strip().lower())
 
 
 def can_see_project(project: dict[str, Any], members: Sequence[dict[str, Any]], subject: dict[str, Any]) -> bool:

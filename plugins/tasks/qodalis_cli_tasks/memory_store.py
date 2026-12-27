@@ -5,7 +5,7 @@ from __future__ import annotations
 import copy
 from typing import Any, Optional
 
-from .model import PRIORITY_WEIGHT, plan_placement
+from .model import PRIORITY_WEIGHT, loose_name, plan_placement
 from .ranks import rank_after, spread_ranks
 from .store import (
     KeyTakenError,
@@ -306,7 +306,7 @@ class MemoryTasksStore(TasksStore):
         category = status["category"] if status else None
         if q.get("statusId") and t["statusId"] != q["statusId"]:
             return False
-        if q.get("statusName") and (status["name"].lower() if status else None) != q["statusName"].lower():
+        if q.get("statusName") and (loose_name(status["name"]) if status else "") != loose_name(q["statusName"]):
             return False
         wanted = q.get("category")
         if wanted == "open":

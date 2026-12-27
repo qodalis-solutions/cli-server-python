@@ -97,7 +97,7 @@ SHORT = {"p": "project", "a": "assignee", "l": "label", "d": "due"}
 LIST_SPEC = {"values": ["project", "status", "assignee", "label", "priority", "q", "sort", "page", "size"], "lists": [],
              "bools": ["all", "pending", "completed", "overdue", "json"], "short": SHORT}
 ADD_SPEC = {"values": ["project", "due", "start", "priority", "status", "description", "parent"], "lists": ["assignee", "label"], "bools": ["json"], "short": SHORT}
-EDIT_SPEC = {"values": ["due", "priority", "status", "description"], "lists": ["assignee", "label"], "bools": ["json"], "short": SHORT}
+EDIT_SPEC = {"values": ["due", "start", "priority", "status", "description"], "lists": ["assignee", "label"], "bools": ["json"], "short": SHORT}
 REF_SPEC = {"values": [], "lists": [], "bools": ["json", "yes"], "short": {}}
 ASSIGN_SPEC = {"values": [], "lists": [], "bools": ["json", "only"], "short": {}}
 BOARD_SPEC = {"values": ["project"], "lists": [], "bools": ["json"], "short": SHORT}
@@ -248,7 +248,7 @@ class _Add(_TodoProcessor):
         _param("assignee", "Assign to @user (repeat or separate with commas)", ["a"]),
         _param("label", "A label of the project (repeat or separate with commas)", ["l"]),
         _param("due", "ISO date or time, today, tomorrow, a weekday (fri) or +3d", ["d"]),
-        _param("start", "Start date (as --due)"),
+        _param("start", "Start date or time (as --due)"),
         _param("priority", "none, low, medium, high or urgent"),
         _param("status", "A status of the project (default: the first todo status)"),
         _param("description", "The description (markdown)"),
@@ -266,7 +266,7 @@ class _Add(_TodoProcessor):
             "project": v.get("project"), "title": title, "description": v.get("description"), "status": v.get("status"), "priority": v.get("priority"),
             "assignees": split_list(line["lists"].get("assignee")), "labels": split_list(line["lists"].get("label")),
             "due": None if v.get("due") is not None and _is_clear_word(v["due"]) else v.get("due"),
-            "start": v.get("start"), "parent": v.get("parent"),
+            "start": None if v.get("start") is not None and _is_clear_word(v["start"]) else v.get("start"), "parent": v.get("parent"),
         })
         if "json" in line["bools"]:
             _json(out, task)
@@ -282,6 +282,7 @@ class _Edit(_TodoProcessor):
     spec = EDIT_SPEC
     parameters = [
         _param("due", "ISO date or time, today, tomorrow, a weekday, +3d, or none to clear", ["d"]),
+        _param("start", "Start date or time (as --due), or none to clear"),
         _param("priority", "none, low, medium, high or urgent"),
         _param("label", "Labels to add (+name or name) or remove (-name)", ["l"]),
         _param("assignee", "People to add (+@user or @user) or remove (-@user)", ["a"]),
@@ -303,6 +304,8 @@ class _Edit(_TodoProcessor):
         }
         if v.get("due") is not None:
             edits["due"] = None if _is_clear_word(v["due"]) else v["due"]
+        if v.get("start") is not None:
+            edits["start"] = None if _is_clear_word(v["start"]) else v["start"]
         task = await self.actions.edit(caller, ref, edits)
         if "json" in line["bools"]:
             _json(out, task)

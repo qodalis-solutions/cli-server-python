@@ -17,7 +17,7 @@ from qodalis_cli_databases.runner import CliMigrationDatabaseOptions, CliMigrati
 from qodalis_cli_server_abstractions import CliTableNameOptions, qcli_table_name
 
 from .db_errors import is_deadlock, is_unique_violation
-from .model import plan_placement_async
+from .model import loose_name, plan_placement_async
 from .ranks import rank_after, spread_ranks
 from .store import KeyTakenError, PageRequest, Record, StatusGoneError, TasksStore
 
@@ -554,7 +554,9 @@ class SqlTasksStore(TasksStore):
         async def go(c: _Ctx) -> Optional[Record]:
             column = "Id" if "id" in by else "Key"
             rows = await c.db.query(f"SELECT {c.cols(_PROJECT_COLUMNS)} FROM {c.t('Projects')} WHERE {c.q(column)} = ?", [by["id"] if "id" in by else by["key"]])
-            return _project(rows[0]) if rows else None
+            # A key is compared exactly: SQL Server and MySQL compare text case-insensitively by default, so ``demo`` would find ``DEMO``
+            found = next((r for r in rows if "id" in by or str(r["Key"]) == by["key"]), None)
+            return _project(found) if found else None
 
         return await self._session(go)
 
@@ -863,7 +865,12 @@ class SqlTasksStore(TasksStore):
             if g("statusId"):
                 add(f"t.{q('StatusId')} = ?", g("statusId"))
             if g("statusName"):
-                add(f"LOWER(st.{q('Name')}) = ?", g("statusName").lower())
+                # The name matches like ``loose_name`` (the commands' matcher): case ignored, spaces, dashes and underscores one separator, runs collapsed
+                # (the stored name: five halving passes, enough for runs up to 32)
+                name = f"REPLACE(REPLACE(LOWER(st.{q('Name')}), '-', ' '), '_', ' ')"
+                for _ in range(5):
+                    name = f"REPLACE({name}, '  ', ' ')"
+                add(f"{name} = ?", loose_name(g("statusName")))
             if g("category") == "open":
                 add(f"st.{q('Category')} <> 'done'")
             elif g("category"):

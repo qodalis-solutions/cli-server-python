@@ -111,6 +111,8 @@ class TasksMcpToolProvider:
                         body[key] = args[key]
                 if args.get("dueAt") is None and "dueAt" in args or _str(args.get("dueAt")):
                     body["dueAt"] = args["dueAt"]
+                if "startAt" in args and (args["startAt"] is None or _str(args["startAt"])):
+                    body["startAt"] = args["startAt"]
                 if _str(args.get("status")):
                     body["statusId"] = (await a.status_of(caller, await a.project_of(caller, r), str(args["status"])))["id"]
                 return _ok(await s.update_task(caller, r, body))
@@ -121,6 +123,8 @@ class TasksMcpToolProvider:
                 "addLabels": _list(args.get("addLabels")), "removeLabels": _list(args.get("removeLabels"))}
             if "dueAt" in args and (args["dueAt"] is None or _str(args["dueAt"])):
                 edits["due"] = args["dueAt"]
+            if "startAt" in args and (args["startAt"] is None or _str(args["startAt"])):
+                edits["start"] = args["startAt"]
             return _ok(await a.edit(caller, str(args.get("ref") or ""), edits))
 
         async def move(args: Dict[str, Any], caller: Any) -> McpToolResult:
@@ -197,6 +201,7 @@ class TasksMcpToolProvider:
                   "status": {"type": "string", "description": "A status of the project (name or id)"},
                   "priority": _PRIORITY,
                   "dueAt": {**_date_text("The due date, or null to clear it"), "type": ["string", "null"]},
+                  "startAt": {**_date_text("The start date, or null to clear it"), "type": ["string", "null"]},
                   "assignees": {"type": "array", "items": {"type": "string"}, "description": "Replace the assignees (user names)", "maxItems": LIMITS["assigneesPerTask"]},
                   "addAssignees": {"type": "array", "items": {"type": "string"}, "maxItems": LIMITS["assigneesPerTask"]},
                   "removeAssignees": {"type": "array", "items": {"type": "string"}, "maxItems": LIMITS["assigneesPerTask"]},

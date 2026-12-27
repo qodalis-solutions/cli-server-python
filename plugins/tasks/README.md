@@ -112,7 +112,25 @@ date, with 400 `invalid_field` on `dueAt`.
 "Today" is the calendar day in the tasks time zone, for every judgement of the plugin: a task is **overdue** when its day is
 before today and its status is not done (a task due today is not overdue); `due=today` is the day equal to today; `due=week` is
 today up to today plus 6 days; My work's `due` is every open assigned task due up to today plus 3 days (overdue ones included); the
-daily reminders look at the same days. `startAt` is still an instant (a start after the due day is refused: the days are compared).
+daily reminders look at the same days. `startAt` takes the same words and days (`POST /tasks`, `PUT /tasks/{ref}`, `tasks_create`,
+`tasks_update`, `todo add|edit --start`; a word is answered as the day `YYYY-MM-DDT00:00:00.000Z`; `null` clears, `none` is refused by the API),
+but it is still an instant: an ISO date-time is kept with its time of day (a start after the due day is refused: the days are compared).
+
+## Status names
+
+A status in a filter or a command is a name or an id. `GET /tasks?status=`, `tasks_list` and `todo ls --status` match a name ignoring case,
+spaces, dashes and underscores, which count as one separator (`in-progress`, `IN_PROGRESS` and `In progress` are the same status; `inprogress`
+is not), for one project and across projects (the same name in several projects finds all of them); an id matches exactly. The commands and
+tools that pick a status or a label by name (`todo move`, `tasks_move`) use the same matcher. The store does it in one statement on every
+database.
+
+## Projects: role and member
+
+Every project answer (`GET /projects`, `GET /projects/{key}`, create, update, archive, the 409 body, `tasks_projects`) carries `role` and
+`member`. `role` is the caller's role in the project, which `tasks:admin` and a public project give without a place in the members list;
+`member` is true when the account, or one of its groups, is in that list. A client that keeps a personal project (private, the account itself an
+admin member) can tell it from one the account only administers. A project key is compared exactly, also on databases that compare text
+without regard to case.
 
 ## Settings
 
@@ -168,7 +186,7 @@ nor `tasks:admin` is refused with `requires tasks:use`, a project it cannot see 
 | Command | Does | Route it matches |
 |---|---|---|
 | `todo ls` | My open tasks, soonest due first. `--project KEY` (`-p`), `--all` (every task of the projects you see, not only yours and the open ones), `--status NAME`, `--label NAME` (`-l`), `--assignee @user` (`-a`; `me`), `--priority`, `--pending` (not done), `--completed`, `--overdue`, a text or a ref, `--sort`, `--page`, `--size` | `GET /tasks` |
-| `todo add "title"` | `-p KEY` (default: your only active project you can write to, role member or admin), `-a @user` (repeat or comma), `-l label`, `--due DATE`, `--priority`, `--status`, `--description`, `--parent` | `POST /tasks` |
+| `todo add "title"` | `-p KEY` (default: your only active project you can write to, role member or admin), `-a @user` (repeat or comma), `-l label`, `--due DATE`, `--start DATE`, `--priority`, `--status`, `--description`, `--parent` | `POST /tasks` |
 | `todo edit <ref> ["title"]` | `--due DATE\|none`, `--priority`, `--status`, `--description`, `-l +x -y` and `-a +@u -@u` (+ adds, - removes, none adds) | `PUT /tasks/{ref}` |
 | `todo done <ref>` | Moves to the project's first `done` status | `POST /tasks/{ref}/move` |
 | `todo toggle <ref>` | Done to the first `todo` status, anything else to the first `done` status | `POST /tasks/{ref}/move` |

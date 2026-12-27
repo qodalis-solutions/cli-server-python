@@ -49,6 +49,8 @@ async def test_keeps_a_project_with_its_statuses_and_members_a_taken_key_is_refu
     assert found["id"] == s.project["id"] and found["name"] == "RateBell" and found["private"] is False and found["nextNumber"] == 1 and found["version"] == 1
     assert (await store.get_project({"id": s.project["id"]}))["key"] == "AB"
     assert await store.get_project({"key": "ZZ"}) is None
+    # a key is compared exactly, whatever the collation of the database
+    assert await store.get_project({"key": "ab"}) is None
     assert [x["name"] for x in await store.list_statuses(s.project["id"])] == ["Backlog", "To do", "In progress", "Done"]
     assert await store.get_members(s.project["id"]) == [{"projectId": s.project["id"], "kind": "user", "subjectId": "u1", "role": "admin"}]
     other = project(key="AB")
@@ -173,6 +175,10 @@ async def test_filters_by_project_status_id_or_name_category_people_label_priori
     assert await f(projectId=b.project["id"]) == [t5["id"]]
     assert await f(statusId=a.statuses[1]["id"]) == [t1["id"], t4["id"]]
     assert await f(statusName="to do") == [t1["id"], t4["id"], t5["id"]]
+    # the name matches like the commands' matcher: case ignored, spaces, dashes and underscores one separator, runs collapsed
+    for spelling in ("To Do", "to-do", "TO_DO", " to  do ", "to - do"):
+        assert await f(statusName=spelling) == [t1["id"], t4["id"], t5["id"]], spelling
+    assert await f(statusName="todo") == []
     assert await f(category="done") == [t3["id"]]
     assert await f(category="active") == [t2["id"]]
     assert await f(assigneeId="u1") == [t1["id"], t2["id"], t5["id"]]

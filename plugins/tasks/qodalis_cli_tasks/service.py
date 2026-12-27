@@ -43,6 +43,7 @@ from .model import (
     default_status_of,
     delete_status_problem,
     format_ref,
+    is_member_of,
     parse_date_text,
     parse_due_day,
     parse_project_ref,
@@ -261,7 +262,7 @@ class TasksService:
             raise TasksError.forbidden(f"the project role {need}")
         if need != "viewer" and project["archivedAt"]:
             raise TasksError.archived()
-        return {"project": project, "members": members, "role": role}
+        return {"project": project, "members": members, "role": role, "member": is_member_of(members, access["subject"])}
 
     async def _task(self, access: Record, ref: Any, need: str) -> Record:
         """A task by ``KEY-n`` or id, with its project: the reads are the same whether the task is missing or hidden."""
@@ -330,14 +331,14 @@ class TasksService:
             raise TasksError.invalid_field(field, message)
         return day
 
-    @staticmethod
-    def _date(value: Any, field: str) -> Optional[str]:
-        if value is None:
-            return None
-        iso = parse_date_text(value) if isinstance(value, str) else None
-        if iso is None:
-            raise TasksError.invalid_field(field, f"{field} must be an ISO 8601 date or time, or null")
-        return iso
+    def resolve_start_at(self, value: Any, field: str = "startAt") -> Optional[str]:
+        """A start (spec section 18): the words and days of :meth:`resolve_due_at`, resolved the same way, answered as the stored day
+        ``YYYY-MM-DDT00:00:00.000Z``.  A start keeps its time of day, unlike a due date (it is an instant): an ISO date-time is kept as the instant it names."""
+        if isinstance(value, str):
+            instant = parse_date_text(value.strip())
+            if instant is not None:
+                return instant
+        return self.resolve_due_at(value, field)
 
     @staticmethod
     def _one_of(value: Any, field: str, options: Any) -> str:
@@ -447,10 +448,10 @@ class TasksService:
     # ------------------------------------------------------------------ views
 
     @staticmethod
-    def _project_view(p: Record, role: str, extra: Optional[Record] = None) -> Record:
+    def _project_view(p: Record, role: str, member: bool, extra: Optional[Record] = None) -> Record:
         return {
             "id": p["id"], "key": p["key"], "name": p["name"], "description": p["description"], "private": p["private"], "archived": p["archivedAt"] is not None,
-            "archivedAt": p["archivedAt"], "version": p["version"], "role": role, "createdAt": p["createdAt"], "updatedAt": p["updatedAt"], **(extra or {}),
+            "archivedAt": p["archivedAt"], "version": p["version"], "role": role, "member": member, "createdAt": p["createdAt"], "updatedAt": p["updatedAt"], **(extra or {}),
         }
 
     @staticmethod
@@ -665,7 +666,8 @@ class TasksService:
         return {
             "total": page["total"],
             "items": [
-                self._project_view(p, role_in(p, [m for m in members if m["projectId"] == p["id"]], access["subject"]) or "viewer", {"taskCount": p["taskCount"], "openCount": p["openCount"]})
+                self._project_view(p, role_in(p, [m for m in members if m["projectId"] == p["id"]], access["subject"]) or "viewer",
+                                   is_member_of([m for m in members if m["projectId"] == p["id"]], access["subject"]), {"taskCount": p["taskCount"], "openCount": p["openCount"]})
                 for p in page["items"]
             ],
         }
@@ -696,10 +698,10 @@ class TasksService:
             await self.store.create_project(project, statuses, members)
         except KeyTakenError:
             raise TasksError.key_taken(project["key"]) from None
-        ctx = {"project": project, "members": members, "role": "admin"}
+        ctx = {"project": project, "members": members, "role": "admin", "member": is_member_of(members, access["subject"])}
         await self._audit(access, "project.create", project["key"])
         await self._emit("task:project-changed", access, ctx, {"fields": ["created"]})
-        return self._project_view(project, "admin", {"statuses": [self._status_view(s) for s in statuses], "labels": [], "taskCount": 0, "openCount": 0})
+        return self._project_view(project, "admin", ctx["member"], {"statuses": [self._status_view(s) for s in statuses], "labels": [], "taskCount": 0, "openCount": 0})
 
     def _default_statuses(self, project_id: str) -> list[Record]:
         configured = self.settings.get("defaultStatuses")
@@ -715,7 +717,7 @@ class TasksService:
         access = await self._access(caller)
         ctx = await self._project(access, ref, "viewer")
         statuses, labels = await asyncio.gather(self.store.list_statuses(ctx["project"]["id"]), self.store.list_labels(ctx["project"]["id"]))
-        return self._project_view(ctx["project"], ctx["role"], {"statuses": [self._status_view(s) for s in statuses], "labels": [self._label_view(x) for x in labels]})
+        return self._project_view(ctx["project"], ctx["role"], ctx["member"], {"statuses": [self._status_view(s) for s in statuses], "labels": [self._label_view(x) for x in labels]})
 
     async def update_project(self, caller: TasksCaller, ref: Any, input_: Any) -> Record:
         access = await self._access(caller)
@@ -737,11 +739,11 @@ class TasksService:
         if not result["ok"]:
             if result["reason"] == "not_found":
                 raise TasksError.not_found()
-            raise TasksError.conflict({"project": self._project_view(result["current"], ctx["role"])})
+            raise TasksError.conflict({"project": self._project_view(result["current"], ctx["role"], ctx["member"])})
         nxt = {**ctx, "project": result["value"]}
         await self._audit(access, "project.update", ctx["project"]["key"])
         await self._emit("task:project-changed", access, nxt, {"fields": list(patch.keys())})
-        return self._project_view(result["value"], ctx["role"])
+        return self._project_view(result["value"], ctx["role"], ctx["member"])
 
     async def archive(self, caller: TasksCaller, ref: Any, archived: bool) -> Record:
         access = await self._access(caller)
@@ -750,13 +752,13 @@ class TasksService:
         if not role_at_least(ctx["role"], "admin"):
             raise TasksError.forbidden("the project role admin")
         if (ctx["project"]["archivedAt"] is not None) == archived:
-            return self._project_view(ctx["project"], ctx["role"])
+            return self._project_view(ctx["project"], ctx["role"], ctx["member"])
         result = await self.store.update_project(ctx["project"]["id"], None, {"archivedAt": self._stamp() if archived else None}, self._stamp())
         if not result["ok"]:
             raise TasksError.not_found()
         await self._audit(access, "project.archive" if archived else "project.unarchive", ctx["project"]["key"])
         await self._emit("task:project-changed", access, {**ctx, "project": result["value"]}, {"fields": ["archived"]})
-        return self._project_view(result["value"], ctx["role"])
+        return self._project_view(result["value"], ctx["role"], ctx["member"])
 
     async def delete_project(self, caller: TasksCaller, ref: Any, confirm: Any) -> None:
         """Deleting a project is for ``tasks:admin``, with its key typed as confirmation."""
@@ -993,7 +995,7 @@ class TasksService:
         if "dueAt" in body:
             out["dueAt"] = self.resolve_due_at(body["dueAt"], "dueAt")
         if "startAt" in body:
-            out["startAt"] = self._date(body["startAt"], "startAt")
+            out["startAt"] = self.resolve_start_at(body["startAt"], "startAt")
         start = out["startAt"] if "startAt" in out else (task["startAt"] if task else None)
         due = out["dueAt"] if "dueAt" in out else (task["dueAt"] if task else None)
         if ("startAt" in out or "dueAt" in out) and start and due and start[:10] > due[:10]:
