@@ -905,8 +905,11 @@ class SqlTasksStore(TasksStore):
     async def count_flow_tasks(self, by: Record) -> int:
         async def go(c: _Ctx) -> int:
             q, t = c.q, c.t
-            if "sourceRefPrefix" in by:
-                rows = await c.db.query(f"SELECT COUNT(*) AS {q('N')} FROM {t('Tasks')} WHERE {q('Source')} = ? AND {q('SourceRef')} LIKE ? ESCAPE '!'", ["flows", f"{like_escape(by['sourceRefPrefix'])}%"])
+            if "sourceRef" in by:
+                rows = await c.db.query(f"SELECT COUNT(*) AS {q('N')} FROM {t('Tasks')} WHERE {q('Source')} = ? AND {q('SourceRef')} = ?", ["flows", by["sourceRef"]])
+            elif "runId" in by:
+                rows = await c.db.query(f"SELECT COUNT(*) AS {q('N')} FROM {t('Tasks')} WHERE {q('Source')} = ? AND ({q('SourceRef')} = ? OR {q('SourceRef')} LIKE ? ESCAPE '!')",
+                                        ["flows", by["runId"], f"{like_escape(by['runId'])}:%"])
             else:
                 rows = await c.db.query(f"SELECT COUNT(*) AS {q('N')} FROM {t('Tasks')} WHERE {q('Source')} = ? AND {q('ReporterId')} = ? AND {q('CreatedAt')} >= ?", ["flows", by["reporterId"], by["since"]])
             return _num(rows[0]["N"]) if rows else 0

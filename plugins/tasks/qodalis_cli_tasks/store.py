@@ -170,7 +170,7 @@ class TasksStore(ABC):
 
     @abstractmethod
     async def count_flow_tasks(self, by: Record) -> int:
-        """How many tasks flows made: of one run (``{"sourceRefPrefix"}``), or by one flow actor since a time (``{"reporterId", "since"}``).  Deleted
+        """How many tasks flows made: of one run (``{"runId"}``: ``sourceRef`` is the id or starts with ``<runId>:``, so a run id that begins another's does not count its tasks; ``{"sourceRef"}`` is one exact key, ``<runId>:<nodeId>:<visit>``), or by one flow actor since a time (``{"reporterId", "since"}``).  Deleted
         tasks count: a limit is about what a flow did, not what is left."""
 
     @abstractmethod

@@ -67,11 +67,17 @@ async def test_count_flow_tasks_by_run_prefix_and_by_reporter_since_a_time_and_d
     for n, (ref, seconds) in enumerate([("run-1:a:1", 10), ("run-1:b:1", 20), ("run-2:a:1", 30), ("run-10:a:1", 40)]):
         await store.create_task(new_task(pid, sid, source="flows", sourceRef=ref, reporterId="flow:f-1", createdAt=at(seconds)), at(seconds))
     await store.create_task(new_task(pid, sid, source="flows", sourceRef="run-9:a:1", reporterId="flow:f-2", createdAt=at(50)), at(50))
-    assert await store.count_flow_tasks({"sourceRefPrefix": "run-1:"}) == 2
-    assert await store.count_flow_tasks({"sourceRefPrefix": "run-2:"}) == 1
-    # a % or _ in a prefix is escaped, not a wildcard
-    assert await store.count_flow_tasks({"sourceRefPrefix": "run-%"}) == 0
-    assert await store.count_flow_tasks({"sourceRefPrefix": "run_1:"}) == 0
+    # a run's tasks: the id alone or ``<runId>:...``; a run id that begins another's does not count its tasks, and wildcards are escaped
+    assert await store.count_flow_tasks({"runId": "run-1"}) == 2
+    assert await store.count_flow_tasks({"runId": "run-2"}) == 1
+    assert await store.count_flow_tasks({"runId": "run-"}) == 0
+    assert await store.count_flow_tasks({"runId": "run-%"}) == 0
+    assert await store.count_flow_tasks({"runId": "run_1"}) == 0
+    # one exact key: visit 1 does not match visit 10
+    await store.create_task(new_task(pid, sid, source="flows", sourceRef="run-3:a:10", reporterId="flow:f-3", createdAt=at(60)), at(60))
+    assert await store.count_flow_tasks({"sourceRef": "run-3:a:10"}) == 1
+    assert await store.count_flow_tasks({"sourceRef": "run-3:a:1"}) == 0
+    assert await store.count_flow_tasks({"sourceRef": "run-1:a:1"}) == 1
     assert await store.count_flow_tasks({"reporterId": "flow:f-1", "since": at(15)}) == 3
     assert await store.count_flow_tasks({"reporterId": "flow:f-2", "since": at(0)}) == 1
     assert await store.count_flow_tasks({"reporterId": "flow:f-nope", "since": at(0)}) == 0

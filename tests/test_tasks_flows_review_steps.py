@@ -166,13 +166,32 @@ def test_m3_a_retried_step_makes_one_task_one_event_one_comment_and_an_aborted_s
 
 
 @pytest.mark.parametrize("store", ["memory", "sql"])
-def test_m3_a_real_run_names_run_node_and_visit_in_the_source_ref(store):
+def test_m3_a_real_run_names_run_node_and_visit_and_a_second_execution_of_the_same_visit_answers_the_existing_task(store):
     with both(store=store, users=USERS) as w:
         w.new_project("ann", "RB")
         id_ = w.publish_flow("twice", MANUAL, [{"id": "make", "type": "tasks.create", "config": {"project": "RB", "title": "Late"}}])
         w.add_flow_member("RB", id_)
         run = w.finished_run(w.start_run("twice"))
-        assert w.api("get", "/tasks/RB-1", "ann").json()["sourceRef"] == f"{run['id']}:make:1"
+        task = w.api("get", "/tasks/RB-1", "ann").json()
+        assert task["sourceRef"] == f"{run['id']}:make:1"
+        # the retry: the same node and visit run again (a late commit, a step timeout); it answers the task that is there and makes none
+        again = run_step(w, "tasks.create", id_, {"project": "RB", "title": "Late"}, idempotency_key=f"{run['id']}:make:1", visit=1)
+        assert again.output["ref"] == "RB-1" and again.output["sourceRef"] == task["sourceRef"]
+        assert w.api("get", "/tasks?project=RB", "ann").json()["total"] == 1
+
+
+@pytest.mark.parametrize("store", ["memory", "sql"])
+def test_m2_the_has_this_step_task_check_matches_the_key_exactly_visit_1_is_not_visit_10(store):
+    with both(store=store, users=USERS, tasks_settings={"flowTasksPerRun": 1, "flowTasksPerHour": 0}) as w:
+        w.new_project("ann", "RB")
+        id_ = w.publish_flow("limited", MANUAL, NOOP)
+        w.add_flow_member("RB", id_)
+        made = run_step(w, "tasks.create", id_, {"project": "RB", "title": "ten"}, idempotency_key="run-1:s:10", visit=10)
+        assert made.output["sourceRef"] == "run-1:s:10"
+        # the run is at its limit; visit 1 is another step run, not the retry of visit 10
+        assert step_fails(w, "tasks.create", id_, {"project": "RB", "title": "one"}, idempotency_key="run-1:s:1", visit=1).code == "limit_reached"
+        # the retry of visit 10 still answers the task that is there, although the run is at its limit
+        assert run_step(w, "tasks.create", id_, {"project": "RB", "title": "ten"}, idempotency_key="run-1:s:10", visit=10).output["ref"] == made.output["ref"]
 
 
 def _parked(w: Both, name: str = "waiter") -> tuple[str, str, dict]:

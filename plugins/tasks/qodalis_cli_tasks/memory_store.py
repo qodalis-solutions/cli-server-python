@@ -263,8 +263,12 @@ class MemoryTasksStore(TasksStore):
     # ------------------------------------------------------------------ tasks
 
     async def count_flow_tasks(self, by: Record) -> int:
-        if "sourceRefPrefix" in by:
-            return sum(1 for t in self._tasks.values() if t.get("source") == "flows" and bool(t.get("sourceRef")) and t["sourceRef"].startswith(by["sourceRefPrefix"]))
+        flows = [t for t in self._tasks.values() if t.get("source") == "flows"]
+        if "sourceRef" in by:
+            return sum(1 for t in flows if t.get("sourceRef") == by["sourceRef"])
+        if "runId" in by:
+            # A run's own tasks: the key is ``<runId>:<nodeId>:<visit>``, so the run id is the whole ref or what comes before the first colon (not any prefix)
+            return sum(1 for t in flows if t.get("sourceRef") == by["runId"] or bool(t.get("sourceRef")) and t["sourceRef"].startswith(f"{by['runId']}:"))
         return sum(1 for t in self._tasks.values() if t.get("source") == "flows" and t.get("reporterId") == by["reporterId"] and t["createdAt"] >= by["since"])
 
     async def create_task(self, task: Record, now: str) -> Record:

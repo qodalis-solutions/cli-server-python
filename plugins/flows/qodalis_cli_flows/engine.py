@@ -746,6 +746,9 @@ class FlowEngine:
                     self._trace_event(w, row, "timed out", "no signal came before the deadline")
                 if node.type == "human.task":
                     self._trace(w, row)["decision"] = {"expression": "outcome", "value": (delivered or {"port": "timeout"})["port"], "port": (delivered or {"port": "timeout"})["port"]}
+            # Left by the clock: the rows of this visit's event waits were never delivered, so they go now (not when the run ends)
+            if not delivered and (node.type == "control.waitForEvent" or getattr(self.registry.get(node.type), "parks_on_events", False) is True):
+                await self.store.delete_event_waits(run_id=w.run["id"], step_id=node.id, token_id=str(w.state["visits"].get(node.id, 1)))
             delivered = delivered or {"port": "timeout", "output": {"timedOut": True}}
             out = delivered.get("output")
             row.update(status="completed", port=delivered["port"], output=_limit_row(w.masker.value(out)), error=None, completedAt=self._iso())

@@ -369,14 +369,14 @@ class TasksService:
         per_hour = self.settings.get("flowTasksPerHour", DEFAULT_FLOW_TASKS_PER_HOUR)
         if per_run <= 0 and per_hour <= 0:
             return
-        in_run = await self.store.count_flow_tasks({"sourceRefPrefix": flow["runId"]}) if per_run > 0 and flow.get("runId") else 0
+        in_run = await self.store.count_flow_tasks({"runId": flow["runId"]}) if per_run > 0 and flow.get("runId") else 0
         since = _iso(self._now() - timedelta(hours=1))
         in_hour = await self.store.count_flow_tasks({"reporterId": flow_actor_id(flow["id"]), "since": since}) if per_hour > 0 else 0
         decided = flow_limit_decision(per_run, per_hour, in_run, in_hour)
         if decided["ok"]:
             return
         # A step that runs again and finds the task it made is no new task: it is answered by the store
-        if flow.get("key") and await self.store.count_flow_tasks({"sourceRefPrefix": flow["key"]}) > 0:
+        if flow.get("key") and await self.store.count_flow_tasks({"sourceRef": flow["key"]}) > 0:
             return
         raise TasksError.limit_reached(f"a flow creates at most {decided['max']} tasks in one run" if decided["limit"] == "run" else f"a flow creates at most {decided['max']} tasks in an hour")
 
