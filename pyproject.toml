@@ -48,6 +48,7 @@ Issues = "https://github.com/qodalis-solutions/cli-server-python/issues"
 test = [
     "pytest>=7.0",
     "pytest-asyncio>=0.21",
+    "pytest-xdist>=3.5",
     "httpx>=0.24",
 ]
 
