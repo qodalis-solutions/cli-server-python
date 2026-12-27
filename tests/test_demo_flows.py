@@ -125,7 +125,7 @@ async def test_the_demo_seeds_finance_it_ann_and_bob() -> None:
     try:
         await seed_demo_people(users)
         await seed_demo_people(users)
-        assert (await users.group_store.get_group("finance")).permissions == ["commands:execute", "flows:read", "flows:tasks"]
+        assert (await users.group_store.get_group("finance")).permissions == ["admin:access", "commands:execute", "flows:read", "flows:tasks", "tasks:use"]
         assert (await users.user_store.get_user("ann")).groups == ["finance"] and (await users.user_store.get_user("bob")).groups == ["it"]
         assert {"finance", "it"} <= set((await users.user_store.get_user("root")).groups)
     finally:

@@ -604,8 +604,13 @@ class TasksService:
 
     async def when_notified(self) -> None:
         """Resolves when the notifications of the writes so far were sent (they are sent after the answer): tests and the shutdown wait for it."""
-        while self._pending:
-            await asyncio.gather(*list(self._pending), return_exceptions=True)
+        while True:
+            # A finished one is dropped here, not left to its done callback: awaiting only finished futures does not give the loop a turn to run it
+            running = [f for f in self._pending if not f.done()]
+            self._pending.difference_update([f for f in self._pending if f.done()])
+            if not running:
+                return
+            await asyncio.gather(*running, return_exceptions=True)
 
     def _tell_bulk(self, access: Record, entries: list[Record], request_id: str) -> None:
         """The notifications of a bulk request: one per person (spec section 17), not one per task.  Each person is told by the first kind of

@@ -126,8 +126,8 @@ def test_load_in_the_same_order_as_before_in_any_order_added_nothing_blocked(rev
 
 
 def test_the_official_set_loads_in_the_same_order_without_the_optional_plugins():
-    # (the identity plugins require the users plugin: they go with it)
-    nodes = [n for n in official_set() if n["id"] not in ("data-explorer", "users", "docs", "public-api", "identity", "identity-github")]
+    # (the identity and tasks plugins require the users plugin: they go with it)
+    nodes = [n for n in official_set() if n["id"] not in ("data-explorer", "users", "docs", "public-api", "identity", "identity-github", "tasks")]
     resolution = resolve_plugin_dependencies(nodes)
     assert resolution.blocked == {}
     assert resolution.order == legacy(nodes)
