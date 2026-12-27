@@ -63,6 +63,17 @@ def _cached_packages_distributions():
 
 
 @pytest.fixture(autouse=True)
+def _cheap_password_hashing(request, monkeypatch):
+    """Passwords are hashed with 1,000 PBKDF2 rounds instead of 100,000 (about 40 ms each, and a test that signs in several
+    users hashes dozens).  The format and the stored round count are the product's own: a hash made with any count still
+    verifies.  A test that checks the production count is marked ``real_hashing``."""
+    if request.node.get_closest_marker("real_hashing") is None:
+        from qodalis_cli_users.services import password_hasher
+
+        monkeypatch.setattr(password_hasher, "ITERATIONS", 1_000)
+
+
+@pytest.fixture(autouse=True)
 def _isolated_data_dir(tmp_path_factory, monkeypatch):
     """Every test's server keeps its data (notifications.json, updates.json, plugin data) in a folder of its own,
     never in ``./qcli-data`` of the working directory, unless the test sets ``QCLI_DATA_DIR`` or ``data_dir``."""

@@ -87,6 +87,7 @@ def test_has_and_merge_permissions():
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.real_hashing
 def test_hash_format_and_verify():
     encoded, salt = password_hasher.hash_password("secret")
     prefix, iterations, salt_b64, hash_b64 = encoded.split("$")
@@ -120,6 +121,7 @@ def test_interoperable_with_other_servers():
     assert password_hasher.verify_password("p4ss", encoded)
 
 
+@pytest.mark.real_hashing
 async def test_legacy_sha256_hash_accepted_and_upgraded():
     creds = InMemoryCredentialStore()
     service = AuthService(InMemoryUserStore(), InMemorySessionStore(), creds, InMemoryAuditStore())

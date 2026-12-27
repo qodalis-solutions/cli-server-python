@@ -1097,6 +1097,7 @@ class TestExternalAuthAdapter:
 
 
 class TestCredentialFormat:
+    @pytest.mark.real_hashing
     def test_pbkdf2_format(self, api: Api, admin: str):
         user = api.create_user(admin, "alice")
         import asyncio
