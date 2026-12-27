@@ -61,7 +61,7 @@ All under `/api/v1/qcli/tasks`. Lists are `{ items, total }` with `page`/`size` 
 | `GET /tasks` | viewer | Filters `project`, `status`, `category`, `assignee` (`me`), `reporter`, `label`, `priority`, `due` (`overdue`, `today`, `week`, `none`: see Due dates), `parent`, `q`, `sort`, `page`, `size` |
 | `POST /tasks`, `GET/PUT /tasks/{ref}`, `DELETE /tasks/{ref}?expectedVersion=` | member / viewer / member / admin | A task by `KEY-n` or id; writes carry `expectedVersion` (409 `conflict` with the current task) |
 | `POST /tasks/{ref}/move` | member | `statusId` with `before` / `after` neighbours (the rank is planned inside the write; a tie renumbers the column once); no version needed; a status deleted meanwhile is 409 `conflict` |
-| `POST /tasks/bulk` | member, per task | Up to 200 refs; each is checked on its own and answered in `results`; each change applies to the task's current version; one notification per person for the whole request |
+| `POST /tasks/bulk` | member, per task | Up to 200 refs; each is checked on its own and answered in `results`; each change applies to the task's current version: a version conflict re-reads the task and applies the change once more, a second conflict is that item's `conflict`, an unexpected error is `{ ref, ok: false, error: "internal" }` (logged, nothing of it in the answer) and the other items go on; one notification per person for the whole request, sent after the loop |
 | `GET/POST /tasks/{ref}/comments`, `PUT/DELETE .../comments/{id}` | viewer / member | Comments; `@name` mentions are checked when they are added (a mention already in the text stays valid when that person later loses access) |
 | `GET /tasks/{ref}/activity` | viewer | One row per field change (who, when, field, from, to) |
 | `PUT/DELETE /tasks/{ref}/watch` | viewer | Watching (the reporter and assignees watch automatically) |
@@ -142,6 +142,8 @@ without regard to case.
 | `allowProjectCreation` | `everyone` | `everyone` (every `tasks:use` holder) or `admins` (only `tasks:admin`) |
 | `deletedTaskDays` | 30 | Days a deleted task is kept before the cleanup removes it |
 | `defaultStatuses` | six: Backlog, To do, In progress, Review, Done, Cancelled | The workflow of a new project (JSON list of `{ name, category, color? }`) |
+| `flowTasksPerRun` | 100 | The most tasks the steps of one run of a flow create; the next `tasks.create` fails with `limit_reached` (0 = no limit) |
+| `flowTasksPerHour` | 1,000 | The most tasks the steps of one flow create in an hour, over all its runs (0 = no limit) |
 | `notifyAssigned`, `notifyMentioned`, `notifyComments`, `notifyStatus`, `notifyDue`, `notifyOverdue` | all on | Whether each kind of notification is sent (see Notifications) |
 
 ## Notifications
@@ -239,7 +241,7 @@ With the flows plugin mounted (in either order; neither imports the other) the p
   (a flow already in the list stays when someone else saves it), the picker is `GET /api/v1/qcli/flows?q=` (flows the person may read), and a
   project keeps at least one admin that is a person or a group. A deleted flow is removed from every project (`flow:deleted`).
 - **What shows.** Reporter, comment author and the actor of the history read `Flow: <name>` (the id kept is `flow:<flowId>`; a flow that no
-  longer exists reads `Flow: (deleted)`). A task made by a step has `source: flows` and `sourceRef: <run id>` (a body's own `source` is ignored),
+  longer exists reads `Flow: (deleted)`). A task made by a step has `source: flows` (a body's own `source` is ignored) and a `sourceRef`: `tasks.create` sets `<runId>:<nodeId>:<visit>` (a retry of the step answers the existing task), while a task created by a command or tool that a step runs gets `<runId>` and is never deduplicated (two `todo add` in a run make two tasks),
   and the events of a step carry `actor: {id, name, flowId, runId}`, `correlationId` of the run and `hops` one more than the run's.
 - **Steps** (group Tasks, they need `tasks:use` in the flow's permissions; every text takes templates; a failure leaves the step with the
   code of the cause, so `on_error` and retries apply; names are matched as the commands do):
@@ -268,6 +270,10 @@ With the flows plugin mounted (in either order; neither imports the other) the p
 - **Approvals** are a My work kind (`approval`, source `flows`): one item per open flow task the person may act on, with `totals.approval` and in
   `total`; acting on one is in flows' own page and routes. `GET /my-work/count` drops its cached answer on the flows events that open or close a
   task. Without the flows plugin `kind=approval` is refused like any unknown kind.
+- **Run data and publishing.** A flow that is a member of a private project has its runs' input, outputs, variables and error texts hidden from callers
+  who cannot see the project (`dataHidden: true`; `flows:admin` does not bypass, `tasks:admin` does). Publishing, enabling and every start of something that was not published as it is (the draft, a version other than the published one, a debug run
+  with mocks or overrides) of such a flow needs the flow's role there (or `tasks:admin`), else 403 `forbidden`; a version that grants `tasks:admin` to a flow needs a caller who holds it.
+  Validation warns `tasks_use_missing` and `not_a_member`.
 
 ### Everything a run does to tasks acts as the flow
 

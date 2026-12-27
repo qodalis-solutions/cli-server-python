@@ -251,7 +251,8 @@ A plugin's step may park the run on events and a plugin may add a **trigger type
   may be `trigger.<name>` (the one use of that prefix by a plugin; the built-in names are refused). The index of published flows listens to the types
   `events(config)` gives (the config is read from the published version, once per version); an event that matches calls `accept`, which answers
   `{"input": ...}` (the run's `trigger.input`) or `None` (no run), and may read a store; an event `max_hops` or more events deep is dropped and
-  audited. A failure of `accept` starts nothing for that flow and never fails the batch (the flow shows `lastTriggerError`).
+  audited. A failure of `accept` starts nothing for that flow, is logged and kept as the flow's `lastTriggerError`, and never fails the batch of the other flows.
+- **Guard warnings and the last trigger error.** Every answer that carries `issues` (create, save draft, restore, duplicate, get, validate) also carries the warnings of the registered guards (for the tasks plugin `tasks_use_missing` and `not_a_member`); publish answers `{ version, issues }`, import answers `{ flows: [{ id, name, created, issues }] }` and each flow of the YAML check carries its `issues`. The last trigger error is stored with the flow as `lastTriggerError { message, at, code? }` (column `LastTriggerErrorJson`, flows migration 11): it survives a restart and every copy sees it; it is written at most once a minute per flow (judged against the stored `at`), cleared by publishing and by a run the trigger starts, and writing it is not an edit (no `updatedAt`, draft revision or audit entry).
 - `check_config(config)` on a step type adds problems of the values as written when a flow is validated (`invalid_field` on the node).
 - YAML: a plugin trigger's settings are written flat under `trigger:`, a plugin step's under `with:`, and its ports other than `out` as `on_<port>`
   (`on_timeout`, `on_deleted`).
