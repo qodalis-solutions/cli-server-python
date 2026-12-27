@@ -1,4 +1,4 @@
-"""Qodalis CLI Data Explorer MongoDB plugin — MongoDB provider."""
+"""Qodalis CLI Data Explorer MongoDB plugin: MongoDB provider."""
 
 #: The package's icon on the Qodalis Console's plugins page (``CliInstalledPlugin.icon``).
 __plugin_icon__ = "🍃"

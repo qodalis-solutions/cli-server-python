@@ -24,7 +24,7 @@ classifiers = [
     "Programming Language :: Python :: 3.13",
 ]
 dependencies = [
-    "qodalis-cli-server-abstractions",
+    "qodalis-cli-server-abstractions>=1.0.0b58",
     "aiomysql>=0.2.0",
     # PyMySQL needs it for MySQL 8's default caching_sha2_password sign-in
     "cryptography>=42",
