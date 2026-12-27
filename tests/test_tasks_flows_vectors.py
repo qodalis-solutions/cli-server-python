@@ -12,7 +12,7 @@ from qodalis_cli_tasks import flow_rules as r
 
 V = json.loads((Path(__file__).parent / "fixtures" / "2026-12-27-tasks-flows-vectors.json").read_text(encoding="utf-8"))
 SECTIONS = {"version", "about", "maxDepth", "triggerFilter", "triggerConfigProblems", "waitResolution", "waitConfigProblems", "triggerConfigRead", "waitTargetRead", "waitTimeout",
-            "nullVersusMissing", "precedence", "waitResolutionMoved", "prefilter", "runDataDecision", "publishDecision", "flowLimit", "sourceRef", "runNeedsPublishGuard"}
+            "nullVersusMissing", "precedence", "waitResolutionMoved", "prefilter", "runDataDecision", "publishDecision", "flowLimit", "sourceRef", "runNeedsPublishGuard", "triggerRefusal"}
 
 
 def names(cases):
@@ -20,7 +20,7 @@ def names(cases):
 
 
 def test_the_file_has_the_sections_this_port_runs() -> None:
-    assert set(V) == SECTIONS and V["version"] == 3
+    assert set(V) == SECTIONS and V["version"] == 4
 
 
 def test_the_depth_limit_is_the_files() -> None:
@@ -112,3 +112,13 @@ def test_run_needs_publish_guard(c) -> None:
     from qodalis_cli_flows.guards import run_needs_publish_guard
 
     assert run_needs_publish_guard(c["version"], c["publishedVersion"], c["debug"]) is c["expect"]
+
+
+@pytest.mark.parametrize("c", V["triggerRefusal"], ids=names(V["triggerRefusal"]))
+def test_trigger_refusal(c) -> None:
+    from qodalis_cli_flows.guards import event_permission_refusal
+
+    if c["kind"] == "task":
+        assert r.task_trigger_refusal(c["grantsUse"], c["member"], c["project"]) == c["expect"]
+    else:
+        assert event_permission_refusal(c["permission"]) == c["expect"]

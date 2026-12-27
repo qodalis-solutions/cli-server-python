@@ -283,3 +283,14 @@ def parse_wait_timeout(value: Any) -> dict[str, Any]:
     if ms > MAX_WAIT_MS:
         return {"error": "a wait is at most 30 days"}
     return {"ms": int(ms) if float(ms).is_integer() else ms}
+
+
+def task_trigger_refusal(grants_use: bool, member: bool, project: str) -> Optional[dict[str, str]]:
+    """Why a ``trigger.task`` refuses an event that passed its prefilter for a reason the flow's owner must fix (shown as the flow's last trigger error):
+    the flow is not granted ``tasks:use`` (``forbidden``, judged first), or is not a member of the project its own config names (``not_member``;
+    ``tasks:admin`` is no membership).  The message names only the key from the flow's config, never data of the event.  ``None``: no refusal."""
+    if not grants_use:
+        return {"code": "forbidden", "message": "the flow is not granted tasks:use"}
+    if not member:
+        return {"code": "not_member", "message": f"the flow is not a member of the project {project}"}
+    return None

@@ -121,6 +121,9 @@ class World:
     def run(self, coro: Any) -> Any:
         return self.client.portal.call(lambda: coro)
 
+    def sleep(self, seconds: float) -> None:
+        self.run(asyncio.sleep(seconds))
+
     def until(self, read: Any, seconds: float = 8) -> Any:
         import time
 

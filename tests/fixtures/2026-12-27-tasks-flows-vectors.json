@@ -1,6 +1,6 @@
 {
-  "version": 3,
-  "about": "Shared vectors of the pure rules of flows and tasks together (spec section 19, 2026-12-27): trigger filter matching (event kinds, project, the status moved to by name through the project's statuses with the commands matcher, category), the no-self-trigger rule and the depth limit of 5, trigger and wait config problems, and wait resolution. Every port runs this file. Version 2 (spec 19.1, review): config normalisation, null versus missing, rule precedence, the wait's timeout texts, the moved-based wait resolution and forbidden, the trigger prefilter, the run data guard, the publish decision, task limits and source references. Version 3 (spec 19.2): runNeedsPublishGuard (which starts of a run ask canPublish).",
+  "version": 4,
+  "about": "Shared vectors of the pure rules of flows and tasks together (spec section 19, 2026-12-27): trigger filter matching (event kinds, project, the status moved to by name through the project's statuses with the commands matcher, category), the no-self-trigger rule and the depth limit of 5, trigger and wait config problems, and wait resolution. Every port runs this file. Version 2 (spec 19.1, review): config normalisation, null versus missing, rule precedence, the wait's timeout texts, the moved-based wait resolution and forbidden, the trigger prefilter, the run data guard, the publish decision, task limits and source references. Version 3 (spec 19.2): runNeedsPublishGuard (which starts of a run ask canPublish). Version 4: triggerRefusal (which refusal a plugin trigger records as the flow's last trigger error, with its code and message).",
   "maxDepth": 5,
   "triggerFilter": [
     {
@@ -3244,6 +3244,67 @@
       "publishedVersion": 3,
       "debug": true,
       "expect": true
+    }
+  ],
+  "triggerRefusal": [
+    {
+      "name": "granted and a member: no refusal",
+      "kind": "task",
+      "grantsUse": true,
+      "member": true,
+      "project": "RB",
+      "expect": null
+    },
+    {
+      "name": "no tasks:use",
+      "kind": "task",
+      "grantsUse": false,
+      "member": true,
+      "project": "RB",
+      "expect": {
+        "code": "forbidden",
+        "message": "the flow is not granted tasks:use"
+      }
+    },
+    {
+      "name": "not a member names the key of the flow's own config",
+      "kind": "task",
+      "grantsUse": true,
+      "member": false,
+      "project": "DEMO",
+      "expect": {
+        "code": "not_member",
+        "message": "the flow is not a member of the project DEMO"
+      }
+    },
+    {
+      "name": "no tasks:use is judged before membership",
+      "kind": "task",
+      "grantsUse": false,
+      "member": false,
+      "project": "RB",
+      "expect": {
+        "code": "forbidden",
+        "message": "the flow is not granted tasks:use"
+      }
+    },
+    {
+      "name": "the event's permission",
+      "kind": "event_permission",
+      "permission": "flows:read",
+      "expect": {
+        "code": "forbidden",
+        "message": "the flow is not granted flows:read"
+      }
+    },
+    {
+      "name": "the event's permission, another one",
+      "kind": "event_permission",
+      "permission": "jobs:read",
+      "expect": {
+        "code": "forbidden",
+        "message": "the flow is not granted jobs:read"
+      }
     }
   ]
 }

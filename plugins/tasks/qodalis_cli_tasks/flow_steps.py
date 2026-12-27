@@ -28,6 +28,7 @@ from .flow_rules import (
     parse_wait_timeout,
     read_trigger_config,
     task_trigger_prefilter,
+    task_trigger_refusal,
     trigger_config_problems,
     trigger_event_types,
     wait_config_problems,
@@ -453,14 +454,20 @@ def create_tasks_flow_steps(service: TasksService, actions: Optional[TasksAction
         if trigger_config_problems(config) or not task_trigger_prefilter(cfg, flow["id"], like):
             return None
         caller = flow_caller(flow, flow.get("permissions") or [])
-        # The flow acts only where it is a member (a project it cannot see, or only sees, starts nothing); a flow without tasks:use is not a member of anything
-        try:
-            if await service.flow_member_role(caller, cfg["project"]) is None:
-                return None
-        except TasksError as err:
-            if err.status in (401, 403, 404):
-                return None
-            raise
+        # The flow acts only where it is a member (a project it cannot see, or only sees, starts nothing); a flow without tasks:use is a member of nothing.
+        # What its owner must fix is answered as a refusal, shown on the flow
+        flow_permissions = flow.get("permissions") or []
+        grants_use = has_cli_permission(flow_permissions, PERMISSION) or has_cli_permission(flow_permissions, "tasks:admin")
+        member = False
+        if grants_use:
+            try:
+                member = await service.flow_member_role(caller, cfg["project"]) is not None
+            except TasksError as err:
+                if err.status not in (401, 403, 404):
+                    raise
+        refused = task_trigger_refusal(grants_use, member, cfg["project"])
+        if refused:
+            return {"refused": refused}
         named = "toStatus" in cfg and event.type == "task:moved"
         statuses = [{"id": s["id"], "name": s["name"]} for s in (await service.list_statuses(caller, cfg["project"]))["items"]] if named else []
         if not decide_task_trigger(cfg, flow["id"], like, statuses)["start"]:

@@ -6,12 +6,14 @@ from __future__ import annotations
 import asyncio
 import uuid
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any, Callable, Optional
 
 from qodalis_cli_server_abstractions import CliAttentionItem, ICliEventBus, has_cli_permission
 from qodalis_cli_server_abstractions.events import CliEventSubscribeOptions, event_group_declaration, event_triggers, trigger_requirement
 from qodalis_cli_server_abstractions.expressions import evaluate, is_truthy, parse_expression
 
+from .guards import event_permission_refusal
 from .clock import REAL_TIMER, FlowTimer, iso_utc, spawn
 from .model import TRIGGER_NODE_ID
 from .store import FlowsStore, Record
@@ -20,6 +22,8 @@ __all__ = ["FULL_RECONCILE_MS", "FlowTriggerIndex", "FlowTriggers", "INDEX_CHECK
 
 #: An event is refused as a trigger when it is this many events deep (a loop through flows).
 MAX_TRIGGER_HOPS = 8
+#: A trigger error of a flow is written at most this often.
+ERROR_WRITE_SECONDS = 60
 MAX_PENDING_STARTS = 10_000
 INSERT_BATCH_SIZE = 100
 INDEX_CHECK_MS = 15_000
@@ -331,7 +335,7 @@ class FlowTriggers:
             for i in range(0, len(mine), self.batch_size):
                 if self._disposed:
                     raise RuntimeError("flows is stopping: the events are delivered again")
-                batch = await self._permitted(await self._accepted(mine[i:i + self.batch_size], True), True)
+                batch = await self._accepted(await self._permitted(mine[i:i + self.batch_size], True), True)
                 flow_ids = list(dict.fromkeys(s.flow_id for s in batch))
                 if batch:
                     try:
@@ -340,6 +344,8 @@ class FlowTriggers:
                         self._count_all(batch, "failed")
                         raise
                     self._count_all(batch, "started")
+                    for flow_id in flow_ids:
+                        self.clear_error(flow_id)
                 try:
                     fresh = await self.store.run_counts(flow_ids)
                     for flow_id in flow_ids:
@@ -447,6 +453,8 @@ class FlowTriggers:
             known = self._permission_cache.get(f"{trigger['id']}:{trigger['publishedVersion']}") if needs else None
             if known is not None and not has_cli_permission(known, needs):
                 self._warn_once(f"{trigger['name']} is not started by {event.type}: its data needs {needs}, which the flow does not declare")
+                if plugin is not None:
+                    self.record_error(trigger["id"], event_permission_refusal(needs))
                 return
         hops = event.hops or 0
         max_hops = (plugin["step"].event_trigger.max_hops if plugin is not None else None) or MAX_TRIGGER_HOPS
@@ -570,11 +578,13 @@ class FlowTriggers:
         try:
             while self._queue and not self._disposed:
                 taken, self._queue = self._queue[: self.batch_size], self._queue[self.batch_size:]
-                batch = await self._permitted(await self._accepted(taken))
+                batch = await self._accepted(await self._permitted(taken))
                 flow_ids = list(dict.fromkeys(s.flow_id for s in batch))
                 try:
                     await self.store.insert_runs([s.run for s in batch])
                     self._count_all(batch, "started")
+                    for flow_id in flow_ids:
+                        self.clear_error(flow_id)
                 except Exception as err:  # noqa: BLE001
                     self._warn(f"inserting {len(batch)} runs", err)
                     self._count_all(batch, "failed")
@@ -638,8 +648,11 @@ class FlowTriggers:
                 decided = entry["plugin"]["step"].event_trigger.accept(event, entry["plugin"]["config"], {"id": entry["id"], "name": entry["name"], "permissions": permissions})
                 if asyncio.iscoroutine(decided) or isinstance(decided, asyncio.Future):
                     decided = await decided
-                self._last_errors.pop(entry["id"], None)
                 if not decided:
+                    continue
+                if decided.get("refused"):
+                    # A refusal the flow's owner must fix: shown on the flow (an admission refusal is no error)
+                    self.record_error(entry["id"], {"message": decided["refused"]["message"], "code": decided["refused"]["code"]})
                     continue
                 start.run["input"] = decided.get("input")
                 start.run["trigger"] = {"kind": "event", "event": event.type, "data": event.data, "id": event.id, "timestamp": event.timestamp, "source": event.source, "input": decided.get("input")}
@@ -649,12 +662,29 @@ class FlowTriggers:
         return kept
 
     def last_error(self, flow_id: str) -> Optional[dict[str, str]]:
-        """The last time the plugin trigger of the flow failed to judge an event, in this process: ``{"message", "at"}``."""
+        """The last time the plugin trigger of the flow failed or refused an event its owner must fix, in this process: ``{"message", "at", "code"?}``."""
         return self._last_errors.get(flow_id)
+
+    def record_error(self, flow_id: str, error: dict[str, str]) -> None:
+        """Records a trigger error: at most once per flow per minute, so a busy stream does not write on every event."""
+        now = self.clock()
+        stored = self._last_errors.get(flow_id)
+        if stored is not None:
+            try:
+                age = (now - datetime.fromisoformat(stored["at"].replace("Z", "+00:00"))).total_seconds()
+            except ValueError:
+                age = ERROR_WRITE_SECONDS
+            if age < ERROR_WRITE_SECONDS:
+                return
+        self._last_errors[flow_id] = {"message": error["message"], "at": iso_utc(now), **({"code": error["code"]} if error.get("code") else {})}
+
+    def clear_error(self, flow_id: str) -> None:
+        """Forgets the last trigger error of a flow (a run was started by its trigger, a new version was published)."""
+        self._last_errors.pop(flow_id, None)
 
     def _trigger_failed(self, entry: Record, event: Any, err: BaseException) -> None:
         message = str(err)
-        self._last_errors[entry["id"]] = {"message": message, "at": iso_utc(self.clock())}
+        self.record_error(entry["id"], {"message": message, "code": "error"})
         if self.count is not None:
             try:
                 self.count(entry["id"], "failed")
@@ -679,6 +709,8 @@ class FlowTriggers:
             else:
                 # Never started: the counters are released by the caller with the rest of the batch
                 event = (start.run.get("trigger") or {}).get("event")
+                if start.accept is not None:
+                    self.record_error(start.flow_id, event_permission_refusal(start.needs))
                 self._warn_once(f"{start.run['flowName']} is not started by {event}: its data needs {start.needs}, which the flow does not declare")
         return kept
 

@@ -163,3 +163,8 @@ def run_needs_publish_guard(version: Any, published_version: Optional[int], debu
     if version == "draft":
         return True
     return version != published_version
+
+
+def event_permission_refusal(permission: str) -> dict[str, str]:
+    """The last trigger error of a flow whose event needs a permission the flow does not declare (checked before admission)."""
+    return {"code": "forbidden", "message": f"the flow is not granted {permission}"}

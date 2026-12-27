@@ -874,7 +874,7 @@ class CliFlowsBuilder:
             reserved_event_type=reserved_event_type,
             event_trigger=lambda event_type, permissions: check_event_trigger(catalog_entry(event_type), lambda p: has_cli_permission(permissions, p)),
             close_run_tasks=lambda run_id: holder["tasks"].cancel_for_run(run_id) if holder.get("tasks") is not None else asyncio.sleep(0), settings=live, on_run_queued=lambda: worker.wake(), origin_title=lambda source: holder["sources"].title_of(source), secrets=secrets,
-            guards=guards, last_trigger_error=lambda flow_id: triggers.last_error(flow_id))
+            guards=guards, last_trigger_error=lambda flow_id: triggers.last_error(flow_id), clear_trigger_error=lambda flow_id: triggers.clear_error(flow_id))
         service.step_cache = lambda: cache_service[0].namespace(STEP_CACHE_NAMESPACE, private=True) if cache_service[0] is not None else None
         flows_port = _ActionFlows(service)
         actions = FlowActionsService(store, registry, bus, ActionStepDeps(executor=executor_get, http_fetch=self._fetch, http_hosts=lambda: list(settings()["httpAllowedHosts"]), flows=lambda: flows_port),

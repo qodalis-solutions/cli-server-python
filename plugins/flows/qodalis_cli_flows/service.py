@@ -164,12 +164,15 @@ class FlowsService:
                  audit: Optional[Callable[[dict[str, Any]], Awaitable[None]]] = None, clock: Optional[Callable[[], datetime]] = None,
                  logger: Any = None, command_permissions: Optional[Callable[[str], list[str]]] = None, reserved_event_type: Optional[Callable[[str], bool]] = None, event_trigger: Optional[Callable[[str, list[str]], Optional[dict[str, Any]]]] = None, close_run_tasks: Optional[Callable[[str], Awaitable[Any]]] = None, settings: Optional[dict[str, Any]] = None,
                  on_run_queued: Optional[Callable[[], None]] = None, origin_title: Optional[Callable[[str], Optional[str]]] = None, secrets: Any = None,
-                 guards: Any = None, last_trigger_error: Optional[Callable[[str], Optional[dict[str, str]]]] = None) -> None:
+                 guards: Any = None, last_trigger_error: Optional[Callable[[str], Optional[dict[str, str]]]] = None,
+                 clear_trigger_error: Optional[Callable[[str], None]] = None) -> None:
         self.store = store
         #: What other plugins guard about flows: who reads run data, who puts a version live (a :class:`~.guards.FlowGuardSet`).
         self.guards = guards
         #: The last error the trigger of a flow raised in this process (``lastTriggerError`` of a flow).
         self.last_trigger_error = last_trigger_error
+        #: Forgets it (a new version was published).
+        self.clear_trigger_error = clear_trigger_error
         #: The server's cache, the namespace ``flows`` (given when the plugin is mounted): ``GET /flows/stats`` is kept in it (contract 35.5).
         self.cache: Any = None
         #: The view of the cache namespace ``flows.steps`` (the plugin sets it): where the results kept by the ``cache`` option of steps live.
@@ -208,6 +211,11 @@ class FlowsService:
     async def when_ready(self) -> None:
         """Resolves when the flows store is opened and migrated (raises when it could not be opened): other plugins ask names of flows only after it."""
         await self.store.ready()
+
+    def _trigger_error_of(self, flow_id: str) -> dict[str, Any]:
+        """``{"lastTriggerError"}`` for a flow whose trigger failed or refused an event lately (nothing otherwise)."""
+        error = self.last_trigger_error(flow_id) if self.last_trigger_error else None
+        return {"lastTriggerError": error} if error else {}
 
     async def fail_event_waits(self, flow_id: str, step_type: str, error: dict[str, str], filter: Optional[Callable[[dict[str, Any]], bool]] = None) -> int:  # noqa: A002
         """Ends the parked event waits of steps of ``step_type`` in the runs of a flow (a plugin took away what the wait stands on): each such run's step
@@ -434,7 +442,7 @@ class FlowsService:
         q = query["q"] if isinstance(query.get("q"), str) and query["q"] else None
         origin = query["origin"] if isinstance(query.get("origin"), str) and query["origin"] else None
         page = await self.store.list_flows(q=q, enabled=enabled, origin=origin, paging=paging)
-        return {**page, "items": [{**self._titled(r), "canRun": await self.can_run(caller, r.get("runners"))} for r in page["items"]]}
+        return {**page, "items": [{**self._titled(r), "canRun": await self.can_run(caller, r.get("runners")), **self._trigger_error_of(r["id"])} for r in page["items"]]}
 
     async def get(self, caller: FlowsCaller, id_or_name: str) -> Record:
         self._require(caller, FlowsPermissions.read)
@@ -581,6 +589,8 @@ class FlowsService:
         await self.store.set_flow_state(flow["id"], {"publishedVersion": version, "draftChanged": False, "trigger": trigger_of(flow["draft"]), "limits": limits_of(flow["draft"]),
                                                       "runners": runners_of(flow["draft"])}, now, self._actor(caller))
         await self._audit("flows.publish", caller, f"flow:{flow['name']}", f"Published version {version} of flow {flow['name']}", {"flowId": flow["id"], "version": version})
+        if self.clear_trigger_error:
+            self.clear_trigger_error(flow["id"])
         await self._emit("flow:published", flow, version=version)
         return {"version": version}
 

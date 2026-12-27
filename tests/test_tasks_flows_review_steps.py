@@ -39,7 +39,8 @@ def test_h3_a_flow_without_tasks_use_starts_nothing_and_takes_nothing_with_it_th
         w.until(lambda: len(w.runs_of("other")) == 2, "both runs of the event flow")
         assert w.runs_of("nogrant") == []
         view = w.run(w.flows.service.get(SYSTEM_CALLER, nogrant))
-        assert "lastTriggerError" not in view
+        # the flow without tasks:use is refused, and its owner is told on the flow
+        match(view["lastTriggerError"], {"code": "forbidden", "message": "the flow is not granted tasks:use"})
         codes = [i["code"] for i in view["issues"]]
         assert "tasks_use_missing" in codes
         assert next(i for i in view["issues"] if i["code"] == "tasks_use_missing")["severity"] == "warning"
@@ -70,7 +71,7 @@ def test_h3_accept_itself_answers_none_for_a_flow_with_no_grant_it_does_not_rais
         result = trigger.accept(event, {"on": ["created"], "project": "RB"}, {"id": "f1", "name": "nogrant", "permissions": []})
         if asyncio.iscoroutine(result):
             result = w.run(result)
-        assert result is None
+        assert result == {"refused": {"code": "forbidden", "message": "the flow is not granted tasks:use"}}
         assert trigger.matches(event, {"on": ["created"], "project": "RB"}, {"id": "f1", "name": "x"}) is True
         assert trigger.matches(event, {"on": ["created"], "project": "OTHER"}, {"id": "f1", "name": "x"}) is False
         assert trigger.matches(event, {"on": ["moved"], "project": "RB"}, {"id": "f1", "name": "x"}) is False
