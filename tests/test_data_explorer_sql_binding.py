@@ -13,11 +13,9 @@ from unittest.mock import MagicMock
 
 import pytest
 
-for _mod in ("asyncpg", "aiomysql", "pymssql"):
-    try:
-        __import__(_mod)
-    except ImportError:
-        sys.modules[_mod] = MagicMock()
+from .dx_driver_stubs import install_driver_stubs  # noqa: E402
+
+install_driver_stubs()
 
 _PLUGINS_ROOT = os.path.join(os.path.dirname(__file__), "..", "plugins")
 for _plugin in ("data-explorer", "data-explorer-sql", "data-explorer-postgres", "data-explorer-mysql", "data-explorer-mssql"):

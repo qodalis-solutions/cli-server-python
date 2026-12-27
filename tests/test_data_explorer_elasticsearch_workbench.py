@@ -225,6 +225,7 @@ class TestExecute:
         assert result.success is False and result.error == "Elasticsearch answered 404: no such index [nope] (index_not_found_exception)"
 
     def test_an_answer_keeps_the_text_the_engine_sent_and_the_numbers_as_it_wrote_them(self) -> None:
+        pytest.importorskip("elastic_transport", reason="the Elasticsearch client is not installed")
         text = b'{"_id":"1","_source":{"price":1.0,"big":9007199254740993,"exp":1.0E21}}'
         answer = ep._AnswerSerializer().loads(text)
         assert answer["_source"]["big"] == 9007199254740993 and answer["_id"] == "1"

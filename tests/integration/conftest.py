@@ -4,10 +4,27 @@ from __future__ import annotations
 
 import os
 import re
+import sys
 from typing import Iterator
 from urllib.parse import unquote, urlparse
 
 import pytest
+
+# Without any ``DX_IT_*`` variable (CI installs neither the data explorer plugins nor their drivers) the modules here are not even
+# imported: they import the plugin packages and their drivers at the top.
+_ENABLED = any(name.startswith("DX_IT_") and value for name, value in os.environ.items())
+
+
+def pytest_ignore_collect(collection_path: object, config: object) -> bool | None:
+    """Leaves out the test modules of this folder while no real database is configured."""
+    return True if not _ENABLED and str(collection_path).endswith(".py") and os.path.basename(str(collection_path)).startswith("test_") else None
+
+
+_PLUGINS_ROOT = os.path.join(os.path.dirname(__file__), "..", "..", "plugins")
+for _plugin in sorted(os.listdir(_PLUGINS_ROOT)):
+    _path = os.path.join(_PLUGINS_ROOT, _plugin)
+    if _plugin.startswith("data-explorer") and _path not in sys.path:
+        sys.path.insert(0, _path)
 
 
 def _mssql_connect(url: str, database: str):  # type: ignore[no-untyped-def]

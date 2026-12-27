@@ -13,9 +13,16 @@ import re
 import time
 from typing import Any, Awaitable, Callable, TypeVar
 
-import redis.asyncio as aioredis
-from redis.asyncio.retry import Retry
-from redis.backoff import NoBackoff
+from ._driver import missing_driver
+
+try:
+    import redis.asyncio as aioredis
+    from redis.asyncio.retry import Retry
+    from redis.backoff import NoBackoff
+except ImportError:  # the driver is installed with the plugin's dependencies; the module imports without it
+    aioredis = missing_driver("aioredis", "redis")
+    Retry = missing_driver("Retry", "redis")
+    NoBackoff = missing_driver("NoBackoff", "redis")
 
 from qodalis_cli_server_abstractions import (
     DataExplorerAccessRequest,

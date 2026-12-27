@@ -13,6 +13,10 @@ from typing import Any
 
 import pytest
 
+from .dx_driver_stubs import install_driver_stubs  # noqa: E402
+
+install_driver_stubs()
+
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "plugins", "data-explorer-mysql"))
 
 import qodalis_cli_data_explorer_mysql.mysql_provider as my  # noqa: E402

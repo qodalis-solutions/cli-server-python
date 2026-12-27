@@ -8,17 +8,23 @@ import re
 import uuid
 from typing import Any
 
-from bson import json_util
-from bson.binary import Binary
-from bson.code import Code
-from bson.decimal128 import Decimal128
-from bson.dbref import DBRef
-from bson.int64 import Int64
-from bson.max_key import MaxKey
-from bson.min_key import MinKey
-from bson.objectid import ObjectId
-from bson.regex import Regex
-from bson.timestamp import Timestamp
+from ._driver import missing_driver
+
+try:
+    from bson import json_util
+    from bson.binary import Binary
+    from bson.code import Code
+    from bson.decimal128 import Decimal128
+    from bson.dbref import DBRef
+    from bson.int64 import Int64
+    from bson.max_key import MaxKey
+    from bson.min_key import MinKey
+    from bson.objectid import ObjectId
+    from bson.regex import Regex
+    from bson.timestamp import Timestamp
+except ImportError:  # the driver is installed with the plugin's dependencies; the module imports without it
+    json_util = missing_driver("json_util", "motor")
+    Binary = Code = Decimal128 = DBRef = Int64 = MaxKey = MinKey = ObjectId = Regex = Timestamp = missing_driver("bson", "motor")
 
 from qodalis_cli_server_abstractions import (
     DataExplorerAccessAccount,
@@ -33,7 +39,10 @@ from qodalis_cli_server_abstractions import (
     access_levels_of,
 )
 
-_CANONICAL = json_util.CANONICAL_JSON_OPTIONS
+try:
+    _CANONICAL = json_util.CANONICAL_JSON_OPTIONS
+except ImportError:  # no bson: the helpers raise the "install motor" error when used
+    _CANONICAL = None
 
 
 def to_driver_value(value: Any) -> Any:
