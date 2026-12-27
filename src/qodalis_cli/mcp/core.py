@@ -96,6 +96,8 @@ class McpCallContext:
 
     auth: Any = None
     request: Any = None
+    #: An ``asyncio.Event`` set when the client goes away before the answer was sent; ``None`` when it cannot be told.
+    signal: Any = None
 
     def can(self, permission: str) -> bool:
         return auth_can(self.auth, permission)

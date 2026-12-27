@@ -131,6 +131,7 @@ CORE_PERMISSIONS: tuple[CliPermission, ...] = (
     _core("files:read", "Files", "List, read and download files"),
     _core("files:write", "Files", "Upload, create and delete files"),
     _core("data:query", "Data", "Query the data explorer's sources"),
+    _core("data:manage", "Data", "Share, change and delete shared saved queries of the data explorer"),
     _core("jobs:read", "Jobs", "See jobs and their runs"),
     _core("jobs:manage", "Jobs", "Start, stop, pause and change jobs"),
     _core("logs:read", "Server", "Read the server's logs"),
