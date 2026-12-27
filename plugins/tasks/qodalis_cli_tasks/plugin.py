@@ -14,6 +14,7 @@ from qodalis_cli_server_abstractions.config import CliConfigSettingDefinition, C
 from .builder import CliTasksBuilder
 from .model import CATEGORIES, DEFAULT_STATUSES, LIMITS
 from .notifications import DEFAULT_NOTIFY_SETTINGS, NOTIFY_KINDS
+from .flow_rules import DEFAULT_FLOW_TASKS_PER_HOUR, DEFAULT_FLOW_TASKS_PER_RUN
 from .service import DEFAULT_TASKS_SETTINGS
 from .when import is_time_zone
 
@@ -52,6 +53,10 @@ def settings() -> list[CliConfigSettingDefinition]:
         CliConfigSettingDefinition(key="defaultStatuses", label="Default statuses",
                                    description="The statuses of a new project, in order: a list of { name, category (todo, active, done), color? }; it keeps at least one todo and one done status and at most 20",
                                    type="json", default=[{"name": s["name"], "category": s["category"], "color": s["color"]} for s in DEFAULT_STATUSES]),
+        CliConfigSettingDefinition(key="flowTasksPerRun", label="Tasks a flow creates per run", description="The most tasks the steps of one run of a flow create; the next one fails with limit_reached. 0: no limit",
+                                   type="number", default=DEFAULT_FLOW_TASKS_PER_RUN, validation=CliConfigValidation(min=0, max=100000)),
+        CliConfigSettingDefinition(key="flowTasksPerHour", label="Tasks a flow creates per hour", description="The most tasks the steps of one flow create in an hour, over all its runs; the next one fails with limit_reached. 0: no limit",
+                                   type="number", default=DEFAULT_FLOW_TASKS_PER_HOUR, validation=CliConfigValidation(min=0, max=1000000)),
         *[CliConfigSettingDefinition(key=NOTIFY_SETTING_KEYS[kind], label=_NOTIFY_LABELS[kind][0], description=_NOTIFY_LABELS[kind][1], type="boolean", default=DEFAULT_NOTIFY_SETTINGS[kind])
           for kind in NOTIFY_KINDS],
     ]
@@ -62,6 +67,10 @@ async def create_plugin(context: Any) -> Any:
 
     def text(key: str) -> str:
         return str(provider.value("settings", key) or "").strip()
+
+    def count(key: str, fallback: int) -> int:
+        value = provider.value("settings", key)
+        return int(value) if isinstance(value, (int, float)) and not isinstance(value, bool) and value >= 0 else fallback
 
     def read_settings() -> dict[str, Any]:
         days = provider.value("settings", "deletedTaskDays")
@@ -74,6 +83,8 @@ async def create_plugin(context: Any) -> Any:
             "allowProjectCreation": "admins" if text("allowProjectCreation") == "admins" else "everyone",
             "deletedTaskDays": days if isinstance(days, (int, float)) and not isinstance(days, bool) and days > 0 else 30,
             "defaultStatuses": statuses or DEFAULT_TASKS_SETTINGS["defaultStatuses"],
+            "flowTasksPerRun": count("flowTasksPerRun", DEFAULT_FLOW_TASKS_PER_RUN),
+            "flowTasksPerHour": count("flowTasksPerHour", DEFAULT_FLOW_TASKS_PER_HOUR),
             "notify": {kind: provider.value("settings", NOTIFY_SETTING_KEYS[kind]) is not False for kind in NOTIFY_KINDS},
         }
 

@@ -78,7 +78,7 @@ from qodalis_cli_server_abstractions import (
     DataExplorerTemplate,
 )
 from jobs import SampleHealthCheckJob
-from demo_flows import CREATE_ACCOUNT_ACTION, GREET_ACTION, HELLO_FROM_CODE_FLOW, ROLL_DICE_STEP, seed_demo_people, seed_demo_tasks
+from demo_flows import CREATE_ACCOUNT_ACTION, GREET_ACTION, HELLO_FROM_CODE_FLOW, ROLL_DICE_STEP, seed_demo_flow, seed_demo_people, seed_demo_tasks
 
 # The demo folder: the example flow and job files live in ``flows/`` and ``jobs/`` next to this file
 DEMO_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -587,6 +587,7 @@ def create_demo_server():  # noqa: ANN201
         await users_plugin.startup()
         await seed_demo_people(users_plugin)
         await seed_demo_tasks(tasks_plugin, SYSTEM_CALLER)
+        await seed_demo_flow(flows_plugin, tasks_plugin, users_plugin)
         await content_plugin.start()
         await messaging_plugin.start()
         await reports_plugin.start()

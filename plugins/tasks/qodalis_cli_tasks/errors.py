@@ -62,6 +62,11 @@ class TasksError(Exception):
         return TasksError(409, "name_taken", f"the name {name} is taken", field)
 
     @staticmethod
+    def limit_reached(message: str) -> "TasksError":
+        """A flow made as many tasks as it may in one run or in an hour."""
+        return TasksError(429, "limit_reached", message)
+
+    @staticmethod
     def archived() -> "TasksError":
         return TasksError(409, "project_archived", "the project is archived: unarchive it to change it")
 

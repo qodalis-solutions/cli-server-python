@@ -136,6 +136,8 @@ class _CallerAuth:
     permissions: list[str]
     session: Any = None
     api_token: Any = None
+    #: Set when a step of a flow run acts (``CliCaller.flow``).
+    flow: Any = None
 
     def can(self, permission: str) -> bool:
         return has_cli_permission(self.permissions, permission)
@@ -148,6 +150,7 @@ def auth_of(caller: CliCaller) -> _CallerAuth:
         permissions=list(caller.permissions or []),
         session=SimpleNamespace(id=caller.session_id) if caller.session_id else None,
         api_token=SimpleNamespace(id=caller.token_id) if caller.token_id else None,
+        flow=dict(caller.flow) if caller.flow else None,
     )
 
 

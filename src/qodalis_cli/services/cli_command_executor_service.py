@@ -89,6 +89,8 @@ def get_cli_caller() -> CliCaller | None:
         permissions=list(getattr(auth, "permissions", None) or []),
         session_id=getattr(session, "id", None),
         token_id=getattr(api_token, "id", None),
+        # A step of a flow run acts: the plugins that know flows treat the call as the flow's
+        flow=getattr(auth, "flow", None),
     )
 
 

@@ -65,11 +65,11 @@ class MemoryTasksStore(TasksStore):
     def _visible(self, project: Record, scope: Record) -> bool:
         if scope.get("all"):
             return True
-        if not project["private"]:
+        if not project["private"] and not scope.get("membersOnly"):
             return True
         groups = {g.lower() for g in scope.get("groups") or []}
         return any(
-            (m["subjectId"] == scope.get("userId")) if m["kind"] == "user" else m["subjectId"].lower() in groups
+            (m["subjectId"] == scope.get("userId")) if m["kind"] == "user" else (m["kind"] == "group" and m["subjectId"].lower() in groups)
             for m in self._members_of(project["id"])
         )
 
@@ -168,6 +168,14 @@ class MemoryTasksStore(TasksStore):
     async def replace_members(self, project_id: str, members: list[Record], now: str) -> None:
         self._members = [m for m in self._members if m["projectId"] != project_id] + _clone(members)
 
+    async def memberships_of(self, kind: str, subject_id: str) -> list[Record]:
+        return _clone([m for m in self._members if m["kind"] == kind and m["subjectId"] == subject_id])
+
+    async def remove_members_of(self, kind: str, subject_id: str) -> list[str]:
+        gone = [m for m in self._members if m["kind"] == kind and m["subjectId"] == subject_id]
+        self._members = [m for m in self._members if not (m["kind"] == kind and m["subjectId"] == subject_id)]
+        return list(dict.fromkeys(m["projectId"] for m in gone))
+
     # ------------------------------------------------------------------ workflow
 
     async def list_statuses(self, project_id: str) -> list[Record]:
@@ -254,10 +262,19 @@ class MemoryTasksStore(TasksStore):
 
     # ------------------------------------------------------------------ tasks
 
+    async def count_flow_tasks(self, by: Record) -> int:
+        if "sourceRefPrefix" in by:
+            return sum(1 for t in self._tasks.values() if t.get("source") == "flows" and bool(t.get("sourceRef")) and t["sourceRef"].startswith(by["sourceRefPrefix"]))
+        return sum(1 for t in self._tasks.values() if t.get("source") == "flows" and t.get("reporterId") == by["reporterId"] and t["createdAt"] >= by["since"])
+
     async def create_task(self, task: Record, now: str) -> Record:
         project = self._projects.get(task["projectId"])
         if not project:
             raise ValueError("unknown project")
+        if task.get("source") and task.get("sourceRef"):
+            there = next((t for t in self._tasks.values() if t["projectId"] == task["projectId"] and t.get("source") == task["source"] and t.get("sourceRef") == task["sourceRef"] and t["deletedAt"] is None), None)
+            if there is not None and task["source"] == "flows":
+                return {**_clone(there), "existed": True}
         if task["id"] in self._tasks:
             raise ValueError(f"duplicate task id {task['id']}")
         status = self._statuses.get(task["statusId"])
@@ -479,11 +496,16 @@ class MemoryTasksStore(TasksStore):
             if not any(w["taskId"] == task_id and w["userId"] == user_id for w in self._watchers):
                 self._watchers.append({"taskId": task_id, "userId": user_id})
 
-    async def insert_comment(self, comment: Record, activity: Record, mentions: list[Record], watchers: list[str]) -> None:
+    async def insert_comment(self, comment: Record, activity: Record, mentions: list[Record], watchers: list[str]) -> Optional[Record]:
+        if comment.get("sourceRef"):
+            there = next((c for c in self._comments.values() if c["taskId"] == comment["taskId"] and c.get("sourceRef") == comment["sourceRef"] and c["deletedAt"] is None), None)
+            if there is not None:
+                return _clone(there)
         self._comments[comment["id"]] = _clone(comment)
         self._activity.append(_clone(activity))
         self._mentions.extend(_clone(mentions))
         self._add_watchers(comment["taskId"], watchers)
+        return None
 
     async def get_comment(self, id: str) -> Optional[Record]:
         c = self._comments.get(id)

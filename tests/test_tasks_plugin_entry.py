@@ -98,10 +98,10 @@ def test_with_its_dependencies_and_default_settings(tmp_path):
         assert item["level"] == "warning" and item["title"] == "Tasks are kept in memory and are lost on restart"
         found = tasks_entry.settings()
         assert [(s.key, s.default) for s in found][:4] == [("database", ""), ("timeZone", ""), ("allowProjectCreation", "everyone"), ("deletedTaskDays", 30)]
-        assert [s.key for s in found] == ["database", "timeZone", "allowProjectCreation", "deletedTaskDays", "defaultStatuses", "notifyAssigned", "notifyMentioned", "notifyComments",
+        assert [s.key for s in found] == ["database", "timeZone", "allowProjectCreation", "deletedTaskDays", "defaultStatuses", "flowTasksPerRun", "flowTasksPerHour", "notifyAssigned", "notifyMentioned", "notifyComments",
                                           "notifyStatus", "notifyDue", "notifyOverdue"]
         # one switch per kind of notification, all on
-        assert [(s.key, s.default) for s in found][5:] == [("notifyAssigned", True), ("notifyMentioned", True), ("notifyComments", True), ("notifyStatus", True), ("notifyDue", True), ("notifyOverdue", True)]
+        assert [(s.key, s.default) for s in found][7:] == [("notifyAssigned", True), ("notifyMentioned", True), ("notifyComments", True), ("notifyStatus", True), ("notifyDue", True), ("notifyOverdue", True)]
         # the permissions are in the catalog
         names = client.get(f"{V1}/permissions", headers=auth).text
         assert "tasks:use" in names and "tasks:admin" in names

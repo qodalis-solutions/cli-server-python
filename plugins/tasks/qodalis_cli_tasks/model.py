@@ -29,6 +29,7 @@ __all__ = [
     "DEFAULT_STATUSES",
     "LIMITS",
     "MAX_TASK_NUMBER",
+    "FLOW_ACTOR_PREFIX",
     "MEMBER_KINDS",
     "NIL_ID",
     "PRIORITIES",
@@ -40,6 +41,8 @@ __all__ = [
     "TASKS_PREFIX",
     "added_mention_names",
     "can_see_project",
+    "flow_actor_id",
+    "is_flow_actor_id",
     "change_category_problem",
     "completed_at_after",
     "default_status_of",
@@ -73,7 +76,18 @@ TASKS_PREFIX = "/api/v1/qcli/tasks"
 ROLES = ("viewer", "member", "admin")
 CATEGORIES = ("todo", "active", "done")
 PRIORITIES = ("none", "low", "medium", "high", "urgent")
-MEMBER_KINDS = ("user", "group")
+MEMBER_KINDS = ("user", "group", "flow")
+#: The id a flow has as a reporter, a comment author and an actor of the history: ``flow:<flowId>`` (the name is read from the flows plugin).
+FLOW_ACTOR_PREFIX = "flow:"
+
+
+def flow_actor_id(flow_id: str) -> str:
+    return f"{FLOW_ACTOR_PREFIX}{flow_id}"
+
+
+def is_flow_actor_id(id_: str) -> bool:
+    return id_.startswith(FLOW_ACTOR_PREFIX)
+
 #: The weight of a priority in the order of My work (urgent first).
 PRIORITY_WEIGHT = {"none": 0, "low": 1, "medium": 2, "high": 3, "urgent": 4}
 
@@ -166,11 +180,14 @@ def role_in(project: dict[str, Any], members: Sequence[dict[str, Any]], subject:
         return "admin"
     if not subject.get("use"):
         return None
+    # A flow has no account and no groups: a project is open to it only through its membership (a public project is not)
+    if subject.get("flowId") is not None:
+        return next((m["role"] for m in members if m["kind"] == "flow" and m["subjectId"] == subject["flowId"]), None)
     groups = {g.lower() for g in subject.get("groups") or []}
     user_id = subject.get("userId")
     best: Optional[str] = None
     for m in members:
-        mine = (user_id is not None and m["subjectId"] == user_id) if m["kind"] == "user" else m["subjectId"].lower() in groups
+        mine = (user_id is not None and m["subjectId"] == user_id) if m["kind"] == "user" else (m["kind"] == "group" and m["subjectId"].lower() in groups)
         if mine and (best is None or _ROLE_RANK[m["role"]] > _ROLE_RANK[best]):
             best = m["role"]
     if best:
@@ -180,9 +197,11 @@ def role_in(project: dict[str, Any], members: Sequence[dict[str, Any]], subject:
 
 def is_member_of(members: Sequence[dict[str, Any]], subject: dict[str, Any]) -> bool:
     """Whether the account, or one of its groups, is in the project's members list (``tasks:admin`` and a public project give a role without it)."""
+    if subject.get("flowId") is not None:
+        return any(m["kind"] == "flow" and m["subjectId"] == subject["flowId"] for m in members)
     groups = {g.lower() for g in subject.get("groups") or []}
     user_id = subject.get("userId")
-    return any((user_id is not None and m["subjectId"] == user_id) if m["kind"] == "user" else m["subjectId"].lower() in groups for m in members)
+    return any((user_id is not None and m["subjectId"] == user_id) if m["kind"] == "user" else (m["kind"] == "group" and m["subjectId"].lower() in groups) for m in members)
 
 
 def loose_name(text: Any) -> str:

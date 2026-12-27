@@ -113,6 +113,14 @@ class TasksStore(ABC):
     @abstractmethod
     async def replace_members(self, project_id: str, members: list[Record], now: str) -> None: ...
 
+    @abstractmethod
+    async def remove_members_of(self, kind: str, subject_id: str) -> list[str]:
+        """Removes a subject (a deleted flow) from the members of every project; answers the ids of the projects that had it."""
+
+    @abstractmethod
+    async def memberships_of(self, kind: str, subject_id: str) -> list[Record]:
+        """Every membership of a subject (the projects a flow is a member of, and its role there)."""
+
     # ---- workflow
     @abstractmethod
     async def list_statuses(self, project_id: str) -> list[Record]: ...
@@ -156,7 +164,14 @@ class TasksStore(ABC):
     @abstractmethod
     async def create_task(self, task: Record, now: str) -> Record:
         """Inserts a task with the next number of its project, taken in the same transaction (a failed insert takes none), with its activity,
-        watchers and mentions.  Raises :class:`StatusGoneError` when its status does not exist in the project at that moment."""
+        watchers and mentions.  Raises :class:`StatusGoneError` when its status does not exist in the project at that moment.  When the task is made by a
+        flow (``source`` ``flows``) and has a ``sourceRef``, and the project already has a live task with the same source and reference, nothing is
+        written and that task comes back with ``"existed": True``."""
+
+    @abstractmethod
+    async def count_flow_tasks(self, by: Record) -> int:
+        """How many tasks flows made: of one run (``{"sourceRefPrefix"}``), or by one flow actor since a time (``{"reporterId", "since"}``).  Deleted
+        tasks count: a limit is about what a flow did, not what is left."""
 
     @abstractmethod
     async def get_task(self, by: Record) -> Optional[Record]:
@@ -202,7 +217,8 @@ class TasksStore(ABC):
 
     # ---- comments, activity, watchers, mentions
     @abstractmethod
-    async def insert_comment(self, comment: Record, activity: Record, mentions: list[Record], watchers: list[str]) -> None: ...
+    async def insert_comment(self, comment: Record, activity: Record, mentions: list[Record], watchers: list[str]) -> Optional[Record]:
+        """Inserts the comment; when it has a ``sourceRef`` and the task already has a live comment with it, writes nothing and answers that comment."""
 
     @abstractmethod
     async def get_comment(self, id: str) -> Optional[Record]: ...

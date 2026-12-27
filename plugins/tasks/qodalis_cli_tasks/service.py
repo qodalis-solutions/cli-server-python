@@ -14,21 +14,24 @@ import hashlib
 import inspect
 import json
 import re
+import time
 import uuid
 from dataclasses import asdict, dataclass, is_dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any, Awaitable, Callable, Optional
 
-from qodalis_cli_server_abstractions import has_cli_permission
+from qodalis_cli_server_abstractions import FlowGuards, has_cli_permission
 from qodalis_cli_server_abstractions.cache import CliCacheOptions
-from qodalis_cli_server_abstractions.events import CliEventAudience
+from qodalis_cli_server_abstractions.events import CliEventAudience, CliEventPublishOptions, CliEventSubscribeOptions
 from qodalis_cli_server_abstractions.paging import PagingError, parse_page_required
 
 from .directory import user_holds
 from .errors import TasksError
+from .flow_rules import DEFAULT_FLOW_TASKS_PER_HOUR, DEFAULT_FLOW_TASKS_PER_RUN, flow_limit_decision, publish_decision, publish_refusal_text, run_data_decision
 from .model import (
     CATEGORIES,
     DEFAULT_STATUSES,
+    FLOW_ACTOR_PREFIX,
     LIMITS,
     MEMBER_KINDS,
     NIL_ID,
@@ -42,6 +45,7 @@ from .model import (
     completed_at_after,
     default_status_of,
     delete_status_problem,
+    flow_actor_id,
     format_ref,
     is_member_of,
     parse_date_text,
@@ -90,6 +94,11 @@ class TasksCaller:
     user_id: Optional[str] = None
     user_name: Optional[str] = None
     permissions: Optional[list[str]] = None
+    #: Set when the caller is a step of a flow (spec section 19): ``can`` and ``permissions`` are the flow's granted permissions, and the flow sees a
+    #: project only as a member of kind ``flow``.  ``{"id", "name", "runId"?, "hops"?, "correlationId"?, "key"?}``: ``runId`` becomes the ``sourceRef``
+    #: of the tasks it creates (``key``, ``<runId>:<nodeId>:<visit>``, the step's idempotency key, when given); ``hops`` (how deep the run is) and
+    #: ``correlationId`` travel with the events its writes publish.
+    flow: Optional[dict[str, Any]] = None
 
 
 SYSTEM_CALLER = TasksCaller(can=lambda _p: True, user_name="system")
@@ -158,8 +167,14 @@ def _json_default(value: Any) -> Any:
 class TasksService:
     def __init__(self, store: TasksStore, directory: Optional[Callable[[], Any]] = None, settings: Optional[Callable[[], dict[str, Any]]] = None,
                  clock: Optional[Callable[[], datetime]] = None, logger: Any = None, audit: Optional[Callable[[Any], Any]] = None,
-                 my_work_timeout_ms: float = 2000, notifications: Optional[Callable[[], Any]] = None, time_zone: Optional[str] = None) -> None:
+                 my_work_timeout_ms: float = 2000, notifications: Optional[Callable[[], Any]] = None, time_zone: Optional[str] = None,
+                 flows: Optional[Callable[[], Any]] = None) -> None:
         self.store = store
+        #: The flows plugin's shared service (names of flows), read live; without it a member of kind flow cannot be added and a flow's name reads as deleted.
+        self._flows_fn = flows
+        self._unsubscribe_flows: Optional[Callable[[], None]] = None
+        self._provider_watches: list[Callable[[], None]] = []
+        self._restricted: dict[str, tuple[bool, float]] = {}
         self._directory_fn = directory
         self._settings_fn = settings
         self.clock = clock
@@ -176,7 +191,7 @@ class TasksService:
             settings=lambda: {**DEFAULT_NOTIFY_SETTINGS, **(self.settings.get("notify") or {})},
             logger=logger,
         )
-        self.my_work = MyWorkRegistry(my_work_timeout_ms, self._warn)
+        self.my_work = MyWorkRegistry(my_work_timeout_ms, self._warn, lambda: self.watch_providers())
         #: The notifications being sent (after the writes that made them).
         self._pending: set[asyncio.Future] = set()
 
@@ -191,6 +206,42 @@ class TasksService:
 
     def set_event_bus(self, bus: Any) -> None:
         self._bus = bus
+        if self._unsubscribe_flows is not None:
+            self._unsubscribe_flows()
+            self._unsubscribe_flows = None
+        # A flow that is deleted leaves the projects it was a member of (every copy does it, which is harmless: the removal is the same)
+        if bus is not None:
+            def on_deleted(event: Any) -> Any:
+                data = getattr(event, "data", None)
+                return self._flow_deleted_safely(str((data or {}).get("flowId") or "") if isinstance(data, dict) else "")
+
+            self._unsubscribe_flows = bus.subscribe("flow:deleted", on_deleted, CliEventSubscribeOptions(title="Removes a deleted flow from the members of the projects", system=True))
+
+    async def _flow_deleted_safely(self, flow_id: str) -> None:
+        try:
+            await self.on_flow_deleted(flow_id)
+        except Exception as err:  # noqa: BLE001
+            self._warn(f"tasks: removing a deleted flow from the projects: {err}")
+
+    def dispose(self) -> None:
+        """Stops listening (the server's shutdown)."""
+        if self._unsubscribe_flows is not None:
+            self._unsubscribe_flows()
+            self._unsubscribe_flows = None
+        self._drop_provider_watches()
+
+    async def on_flow_deleted(self, flow_id: str) -> None:
+        """A flow was deleted: it is no longer a member of any project; the projects it was in are told (their members changed)."""
+        if not flow_id:
+            return
+        project_ids = await self.store.remove_members_of("flow", flow_id)
+        self._restricted.clear()
+        if not project_ids:
+            return
+        access = await self._access(SYSTEM_CALLER)
+        for project in await self.store.get_projects(project_ids):
+            members = await self.store.get_members(project["id"])
+            await self._emit("task:project-changed", access, {"project": project, "members": members, "role": "admin", "member": False}, {"fields": ["members"]})
 
     def _now(self) -> datetime:
         return self.clock() if self.clock else datetime.now(timezone.utc)
@@ -222,6 +273,15 @@ class TasksService:
         use = admin or bool(caller.can(TASKS_PERMISSIONS["use"]))
         if not use:
             raise TasksError.forbidden(TASKS_PERMISSIONS["use"])
+        if caller.flow:
+            # A flow has no account and no groups: it acts with what it was granted, in the projects that list it as a member
+            flow = caller.flow
+            return {
+                "caller": caller, "userId": None, "actorId": flow_actor_id(flow["id"]), "actorName": f"Flow: {flow['name']}",
+                "subject": {"flowId": flow["id"], "groups": [], "use": use, "admin": admin},
+                "scope": {"all": True} if admin else {"userId": flow_actor_id(flow["id"]), "groups": [], "membersOnly": True},
+                "identity": f"f:{flow['id']}", "flow": flow,
+            }
         user_id = caller.user_id
         groups: list[str] = []
         directory = self._directory()
@@ -300,6 +360,131 @@ class TasksService:
             raise TasksError.status_gone() from None
 
     # ------------------------------------------------------------------ small parsers
+
+    # ------------------------------------------------------------------ flows: limits, guards and waits (spec 19.1)
+
+    async def _check_flow_limits(self, flow: Record) -> None:
+        """A flow creates at most ``flowTasksPerRun`` tasks in a run and ``flowTasksPerHour`` in an hour (0: no limit); the step then fails with ``limit_reached``."""
+        per_run = self.settings.get("flowTasksPerRun", DEFAULT_FLOW_TASKS_PER_RUN)
+        per_hour = self.settings.get("flowTasksPerHour", DEFAULT_FLOW_TASKS_PER_HOUR)
+        if per_run <= 0 and per_hour <= 0:
+            return
+        in_run = await self.store.count_flow_tasks({"sourceRefPrefix": flow["runId"]}) if per_run > 0 and flow.get("runId") else 0
+        since = _iso(self._now() - timedelta(hours=1))
+        in_hour = await self.store.count_flow_tasks({"reporterId": flow_actor_id(flow["id"]), "since": since}) if per_hour > 0 else 0
+        decided = flow_limit_decision(per_run, per_hour, in_run, in_hour)
+        if decided["ok"]:
+            return
+        # A step that runs again and finds the task it made is no new task: it is answered by the store
+        if flow.get("key") and await self.store.count_flow_tasks({"sourceRefPrefix": flow["key"]}) > 0:
+            return
+        raise TasksError.limit_reached(f"a flow creates at most {decided['max']} tasks in one run" if decided["limit"] == "run" else f"a flow creates at most {decided['max']} tasks in an hour")
+
+    async def _flow_projects(self, flow_id: str) -> list[Record]:
+        """The projects a flow is a member of, with their members (read once for the guards): ``[{project, members, flowRole}]``."""
+        mine = await self.store.memberships_of("flow", flow_id)
+        if not mine:
+            return []
+        ids = _unique(m["projectId"] for m in mine)
+        projects, members = await asyncio.gather(self.store.get_projects(ids), self.store.get_members_of(ids))
+        return [{"project": p, "members": [m for m in members if m["projectId"] == p["id"]], "flowRole": next(m["role"] for m in mine if m["projectId"] == p["id"])} for p in projects]
+
+    async def _guard_subject(self, caller: Any) -> Optional[Record]:
+        """The caller as the tasks service sees them, or ``None`` when they hold no ``tasks:use`` (nothing is open to them)."""
+        try:
+            return await self._access(TasksCaller(can=lambda p: bool(caller.can(p)), user_id=getattr(caller, "user_id", None), user_name=getattr(caller, "user_id", None)))
+        except TasksError as err:
+            if err.status == 403:
+                return None
+            raise
+
+    def flow_guards(self) -> FlowGuards:
+        """The guards the flows plugin asks (shared as ``flows.guards:tasks``): who reads what the runs of a flow hold, who puts a version of it live."""
+
+        async def can_see_run_data(caller: Any, flow: Record) -> bool:
+            admin = bool(caller.can(TASKS_PERMISSIONS["admin"]))
+            projects = await self._flow_projects(flow["id"])
+            if not any(p["project"]["private"] for p in projects):
+                return True
+            if admin:
+                return True
+            access = await self._guard_subject(caller)
+            return run_data_decision(False, [{"private": p["project"]["private"], "callerCanSee": access is not None and role_in(p["project"], p["members"], access["subject"]) is not None} for p in projects])
+
+        async def restricts_run_data(flow: Record) -> bool:
+            known = self._restricted.get(flow["id"])
+            if known and time.monotonic() - known[1] < 5:
+                return known[0]
+            value = any(p["project"]["private"] for p in await self._flow_projects(flow["id"]))
+            self._restricted[flow["id"]] = (value, time.monotonic())
+            return value
+
+        async def can_publish(caller: Any, flow: Record, definition: Optional[Record]) -> Optional[Record]:
+            admin = bool(caller.can(TASKS_PERMISSIONS["admin"]))
+            projects = await self._flow_projects(flow["id"])
+            grants_admin = has_cli_permission((definition or {}).get("permissions") or [], TASKS_PERMISSIONS["admin"])
+            if not projects and not grants_admin:
+                return None
+            access = await self._guard_subject(caller)
+            decision = publish_decision(admin, grants_admin, [
+                {"key": p["project"]["key"], "flowRole": p["flowRole"], "callerRole": role_in(p["project"], p["members"], access["subject"]) if access else None} for p in projects])
+            return None if decision["allowed"] else {"message": publish_refusal_text(decision)}
+
+        async def validate(flow: Record, definition: Record) -> list[Record]:
+            out: list[Record] = []
+            uses = [n for n in definition["nodes"] if n["type"] == "trigger.task" or n["type"].startswith("tasks.")]
+            if not uses:
+                return out
+            if not has_cli_permission(definition.get("permissions") or [], TASKS_PERMISSIONS["use"]):
+                out.append({"nodeId": uses[0]["id"], "field": "permissions", "code": "tasks_use_missing", "message": "the flow does not grant tasks:use: its task steps and trigger will fail"})
+            if flow.get("id"):
+                keys = {p["project"]["key"] for p in await self._flow_projects(flow["id"])}
+                for node in definition["nodes"]:
+                    config = node.get("config") or {}
+                    named = node["type"] in ("trigger.task", "tasks.create")
+                    if named:
+                        written = config.get("project")
+                    elif node["type"].startswith("tasks."):
+                        written = str(config.get("ref") if config.get("ref") is not None else "").split("-")[0]
+                    else:
+                        written = None
+                    if not isinstance(written, str) or not written.strip() or "{{" in written:
+                        continue
+                    key = written.strip().upper()
+                    if key not in keys:
+                        out.append({"nodeId": node["id"], "field": "project" if named else "ref", "code": "not_a_member",
+                                    "message": f"the flow is not a member of the project {key}: ask a project admin to add it in the project's members"})
+            return out
+
+        return FlowGuards(can_see_run_data=can_see_run_data, restricts_run_data=restricts_run_data, can_publish=can_publish, validate=validate)
+
+    async def task_exists(self, id_: str) -> bool:
+        """Whether the task exists (not deleted), whoever may read it: a wait tells a task that is gone from one it can no longer read."""
+        return bool(await self.store.get_task({"id": id_}))
+
+    async def _end_flow_waits(self, flow_id: str, project_key: str) -> None:
+        """The waits of a flow on tasks of a project end with ``forbidden`` (the flow lost its place there)."""
+        port = self._flows_fn() if self._flows_fn else None
+        fail = getattr(port, "fail_event_waits", None)
+        if not callable(fail):
+            return
+        prefix = f"{project_key}-"
+        try:
+            await fail(flow_id, "tasks.wait", {"code": "forbidden", "message": f"the flow is no longer a member of the project {project_key}"},
+                       lambda wait: str(((wait or {}).get("match") or {}).get("ref") or "").startswith(prefix))
+        except Exception as err:  # noqa: BLE001
+            self._warn(f"tasks: ending the waits of flow {flow_id}: {err}")
+
+    async def _flow_names(self, ids: list[str]) -> dict[str, str]:
+        """The names of flows by id from the flows plugin (none known without it, or when it fails: a flow then reads as deleted)."""
+        port = self._flows_fn() if self._flows_fn else None
+        if port is None or not ids:
+            return {}
+        try:
+            return dict(await port.flow_names(ids))
+        except Exception as err:  # noqa: BLE001
+            self._warn(f"tasks: the names of flows: {err}")
+            return {}
 
     @staticmethod
     def _text(value: Any, field: str, max_length: int, min_length: int = 0, trim: bool = True) -> str:
@@ -395,8 +580,13 @@ class TasksService:
 
     async def _names(self, ids: list[str]) -> dict[str, str]:
         users = await self._users_by_any_id()
+        unique = _unique(ids)
+        flows = await self._flow_names([i[len(FLOW_ACTOR_PREFIX):] for i in unique if i.startswith(FLOW_ACTOR_PREFIX)])
         out: dict[str, str] = {}
-        for i in _unique(ids):
+        for i in unique:
+            if i.startswith(FLOW_ACTOR_PREFIX):
+                out[i] = f"Flow: {flows.get(i[len(FLOW_ACTOR_PREFIX):], '(deleted)')}"
+                continue
             user = users.get(i)
             out[i] = user["name"] if user else ("system" if i == "system" else i)
         return out
@@ -552,6 +742,9 @@ class TasksService:
             return
         try:
             audience = await self._audience_of(ctx)
+            # A step of a flow publishes one event deeper than its run and keeps the run's correlation id; flows started by it tell the chain by ``hops``
+            flow = access.get("flow")
+            options = CliEventPublishOptions(hops=(flow.get("hops") or 0) + 1, **({"correlation_id": flow["correlationId"]} if flow.get("correlationId") else {})) if flow else None
             for data in items:
                 payload: Record = {"projectId": ctx["project"]["id"], "projectKey": ctx["project"]["key"]}
                 task = data.get("task")
@@ -559,13 +752,19 @@ class TasksService:
                     payload.update({"ref": format_ref(ctx["project"]["key"], task["number"]), "taskId": task["id"], "version": task["version"]})
                 else:
                     payload["version"] = ctx["project"]["version"]
-                payload["actor"] = {"id": access["actorId"], "name": access["actorName"]}
+                payload["actor"] = {"id": access["actorId"], "name": access["actorName"],
+                                    **({"flowId": flow["id"], **({"runId": flow["runId"]} if flow.get("runId") else {})} if flow else {})}
                 if "fields" in data:
                     payload["fields"] = data["fields"]
+                if data.get("comment"):
+                    payload["commentId"], payload["commentAction"] = data["comment"]["id"], data["comment"]["action"]
                 move = data.get("move")
                 if move:
                     payload.update(status_move_data(move["from"], move["to"]))
-                await self._bus.publish(type_, payload, audience)
+                if options is not None:
+                    await self._bus.publish(type_, payload, audience, options=options)
+                else:
+                    await self._bus.publish(type_, payload, audience)
         except Exception as err:  # noqa: BLE001
             self._warn(f"tasks: publishing {type_}: {err}")
 
@@ -690,9 +889,9 @@ class TasksService:
         statuses = self._default_statuses(project["id"])
         members: list[Record] = [{"projectId": project["id"], "kind": "user", "subjectId": access["userId"], "role": "admin"}] if access["userId"] else []
         if "members" in body:
-            extra = await self._member_list(body["members"], project["id"], "members")
+            extra = await self._member_list(body["members"], project["id"], "members", access)
             members = [*extra, *[m for m in members if not any(e["kind"] == m["kind"] and e["subjectId"] == m["subjectId"] for e in extra)]]
-            if not any(m["role"] == "admin" for m in members) and access["userId"]:
+            if not any(m["role"] == "admin" and m["kind"] != "flow" for m in members) and access["userId"]:
                 raise TasksError.invalid_field("members", "a project needs at least one admin")
         try:
             await self.store.create_project(project, statuses, members)
@@ -775,7 +974,7 @@ class TasksService:
 
     # ------------------------------------------------------------------ members
 
-    async def _member_list(self, value: Any, project_id: str, field: str) -> list[Record]:
+    async def _member_list(self, value: Any, project_id: str, field: str, access: Record, current: Optional[list[Record]] = None) -> list[Record]:
         items = value["members"] if _is_object(value) and isinstance(value.get("members"), list) else value
         if not isinstance(items, list):
             raise TasksError.invalid_field(field, f"{field} must be a list")
@@ -784,6 +983,9 @@ class TasksService:
         directory = self._directory()
         users = await self._directory_users(directory) if directory else []
         groups = await directory.group_names() if directory else []
+        flow_ids = [item["subjectId"].strip() for item in items if _is_object(item) and item.get("kind") == "flow" and isinstance(item.get("subjectId"), str)]
+        flows = await self._flow_names(flow_ids) if flow_ids else {}
+        current = current or []
         out: list[Record] = []
         for i, item in enumerate(items):
             at = f"{field}[{i}]"
@@ -805,6 +1007,14 @@ class TasksService:
                 if not found:
                     raise TasksError.invalid_field(f"{at}.subjectId", f"{subject_id} is not a group")
                 subject_id = found
+            elif kind == "flow":
+                # Only a flow that exists, and only a person who may read flows adds one (a flow already in the list stays when the list is saved again)
+                if not (self._flows_fn() if self._flows_fn else None):
+                    raise TasksError.invalid_field(f"{at}.subjectId", "flows are not available: the flows plugin is not mounted")
+                if not flows.get(subject_id):
+                    raise TasksError.invalid_field(f"{at}.subjectId", f"{subject_id} is not a flow")
+                if not any(m["kind"] == "flow" and m["subjectId"] == subject_id for m in current) and not access["caller"].can("flows:read"):
+                    raise TasksError.invalid_field(f"{at}.subjectId", f"{subject_id} is a flow you cannot read: adding one needs flows:read")
             if any(m["kind"] == kind and m["subjectId"].lower() == subject_id.lower() for m in out):
                 raise TasksError.invalid_field(f"{at}.subjectId", f"{subject_id} is listed twice")
             out.append({"projectId": project_id, "kind": kind, "subjectId": subject_id, "role": role})
@@ -817,18 +1027,29 @@ class TasksService:
 
     async def _member_views(self, members: list[Record]) -> Record:
         names = await self._names([m["subjectId"] for m in members if m["kind"] == "user"])
-        items = [{"kind": m["kind"], "subjectId": m["subjectId"], "name": names.get(m["subjectId"], m["subjectId"]) if m["kind"] == "user" else m["subjectId"], "role": m["role"]} for m in members]
+        flows = await self._flow_names([m["subjectId"] for m in members if m["kind"] == "flow"])
+
+        def name_of(m: Record) -> str:
+            if m["kind"] == "user":
+                return names.get(m["subjectId"], m["subjectId"])
+            return flows.get(m["subjectId"], m["subjectId"]) if m["kind"] == "flow" else m["subjectId"]
+
+        items = [{"kind": m["kind"], "subjectId": m["subjectId"], "name": name_of(m), "role": m["role"]} for m in members]
         return {"items": items, "total": len(items)}
 
     async def set_members(self, caller: TasksCaller, ref: Any, input_: Any) -> Record:
         access = await self._access(caller)
         ctx = await self._project(access, ref, "admin")
-        members = await self._member_list(input_, ctx["project"]["id"], "members")
-        if not any(m["role"] == "admin" for m in members):
-            raise TasksError.invalid_field("members", "a project needs at least one admin")
+        members = await self._member_list(input_, ctx["project"]["id"], "members", access, ctx["members"])
+        if not any(m["role"] == "admin" and m["kind"] != "flow" for m in members):
+            raise TasksError.invalid_field("members", "a project needs at least one admin (a person or a group)")
         await self.store.replace_members(ctx["project"]["id"], members, self._stamp())
+        self._restricted.clear()
         await self._audit(access, "project.members", ctx["project"]["key"])
         await self._emit("task:project-changed", access, {**ctx, "members": members}, {"fields": ["members"]})
+        # A flow taken out of the members no longer reads the project: its runs that wait for a task there stop with ``forbidden``
+        for gone in [m for m in ctx["members"] if m["kind"] == "flow" and not any(n["kind"] == "flow" and n["subjectId"] == m["subjectId"] for n in members)]:
+            await self._end_flow_waits(gone["subjectId"], ctx["project"]["key"])
         return await self._member_views(members)
 
     # ------------------------------------------------------------------ workflow
@@ -1051,7 +1272,8 @@ class TasksService:
         access = await self._access(caller)
         body = self._body_of(input_)
         ctx = await self._project(access, body.get("project"), "member")
-        if ("source" in body or "sourceRef" in body) and not access["subject"]["admin"]:
+        flow = access.get("flow")
+        if not flow and ("source" in body or "sourceRef" in body) and not access["subject"]["admin"]:
             raise TasksError.forbidden(TASKS_PERMISSIONS["admin"])
         if "title" not in body:
             raise TasksError.invalid_field("title", "title is required")
@@ -1064,8 +1286,11 @@ class TasksService:
         id_ = str(uuid.uuid4())
         assignees = fields.get("assignees") or []
         mentions = [self._mention(id_, None, u, access, now) for u in await self._mentions_in(fields.get("description") or "", "description", ctx)]
-        source = None if body.get("source") is None else self._text(body["source"], "source", 64, 1)
-        source_ref = None if body.get("sourceRef") is None else self._text(body["sourceRef"], "sourceRef", 200, 1)
+        # A step of a flow says where the task came from: the flows plugin and the run (never what its config says)
+        source = "flows" if flow else None if body.get("source") is None else self._text(body["source"], "source", 64, 1)
+        if flow:
+            await self._check_flow_limits(flow)
+        source_ref = (flow.get("key") or flow.get("runId")) if flow else None if body.get("sourceRef") is None else self._text(body["sourceRef"], "sourceRef", 200, 1)
         task = await self._guard_status(lambda: self.store.create_task(
             {
                 "id": id_,
@@ -1074,7 +1299,7 @@ class TasksService:
                 "description": fields.get("description") or "",
                 "statusId": status["id"],
                 "priority": fields.get("priority") or "none",
-                "reporterId": access["userId"],
+                "reporterId": access["userId"] or (access["actorId"] if flow else None),
                 "parentId": fields.get("parentId"),
                 "dueAt": fields.get("dueAt"),
                 "startAt": fields.get("startAt"),
@@ -1090,6 +1315,9 @@ class TasksService:
             },
             now,
         ))
+        # The step ran before and made this task: it is answered again, nothing is published a second time
+        if task.get("existed"):
+            return await self._task_view(task)
         await self._emit("task:created", access, ctx, {"task": task})
         self._tell(access, ctx, task, lambda: {"assigned": assignees, "mentioned": [m["userId"] for m in mentions]}, {"excerpt": fields.get("description")}, f"v{task['version']}")
         return await self._task_view(task)
@@ -1543,9 +1771,13 @@ class TasksService:
         now = self._stamp()
         id_ = str(uuid.uuid4())
         mentions = [self._mention(ctx["task"]["id"], id_, u, access, now) for u in await self._mentions_in(text, "body", ctx)]
-        comment: Record = {"id": id_, "taskId": ctx["task"]["id"], "authorId": access["actorId"], "body": text, "editedAt": None, "deletedAt": None, "createdAt": now, "updatedAt": now}
-        await self.store.insert_comment(comment, self._activity(ctx["task"]["id"], access, now, "commented", None), mentions, [])
-        await self._emit("task:commented", access, ctx, {"task": ctx["task"]})
+        comment: Record = {"id": id_, "taskId": ctx["task"]["id"], "authorId": access["actorId"], "body": text, "editedAt": None, "deletedAt": None, "createdAt": now, "updatedAt": now,
+                           **({"sourceRef": access["flow"]["key"]} if access.get("flow") and access["flow"].get("key") else {})}
+        # A retried step of a flow finds the comment it wrote (same key): the task is not told twice
+        earlier = await self.store.insert_comment(comment, self._activity(ctx["task"]["id"], access, now, "commented", None), mentions, [])
+        if earlier:
+            return self._comment_view(earlier, await self._names([earlier["authorId"]]))
+        await self._emit("task:commented", access, ctx, {"task": ctx["task"], "comment": {"id": id_, "action": "added"}})
 
         async def situation() -> Record:
             return {"mentioned": [m["userId"] for m in mentions], "commentAudience": _unique([*await self.store.list_watchers(ctx["task"]["id"]), *ctx["task"]["assignees"]])}
@@ -1575,7 +1807,7 @@ class TasksService:
         updated = await self.store.update_comment(comment["id"], {"body": text, "editedAt": now}, self._activity(ctx["task"]["id"], access, now, "comment_edited", None), mentions, now)
         if not updated:
             raise TasksError.not_found()
-        await self._emit("task:commented", access, ctx, {"task": ctx["task"]})
+        await self._emit("task:commented", access, ctx, {"task": ctx["task"], "comment": {"id": comment["id"], "action": "edited"}})
         self._tell(access, ctx, ctx["task"], lambda: {"mentioned": [m["userId"] for m in mentions]}, {"excerpt": text}, comment["id"])
         return self._comment_view(updated, await self._names([updated["authorId"]]))
 
@@ -1588,7 +1820,26 @@ class TasksService:
             raise TasksError.forbidden("the project role admin to delete the comments of others")
         now = self._stamp()
         await self.store.update_comment(comment["id"], {"deletedAt": now}, self._activity(ctx["task"]["id"], access, now, "comment_deleted", None), [], now)
-        await self._emit("task:commented", access, ctx, {"task": ctx["task"]})
+        await self._emit("task:commented", access, ctx, {"task": ctx["task"], "comment": {"id": comment["id"], "action": "deleted"}})
+
+    async def get_comment(self, caller: TasksCaller, ref: Any, comment_id: str) -> Record:
+        """One comment of a task (what a flow's trigger hands to its run)."""
+        access = await self._access(caller)
+        ctx = await self._task(access, ref, "viewer")
+        comment = await self._comment_of(ctx, comment_id)
+        return self._comment_view(comment, await self._names([comment["authorId"]]))
+
+    async def flow_member_role(self, caller: TasksCaller, project_key: str) -> Optional[str]:
+        """The role a flow has in a project as a member of it (``None`` when it is not in the members list, whatever ``tasks:admin`` would give it, and
+        when the project is hidden from it): the rule of ``trigger.task``, which fires only for projects the flow is a member of."""
+        access = await self._access(caller)
+        try:
+            ctx = await self._project(access, project_key, "viewer")
+            return ctx["role"] if ctx["member"] else None
+        except TasksError as err:
+            if err.status == 404:
+                return None
+            raise
 
     async def list_activity(self, caller: TasksCaller, ref: Any, query: Optional[Record] = None) -> Record:
         access = await self._access(caller)
@@ -1691,8 +1942,23 @@ class TasksService:
         if cache is None:
             return {**await run(), **day()}
         counts = await cache.get_or_create(f"mywork-count:{access['userId'] or 'system'}|{access['identity']}", run,
-                                           CliCacheOptions(ttl=LIST_CACHE_SECONDS, tags=["lists", *([f"mywork:{access['userId']}"] if access["userId"] else [])]))
+                                           CliCacheOptions(ttl=LIST_CACHE_SECONDS, tags=["lists", "mywork", *([f"mywork:{access['userId']}"] if access["userId"] else [])]))
         return {**counts, **day()}
+
+    def _drop_provider_watches(self) -> None:
+        for off in self._provider_watches:
+            off()
+        self._provider_watches.clear()
+
+    def watch_providers(self) -> None:
+        """The cached My work counts go when an event a provider named in ``invalidate_on`` is published (the flows plugin: the events that open or close
+        an approval), on every copy.  Called when a provider is registered or removed and when the cache is set."""
+        self._drop_provider_watches()
+        cache = self.cache
+        if cache is None:
+            return
+        for event_type in dict.fromkeys(self.my_work.invalidate_on()):
+            self._provider_watches.append(cache.invalidate_on(event_type, lambda _e: ["mywork"], title="Drops the cached My work counts of the tasks plugin"))
 
     async def mark_mentions_read(self, caller: TasksCaller, input_: Any) -> Record:
         """Marks the caller's unread mentions read: ``{ refs: [<task ref or id>, ...] }`` (the id of a ``mentioned`` item of My work is its task's ref;

@@ -64,6 +64,19 @@ async def _index_exists(db: CliSqlSession, table: str, index: str, schema: Optio
     return len(rows) > 0
 
 
+async def _column_exists(db: CliSqlSession, table: str, column: str, schema: Optional[str]) -> bool:
+    d = db.dialect
+    if d == "postgres":
+        rows = await db.query("SELECT 1 FROM information_schema.columns WHERE table_name = ? AND column_name = ? AND table_schema = COALESCE(?, current_schema())", [table, column, schema])
+    elif d == "mysql":
+        rows = await db.query("SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = ? AND column_name = ?", [table, column])
+    elif d == "mssql":
+        rows = await db.query("SELECT 1 AS x FROM information_schema.columns WHERE table_name = ? AND column_name = ? AND table_schema = COALESCE(?, SCHEMA_NAME())", [table, column, schema])
+    else:
+        rows = await db.query(f"SELECT 1 FROM pragma_table_info('{table}') WHERE name = ?", [column])
+    return len(rows) > 0
+
+
 class _Kit:
     """What the migrations share: the column types of the dialect, and a ``create`` that makes a table and its indexes one by one (a run that
     stopped halfway is completed by the next)."""
@@ -100,7 +113,8 @@ class _Kit:
 
 
 def tasks_migrations(table_prefix: Optional[str] = None, schema: Optional[str] = None, tables: Optional[dict[str, str]] = None) -> CodeSource:
-    """The tasks tables as migrations (source ``qcli-tasks``: ``1`` the tables of projects and tasks, ``2`` the reminder runs)."""
+    """The tasks tables as migrations (source ``qcli-tasks``: ``1`` the tables of projects and tasks, ``2`` the reminder runs, ``3`` source references of
+    tasks and comments and memberships by subject)."""
     names = table_names(table_prefix, schema, tables)
 
     def drop_tables(bases: list[str]) -> Callable[[CliSqlSession], Any]:
@@ -145,9 +159,32 @@ def tasks_migrations(table_prefix: Optional[str] = None, schema: Optional[str] =
         k = _Kit(db, names, schema)
         await k.create("ReminderRuns", [k.col("Day", "short"), k.col("StartedAt", "time")], ["Day"])
 
+    async def up_flow_steps(db: CliSqlSession) -> None:
+        # Flows and tasks together (spec section 19.1): a task a step of a flow made is found again by ``(Source, SourceRef)`` so a retried step makes it once;
+        # the comment of a step carries the same key; the memberships of a flow are read by subject (a flow's projects)
+        k = _Kit(db, names, schema)
+        d = db.dialect
+        # SQL Server has no COLUMN keyword in ADD; a run that stopped halfway has the column already
+        if not await _column_exists(db, names["Comments"], "SourceRef", schema):
+            await db.exec(f"ALTER TABLE {k.qt('Comments')} ADD {'' if d == 'mssql' else 'COLUMN '}{k.q('SourceRef')} {k.t['sourceRef']} NULL")
+        for base, name, columns in (("Tasks", "Source_SourceRef", ["Source", "SourceRef"]), ("Comments", "TaskId_SourceRef", ["TaskId", "SourceRef"]), ("Members", "Kind_SubjectId", ["Kind", "SubjectId"])):
+            full, sql = k.index(base, name, columns)
+            if not await _index_exists(db, names[base], full, schema):
+                await db.exec(sql)
+
+    async def down_flow_steps(db: CliSqlSession) -> None:
+        d = db.dialect
+        for base, name in (("Tasks", "Source_SourceRef"), ("Comments", "TaskId_SourceRef"), ("Members", "Kind_SubjectId")):
+            full = f"IX_{names[base]}_{name}"
+            if await _index_exists(db, names[base], full, schema):
+                await db.exec(f"DROP INDEX {quote_ident(d, full)} ON {quote_table(d, names[base], schema)}" if d in ("mysql", "mssql") else f"DROP INDEX {quote_ident(d, full)}")
+        if await _column_exists(db, names["Comments"], "SourceRef", schema):
+            await db.exec(f"ALTER TABLE {quote_table(d, names['Comments'], schema)} DROP COLUMN {quote_ident(d, 'SourceRef')}")
+
     return code_source(TASKS_MIGRATION_SOURCE, [
         CliMigration(id="1", name="tasks tables", up=up_tables, down=drop_tables([b for b in TASKS_TABLES if b != "ReminderRuns"])),
         CliMigration(id="2", name="reminder runs", up=up_reminder_runs, down=drop_tables(["ReminderRuns"])),
+        CliMigration(id="3", name="flow steps: source references and memberships by subject", up=up_flow_steps, down=down_flow_steps),
     ])
 
 
@@ -217,7 +254,7 @@ _PROJECT_COLUMNS = ("Id", "Key", "Name", "Description", "Private", "ArchivedAt",
 _TASK_ROW_COLUMNS = ("Id", "ProjectId", "Number", "Title", "StatusId", "Priority", "ReporterId", "ParentId", "DueAt", "StartAt", "Rank", "CompletedAt", "Version", "Source",
                      "SourceRef", "DeletedAt", "CreatedAt", "UpdatedAt")
 _STATUS_COLUMNS = ("Id", "ProjectId", "Name", "Category", "Position", "Color")
-_COMMENT_COLUMNS = ("Id", "TaskId", "AuthorId", "Body", "EditedAt", "DeletedAt", "CreatedAt", "UpdatedAt")
+_COMMENT_COLUMNS = ("Id", "TaskId", "AuthorId", "Body", "EditedAt", "DeletedAt", "CreatedAt", "UpdatedAt", "SourceRef")
 _TASK_COLUMN_OF = {"title": "Title", "description": "Description", "statusId": "StatusId", "priority": "Priority", "parentId": "ParentId", "dueAt": "DueAt", "startAt": "StartAt",
                    "rank": "Rank", "completedAt": "CompletedAt"}
 
@@ -249,11 +286,13 @@ def _scope(c: _Ctx, scope: Record, p: str = "p") -> tuple[str, list[Any]]:
     if scope.get("all"):
         return "1 = 1", []
     q = c.q
+    # ``membersOnly``: a public project is not seen either, only the ones that list the subject (a flow)
+    open_ = "" if scope.get("membersOnly") else f"{p}.{q('Private')} = 0 OR "
     groups = [g.lower() for g in scope.get("groups") or []]
     member = f"(m.{q('Kind')} = 'user' AND m.{q('SubjectId')} = ?)"
     if groups:
         member += f" OR (m.{q('Kind')} = 'group' AND LOWER(m.{q('SubjectId')}) IN ({_marks(len(groups))}))"
-    sql = f"({p}.{q('Private')} = 0 OR EXISTS (SELECT 1 FROM {c.t('Members')} m WHERE m.{q('ProjectId')} = {p}.{q('Id')} AND ({member})))"
+    sql = f"({open_}EXISTS (SELECT 1 FROM {c.t('Members')} m WHERE m.{q('ProjectId')} = {p}.{q('Id')} AND ({member})))"
     return sql, [scope["userId"], *groups]
 
 
@@ -286,7 +325,8 @@ def _task_row(r: Record) -> Record:
 
 def _comment(r: Record) -> Record:
     return {"id": str(r["Id"]), "taskId": str(r["TaskId"]), "authorId": str(r["AuthorId"]), "body": str(r["Body"] if r.get("Body") is not None else ""),
-            "editedAt": _str(r.get("EditedAt")), "deletedAt": _str(r.get("DeletedAt")), "createdAt": str(r["CreatedAt"]), "updatedAt": str(r["UpdatedAt"])}
+            "editedAt": _str(r.get("EditedAt")), "deletedAt": _str(r.get("DeletedAt")), "createdAt": str(r["CreatedAt"]), "updatedAt": str(r["UpdatedAt"]),
+            "sourceRef": _str(r.get("SourceRef"))}
 
 
 async def _hydrate(c: _Ctx, tasks: list[Record]) -> list[Record]:
@@ -656,6 +696,24 @@ class SqlTasksStore(TasksStore):
 
         await self._tx(go)
 
+    async def memberships_of(self, kind: str, subject_id: str) -> list[Record]:
+        async def go(c: _Ctx) -> list[Record]:
+            q = c.q
+            rows = await c.db.query(f"SELECT {q('ProjectId')}, {q('Kind')}, {q('SubjectId')}, {q('Role')} FROM {c.t('Members')} WHERE {q('Kind')} = ? AND {q('SubjectId')} = ?", [kind, subject_id])
+            return [{"projectId": str(r["ProjectId"]), "kind": str(r["Kind"]), "subjectId": str(r["SubjectId"]), "role": str(r["Role"])} for r in rows]
+
+        return await self._session(go)
+
+    async def remove_members_of(self, kind: str, subject_id: str) -> list[str]:
+        async def go(c: _Ctx) -> list[str]:
+            q = c.q
+            rows = await c.db.query(f"SELECT {q('ProjectId')} FROM {c.t('Members')} WHERE {q('Kind')} = ? AND {q('SubjectId')} = ?", [kind, subject_id])
+            if rows:
+                await c.db.query(f"DELETE FROM {c.t('Members')} WHERE {q('Kind')} = ? AND {q('SubjectId')} = ?", [kind, subject_id])
+            return list(dict.fromkeys(str(r["ProjectId"]) for r in rows))
+
+        return await self._tx(go)
+
     # ------------------------------------------------------------------ workflow
 
     async def list_statuses(self, project_id: str) -> list[Record]:
@@ -801,6 +859,13 @@ class SqlTasksStore(TasksStore):
     async def create_task(self, task: Record, now: str) -> Record:
         async def go(c: _Ctx) -> Record:
             q, t, db = c.q, c.t, c.db
+            # A step of a flow that runs again finds the task it made (its key is ``<runId>:<nodeId>:<visit>``): nothing is written
+            if task.get("source") == "flows" and task.get("sourceRef"):
+                there = await db.query(f"SELECT {q('Id')} FROM {t('Tasks')} WHERE {q('Source')} = ? AND {q('SourceRef')} = ? AND {q('ProjectId')} = ? AND {q('DeletedAt')} IS NULL", ["flows", task["sourceRef"], task["projectId"]])
+                if there:
+                    found = await _full_task(c, f"t.{q('Id')} = ?", [str(there[0]["Id"])])
+                    if found:
+                        return {**found, "existed": True}
             # The status is locked first (a delete of it waits for this write); one that is gone refuses the create
             if not await _lock_status(c, task["statusId"], task["projectId"]):
                 raise StatusGoneError(task["statusId"])
@@ -836,6 +901,17 @@ class SqlTasksStore(TasksStore):
                     "assignees": sorted(task["assignees"]), "labels": sorted(task["labels"])}
 
         return await self._tx(go)
+
+    async def count_flow_tasks(self, by: Record) -> int:
+        async def go(c: _Ctx) -> int:
+            q, t = c.q, c.t
+            if "sourceRefPrefix" in by:
+                rows = await c.db.query(f"SELECT COUNT(*) AS {q('N')} FROM {t('Tasks')} WHERE {q('Source')} = ? AND {q('SourceRef')} LIKE ? ESCAPE '!'", ["flows", f"{like_escape(by['sourceRefPrefix'])}%"])
+            else:
+                rows = await c.db.query(f"SELECT COUNT(*) AS {q('N')} FROM {t('Tasks')} WHERE {q('Source')} = ? AND {q('ReporterId')} = ? AND {q('CreatedAt')} >= ?", ["flows", by["reporterId"], by["since"]])
+            return _num(rows[0]["N"]) if rows else 0
+
+        return await self._session(go)
 
     async def get_task(self, by: Record) -> Optional[Record]:
         async def go(c: _Ctx) -> Optional[Record]:
@@ -1072,15 +1148,20 @@ class SqlTasksStore(TasksStore):
 
     # ------------------------------------------------------------------ comments, activity, watchers, mentions
 
-    async def insert_comment(self, comment: Record, activity: Record, mentions: list[Record], watchers: list[str]) -> None:
-        async def go(c: _Ctx) -> None:
+    async def insert_comment(self, comment: Record, activity: Record, mentions: list[Record], watchers: list[str]) -> Optional[Record]:
+        async def go(c: _Ctx) -> Optional[Record]:
+            if comment.get("sourceRef"):
+                there = await c.db.query(f"SELECT {c.cols(_COMMENT_COLUMNS)} FROM {c.t('Comments')} WHERE {c.q('TaskId')} = ? AND {c.q('SourceRef')} = ? AND {c.q('DeletedAt')} IS NULL", [comment["taskId"], comment["sourceRef"]])
+                if there:
+                    return _comment(there[0])
             await c.db.query(f"INSERT INTO {c.t('Comments')} ({c.cols(_COMMENT_COLUMNS)}) VALUES ({_marks(len(_COMMENT_COLUMNS))})",
-                             [comment["id"], comment["taskId"], comment["authorId"], comment["body"], comment.get("editedAt"), comment.get("deletedAt"), comment["createdAt"], comment["updatedAt"]])
+                             [comment["id"], comment["taskId"], comment["authorId"], comment["body"], comment.get("editedAt"), comment.get("deletedAt"), comment["createdAt"], comment["updatedAt"], comment.get("sourceRef")])
             await _write_activity(c, [activity], comment["createdAt"])
             await _write_mentions(c, mentions, comment["createdAt"])
             await _write_watchers(c, comment["taskId"], watchers, comment["createdAt"])
+            return None
 
-        await self._tx(go)
+        return await self._tx(go)
 
     async def get_comment(self, id: str) -> Optional[Record]:
         async def go(c: _Ctx) -> Optional[Record]:

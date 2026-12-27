@@ -10,7 +10,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable, Optional
 
 from .store import MY_WORK_KINDS
@@ -30,6 +30,8 @@ class MyWorkProvider:
     kinds: list[str]
     list: Callable[[Any, dict[str, Any]], Awaitable[list[MyWorkItem]]]
     count: Callable[[Any], Awaitable[dict[str, int]]]
+    #: Event types that change the provider's counts: the tasks plugin drops its cached My work counts when one is published.
+    invalidate_on: list[str] = field(default_factory=list)
 
 
 async def _within(work: Any, seconds: float, what: str) -> Any:
@@ -46,9 +48,11 @@ async def _awaited(value: Any) -> Any:
 class MyWorkRegistry:
     """The providers of My work.  A provider that fails or is slower than the limit is left out of the answer and named in ``unavailable``."""
 
-    def __init__(self, timeout_ms: float, warn: Optional[Callable[[str], None]] = None) -> None:
+    def __init__(self, timeout_ms: float, warn: Optional[Callable[[str], None]] = None, changed: Optional[Callable[[], None]] = None) -> None:
         self.timeout_ms = timeout_ms
         self._warn = warn or (lambda _m: None)
+        #: Told when a provider is added or removed.
+        self._changed = changed or (lambda: None)
         self._providers: list[Any] = []
 
     def register(self, provider: Any) -> Callable[[], None]:
@@ -69,12 +73,18 @@ class MyWorkRegistry:
             if kind in MY_WORK_KINDS or kind in self.kinds():
                 raise ValueError(f"the My work kind {kind} is taken")
         self._providers.append(provider)
+        self._changed()
 
         def unregister() -> None:
             if provider in self._providers:
                 self._providers.remove(provider)
+            self._changed()
 
         return unregister
+
+    def invalidate_on(self) -> list[str]:
+        """The event types the providers named in ``invalidate_on``."""
+        return [t for p in self._providers for t in (getattr(p, "invalidate_on", None) or [])]
 
     def kinds(self) -> list[str]:
         return [k for p in self._providers for k in p.kinds]

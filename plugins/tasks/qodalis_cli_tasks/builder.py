@@ -98,8 +98,10 @@ class CliTasksPlugin:
     attention_providers: list[Any] = field(default_factory=list)
     #: The ``todo`` command tree (None while the commands module cannot be imported).
     module: Optional[CliModule] = None
-    #: What other plugins use: the service ``tasks`` (``[(name, value)]``).
+    #: What other plugins use: the service ``tasks`` and the guards flows asks (``flows.guards:tasks``) (``[(name, value)]``).
     shared: list[tuple[str, Any]] = field(default_factory=list)
+    #: The steps ``tasks.*`` and the trigger ``trigger.task``, for the flows plugin (the server shares them as ``flows.steps:tasks``).
+    flow_steps: Optional[dict[str, Any]] = None
     _impl: Any = field(default=None, repr=False)
 
     @property
@@ -190,6 +192,8 @@ class _Impl:
         self._timer: Optional[asyncio.Task] = None
         self.disposed = False
         self.actions: Any = None
+        #: The flows plugin's shared service (names of flows), once the server's services are known.
+        self.flows: Callable[[], Any] = lambda: None
 
     def warn(self, what: str) -> Callable[[Any], None]:
         def log(err: Any) -> None:
@@ -248,8 +252,10 @@ class _Impl:
             return [f"project:{data.get('projectId', '')}", "lists"]
 
         self.unregister_cache.append(cache.invalidate_on("task:*", tags, title="Drops the cached boards and task lists of the project"))
+        self.service.watch_providers()
 
     def set_services(self, services: Any) -> None:
+        self.flows = lambda: services.get("flows") if services.has("flows") else None
         if not self.builder._directory_explicit:
             self.directory = lambda: users_directory(services)
         if self.scheduler is None and services is not None and services.has("jobs.scheduler"):
@@ -324,6 +330,7 @@ class _Impl:
             except Exception:  # noqa: BLE001
                 pass
         self.jobs_registered.clear()
+        self.service.dispose()
         for off in self.unregister_cache:
             off()
         self.unregister_cache.clear()
@@ -457,12 +464,16 @@ class CliTasksBuilder:
             my_work_timeout_ms=self._my_work_timeout_ms,
             notifications=lambda: holder["impl"].mounted_notifications or self._notifications_fn(),
             time_zone=self._time_zone,
+            flows=lambda: holder["impl"].flows(),
         )
         impl = _Impl(self, service, store)
         holder["impl"] = impl
         plugin = CliTasksPlugin(
             prefix=TASKS_PREFIX, router=create_tasks_router(service, impl.ready), service=service, store=store,
             console_pages=[page] if page else [], attention_providers=[TasksAttentionProvider(store)], module=impl.module(),
-            shared=[("tasks", service)], _impl=impl,
+            shared=[("tasks", service), ("flows.guards:tasks", service.flow_guards())], _impl=impl,
         )
+        from .flow_steps import create_tasks_flow_steps
+
+        plugin.flow_steps = {"plugin": "tasks", "steps": create_tasks_flow_steps(service, impl._actions())}
         return plugin

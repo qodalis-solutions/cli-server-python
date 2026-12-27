@@ -110,7 +110,7 @@ async def test_migration_2_creates_the_reminder_runs_and_the_history_lists_both(
         tables = {r["name"] for r in await session.query("SELECT name FROM sqlite_master WHERE type = 'table'")}
     assert "QcliTasksReminderRuns" in tables and "QcliTasksTasks" in tables
     migrations = await _migrations(tasks_migrations())
-    assert [m.id for m in migrations] == ["1", "2"]
+    assert [m.id for m in migrations] == ["1", "2", "3"]
     await opened.close()
 
 

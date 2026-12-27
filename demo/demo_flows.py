@@ -89,3 +89,53 @@ async def seed_demo_tasks(tasks_plugin: Any, caller: Any) -> None:
     ]
     for task in seed:
         await service.create_task(caller, {"project": "DEMO", **task})
+
+
+DEMO_COMMENT_FLOW = "demo-comment-on-done"
+
+
+async def seed_demo_flow(flows_plugin: Any, tasks_plugin: Any, users_plugin: Any) -> None:
+    """Flows and tasks together: when a task of DEMO moves to a done status the flow ``demo-comment-on-done`` comments on it.  The flow is a member of DEMO
+    (member kind ``flow``; a project admin adds and removes it in the members list) and has been granted ``tasks:use``.  Made once, as an ordinary flow
+    (editable in the Console); the demo's own accounts need ``flows:read`` to see it.  ``root`` is made an admin of DEMO (a project's members cannot be saved
+    without a person who is an admin) and the membership is written once, only when a member is missing (``replace_members`` keeps the others)."""
+    from datetime import datetime, timezone
+
+    from qodalis_cli_flows import SYSTEM_CALLER as FLOWS_SYSTEM_CALLER
+
+    await tasks_plugin.ready()
+    await flows_plugin.store.ready()
+    service = flows_plugin.service
+    flow = await flows_plugin.store.get_flow(DEMO_COMMENT_FLOW)
+    if flow is None:
+        created = await service.create(FLOWS_SYSTEM_CALLER, {
+            "name": DEMO_COMMENT_FLOW,
+            "title": "Comment on finished tasks",
+            "description": "When a task of the project DEMO moves to a done status, the flow comments on it. It is a member of DEMO and may use tasks.",
+            "definition": {
+                "schema": 1,
+                "permissions": ["tasks:use"],
+                "nodes": [
+                    {"id": "trigger", "type": "trigger.task", "config": {"on": ["moved"], "project": "DEMO", "toCategory": "done"}},
+                    {"id": "cheer", "type": "tasks.comment", "config": {
+                        "ref": "{{ trigger.input.task.ref }}",
+                        "body": 'Well done: "{{ trigger.input.task.title }}" is {{ trigger.input.task.status.name }}. (A comment from the demo flow.)'}},
+                ],
+                "edges": [{"id": "e1", "from": "trigger", "to": "cheer", "port": "out"}],
+            },
+        })
+        await service.publish(FLOWS_SYSTEM_CALLER, created["id"], {})
+        await service.set_enabled(FLOWS_SYSTEM_CALLER, created["id"], True)
+        flow = await flows_plugin.store.get_flow(DEMO_COMMENT_FLOW)
+    project = await tasks_plugin.store.get_project({"key": "DEMO"})
+    if flow is None or project is None:
+        return
+    root = await users_plugin.user_store.get_user("root")
+    members = await tasks_plugin.store.get_members(project["id"])
+    wanted = list(members)
+    if root is not None and not any(m["kind"] == "user" and m["subjectId"] == root.id and m["role"] == "admin" for m in wanted):
+        wanted.append({"projectId": project["id"], "kind": "user", "subjectId": root.id, "role": "admin"})
+    if not any(m["kind"] == "flow" and m["subjectId"] == flow["id"] for m in wanted):
+        wanted.append({"projectId": project["id"], "kind": "flow", "subjectId": flow["id"], "role": "member"})
+    if len(wanted) != len(members):
+        await tasks_plugin.store.replace_members(project["id"], wanted, datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z")
