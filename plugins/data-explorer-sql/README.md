@@ -35,6 +35,18 @@ app = create_cli_server(configure=configure)
 
 Uses Python's built-in `sqlite3` module with no external dependencies. Supports both SELECT queries (returns rows) and write statements (returns affected row count).
 
+## Workbench operations
+
+Besides `execute_async` the provider lists, describes, browses (by page, with a sort), counts and explains the tables and views of the file, runs a script of statements on one connection inside one transaction (rolled back for a read-only source), and streams an export in chunks of 500 rows. Every operation opens the file, runs in a thread (the event loop stays free) and closes it again. A cancel or a timeout stops the running statement with `Connection.interrupt()`, so the capability `cancel` is `database`. A read-only source opens an existing file read-only (`mode=ro`) and sets `PRAGMA query_only`. Object and sort names are never put into SQL: the executor passes only objects the source lists, and the provider checks each against the catalog and quotes it. Integers beyond 2^53 and blobs are normalised by the server (strings and `{ "$binary", "size" }`); the declared type of each result column is reported as `column_types`.
+
+### Read-only is the database's job
+
+"Read-only" is SQLite's `query_only` plus the policy's checks of the text; `ATTACH`, `load_extension`, `readfile` and `writefile` are refused by name from a list, and the checks are a best effort over text. **When the data matters, open the file with a read-only connection (`mode=ro`) or give the process no write permission on it.**
+
+### Relations and access
+
+`list_relations_async` reads the foreign keys with `PRAGMA foreign_key_list` for every table and view that passes the source's allowed objects. A SQLite file has no accounts, so `describe_access_async` answers from what the process can do with the file: whether the database is in memory, exists and is writable (`os.access`), which decides `read`, `write` and `ddl`; there are no grants or roles, and a source that is read-only here says so in `notes`. The answer is cached for 60 seconds per source (`refresh=true` reads again); it is covered by unit tests (`tests/test_data_explorer_relations_catalogs.py`, over a real SQLite file in `tests/test_data_explorer_relations_access.py`).
+
 ## Dependencies
 
 - `qodalis-cli-server-plugin-data-explorer`

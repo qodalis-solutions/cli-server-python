@@ -1,4 +1,4 @@
-"""Qodalis CLI Data Explorer Elasticsearch plugin — Elasticsearch provider."""
+"""Qodalis CLI Data Explorer Elasticsearch plugin: Elasticsearch provider."""
 
 #: The package's icon on the Qodalis Console's plugins page (``CliInstalledPlugin.icon``).
 __plugin_icon__ = "🔍"
