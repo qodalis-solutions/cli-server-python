@@ -13,6 +13,7 @@ from qodalis_cli.events import EVENTS_CATALOG_SERVICE
 from qodalis_cli_admin import AdminBuildDeps, CliAdminBuilder
 from qodalis_cli_audit import CliAuditBuilder
 from qodalis_cli_jobs import CliJobsBuilder
+from qodalis_cli_tasks import TASKS_EVENTS, CliTasksBuilder
 from qodalis_cli_users import CliUsersBuilder
 
 from .command_helpers import run_command
@@ -69,3 +70,17 @@ def test_every_type_in_the_readme_event_tables_is_declared():
         assert entry.description and entry.group
     # control messages with their own delivery rules are declared too (contract 3A.1)
     assert catalog.find("session-kicked") is not None
+
+
+def test_the_tasks_plugin_declares_its_events():
+    """The events of the tasks plugin are in the catalog under the group Tasks, for every signed-in account (each publish narrows them to the people who can
+    see the project)."""
+    cli = create_cli_server()
+    cli.mount_plugin(CliTasksBuilder().set_console_dir(False).build())
+    types = ["task:created", "task:updated", "task:moved", "task:deleted", "task:commented", "task:mentions-read", "task:project-changed"]
+    assert [e.type for e in TASKS_EVENTS] == types
+    for type_ in types:
+        entry = cli.event_catalog.find(type_)
+        assert entry is not None, type_
+        assert entry.description and entry.group == "Tasks"
+        assert entry.audience == "authenticated", type_

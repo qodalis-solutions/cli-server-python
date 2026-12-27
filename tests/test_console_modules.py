@@ -34,6 +34,7 @@ from qodalis_cli_audit import CliAuditBuilder  # noqa: E402
 from qodalis_cli_audit.cli_audit_builder import AUDIT_CONSOLE_PAGE  # noqa: E402
 from qodalis_cli_jobs import CliJobsBuilder  # noqa: E402
 from qodalis_cli_jobs.cli_jobs_builder import JOBS_CONSOLE_PAGE  # noqa: E402
+from qodalis_cli_tasks import CliTasksBuilder  # noqa: E402
 from qodalis_cli_server_abstractions import (  # noqa: E402
     DataExplorerExecutionContext,
     DataExplorerProviderOptions,
@@ -134,6 +135,7 @@ class TestExtensionFields:
 
 CONTRACT = {
     "jobs": ("Jobs", "Joburi", "⏱", "operations", 10, "jobs:read", ("overview", "palette"), "/?q="),
+    "tasks": ("Tasks", "Sarcini", "✅", "operations", 25, "tasks:use", None, "/list?q="),
     "audit": ("Audit", "Audit", "🛡", "operations", 30, "audit:read", None, "/?q="),
     "tokens": ("API tokens", "Tokenuri API", "🔑", "access", 10, None, None, None),
     "users": ("Users", "Utilizatori", "👥", "access", 5, "users:read", None, "/?q="),
@@ -162,6 +164,7 @@ class TestPluginPages:
         result.mount_plugin(CliAuditBuilder().set_console_dir(builds["audit"]).build())
         result.mount_plugin(users)
         result.mount_plugin(CliJobsBuilder().set_console_dir(builds["jobs"]).build())
+        result.mount_plugin(CliTasksBuilder().set_console_dir(builds["tasks"]).build())
         return result
 
     def test_each_page_is_registered_as_the_contract_says(self, tmp_path) -> None:
@@ -185,8 +188,17 @@ class TestPluginPages:
                 res = c.get(f"/qcli/modules/{ext_id}/extension.js")
                 assert (res.status_code, res.text) == (200, "export default {};"), ext_id
                 assert res.headers["cache-control"] == "no-cache"
-            for api in ("/api/v1/qcli/jobs", "/api/v1/qcli/audit", "/api/v1/qcli/tokens", "/api/qcli/fs/ls?path=/"):
+            for api in ("/api/v1/qcli/jobs", "/api/v1/qcli/tasks/projects", "/api/v1/qcli/audit", "/api/v1/qcli/tokens", "/api/qcli/fs/ls?path=/"):
                 assert c.get(api).status_code == 401, api
+
+    def test_tasks_the_tasks_page_in_the_operations_group_with_no_widgets(self, tmp_path) -> None:
+        (page,) = CliTasksBuilder().set_console_dir(_build(tmp_path / "t")).build().console_pages
+        assert page.prefix == "/qcli/modules/tasks"
+        ext = page.extension
+        assert (ext["id"], ext["title"], ext["group"], ext["order"], ext["permission"], ext["search"]) == ("tasks", "Tasks", "operations", 25, "tasks:use", "/list?q=")
+        assert re.fullmatch(rf"/qcli/modules/tasks/extension\.js{HASHED}", ext["entry"])
+        assert not ext.get("widgets")
+        assert sorted(ext["titles"]) == sorted(["es", "fr", "de", "pt", "it", "ja", "ko", "zh", "ru", "ro"])
 
     def test_the_audit_page_is_served_once_when_two_audit_plugins_are_mounted(self, tmp_path) -> None:
         result = create_cli_server(CliServerOptions())
@@ -196,6 +208,7 @@ class TestPluginPages:
 
     def test_pages_can_be_left_out(self, tmp_path) -> None:
         assert CliJobsBuilder().set_console_dir(False).build().console_pages == []
+        assert CliTasksBuilder().set_console_dir(False).build().console_pages == []
         assert CliAuditBuilder().set_console_dir(False).build().console_pages == []
         assert CliUsersBuilder().set_console_dir(False).set_users_console_dir(False).build().console_pages == []
         assert CliUsersBuilder().set_console_dir(_build(tmp_path / "t")).set_users_console_dir(_build(tmp_path / "u")) \

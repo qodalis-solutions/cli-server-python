@@ -1,0 +1,116 @@
+"""The tasks plugin's entry point (``qodalis_cli.plugins``, ``builder.add_plugin``): projects with a board and a list, tasks with a status,
+people, comments and a history, and one inbox per person (My work).  With a ``database`` setting it keeps them in that database of the
+databases plugin; without one, in memory.  The users plugin says who the accounts are (assignees, mentions, who sees a private project); the
+jobs plugin runs the daily removal of deleted tasks and the reminders.  Other plugins add entries to My work through the shared service
+``tasks`` (``tasks.my_work.register``)."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from qodalis_cli_server_abstractions import CliPluginEntryInfo
+from qodalis_cli_server_abstractions.config import CliConfigSettingDefinition, CliConfigValidation
+
+from .builder import CliTasksBuilder
+from .model import CATEGORIES, DEFAULT_STATUSES, LIMITS
+from .notifications import DEFAULT_NOTIFY_SETTINGS, NOTIFY_KINDS
+from .service import DEFAULT_TASKS_SETTINGS
+from .when import is_time_zone
+
+#: The plugin, for ``builder.add_plugin``.
+plugin = CliPluginEntryInfo(
+    id="tasks", package="qodalis-cli-server-plugin-tasks", title="Tasks", icon="✅",
+    requires={"users": "*", "databases": "*"}, optional={"jobs": "*"}, provides=["tasks"],
+)
+
+#: After the users, databases and jobs plugins whose accounts, database and scheduler it uses (and after flows, which adds to its My work).
+order = 65
+
+#: The setting of each kind of notification (the server's notifications have no per-person preferences, so a kind is on or off for everyone).
+NOTIFY_SETTING_KEYS = {"assigned": "notifyAssigned", "mentioned": "notifyMentioned", "comment": "notifyComments", "status": "notifyStatus", "due": "notifyDue", "overdue": "notifyOverdue"}
+_NOTIFY_LABELS = {
+    "assigned": ("Notify: assigned to you", "Tell a person when a task is assigned to them"),
+    "mentioned": ("Notify: mentioned", "Tell a person when a task or comment mentions them"),
+    "comment": ("Notify: comments", "Tell the assignees and watchers of a task about a new comment"),
+    "status": ("Notify: status changed", "Tell the watchers of a task when its status changes"),
+    "due": ("Notify: due tomorrow", "Put the tasks due tomorrow in the daily digest of their assignees (needs the jobs plugin)"),
+    "overdue": ("Notify: overdue", "Put the tasks that became overdue (the last 7 days) in the daily digest of their assignees (needs the jobs plugin)"),
+}
+
+
+def settings() -> list[CliConfigSettingDefinition]:
+    """Its settings (code options of the same keys are their defaults)."""
+    return [
+        CliConfigSettingDefinition(key="database", label="Database", description="The name of a database of the databases plugin that keeps projects and tasks; empty: in memory (lost on a restart)",
+                                   type="string", default="", requires_restart=True, validation=CliConfigValidation(max=64)),
+        CliConfigSettingDefinition(key="timeZone", label="Time zone", description="The IANA time zone (Europe/Chisinau) whose calendar days decide what is overdue, due today or this week, My work and the daily reminders (08:00 in this zone); empty: the time zone of the server",
+                                   type="string", default="", requires_restart=True, validation=CliConfigValidation(max=64)),
+        CliConfigSettingDefinition(key="allowProjectCreation", label="Who may create projects", description="everyone: every account with tasks:use; admins: only tasks:admin",
+                                   type="enum", default="everyone", validation=CliConfigValidation(options=["everyone", "admins"])),
+        CliConfigSettingDefinition(key="deletedTaskDays", label="Deleted task days", description="A deleted task is kept this many days, then removed for good by the daily cleanup",
+                                   type="number", default=30, validation=CliConfigValidation(min=1, max=3650)),
+        CliConfigSettingDefinition(key="defaultStatuses", label="Default statuses",
+                                   description="The statuses of a new project, in order: a list of { name, category (todo, active, done), color? }; it keeps at least one todo and one done status and at most 20",
+                                   type="json", default=[{"name": s["name"], "category": s["category"], "color": s["color"]} for s in DEFAULT_STATUSES]),
+        *[CliConfigSettingDefinition(key=NOTIFY_SETTING_KEYS[kind], label=_NOTIFY_LABELS[kind][0], description=_NOTIFY_LABELS[kind][1], type="boolean", default=DEFAULT_NOTIFY_SETTINGS[kind])
+          for kind in NOTIFY_KINDS],
+    ]
+
+
+async def create_plugin(context: Any) -> Any:
+    provider = await context.settings(title="Tasks", description="Projects, tasks, a board and My work", settings=settings())
+
+    def text(key: str) -> str:
+        return str(provider.value("settings", key) or "").strip()
+
+    def read_settings() -> dict[str, Any]:
+        days = provider.value("settings", "deletedTaskDays")
+        raw = provider.value("settings", "defaultStatuses")
+        if isinstance(raw, list):
+            statuses = [s for s in raw if isinstance(s, dict) and isinstance(s.get("name"), str) and s.get("category") in CATEGORIES][:LIMITS["statusesPerProject"]]
+        else:
+            statuses = DEFAULT_TASKS_SETTINGS["defaultStatuses"]
+        return {
+            "allowProjectCreation": "admins" if text("allowProjectCreation") == "admins" else "everyone",
+            "deletedTaskDays": days if isinstance(days, (int, float)) and not isinstance(days, bool) and days > 0 else 30,
+            "defaultStatuses": statuses or DEFAULT_TASKS_SETTINGS["defaultStatuses"],
+            "notify": {kind: provider.value("settings", NOTIFY_SETTING_KEYS[kind]) is not False for kind in NOTIFY_KINDS},
+        }
+
+    builder = CliTasksBuilder()
+    store = context.options.get("store")
+    database = text("database")
+    if store is not None:
+        builder.use_store(store)
+    elif database:
+        services = context.services
+        databases = context.options.get("databases") or (services.get("databases") if services.has("databases") else None)
+        if databases is None:
+            raise RuntimeError("the databases plugin is not loaded: add it (builder.add_plugin) before tasks, or empty the database setting")
+        prefix = context.options.get("table_prefix") or context.options.get("tablePrefix")
+        builder.use_database(databases, database, **({"table_prefix": str(prefix)} if prefix else {}))
+    else:
+        builder.use_memory()
+    time_zone = text("timeZone")
+    if time_zone:
+        if is_time_zone(time_zone):
+            builder.set_time_zone(time_zone)
+        else:
+            context.logger.warning("tasks: the time zone %s is not an IANA time zone: using the server's", time_zone)
+    builder.set_notifications(lambda: context.notifications).set_settings(read_settings).set_audit(context.audit).set_logger(context.logger)
+    scheduler = context.services.get("jobs.scheduler") if context.services.has("jobs.scheduler") else None
+    if scheduler is not None:
+        builder.set_scheduler(scheduler)
+    if context.options.get("background") is False:
+        builder.background(False)
+    configure = context.options.get("configure")
+    if callable(configure):
+        configure(builder)
+    result = builder.build()
+    result.set_services(context.services)
+    await result.start()
+    if callable(context.provide):
+        context.provide("tasks", result.service)
+    else:
+        context.services.set("tasks", result.service)
+    return result
