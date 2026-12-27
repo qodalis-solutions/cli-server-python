@@ -1574,9 +1574,7 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
         registry, executor,
         # ``config`` is served by the config_* tools, ``data`` by the data_* tools (the command's sub-commands are the same
         # operations) and a command that says ``expose_to_mcp = False`` (the tasks plugin's ``todo``) by its own tools
-        skip=lambda root: isinstance(root, CliConfigCommandProcessor)
-        or getattr(root, "served_by_mcp_tools", False) is True
-        or getattr(root, "expose_to_mcp", True) is False,
+        skip=lambda root: isinstance(root, CliConfigCommandProcessor) or getattr(root, "expose_to_mcp", True) is False,
     ))
     if mcp_options is not None and opts.cli_routes:
         mcp_tools.add_provider(NotificationsMcpToolProvider(notifications, notification_viewer), builtin=True)

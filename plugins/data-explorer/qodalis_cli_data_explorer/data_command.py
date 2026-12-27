@@ -973,7 +973,7 @@ class DataCommandProcessor(CliCommandProcessor):
     ]
     processors: Any = None
     #: The MCP endpoint offers these operations as the ``data_*`` tools, not once more as command tools (``data_saved_show``).
-    served_by_mcp_tools = True
+    expose_to_mcp = False
 
     def __init__(self, facade: Callable[[], Optional[DataExplorerFacade]]) -> None:
         self.processors = _leaves(facade)
