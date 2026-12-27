@@ -60,13 +60,13 @@ from .controllers import create_cli_router, create_cli_version_router
 from .console_modules import data_explorer_page, filesystem_page
 from .controllers.filesystem_controller import create_filesystem_router
 from .extensions import CliBuilder
+from .extensions.cli_builder import DATA_EXPLORER_FACADE_SERVICE, DATA_EXPLORER_POLICY_SERVICE, DATA_EXPLORER_SAVED_QUERIES_SERVICE
 from .filesystem import FileSystemPathValidator
 from .filesystem.event_publishing_provider import EventPublishingFileStorageProvider
 from .filesystem.filesystem_options import DEFAULT_MAX_UPLOAD_BYTES
 from .mcp import (
     CliMcpOptions,
     CommandsMcpToolProvider,
-    DataExplorerMcpToolProvider,
     FilesystemMcpToolProvider,
     McpGateMiddleware,
     McpToolRegistry,
@@ -964,6 +964,10 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
             wired["de_executor"] = DataExplorerExecutor(
                 wired["de_registry"],
                 audit=lambda: _data_explorer_audit_sink(server_ref[0] if server_ref else None),
+                # Read per use: the data-explorer plugin may load after the executor exists
+                confirmation_secret=lambda: (
+                    (builder.plugin_services.get(DATA_EXPLORER_POLICY_SERVICE) or {}).get("confirmation_secret") or None
+                ),
             )
         # Sources added later (a plugin loaded at runtime) join the served registry
         for reg in registrations[wired["de_count"]:]:
@@ -979,15 +983,31 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
 
         data_explorer_registry, data_explorer_executor = shared
         wired["de_routed"] = True
+        # The ``data`` command comes with the data explorer: no setup of its own
+        if registry.find_processor("data") is None:
+            from qodalis_cli_data_explorer.data_command import DataCommandProcessor
+
+            builder.add_processor(DataCommandProcessor(lambda: builder.plugin_services.get(DATA_EXPLORER_FACADE_SERVICE)))
+        from qodalis_cli_data_explorer import SavedQueriesOptions
+
+        saved_queries_options = SavedQueriesOptions(
+            store=lambda: builder.plugin_services.get(DATA_EXPLORER_SAVED_QUERIES_SERVICE),
+            audit=lambda: _data_explorer_audit_sink(server_ref[0] if server_ref else None),
+        )
         data_explorer_router = create_data_explorer_router(
             data_explorer_registry,
             data_explorer_executor,
             caller=lambda request: data_explorer_caller(
                 get_auth_context(request), remote_address(request, opts.shell.trust_proxy),
             ),
+            # The plugin entry shares the store; it is read per request (the plugin may load after the routes are made).
+            # The saved queries' audit entries go through the same sink as the queries'.
+            saved_queries=saved_queries_options,
         )
         if opts.cli_routes:
             app.include_router(data_explorer_router, prefix="/api/qcli/data-explorer")
+        from .mcp.data_explorer_tools import DataExplorerMcpToolProvider
+
         mcp_tools.add_provider(
             DataExplorerMcpToolProvider(
                 data_explorer_registry,
@@ -996,6 +1016,7 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
                     context.auth,
                     remote_address(context.request, opts.shell.trust_proxy) if context.request is not None else None,
                 ),
+                saved_queries=saved_queries_options,
             ),
             builtin=True,
         )
@@ -1009,6 +1030,32 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
         else:
             builder.plugin_services.set(DATA_EXPLORER_SERVICE, DataExplorerService(shared_data_explorer))
 
+    # The operations the ``data`` command calls (the MCP tools hold their own over the same registry and executor); the
+    # sources and the saved query store are read when it runs.  It runs as the caller of its request; on a protected
+    # server a request without one holds no permission at all.
+    if not builder.plugin_services.has(DATA_EXPLORER_FACADE_SERVICE):
+        try:
+            from qodalis_cli_data_explorer import DataExplorerFacade, DataExplorerFacadeOptions, SavedQueriesOptions
+        except ImportError:  # pragma: no cover - the data explorer package is optional
+            pass
+        else:
+            def current_data_caller() -> Any:
+                auth = command_auth.get()
+                caller = data_explorer_caller(auth)
+                if auth is None and server_ref and _requires_authentication(server_ref[0]):
+                    caller.has_permission = lambda _permission: False
+                return caller
+
+            builder.plugin_services.set(DATA_EXPLORER_FACADE_SERVICE, DataExplorerFacade(DataExplorerFacadeOptions(
+                registry=lambda: (shared_data_explorer() or (None, None))[0],
+                executor=lambda: (shared_data_explorer() or (None, None))[1],
+                saved_queries=SavedQueriesOptions(
+                    store=lambda: builder.plugin_services.get(DATA_EXPLORER_SAVED_QUERIES_SERVICE),
+                    audit=lambda: _data_explorer_audit_sink(server_ref[0] if server_ref else None),
+                ),
+                current_caller=current_data_caller,
+            )))
+
     wire_filesystem()
     wire_data_explorer()
     fs_provider = wired["fs"]
@@ -1016,7 +1063,9 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
 
     # The ``config`` command is served by the config_* tools instead
     mcp_tools.add_provider(CommandsMcpToolProvider(
-        registry, executor, skip=lambda root: isinstance(root, CliConfigCommandProcessor),
+        registry, executor,
+        # ``config`` is served by the config_* tools, ``data`` by the data_* tools (the command's sub-commands are the same operations)
+        skip=lambda root: isinstance(root, CliConfigCommandProcessor) or getattr(root, "served_by_mcp_tools", False) is True,
     ))
     if mcp_options is not None and opts.cli_routes:
         mcp_tools.add_provider(NotificationsMcpToolProvider(notifications, notification_viewer), builtin=True)
@@ -1155,6 +1204,7 @@ def data_explorer_caller(auth: Any, remote: str | None = None) -> Any:
         user_name=getattr(auth, "user_name", None) or getattr(user, "name", None),
         remote_address=remote,
         has_permission=(lambda p: auth_can(auth, p)) if auth is not None else None,
+        token_id=getattr(getattr(auth, "api_token", None), "id", None),
     )
 
 
@@ -1171,7 +1221,7 @@ def _data_explorer_audit_sink(server: Any) -> Any:
         await plugin.log(AuditEntry(
             event=entry.event,
             username=entry.user_name,
-            details=str(entry.metadata.get("source", "")),
+            details=str(entry.metadata.get("source") or entry.metadata.get("name") or ""),
             actor=entry.user_name,
             metadata=entry.metadata,
             user_id=entry.user_id or None,

@@ -55,6 +55,12 @@ def _permission_name(entry: Any) -> Any:
 #: The service the data explorer plugin's entry sets: rules every source added after it follows.
 DATA_EXPLORER_POLICY_SERVICE = "data-explorer.policy"
 
+#: The service the server shares the data explorer's operations as (the ``data`` command and the MCP tools call them).
+DATA_EXPLORER_FACADE_SERVICE = "data-explorer.facade"
+
+#: The service the data explorer plugin's entry shares the saved query store as (absent when saved queries are off).
+DATA_EXPLORER_SAVED_QUERIES_SERVICE = "data-explorer.saved-queries"
+
 
 def apply_data_explorer_policy(options: Any, policy: Any) -> Any:
     """A source's options under the data explorer's rules (``{force_read_only, max_rows, rate_limit}``)."""

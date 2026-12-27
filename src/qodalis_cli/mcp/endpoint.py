@@ -6,6 +6,7 @@ and notifications."""
 
 from __future__ import annotations
 
+import asyncio
 import hmac
 import json
 import logging
@@ -95,6 +96,41 @@ async def _send_json(send: Any, status: int, body: dict, headers: list | None = 
         ],
     })
     await send({"type": "http.response.body", "body": payload})
+
+
+#: Most bytes of an MCP request body (the Node server's ``express.json`` limit).
+MAX_BODY_BYTES = 1024 * 1024
+
+
+class _BodyTooLarge(Exception):
+    """The request body passed :data:`MAX_BODY_BYTES`."""
+
+
+async def _read_limited(request: Request, limit: int) -> bytes:
+    """The request body, refused as soon as it passes ``limit`` bytes."""
+    declared = request.headers.get("content-length")
+    if declared is not None and declared.isdigit() and int(declared) > limit:
+        raise _BodyTooLarge()
+    chunks: list[bytes] = []
+    size = 0
+    async for chunk in request.stream():
+        size += len(chunk)
+        if size > limit:
+            raise _BodyTooLarge()
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
+async def _watch_disconnect(request: Request, signal: asyncio.Event) -> None:
+    """Sets ``signal`` when the client closes the connection."""
+    try:
+        while True:
+            message = await request.receive()
+            if message.get("type") == "http.disconnect":
+                signal.set()
+                return
+    except Exception:  # noqa: BLE001 - the connection is gone either way
+        signal.set()
 
 
 def create_mcp_router(
@@ -199,8 +235,12 @@ def create_mcp_router(
                 )
 
         try:
-            message = json.loads(await request.body())
-        except (ValueError, UnicodeDecodeError):
+            raw = await _read_limited(request, MAX_BODY_BYTES)
+        except _BodyTooLarge:
+            return JSONResponse({"error": "request body too large"}, status_code=413)
+        try:
+            message = json.loads(raw)
+        except (ValueError, UnicodeDecodeError, RecursionError):
             return _rpc_error(None, PARSE_ERROR, "Parse error")
 
         if not isinstance(message, dict):
@@ -220,10 +260,15 @@ def create_mcp_router(
             params = {}
         if not isinstance(params, dict):
             return _rpc_error(id_, INVALID_PARAMS, "Invalid params: 'params' must be an object")
+        # A client that goes away stops the tool's query: the signal is set when the connection closes
+        signal = asyncio.Event()
+        watcher = asyncio.get_running_loop().create_task(_watch_disconnect(request, signal))
         try:
-            result = await dispatch(method, params, McpCallContext(auth=auth, request=request))
+            result = await dispatch(method, params, McpCallContext(auth=auth, request=request, signal=signal))
         except _RpcError as exc:
             return _rpc_error(id_, exc.code, exc.message)
+        finally:
+            watcher.cancel()
         return JSONResponse({"jsonrpc": "2.0", "id": id_, "result": result})
 
     return router

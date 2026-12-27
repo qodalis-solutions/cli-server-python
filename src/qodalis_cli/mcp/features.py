@@ -1,4 +1,4 @@
-"""Built-in feature tools: ``server_info``, filesystem and data explorer.
+"""Built-in feature tools: ``server_info`` and filesystem (the data explorer tools are in ``data_explorer_tools``).
 
 Each reuses the same service as the matching HTTP route (the file storage
 provider with its path whitelist, the data-explorer executor with its
@@ -221,89 +221,10 @@ def _plain(value: Any) -> Any:
     return getattr(value, "value", value)
 
 
-class DataExplorerMcpToolProvider:
-    """``data_*`` tools over the data-explorer registry and executor."""
+def __getattr__(name: str) -> Any:
+    """``DataExplorerMcpToolProvider`` lives in its own module, loaded on first use: it needs the data explorer package, which is optional."""
+    if name == "DataExplorerMcpToolProvider":
+        from .data_explorer_tools import DataExplorerMcpToolProvider
 
-    mcp_tier = TIER_BUILTIN
-    name = "data-explorer"
-
-    def __init__(
-        self,
-        registry: Any,
-        executor: Any,
-        caller: Callable[[McpCallContext], Any] | None = None,
-    ) -> None:
-        self.registry = registry
-        self.executor = executor
-        #: Who makes a call (the source's permissions, rate limit and audit apply to it).
-        self.caller = caller or (lambda _context: None)
-
-    def get_tools(self, context: McpCallContext) -> list[McpTool]:
-        registry, executor, caller_of = self.registry, self.executor, self.caller
-        from qodalis_cli_data_explorer import filter_schema, missing_permissions, result_to_dict
-
-        async def data_sources(args: dict[str, Any], ctx: McpCallContext) -> McpToolResult:
-            sources = json.loads(json.dumps(_camel_keys(registry.get_sources(caller_of(ctx))), default=_plain))
-            lines = [f"{s.get('name')}: {s.get('description', '')} ({s.get('language')})" for s in sources]
-            return McpToolResult(text="\n".join(lines), structured={"sources": sources})
-
-        async def data_schema(args: dict[str, Any], ctx: McpCallContext) -> McpToolResult:
-            entry = registry.get(args["source"])
-            if entry is None:
-                return McpToolResult.error(f"Unknown data source: '{args['source']}'")
-            provider, options = entry
-            missing = missing_permissions(getattr(options, "required_permissions", None), caller_of(ctx))
-            if missing:
-                return McpToolResult.error(f"forbidden: missing permission {', '.join(missing)}")
-            schema = await provider.get_schema_async(options)
-            if schema is None:
-                return McpToolResult.error("Schema introspection is not supported by this data source.")
-            data = _camel_keys(asdict(filter_schema(schema, options)), max_depth=3)
-            lines = []
-            for table in data.get("tables", []):
-                cols = ", ".join(f"{c['name']} {c['type']}" for c in table.get("columns", []))
-                lines.append(f"{table['name']} ({table['type']}): {cols}")
-            return McpToolResult(text="\n".join(lines), structured=data)
-
-        async def data_query(args: dict[str, Any], ctx: McpCallContext) -> McpToolResult:
-            result = await executor.execute_async({
-                "source": args["source"],
-                "query": args["query"],
-                "parameters": args.get("parameters"),
-            }, caller_of(ctx))
-            data = json.loads(json.dumps(_camel_keys(result_to_dict(result)), default=_plain))
-            if not result.success:
-                return McpToolResult(text=result.error or "query failed", structured=data, is_error=True)
-            columns = list(result.columns or [])
-            rows = result.rows or []
-            lines: list[str] = []
-            if rows and isinstance(rows[0], dict):
-                columns = columns or list(rows[0].keys())
-                lines.append(" | ".join(columns))
-                lines.extend(" | ".join(str(r.get(c, "")) for c in columns) for r in rows)  # type: ignore[union-attr]
-            elif columns or rows:
-                if columns:
-                    lines.append(" | ".join(columns))
-                lines.extend(" | ".join(str(c) for c in r) for r in rows)  # type: ignore[union-attr]
-            lines.append(f"({result.row_count} row{'s' if result.row_count != 1 else ''}"
-                         f"{', truncated' if result.truncated else ''})")
-            return McpToolResult(text="\n".join(lines), structured=data)
-
-        source = {"type": "string", "description": "Data source name (see data_sources)"}
-        return [
-            McpTool("data_sources", "List the data-explorer sources", object_schema(),
-                    _guard(data_sources), ["data:query"], dict(READ_ONLY)),
-            McpTool("data_schema", "Tables and columns of a data source",
-                    object_schema({"source": source}, ["source"]),
-                    _guard(data_schema), ["data:query"], dict(READ_ONLY)),
-            McpTool(
-                "data_query",
-                "Run a query against a data source",
-                object_schema({
-                    "source": source,
-                    "query": {"type": "string", "description": "Query in the source's language"},
-                    "parameters": {"type": "object", "description": "Query parameters"},
-                }, ["source", "query"]),
-                _guard(data_query), ["data:query"],
-            ),
-        ]
+        return DataExplorerMcpToolProvider
+    raise AttributeError(name)

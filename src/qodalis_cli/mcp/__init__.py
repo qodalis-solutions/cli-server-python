@@ -16,7 +16,6 @@ from .core import (
 )
 from .endpoint import MCP_PATH, SUPPORTED_PROTOCOL_VERSIONS, McpGateMiddleware, create_mcp_router
 from .features import (
-    DataExplorerMcpToolProvider,
     FilesystemMcpToolProvider,
     ServerInfoMcpToolProvider,
 )
@@ -43,3 +42,11 @@ __all__ = [
     "resolve_mcp_options",
     "validate_arguments",
 ]
+
+
+def __getattr__(name: str):  # the data explorer package is optional: its provider loads on first use
+    if name == "DataExplorerMcpToolProvider":
+        from .data_explorer_tools import DataExplorerMcpToolProvider
+
+        return DataExplorerMcpToolProvider
+    raise AttributeError(name)
