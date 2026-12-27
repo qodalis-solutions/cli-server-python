@@ -48,3 +48,6 @@ plugins/portal/qodalis_cli_portal/site/
 
 # Console plugins installed from the marketplace (admin plugin, default dir) and the rest of the data directory
 qcli-data/
+
+# SQLite file the demo and its tests seed in the working directory
+demo.db
