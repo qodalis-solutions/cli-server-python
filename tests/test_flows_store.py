@@ -1359,3 +1359,25 @@ async def test_insert_event_waits_replaces_the_visit_and_delete_event_waits_drop
     assert [w["id"] for w in await store.event_waits_of_types(types)] == ["o"]
     await store.delete_event_waits(run_id="r1")
     assert await store.event_waits_of_types(types) == []
+
+
+async def test_the_last_trigger_error_is_stored_once_a_minute_cleared_and_is_no_edit(store):
+    a = flow(name="a", enabled=True, publishedVersion=1)
+    await store.insert_flow(a)
+    before = await store.get_flow(a["id"])
+    assert not before.get("lastTriggerError")
+    assert (await store.list_trigger_flows())[0]["hasTriggerError"] is False
+    assert await store.record_trigger_error(a["id"], {"message": "one", "code": "forbidden", "at": "2026-12-28T10:00:00.000Z"}, 60_000) is True
+    assert await store.record_trigger_error(a["id"], {"message": "two", "at": "2026-12-28T10:00:30.000Z"}, 60_000) is False
+    assert await store.record_trigger_error("nope", {"message": "x", "at": "2026-12-28T10:00:30.000Z"}, 60_000) is False
+    assert await store.record_trigger_error(a["id"], {"message": "three", "at": "2026-12-28T10:01:00.000Z"}, 60_000) is True
+    after = await store.get_flow(a["id"])
+    assert after["lastTriggerError"] == {"message": "three", "at": "2026-12-28T10:01:00.000Z"}
+    for key in ("updatedAt", "updatedBy", "draftRevision", "publishedVersion", "hasDraftChanges", "draft"):
+        assert after[key] == before[key], key
+    assert (await store.list_trigger_flows())[0]["hasTriggerError"] is True
+    assert await store.update_flow({**after, "title": "Renamed"}, after["draftRevision"]) is True
+    assert (await store.get_flow(a["id"]))["lastTriggerError"]["message"] == "three"
+    assert await store.clear_trigger_error([a["id"], "nope"]) == 1
+    assert await store.clear_trigger_error([a["id"]]) == 0
+    assert not (await store.get_flow(a["id"])).get("lastTriggerError")
