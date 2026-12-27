@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "qodalis-cli-server-plugin-messaging"
-version = "1.0.0b58"
+version = "1.0.0b59"
 description = "Messaging for Qodalis CLI servers — email, push and chat through provider plugins: queued, retried delivery with failover, templates, suppression, a delivery log, webhooks, terminal, MCP and the Console"
 readme = "README.md"
 license = "MIT"
@@ -24,7 +24,7 @@ classifiers = [
     "Programming Language :: Python :: 3.13",
 ]
 dependencies = [
-    "qodalis-cli-server-abstractions>=1.0.0b17",
+    "qodalis-cli-server-abstractions>=1.0.0b59",
     "fastapi>=0.100.0",
     # The providers' HTTP client (the webhook provider; injectable, tests use httpx.MockTransport)
     "httpx>=0.24",

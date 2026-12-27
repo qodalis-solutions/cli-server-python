@@ -78,7 +78,8 @@ jobs:
       - name: Embed the Console pages
         run: |
           for pair in jobs:jobs:qodalis_cli_jobs audit:audit:qodalis_cli_audit weather:weather:qodalis_cli_weather \
-                      docker:docker:qodalis_cli_docker filesystem:filesystem:qodalis_cli_filesystem data-explorer:data-explorer:qodalis_cli_data_explorer; do
+                      docker:docker:qodalis_cli_docker filesystem:filesystem:qodalis_cli_filesystem data-explorer:data-explorer:qodalis_cli_data_explorer \
+                      flows:flows:qodalis_cli_flows tasks:tasks:qodalis_cli_tasks; do
             IFS=: read -r plugin module package <<< "$pair"
             npm install --no-save --no-package-lock --ignore-scripts --prefix plugins/$plugin @qodalis/console-module-$module
             python plugins/$plugin/scripts/copy_console.py
@@ -389,9 +390,15 @@ jobs:
           attestations: false
 
       - name: Build flows plugin
-        run: python -m build plugins/flows/ --outdir dist-plugin-flows/
+        run: |
+          python -m build plugins/flows/ --outdir dist-plugin-flows/
+          python -m zipfile -l dist-plugin-flows/*.whl | grep -q "qodalis_cli_flows/console/extension.js"
 
+      # PyPI limits how many new projects an account creates a day: a refusal must not
+      # stop the packages that already exist (the last step fails the run instead)
       - name: Publish flows plugin to PyPI
+        id: publish-flows
+        continue-on-error: true
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           password: ${{ secrets.PYPI_TOKEN }}
@@ -401,9 +408,15 @@ jobs:
           attestations: false
 
       - name: Build tasks plugin
-        run: python -m build plugins/tasks/ --outdir dist-plugin-tasks/
+        run: |
+          python -m build plugins/tasks/ --outdir dist-plugin-tasks/
+          python -m zipfile -l dist-plugin-tasks/*.whl | grep -q "qodalis_cli_tasks/console/extension.js"
 
+      # PyPI limits how many new projects an account creates a day: a refusal must not
+      # stop the packages that already exist (the last step fails the run instead)
       - name: Publish tasks plugin to PyPI
+        id: publish-tasks
+        continue-on-error: true
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           password: ${{ secrets.PYPI_TOKEN }}
@@ -420,7 +433,11 @@ jobs:
           done
           python -m zipfile -l dist-plugins/qodalis_cli_server_plugin_data_explorer-*.whl | grep -q "qodalis_cli_data_explorer/console/extension.js"
 
+      # PyPI limits how many new projects an account creates a day: a refusal must not
+      # stop the packages that already exist (the last step fails the run instead)
       - name: Publish aws, public API, docs, config-redis, events, cache-redis and data explorer plugins to PyPI
+        id: publish-plugins
+        continue-on-error: true
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           password: ${{ secrets.PYPI_TOKEN }}
@@ -477,9 +494,9 @@ jobs:
           attestations: false
 
       - name: Fail if PyPI refused a new package
-        if: steps.publish-fcm.outcome == 'failure' || steps.publish-telegram.outcome == 'failure'
+        if: steps.publish-fcm.outcome == 'failure' || steps.publish-telegram.outcome == 'failure' || steps.publish-flows.outcome == 'failure' || steps.publish-tasks.outcome == 'failure' || steps.publish-plugins.outcome == 'failure'
         run: |
-          echo "::error::PyPI refused messaging-fcm or messaging-telegram (often 429: too many new projects); re-run the failed job later"
+          echo "::error::PyPI refused a new package (messaging-fcm, messaging-telegram, flows, tasks, events-database, events-rabbitmq or cache-redis; often 429: too many new projects); re-run the failed job later"
           exit 1
 
   docker:

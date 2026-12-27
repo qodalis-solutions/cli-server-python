@@ -4,9 +4,11 @@ Notable changes to the Python CLI server packages (`qodalis-cli-server`, `qodali
 `qodalis-cli-server-plugin-*`). Every package shares one version with the .NET and Node servers (`1.0.0b19` is
 PEP 440 for `1.0.0-beta.19`).
 
-## Unreleased
+## 1.0.0b59
 
-The coming version. Plain summary first, then the changes that need action from whoever runs a server, then the details by change.
+Flows, events and a shared cache for servers that run in several copies, and a new Tasks plugin. The new plugin **flows** (automations of triggers, conditions and actions drawn as a graph, with a Console page) and the plugin **tasks** (projects with a board, tasks with people, comments and a history, My work, terminal commands, MCP tools and flow steps) are published for the first time, with the event transports `events-database` and `events-rabbitmq` and the Redis cache `cache-redis`. The server has declared events with audiences and schemas, event groups as queues, one cache for every feature and a view of every running copy. The Console pages of flows and tasks are bundled in their packages (Console 1.0.0-beta.49). Read the changes that need action before you update.
+
+**New packages on PyPI at this version:** `qodalis-cli-server-plugin-flows`, `qodalis-cli-server-plugin-tasks`, `qodalis-cli-server-plugin-events-database`, `qodalis-cli-server-plugin-events-rabbitmq` and `qodalis-cli-server-plugin-cache-redis`. Most packages now require `qodalis-cli-server-abstractions>=1.0.0b59` (the core, `admin`, `audit`, `cache-redis`, `config-redis`, `content`, `data-explorer`, `databases`, `docker`, `events-database`, `events-rabbitmq`, `filesystem`, `flows`, `identity`, `jobs`, `messaging`, `public-api`, `reports`, `tasks`, `users` and `weather`), and the two events plugins `qodalis-cli-server-plugin-databases>=1.0.0b59`: install the same version of every `qodalis-cli-server*` package you use.
 
 ### Tasks plugin
 

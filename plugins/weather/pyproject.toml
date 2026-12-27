@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "qodalis-cli-server-plugin-weather"
-version = "1.0.0b58"
+version = "1.0.0b59"
 description = "Weather commands, API and Console page plugin for Qodalis CLI servers"
 readme = "README.md"
 license = "MIT"
@@ -24,7 +24,7 @@ classifiers = [
     "Programming Language :: Python :: 3.13",
 ]
 dependencies = [
-    "qodalis-cli-server-abstractions>=1.0.0b7",
+    "qodalis-cli-server-abstractions>=1.0.0b59",
     "fastapi>=0.100.0",
     # FastAPI 0.165.x depends on opentelemetry-api>=1.44.0 without an upper bound and calls
     # opentelemetry._logs.get_logger("fastapi", __version__, provider, ...) positionally;

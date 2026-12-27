@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "qodalis-cli-server-plugin-events-rabbitmq"
-version = "1.0.0b58"
+version = "1.0.0b59"
 description = "Events over RabbitMQ for Qodalis CLI servers: signed CloudEvents, broadcast between copies and delivery groups with retry queues and dead letters in the broker"
 readme = "README.md"
 license = "MIT"
@@ -24,8 +24,8 @@ classifiers = [
     "Programming Language :: Python :: 3.13",
 ]
 dependencies = [
-    "qodalis-cli-server-abstractions>=1.0.0b31",
-    "qodalis-cli-server-plugin-databases>=1.0.0b29",
+    "qodalis-cli-server-abstractions>=1.0.0b59",
+    "qodalis-cli-server-plugin-databases>=1.0.0b59",
     "aio-pika>=9",
     "fastapi>=0.100",
 ]

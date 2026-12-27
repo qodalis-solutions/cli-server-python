@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "qodalis-cli-server-plugin-data-explorer"
-version = "1.0.0b58"
+version = "1.0.0b59"
 description = "Data Explorer plugin for Qodalis CLI servers"
 readme = "README.md"
 license = "MIT"
@@ -24,7 +24,7 @@ classifiers = [
     "Programming Language :: Python :: 3.13",
 ]
 dependencies = [
-    "qodalis-cli-server-abstractions>=1.0.0b58",
+    "qodalis-cli-server-abstractions>=1.0.0b59",
 ]
 
 [project.entry-points."qodalis_cli.plugins"]

@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "qodalis-cli-server-plugin-content"
-version = "1.0.0b58"
+version = "1.0.0b59"
 description = "Content for Qodalis CLI servers — articles and news links with slugs, scheduling, categories, tags and revisions, feed importers, moderated comments, a public API with RSS/Atom feeds and a sitemap, terminal, MCP and the Console"
 readme = "README.md"
 license = "MIT"
@@ -24,7 +24,7 @@ classifiers = [
     "Programming Language :: Python :: 3.13",
 ]
 dependencies = [
-    "qodalis-cli-server-abstractions>=1.0.0b17",
+    "qodalis-cli-server-abstractions>=1.0.0b59",
     "fastapi>=0.100.0",
     # See the databases plugin: FastAPI 0.165.x with opentelemetry-api>=1.46 raises TypeError on every request.
     "opentelemetry-api<1.46",
