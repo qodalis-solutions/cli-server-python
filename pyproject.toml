@@ -55,6 +55,7 @@ test = [
 testpaths = ["tests"]
 asyncio_mode = "auto"
 markers = [
+    "real_hashing: the test checks the production PBKDF2 round count (the others hash with 1,000 rounds)",
     "slow: the hostile-input timing tests of the data explorer policy (a few minutes); CI runs them, `pytest -m \"not slow\"` skips them",
 ]
 

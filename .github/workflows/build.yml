@@ -50,4 +50,4 @@ jobs:
           pip install -e ".[test]"
 
       - name: Test
-        run: pytest tests/ plugins/aws/tests/ plugins/config-redis/tests/ -v
+        run: pytest tests/ plugins/aws/tests/ plugins/config-redis/tests/ -q
