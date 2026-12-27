@@ -387,12 +387,12 @@ class _Show(_TodoProcessor):
             {"key": "Assignees", "value": _people(task["assignees"])},
             {"key": "Reporter", "value": reporter["name"] if reporter else ""},
             {"key": "Labels", "value": ", ".join(lb["name"] for lb in task["labels"])},
-            {"key": "Due", "value": {"value": due, "type": "datetime"} if due else ""},
+            {"key": "Due", "value": due, "type": "datetime"} if due else {"key": "Due", "value": ""},
             {"key": "Parent", "value": task.get("parentRef") or ""},
             {"key": "Subtasks", "value": str(task["subtaskCount"])},
             {"key": "Watching", "value": "yes" if task.get("watching") else "no"},
-            {"key": "Created", "value": {"value": task["createdAt"], "type": "datetime"}},
-            {"key": "Updated", "value": {"value": task["updatedAt"], "type": "datetime"}},
+            {"key": "Created", "value": task["createdAt"], "type": "datetime"},
+            {"key": "Updated", "value": task["updatedAt"], "type": "datetime"},
         ])
         if task.get("description"):
             out.text(task["description"])

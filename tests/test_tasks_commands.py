@@ -157,6 +157,21 @@ class TestTodoCommands:
             plain = run_command(w.client, w.cli, "todo ls --all", w.tokens["ann"]).plain
             assert "RB-1" in plain and "Alpha" in plain
 
+    def test_show_emits_the_datetime_entries_of_node_flat_as_key_value_entries(self, store):
+        # Node sends {key, value: "<iso>", type: "datetime"} (and {key, value: ""} without a date); a nested {value: {value, type}} renders as [object Object]
+        with start(store) as w:
+            make_task(w, "ann", "RB", title="Alpha", dueAt="2026-12-30")
+            make_task(w, "ann", "RB", title="Beta")
+            alpha = w.api("get", "/tasks/RB-1", "ann").json()
+            beta = w.api("get", "/tasks/RB-2", "ann").json()
+            with_due = {e["key"]: e for e in run(w, "todo show RB-1").body["outputs"][1]["entries"]}
+            assert with_due["Created"] == {"key": "Created", "value": alpha["createdAt"], "type": "datetime"}
+            assert with_due["Updated"] == {"key": "Updated", "value": alpha["updatedAt"], "type": "datetime"}
+            assert with_due["Due"] == {"key": "Due", "value": alpha["dueAt"], "type": "datetime"}
+            without_due = {e["key"]: e for e in run(w, "todo show RB-2").body["outputs"][1]["entries"]}
+            assert without_due["Created"] == {"key": "Created", "value": beta["createdAt"], "type": "datetime"}
+            assert without_due["Due"] == {"key": "Due", "value": ""}
+
     def test_ls_filters_and_pages(self, store):
         with start(store, clock_at("2026-12-27T10:00:00.000Z")) as w:
             bug = w.api("post", "/projects/RB/labels", "ann", {"name": "Bug"}).json()["id"]
