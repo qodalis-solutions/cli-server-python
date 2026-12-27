@@ -64,6 +64,7 @@ from demo_reports import DEMO_REPORTS, RestJsonProvider, demo_signups, rest_sour
 
 from qodalis_cli_weather import plugin as weather_plugin
 from plugins.aws.qodalis_cli_aws import AwsModule
+from qodalis_cli_data_explorer import plugin as data_explorer_plugin
 from qodalis_cli_data_explorer_sql import SqlDataExplorerProvider
 from qodalis_cli_data_explorer_postgres import PostgresDataExplorerProvider
 from qodalis_cli_data_explorer_mysql import MysqlDataExplorerProvider
@@ -206,6 +207,7 @@ def create_demo_server():  # noqa: ANN201
             .add_module(DemoModule()) \
             .add_processor(CliHttpCommandProcessor()) \
             .add_plugin(weather_plugin) \
+            .add_plugin(data_explorer_plugin) \
             .add_module(AwsModule()) \
             .add_data_explorer_provider(
                 SqlDataExplorerProvider(DEMO_SQLITE),
@@ -232,6 +234,8 @@ def create_demo_server():  # noqa: ANN201
         # -----------------------------------------------------------
         # Data Explorer — MongoDB Provider
         # -----------------------------------------------------------
+        # QCLI_DEMO_DATA_WRITABLE=true lets the external demo sources below change data (writes and their confirmation step).
+        demo_writable = os.environ.get("QCLI_DEMO_DATA_WRITABLE") == "true"
         mongo_conn = os.environ.get("MONGO_CONNECTION_STRING")
         if mongo_conn:
             from qodalis_cli_data_explorer_mongo import MongoDataExplorerProvider
@@ -239,6 +243,7 @@ def create_demo_server():  # noqa: ANN201
                 MongoDataExplorerProvider(mongo_conn, "demo"),
                 DataExplorerProviderOptions(
                     name="demo-mongo",
+                    read_only=not demo_writable,
                     description="Demo MongoDB database",
                     language=DataExplorerLanguage.JSON,
                     default_output_format=DataExplorerOutputFormat.JSON,
@@ -258,11 +263,31 @@ def create_demo_server():  # noqa: ANN201
                 PostgresDataExplorerProvider(pg_conn),
                 DataExplorerProviderOptions(
                     name="demo-postgres",
+                    read_only=not demo_writable,
+                    dialect="postgres",
                     description="Demo PostgreSQL database",
                     language=DataExplorerLanguage.SQL,
                     default_output_format=DataExplorerOutputFormat.TABLE,
                 ),
             )
+
+            # The same database with masked columns, to show a restricted source.  QCLI_DEMO_MASKING picks the mode
+            # (strict, results, off).
+            demo_masking = os.environ.get("QCLI_DEMO_MASKING")
+            if demo_masking in ("strict", "results", "off"):
+                builder.add_data_explorer_provider(
+                    PostgresDataExplorerProvider(pg_conn),
+                    DataExplorerProviderOptions(
+                        name="demo-postgres-masked",
+                        read_only=True,
+                        dialect="postgres",
+                        description="Demo PostgreSQL database with masked columns",
+                        language=DataExplorerLanguage.SQL,
+                        default_output_format=DataExplorerOutputFormat.TABLE,
+                        mask_columns=["email", "*phone*"],
+                        masking=demo_masking,
+                    ),
+                )
 
         # -----------------------------------------------------------
         # Data Explorer — MySQL Provider
@@ -273,6 +298,8 @@ def create_demo_server():  # noqa: ANN201
                 MysqlDataExplorerProvider(mysql_conn),
                 DataExplorerProviderOptions(
                     name="demo-mysql",
+                    read_only=not demo_writable,
+                    dialect="mysql",
                     description="Demo MySQL database",
                     language=DataExplorerLanguage.SQL,
                     default_output_format=DataExplorerOutputFormat.TABLE,
@@ -288,6 +315,8 @@ def create_demo_server():  # noqa: ANN201
                 MssqlDataExplorerProvider(mssql_conn),
                 DataExplorerProviderOptions(
                     name="demo-mssql",
+                    read_only=not demo_writable,
+                    dialect="mssql",
                     description="Demo MS SQL Server database",
                     language=DataExplorerLanguage.SQL,
                     default_output_format=DataExplorerOutputFormat.TABLE,
@@ -303,6 +332,7 @@ def create_demo_server():  # noqa: ANN201
                 RedisDataExplorerProvider(redis_conn),
                 DataExplorerProviderOptions(
                     name="demo-redis",
+                    read_only=not demo_writable,
                     description="Demo Redis instance",
                     language=DataExplorerLanguage.REDIS,
                     default_output_format=DataExplorerOutputFormat.TABLE,
@@ -318,6 +348,7 @@ def create_demo_server():  # noqa: ANN201
                 ElasticsearchDataExplorerProvider(es_node),
                 DataExplorerProviderOptions(
                     name="demo-elasticsearch",
+                    read_only=not demo_writable,
                     description="Demo Elasticsearch cluster",
                     language=DataExplorerLanguage.ELASTICSEARCH,
                     default_output_format=DataExplorerOutputFormat.JSON,
