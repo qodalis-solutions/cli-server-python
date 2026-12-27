@@ -223,8 +223,58 @@ conflict when someone changed the task meanwhile, and `tasks_move` takes `before
 
 `service.my_work.register({"source": ..., "kinds": [...], "list": ..., "count": ...})` on the shared service `tasks` (`context.services.get("tasks")`, or
 `builder.plugin_services` of the server) adds kinds to **My work** and to its count. A provider that takes longer than 2 seconds
-(or fails) is named in `unavailable` and the rest still answers.
+(or fails) is named in `unavailable` and the rest still answers. A provider may name `invalidate_on`, event types that change its counts:
+the cached My work counts are dropped when one is published.
+
+## Flows
+
+With the flows plugin mounted (in either order; neither imports the other) the plugin adds steps and a trigger to flows, and flows adds
+**Approvals** to My work. Without the other plugin nothing is registered and nothing changes.
+
+- **A flow acts as itself.** A step is a caller of kind `flow`: it holds the permissions the flow was granted (without `tasks:use` it fails
+  `forbidden`, `requires tasks:use`) and sees a project only when it is a **member of kind `flow`** (subject id = the flow's id, role
+  `viewer`, `member` or `admin`; a public project is not open to it, `tasks:admin` granted to the flow is). A viewer flow reads and waits, it does not
+  write; a project the flow cannot see is 404 `not_found`. A project admin adds a flow in the members list (`PUT /projects/{key}/members`
+  with `{"kind": "flow", "subjectId": <flow id>, "role": ...}`; the answer names it); adding one needs the flow to exist and the person to hold `flows:read`
+  (a flow already in the list stays when someone else saves it), the picker is `GET /api/v1/qcli/flows?q=` (flows the person may read), and a
+  project keeps at least one admin that is a person or a group. A deleted flow is removed from every project (`flow:deleted`).
+- **What shows.** Reporter, comment author and the actor of the history read `Flow: <name>` (the id kept is `flow:<flowId>`; a flow that no
+  longer exists reads `Flow: (deleted)`). A task made by a step has `source: flows` and `sourceRef: <run id>` (a body's own `source` is ignored),
+  and the events of a step carry `actor: {id, name, flowId, runId}`, `correlationId` of the run and `hops` one more than the run's.
+- **Steps** (group Tasks, they need `tasks:use` in the flow's permissions; every text takes templates; a failure leaves the step with the
+  code of the cause, so `on_error` and retries apply; names are matched as the commands do):
+
+  | Step | Settings | Output |
+  |---|---|---|
+  | `tasks.create` | `project`\*, `title`\*, `description`, `status` (name), `priority`, `assignees`, `labels` (names), `due`, `start`, `parent` | the task (`ref`, `id`, `status`, ...) |
+  | `tasks.update` | `ref`\*, `title`, `description`, `priority`, `due`, `clearDue`, `start`, `clearStart`, `assignees`, `addAssignees`, `removeAssignees`, `addLabels`, `removeLabels` | the task |
+  | `tasks.move` | `ref`\*, `status`\* (name) | the task |
+  | `tasks.comment` | `ref`\*, `body`\* | the comment (`id`, `author`, `body`, `ref`) |
+  | `tasks.wait` | `ref`\*, `status` or `category` (default `done`), `timeout` (default 7 days, longest 30 days) | the task; ports `out`, `timeout`, `deleted` |
+
+  `due` and `start` take the words of section "Due dates"; people are account ids or user names (`@name` too). Error codes: `not_found`, `forbidden`,
+  `invalid_field` (also an unknown status or label name), `invalid_request` (`tasks.update` with nothing to change), `project_archived`, `conflict`,
+  `config_error`, `limit_reached`, `aborted`. `tasks.update` and `tasks.move` write on the task's current version and try once more on a version
+  conflict; the second conflict fails with `conflict`.
+- **`tasks.wait` does not poll.** It registers waits for `task:moved`, `task:updated` and `task:deleted` of the task (rows of the flows
+  plugin's event waits: they survive a restart and any copy delivers). On each event the task is read again as the flow: reached the status (by
+  name) or the category: `out`; gone or no longer visible: `deleted`; else it keeps waiting. A task already there leaves by `out` at once.
+- **`trigger.task`.** `on` (one or more of `created`, `moved`, `commented`), `project`\* (key), and for `moved` `toStatus` (name) or
+  `toCategory` (not both). It fires only when the flow is a **member** of the project, for a comment that was added (not edited or deleted), and the
+  run's input is `{event, task, comment?, actor: {id, name, kind: "user" | "flow", flowId?, runId?}}` (also `trigger.input`). **No
+  self-trigger:** a change made by a step of the flow never starts that flow; another flow's change does. **Depth:** the event carries
+  `hops`; events at depth 5 or more start nothing (the sixth link of a chain of flows is dropped and counted in the flows plugin's drops).
+  The pure rules (filter matching, self-trigger, depth, wait resolution) are the shared vectors `2026-12-27-tasks-flows-vectors.json`.
+- **Approvals** are a My work kind (`approval`, source `flows`): one item per open flow task the person may act on, with `totals.approval` and in
+  `total`; acting on one is in flows' own page and routes. `GET /my-work/count` drops its cached answer on the flows events that open or close a
+  task. Without the flows plugin `kind=approval` is refused like any unknown kind.
+
+### Everything a run does to tasks acts as the flow
+
+Commands (`todo ...`) and MCP tools that a step of a run executes use the flow as the caller: its memberships, `Flow: <name>`, and one more level of event depth, like the `tasks.*` steps. A call a flow makes over HTTP (`action.http`) with a token is that token's account and is not tracked as the flow.
+
+A flow creates at most `flowTasksPerRun` (100) tasks in a run and `flowTasksPerHour` (1,000) in an hour (0 = no limit); the next `tasks.create` fails with `limit_reached`. A retried step makes its task once (`sourceRef` `<runId>:<nodeId>:<visit>`).
 
 ## Not in this version
 
-The Flows integration (My work provider for approvals, steps `tasks.*`, trigger `trigger.task`) is not built yet. Per-person notification preferences (the server has none yet) and translated notification texts come in later versions. Attachments, time tracking, sprints and custom fields are not planned here.
+Per-person notification preferences (the server has none yet) and translated notification texts come in later versions. Attachments, time tracking, sprints and custom fields are not planned here.

@@ -235,6 +235,30 @@ Listed when the plugin is mounted (the plugin shares them as the service `flows.
 | `users.notify` | `actors` (`users`, `groups`, `permission`, as for tasks), `title`, `message`, `link` → `{ count }`: the notification (key `flows:<flow>:<node>`) is seen only by the named users, the current members of the groups and the holders of the permission through a group; nobody matched: nothing is sent | `users:read` |
 | `reports.generate` | `report`, `parameters`, `format` (a file and a 24 h download link; formats this process can make: csv, xlsx) → `{ runId, status, fileId?, url? }` | `reports:run` |
 
+### Steps and triggers that plugins add: event waits and trigger types
+
+A plugin's step may park the run on events and a plugin may add a **trigger type**; the tasks plugin does both (`tasks.wait`, `trigger.task`).
+
+- `FlowStepContext.events.wait(specs, until=..., data=...)` registers one wait per event type for the visit (replacing earlier ones) and
+  `events.clear()` drops them; a spec is `FlowEventWaitSpec(event, match, filter)` as in `control.waitForEvent`. The step then returns
+  `FlowStepWait(signal=True, until=...)`. The waits are rows of `QcliFlowEventWaits`, so they survive a restart and any copy delivers. When an event
+  reaches a row (after `match` and `filter`) the **step type's** `resolve_wait(event, parked)` (`FlowParkedWait`: `run_id`, `node_id`, `visit`, `flow`,
+  `permissions`, `data`) judges it: a `{"port", "output"}` result resumes the run by that port, `None` keeps waiting; the other rows of the visit are
+  dropped when one resumes it. A step type that does this sets `parks_on_events=True` (the run page says "waiting for an event", the run's end drops its
+  waits, and a cycle through it is not a busy loop). The store takes `insert_event_waits(rows)` (replaces the visit's rows) and
+  `delete_event_waits(run_id=, step_id=, token_id=)`.
+- A trigger type is a step type with `group="trigger"` and `event_trigger=FlowEventTriggerSpec(events=..., max_hops=..., matches=..., accept=...)`; its name
+  may be `trigger.<name>` (the one use of that prefix by a plugin; the built-in names are refused). The index of published flows listens to the types
+  `events(config)` gives (the config is read from the published version, once per version); an event that matches calls `accept`, which answers
+  `{"input": ...}` (the run's `trigger.input`) or `None` (no run), and may read a store; an event `max_hops` or more events deep is dropped and
+  audited. A failure of `accept` starts nothing for that flow and never fails the batch (the flow shows `lastTriggerError`).
+- `check_config(config)` on a step type adds problems of the values as written when a flow is validated (`invalid_field` on the node).
+- YAML: a plugin trigger's settings are written flat under `trigger:`, a plugin step's under `with:`, and its ports other than `out` as `on_<port>`
+  (`on_timeout`, `on_deleted`).
+- **My work.** When a service `tasks` (the tasks plugin) is there, in either mounting order, flows registers the provider `flows` (kind `approval`,
+  `invalidate_on` the events that open or close a task for people) with `tasks.my_work.register`. `FlowsService.flow_names(ids)` gives the tasks
+  plugin the names of flows. Nothing changes without the tasks plugin.
+
 ## Add your own step
 
 Where a step comes from: built in (`trigger.*`, `control.*`, `action.*`); **a plugin's own** (`<pluginId>.<name>`), the way to ship steps from code: any
