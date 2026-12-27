@@ -2,56 +2,69 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import asdict
-from typing import Any
-
-from .data_explorer_policy import can_export, can_use_source, is_read_only
+from typing import Any, NamedTuple
 
 from qodalis_cli_server_abstractions import (
     DataExplorerProviderOptions,
+    DataExplorerSchemaResult,
     IDataExplorerProvider,
 )
 
+from .data_explorer_capabilities import DataExplorerCapabilityExtras, capabilities_of, kind_of, terms_of
+from .data_explorer_policy import MASKING_MODES, can_export, can_use_source, filter_schema, is_read_only, masking_mode
+from .data_explorer_sets import row_limit_of
 
-class _RegisteredProvider:
-    """Internal wrapper that pairs a provider with its options."""
 
-    __slots__ = ("provider", "options")
+class DataExplorerRegistryEntry(NamedTuple):
+    """A registered provider paired with its configuration (it also unpacks as ``provider, options``)."""
 
-    def __init__(
-        self,
-        provider: IDataExplorerProvider,
-        options: DataExplorerProviderOptions,
-    ) -> None:
-        self.provider = provider
-        self.options = options
+    provider: IDataExplorerProvider
+    options: DataExplorerProviderOptions
+
+
+#: Kept for code that imported the old name.
+_RegisteredProvider = DataExplorerRegistryEntry
 
 
 class DataExplorerRegistry:
     """Stores :class:`IDataExplorerProvider` instances keyed by source name."""
 
     def __init__(self) -> None:
-        self._providers: dict[str, _RegisteredProvider] = {}
+        self._providers: dict[str, DataExplorerRegistryEntry] = {}
 
     def register(
         self,
         provider: IDataExplorerProvider,
         options: DataExplorerProviderOptions,
     ) -> None:
-        """Register a provider under the source name defined in *options*."""
-        self._providers[options.name] = _RegisteredProvider(provider, options)
+        """Register a provider under the source name defined in *options*.  A ``masking`` that is none of the three modes is a
+        configuration error (it would silently run as ``strict``): ``ValueError``."""
+        if options.masking is not None and options.masking not in MASKING_MODES:
+            raise ValueError(
+                f"Data explorer source '{options.name}': masking must be one of {', '.join(MASKING_MODES)} (got {json.dumps(options.masking)})"
+            )
+        self._providers[options.name] = DataExplorerRegistryEntry(provider, options)
 
-    def get(self, source: str) -> tuple[IDataExplorerProvider, DataExplorerProviderOptions] | None:
-        """Return the provider and its options for *source*, or ``None``."""
-        entry = self._providers.get(source)
-        if entry is None:
-            return None
-        return entry.provider, entry.options
+    def names(self) -> list[str]:
+        """The names of every registered source."""
+        return list(self._providers)
 
-    def get_sources(self, caller: Any = None) -> list[dict[str, Any]]:
-        """Summary information of the sources ``caller`` may use (every source
-        without a caller), with ``read_only`` and ``can_export``.  The
-        source's policy (permissions, objects, masking) is not listed."""
+    def get(self, source: str) -> DataExplorerRegistryEntry | None:
+        """Return the entry (provider and options) for *source*, or ``None``."""
+        return self._providers.get(source)
+
+    async def schema_of(self, entry: DataExplorerRegistryEntry) -> DataExplorerSchemaResult | None:
+        """The source's schema as its callers see it (allowed objects only, without dropped columns), read from the
+        provider; ``None`` when the provider has no schema.  Errors of the provider are raised."""
+        schema = await entry.provider.get_schema_async(entry.options)
+        return filter_schema(schema, entry.options) if schema is not None else None
+
+    def get_sources(self, caller: Any = None, extras: DataExplorerCapabilityExtras | None = None) -> list[dict[str, Any]]:
+        """Summary information of the sources ``caller`` may use (every source without a caller), with ``read_only``,
+        ``can_export``, ``kind``, ``terms``, ``capabilities`` and ``max_rows``.  The source's policy (permissions,
+        objects, masking) is not listed.  ``extras``: what the server knows about saved queries (none by default)."""
         sources: list[dict[str, Any]] = []
         for entry in self._providers.values():
             options = entry.options
@@ -62,8 +75,20 @@ class DataExplorerRegistry:
                 info.pop("dialect", None)
             info["read_only"] = is_read_only(options)
             info["can_export"] = can_export(options, caller)
+            info["kind"] = kind_of(options)
+            info["terms"] = {k: v for k, v in asdict(terms_of(options)).items() if v is not None}
+            info["capabilities"] = asdict(capabilities_of(entry.provider, options, caller, extras))
+            info["max_rows"] = row_limit_of(options)
+            # The mode that applies, only for a source that has rules
+            if options.mask_columns or options.drop_columns:
+                info["masking"] = masking_mode(options)
             sources.append(info)
         return sources
+
+    @property
+    def size(self) -> int:
+        """Number of registered data sources."""
+        return len(self._providers)
 
 
 #: Source options that stay on the server (not listed by ``get_sources``).
@@ -73,7 +98,9 @@ _POLICY_FIELDS = frozenset({
     "allowed_objects",
     "mask_columns",
     "drop_columns",
+    "masking",
     "audit",
     "rate_limit",
     "export_permissions",
+    "export_max_rows",
 })

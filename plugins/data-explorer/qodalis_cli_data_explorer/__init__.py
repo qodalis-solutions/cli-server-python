@@ -3,7 +3,26 @@
 #: The package's icon on the Qodalis Console's plugins page (``CliInstalledPlugin.icon``).
 __plugin_icon__ = "📊"
 
-from .data_explorer_registry import DataExplorerRegistry
+from .data_explorer_registry import DataExplorerRegistry, DataExplorerRegistryEntry
+from .data_explorer_capabilities import DataExplorerCapabilityExtras, capabilities_of, kind_of, terms_of
+from .data_explorer_running import DataExplorerRunningRequests
+from .data_explorer_operations import (
+    DEFAULT_EXPORT_MAX_ROWS,
+    MAX_PAGE_SIZE,
+    MAX_STATEMENTS,
+    ACCESS_CACHE_SECONDS,
+    DataExplorerAccessCall,
+    DataExplorerBrowseAnswer,
+    DataExplorerBrowseCall,
+    DataExplorerCountResult,
+    DataExplorerExplainRequest,
+    DataExplorerExportRequest,
+    DataExplorerExportResult,
+    DataExplorerOperationFailure,
+    DataExplorerRelationsCall,
+    can_see_grants,
+    is_failure,
+)
 from .data_explorer_executor import (
     AUDIT_QUERY_MAX_LENGTH,
     DataExplorerAuditSink,
@@ -13,8 +32,37 @@ from .data_explorer_executor import (
 )
 from .data_explorer_service import DataExplorerService, DataExplorerServiceHost
 from .data_explorer_controller import create_data_explorer_router
+from .data_explorer_facade import (
+    DATA_EXPLORER_FACADE_SERVICE,
+    EXPORT_DEFAULT_ROWS,
+    EXPORT_MAX_ROWS,
+    DataAnswer,
+    DataCall,
+    DataExplorerFacade,
+    DataExplorerFacadeOptions,
+)
+from .saved_queries.controller import SavedQueriesOptions
+from .saved_queries.json_store import JsonSavedQueryStore
+from .saved_queries.memory_store import MemorySavedQueryStore
+from .saved_queries.service import (
+    DATA_MANAGE_PERMISSION,
+    SAVED_QUERY_LIMITS,
+    SavedQueryAuditEntry,
+    SavedQueryError,
+    SavedQueryService,
+    can_manage_saved_queries,
+)
+from .saved_queries.store import (
+    DataExplorerSavedQueryStore,
+    SavedQuery,
+    SavedQueryFilter,
+    SavedQueryInput,
+    SavedQueryOwner,
+)
 from .data_explorer_policy import (
     MASK,
+    MAX_QUERY_LENGTH,
+    DataExplorerWriteEstimate,
     DataExplorerRateLimiter,
     apply_column_policy,
     can_export,
@@ -35,9 +83,60 @@ from .data_explorer_policy import (
     query_objects,
     read_only_error,
     sql_objects,
+    mongo_query_collections,
+    object_allowed,
+    outside_access_error,
+    query_length_error,
+    query_text_function_error,
+    split_sql_statements,
+    sql_reading_for,
+    statement_kind,
+    write_estimate_query,
 )
 
 __all__ = [
+    "DATA_EXPLORER_FACADE_SERVICE",
+    "EXPORT_DEFAULT_ROWS",
+    "EXPORT_MAX_ROWS",
+    "DataAnswer",
+    "DataCall",
+    "DataExplorerFacade",
+    "DataExplorerFacadeOptions",
+    "DATA_MANAGE_PERMISSION",
+    "ACCESS_CACHE_SECONDS",
+    "DataExplorerAccessCall",
+    "DataExplorerRelationsCall",
+    "can_see_grants",
+    "DEFAULT_EXPORT_MAX_ROWS",
+    "MAX_PAGE_SIZE",
+    "MAX_STATEMENTS",
+    "SAVED_QUERY_LIMITS",
+    "DataExplorerBrowseAnswer",
+    "DataExplorerBrowseCall",
+    "DataExplorerCapabilityExtras",
+    "DataExplorerCountResult",
+    "DataExplorerExplainRequest",
+    "DataExplorerExportRequest",
+    "DataExplorerExportResult",
+    "DataExplorerOperationFailure",
+    "DataExplorerRegistryEntry",
+    "DataExplorerRunningRequests",
+    "DataExplorerSavedQueryStore",
+    "JsonSavedQueryStore",
+    "MemorySavedQueryStore",
+    "SavedQueriesOptions",
+    "SavedQuery",
+    "SavedQueryAuditEntry",
+    "SavedQueryError",
+    "SavedQueryFilter",
+    "SavedQueryInput",
+    "SavedQueryOwner",
+    "SavedQueryService",
+    "can_manage_saved_queries",
+    "capabilities_of",
+    "is_failure",
+    "kind_of",
+    "terms_of",
     "AUDIT_QUERY_MAX_LENGTH",
     "DataExplorerAuditSink",
     "DataExplorerExecutor",
@@ -47,6 +146,8 @@ __all__ = [
     "DataExplorerService",
     "DataExplorerServiceHost",
     "MASK",
+    "MAX_QUERY_LENGTH",
+    "DataExplorerWriteEstimate",
     "apply_column_policy",
     "can_export",
     "can_use_source",
@@ -68,4 +169,13 @@ __all__ = [
     "read_only_error",
     "result_to_dict",
     "sql_objects",
+    "mongo_query_collections",
+    "object_allowed",
+    "outside_access_error",
+    "query_length_error",
+    "query_text_function_error",
+    "split_sql_statements",
+    "sql_reading_for",
+    "statement_kind",
+    "write_estimate_query",
 ]
