@@ -173,6 +173,8 @@ class TasksService:
         #: The flows plugin's shared service (names of flows), read live; without it a member of kind flow cannot be added and a flow's name reads as deleted.
         self._flows_fn = flows
         self._unsubscribe_flows: Optional[Callable[[], None]] = None
+        #: How long the prune waits for the flows plugin to be ready before it gives up until the next cleanup.
+        self.prune_ready_seconds: float = 30
         self._provider_watches: list[Callable[[], None]] = []
         self._restricted: dict[str, tuple[bool, float]] = {}
         self._directory_fn = directory
@@ -230,18 +232,60 @@ class TasksService:
             self._unsubscribe_flows = None
         self._drop_provider_watches()
 
-    async def on_flow_deleted(self, flow_id: str) -> None:
-        """A flow was deleted: it is no longer a member of any project; the projects it was in are told (their members changed)."""
+    async def prune_stale_flow_members(self) -> int:
+        """Removes the memberships of flows that no longer exist (deleted while this plugin was not listening: server down, plugin mounted later, another
+        copy).  Asks the flows plugin which of the member flow ids exist, in pages of 200, only after it says it is ready; a membership goes only when flows
+        answered every page successfully and did not return its id.  Flows absent, not ready within ``prune_ready_seconds``, or a failing lookup remove
+        nothing (logged; the next cleanup tries again).  Returns how many memberships were removed."""
+        try:
+            ids = await self.store.flow_member_ids()
+            if not ids:
+                return 0
+            port = self._flows_fn() if self._flows_fn else None
+            if port is None or not callable(getattr(port, "flow_names", None)):
+                self._warn(f"tasks: {len(ids)} flow memberships were not checked: the flows plugin is not there")
+                return 0
+            ready = getattr(port, "when_ready", None)
+            if callable(ready):
+                try:
+                    await asyncio.wait_for(ready(), self.prune_ready_seconds)
+                except asyncio.TimeoutError:
+                    self._warn(f"tasks: flow memberships were not checked: the flows plugin was not ready within {self.prune_ready_seconds:g} seconds")
+                    return 0
+            found: set[str] = set()
+            for start in range(0, len(ids), 200):
+                found.update((await port.flow_names(ids[start:start + 200])).keys())
+            missing = [i for i in ids if i not in found]
+            removed = 0
+            counts: dict[str, int] = {}
+            for flow_id in missing:
+                for project_id in await self.on_flow_deleted(flow_id):
+                    counts[project_id] = counts.get(project_id, 0) + 1
+                    removed += 1
+                end = getattr(port, "fail_event_waits", None)
+                if callable(end):
+                    await end(flow_id, "tasks.wait", {"code": "forbidden", "message": "the flow no longer exists"}, lambda _wait: True)
+            if counts:
+                for project in await self.store.get_projects(list(counts)):
+                    self._warn(f"tasks: removed {counts[project['id']]} stale flow memberships from the project {project['key']}")
+            return removed
+        except Exception as err:  # noqa: BLE001
+            self._warn(f"tasks: checking the flow memberships failed, nothing was removed: {err}")
+            return 0
+
+    async def on_flow_deleted(self, flow_id: str) -> list[str]:
+        """A flow was deleted: it is no longer a member of any project; the projects it was in are told (their members changed).  Answers their ids."""
         if not flow_id:
-            return
+            return []
         project_ids = await self.store.remove_members_of("flow", flow_id)
         self._restricted.clear()
         if not project_ids:
-            return
+            return []
         access = await self._access(SYSTEM_CALLER)
         for project in await self.store.get_projects(project_ids):
             members = await self.store.get_members(project["id"])
             await self._emit("task:project-changed", access, {"project": project, "members": members, "role": "admin", "member": False}, {"fields": ["members"]})
+        return project_ids
 
     def _now(self) -> datetime:
         return self.clock() if self.clock else datetime.now(timezone.utc)
@@ -2091,7 +2135,10 @@ class TasksService:
     async def cleanup(self) -> int:
         """Removes for good the tasks deleted more than ``deletedTaskDays`` ago.  Returns how many."""
         before = _iso(self._now() - timedelta(days=self.settings["deletedTaskDays"]))
-        return await self.store.purge_deleted(before)
+        removed = await self.store.purge_deleted(before)
+        # Flows deleted while this plugin was not listening leave their memberships behind: the daily cleanup removes them (never fails the cleanup)
+        await self.prune_stale_flow_members()
+        return removed
 
     @staticmethod
     def is_user_error(err: Any) -> bool:

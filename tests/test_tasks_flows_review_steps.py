@@ -347,3 +347,17 @@ def test_s1_two_todo_add_commands_in_one_run_make_two_tasks(order):
         refs = {w.api("get", f"/tasks/LP-{n}", "ann").json()["sourceRef"] for n in (1, 2)}
         assert refs == {run["id"]}
         assert len(w.of_type("task:created")) == 2
+
+
+@pytest.mark.parametrize("order", ORDERS)
+def test_a_membership_of_a_flow_deleted_while_tasks_was_not_listening_is_pruned_by_the_cleanup_and_a_live_flow_stays(order):
+    with both(order=order, users=USERS) as w:
+        w.new_project("ann", "RB")
+        live = w.publish_flow("alive", MANUAL, NOOP)
+        w.add_flow_member("RB", live)
+        project = w.run(w.tasks.store.get_project({"key": "RB"}))
+        members = w.run(w.tasks.store.get_members(project["id"]))
+        w.run(w.tasks.store.replace_members(project["id"], [*members, {"projectId": project["id"], "kind": "flow", "subjectId": "f-deleted-long-ago", "role": "member"}], "2026-12-27T10:00:00.000Z"))
+        assert w.run(w.tasks.store.flow_member_ids()) == sorted([live, "f-deleted-long-ago"])
+        w.run(w.tasks.cleanup())
+        assert w.run(w.tasks.store.flow_member_ids()) == [live]

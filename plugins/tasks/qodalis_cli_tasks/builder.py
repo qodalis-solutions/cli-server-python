@@ -190,6 +190,7 @@ class _Impl:
         self._ready: Optional[Awaitable[None]] = None
         self._start: Optional["asyncio.Future[None]"] = None
         self._timer: Optional[asyncio.Task] = None
+        self._prune: Optional["asyncio.Future[int]"] = None
         self.disposed = False
         self.actions: Any = None
         #: The flows plugin's shared service (names of flows), once the server's services are known.
@@ -272,6 +273,9 @@ class _Impl:
 
     async def _do_start(self) -> None:
         await self.ready()
+        # Once after start-up, as soon as the flows plugin is ready (it waits for that, so this does not hold the start back)
+        if not self.disposed:
+            self._prune = asyncio.ensure_future(self.service.prune_stale_flow_members())
         if not self.builder._background or self.disposed:
             return
         scheduler = self.scheduler
@@ -330,6 +334,8 @@ class _Impl:
             except Exception:  # noqa: BLE001
                 pass
         self.jobs_registered.clear()
+        if self._prune is not None and not self._prune.done():
+            self._prune.cancel()
         self.service.dispose()
         for off in self.unregister_cache:
             off()

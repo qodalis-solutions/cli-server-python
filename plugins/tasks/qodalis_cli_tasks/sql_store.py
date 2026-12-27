@@ -696,6 +696,14 @@ class SqlTasksStore(TasksStore):
 
         await self._tx(go)
 
+    async def flow_member_ids(self) -> list[str]:
+        async def go(c: _Ctx) -> list[str]:
+            q = c.q
+            rows = await c.db.query(f"SELECT DISTINCT {q('SubjectId')} FROM {c.t('Members')} WHERE {q('Kind')} = ?", ["flow"])
+            return sorted(str(r["SubjectId"]) for r in rows)
+
+        return await self._session(go)
+
     async def memberships_of(self, kind: str, subject_id: str) -> list[Record]:
         async def go(c: _Ctx) -> list[Record]:
             q = c.q

@@ -118,6 +118,10 @@ class TasksStore(ABC):
         """Removes a subject (a deleted flow) from the members of every project; answers the ids of the projects that had it."""
 
     @abstractmethod
+    async def flow_member_ids(self) -> list[str]:
+        """The ids of every flow that is a member of some project (each once, sorted)."""
+
+    @abstractmethod
     async def memberships_of(self, kind: str, subject_id: str) -> list[Record]:
         """Every membership of a subject (the projects a flow is a member of, and its role there)."""
 

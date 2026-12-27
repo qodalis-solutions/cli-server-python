@@ -168,6 +168,9 @@ class MemoryTasksStore(TasksStore):
     async def replace_members(self, project_id: str, members: list[Record], now: str) -> None:
         self._members = [m for m in self._members if m["projectId"] != project_id] + _clone(members)
 
+    async def flow_member_ids(self) -> list[str]:
+        return sorted({m["subjectId"] for m in self._members if m["kind"] == "flow"})
+
     async def memberships_of(self, kind: str, subject_id: str) -> list[Record]:
         return _clone([m for m in self._members if m["kind"] == kind and m["subjectId"] == subject_id])
 

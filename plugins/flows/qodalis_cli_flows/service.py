@@ -205,6 +205,10 @@ class FlowsService:
                 out[flow_id] = flow["name"]
         return out
 
+    async def when_ready(self) -> None:
+        """Resolves when the flows store is opened and migrated (raises when it could not be opened): other plugins ask names of flows only after it."""
+        await self.store.ready()
+
     async def fail_event_waits(self, flow_id: str, step_type: str, error: dict[str, str], filter: Optional[Callable[[dict[str, Any]], bool]] = None) -> int:  # noqa: A002
         """Ends the parked event waits of steps of ``step_type`` in the runs of a flow (a plugin took away what the wait stands on): each such run's step
         fails with ``error``, so the flow's own error handling applies, and its wait rows are dropped.  ``filter`` judges a wait by ``waitingFor.data``.

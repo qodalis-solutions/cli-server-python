@@ -45,4 +45,7 @@ class FlowsNamesPort(Protocol):
 
     async def flow_names(self, ids: list[str]) -> dict[str, str]: ...
 
+    async def when_ready(self) -> None:
+        """Resolves when the flows store is opened and migrated; raises when it could not be opened.  The tasks plugin asks which member flows exist only after it."""
+
     async def fail_event_waits(self, flow_id: str, step_type: str, error: dict[str, str], filter: Optional[Callable[[dict[str, Any]], bool]] = None) -> int: ...
