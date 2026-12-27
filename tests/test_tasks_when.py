@@ -20,6 +20,7 @@ from qodalis_cli_tasks.when import (
     parse_due_text,
     reminder_kind,
     reminder_windows,
+    reset_server_time_zone,
     server_time_zone,
     start_of_local_day,
 )
@@ -144,8 +145,17 @@ def test_time_zone_names():
 
 
 def test_the_tasks_zone_defaults_to_the_zone_of_the_server(monkeypatch):
+    # The zone is detected once per process: forget the one of an earlier test, and what this one detects
+    reset_server_time_zone()
     monkeypatch.setenv("TZ", "Europe/Chisinau")
-    assert server_time_zone() == "Europe/Chisinau"
+    try:
+        assert server_time_zone() == "Europe/Chisinau"
+        _zone_defaults()
+    finally:
+        reset_server_time_zone()
+
+
+def _zone_defaults():
     assert iso_day(local_day(at("2026-12-28T22:30:00Z"))) == "2026-12-29"
     assert day_bounds(at("2026-12-28T22:30:00Z"))["today"] == "2026-12-29"
 

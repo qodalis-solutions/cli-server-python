@@ -189,7 +189,10 @@ class MemoryTasksStore(TasksStore):
         for t in self._tasks.values():
             if t["statusId"] != status["id"] or t["deletedAt"] is not None:
                 continue
-            t["completedAt"] = (t["completedAt"] or now) if completed == "set" else None
+            if completed == "set":
+                t["completedAt"] = t["completedAt"] or now
+            elif completed == "clear":
+                t["completedAt"] = None
             t["version"] += 1
             t["updatedAt"] = now
 
@@ -390,15 +393,19 @@ class MemoryTasksStore(TasksStore):
         if not task or task["deletedAt"] is not None:
             return {"ok": False, "reason": "not_found"}
         to_set = dict(change.get("set") or {})
-        if to_set.get("statusId") is not None:
-            s = self._statuses.get(to_set["statusId"])
+        place = change.get("place")
+        # The status the task is written into (a move inside its column carries only ``place``) must still be one of its project, and the task must
+        # still be in it when ``set`` has no status
+        for target in dict.fromkeys(x for x in (to_set.get("statusId"), place["statusId"] if place else None) if x is not None):
+            s = self._statuses.get(target)
             if not s or s["projectId"] != task["projectId"]:
-                raise StatusGoneError(to_set["statusId"])
+                raise StatusGoneError(target)
         expected = change.get("expectedVersion")
         if expected is not None and task["version"] != expected:
             return {"ok": False, "reason": "conflict", "current": _clone(task)}
+        if place and to_set.get("statusId") is None and task["statusId"] != place["statusId"]:
+            raise StatusGoneError(place["statusId"])
         renumber_after = bool(change.get("renumberColumn"))
-        place = change.get("place")
         if place:
             plan = plan_placement(
                 lambda: self._window_of(place["statusId"], id, place.get("before"), place.get("after")),

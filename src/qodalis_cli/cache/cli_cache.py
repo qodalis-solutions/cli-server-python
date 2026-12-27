@@ -851,6 +851,10 @@ class CliCacheView:
     async def delete_by_prefix(self, prefix: str) -> int:
         return await self._root.delete_by_prefix(self._prefix + prefix)
 
+    def declare_private(self) -> None:
+        """Declares this whole view's namespace private: the Cache page and the ``cache`` command show its keys, sizes and tags, never its values."""
+        self._root.declare_private(self._prefix)
+
     def namespace(self, name: str, private: bool = False) -> "CliCacheView":
         if private:
             self._root.declare_private(f"{self._prefix}{name}:")

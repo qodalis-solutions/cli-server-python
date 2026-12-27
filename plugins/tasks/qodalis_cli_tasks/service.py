@@ -873,7 +873,8 @@ class TasksService:
             if nxt["category"] != status["category"]:
                 if change_category_problem(all_, status["id"], nxt["category"]):
                     raise TasksError.last_of_category("last_of_category", "a project keeps at least one todo and one done status")
-                completed = "set" if nxt["category"] == "done" else ("clear" if status["category"] == "done" else "keep")
+                # Any change of category bumps the versions of the tasks; only a change into or out of done sets or clears ``completedAt``
+                completed = "set" if nxt["category"] == "done" else ("clear" if status["category"] == "done" else "bump")
         await self.store.update_status(nxt, completed, self._stamp())
         await self._emit("task:project-changed", access, ctx, {"fields": ["statuses"]})
         return self._status_view(nxt)
@@ -1172,6 +1173,7 @@ class TasksService:
             return task
         result = await self._guard_status(lambda: self.store.update_task(task["id"], {
             "expectedVersion": expected_version,
+            "projectId": task["projectId"],
             "set": set_,
             "assignees": assignees,
             "labels": labels,
@@ -1275,7 +1277,7 @@ class TasksService:
             activity.append(self._activity(task["id"], access, now, "changed", "status", {"id": from_["id"], "name": from_["name"]} if from_ else None, {"id": to["id"], "name": to["name"]}))
             fields = ["status"]
         result = await self._guard_status(lambda: self.store.update_task(task["id"], {
-            "set": set_, "place": {"statusId": to["id"], "before": before, "after": after}, "activity": activity, "watchers": [], "mentions": [], "now": now}))
+            "projectId": task["projectId"], "set": set_, "place": {"statusId": to["id"], "before": before, "after": after}, "activity": activity, "watchers": [], "mentions": [], "now": now}))
         if not result["ok"]:
             raise TasksError.not_found()
         value = result["value"]
@@ -1667,7 +1669,7 @@ class TasksService:
         cache = self.cache
         if cache is None:
             return await run()
-        return await cache.get_or_create(f"mywork-count:{access['identity']}", run,
+        return await cache.get_or_create(f"mywork-count:{access['userId'] or 'system'}|{access['identity']}", run,
                                          CliCacheOptions(ttl=LIST_CACHE_SECONDS, tags=["lists", *([f"mywork:{access['userId']}"] if access["userId"] else [])]))
 
     async def mark_mentions_read(self, caller: TasksCaller, input_: Any) -> Record:

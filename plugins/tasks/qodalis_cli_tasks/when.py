@@ -21,6 +21,7 @@ __all__ = [
     "day_bounds",
     "day_marker",
     "is_time_zone",
+    "reset_server_time_zone",
     "iso_day",
     "local_day",
     "parse_due_text",
@@ -56,8 +57,27 @@ def is_time_zone(name: Any) -> bool:
         return False
 
 
+#: The detected zone of the server, resolved on first use: looking at ``TZ`` and ``/etc/localtime`` costs file reads, and the answer does not change
+#: while the process runs.
+_SERVER_ZONE: Optional[str] = None
+
+
 def server_time_zone() -> str:
-    """The server's own time zone (what ``TZ`` or the machine says)."""
+    """The server's own time zone (what ``TZ`` or the machine says), detected once per process."""
+    global _SERVER_ZONE
+    if _SERVER_ZONE is None:
+        _SERVER_ZONE = _detect_time_zone()
+    return _SERVER_ZONE
+
+
+def reset_server_time_zone() -> None:
+    """Forgets the detected zone, so the next :func:`server_time_zone` detects it again (tests that change ``TZ``)."""
+    global _SERVER_ZONE
+    _SERVER_ZONE = None
+
+
+def _detect_time_zone() -> str:
+    """Reads the server's zone: ``TZ``, the link ``/etc/localtime``, then ``/etc/timezone``; UTC when none says."""
     env = os.environ.get("TZ", "").strip().lstrip(":")
     if env and is_time_zone(env):
         return env

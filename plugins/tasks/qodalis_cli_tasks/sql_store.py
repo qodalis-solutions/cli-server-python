@@ -16,7 +16,7 @@ from qodalis_cli_databases.dialects import TRANSACTION
 from qodalis_cli_databases.runner import CliMigrationDatabaseOptions, CliMigrationRunner, CliMigrationRunOptions
 from qodalis_cli_server_abstractions import CliTableNameOptions, qcli_table_name
 
-from .db_errors import is_unique_violation
+from .db_errors import is_deadlock, is_unique_violation
 from .model import plan_placement_async
 from .ranks import rank_after, spread_ranks
 from .store import KeyTakenError, PageRequest, Record, StatusGoneError, TasksStore
@@ -333,6 +333,13 @@ async def _lock_status(c: _Ctx, status_id: str, project_id: str) -> bool:
     return len(rows) > 0
 
 
+async def _lock_status_row(c: _Ctx, status_id: str) -> None:
+    """Locks the status row (when it exists) as the first statement of a transaction that plans ranks in its column: a plain read before the lock
+    would fix the snapshot of a MySQL REPEATABLE READ transaction, and the neighbours read afterwards would be old."""
+    hint, suffix = _lock(c.db.dialect)
+    await c.db.query(f"SELECT {c.q('Id')} FROM {c.t('Statuses')}{hint} WHERE {c.q('Id')} = ?{suffix}", [status_id])
+
+
 async def _write_activity(c: _Ctx, items: list[Record], now: str) -> None:
     cols = ["Id", "TaskId", "ActorId", "At", "Kind", "Field", "From", "To", "CreatedAt", "UpdatedAt"]
     for a in items:
@@ -348,11 +355,21 @@ async def _write_mentions(c: _Ctx, items: list[Record], now: str) -> None:
 
 
 async def _write_watchers(c: _Ctx, task_id: str, user_ids: list[str], now: str) -> None:
-    q = c.q
+    """Adds the watchers that are not there yet; two writers adding the same person both succeed (the insert itself skips a row that exists, so no
+    primary key error aborts a PostgreSQL transaction)."""
+    q, d = c.q, c.db.dialect
+    cols = ", ".join(q(n) for n in ("TaskId", "UserId", "CreatedAt", "UpdatedAt"))
     for user_id in _unique(list(user_ids)):
-        exists = await c.db.query(f"SELECT 1 AS {q('X')} FROM {c.t('Watchers')} WHERE {q('TaskId')} = ? AND {q('UserId')} = ?", [task_id, user_id])
-        if not exists:
-            await c.db.query(f"INSERT INTO {c.t('Watchers')} ({', '.join(q(n) for n in ('TaskId', 'UserId', 'CreatedAt', 'UpdatedAt'))}) VALUES (?, ?, ?, ?)", [task_id, user_id, now, now])
+        params: list[Any] = [task_id, user_id, now, now]
+        if d == "mssql":
+            sql = (f"INSERT INTO {c.t('Watchers')} ({cols}) SELECT ?, ?, ?, ? WHERE NOT EXISTS "
+                   f"(SELECT 1 FROM {c.t('Watchers')} WITH (UPDLOCK, HOLDLOCK) WHERE {q('TaskId')} = ? AND {q('UserId')} = ?)")
+            params += [task_id, user_id]
+        elif d == "mysql":
+            sql = f"INSERT INTO {c.t('Watchers')} ({cols}) VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE {q('TaskId')} = {q('TaskId')}"
+        else:
+            sql = f"INSERT INTO {c.t('Watchers')} ({cols}) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING"
+        await c.db.query(sql, params)
 
 
 async def _write_links(c: _Ctx, table: str, column: str, task_id: str, ids: list[str], now: str) -> None:
@@ -407,6 +424,7 @@ async def _renumber(c: _Ctx, status_id: str, now: str, own: bool = True) -> None
     tx = TRANSACTION[c.db.dialect]
     await c.db.exec(tx["begin"])
     try:
+        await _lock_status_row(c, status_id)
         await run()
         await c.db.exec(tx["commit"])
     except BaseException:
@@ -496,7 +514,14 @@ class SqlTasksStore(TasksStore):
                     pass
                 raise
 
-        return await self._session(inner)
+        # A deadlock or serialization failure rolled the transaction back (two writes took the same rows in another order): run it again, a few times
+        for attempt in range(4):
+            try:
+                return await self._session(inner)
+            except Exception as err:  # noqa: BLE001
+                if attempt == 3 or not is_deadlock(err):
+                    raise
+                await asyncio.sleep(0.05 * (attempt + 1))
 
     # ------------------------------------------------------------------ projects
 
@@ -669,6 +694,9 @@ class SqlTasksStore(TasksStore):
             elif completed == "clear":
                 await db.query(f"UPDATE {t('Tasks')} SET {q('CompletedAt')} = NULL, {q('Version')} = {q('Version')} + 1, {q('UpdatedAt')} = ? WHERE {q('StatusId')} = ? AND {q('DeletedAt')} IS NULL",
                                [now, status["id"]])
+            elif completed == "bump":
+                await db.query(f"UPDATE {t('Tasks')} SET {q('Version')} = {q('Version')} + 1, {q('UpdatedAt')} = ? WHERE {q('StatusId')} = ? AND {q('DeletedAt')} IS NULL",
+                               [now, status["id"]])
 
         await self._tx(go)
 
@@ -688,7 +716,9 @@ class SqlTasksStore(TasksStore):
                 if not await _lock_status(c, sid, project_id):
                     raise StatusGoneError(sid)
             # Every task of the status, deleted ones too (they keep a status), in their order
-            moving = await db.query(f"SELECT {q('Id')} FROM {t('Tasks')} WHERE {q('StatusId')} = ? AND {q('ProjectId')} = ? ORDER BY {q('Rank')}, {q('Id')}", [id, project_id])
+            # (locked: a task that is being moved out meanwhile is not overwritten, see the guard of the UPDATE below)
+            hint, suffix = _lock(db.dialect)
+            moving = await db.query(f"SELECT {q('Id')} FROM {t('Tasks')}{hint} WHERE {q('StatusId')} = ? AND {q('ProjectId')} = ? ORDER BY {q('Rank')}, {q('Id')}{suffix}", [id, project_id])
             lim_sql, lim_params = _limit(db.dialect, 1)
             last_rows = await db.query(f"SELECT {q('Rank')} FROM {t('Tasks')} WHERE {q('StatusId')} = ? AND {q('DeletedAt')} IS NULL ORDER BY {q('Rank')} DESC, {q('Id')} DESC{lim_sql}",
                                        [move_to, *lim_params])
@@ -699,8 +729,8 @@ class SqlTasksStore(TasksStore):
                 if len(last) > 64:
                     long = True
                 completed_sql = f", {q('CompletedAt')} = COALESCE({q('CompletedAt')}, ?)" if completed == "set" else f", {q('CompletedAt')} = NULL" if completed == "clear" else ""
-                await db.query(f"UPDATE {t('Tasks')} SET {q('StatusId')} = ?, {q('Rank')} = ?, {q('Version')} = {q('Version')} + 1, {q('UpdatedAt')} = ?{completed_sql} WHERE {q('Id')} = ?",
-                               [move_to, last, now, *([now] if completed == "set" else []), str(r["Id"])])
+                await db.query(f"UPDATE {t('Tasks')} SET {q('StatusId')} = ?, {q('Rank')} = ?, {q('Version')} = {q('Version')} + 1, {q('UpdatedAt')} = ?{completed_sql} WHERE {q('Id')} = ? AND {q('StatusId')} = ?",
+                               [move_to, last, now, *([now] if completed == "set" else []), str(r["Id"]), id])
             await db.query(f"DELETE FROM {t('Statuses')} WHERE {q('Id')} = ? AND {q('ProjectId')} = ?", [id, project_id])
             # Positions stay a gapless order
             rest = await db.query(f"SELECT {q('Id')}, {q('Position')} FROM {t('Statuses')} WHERE {q('ProjectId')} = ? ORDER BY {q('Position')}, {q('Id')}", [project_id])
@@ -711,7 +741,9 @@ class SqlTasksStore(TasksStore):
                 await _renumber(c, move_to, now, False)
             out: list[Record] = []
             for part in _chunks([str(r["Id"]) for r in moving]):
-                for r in await db.query(f"SELECT {q('Id')}, {q('Number')}, {q('Version')} FROM {t('Tasks')} WHERE {q('Id')} IN ({_marks(len(part))}) AND {q('DeletedAt')} IS NULL", part):
+                # Only the tasks that really went to the target: one that left the status meanwhile was not touched
+                for r in await db.query(f"SELECT {q('Id')}, {q('Number')}, {q('Version')} FROM {t('Tasks')} WHERE {q('Id')} IN ({_marks(len(part))}) AND {q('StatusId')} = ? AND {q('DeletedAt')} IS NULL",
+                                        [*part, move_to]):
                     out.append({"id": str(r["Id"]), "number": _num(r["Number"]), "version": _num(r["Version"])})
             return out
 
@@ -925,18 +957,26 @@ class SqlTasksStore(TasksStore):
             to_set = dict(change.get("set") or {})
             place = change.get("place")
             now = change["now"]
-            # A task written into a status: that status is locked first (as in a status delete) and must still be one of the task's project
+            # A task written into a status: that status row is locked FIRST, before any plain read (a plain read fixes the snapshot of a MySQL REPEATABLE READ
+            # transaction, and the neighbours read afterwards must be the committed ones), as in a status delete; it must still be one of the task's project.
+            # The service gives the project; without it the task's project is read (a plain read, so only for callers that cannot say).
             target = place["statusId"] if place else to_set.get("statusId")
             if target is not None:
-                owner = await db.query(f"SELECT {q('ProjectId')} FROM {t('Tasks')} WHERE {q('Id')} = ?", [id])
-                if owner and not await _lock_status(c, target, str(owner[0]["ProjectId"])):
+                project_id = change.get("projectId")
+                if project_id is None:
+                    owner = await db.query(f"SELECT {q('ProjectId')} FROM {t('Tasks')} WHERE {q('Id')} = ?", [id])
+                    project_id = str(owner[0]["ProjectId"]) if owner else None
+                if project_id is not None and not await _lock_status(c, target, str(project_id)):
                     raise StatusGoneError(target)
-            locked = await db.query(f"SELECT {q('Version')}, {q('DeletedAt')} FROM {t('Tasks')}{hint} WHERE {q('Id')} = ?{suffix}", [id])
+            locked = await db.query(f"SELECT {q('Version')}, {q('DeletedAt')}, {q('StatusId')} FROM {t('Tasks')}{hint} WHERE {q('Id')} = ?{suffix}", [id])
             if not locked or locked[0]["DeletedAt"] is not None:
                 return {"ok": False, "reason": "not_found"}
             expected = change.get("expectedVersion")
             if expected is not None and _num(locked[0]["Version"]) != expected:
                 return {"ok": False, "reason": "conflict", "current": await _full_task(c, f"t.{q('Id')} = ?", [id])}
+            # A move inside the column (``place`` without a status in ``set``): the task must still be in it
+            if place and to_set.get("statusId") is None and str(locked[0]["StatusId"]) != place["statusId"]:
+                raise StatusGoneError(place["statusId"])
             renumber_after = bool(change.get("renumberColumn"))
             if place:
                 # The column is locked (its status row): the neighbours are read now, in this transaction, and a renumbering is done in it too

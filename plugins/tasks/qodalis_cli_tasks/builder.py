@@ -25,6 +25,7 @@ from .memory_store import MemoryTasksStore
 from .model import TASKS_PREFIX
 from .service import DEFAULT_TASKS_SETTINGS, DIRECTORY_TAG, TasksService
 from .store import TasksStore
+from .when import server_time_zone
 
 __all__ = ["CLEANUP_JOB_ID", "REMINDERS_JOB_ID", "REMINDERS_SCHEDULE", "CliTasksBuilder", "CliTasksPlugin"]
 
@@ -225,6 +226,10 @@ class _Impl:
 
     def set_cache(self, cache: Any) -> None:
         self.service.cache = cache
+        # The cached lists and boards hold titles of private projects: the Cache page shows their keys and sizes, never their values
+        declare_private = getattr(cache, "declare_private", None)
+        if callable(declare_private):
+            declare_private()
         for off in self.unregister_cache:
             off()
         self.unregister_cache.clear()
@@ -433,6 +438,12 @@ class CliTasksBuilder:
         return self
 
     def build(self) -> CliTasksPlugin:
+        if self._time_zone is None and self._logger is not None:
+            # Without the option the days follow the zone of the server: say which, once
+            try:
+                self._logger.info("tasks: time zone %s (the server's)", server_time_zone())
+            except Exception:  # noqa: BLE001 - a logger never stops the plugin
+                pass
         page = tasks_page(self._console_dir)
         store = self._store or MemoryTasksStore()
         holder: dict[str, Any] = {}

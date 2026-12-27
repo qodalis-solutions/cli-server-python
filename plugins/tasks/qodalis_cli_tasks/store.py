@@ -12,11 +12,13 @@ and everything below are plain dicts with the camelCase keys of the Node interfa
   startOfToday, endOfToday, endOfWeek`` (the three boundaries are stored days, ``YYYY-MM-DDT00:00:00.000Z``);
 * task row: a task without ``description`` plus ``subtaskCount, parentNumber``; board column: ``{statusId, total, items}``;
 * task change (``update_task``): ``expectedVersion?, set {title, description, statusId, priority, parentId, dueAt, startAt, rank, completedAt}
-  (any subset), assignees?, labels?, activity, watchers, mentions, renumberColumn?, place? {statusId, before?, after?}, now``;
+  (any subset), assignees?, labels?, activity, watchers, mentions, renumberColumn?, place? {statusId, before?, after?}, projectId? (the task's project, so
+  the status row can be locked before any plain read), now``;
 * new task (``create_task``): a task record without ``number, version, deletedAt, updatedAt, rank`` plus an optional ``rank``, ``activity,
   watchers, mentions``;
 * my work query: ``userId, scope, limit, dueBefore``; my work row: ``{kind, task (a task row), at}``; counts: ``{assigned, due, mentioned, watching}``;
-* moved task (``delete_status``): ``{id, number, version}``; completed effect: ``'set' | 'clear' | 'keep'``.
+* moved task (``delete_status``): ``{id, number, version}``; completed effect: ``'set' | 'clear' | 'keep'`` (``update_status`` also ``'bump'``: a category change
+  that is not into or out of done, which only bumps the versions).
 
 ``kind`` of a store is ``'memory'`` or ``'sql'``."""
 
@@ -123,8 +125,8 @@ class TasksStore(ABC):
 
     @abstractmethod
     async def update_status(self, status: Record, completed: str, now: str) -> None:
-        """Saves the name, category and color; ``completed`` says what the change does to the ``completedAt`` of its tasks (set or clear: their
-        versions go up by one)."""
+        """Saves the name, category and color; ``completed`` says what the change does to the ``completedAt`` of its tasks (``set`` or ``clear``) or
+        that the category changed without it (``bump``); in all three their versions go up by one."""
 
     @abstractmethod
     async def reorder_statuses(self, project_id: str, ids: list[str], now: str) -> None: ...
