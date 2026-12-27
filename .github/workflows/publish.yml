@@ -32,6 +32,7 @@ jobs:
           pip install ./plugins/reports ./plugins/reports-xlsx ./plugins/reports-pdf
           pip install ./plugins/messaging "./plugins/messaging-smtp[test]" ./plugins/messaging-resend ./plugins/messaging-fcm ./plugins/messaging-telegram
           pip install ./plugins/flows
+          pip install ./plugins/tasks
           pip install ./plugins/audit
           pip install ./plugins/users
           pip install ./plugins/identity ./plugins/identity-github
@@ -395,6 +396,18 @@ jobs:
         with:
           password: ${{ secrets.PYPI_TOKEN }}
           packages-dir: dist-plugin-flows/
+          skip-existing: true
+          verbose: true
+          attestations: false
+
+      - name: Build tasks plugin
+        run: python -m build plugins/tasks/ --outdir dist-plugin-tasks/
+
+      - name: Publish tasks plugin to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          password: ${{ secrets.PYPI_TOKEN }}
+          packages-dir: dist-plugin-tasks/
           skip-existing: true
           verbose: true
           attestations: false
