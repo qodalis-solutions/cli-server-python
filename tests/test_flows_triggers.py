@@ -675,3 +675,25 @@ async def test_a_batch_that_arrives_while_the_triggers_are_disposed_raises_so_th
     await e.triggers.dispose()
     with pytest.raises(RuntimeError, match="stopping"):
         await e.triggers._start_from_events([])
+
+
+async def test_the_order_of_a_trigger_is_prefilter_then_event_permission_then_admission_then_accept():
+    """An event whose data needs a permission the flow's published version lacks is refused before admission: it is not counted as dropped, even when the flow is busy."""
+    from types import SimpleNamespace
+
+    async def permissions_of(flow_id, version):
+        return []
+
+    e = await env()
+    e.triggers.permissions_of = permissions_of
+    e.triggers.events = lambda t: SimpleNamespace(type=t, source="jobs", audience={"permission": "jobs:read"}) if t == "job:failed" else None
+    flow = await e.event_flow("job:failed", limits={"maxConcurrentRuns": 1, "overlap": "skip"})
+    await e.triggers.start()
+    # the first delivery reads the flow's permissions (and refuses at the drain); afterwards they are known
+    await e.deliver([e.event_of("job:failed", {"jobId": "j"}, "job-1")])
+    assert await e.runs(flow["id"]) == []
+    e.triggers._counts[flow["id"]] = {"queued": 0, "active": 5}
+    before = e.triggers.dropped
+    await e.deliver([e.event_of("job:failed", {"jobId": "j"}, "job-2")])
+    assert e.triggers.dropped == before, "refused for the permission before admission, so the busy flow did not count a drop"
+    await e.triggers.dispose()

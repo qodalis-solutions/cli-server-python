@@ -17,7 +17,7 @@ from qodalis_cli_server_abstractions import (
     has_output_method,
     run_output_method,
 )
-from qodalis_cli_server_abstractions.cli_caller import CliCaller
+from qodalis_cli_server_abstractions.cli_caller import CliCaller, is_flow_caller
 from qodalis_cli_server_abstractions.events import CliEventAudience, ICliEventBus
 
 from ..abstractions import CliProcessCommand, ICliCommandProcessor, ICliProcessorFilter
@@ -90,7 +90,7 @@ def get_cli_caller() -> CliCaller | None:
         session_id=getattr(session, "id", None),
         token_id=getattr(api_token, "id", None),
         # A step of a flow run acts: the plugins that know flows treat the call as the flow's
-        flow=getattr(auth, "flow", None),
+        flow=getattr(auth, "flow", None) if is_flow_caller(auth) else None,
     )
 
 

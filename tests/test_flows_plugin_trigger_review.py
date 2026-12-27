@@ -5,6 +5,7 @@ takes other flows' starts with it (H3); the synchronous ``matches`` runs before 
 
 from __future__ import annotations
 
+import pytest
 import asyncio
 from contextlib import contextmanager
 from datetime import timedelta, timezone
@@ -55,10 +56,13 @@ def demo_steps(seen: dict[str, Any]) -> list[FlowStepType]:
 
 
 @contextmanager
-def start() -> Iterator[World]:
+def start(settings: Optional[dict[str, Any]] = None) -> Iterator[World]:
     cli = create_cli_server(CliServerOptions(allow_anonymous_admin=True))
     seen: dict[str, Any] = {"accepted": [], "resolved": 0, "boom": False}
-    flows = CliFlowsBuilder().use_memory().set_console_dir(False).build()
+    builder = CliFlowsBuilder().use_memory().set_console_dir(False)
+    if settings:
+        builder.set_settings(lambda: settings)
+    flows = builder.build()
     cli.mount_plugin(Plugin(demo_steps(seen)))
     cli.mount_plugin(flows)
     with TestClient(cli.app) as client:
@@ -164,3 +168,45 @@ def test_fail_event_waits_fails_the_parked_step_with_the_error_and_drops_its_row
         assert w.get(b_run)["status"] == "waiting"
         assert len(w.run(w.flows.store.event_waits_of_types(["demo:ping"]))) == 1
         assert w.run(w.flows.service.fail_event_waits(b_flow, "demo.hold", {"code": "forbidden", "message": "x"}, lambda wait: False)) == 0
+
+
+@pytest.mark.parametrize("shrinking", [True, False])
+def test_fail_event_waits_ends_every_parked_wait_of_the_flow_in_pages_beyond_100(shrinking):
+    """A flow runs at most 100 at once, so the 130 waiting runs are made by copying the stored rows of 100 real ones."""
+    import copy
+    import uuid
+
+    from qodalis_cli_flows.store import PageRequest
+
+    with start({"maxParallelRuns": 20, "workerIntervalMs": 50}) as w:
+        flow = w.run(w.flows.service.create(SYSTEM_CALLER, {"name": "many-hold", "definition": {"schema": 1, "limits": {"maxConcurrentRuns": 100, "overlap": "queue", "maxQueued": 1000}, "nodes": [
+            {"id": "trigger", "type": "trigger.manual", "config": {}}, {"id": "hold", "type": "demo.hold", "config": {"key": "k"}}, {"id": "finish", "type": "control.end", "config": {}}],
+            "edges": [{"id": "e1", "from": "trigger", "to": "hold", "port": "out"}, {"id": "e2", "from": "hold", "to": "finish", "port": "out"}]}}))
+        w.run(w.flows.service.publish(SYSTEM_CALLER, flow["id"], {}))
+        w.run(w.flows.service.set_enabled(SYSTEM_CALLER, flow["id"], True))
+        for _ in range(100):
+            w.run(w.flows.service.start_run(flow["id"], {}, SYSTEM_CALLER))
+
+        def waiting() -> int:
+            return w.run(w.flows.store.list_runs(flow_id=flow["id"], status="waiting", paging=PageRequest.of(1, 1)))["total"]
+
+        w.until(lambda: waiting() == 100, seconds=60)
+        original = w.run(w.flows.store.list_runs(flow_id=flow["id"], status="waiting", paging=PageRequest.of(1, 30)))["items"]
+        for row in original:
+            run = copy.deepcopy(w.run(w.flows.store.get_run(row["id"])))
+            run["id"] = str(uuid.uuid4())
+            run["dedupKey"] = None
+            assert w.run(w.flows.store.insert_run(run))
+        assert waiting() == 130
+        # As in a live server, a signalled run leaves `waiting` as soon as a worker takes it up: the set the pages walk shrinks while they are read
+        original_signal = w.flows.service.signal
+
+        async def signal_and_wake(run_id: str, node_id: str, visit: int, result: dict) -> bool:
+            done = await original_signal(run_id, node_id, visit, result)
+            if shrinking:
+                w.flows.store._runs[run_id]["status"] = "running"
+            return done
+
+        w.flows.service.signal = signal_and_wake
+        ended = w.run(w.flows.service.fail_event_waits(flow["id"], "demo.hold", {"code": "forbidden", "message": "lost it"}, lambda wait: True))
+        assert ended == 130

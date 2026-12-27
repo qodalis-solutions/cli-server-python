@@ -1,6 +1,6 @@
 {
-  "version": 2,
-  "about": "Shared vectors of the pure rules of flows and tasks together (spec section 19, 2026-12-27): trigger filter matching (event kinds, project, the status moved to by name through the project's statuses with the commands matcher, category), the no-self-trigger rule and the depth limit of 5, trigger and wait config problems, and wait resolution. Every port runs this file. Version 2 (spec 19.1, review): config normalisation, null versus missing, rule precedence, the wait's timeout texts, the moved-based wait resolution and forbidden, the trigger prefilter, the run data guard, the publish decision, task limits and source references.",
+  "version": 3,
+  "about": "Shared vectors of the pure rules of flows and tasks together (spec section 19, 2026-12-27): trigger filter matching (event kinds, project, the status moved to by name through the project's statuses with the commands matcher, category), the no-self-trigger rule and the depth limit of 5, trigger and wait config problems, and wait resolution. Every port runs this file. Version 2 (spec 19.1, review): config normalisation, null versus missing, rule precedence, the wait's timeout texts, the moved-based wait resolution and forbidden, the trigger prefilter, the run data guard, the publish decision, task limits and source references. Version 3 (spec 19.2): runNeedsPublishGuard (which starts of a run ask canPublish).",
   "maxDepth": 5,
   "triggerFilter": [
     {
@@ -3186,6 +3186,64 @@
     {
       "parse": null,
       "expect": null
+    }
+  ],
+  "runNeedsPublishGuard": [
+    {
+      "name": "the published version started unchanged",
+      "version": null,
+      "publishedVersion": 3,
+      "debug": false,
+      "expect": false
+    },
+    {
+      "name": "the published version named explicitly",
+      "version": 3,
+      "publishedVersion": 3,
+      "debug": false,
+      "expect": false
+    },
+    {
+      "name": "an older named version",
+      "version": 1,
+      "publishedVersion": 3,
+      "debug": false,
+      "expect": true
+    },
+    {
+      "name": "a newer version than the published one",
+      "version": 4,
+      "publishedVersion": 3,
+      "debug": false,
+      "expect": true
+    },
+    {
+      "name": "the draft",
+      "version": "draft",
+      "publishedVersion": 3,
+      "debug": false,
+      "expect": true
+    },
+    {
+      "name": "the draft of a flow never published",
+      "version": "draft",
+      "publishedVersion": null,
+      "debug": false,
+      "expect": true
+    },
+    {
+      "name": "a debug run of the published version (mocks and breakpoints need debug)",
+      "version": null,
+      "publishedVersion": 3,
+      "debug": true,
+      "expect": true
+    },
+    {
+      "name": "a debug run of a named version",
+      "version": 3,
+      "publishedVersion": 3,
+      "debug": true,
+      "expect": true
     }
   ]
 }

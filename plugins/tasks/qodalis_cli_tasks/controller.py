@@ -9,7 +9,7 @@ from typing import Any, Awaitable, Callable, Optional
 from fastapi import APIRouter, Request, Response
 from fastapi.responses import JSONResponse
 
-from qodalis_cli_server_abstractions import has_cli_permission
+from qodalis_cli_server_abstractions import has_cli_permission, is_flow_caller
 from qodalis_cli_server_abstractions.expressions import whole_numbers
 from qodalis_cli_server_abstractions.paging import PagingError
 
@@ -53,7 +53,7 @@ def caller_from_auth(ctx: Any) -> TasksCaller:
     else:
         check = lambda p: has_cli_permission(permissions, p)  # noqa: E731
     # A command or a tool that a step of a flow runs: the flow is the caller (its memberships, "Flow: <name>", one level deeper), not an account
-    flow = getattr(ctx, "flow", None)
+    flow = getattr(ctx, "flow", None) if is_flow_caller(ctx) else None
     if flow:
         return TasksCaller(can=check, user_name=f"flow:{flow['name']}", permissions=list(permissions) if permissions is not None else None, flow=dict(flow))
     return TasksCaller(can=check, user_id=str(user_id) if user_id else None, user_name=name or None, permissions=list(permissions) if permissions is not None else None)

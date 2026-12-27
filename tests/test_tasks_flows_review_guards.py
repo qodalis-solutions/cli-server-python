@@ -144,6 +144,11 @@ def test_h2_someone_who_is_not_a_member_of_the_project_cannot_publish_enable_or_
         draft_run = w.flow_api("post", f"/{flow_id}/run", "eve", {"version": "draft"})
         assert draft_run.status_code == 403 and draft_run.json()["error"] == "forbidden"
         assert w.flow_api("post", f"/{flow_id}/publish", "root", {}).status_code == 200
+        # enable: really called (the flow is disabled first by a project admin)
+        expect(w.flow_api("post", f"/{flow_id}/disable", "root"), 200)
+        enable = w.flow_api("post", f"/{flow_id}/enable", "eve")
+        assert enable.status_code == 403 and enable.json()["error"] == "forbidden"
+        expect(w.flow_api("post", f"/{flow_id}/enable", "root"), 200)
     finally:
         cm.__exit__(None, None, None)
 
@@ -232,5 +237,66 @@ def test_s2_mocks_sent_to_a_paused_run_are_judged_too(order):
         refused = w.flow_api("post", f"/runs/{run_id}/debug", "eve", {"action": "continue", "mocks": {"look": {"port": "out", "output": {}}}})
         assert refused.status_code == 403 and refused.json()["error"] == "forbidden"
         assert w.flow_api("post", f"/runs/{run_id}/debug", "eve", {"action": "stop"}).status_code == 200
+    finally:
+        cm.__exit__(None, None, None)
+
+
+@pytest.mark.parametrize("order", ORDERS)
+def test_guards_in_a_command_run_by_a_step_judge_the_person_never_the_flows_memberships(order):
+    """A command a step runs carries the flow identity; the guards still read it as an account named ``flow:<name>``, which is a member of nothing."""
+    from types import SimpleNamespace
+
+    cm, w, flow_id = helper_world(order)
+    try:
+        perms = ["tasks:use", "flows:read", "flows:edit", "flows:publish", "flows:run"]
+        caller = SimpleNamespace(user_id="flow:helper", user_name="flow:helper", can=lambda p: has_cli_permission(perms, p), permissions=perms, flow={"id": flow_id, "name": "helper"})
+        guards = w.tasks.service.flow_guards()
+        flow = {"id": flow_id, "name": "helper"}
+        assert w.run(guards.can_see_run_data(caller, flow)) is False
+        refusal = w.run(guards.can_publish(caller, flow, {"permissions": ["tasks:use"]}))
+        assert refusal is not None and "message" in refusal
+    finally:
+        cm.__exit__(None, None, None)
+
+
+@pytest.mark.parametrize("cache", [True, False])
+@pytest.mark.parametrize("order", ORDERS)
+def test_stats_hide_the_last_error_text_of_flows_whose_data_the_caller_may_not_see_with_or_without_a_cache(order, cache):
+    with both(order=order, users=USERS) as w:
+        w.new_project("ann", "SEC", private=True)
+        flow = w.run(w.flows.service.create(SYSTEM_CALLER, {"name": "failing-watch", "definition": {"schema": 1, "permissions": ["tasks:use"], "nodes": [
+            {"id": "trigger", "type": "trigger.task", "config": {"on": ["created"], "project": "SEC"}},
+            {"id": "boom", "type": "control.fail", "config": {"message": "cannot read {{ trigger.input.task.title }}"}}],
+            "edges": [{"id": "e1", "from": "trigger", "to": "boom", "port": "out"}]}}))
+        flow_id = flow["id"]
+        w.run(w.flows.service.publish(SYSTEM_CALLER, flow_id, {}))
+        w.run(w.flows.service.set_enabled(SYSTEM_CALLER, flow_id, True))
+        w.add_flow_member("SEC", flow_id, "viewer")
+        w.until(lambda: len(w.flows.triggers.index.match("task:created")) == 1, "the index")
+        w.new_task("ann", "SEC", title="secret plan")
+        run = w.until(lambda: (w.runs_of("failing-watch") or [None])[0], "a run")
+        assert w.finished_run(run["id"])["status"] == "failed"
+        if not cache:
+            w.flows.service.cache = None
+        for who, sees in (("bob", False), ("ann", True)):
+            body = w.flow_api("get", "/stats", who).json()
+            errors = [f["lastError"] for f in body["failing"] if f["flowName"] == "failing-watch"]
+            assert errors, body
+            assert (errors[0] is not None) == sees, (who, errors)
+
+
+@pytest.mark.parametrize("order", ORDERS)
+def test_h1_from_run_of_a_hidden_run_is_refused_and_the_events_of_the_run_carry_no_text(order):
+    cm, w, flow_id, run_id = secret_world(order)
+    try:
+        # a replay of a run whose data the caller may not see
+        refused = w.flow_api("post", f"/{flow_id}/run", "eve", {"fromRun": run_id})
+        assert refused.status_code == 403 and refused.json()["error"] == "forbidden" and not leaks(refused.json())
+        allowed = w.flow_api("post", f"/{flow_id}/run", "root", {"fromRun": run_id})
+        assert allowed.status_code in (200, 201, 202), allowed.text
+        # the events the sockets would carry (the bus): none holds the task's text
+        w.sleep(0.2)
+        run_events = [e for e in w.events if e.type.startswith("flow:run")]
+        assert run_events and not leaks([e.data for e in run_events])
     finally:
         cm.__exit__(None, None, None)

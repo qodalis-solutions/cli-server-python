@@ -7,7 +7,7 @@ import re
 import time
 from dataclasses import dataclass
 from types import SimpleNamespace
-from typing import Any, Optional
+from typing import Any, ClassVar, Optional
 
 from qodalis_cli_server_abstractions import (
     CliCaller,
@@ -15,6 +15,7 @@ from qodalis_cli_server_abstractions import (
     missing_permissions,
     split_shell_words,
 )
+from qodalis_cli_server_abstractions.cli_caller import is_flow_caller
 from qodalis_cli_server_abstractions.command_access import ICliPluginCommandExecutor
 from qodalis_cli_server_abstractions.config import has_cli_permission
 
@@ -143,14 +144,22 @@ class _CallerAuth:
         return has_cli_permission(self.permissions, permission)
 
 
+@dataclass
+class _FlowCallerAuth(_CallerAuth):
+    """The auth context of a step of a flow run (made only from a caller the flows engine made, ``FlowCaller``): its class is the marker."""
+
+    _qcli_flow_identity: ClassVar[bool] = True
+
+
 def auth_of(caller: CliCaller) -> _CallerAuth:
     """The auth context that makes ``get_cli_caller()`` answer ``caller`` while a command runs."""
-    return _CallerAuth(
+    cls = _FlowCallerAuth if is_flow_caller(caller) else _CallerAuth
+    return cls(
         user=SimpleNamespace(id=caller.user_id, name=caller.user_name),
         permissions=list(caller.permissions or []),
         session=SimpleNamespace(id=caller.session_id) if caller.session_id else None,
         api_token=SimpleNamespace(id=caller.token_id) if caller.token_id else None,
-        flow=dict(caller.flow) if caller.flow else None,
+        flow=dict(caller.flow) if caller.flow and is_flow_caller(caller) else None,
     )
 
 

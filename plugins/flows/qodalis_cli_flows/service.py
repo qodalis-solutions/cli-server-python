@@ -32,7 +32,7 @@ from .clock import iso_utc
 from qodalis_cli_server_abstractions.definitions import ParameterValuesError, actors_empty, check_parameter_values, parameters_to_schema, validate_parameters
 
 from .errors import FlowsError
-from .guards import hide_list_row, hide_run, hide_step
+from .guards import hide_list_row, hide_run, hide_step, run_needs_publish_guard
 from .model import (
     DEFAULT_LIMITS,
     FLOW_NAME_PATTERN,
@@ -210,10 +210,14 @@ class FlowsService:
         fails with ``error``, so the flow's own error handling applies, and its wait rows are dropped.  ``filter`` judges a wait by ``waitingFor.data``.
         Answers how many runs ended."""
         ended = 0
+        seen: set[str] = set()
         page = 1
         while True:
             waiting = await self.store.list_runs(flow_id=flow_id, status="waiting", waiting_for=["event"], worker_before=iso_utc(self.clock()), paging=PageRequest(page, 100, (page - 1) * 100))
-            for row in waiting["items"]:
+            fresh = [r for r in waiting["items"] if r["id"] not in seen]
+            ended_here = 0
+            for row in fresh:
+                seen.add(row["id"])
                 if filter is not None and not filter(row.get("waitData") or {}):
                     continue
                 run = await self.store.get_run(row["id"])
@@ -230,9 +234,12 @@ class FlowsService:
                 if await self.signal(run["id"], token["nodeId"], token["visit"], {"port": "out", "error": error}):
                     await self.store.delete_event_waits(run_id=run["id"], step_id=token["nodeId"], token_id=str(token["visit"]))
                     ended += 1
-            if page * 100 >= waiting["total"]:
+                    ended_here += 1
+            # A signalled run leaves ``waiting`` while the pages are read, so the next page of the shrinking set is page 1 again (what was read and kept
+            # stays in front of it: ``seen`` skips it, and the walk goes on only while a page brought runs not seen before)
+            if not waiting["items"]:
                 return ended
-            page += 1
+            page = 1 if ended_here else page + 1
 
     def register_step(self, step: FlowStepType, plugin_id: str) -> None:
         self.registry.register(step, plugin_id)
@@ -648,7 +655,7 @@ class FlowsService:
                 raise FlowsError.not_found("version")
             definition, flow_version = found["definition"], found["version"]
             # A version other than the published one was not put live as it is: whoever starts it must be allowed to publish it (spec 19.2)
-            if found["version"] != flow["publishedVersion"]:
+            if run_needs_publish_guard(found["version"], flow["publishedVersion"], False):
                 await self._check_guards(caller, flow, definition)
         else:
             if flow["publishedVersion"] is None:
@@ -679,7 +686,7 @@ class FlowsService:
             body = {**body, "input": source.get("input")}
             from_data = (source.get("trigger") or {}).get("data") if isinstance(source.get("trigger"), dict) else None
         debug = self._debug_options(caller, body, definition)
-        if debug and requested != "draft":
+        if debug and requested != "draft" and run_needs_publish_guard(None, flow["publishedVersion"], True):
             # A debug run (pause, breakpoints, mocks that steer a step) is not the published version run as it is (spec 19.2)
             await self._check_guards(caller, flow, definition)
         trigger_node = next((n for n in definition["nodes"] if n["id"] == TRIGGER_NODE_ID), None)
@@ -879,13 +886,17 @@ class FlowsService:
             raise FlowsError.invalid_field("range", f"range must be one of {', '.join(STATS_RANGES)}")
         cache = self.cache
         if cache is None:
-            return await flow_stats(self.store, raw, self.clock())
+            stats = await flow_stats(self.store, raw, self.clock())
+            return await self._stats_for(caller, stats)
         # The answer does not depend on the caller (only ``flows:read``, checked above): one computation per range for 10 seconds, whichever copy and viewer
         # asks; its ``to`` and buckets are those of the computation that is kept.  Nothing invalidates it: the time is the bound (contract 35.5).
         stats = await cache.get_or_create(f"stats:{raw}", lambda: flow_stats(self.store, raw, self.clock()), CliCacheOptions(ttl=FLOW_STATS_CACHE_SECONDS, tags=["stats"], factory_timeout=FLOW_STATS_FACTORY_SECONDS, lock_seconds=FLOW_STATS_FACTORY_SECONDS + 30))
+        return await self._stats_for(caller, stats)
+
+    async def _stats_for(self, caller: FlowsCaller, stats: Record) -> Record:
+        """The text of the last error of a flow may hold what its run read: left out for a caller a guard keeps from that data (with or without a cache)."""
         if self.guards is None:
             return stats
-        # The text of the last error of a flow may hold what its run read: left out for a caller a guard keeps from that data
         memo: dict[str, bool] = {}
         failing = [({**f, "lastError": None} if await self._data_hidden(caller, {"id": f["flowId"], "name": f["flowName"]}, memo) else f) for f in stats["failing"]]
         return {**stats, "failing": failing}

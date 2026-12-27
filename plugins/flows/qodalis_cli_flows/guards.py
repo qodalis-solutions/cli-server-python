@@ -151,3 +151,15 @@ def hide_step(row: dict[str, Any]) -> dict[str, Any]:
     """A step row without input, output, error text and trace."""
     rest = {k: v for k, v in row.items() if k != "trace"}
     return {**rest, "input": None, "output": None, "error": {**row["error"], "message": HIDDEN} if row.get("error") else None, "dataHidden": True}
+
+
+def run_needs_publish_guard(version: Any, published_version: Optional[int], debug: bool = False) -> bool:
+    """Whether starting a run asks ``can_publish`` (spec 19.2): a debug run, the draft and a numbered version that is not the published one do; no version
+    and the published number (started unchanged) do not.  Shared vectors: section ``runNeedsPublishGuard``."""
+    if debug:
+        return True
+    if version is None:
+        return False
+    if version == "draft":
+        return True
+    return version != published_version

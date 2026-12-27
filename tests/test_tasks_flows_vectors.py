@@ -12,7 +12,7 @@ from qodalis_cli_tasks import flow_rules as r
 
 V = json.loads((Path(__file__).parent / "fixtures" / "2026-12-27-tasks-flows-vectors.json").read_text(encoding="utf-8"))
 SECTIONS = {"version", "about", "maxDepth", "triggerFilter", "triggerConfigProblems", "waitResolution", "waitConfigProblems", "triggerConfigRead", "waitTargetRead", "waitTimeout",
-            "nullVersusMissing", "precedence", "waitResolutionMoved", "prefilter", "runDataDecision", "publishDecision", "flowLimit", "sourceRef"}
+            "nullVersusMissing", "precedence", "waitResolutionMoved", "prefilter", "runDataDecision", "publishDecision", "flowLimit", "sourceRef", "runNeedsPublishGuard"}
 
 
 def names(cases):
@@ -20,7 +20,7 @@ def names(cases):
 
 
 def test_the_file_has_the_sections_this_port_runs() -> None:
-    assert set(V) == SECTIONS and V["version"] == 2
+    assert set(V) == SECTIONS and V["version"] == 3
 
 
 def test_the_depth_limit_is_the_files() -> None:
@@ -105,3 +105,10 @@ def test_source_reference(c) -> None:
         assert r.flow_source_ref(*c["make"]) == c["ref"]
     else:
         assert r.parse_source_ref(c["parse"]) == c["expect"]
+
+
+@pytest.mark.parametrize("c", V["runNeedsPublishGuard"], ids=names(V["runNeedsPublishGuard"]))
+def test_run_needs_publish_guard(c) -> None:
+    from qodalis_cli_flows.guards import run_needs_publish_guard
+
+    assert run_needs_publish_guard(c["version"], c["publishedVersion"], c["debug"]) is c["expect"]

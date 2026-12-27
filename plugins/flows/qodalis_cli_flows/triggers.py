@@ -442,6 +442,12 @@ class FlowTriggers:
             if not need["ok"]:
                 return
             needs = need.get("permission")
+            # The permissions of the published version, when already known, are judged now: before admission, so a refused flow never uses a slot or counts a drop.
+            # An unknown version is read and judged when the start is written
+            known = self._permission_cache.get(f"{trigger['id']}:{trigger['publishedVersion']}") if needs else None
+            if known is not None and not has_cli_permission(known, needs):
+                self._warn_once(f"{trigger['name']} is not started by {event.type}: its data needs {needs}, which the flow does not declare")
+                return
         hops = event.hops or 0
         max_hops = (plugin["step"].event_trigger.max_hops if plugin is not None else None) or MAX_TRIGGER_HOPS
         if hops >= max_hops:
