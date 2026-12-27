@@ -135,7 +135,7 @@ class TestExtensionFields:
 
 CONTRACT = {
     "jobs": ("Jobs", "Joburi", "⏱", "operations", 10, "jobs:read", ("overview", "palette"), "/?q="),
-    "tasks": ("Tasks", "Sarcini", "✅", "operations", 25, "tasks:use", None, "/list?q="),
+    "tasks": ("Tasks", "Sarcini", "✅", "operations", 25, "tasks:use", ("menu",), "/list?q="),
     "audit": ("Audit", "Audit", "🛡", "operations", 30, "audit:read", None, "/?q="),
     "tokens": ("API tokens", "Tokenuri API", "🔑", "access", 10, None, None, None),
     "users": ("Users", "Utilizatori", "👥", "access", 5, "users:read", None, "/?q="),
@@ -191,13 +191,13 @@ class TestPluginPages:
             for api in ("/api/v1/qcli/jobs", "/api/v1/qcli/tasks/projects", "/api/v1/qcli/audit", "/api/v1/qcli/tokens", "/api/qcli/fs/ls?path=/"):
                 assert c.get(api).status_code == 401, api
 
-    def test_tasks_the_tasks_page_in_the_operations_group_with_no_widgets(self, tmp_path) -> None:
+    def test_tasks_the_tasks_page_in_the_operations_group_with_the_menu_badge_widget(self, tmp_path) -> None:
         (page,) = CliTasksBuilder().set_console_dir(_build(tmp_path / "t")).build().console_pages
         assert page.prefix == "/qcli/modules/tasks"
         ext = page.extension
         assert (ext["id"], ext["title"], ext["group"], ext["order"], ext["permission"], ext["search"]) == ("tasks", "Tasks", "operations", 25, "tasks:use", "/list?q=")
         assert re.fullmatch(rf"/qcli/modules/tasks/extension\.js{HASHED}", ext["entry"])
-        assert not ext.get("widgets")
+        assert ext["widgets"] == ["menu"]
         assert sorted(ext["titles"]) == sorted(["es", "fr", "de", "pt", "it", "ja", "ko", "zh", "ru", "ro"])
 
     def test_the_audit_page_is_served_once_when_two_audit_plugins_are_mounted(self, tmp_path) -> None:
