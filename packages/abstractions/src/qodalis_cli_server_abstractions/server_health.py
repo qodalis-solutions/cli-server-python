@@ -23,6 +23,7 @@ import time
 from dataclasses import dataclass
 from typing import Any, Callable, Optional
 
+from .data_explorer_scrub import scrub_secrets
 from .redact_url import redact_urls_in_text
 
 __all__ = [
@@ -178,12 +179,12 @@ class CliServiceHealth:
             self._removed.discard(key)
             service = self._services.get(key)
             if service is None:
-                self._services[key] = _Service(key, name or key, None if description is None else redact_urls_in_text(description), self._clock())
+                self._services[key] = _Service(key, name or key, None if description is None else _clean(description), self._clock())
                 return
             if name:
                 service.name = name
             if description is not None:
-                service.description = redact_urls_in_text(description)
+                service.description = _clean(description)
 
     def unregister(self, service_id: str) -> None:
         """Forgets a service (a plugin that stopped, a provider that was removed).  Reports for the id are ignored from now until it is registered again."""
@@ -319,6 +320,12 @@ def _id(service_id: Any) -> str:
     return text
 
 
+def _clean(text: str) -> str:
+    """A description or error text as the health list shows it: URLs without user info or query, then the data explorer's scrubber over the rest
+    (``Password=``, ``pwd=``, tokens, ``Bearer ...``)."""
+    return scrub_secrets(redact_urls_in_text(text))
+
+
 def _error_text(error: Any) -> Optional[str]:
     if error is None:
         return None
@@ -326,7 +333,7 @@ def _error_text(error: Any) -> Optional[str]:
         text = str(error) or type(error).__name__
     else:
         text = str(error)
-    return redact_urls_in_text(text)[:CLI_SERVICE_ERROR_MAX_LENGTH]
+    return _clean(text)[:CLI_SERVICE_ERROR_MAX_LENGTH]
 
 
 # ------------------------------------------------------------------------------------------------- attention

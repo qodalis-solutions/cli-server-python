@@ -35,7 +35,7 @@ The Data Explorer endpoints are automatically mounted when providers are registe
 |---|---|---|
 | GET | `/sources` | The sources the caller may use, with language, `dialect` (SQL sources: `postgres`, `mssql`, `mysql`, `sqlite`), output format, templates, `readOnly` and `canExport` |
 | POST | `/execute` | Execute a query against a data source (403 without the source's permissions, 429 over its rate limit) |
-| GET | `/schema?source=<name>` | A source's schema: allowed tables only, without dropped columns (403 without the source's permissions) |
+| GET | `/schema?source=<name>` | A source's schema: allowed tables only, without dropped columns (403 without the source's permissions); kept in the private cache namespace `data-explorer` (the Cache page shows its keys, never the values) |
 
 ### Execute Request Body
 
@@ -736,7 +736,7 @@ data browse crm users --sort created --desc --size 20 --fields id,email
   MCP tools' answer (the routes answer 204).
 - **Exit codes:** 0 done; 1 failed or refused (`forbidden`, `read_only`, `masked_column`, `invalid_parameter`, an unknown source, ...);
   2 a statement that changes data needs confirmation, or the command line is wrong (a missing argument, an unknown option value,
-  a malformed `--param`). This server's commands had only 0 and 1 before: 2 is new, for `data`.
+  a malformed `--param`, an option the sub-command does not declare: `unknown option --max-row`, nothing runs; `--` ends the options). This server's commands had only 0 and 1 before: 2 is new, for `data`.
 - **Parameters:** `--param name=value` is text; `--param name:type=value` names one of `text`, `integer`, `decimal`, `number`,
   `boolean`, `date`, `datetime`, `null`, `json` (`boolean` takes `true` or `false`, `json` a JSON value, `null` no value). An
   `integer`, `decimal` or `number` stays text on the wire and is bound exactly (beyond 2^53, or more than 15 digits); a value that

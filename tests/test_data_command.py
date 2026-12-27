@@ -719,3 +719,49 @@ class TestTheExecuteRouteCancelsOnlyWhenTheClientGoesAway:
         r = h.run('data query fake "select 1"')
         assert r.exit_code == 0
         assert tables_of(r)[0]["rows"] == [[1]]
+
+
+# ── Unknown options are an error (meeting point M6) ─────────────────
+
+
+class TestUnknownOptions:
+    LINES = [
+        "data sources --bogus", "data schema lite --bogus", "data objects lite --bogus", "data describe lite notes --bogus", "data count lite notes --bogus",
+        "data browse lite notes --bogus", 'data query lite "select 1" --bogus', 'data explain lite "select 1" --bogus', "data cancel abc --bogus",
+        "data export lite --object notes --bogus", "data relations lite --bogus", "data access lite --bogus", "data saved list --bogus", "data saved show q1 --bogus",
+        'data saved create nm "select 1" --source lite --bogus', 'data saved update q1 --name x --bogus', "data saved delete q1 --bogus", "data saved run q1 --bogus",
+    ]
+
+    def test_every_sub_command_refuses_an_option_it_does_not_declare_with_exit_code_2_and_runs_nothing(self, h: Harness) -> None:
+        for line in self.LINES:
+            r = h.run(line)
+            assert r.exit_code == 2, (line, r.exit_code, r.text)
+            assert "unknown option --bogus" in r.text, (line, r.text)
+        for group in ("data --bogus", "data saved --bogus"):
+            assert h.run(group).exit_code == 2 and "unknown option --bogus" in h.run(group).text
+        assert h.run("data saved").exit_code == 0 and h.run("data").exit_code == 0
+        assert h.run('data query lite --query "select 1 as n"').exit_code == 0
+        as_json = json_of(h.run('data query lite "select 1" --bogus --json'))
+        assert as_json == {"error": "unknown option --bogus", "errorCode": "usage"}
+        assert h.run("data saved list --scope mine --json").text.count('"name": "nm"') == 0
+
+    def test_a_typo_of_a_known_option_is_the_error_and_the_exact_name_works(self, h: Harness) -> None:
+        wrong = h.run('data query lite "select id from notes order by id" --max-row 2')
+        assert wrong.exit_code == 2 and "unknown option --max-row" in wrong.text and "Usage: data query" in wrong.text
+        right = h.run('data query lite "select id from notes order by id" --max-rows 2')
+        assert right.exit_code == 0, right.text
+        assert h.run('data query lite "select 1 as n" --maxRows=2 --request-id r1 --param x=1').exit_code != 2
+        several = h.run("data schema lite --foo --bar=1 --foo")
+        assert several.exit_code == 2 and "unknown option --foo, --bar" in several.text
+
+    def test_a_double_dash_ends_the_options_and_a_value_that_looks_like_an_option_is_a_value(self, h: Harness) -> None:
+        assert "unknown option --before" in h.run("data schema lite --before -- --after").text
+        after = h.run("data schema lite -- --not-an-option")
+        assert "unknown option" not in after.text
+        inline = h.run('data query lite "select 1 as n" --request-id=--not-a-flag')
+        assert "unknown option" not in inline.text
+
+    def test_a_structured_caller_without_a_raw_line_is_held_to_the_same_rule(self, h: Harness) -> None:
+        from qodalis_cli_data_explorer.data_command import unknown_options
+
+        assert unknown_options(CliProcessCommand(command="query", raw_command="", args={"max-rows": "2", "bogus": True}), {"max-rows"}) == ["--bogus"]

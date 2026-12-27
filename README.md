@@ -2004,7 +2004,7 @@ Branches: work on `feature/*`, open pull requests into `develop`; pushes to `mai
 ### Demo: example flows and jobs
 
 `demo/flows/*.flow.yaml` (hello, roll-dice, weather-check, welcome-user, failed-job-alert, refund-approval, nightly-report, order-fulfilment, incident-response,
-notify-on-call, employee-onboarding) and `demo/jobs/*.job.yaml` (prune-flow-runs, ping-site, daily-hello, greet, pack-order) are read-only definitions that follow their files;
+notify-on-call, employee-onboarding, task-follow-up) and `demo/jobs/*.job.yaml` (prune-flow-runs, ping-site, daily-hello, greet, pack-order) are read-only definitions that follow their files;
 `hello-from-code`, the step `demo.roll_dice` and the custom actions `greet` and `create_account` are added in `demo/demo_flows.py`. The tasks of these flows go to the
 groups `admin`, `finance` and `it` and to the user named in the input. The demo seeds the groups `finance` and `it` and two users on every start (the users plugin keeps its data
 in memory): `ann` (finance) and `bob` (it), both with the password `demo`; `root` (password `root`) is in `admin`, `finance` and `it`. Try `flows run refund-approval --input

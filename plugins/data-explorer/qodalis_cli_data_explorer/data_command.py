@@ -95,6 +95,54 @@ def json_text(value: Any) -> str:
 # ── Reading the command line ────────────────────────────────────────
 
 
+_LONG_OPTION = re.compile(r"^--([A-Za-z][\w-]*)(=[\s\S]*)?$", re.ASCII)
+
+
+def _camel(name: str) -> str:
+    head, *rest = name.split("-")
+    return head + "".join(part[:1].upper() + part[1:] for part in rest)
+
+
+def _declared_options(parameters: Optional[list[CliCommandParameterDescriptor]]) -> dict[str, bool]:
+    """The option names a sub-command declares (names, aliases and the camelCase spelling of a kebab name), each with whether it is a switch (takes no value)."""
+    declared: dict[str, bool] = {}
+    for p in parameters or []:
+        for name in [p.name, *(p.aliases or [])]:
+            declared[name] = declared[_camel(name)] = p.type == "boolean"
+    return declared
+
+
+def unknown_options(command: CliProcessCommand, declared: Any) -> list[str]:
+    """The ``--options`` of the command line that the sub-command does not declare, as written (``--max-row``), once each.  The raw line is read when there
+    is one (the words before a ``--`` and the word after an option that takes a value are not options); a caller that sent only ``args`` is judged by their keys.
+    ``declared`` is a collection of names, or a mapping of name to whether it is a switch."""
+    switches = declared if isinstance(declared, dict) else {name: False for name in declared}
+    found: list[str] = []
+    words: list[str] = []
+    try:
+        words = split_shell_words(command.raw_command or "")
+    except Exception:  # noqa: BLE001 - an unbalanced quote: the parsed args below
+        words = []
+    if not words:
+        found = [f"--{key}" for key in (command.args or {}) if key not in switches]
+    else:
+        i = 0
+        while i < len(words):
+            word = words[i]
+            i += 1
+            if word == "--":
+                break
+            match = _LONG_OPTION.match(word)
+            if match is None:
+                continue
+            name = match.group(1)
+            if name not in switches:
+                found.append(f"--{name}")
+            elif not switches[name] and match.group(2) is None and i < len(words) and not _LONG_OPTION.match(words[i]) and words[i] != "--":
+                i += 1  # the value of the option, whatever it looks like
+    return list(dict.fromkeys(found))
+
+
 class UsageError(Exception):
     """A mistake in the command line (exit code 2)."""
 
@@ -389,9 +437,24 @@ _REQUEST_ID = _param("request-id", "A name for this run, so `data cancel <id>` c
 _CONFIRM = _param("confirm", "The token of the answer that listed what a statement would change (single use, 5 minutes); runs exactly that request")
 _STATEMENT = _param("statement", "For a script: the number of the statement to run (from 0), or all (default)")
 _MAX_ROWS = _param("max-rows", "At most this many rows (can only lower the source cap)", "number")
+_QUERY = _param("query", "The query text, instead of writing it after the source")
 _PAGE = _param("page", "Page number, from 1", "number")
 _SIZE = _param("size", "Rows or items per page", "number")
 _CURSOR = _param("cursor", "Continue after this cursor (sources that page by cursor): the next cursor of the previous answer")
+
+
+def _refuse_unknown(command: CliProcessCommand, out: CliOutput, usage: str) -> Optional[int]:
+    """The group commands (``data``, ``data saved``) only list their sub-commands, so ``--json`` is the one option they know."""
+    unknown = unknown_options(command, {"json": True})
+    if not unknown:
+        return None
+    message = f"unknown option {', '.join(unknown)}"
+    if _bool(command, "json"):
+        out.text(json_text({"error": message, "errorCode": "usage"}))
+    else:
+        out.error(safe_text(message))
+        out.info(f"Usage: {usage}")
+    return EXIT_USAGE
 
 
 class _Leaf(CliCommandProcessor):
@@ -424,6 +487,7 @@ class _Leaf(CliCommandProcessor):
         self.aliases = aliases
         self.documentation = f"Usage: data {path} {usage}\n\n{documentation or description}"
         self.parameters = [*(parameters or []), _JSON]
+        self._options = _declared_options(self.parameters)
         self.examples = [CliCommandExample(c, d) for c, d in examples]
 
     async def handle_output(self, command: CliProcessCommand, out: CliOutput, cancellation_event: Optional[asyncio.Event] = None) -> int:
@@ -444,6 +508,10 @@ class _Leaf(CliCommandProcessor):
         try:
             if _flag(command, "yes", "y") is not None:
                 raise UsageError("--yes does not exist on the server: a statement that changes data runs only with --confirm <token> of the answer that listed it.")
+            # An option the sub-command does not declare is a mistake (``--max-row``), never ignored: the query would run with the default cap
+            unknown = unknown_options(command, self._options)
+            if unknown:
+                raise UsageError(f"unknown option {', '.join(unknown)}")
             env = Env(facade, command, out, DataCall(caller=facade.current_caller(), signal=cancellation_event), get_positionals(command), as_json)
             return int(await self._run(env))
         except UsageError as err:
@@ -655,7 +723,7 @@ def _leaves(facade: Callable[[], Optional[DataExplorerFacade]]) -> list[Any]:
                       "on the first call: the answer lists what it would change and a token, and the exit code is 2. Run the same command again with --confirm <token> (the identical "
                       "source, text and parameters) to run it; the token is single use and valid for 5 minutes. There is no --yes. Write the text in quotes when it holds characters "
                       "the terminal reads (quotes, ;, --).",
-        parameters=[_PARAM, _MAX_ROWS, _STATEMENT, _REQUEST_ID, _CONFIRM],
+        parameters=[_QUERY, _PARAM, _MAX_ROWS, _STATEMENT, _REQUEST_ID, _CONFIRM],
     )
 
     async def run_explain(env: Env) -> int:
@@ -683,7 +751,7 @@ def _leaves(facade: Callable[[], Optional[DataExplorerFacade]]) -> list[Any]:
         return _finish(env, await env.facade.explain(args, env.call), render)
 
     explain = make("explain", "explain", "Show the execution plan of a query without running it", "<source> <text...> [--param name[:type]=value ...] [--request-id <id>] [--json]", run_explain,
-                   [('data explain main "select * from users where email = @e" --param e=a@x.io', "The plan of one query")], parameters=[_PARAM, _REQUEST_ID])
+                   [('data explain main "select * from users where email = @e" --param e=a@x.io', "The plan of one query")], parameters=[_QUERY, _PARAM, _REQUEST_ID])
 
     async def run_cancel(env: Env) -> int:
         (request_id,) = _need(env, "requestId")
@@ -716,7 +784,7 @@ def _leaves(facade: Callable[[], Optional[DataExplorerFacade]]) -> list[Any]:
                       "when it was cut. Large exports belong to the HTTP export route (POST /api/qcli/data-explorer/export), which streams a file. With --json the answer is "
                       "{ source, format, rows, truncated, maxRows, content }.",
         parameters=[_param("object", "Export all rows of this object instead of a query"), _param("format", "csv (default), json or ndjson", default="csv", allowed=["csv", "json", "ndjson"]),
-                    _param("max-rows", "Most rows to return, 1 to 10000 (default 1000)", "number"), _PARAM, _REQUEST_ID],
+                    _param("max-rows", "Most rows to return, 1 to 10000 (default 1000)", "number"), _QUERY, _PARAM, _REQUEST_ID],
     )
 
     # ── relations, access ───────────────────────────────────────────
@@ -806,6 +874,7 @@ def _leaves(facade: Callable[[], Optional[DataExplorerFacade]]) -> list[Any]:
 
     saved_flags = [_param("source", "The source the query runs on"), _param("language", "The language (sql, json, redis, elasticsearch), for a query not tied to a source"),
                    _param("description", "What the query is for"), _param("shared", "Share with everyone who may use the source (needs data:manage)", "boolean"), _PARAM]
+    saved_create_flags = [*saved_flags, _QUERY]
 
     async def run_saved_list(env: Env) -> int:
         args = {"scope": _text(env.command, "scope"), "source": _text(env.command, "source"), "q": _text(env.command, "search", "q"),
@@ -862,7 +931,7 @@ def _leaves(facade: Callable[[], Optional[DataExplorerFacade]]) -> list[Any]:
         "<name> <text...> [--source <name>] [--language <l>] [--description <t>] [--shared] [--param name=value ...] [--json]", run_saved_create,
         [('data saved create "Active users" "select * from users where active = 1" --source main', "A private saved query")],
         documentation="Saves a query. --param values become the default parameters of the saved query (text, or name:json=... / name:boolean=...). Give --source, or --language for a query any source of that language may run.",
-        parameters=saved_flags,
+        parameters=saved_create_flags,
     )
 
     async def run_saved_update(env: Env) -> int:
@@ -944,6 +1013,9 @@ def _leaves(facade: Callable[[], Optional[DataExplorerFacade]]) -> list[Any]:
         examples: Any = [CliCommandExample("data saved list", "The saved queries you may see")]
 
         async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+            refused = _refuse_unknown(command, out, "data saved <sub-command>")
+            if refused is not None:
+                return refused
             out.info("Saved queries: data saved list | show <id> | create <name> <text...> | update <id> | delete <id> | run <id>")
             return EXIT_OK
 
@@ -979,5 +1051,8 @@ class DataCommandProcessor(CliCommandProcessor):
         self.processors = _leaves(facade)
 
     async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
+        refused = _refuse_unknown(command, out, "data <sub-command>")
+        if refused is not None:
+            return refused
         out.info("Usage: data <sub-command>. Sub-commands: " + ", ".join(p.command for p in self.processors) + ". Run `help data` for the details.")
         return EXIT_OK

@@ -17,6 +17,7 @@ from qodalis_cli_flows import CliFlowsBuilder
 from qodalis_cli_jobs import CliJobsBuilder
 from qodalis_cli_messaging import CliMessagingBuilder
 from qodalis_cli_server_abstractions import COMMANDS_EXECUTOR_SERVICE, CliCommandProcessor
+from qodalis_cli_tasks import CliTasksBuilder
 
 from .flows_actions_helpers import F
 
@@ -65,12 +66,16 @@ def demo_rig():
     cli.builder.add_permissions([{"name": "users:read", "description": "Read users", "group": "Users"}], surface="cli")
     cli.mount_plugin(jobs)
     cli.mount_plugin(CliMessagingBuilder().dev_provider("capture").secret("demo-secret").build())
+    # The tasks plugin is mounted before the flows: the example flow task-follow-up uses trigger.task and the tasks.* steps
+    tasks = CliTasksBuilder().background(False).set_console_dir(False).use_memory().build()
+    cli.mount_plugin(tasks)
     flows = (CliFlowsBuilder().use_memory().set_console_dir(False).add_step(ROLL_DICE_STEP).add_flow(HELLO_FROM_CODE_FLOW).add_action(GREET_ACTION).add_action(CREATE_ACCOUNT_ACTION)
              .add_flow_directory(os.path.join(abs_demo, "flows"), base_dir=abs_demo, id="demo-flows", title="demo/flows").set_settings(lambda: {"httpAllowedHosts": HOSTS})
              .set_scheduler(jobs.scheduler).set_executor(lambda: cli.builder.plugin_services.get(COMMANDS_EXECUTOR_SERVICE))
              .set_notifications(lambda: cli.builder.notifications).build())
     cli.mount_plugin(flows)
     with TestClient(cli.app) as client:
+        client.portal.call(tasks.ready)
         try:
             yield Rig(cli, flows, client)
         finally:
@@ -89,15 +94,19 @@ def wait_for_flows(r, count):
 
 def test_every_example_flow_loads_from_its_file() -> None:
     files = sorted(f[: -len(".flow.yaml")] for f in os.listdir(os.path.join(DEMO, "flows")) if f.endswith(".flow.yaml"))
-    assert len(files) == 12
+    assert len(files) == 13
     with demo_rig() as r:
         items = wait_for_flows(r, len(files) + 1)
-        assert sorted(i["name"] for i in items) == sorted([*files, "hello-from-code"])
+        # the file task-follow-up.flow.yaml holds the flow named follow-up
+        assert sorted(i["name"] for i in items) == sorted([*(f if f != "task-follow-up" else "follow-up" for f in files), "hello-from-code"])
+        follow_up = r.client.get(f"{F}/follow-up").json()
+        # it compiles with the tasks plugin mounted; what is left is that the flow is no member of the projects WEB and QA (they do not exist in this rig)
+        assert {i["code"] for i in follow_up.get("issues") or []} <= {"not_a_member"}, follow_up.get("issues")
 
 
 def test_the_simple_examples_run() -> None:
     with demo_rig() as r:
-        wait_for_flows(r, 13)
+        wait_for_flows(r, 14)
         for name in ("hello", "roll-dice", "hello-from-code"):
             run = r.run(name)
             assert run["status"] == "completed", (name, run.get("error"))
@@ -134,7 +143,7 @@ async def test_the_demo_seeds_finance_it_ann_and_bob() -> None:
 
 def test_debug_me_can_be_debugged_pause_first_step_trace_continue() -> None:
     with demo_rig() as r:
-        wait_for_flows(r, 13)
+        wait_for_flows(r, 14)
         service = r.flows.service
 
         async def go():
