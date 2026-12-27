@@ -765,3 +765,120 @@ class TestUnknownOptions:
         from qodalis_cli_data_explorer.data_command import unknown_options
 
         assert unknown_options(CliProcessCommand(command="query", raw_command="", args={"max-rows": "2", "bogus": True}), {"max-rows"}) == ["--bogus"]
+
+
+# ── The options of the data command, the same on the three servers ───
+
+DECLARED_OPTIONS = {
+    "sources": "json",
+    "schema": "json",
+    "objects": "cursor,json,kind,namespace,page,search(q),size",
+    "describe": "json",
+    "count": "json",
+    "browse": "cursor,desc,fields,json,page,request-id,size,sort",
+    "query": "confirm,json,max-rows,param,query,request-id,statement",
+    "explain": "json,param,query,request-id",
+    "cancel": "json",
+    "export": "format,json,max-rows,object,param,query,request-id",
+    "relations": "json,limit,namespace,search(q)",
+    "access": "json,page,refresh,search(q),size",
+    "saved list": "json,page,scope,search(q),size,source",
+    "saved show": "json",
+    "saved create": "description,json,language,param,query,shared,source",
+    "saved update": "clear-source,description,expected-version(version),json,language,name,param,query,shared,source",
+    "saved delete": "json",
+    "saved run": "confirm,json,max-rows,name,param,request-id,source,statement",
+}
+
+
+def _non_table_outputs(r: CommandResult) -> list[str]:
+    return [o["type"] for o in r.body["outputs"]]
+
+
+class TestOptionParityWithTheOtherServers:
+    def test_the_declared_options_of_the_18_sub_commands_are_the_same_list_on_every_server(self, h: Harness) -> None:
+        commands = h.client.get(f"{V1}/commands", headers={"Authorization": f"Bearer {h.tokens['querier']}"}).json()
+        data = next(c for c in commands if c["command"] == "data")
+
+        def options(p: dict[str, Any]) -> str:
+            return ",".join(sorted(f"{x['name']}({'|'.join(sorted(x['aliases']))})" if x.get("aliases") else x["name"] for x in p.get("parameters") or []))
+
+        declared: dict[str, str] = {}
+        for p in data["processors"]:
+            if p.get("processors"):
+                for s in p["processors"]:
+                    declared[f"{p['command']} {s['command']}"] = options(s)
+            else:
+                declared[p["command"]] = options(p)
+        assert declared == DECLARED_OPTIONS
+
+    def test_the_group_commands_refuse_an_unknown_option_and_know_only_json(self, h: Harness) -> None:
+        for group, usage in (("data", "Usage: data <sub-command>"), ("data saved", "Usage: data saved <sub-command>")):
+            r = h.run(f"{group} --bogus")
+            assert r.exit_code == 2 and "unknown option --bogus" in r.plain and usage in r.plain
+            assert h.run(f"{group} --json").exit_code == 0 and h.run(group).exit_code == 0
+            for other in ("--yes", "--query x", "--max-rows 2", "-z"):
+                assert h.run(f"{group} {other}").exit_code == 2, (group, other)
+            assert json_of(h.run(f"{group} --bogus --json")) == {"error": "unknown option --bogus", "errorCode": "usage"}
+        assert "unknown option --aa, --bb" in h.run("data --aa --bb").plain
+
+    def test_query_is_read_declared_and_not_refused(self, h: Harness) -> None:
+        assert tables_of(h.run('data query lite --query "select 1 as n"'))[0]["rows"] == [[1]]
+        assert h.run('data explain lite --query "select 1 as n"').exit_code == 0
+        exported = h.run('data export lite --query "select id from notes order by id" --format csv')
+        assert exported.exit_code == 0 and "id" in exported.plain
+        created = h.run('data saved create q-opt --query "select 2 as n" --source lite')
+        assert created.exit_code == 0 and "unknown option" not in created.plain
+        twice = h.run('data query lite "select 1" --query "select 2"')
+        assert twice.exit_code == 2 and "Give the text as arguments or with --query, not both." in twice.plain
+        bare = h.run("data query lite --query")
+        assert bare.exit_code == 2 and "--query needs a value." in bare.plain
+        for line in ("data sources --query x", "data schema lite --query x", "data count lite notes --query x"):
+            r = h.run(line)
+            assert r.exit_code == 2 and "unknown option --query" in r.plain, line
+
+    def test_an_unknown_option_is_printed_the_way_it_was_typed(self, h: Harness) -> None:
+        assert "unknown option -z" in h.run("data sources -z").plain
+        assert "unknown option --zz" in h.run("data sources --zz").plain
+        assert "unknown option --zz, -z" in h.run("data sources --zz -z --zz").plain
+        assert json_of(h.run("data sources -z --json")) == {"error": "unknown option -z", "errorCode": "usage"}
+        assert "unknown option --Bad-Name" in h.run("data sources --Bad-Name").plain
+        assert "unknown option -q" in h.run("data sources -q note").plain
+
+    def test_names_are_compared_without_case_and_dashes_and_read_the_same_way(self, h: Harness) -> None:
+        for spelling in ("--max-rows", "--maxRows", "--MAX-ROWS", "--maxrows", "--Max-Rows"):
+            r = h.run(f'data query lite "select id from notes order by id" {spelling} 1')
+            assert r.exit_code == 0, (spelling, r.plain)
+            assert len(tables_of(r)[0]["rows"]) == 1, spelling
+        assert "unknown option --max_rows" in h.run('data query lite "select id from notes" --max_rows 1').plain
+        assert h.run('data query lite "select 1" --requestId r1').exit_code == 0
+        desc = h.run("data browse lite notes --sort id --Desc")
+        assert 4 in tables_of(desc)[0]["rows"][0] or 3 in tables_of(desc)[0]["rows"][0]
+        assert len(tables_of(h.run("data objects lite --SEARCH nothing-like-it"))[0]["rows"]) == 0
+
+    def test_param_and_value_are_options_only_where_they_are_declared(self, h: Harness) -> None:
+        for line in ("data sources", "data schema lite", "data objects lite", "data describe lite notes", "data count lite notes", "data browse lite notes", "data cancel x",
+                     "data relations lite", "data access lite", "data saved list", "data saved show x", "data saved delete x"):
+            r = h.run(f"{line} --param a=1")
+            assert r.exit_code == 2 and "unknown option --param" in r.plain, line
+        assert h.run('data query lite "select :a as a" --param a=1').exit_code == 0
+        assert "unknown option --value" in h.run("data sources --value x").plain
+        assert "unknown option --value" in h.run('data query lite "select 1" --value x').plain
+        assert h.run('data query lite "select 1"').exit_code == 0
+
+    def test_yes_is_answered_before_an_unknown_option_and_a_mistyped_confirm_runs_and_lists_nothing(self, h: Harness) -> None:
+        for line in ('data query lite "select 1" --yes --bogus', 'data query lite "select 1" --bogus --yes', 'data query lite "select 1" -y --bogus', 'data query lite "select 1" --Yes --bogus'):
+            r = h.run(line)
+            assert r.exit_code == 2 and "--yes does not exist on the server" in r.plain and "unknown option" not in r.plain, line
+        for line in ('data query lite "delete from notes where id = 1" --confirmm abc', 'data query lite "delete from notes where id = 1" --Confirm=abc --bogus',
+                     'data query lite "delete from notes where id = 1" --confirmm abc --json'):
+            r = h.run(line)
+            assert r.exit_code == 2 and "unknown option" in r.plain + r.text, line
+            assert not any(word in r.plain + r.text for word in ("Token", "confirmation", "Statement")), line
+            assert not any(t in ("table", "key-value") for t in _non_table_outputs(r)), line
+        assert len(tables_of(h.run('data query lite "select id from notes where id = 1"'))[0]["rows"]) == 1
+
+    def test_words_after_a_double_dash_are_not_options_even_for_a_client_that_parsed_them(self, h: Harness) -> None:
+        r = h.run("data schema lite --before -- --after")
+        assert "unknown option --before" in r.plain and "--after" not in r.plain
+        assert "unknown option" not in h.run("data schema lite -- --not-an-option").plain

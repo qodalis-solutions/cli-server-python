@@ -736,7 +736,7 @@ data browse crm users --sort created --desc --size 20 --fields id,email
   MCP tools' answer (the routes answer 204).
 - **Exit codes:** 0 done; 1 failed or refused (`forbidden`, `read_only`, `masked_column`, `invalid_parameter`, an unknown source, ...);
   2 a statement that changes data needs confirmation, or the command line is wrong (a missing argument, an unknown option value,
-  a malformed `--param`, an option the sub-command does not declare: `unknown option --max-row`, nothing runs; `--` ends the options). This server's commands had only 0 and 1 before: 2 is new, for `data`.
+  a malformed `--param`, an option the sub-command does not declare: `unknown option --max-row`, nothing runs; `--` ends the options; names are compared without case and dashes, so `--maxRows` is `--max-rows`; an option is printed as typed, `-z` or `--zz`; `data` and `data saved` refuse it too). This server's commands had only 0 and 1 before: 2 is new, for `data`.
 - **Parameters:** `--param name=value` is text; `--param name:type=value` names one of `text`, `integer`, `decimal`, `number`,
   `boolean`, `date`, `datetime`, `null`, `json` (`boolean` takes `true` or `false`, `json` a JSON value, `null` no value). An
   `integer`, `decimal` or `number` stays text on the wire and is bound exactly (beyond 2^53, or more than 15 digits); a value that

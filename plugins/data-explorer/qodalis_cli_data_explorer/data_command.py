@@ -11,6 +11,7 @@ changes data runs only with ``--confirm <token>`` of the answer that listed it (
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import json
 import re
 from typing import Any, Callable, Optional
@@ -95,52 +96,72 @@ def json_text(value: Any) -> str:
 # ── Reading the command line ────────────────────────────────────────
 
 
-_LONG_OPTION = re.compile(r"^--([A-Za-z][\w-]*)(=[\s\S]*)?$", re.ASCII)
+_OPTION_WORD = re.compile(r"^(--?)([A-Za-z][\w-]*)(=|$)", re.ASCII)
 
 
-def _camel(name: str) -> str:
-    head, *rest = name.split("-")
-    return head + "".join(part[:1].upper() + part[1:] for part in rest)
+def _normalized(name: str) -> str:
+    """An option name as it is compared: without case and dashes (``--maxRows`` is ``--max-rows``)."""
+    return name.replace("-", "").lower()
 
 
-def _declared_options(parameters: Optional[list[CliCommandParameterDescriptor]]) -> dict[str, bool]:
-    """The option names a sub-command declares (names, aliases and the camelCase spelling of a kebab name), each with whether it is a switch (takes no value)."""
-    declared: dict[str, bool] = {}
+def _words_around_terminator(command: CliProcessCommand) -> tuple[list[str], list[str]]:
+    """The words of the raw line before and after a ``--`` (the options end there); both empty when the line is missing or cannot be read."""
+    try:
+        words = split_shell_words(command.raw_command or "")
+    except Exception:  # noqa: BLE001 - an unbalanced quote: the parsed args alone
+        return [], []
+    if "--" in words:
+        end = words.index("--")
+        return words[:end], words[end + 1:]
+    return words, []
+
+
+def _typed_options(words: list[str]) -> dict[str, str]:
+    """The options among the words, each by its name with the dashes as typed (``{"z": "-z", "Max-Row": "--Max-Row"}``), in the order given."""
+    typed: dict[str, str] = {}
+    for word in words:
+        match = _OPTION_WORD.match(word)
+        if match is not None and match.group(2) not in typed:
+            typed[match.group(2)] = f"{match.group(1)}{match.group(2)}"
+    return typed
+
+
+def _declared_names(parameters: Optional[list[CliCommandParameterDescriptor]]) -> dict[str, str]:
+    """The spellings an option goes by (the declared name and its aliases), each by its comparable name."""
+    declared: dict[str, str] = {}
     for p in parameters or []:
         for name in [p.name, *(p.aliases or [])]:
-            declared[name] = declared[_camel(name)] = p.type == "boolean"
+            declared[_normalized(name)] = name
     return declared
 
 
+def check_options(command: CliProcessCommand, declared: dict[str, str]) -> tuple[list[str], dict[str, Any]]:
+    """The options of a command line against the declared ones (``declared``: comparable name to declared name).  Returns the unknown ones, as typed (``-z``,
+    ``--zz``), once each in the order given, and the given ones under their declared names (``maxRows`` as ``max-rows``), so every reader finds what was typed.
+    The raw line is read as well as the parsed args: a client that kept ``--name=value`` as text still has its mistake found.  Words after a ``--`` are not
+    options, whatever the client made of them; ``value`` is the positional text some callers keep under that name, unless ``--value`` was typed."""
+    before, after = _words_around_terminator(command)
+    on_line = _typed_options(before)
+    after_terminator = _typed_options(after)
+    unknown = [typed for name, typed in on_line.items() if _normalized(name) not in declared]
+    args: dict[str, Any] = {}
+    for key, value in (command.args or {}).items():
+        name = declared.get(_normalized(key))
+        if name is not None:
+            if name not in args or key == name:
+                args[name] = value
+        elif key in on_line or (key in after_terminator and key not in on_line):
+            continue  # found on the line above, or text after the terminator
+        elif key == "value":
+            args[key] = value
+        else:
+            unknown.append(f"-{key}" if len(key) == 1 else f"--{key}")
+    return list(dict.fromkeys(unknown)), args
+
+
 def unknown_options(command: CliProcessCommand, declared: Any) -> list[str]:
-    """The ``--options`` of the command line that the sub-command does not declare, as written (``--max-row``), once each.  The raw line is read when there
-    is one (the words before a ``--`` and the word after an option that takes a value are not options); a caller that sent only ``args`` is judged by their keys.
-    ``declared`` is a collection of names, or a mapping of name to whether it is a switch."""
-    switches = declared if isinstance(declared, dict) else {name: False for name in declared}
-    found: list[str] = []
-    words: list[str] = []
-    try:
-        words = split_shell_words(command.raw_command or "")
-    except Exception:  # noqa: BLE001 - an unbalanced quote: the parsed args below
-        words = []
-    if not words:
-        found = [f"--{key}" for key in (command.args or {}) if key not in switches]
-    else:
-        i = 0
-        while i < len(words):
-            word = words[i]
-            i += 1
-            if word == "--":
-                break
-            match = _LONG_OPTION.match(word)
-            if match is None:
-                continue
-            name = match.group(1)
-            if name not in switches:
-                found.append(f"--{name}")
-            elif not switches[name] and match.group(2) is None and i < len(words) and not _LONG_OPTION.match(words[i]) and words[i] != "--":
-                i += 1  # the value of the option, whatever it looks like
-    return list(dict.fromkeys(found))
+    """The options of the command line that are not declared (a collection of names), as typed, once each, in the order given."""
+    return check_options(command, {_normalized(name): name for name in declared})[0]
 
 
 class UsageError(Exception):
@@ -445,7 +466,7 @@ _CURSOR = _param("cursor", "Continue after this cursor (sources that page by cur
 
 def _refuse_unknown(command: CliProcessCommand, out: CliOutput, usage: str) -> Optional[int]:
     """The group commands (``data``, ``data saved``) only list their sub-commands, so ``--json`` is the one option they know."""
-    unknown = unknown_options(command, {"json": True})
+    unknown, _ = check_options(command, _declared_names([_JSON]))
     if not unknown:
         return None
     message = f"unknown option {', '.join(unknown)}"
@@ -455,6 +476,11 @@ def _refuse_unknown(command: CliProcessCommand, out: CliOutput, usage: str) -> O
         out.error(safe_text(message))
         out.info(f"Usage: {usage}")
     return EXIT_USAGE
+
+
+def _gave_yes(command: CliProcessCommand) -> bool:
+    """Whether ``--yes`` or ``-y`` was given (a name compared without case)."""
+    return any(_normalized(key) in ("yes", "y") and value is not None for key, value in (command.args or {}).items())
 
 
 class _Leaf(CliCommandProcessor):
@@ -487,12 +513,13 @@ class _Leaf(CliCommandProcessor):
         self.aliases = aliases
         self.documentation = f"Usage: data {path} {usage}\n\n{documentation or description}"
         self.parameters = [*(parameters or []), _JSON]
-        self._options = _declared_options(self.parameters)
+        self._declared = _declared_names(self.parameters)
         self.examples = [CliCommandExample(c, d) for c, d in examples]
 
-    async def handle_output(self, command: CliProcessCommand, out: CliOutput, cancellation_event: Optional[asyncio.Event] = None) -> int:
+    async def handle_output(self, typed: CliProcessCommand, out: CliOutput, cancellation_event: Optional[asyncio.Event] = None) -> int:
         facade = self._facade()
-        as_json = _bool(command, "json")
+        command = typed
+        as_json = _bool(typed, "json")
 
         def usage(message: str) -> int:
             if as_json:
@@ -506,12 +533,13 @@ class _Leaf(CliCommandProcessor):
             out.error("The data explorer is not available on this server.")
             return EXIT_FAILED
         try:
-            if _flag(command, "yes", "y") is not None:
+            if _gave_yes(typed):
                 raise UsageError("--yes does not exist on the server: a statement that changes data runs only with --confirm <token> of the answer that listed it.")
             # An option the sub-command does not declare is a mistake (``--max-row``), never ignored: the query would run with the default cap
-            unknown = unknown_options(command, self._options)
+            unknown, args = check_options(typed, self._declared)
             if unknown:
                 raise UsageError(f"unknown option {', '.join(unknown)}")
+            command = dataclasses.replace(typed, args=args)
             env = Env(facade, command, out, DataCall(caller=facade.current_caller(), signal=cancellation_event), get_positionals(command), as_json)
             return int(await self._run(env))
         except UsageError as err:
