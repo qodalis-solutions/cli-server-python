@@ -8,6 +8,7 @@ import os
 import sys
 import threading
 import traceback
+from typing import Any
 
 import pytest
 
@@ -27,6 +28,38 @@ def _session_data_dir(tmp_path_factory):
         os.environ.pop("QCLI_DATA_DIR", None)
     else:
         os.environ["QCLI_DATA_DIR"] = previous
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _cached_packages_distributions():
+    """``importlib.metadata.packages_distributions()`` reads the file list of every installed distribution (about 0.1 s here,
+    and the server asks for it for every module it registers, so a test that builds a server paid it hundreds of times).  The
+    answer is kept while ``sys.path`` and the modification times of its folders do not change (a test that installs a
+    ``.dist-info`` changes them), so the lookups stay exact."""
+    from importlib import metadata
+
+    original = metadata.packages_distributions
+    cache: dict[tuple, Any] = {}
+
+    def signature() -> tuple:
+        parts = []
+        for entry in sys.path:
+            try:
+                parts.append((entry, os.stat(entry or ".").st_mtime_ns))
+            except OSError:
+                parts.append((entry, None))
+        return tuple(parts)
+
+    def cached():
+        key = signature()
+        if key not in cache:
+            cache.clear()
+            cache[key] = original()
+        return {name: list(dists) for name, dists in cache[key].items()}
+
+    metadata.packages_distributions = cached
+    yield
+    metadata.packages_distributions = original
 
 
 @pytest.fixture(autouse=True)
