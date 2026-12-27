@@ -21,7 +21,12 @@ import time
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, TypeVar
 
-import pymssql
+from ._driver import missing_driver
+
+try:
+    import pymssql
+except ImportError:  # the driver is installed with the plugin's dependencies; the module imports without it
+    pymssql = missing_driver("pymssql", "pymssql")
 
 from qodalis_cli_server_abstractions import (
     scrub_secrets,

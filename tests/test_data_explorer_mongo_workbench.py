@@ -14,14 +14,17 @@ import uuid
 from typing import Any
 
 import pytest
-from bson.binary import Binary
-from bson.code import Code
-from bson.decimal128 import Decimal128
-from bson.int64 import Int64
-from bson.max_key import MaxKey
-from bson.min_key import MinKey
-from bson.objectid import ObjectId
-from bson.timestamp import Timestamp
+
+pytest.importorskip("bson", reason="the BSON codec (pymongo) is not installed")
+
+from bson.binary import Binary  # noqa: E402
+from bson.code import Code  # noqa: E402
+from bson.decimal128 import Decimal128  # noqa: E402
+from bson.int64 import Int64  # noqa: E402
+from bson.max_key import MaxKey  # noqa: E402
+from bson.min_key import MinKey  # noqa: E402
+from bson.objectid import ObjectId  # noqa: E402
+from bson.timestamp import Timestamp  # noqa: E402
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "plugins", "data-explorer-mongo"))
 

@@ -20,8 +20,14 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable, TypeVar
 
-import pymongo
-from motor.motor_asyncio import AsyncIOMotorClient
+from ._driver import missing_driver
+
+try:
+    import pymongo
+    from motor.motor_asyncio import AsyncIOMotorClient
+except ImportError:  # the driver is installed with the plugin's dependencies; the module imports without it
+    pymongo = missing_driver("pymongo", "motor")
+    AsyncIOMotorClient = missing_driver("AsyncIOMotorClient", "motor")
 
 from qodalis_cli_server_abstractions import (
     DataExplorerAccessRequest,

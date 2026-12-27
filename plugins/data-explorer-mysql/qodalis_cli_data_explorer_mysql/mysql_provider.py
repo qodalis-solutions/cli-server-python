@@ -18,8 +18,16 @@ from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable, TypeVar
 from urllib.parse import unquote, urlparse
 
-import aiomysql
-from pymysql.constants import CLIENT
+from ._driver import missing_driver
+
+try:
+    import aiomysql
+except ImportError:  # the driver is installed with the plugin's dependencies; the module imports without it
+    aiomysql = missing_driver("aiomysql", "aiomysql")
+try:
+    from pymysql.constants import CLIENT
+except ImportError:
+    CLIENT = missing_driver("CLIENT", "aiomysql")
 
 from qodalis_cli_server_abstractions import (
     DataExplorerAccessRequest,

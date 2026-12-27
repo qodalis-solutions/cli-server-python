@@ -20,8 +20,14 @@ import time
 from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable
 
-from elastic_transport import JsonSerializer
-from elasticsearch import AsyncElasticsearch
+from ._driver import missing_driver
+
+try:
+    from elastic_transport import JsonSerializer
+    from elasticsearch import AsyncElasticsearch
+except ImportError:  # the driver is installed with the plugin's dependencies; the module imports without it
+    JsonSerializer = object  # type: ignore[assignment,misc]
+    AsyncElasticsearch = missing_driver("AsyncElasticsearch", "elasticsearch")
 
 from qodalis_cli_server_abstractions import (
     DataExplorerAccessRequest,

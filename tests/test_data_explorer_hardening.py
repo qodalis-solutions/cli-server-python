@@ -17,11 +17,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 # The database drivers may be missing: mock them before the providers load.
-for _mod in ("asyncpg", "aiomysql", "pymssql"):
-    try:
-        __import__(_mod)
-    except ImportError:
-        sys.modules[_mod] = MagicMock()
+from .dx_driver_stubs import install_driver_stubs  # noqa: E402
+
+install_driver_stubs()
 
 # The data explorer plugins are not pip-installed in CI: import their sources.
 _PLUGINS_ROOT = os.path.join(os.path.dirname(__file__), "..", "plugins")

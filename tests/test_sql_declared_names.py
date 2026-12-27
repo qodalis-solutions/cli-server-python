@@ -125,8 +125,13 @@ class TestScriptDeclaredNamesInProviders:
         with pytest.raises(Exception):
             prepare("SELECT @x, @p", {"p": 7})
 
-    async def test_the_batch_passes_the_names_of_the_whole_script(self) -> None:
+    async def test_the_batch_passes_the_names_of_the_whole_script(self, monkeypatch: pytest.MonkeyPatch) -> None:
         from qodalis_cli_data_explorer_mssql import mssql_provider as m
+
+        def no_server(*args: Any, **kwargs: Any) -> Any:
+            raise OSError("no server")
+
+        monkeypatch.setattr(m.pymssql, "connect", no_server, raising=False)  # also where the driver is a stand-in
 
         seen: list[Any] = []
         real = m.prepare
