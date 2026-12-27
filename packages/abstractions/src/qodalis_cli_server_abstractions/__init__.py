@@ -44,7 +44,7 @@ from .events import (
     limit_wire_data,
     validate_event_data,
 )
-from .cli_caller import CliCaller, FlowCaller, is_flow_caller
+from .cli_caller import CliCaller, is_flow_caller, mark_flow_caller
 from .command_access import COMMANDS_EXECUTOR_SERVICE, ICliPluginCommandExecutor, missing_permissions
 from .guarded_http import GuardedBlockedError, GuardedFetchFn, GuardedResponse, guarded_fetch, is_public_address, resolve_public_address
 from .actions import (
@@ -374,8 +374,8 @@ __all__ = [
     "utf16_offset",
     "CliActionError",
     "CliCaller",
-    "FlowCaller",
     "is_flow_caller",
+    "mark_flow_caller",
     "CommandActionDeps",
     "CommandActionInput",
     "CommandActionResult",

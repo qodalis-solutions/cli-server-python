@@ -6,7 +6,11 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 from qodalis_cli.services.cli_plugin_command_executor import auth_of
-from qodalis_cli_server_abstractions import CliCaller, FlowCaller, is_flow_caller
+import copy
+import dataclasses
+import pickle
+
+from qodalis_cli_server_abstractions import CliCaller, is_flow_caller, mark_flow_caller
 from qodalis_cli_tasks.controller import caller_from_auth
 
 FLOW = {"id": "f1", "name": "nightly", "runId": "r1", "hops": 0}
@@ -27,8 +31,29 @@ def test_a_plain_cli_caller_that_names_a_flow_is_not_a_flow_in_the_executor():
 
 
 def test_the_engines_caller_reaches_the_tasks_service_as_the_flow():
-    engine_caller = FlowCaller(user_id="flow:nightly", user_name="flow:nightly", permissions=["tasks:use"], flow=FLOW)
+    engine_caller = mark_flow_caller(CliCaller(user_id="flow:nightly", user_name="flow:nightly", permissions=["tasks:use"], flow=FLOW))
     assert is_flow_caller(engine_caller)
     ctx = auth_of(engine_caller)
     caller = caller_from_auth(ctx)
     assert caller.flow == FLOW and caller.user_name == "flow:nightly"
+
+
+def test_a_copy_of_a_flow_caller_is_an_ordinary_account_by_every_copy_path():
+    original = mark_flow_caller(CliCaller(user_id="flow:nightly", user_name="flow:nightly", permissions=["tasks:use"], flow=FLOW))
+    assert is_flow_caller(original)
+    copies = {
+        "dataclasses.replace": dataclasses.replace(original),
+        "replace with a change": dataclasses.replace(original, user_name="x"),
+        "copy.copy": copy.copy(original),
+        "copy.deepcopy": copy.deepcopy(original),
+        "pickle": pickle.loads(pickle.dumps(original)),
+        "construct from fields": CliCaller(**{f.name: getattr(original, f.name) for f in dataclasses.fields(original)}),
+    }
+    for name, duplicate in copies.items():
+        assert not is_flow_caller(duplicate), name
+        assert auth_of(duplicate).flow is None, name
+    # the auth context the executor makes from the engine's caller is a flow's, its copies are not
+    context = auth_of(original)
+    assert context.flow == FLOW and caller_from_auth(context).flow == FLOW
+    assert caller_from_auth(copy.copy(context)).flow is None
+    assert caller_from_auth(dataclasses.replace(context)).flow is None

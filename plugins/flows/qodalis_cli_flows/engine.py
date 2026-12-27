@@ -16,7 +16,7 @@ from typing import Any, Awaitable, Callable, Optional
 
 from qodalis_cli_server_abstractions import (
     CliCaller,
-    FlowCaller,
+    mark_flow_caller,
     FlowContext,
     FlowStepContext,
     FlowStepEnd,
@@ -544,8 +544,8 @@ class FlowEngine:
             cancellation_event=cancellation, timeout_ms=int(node.policy.timeout_ms), visit=w.state["visits"].get(node.id),
             # ``flow`` says that a command or a tool this step runs acts as the flow (plugins that know flows, tasks among them, check its
             # memberships and count one more level of depth)
-            caller=FlowCaller(user_id=name, user_name=name, permissions=list(w.graph.permissions),
-                             flow={"id": w.run["flowId"], "name": w.run["flowName"], "runId": w.run["id"], "hops": w.run["hops"], "correlationId": w.run["correlationId"]}),
+            caller=mark_flow_caller(CliCaller(user_id=name, user_name=name, permissions=list(w.graph.permissions),
+                                              flow={"id": w.run["flowId"], "name": w.run["flowName"], "runId": w.run["id"], "hops": w.run["hops"], "correlationId": w.run["correlationId"]})),
             logger=_MaskedLogger(self.logger, w.masker), now=self._now, debug=bool(w.run.get("debug")),
             flow={"id": w.run["flowId"], "name": w.run["flowName"], "version": w.run["flowVersion"]}, run_id=w.run["id"], node_id=node.id,
             **({"from_body": self._from_body(w, node)} if node.body is not None else {}),

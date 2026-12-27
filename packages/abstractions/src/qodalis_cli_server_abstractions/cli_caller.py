@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import weakref
 from dataclasses import dataclass, field
-from typing import Any, ClassVar
+from typing import Any
 
 
 @dataclass(frozen=True)
@@ -22,15 +23,19 @@ class CliCaller:
     flow: dict[str, Any] | None = None
 
 
-@dataclass(frozen=True)
-class FlowCaller(CliCaller):
-    """The caller of a step of a flow run: only the flows engine makes one.  Everything that reads ``flow`` of a caller or of an auth context (the plugin
-    command executor, ``get_cli_caller()``, the tasks plugin) honours it only when :func:`is_flow_caller` says so, so an auth object a host's adapter
-    returns, or a request, can never be taken for a flow (spec 19.2)."""
+_FLOW_CALLERS: dict[int, "weakref.ref[Any]"] = {}
 
-    _qcli_flow_identity: ClassVar[bool] = True
+
+def mark_flow_caller(caller: Any) -> Any:
+    """Marks one object as the identity of a step of a flow run and returns it: only the flows engine does this.  The mark belongs to that object, so
+    a copy (``dataclasses.replace``, ``copy.copy``, ``copy.deepcopy``, pickle, a new object built from its fields) is an ordinary account.  Everything that
+    reads ``flow`` of a caller or of an auth context honours it only when :func:`is_flow_caller` says so (spec 19.2)."""
+    key = id(caller)
+    _FLOW_CALLERS[key] = weakref.ref(caller, lambda _ref, key=key: _FLOW_CALLERS.pop(key, None))
+    return caller
 
 
 def is_flow_caller(obj: Any) -> bool:
-    """True for a caller (or an auth context built from one) that the flows engine made: judged by the class, never by an attribute of the instance."""
-    return getattr(type(obj), "_qcli_flow_identity", False) is True
+    """True for the very object the flows engine marked (never for a copy of it, nor for an object that only carries a ``flow`` attribute)."""
+    ref = _FLOW_CALLERS.get(id(obj))
+    return ref is not None and ref() is obj
