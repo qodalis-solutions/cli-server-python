@@ -337,7 +337,7 @@ CORS never combines `*` with credentials. With `allowed_origins` set, a WebSocke
 | POST | `/api/v1/qcli/execute/stream` | Execute a command, output as Server-Sent Events (`output`, `done`, `error`, and `prompt` with `interactive: true`) |
 | POST | `/api/v1/qcli/execute/stream/answer` | Answer a prompt: `{streamId, id, value}` or `{streamId, id, cancelled: true}`; 204, or 404 for an unknown or finished stream or prompt, or another user's |
 | GET/POST/DELETE | `/api/qcli/fs/*` | File system: `ls`, `cat`, `stat`, `download`, `upload`, `mkdir`, `rm` (when enabled) |
-| GET/POST | `/api/qcli/data-explorer/*` | `sources`, `schema`, `execute` (when a provider is registered) |
+| GET/POST/PUT/DELETE | `/api/qcli/data-explorer/*` | `sources`, `schema`, `objects`, `objects/describe`, `objects/browse`, `objects/count`, `relations`, `access`, `execute`, `explain`, `cancel`, `export`, `saved-queries[/{id}]` (when a provider is registered) |
 | POST | `/api/qcli/mcp` | MCP endpoint (opt-in) |
 | WS | `/ws/v1/qcli/events` | Server-push events |
 | WS | `/ws/v1/qcli/logs` | Server log stream (`?level=` filter) |
@@ -470,7 +470,7 @@ Tools are collected from **tool providers** on every request, so registrations, 
 | commands (always) | one tool per command (below) | `commands:execute` + every `required_permissions` along the command chain |
 | filesystem (when `/api/qcli/fs` is enabled) | `fs_list {path}`, `fs_stat {path}`, `fs_read {path, maxBytes?=262144}` (UTF-8 text, longer files end with `[truncated: N of M bytes]`; binary files → error `binary file, N bytes`) | `files:read` |
 | | `fs_write {path, content}`, `fs_mkdir {path}`, `fs_delete {path, recursive?=false}` | `files:write` |
-| data explorer (when a provider is registered) | `data_sources`, `data_schema {source}`, `data_query {source, query, parameters?}` | `data:query` plus the source's `required_permissions` |
+| data explorer (when a provider is registered) | 18 tools: `data_sources`, `data_schema`, `data_query {source, query, parameters?, statement?, requestId?, confirmationToken?}`, `data_objects`, `data_describe`, `data_browse`, `data_count`, `data_explain`, `data_relations`, `data_access`, `data_cancel`, `data_export` and (when saved queries are kept) `data_saved_*`; a statement that changes data runs only with the `confirmationToken` of its first answer (see the [data explorer README](plugins/data-explorer/README.md#mcp-tools)) | `data:query` plus the source's `required_permissions` |
 | jobs (jobs plugin mounted) | `jobs_list`, `jobs_get {id}`, `jobs_history {id, limit?=20}` | `jobs:read` |
 | | `jobs_trigger` (answers `Job queued` when the run waits for a slot), `jobs_pause`, `jobs_resume`, `jobs_stop`, `jobs_cancel` (every running run) `{id}` | `jobs:manage` |
 | | `jobs_delete_runs {id, execution?, status?}`: one run, or every finished run (optionally of a status) | `jobs:manage` |
