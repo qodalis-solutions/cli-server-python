@@ -37,6 +37,8 @@ class CliConnectionsApiOptions:
     rate_limit: Optional[dict[str, Any]] = None
     #: Whether the caller of a request holds the permission (every one on a server without sign-in, except the admin ones for an anonymous caller).
     can: Optional[Callable[[Request, str], bool]] = None
+    #: Whether a caller who is not signed in holds the permission (the same rule as ``can`` without a session): the commands ask it, they have no request.
+    anonymous_can: Optional[Callable[[str], bool]] = None
 
 
 def connection_audit_entry(event: str, actor: str, details: str) -> Any:

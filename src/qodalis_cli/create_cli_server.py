@@ -152,7 +152,7 @@ from .connections import (
     create_connection_hook, create_connections_router, settings_using_connection,
 )
 from .secrets.log_redaction import install_log_redaction
-from .security import ANONYMOUS_ADMIN_PERMISSIONS, LiveCorsMiddleware, WebSocketOriginMiddleware, auth_can, get_auth_context, origin_allowed
+from .security import ANONYMOUS_ADMIN_PERMISSIONS, LiveCorsMiddleware, anonymous_may, WebSocketOriginMiddleware, auth_can, get_auth_context, origin_allowed
 from .config.choices_controller import create_choices_router
 from qodalis_cli_server_abstractions.config import CliConfigCaller, cli_config_context
 from .shell_security import CliShellOptions, ShellAccessProvider, remote_address
@@ -1343,6 +1343,10 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
     for provider_id, store in ((opts.config.stores or {}) if opts.config is not None else {}).items():
         builder.set_config_store(store, provider_id)
 
+    def anonymous_can(permission: str) -> bool:
+        """Without sign-in the admin permissions are the host's to allow (``allow_anonymous_admin``), the read ones are free: one rule for the routes and the commands."""
+        return anonymous_may(permission, builder.anonymous_admin_allowed())
+
     builder.use_server_plugins(CliServerPlugins(
         resolve_data_dir(opts.data_dir), False if opts.server_plugins is False else opts.server_plugins,
     ))
@@ -1648,6 +1652,9 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
                 caller = data_explorer_caller(auth)
                 if auth is None and server_ref and _requires_authentication(server_ref[0]):
                     caller.has_permission = lambda _permission: False
+                elif auth is None:
+                    # Without sign-in the admin permissions (``data:admin``: the sources commands) are the host's to allow, as for the routes
+                    caller.has_permission = anonymous_can
                 return caller
 
             builder.plugin_services.set(DATA_EXPLORER_FACADE_SERVICE, DataExplorerFacade(DataExplorerFacadeOptions(
@@ -1803,8 +1810,7 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
         ctx = get_auth_context(request)
         if ctx is not None:
             return auth_can(ctx, permission)
-        # Without sign-in the admin permissions are the host's to allow (``allow_anonymous_admin``), the read one is free
-        return permission == "secrets:read" or builder.anonymous_admin_allowed()
+        return anonymous_can(permission)
 
     #: The connections API's options, once the service started (the command is registered before the settings store settles).
     connections_api: list[Optional[CliConnectionsApiOptions]] = [None]
@@ -1813,8 +1819,7 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
         ctx = get_auth_context(request)
         if ctx is not None:
             return auth_can(ctx, permission)
-        # Without sign-in the admin permissions are the host's to allow (``allow_anonymous_admin``), reading is free
-        return permission not in ("connections:write", "data:admin") or builder.anonymous_admin_allowed()
+        return anonymous_can(permission)
 
     async def core_stores_settled() -> None:
         """The vault starts once the default settings store has settled: its records sit in that store when it is shared (database, Redis), else in a JSON
@@ -1871,7 +1876,7 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
             secrets=secrets,
             backend="file" if isinstance(store, JsonFileSecretStore) else "settings-store" if isinstance(store, ConfigStoreSecretStore) else "custom",
             # The settings (and later the connections) that refer to a secret are added with ``secrets.add_usage_provider``
-            used_by=secrets.usages, audit=audit, can=secrets_can,
+            used_by=secrets.usages, audit=audit, can=secrets_can, anonymous_can=anonymous_can,
             plain_text_settings=lambda: find_plain_text_settings(builder.config_registry),
             migrate=lambda: migrate_plain_text_settings(builder.config_registry, secrets),
         )
@@ -1926,7 +1931,7 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
                 await sink(entry)
 
         connections_api[0] = CliConnectionsApiOptions(
-            connections=connections, audit=connection_audit, can=connections_can,
+            connections=connections, audit=connection_audit, can=connections_can, anonymous_can=anonymous_can,
             rate_limit=connection_options.get("rate_limit") or None,
         )
         if opts.cli_routes:

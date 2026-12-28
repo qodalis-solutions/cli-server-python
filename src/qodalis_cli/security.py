@@ -89,6 +89,12 @@ ANONYMOUS_ADMIN_PERMISSIONS: tuple[str, ...] = (
 ANONYMOUS_ADMIN_REFUSAL = f"sign-in required: protect the server (users plugin) or set {ANONYMOUS_ADMIN_OPTION}=True"
 
 
+def anonymous_may(permission: str, admin_allowed: bool) -> bool:
+    """Whether a caller who is not signed in holds ``permission`` on a server no auth provider protects: every one except
+    :data:`ANONYMOUS_ADMIN_PERMISSIONS`, which the host allows with ``allow_anonymous_admin`` (``admin_allowed``)."""
+    return admin_allowed or permission not in ANONYMOUS_ADMIN_PERMISSIONS
+
+
 def anonymous_admin_refused(permission: str) -> str:
     """The 403 text of a change needing ``permission`` refused to a caller who is not signed in."""
     return f"{ANONYMOUS_ADMIN_REFUSAL} ({permission})"
