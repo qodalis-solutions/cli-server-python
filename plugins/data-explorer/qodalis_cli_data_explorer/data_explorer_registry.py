@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import json
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from typing import Any, NamedTuple
 from urllib.parse import quote
 
@@ -37,11 +38,24 @@ class DataExplorerRegistryEntry(NamedTuple):
 _RegisteredProvider = DataExplorerRegistryEntry
 
 
+@dataclass
+class DataExplorerRegistryMeta:
+    """What a registry entry says besides its provider and options."""
+
+    #: Where the source comes from (default ``code``).
+    origin: str = "code"
+    #: The source type that opens it, for a stored source or one of a provider plugin.
+    type: str | None = None
+    #: The connection it reads, for a stored source.
+    connection: str | None = None
+
+
 class DataExplorerRegistry:
     """Stores :class:`IDataExplorerProvider` instances keyed by source name."""
 
     def __init__(self) -> None:
         self._providers: dict[str, DataExplorerRegistryEntry] = {}
+        self._meta: dict[str, DataExplorerRegistryMeta] = {}
         #: The server's cache (the namespace ``data-explorer``): a source's schema is kept in it for :data:`SCHEMA_CACHE_SECONDS`.
         self.schema_cache: Any = None
         self._refresh_gate = CliRefreshGate()
@@ -50,6 +64,7 @@ class DataExplorerRegistry:
         self,
         provider: IDataExplorerProvider,
         options: DataExplorerProviderOptions,
+        meta: DataExplorerRegistryMeta | None = None,
     ) -> None:
         """Register a provider under the source name defined in *options*.  A ``masking`` that is none of the three modes is a
         configuration error (it would silently run as ``strict``): ``ValueError``."""
@@ -58,6 +73,56 @@ class DataExplorerRegistry:
                 f"Data explorer source '{options.name}': masking must be one of {', '.join(MASKING_MODES)} (got {json.dumps(options.masking)})"
             )
         self._providers[options.name] = DataExplorerRegistryEntry(provider, options)
+        self._meta[options.name] = meta or DataExplorerRegistryMeta(origin=options.origin or "code")
+
+    def add(self, provider: IDataExplorerProvider, options: DataExplorerProviderOptions, meta: DataExplorerRegistryMeta | None = None) -> None:
+        """Adds a source at run time; ``ValueError`` when the name is taken."""
+        if options.name in self._providers:
+            raise ValueError(f"Data explorer source '{options.name}' exists already")
+        self.register(provider, options, meta)
+
+    def replace(
+        self, provider: IDataExplorerProvider, options: DataExplorerProviderOptions, meta: DataExplorerRegistryMeta | None = None,
+    ) -> DataExplorerRegistryEntry | None:
+        """Swaps the source of that name for a new provider and options (added when absent); the old entry is returned and the schema kept for the name
+        is dropped."""
+        previous = self._providers.get(options.name)
+        self.register(provider, options, meta)
+        if previous is not None:
+            self._drop_schema(options.name)
+        return previous
+
+    def remove(self, name: str) -> DataExplorerRegistryEntry | None:
+        """Removes a source; returns its entry (the caller disposes the provider) or ``None``.  The schema kept for the name is dropped."""
+        previous = self._providers.pop(name, None)
+        if previous is None:
+            return None
+        self._meta.pop(name, None)
+        self._drop_schema(name)
+        return previous
+
+    def set_origin(self, name: str, origin: str) -> None:
+        """Says where a registered source comes from (a plugin that registered it from its own settings)."""
+        meta = self._meta.get(name)
+        if meta is not None:
+            meta.origin = origin
+
+    def meta_of(self, name: str) -> DataExplorerRegistryMeta:
+        return self._meta.get(name) or DataExplorerRegistryMeta()
+
+    def entries(self) -> list[DataExplorerRegistryEntry]:
+        """Every entry, in registration order."""
+        return list(self._providers.values())
+
+    def _drop_schema(self, name: str) -> None:
+        cache = self.schema_cache
+        if cache is None:
+            return
+        try:
+            task = asyncio.ensure_future(cache.delete_by_prefix(f"schema:{quote(name, safe='!~*' + chr(39) + '()')}:"))
+            task.add_done_callback(lambda t: t.cancelled() or t.exception())
+        except RuntimeError:
+            pass  # no running loop: nothing is cached yet
 
     def names(self) -> list[str]:
         """The names of every registered source."""
@@ -110,6 +175,10 @@ class DataExplorerRegistry:
             info["kind"] = kind_of(options)
             info["terms"] = {k: v for k, v in asdict(terms_of(options)).items() if v is not None}
             info["capabilities"] = asdict(capabilities_of(entry.provider, options, caller, extras))
+            meta = self._meta.get(options.name) or DataExplorerRegistryMeta()
+            if meta.type:
+                info["type"] = meta.type
+            info["origin"] = meta.origin
             info["max_rows"] = row_limit_of(options)
             # The mode that applies, only for a source that has rules
             if options.mask_columns or options.drop_columns:
@@ -135,6 +204,7 @@ _POLICY_FIELDS = frozenset({
     "rate_limit",
     "export_permissions",
     "export_max_rows",
+    "origin",
 })
 
 

@@ -118,7 +118,7 @@ class CliServerPluginsHost:
     #: Mounts a plugin result (``mount_plugin``), its routes ahead of a host's catch-all.
     mount: Callable[..., None]
     #: Wires what the plugins set on the builder (filesystem storage, data explorer sources).
-    after_load: Callable[[], None]
+    after_load: Callable[[], Any]
     #: Called once this start loaded its plugins, with their states (the server's plugin notifications).
     on_ready: Optional[Callable[[list[CliServerPluginState]], None]] = None
     #: ``QCLI_DEPLOYMENT_ID`` (or the option): handed to every plugin as ``context.deployment_id``.
@@ -402,11 +402,13 @@ class CliServerPlugins:
         await self._settle_config_store(host)
         if self._parked_moved_need_ready(host):
             await host.config.ready()
-        if candidates:
-            try:
-                host.after_load()
-            except Exception as exc:  # noqa: BLE001
-                logger.error("wiring the server plugins failed: %s", exc)
+        # Also without a plugin to load: the stored data explorer sources open once the provider plugins registered their source types
+        try:
+            wired = host.after_load()
+            if inspect.isawaitable(wired):
+                await wired
+        except Exception as exc:  # noqa: BLE001
+            logger.error("wiring the server plugins failed: %s", exc)
         self._save_states(records)
 
     @staticmethod
@@ -646,6 +648,8 @@ class CliServerPlugins:
             outbox=outbox, provide=provide, plugin=self._plugin_info, audit=audit, deployment_id=host.deployment_id, cache_backend=host.cache_backend,
             cache=host.cache.namespace_for(_cache_namespace(candidate.name, candidate.package), candidate.package) if host.cache is not None else None,
         )
+        # What the plugin adds to the data explorer from its own settings is listed with origin ``plugin`` (read-only in the Console)
+        sources_before = {r.options.name for r in host.builder.data_explorer_registrations} if hasattr(host.builder, "data_explorer_registrations") else set()
         try:
             try:
                 result = candidate.entry(context)
@@ -654,6 +658,9 @@ class CliServerPlugins:
             except CliPluginNeedsConfiguration as exc:
                 needs_configuration(exc.missing)
                 result = None
+            for added in getattr(host.builder, "data_explorer_registrations", []):
+                if added.options.name not in sources_before and added.origin != "code":
+                    added.origin = "plugin"
             # A plugin waiting for its settings registers nothing, whatever it returned
             if not missing:
                 self._register(host, result, candidate.package)

@@ -472,7 +472,7 @@ class DataExplorerOperations:
         if spec.counts and not run.trusted and not self._host.rate_limiter.try_acquire(options, caller):
             max_queries, window = rate_limit_of(options)  # type: ignore[misc]
             return await finish(_failure(spec.source, f"Too many queries: at most {max_queries} per {window:g} s", "rate_limited"))
-        ticket = self._host.running.start(spec.request_id, caller, run.signal)
+        ticket = self._host.running.start(spec.request_id, caller, run.signal, spec.source)
         if ticket.error:
             return await finish(_failure(spec.source, ticket.error, "duplicate_request"))
 
