@@ -178,6 +178,9 @@ class CliPluginContext:
     #: The secrets vault scoped to this plugin (``ICliSecrets``): it reads the shared secrets and its own and writes its own only.
     #: ``None`` for a plugin that loads before the settings store settled (load order 20 and earlier) and on servers before it.
     secrets: Any = None
+    #: The connections (:class:`CliPluginConnections`): ``resolve(name)``, ``get``, ``default_of(kind)`` and ``for_setting(key)`` for the plugin's own
+    #: ``connection`` settings.  ``None`` for a plugin that loads before the settings store settled (load order 20 and earlier) and on servers before it.
+    connections: Any = None
     #: ``context.provide(name, value)``: shares a service (``services.set``) remembering this plugin as its provider:
     #: a warning is logged when another plugin replaces it.  By convention a capability's name is the name of the
     #: service its provider shares.  ``None`` on servers before it.

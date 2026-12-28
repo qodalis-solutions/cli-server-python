@@ -256,9 +256,9 @@ class CliConfigService(ICliConfigService):
         if hook is None:
             return section
         for entry in section["entries"]:
-            if entry["type"] == "connection" and isinstance(entry["value"], str):
+            if entry["type"] == "connection":
                 declaration = CliConfigConnectionDeclaration.of(entry.get("connection")) or CliConfigConnectionDeclaration()
-                entry["resolved"] = hook.resolve(declaration, entry["value"])
+                entry["resolved"] = hook.resolve(declaration, entry["value"] if isinstance(entry["value"], str) else "")
         return section
 
     async def choices(self, provider_id: str, request: Mapping[str, Any], context: CliConfigContext) -> dict[str, Any]:

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Callable, Iterable, Mapping
+import logging
+from typing import TYPE_CHECKING, Any, Callable, Iterable, Mapping, Optional
 
 from qodalis_cli_server_abstractions import (
     DataExplorerProviderOptions,
@@ -113,6 +114,8 @@ class CliBuilder:
         #: the condition ended.  Kept in ``<data_dir>/notifications.json``.
         self.notifications = CliNotificationService()
         self._secrets: Any = None
+        self._connections: Any = None
+        self._pending_connections: list[Callable[[Any], None]] = []
         #: The host application's name, version and build time (``GET /status`` ``app``): set from
         #: ``CliServerOptions.app`` and the ``QCLI_APP_VERSION`` / ``QCLI_APP_BUILT_AT`` environment.
         self.app_info = CliAppInfo.resolve()
@@ -277,6 +280,56 @@ class CliBuilder:
     def set_secrets(self, secrets: Any) -> CliBuilder:
         """Set by the server when the vault started."""
         self._secrets = secrets
+        return self
+
+    @property
+    def connections(self) -> Any:
+        """The connections service (types, stored and declared connections, defaults).  ``None`` before the settings store has settled; what
+        ``add_connection_type``, ``add_connection_tester`` and ``add_connection`` were given until then is applied when it starts."""
+        return self._connections
+
+    def set_connections(self, connections: Any) -> CliBuilder:
+        """Set by the server when the connections service started; applies what was registered before."""
+        self._connections = connections
+        pending, self._pending_connections = self._pending_connections, []
+        for apply in pending:
+            try:
+                apply(connections)
+            except Exception as exc:  # noqa: BLE001 - one refused registration does not stop the others
+                logging.getLogger("qcli.connections").warning("a connection registration was refused: %s", exc)
+        return self
+
+    def _with_connections(self, apply: Callable[[Any], None]) -> None:
+        if self._connections is not None:
+            apply(self._connections)
+        else:
+            self._pending_connections.append(apply)
+
+    def add_connection_type(self, descriptor: Any) -> CliBuilder:
+        """Adds a connection type (a form and a way to build the driver's connection string); the kind may be a new string."""
+        self._with_connections(lambda c: c.add_type(descriptor))
+        return self
+
+    def add_connection_tester(self, type: str, tester: Any) -> CliBuilder:  # noqa: A002
+        """Registers what tries a connection of the type; without one the core only checks that the host answers."""
+        self._with_connections(lambda c: c.add_tester(type, tester))
+        return self
+
+    def add_connection(
+        self, name: str, type: str, kind: Optional[str] = None, settings: Optional[dict[str, Any]] = None,  # noqa: A002
+        description: Optional[str] = None, default: bool = False, opaque: bool = False,
+    ) -> CliBuilder:
+        """Declares a connection in code (origin ``code``: listed, read-only, kept in memory).  ``default=True`` fixes the default of its kind.  The kind
+        comes from the type; an ``opaque`` connection (a live object, no fields) may name one."""
+
+        def apply(c: Any) -> None:
+            found = next((t.kind for t in c.types() if t.id == type), None)
+            resolved = kind or found or ("sql" if opaque else None)
+            if not resolved:
+                raise ValueError(f"connection {name}: unknown type {type}")
+            c.register_external(name, type, resolved, "code", opaque=opaque, settings=settings, default=default, description=description)
+
+        self._with_connections(apply)
         return self
 
     def use_server_plugins(self, server_plugins: Any) -> CliBuilder:
