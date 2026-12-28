@@ -564,4 +564,7 @@ def test_databases_on_sqlite_and_config_redis_without_a_url(tmp_path):
         assert states(result)["databases"]["status"] == "loaded"
         assert states(result)["config-redis"]["missing"] == ["settings.url"]
         assert result.builder.plugin_services.get("databases") is not None
+        # The old option is a code connection now, opened on its first use (as in the Node server): the first look creates the file
+        assert not os.path.exists(tmp_path / "data" / "plugin-data" / "databases" / "main.db")
+        assert TestClient(result.app).get("/api/v1/qcli/databases/main").status_code == 200
         assert os.path.isfile(tmp_path / "data" / "plugin-data" / "databases" / "main.db")

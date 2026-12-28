@@ -74,9 +74,9 @@ def format_run_line(run: CliMigrationRun) -> str:
 
 
 def _database_of(databases: CliDatabases, command: CliProcessCommand) -> str:
-    name = get_positional_text(command) or (databases.databases[0].name if len(databases.databases) == 1 else "")
+    name = get_positional_text(command) or databases.default_name() or ""
     if not name:
-        raise CliMigrationError(f"name the database: {', '.join(d.name for d in databases.databases)}", 400)
+        raise CliMigrationError(f"name the database: {', '.join(d.name for d in databases.sql_connections())}", 400)
     return name
 
 

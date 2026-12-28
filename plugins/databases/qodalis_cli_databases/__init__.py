@@ -41,7 +41,7 @@ from .dialects import (
     rename_table,
     table_exists,
 )
-from .databases import MIGRATION_RUN_EVENT, DATABASES_READ, DATABASES_MIGRATE, DATABASES_QUERY, CliDatabases
+from .databases import MIGRATION_RUN_EVENT, DATABASES_READ, DATABASES_MIGRATE, DATABASES_QUERY, CliDatabases, CliSqlConnectionListing
 from .outbox import OUTBOX_MIGRATION_SOURCE, CliEventOutbox, outbox_migrations
 from .scheduled_events import (
     SCHEDULED_MIGRATION_SOURCE,
@@ -99,7 +99,7 @@ __all__ = [
     "DATABASES_READ",
     "DATABASES_MIGRATE",
     "DATABASES_QUERY",
-    "CliDatabases", "CliEventOutbox", "OUTBOX_MIGRATION_SOURCE", "outbox_migrations",
+    "CliDatabases", "CliSqlConnectionListing", "CliEventOutbox", "OUTBOX_MIGRATION_SOURCE", "outbox_migrations",
     "collect_size",
     "collect_stats",
     "CliMigrationDatabaseOptions",
