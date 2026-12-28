@@ -33,9 +33,11 @@ def managed_setting_secret_name(provider: str, section: str, key: str) -> str:
 class _ConfigSecretResolver:
     def __init__(self, secrets: CliSecrets) -> None:
         self._secrets = secrets
+        # A setting's read of a secret is counted as the consumer ``setting``
+        self._view = secrets.use("setting")
 
     def resolve(self, stored: str) -> Optional[str]:
-        return self._secrets.resolve_sync(stored)
+        return self._view.resolve_sync(stored)
 
     def check(self, reference: str) -> Optional[str]:
         # A setting may point at one field of a typed secret: ``prod/db#password``

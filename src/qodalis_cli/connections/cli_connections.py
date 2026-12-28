@@ -356,7 +356,7 @@ class CliConnections(ICliConnections):
             own = rec.secrets.get(key)
             if own is None:
                 return None
-            value = self._secrets.get_sync(own.get("secretRef") or connection_secret_name(name, key))
+            value = self._secrets.use(f"connection:{name}").get_sync(own.get("secretRef") or connection_secret_name(name, key))
             return "" if value is None else value
         ext = self._externals.get(name)
         value = ext.secrets.get(key) if ext is not None else None
@@ -364,7 +364,7 @@ class CliConnections(ICliConnections):
             return None
         if isinstance(value, str):
             return value
-        read = self._secrets.get_sync(value["secretRef"])
+        read = self._secrets.use(f"connection:{name}").get_sync(value["secretRef"])
         return "" if read is None else read
 
     def _resolve_record(self, name: str) -> Optional[CliResolvedConnection]:

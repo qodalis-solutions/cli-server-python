@@ -112,7 +112,7 @@ class TestConfigMcpOpenServer:
             "kind": "memory", "title": "In memory", "detail": "", "persistent": False,
         }
         providers = res["result"]["structuredContent"]["providers"]
-        assert [p["id"] for p in providers] == ["server", "host", "cors", "mcp", "app", "custom"]
+        assert [p["id"] for p in providers] == ["server", "host", "cors", "secrets", "mcp", "app", "custom"]
         assert next(p for p in providers if p["id"] == "app") == {
             "id": "app",
             "title": "App",

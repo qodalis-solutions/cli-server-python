@@ -146,6 +146,7 @@ from .secrets import (
     CliSecretCodeKeys, CliSecrets, CliSecretsApiOptions, CliSecretsCommandProcessor, ConfigStoreSecretStore, JsonFileSecretStore,
     create_config_secret_resolver, create_secrets_router, find_plain_text_settings, generate_secret_key, load_secret_keys,
     migrate_plain_text_settings, secret_audit_entry, settings_using,
+    DEFAULT_SECRET_SETTINGS, SECRET_EXPIRING_EVENT, SECRET_EXPIRY_HEALTH_ID, SecretExpiryMonitor, SecretSettings, SecretUsageStore, create_secrets_config_provider,
 )
 from .connections import (
     CliConnections, CliConnectionsApiOptions, CliConnectionsCommandProcessor, ConfigStoreConnectionStore, JsonFileConnectionStore,
@@ -372,7 +373,7 @@ class _FlowSecrets:
         self._secrets = secrets
 
     def get(self, name: str) -> Optional[str]:
-        return self._secrets.resolve_sync(f"secret://{name}")
+        return self._secrets.use("flow").resolve_sync(f"secret://{name}")
 
 
 @dataclass
@@ -1752,8 +1753,10 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
         result.route_permissions.append(CliRoutePermission(path="/api/v1/qcli/connections", read="connections:read", write="connections:write"))
     result.copies = copies
     server_ref.append(result)
+    #: The live values of the settings ``secrets.keepVersions`` and ``secrets.dueSoonDays``.
+    secret_settings = SecretSettings(DEFAULT_SECRET_SETTINGS.keep_versions, DEFAULT_SECRET_SETTINGS.due_soon_days)
     _configure_config_providers(
-        result, opts, package_version, cors_mode, mcp_options, fs_limits, fs_storage_name(),
+        result, opts, package_version, cors_mode, mcp_options, fs_limits, fs_storage_name(), secret_settings,
     )
 
     # The Console pages of the APIs the core serves
@@ -1831,8 +1834,13 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
         store = secret_options.get("store") or (
             ConfigStoreSecretStore(registry.default_store) if shared_store else JsonFileSecretStore(file, logging.getLogger("qcli.secrets"))
         )
+        # Run-time use is counted in memory and flushed every minute and at stop
+        usage = SecretUsageStore(file=os.path.join(resolve_data_dir(opts.data_dir), "secrets-usage.json"))
+        usage.load()
+        restart.on_shutdown("secrets-usage", usage.stop)
         secrets = CliSecrets(
             store=store, keys=secret_keys, logger=logging.getLogger("qcli.secrets"),
+            keep_versions=lambda: secret_settings.keep_versions, due_soon_days=lambda: secret_settings.due_soon_days, usage=usage,
             # The key file is created on the first write, never before, and only where this copy alone uses it
             generate_key=None if store.shared else (lambda: generate_secret_key(resolve_data_dir(opts.data_dir))),
             redact=register_secret_redaction,
@@ -1857,6 +1865,40 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
         # Another copy changed a secret: read the store again (a lost event is caught by the periodic refresh of a shared store)
         event_bus.subscribe(CLI_SECRETS_CHANGED_EVENT, another_copy_changed, CliEventSubscribeOptions(title="Reads the secrets vault again after another copy changed it", system=True))
         restart.on_shutdown("secrets", secrets.stop)
+
+        async def _publish_expiring(event: dict[str, Any]) -> None:
+            try:
+                await event_bus.system_view("core").publish(SECRET_EXPIRING_EVENT, dict(event))
+            except Exception:  # noqa: BLE001 - a lost event is sent again at the next change of state
+                pass
+
+        def _health_failing(message: str) -> None:
+            # The entry exists only while a secret is expired or overdue
+            builder.service_health.register(SECRET_EXPIRY_HEALTH_ID, "Secrets")
+            builder.service_health.report_failure(SECRET_EXPIRY_HEALTH_ID, message)
+
+        # The expiry check: at start and every hour (a notification and an event for each change of state, one health entry)
+        expiry = SecretExpiryMonitor(
+            secrets=secrets, notifications=builder.notifications, publish=lambda event: _keep(asyncio.ensure_future(_publish_expiring(event))),
+            health_ok=lambda: builder.service_health.unregister(SECRET_EXPIRY_HEALTH_ID), health_failing=_health_failing,
+        )
+        expiry.start()
+        check_queued = [False]
+
+        def _check_soon(name: str, change: str) -> None:
+            # A change of a secret (a new date, a rotation, a delete) is seen at once, not at the next hour
+            if check_queued[0]:
+                return
+            check_queued[0] = True
+
+            def run() -> None:
+                check_queued[0] = False
+                expiry.check()
+
+            asyncio.get_running_loop().call_soon(run)
+
+        secrets.on_change(_check_soon)
+        restart.on_shutdown("secrets-expiry", expiry.stop)
         builder.set_secrets(secrets)
         builder.plugin_services.set(CLI_SECRETS_SERVICE, secrets)
         # ``{{ secrets.NAME }}`` in flows resolves from the vault after the host's map and QCLI_FLOW_SECRET_<NAME> (unless a host set the service)
@@ -1872,6 +1914,14 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
             if sink is not None:
                 await sink(entry)
 
+        async def _secret_audit_entries(name: str) -> list[Any]:
+            reader = builder.audit_reader
+            if reader is None:
+                return []
+            from qodalis_cli_server_abstractions.audit import AuditQueryOptions
+
+            return list(await reader(AuditQueryOptions(q=name, limit=500)))
+
         secrets_api[0] = CliSecretsApiOptions(
             secrets=secrets,
             backend="file" if isinstance(store, JsonFileSecretStore) else "settings-store" if isinstance(store, ConfigStoreSecretStore) else "custom",
@@ -1880,6 +1930,7 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
             plain_text_settings=lambda: find_plain_text_settings(builder.config_registry),
             migrate=lambda: migrate_plain_text_settings(builder.config_registry, secrets),
             reveal_rate_limit=secret_options.get("reveal_rate_limit"), input_dir=os.path.join(resolve_data_dir(opts.data_dir), "secrets-input"),
+            audit_entries=_secret_audit_entries,
         )
         if opts.cli_routes:
             before = list(app.router.routes)
@@ -2198,6 +2249,7 @@ def _configure_config_providers(
     mcp_options: CliMcpOptions | None,
     fs_limits: FileSystemApiLimits | None,
     fs_storage_name: str,
+    secret_settings: SecretSettings,
 ) -> None:
     """The built-in config providers (a provider the host registered under the
     same id wins), the audit sink and event bus, the ``config`` command and
@@ -2239,6 +2291,7 @@ def _configure_config_providers(
     add_builtin(CliServerConfigProvider(version))
     add_builtin(CliHostConfigProvider(host_options, config_options.environment))
     add_builtin(create_cors_config_provider(result.allowed_origins, cors_mode))
+    add_builtin(create_secrets_config_provider(secret_settings))
     add_builtin(create_mcp_config_provider(mcp_options, MCP_PATH))
     if opts.cli_routes and fs_limits is not None:
         roots = builder.filesystem_options.allowed_paths if builder.filesystem_options is not None else None

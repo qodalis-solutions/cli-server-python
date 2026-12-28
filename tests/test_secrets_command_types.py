@@ -124,3 +124,84 @@ def test_reveal_takes_field_needs_a_reason_prints_only_that_value_is_audited_sta
         assert VALUE not in json.dumps([vars(e) for e in audit.entries], default=str)
         status = json.loads(run_command(c, cli, "secrets status --json", t["reader"]).text)
         assert status["backend"] == "file" and status["writable"] is True
+
+
+class TestRotateGenerateActivityAndStatusFilters:
+    def test_declares_the_permission_of_each(self, tmp_path):
+        with rig(str(tmp_path), USERS) as (cli, c, t, audit):
+            perms = sub_permissions(cli, "secrets")
+            assert (perms["rotate"], perms["generate"], perms["activity"]) == (["secrets:write"], ["secrets:write"], ["secrets:read"])
+
+    def test_generate_prints_a_value_and_its_entropy_json_value_and_entropy_bits_stores_nothing_and_refuses_a_bad_option(self, tmp_path):
+        import re
+
+        with rig(str(tmp_path), USERS) as (cli, c, t, audit):
+            plain = run_command(c, cli, "secrets generate password --length 16 --symbols false", t["writer"])
+            assert plain.exit_code == 0
+            assert re.search(r"[A-Za-z0-9]{16}", plain.text)
+            data = json.loads(run_command(c, cli, "secrets generate passphrase --words 4 --json", t["writer"]).text)
+            assert len(data["value"].split("-")) == 4 and data["entropyBits"] == 44
+            assert run_command(c, cli, "secrets generate password --length 2", t["writer"]).exit_code == 1
+            assert run_command(c, cli, "secrets generate bogus", t["writer"]).exit_code == 1
+            assert run_command(c, cli, "secrets generate hex", t["reader"]).exit_code != 0
+            assert c.portal.call(lambda: cli.builder.secrets.list())["total"] == 0
+
+    def test_rotate_generate_makes_a_new_version_without_printing_the_value_file_or_a_prompt_gives_a_value_by_hand_an_argument_never_does(self, tmp_path):
+        import re
+
+        with rig(str(tmp_path), USERS) as (cli, c, t, audit):
+            s = cli.builder.secrets
+            put(c, cli, "prod/db", type="login", fields={"username": "ann", "password": VALUE})
+            gen = run_command(c, cli, "secrets rotate prod/db --generate token --comment quarterly --json", t["writer"])
+            assert gen.exit_code == 0
+            body = json.loads(gen.text)
+            assert (body["name"], body["version"]) == ("prod/db", 2)
+            assert s.get_sync("prod/db") not in gen.text
+            assert re.fullmatch(r"[A-Za-z0-9_-]{43}", s.get_sync("prod/db"))
+            os.makedirs(tmp_path / "secrets-input", exist_ok=True)
+            (tmp_path / "secrets-input" / "new.txt").write_text("from-a-file-123")
+            assert run_command(c, cli, "secrets rotate prod/db --file new.txt", t["writer"]).exit_code == 0
+            assert s.get_sync("prod/db") == "from-a-file-123"
+            asked = run_interactive(cli, "secrets rotate prod/db", ["typed-value-123"])
+            assert asked.exit_code == 0
+            assert all(p["kind"] == "password" for p in asked.prompts)
+            assert s.get_sync("prod/db") == "typed-value-123"
+            assert run_command(c, cli, "secrets rotate prod/db", t["writer"]).exit_code == 1
+            assert run_command(c, cli, "secrets rotate nope --generate hex", t["writer"]).exit_code == 1
+            assert run_command(c, cli, "secrets rotate prod/db --generate token", t["reader"]).exit_code != 0
+
+    def test_activity_prints_the_audit_entries_and_the_usage_of_a_secret_list_takes_status_and_never_used(self, tmp_path):
+        from datetime import datetime, timedelta, timezone
+
+        with rig(str(tmp_path), USERS) as (cli, c, t, audit):
+            s = cli.builder.secrets
+            yesterday = (datetime.now(timezone.utc) - timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+            c.portal.call(lambda: s.set("a/one", "one-value-1111"))
+            put(c, cli, "a/two", value="two-value-1111", expires_at=yesterday)
+            s.use("flow:nightly").get_sync("a/one")
+            act = json.loads(run_command(c, cli, "secrets activity a/one --json", t["reader"]).text)
+            assert any(i["kind"] == "usage" and i["consumer"] == "flow:nightly" for i in act["items"])
+            assert "flow:nightly" in run_command(c, cli, "secrets activity a/one", t["reader"]).text
+            assert run_command(c, cli, "secrets activity nope", t["reader"]).exit_code == 1
+            listed = json.loads(run_command(c, cli, "secrets list --status expired --json", t["reader"]).text)
+            assert [i["name"] for i in listed["items"]] == ["a/two"]
+            never = json.loads(run_command(c, cli, "secrets list --never-used --json", t["reader"]).text)
+            assert [i["name"] for i in never["items"]] == ["a/two"]
+
+    def test_set_takes_expires_rotate_every_days_and_on_expiry_none_clears_the_date_and_a_bad_one_is_refused(self, tmp_path):
+        from datetime import datetime, timedelta, timezone
+
+        with rig(str(tmp_path), USERS) as (cli, c, t, audit):
+            os.makedirs(tmp_path / "secrets-input", exist_ok=True)
+            (tmp_path / "secrets-input" / "v.txt").write_text("value-from-file-1")
+            in10 = (datetime.now(timezone.utc) + timedelta(days=10)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+            res = run_command(c, cli, f"secrets set e/one --file v.txt --expires {in10} --rotate-every-days 30 --on-expiry block --json", t["writer"])
+            assert res.exit_code == 0
+            body = json.loads(res.text)
+            assert (body["expiresAt"], body["rotateEveryDays"], body["onExpiry"], body["status"]) == (in10, 30, "block", "due_soon")
+            assert run_command(c, cli, "secrets set e/one --expires none --rotate-every-days none", t["writer"]).exit_code == 0
+            info = c.portal.call(lambda: cli.builder.secrets.describe("e/one"))
+            assert (info.status, info.version) == ("ok", 1)
+            assert run_command(c, cli, "secrets set e/one --expires yesterday", t["writer"]).exit_code == 1
+            assert run_command(c, cli, "secrets set e/one --rotate-every-days 0", t["writer"]).exit_code == 1
+            assert run_command(c, cli, "secrets set e/one --on-expiry maybe", t["writer"]).exit_code == 1
