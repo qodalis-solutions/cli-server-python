@@ -430,21 +430,34 @@ jobs:
 
       - name: Build aws, public API, docs, config-redis, events, cache-redis and data explorer plugins
         run: |
-          for plugin in aws public-api docs config-redis events-database events-rabbitmq cache-redis data-explorer data-explorer-sql data-explorer-postgres data-explorer-mysql \
+          for plugin in aws public-api docs config-redis data-explorer data-explorer-sql data-explorer-postgres data-explorer-mysql \
                         data-explorer-mssql data-explorer-mongo data-explorer-redis data-explorer-elasticsearch; do
             python -m build plugins/$plugin/ --outdir dist-plugins/
           done
+          # Packages PyPI may still refuse as new projects go in their own upload: one refused file stops the files after it
+          for plugin in events-database events-rabbitmq cache-redis; do
+            python -m build plugins/$plugin/ --outdir dist-plugins-new/
+          done
           python -m zipfile -l dist-plugins/qodalis_cli_server_plugin_data_explorer-*.whl | grep -q "qodalis_cli_data_explorer/console/extension.js"
+
+      - name: Publish aws, public API, docs, config-redis and data explorer plugins to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          password: ${{ secrets.PYPI_TOKEN }}
+          packages-dir: dist-plugins/
+          skip-existing: true
+          verbose: true
+          attestations: false
 
       # PyPI limits how many new projects an account creates a day: a refusal must not
       # stop the packages that already exist (the last step fails the run instead)
-      - name: Publish aws, public API, docs, config-redis, events, cache-redis and data explorer plugins to PyPI
+      - name: Publish the events and cache-redis plugins to PyPI
         id: publish-plugins
         continue-on-error: true
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           password: ${{ secrets.PYPI_TOKEN }}
-          packages-dir: dist-plugins/
+          packages-dir: dist-plugins-new/
           skip-existing: true
           verbose: true
           attestations: false
