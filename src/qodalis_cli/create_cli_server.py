@@ -262,7 +262,7 @@ class CliServerOptions:
     #: settings store needs one of the first three: its copies must use the same key).  ``previous_keys`` (and ``QCLI_SECRETS_KEY_PREVIOUS``) are
     #: older keys that still open records until ``secrets rekey``.  Records go to ``file`` (``QCLI_SECRETS_FILE``, default ``<data_dir>/secrets.json``),
     #: or into the default settings store when that one is shared (Redis, database), or into the host's ``store``.
-    #: A dict: ``{"key", "previous_keys", "store", "file"}``.
+    #: A dict: ``{"key", "previous_keys", "store", "file", "reveal_rate_limit"}`` (``reveal_rate_limit``: ``{"max": n, "window_ms": ms}``, default 30 a minute per caller).
     secrets: dict[str, Any] | None = None
     #: Connections (named, typed ways to reach a database, Redis or a broker; one default per kind).  Records go to ``file`` (``QCLI_CONNECTIONS_FILE``,
     #: default ``<data_dir>/connections.json``) or, when the default settings store is a shared one, into it; ``store`` is a host's own.  Secret fields
@@ -366,13 +366,13 @@ def _plugin_capabilities(builder: Any) -> dict[str, Any]:
 
 
 class _FlowSecrets:
-    """``flows.secrets``: ``{{ secrets.NAME }}`` in a flow reads the vault (``None`` when there is none by that name)."""
+    """``flows.secrets``: ``{{ secrets.NAME }}`` in a flow reads the vault (``None`` when there is none by that name); ``NAME#field`` reads one field of a typed secret."""
 
     def __init__(self, secrets: CliSecrets) -> None:
         self._secrets = secrets
 
     def get(self, name: str) -> Optional[str]:
-        return self._secrets.get_sync(name)
+        return self._secrets.resolve_sync(f"secret://{name}")
 
 
 @dataclass
@@ -1879,6 +1879,7 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
             used_by=secrets.usages, audit=audit, can=secrets_can, anonymous_can=anonymous_can,
             plain_text_settings=lambda: find_plain_text_settings(builder.config_registry),
             migrate=lambda: migrate_plain_text_settings(builder.config_registry, secrets),
+            reveal_rate_limit=secret_options.get("reveal_rate_limit"), input_dir=os.path.join(resolve_data_dir(opts.data_dir), "secrets-input"),
         )
         if opts.cli_routes:
             before = list(app.router.routes)

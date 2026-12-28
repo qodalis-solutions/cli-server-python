@@ -9,6 +9,7 @@ from qodalis_cli_server_abstractions import (
     CliSecretError,
     is_secret_reference,
     secret_reference,
+    secret_reference_name,
 )
 from qodalis_cli_server_abstractions.config import (
     CliConfigSecretResolver,
@@ -36,7 +37,9 @@ class _ConfigSecretResolver:
     def resolve(self, stored: str) -> Optional[str]:
         return self._secrets.resolve_sync(stored)
 
-    def check(self, name: str) -> Optional[str]:
+    def check(self, reference: str) -> Optional[str]:
+        # A setting may point at one field of a typed secret: ``prod/db#password``
+        name = reference[:reference.index("#")] if "#" in reference else reference
         info = self._secrets.describe_sync(name)
         if info is None:
             return f"there is no secret {name}"
@@ -95,10 +98,9 @@ def _stored(registry: Any) -> list[dict[str, Any]]:
 
 def settings_using(registry: Any, name: str) -> list[dict[str, Any]]:
     """The settings whose store holds a reference to the secret."""
-    reference = secret_reference(name)
     return [
         {"kind": "setting", "provider": s["provider"].id, "section": s["section"], "key": s["key"]}
-        for s in _stored(registry) if s["stored"] == reference
+        for s in _stored(registry) if is_secret_reference(s["stored"]) and secret_reference_name(s["stored"]) == name
     ]
 
 

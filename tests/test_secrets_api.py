@@ -84,7 +84,7 @@ def test_put_a_body_without_a_value_changes_only_the_metadata_without_a_value_on
         before = c.get(f"{S}/k", headers=bearer(t["writer"])).json()
         meta = put("k", {"description": "now described"})
         assert meta.status_code == 200
-        assert (meta.json()["description"], meta.json()["version"], meta.json()["rotatedAt"]) == ("now described", 2, before["rotatedAt"])
+        assert (meta.json()["description"], meta.json()["version"], meta.json()["rotatedAt"]) == ("now described", 1, before["rotatedAt"])  # a change of the metadata makes no version (second round)
         assert put("new", {"description": "x"}).status_code == 400
         assert put("k", {"value": 5}).status_code == 400
         assert put("config:x:y:z", {"value": "v"}).json()["code"] == "invalid"

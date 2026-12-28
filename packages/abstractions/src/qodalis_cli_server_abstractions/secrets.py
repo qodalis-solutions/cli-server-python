@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import abc
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field as _field
 from typing import Any, Awaitable, Callable, Optional, Protocol, Union
 
 #: The core service id of the vault.
@@ -18,10 +18,49 @@ CLI_SECRET_REFERENCE_PREFIX = "secret://"
 CLI_SECRET_NAME_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}\Z")
 #: The longest value, in UTF-8 bytes.
 CLI_SECRET_MAX_VALUE_BYTES = 65536
+#: The longest sealed content of a certificate or a file secret, in UTF-8 bytes.
+CLI_SECRET_MAX_LARGE_BYTES = 262144
+#: What a name may hold between the ``/``s of a path.
+CLI_SECRET_SEGMENT_PATTERN = re.compile(r"^[A-Za-z0-9._-]{1,64}\Z")
+#: At most this many segments and characters in a path name.
+CLI_SECRET_MAX_SEGMENTS = 8
+CLI_SECRET_MAX_PATH_LENGTH = 200
+#: One-segment names the vault does not create: they are routes of the API (``GET /secrets/status``).
+CLI_SECRET_RESERVED_NAMES: tuple[str, ...] = ("status", "folders", "overview", "generate", "migrate", "rekey", "import", "export", "restore")
 #: The event that tells the other copies of a server a secret changed (``{ name, change, origin }``, never a value).
 CLI_SECRETS_CHANGED_EVENT = "secrets:changed"
 #: What a registered value is replaced with in log output.
 CLI_SECRET_MASK = "\u2022\u2022\u2022\u2022"
+#: What a secret holds: one text, or fields (``login``, ``keyvalue``, ``certificate``, ``file``), or a JSON document.
+CLI_SECRET_TYPES: tuple[str, ...] = ("text", "login", "keyvalue", "json", "certificate", "file")
+#: Where a secret stands against its expiry and rotation dates.
+CLI_SECRET_STATUSES: tuple[str, ...] = ("ok", "due_soon", "overdue", "expired")
+
+
+def is_valid_secret_name(name: Any) -> bool:
+    """Whether a value is a secret name: a first-round name (:data:`CLI_SECRET_NAME_PATTERN`, ``:`` allowed, no ``/``) or a path of 1 to 8 segments of
+    ``[A-Za-z0-9._-]`` (1 to 64 characters, never ``-``, ``.`` or ``..``), at most 200 characters."""
+    if not isinstance(name, str) or name == "":
+        return False
+    if CLI_SECRET_NAME_PATTERN.match(name):
+        return True
+    if len(name) > CLI_SECRET_MAX_PATH_LENGTH:
+        return False
+    segments = name.split("/")
+    if len(segments) > CLI_SECRET_MAX_SEGMENTS:
+        return False
+    return all(CLI_SECRET_SEGMENT_PATTERN.match(s) and s not in ("-", ".", "..") for s in segments)
+
+
+def secret_folder_of(name: str) -> str:
+    """The folder of a name: everything before its last ``/``, empty for a name without one."""
+    at = name.rfind("/")
+    return "" if at < 0 else name[:at]
+
+
+def secret_leaf_of(name: str) -> str:
+    """The last segment of a name."""
+    return name[name.rfind("/") + 1:]
 
 
 def is_secret_reference(value: Any) -> bool:
@@ -30,13 +69,33 @@ def is_secret_reference(value: Any) -> bool:
 
 
 def secret_reference_name(reference: str) -> str:
-    """The name in a reference: ``secret://a:b`` gives ``a:b``."""
-    return reference[len(CLI_SECRET_REFERENCE_PREFIX):]
+    """The name in a reference: ``secret://a:b`` gives ``a:b`` (``secret://a/b#field`` gives ``a/b``)."""
+    rest = reference[len(CLI_SECRET_REFERENCE_PREFIX):]
+    at = rest.find("#")
+    return rest if at < 0 else rest[:at]
+
+
+def parse_secret_reference(text: Any) -> Optional[dict[str, str]]:
+    """A reference taken apart: the name before the first ``#`` and, when there is one, the field after it (possibly empty).  ``None`` for text that is no reference."""
+    if not is_secret_reference(text):
+        return None
+    rest = text[len(CLI_SECRET_REFERENCE_PREFIX):]
+    at = rest.find("#")
+    return {"name": rest} if at < 0 else {"name": rest[:at], "field": rest[at + 1:]}
 
 
 def secret_reference(name: str) -> str:
     """The reference to a secret: ``a:b`` gives ``secret://a:b``."""
     return f"{CLI_SECRET_REFERENCE_PREFIX}{name}"
+
+
+#: The keys of a record in the order a new record is written (an existing one keeps the order of its file; a key it did not have is appended in this order).
+_RECORD_ORDER = (
+    "name", "owner", "managed", "createdAt", "updatedAt", "format", "type", "description", "version", "rotatedAt", "kid", "wrappedKey", "value", "fields",
+    "certificate", "file", "versionBy", "versionComment", "history",
+)
+#: What the info of a secret leaves out of its record.
+_NOT_IN_INFO = frozenset({"wrappedKey", "value", "history", "format", "versionBy", "versionComment"})
 
 
 @dataclass
@@ -48,7 +107,7 @@ class CliSecretInfo:
     owner: Optional[str]
     #: Created by the server for a setting or a connection field; removed with its owner record.
     managed: bool
-    #: Grows with every change.
+    #: Grows with every change of the value.
     version: int
     created_at: str
     updated_at: str
@@ -59,22 +118,45 @@ class CliSecretInfo:
     #: False when the record cannot be opened (its key is unknown or it failed authentication).
     readable: bool
     description: Optional[str] = None
+    #: What it holds (first-round records are ``text``).
+    type: str = "text"
+    #: The names of its fields (a ``json`` secret: the top-level keys of an object); ``text`` has none.
+    fields: list[str] = _field(default_factory=list)
+    #: A certificate's public part, parsed when it was stored.
+    certificate: Optional[dict[str, Any]] = None
+    #: A file's name, type and size in bytes.
+    file: Optional[dict[str, Any]] = None
+    #: The keys of the record this describes, in its order (the API answers in it).
+    order: list[str] = _field(default_factory=list, repr=False, compare=False)
 
     def to_dict(self) -> dict[str, Any]:
-        """The API form (camelCase keys, ``description`` only when set)."""
-        out: dict[str, Any] = {"name": self.name}
+        """The API form: camelCase keys in the order of the record (``description``, ``certificate`` and ``file`` only when set)."""
+        values: dict[str, Any] = {
+            "name": self.name, "owner": self.owner, "managed": self.managed, "createdAt": self.created_at, "updatedAt": self.updated_at, "type": self.type,
+            "version": self.version, "rotatedAt": self.rotated_at, "kid": self.kid, "fields": list(self.fields), "readable": self.readable,
+        }
         if self.description is not None:
-            out["description"] = self.description
-        out.update({
-            "owner": self.owner, "managed": self.managed, "version": self.version, "createdAt": self.created_at,
-            "updatedAt": self.updated_at, "rotatedAt": self.rotated_at, "kid": self.kid, "readable": self.readable,
-        })
+            values["description"] = self.description
+        if self.certificate is not None:
+            values["certificate"] = self.certificate
+        if self.file is not None:
+            values["file"] = self.file
+        out: dict[str, Any] = {}
+        for key in self.order or _RECORD_ORDER:
+            if key in values and key not in _NOT_IN_INFO:
+                out[key] = values[key]
+        for key in ("type", "fields", "readable"):
+            if key not in out:
+                out[key] = values[key]
+        for key in values:
+            if key not in out:
+                out[key] = values[key]
         return out
 
 
 @dataclass
 class CliSecretRecord:
-    """A secret as stored: the envelope, never the plain value."""
+    """A secret as stored: the envelope, never the plain value.  A record of the first round has none of the optional members."""
 
     name: str
     owner: Optional[str]
@@ -90,16 +172,43 @@ class CliSecretRecord:
     #: ``base64(iv12 | ciphertext | tag16)`` of the value under the data key.
     value: str
     description: Optional[str] = None
+    #: 2 once the record was written by the second round.
+    format: Optional[int] = None
+    type: Optional[str] = None
+    fields: Optional[list[str]] = None
+    certificate: Optional[dict[str, Any]] = None
+    file: Optional[dict[str, Any]] = None
+    #: Who made the current version, and the comment they gave.
+    version_by: Optional[str] = None
+    version_comment: Optional[str] = None
+    #: The replaced versions, newest first: ``{ version, kid, wrappedKey, value, createdAt, createdBy?, comment?, fields }``.
+    history: Optional[list[dict[str, Any]]] = None
+    #: The keys of the stored record in their order, and the ones this version does not know (kept as they are).
+    order: list[str] = _field(default_factory=list, repr=False, compare=False)
+    extra: dict[str, Any] = _field(default_factory=dict, repr=False, compare=False)
 
     def to_json(self) -> dict[str, Any]:
-        """The stored form: the keys and their order of the other servers' records (``description`` only when set)."""
-        out: dict[str, Any] = {"name": self.name}
-        if self.description is not None:
-            out["description"] = self.description
-        out.update({
-            "owner": self.owner, "managed": self.managed, "version": self.version, "createdAt": self.created_at,
-            "updatedAt": self.updated_at, "rotatedAt": self.rotated_at, "kid": self.kid, "wrappedKey": self.wrapped_key, "value": self.value,
-        })
+        """The stored form: the keys of the other servers' records, in the order of the file the record was read from (new keys appended in the order a new record has)."""
+        values: dict[str, Any] = {
+            "name": self.name, "owner": self.owner, "managed": self.managed, "createdAt": self.created_at, "updatedAt": self.updated_at, "version": self.version,
+            "rotatedAt": self.rotated_at, "kid": self.kid, "wrappedKey": self.wrapped_key, "value": self.value,
+        }
+        optional = {
+            "format": self.format, "type": self.type, "description": self.description, "fields": self.fields, "certificate": self.certificate, "file": self.file,
+            "versionBy": self.version_by, "versionComment": self.version_comment, "history": self.history,
+        }
+        values.update({k: v for k, v in optional.items() if v is not None})
+        values.update(self.extra)
+        out: dict[str, Any] = {}
+        for key in self.order:
+            if key in values:
+                out[key] = values[key]
+        for key in _RECORD_ORDER:
+            if key in values and key not in out:
+                out[key] = values[key]
+        for key in values:
+            if key not in out:
+                out[key] = values[key]
         return out
 
     @staticmethod
@@ -107,7 +216,19 @@ class CliSecretRecord:
         """A record from its stored form; ``None`` when it is not one (no name)."""
         if not isinstance(data, dict) or not isinstance(data.get("name"), str):
             return None
-        description = data.get("description")
+
+        def text(key: str) -> Optional[str]:
+            v = data.get(key)
+            return v if isinstance(v, str) else None
+
+        def obj(key: str) -> Optional[dict[str, Any]]:
+            v = data.get(key)
+            return dict(v) if isinstance(v, dict) else None
+
+        fields = data.get("fields")
+        history = data.get("history")
+        known = {"name", "owner", "managed", "version", "createdAt", "updatedAt", "rotatedAt", "kid", "wrappedKey", "value", "description", "format", "type", "fields",
+                 "certificate", "file", "versionBy", "versionComment", "history"}
         return CliSecretRecord(
             name=data["name"],
             owner=data.get("owner") if isinstance(data.get("owner"), str) else None,
@@ -119,8 +240,42 @@ class CliSecretRecord:
             kid=str(data.get("kid", "")),
             wrapped_key=str(data.get("wrappedKey", "")),
             value=str(data.get("value", "")),
-            description=description if isinstance(description, str) else None,
+            description=text("description"),
+            format=data["format"] if isinstance(data.get("format"), int) and not isinstance(data.get("format"), bool) else None,
+            type=text("type"),
+            fields=[f for f in fields if isinstance(f, str)] if isinstance(fields, list) else None,
+            certificate=obj("certificate"),
+            file=obj("file"),
+            version_by=text("versionBy"),
+            version_comment=text("versionComment"),
+            history=[dict(h) for h in history if isinstance(h, dict)] if isinstance(history, list) else None,
+            order=list(data.keys()),
+            extra={k: v for k, v in data.items() if k not in known},
         )
+
+
+@dataclass
+class CliSecretVersionInfo:
+    """One entry of a secret's version list: never a value."""
+
+    version: int
+    created_at: str
+    current: bool
+    fields: list[str]
+    #: The names of the fields whose value differs from the version before it.
+    changed_fields: list[str]
+    readable: bool
+    created_by: Optional[str] = None
+    comment: Optional[str] = None
+
+    def to_dict(self) -> dict[str, Any]:
+        out: dict[str, Any] = {"version": self.version, "createdAt": self.created_at}
+        if self.created_by:
+            out["createdBy"] = self.created_by
+        if self.comment:
+            out["comment"] = self.comment
+        out.update({"current": self.current, "fields": list(self.fields), "changedFields": list(self.changed_fields), "readable": self.readable})
+        return out
 
 
 #: ``CliSecretFilter.owner`` when the owner does not matter (``None`` means: shared secrets only).
@@ -136,6 +291,21 @@ class CliSecretFilter:
     #: ``None``: shared secrets only; a plugin id: that plugin's; :data:`CLI_SECRET_ANY_OWNER` (default): any.
     owner: Any = CLI_SECRET_ANY_OWNER
     managed: Optional[bool] = None
+    #: The folder and everything below it (a path as ``GET /secrets/folders`` gives it; ``""`` is the root; ``$settings`` and ``$connections`` the managed ones).
+    folder: Optional[str] = None
+    #: With ``folder``: only the secrets directly in it.
+    direct: bool = False
+    type: Optional[str] = None
+    #: Only the secrets that cannot be read (``False``) or that can (``True``).
+    readable: Optional[bool] = None
+    #: Only the secrets in this state (see :data:`CLI_SECRET_STATUSES`).
+    status: Optional[str] = None
+    #: Only the secrets nothing used in the last 90 days.
+    never_used: bool = False
+    #: ``name`` (default), ``updatedAt``, ``lastUsedAt`` or ``expiresAt``.
+    sort: Optional[str] = None
+    #: ``asc`` (default) or ``desc``.
+    dir: Optional[str] = None
 
 
 @dataclass
@@ -144,17 +314,33 @@ class CliSecretSetOptions:
     #: ``None`` (default) keeps the owner of an existing secret, else shared; a scoped view forces its plugin's id.
     owner: Any = CLI_SECRET_ANY_OWNER
     managed: Optional[bool] = None
+    #: Who makes the change and why: kept with the version.
+    by: Optional[str] = None
+    comment: Optional[str] = None
+
+
+@dataclass
+class CliSecretPut(CliSecretSetOptions):
+    """A write of a secret of any type: the value of a ``text`` secret, or the fields of the others (an update names the fields it changes, ``None`` removes one)."""
+
+    type: Optional[str] = None
+    value: Optional[str] = None
+    fields: Optional[dict[str, Any]] = None
+    #: The version the writer saw; another one is a :class:`SecretVersionConflictError`.
+    expected_version: Optional[int] = None
 
 
 class ICliSecrets(Protocol):
     """The vault.  The ``*_sync`` members read the in-memory map the vault keeps current."""
 
-    async def get(self, name: str) -> Optional[str]: ...
+    async def get(self, name: str, field: Optional[str] = None) -> Optional[str]:
+        """The value; ``field`` reads one field of a typed secret (without it: the text, a login's password, else the JSON text)."""
+        ...
 
-    def get_sync(self, name: str) -> Optional[str]: ...
+    def get_sync(self, name: str, field: Optional[str] = None) -> Optional[str]: ...
 
     async def resolve(self, value_or_reference: str) -> Optional[str]:
-        """``secret://name`` gives the value, anything else gives itself."""
+        """``secret://name`` (or ``secret://name#field``) gives the value, anything else gives itself."""
         ...
 
     def resolve_sync(self, value_or_reference: str) -> Optional[str]: ...
@@ -167,7 +353,27 @@ class ICliSecrets(Protocol):
 
     async def set(self, name: str, value: str, options: Optional[CliSecretSetOptions] = None) -> CliSecretInfo: ...
 
+    async def put(self, name: str, put: CliSecretPut) -> CliSecretInfo:
+        """Creates or changes a secret of any type; a metadata-only write (no value, no fields) makes no version."""
+        ...
+
     async def delete(self, name: str) -> bool: ...
+
+    async def versions(self, name: str, page: Optional[int] = None, size: Optional[int] = None) -> dict[str, Any]:
+        """The versions, newest first (the current one first), paged: ``{"items": [CliSecretVersionInfo], "total": n}``."""
+        ...
+
+    async def reveal_version(self, name: str, version: int, field: Optional[str] = None) -> str:
+        """The value (or one field) of a version."""
+        ...
+
+    async def restore(self, name: str, version: int, options: Optional[CliSecretSetOptions] = None) -> CliSecretInfo:
+        """Makes a new version with the value of an old one."""
+        ...
+
+    async def delete_version(self, name: str, version: int) -> None:
+        """Removes a version from the history (not the current one)."""
+        ...
 
     def on_change(self, listener: Callable[[str, str], None]) -> Callable[[], None]:
         """``listener(name, change)`` with ``change`` ``set`` or ``deleted``; returns the function that removes it."""
@@ -238,8 +444,44 @@ class SecretConflictError(CliSecretError):
 class SecretValueError(CliSecretError):
     """A name or value the vault refuses (code ``invalid``)."""
 
+    def __init__(self, message: str, code: str = "invalid") -> None:
+        super().__init__(code, message)
+
+
+class SecretFieldsError(SecretValueError):
+    """Fields the vault refuses, by field name (``fields`` never holds a value; the key ``fields`` is the set as a whole, ``$`` a json document)."""
+
+    def __init__(self, fields: dict[str, str]) -> None:
+        super().__init__("; ".join(f"{k}: {v}" for k, v in fields.items()) or "the fields are not valid")
+        self.fields = fields
+
+
+class SecretTooLargeError(SecretValueError):
+    """The content is over the limit of its type (code ``too_large``)."""
+
     def __init__(self, message: str) -> None:
-        super().__init__("invalid", message)
+        super().__init__(message, "too_large")
+
+
+class SecretTypeChangeError(CliSecretError):
+    """A secret's type cannot change (code ``type_change``)."""
+
+    def __init__(self, name: str, from_type: str, to_type: str) -> None:
+        super().__init__("type_change", f"the secret {name} is a {from_type} secret and cannot become a {to_type} secret")
+
+
+class SecretVersionConflictError(CliSecretError):
+    """The writer saw another version than the current one (code ``version_conflict``)."""
+
+    def __init__(self, name: str, expected: int, actual: int) -> None:
+        super().__init__("version_conflict", f"the secret {name} is at version {actual}, not {expected}")
+
+
+class SecretNotFoundError(CliSecretError):
+    """A secret, a version or a field that does not exist (code ``not_found``)."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__("not_found", message)
 
 
 # --- redaction: values the server must never print ---------------------------------------------------------------------------------------------------
@@ -280,8 +522,11 @@ def has_secret_redactions() -> bool:
 
 
 __all__ = [
-    "CLI_SECRETS_SERVICE", "CLI_SECRET_REFERENCE_PREFIX", "CLI_SECRET_NAME_PATTERN", "CLI_SECRET_MAX_VALUE_BYTES", "CLI_SECRETS_CHANGED_EVENT", "CLI_SECRET_MASK",
-    "CLI_SECRET_ANY_OWNER", "is_secret_reference", "secret_reference_name", "secret_reference", "CliSecretInfo", "CliSecretRecord", "CliSecretFilter",
-    "CliSecretSetOptions", "ICliSecrets", "ICliSecretStore", "CliSecretError", "SecretUnreadableError", "SecretScopeError", "SecretNoKeyError",
-    "SecretConflictError", "SecretValueError", "register_secret_redaction", "redact_secret_values", "has_secret_redactions",
+    "CLI_SECRETS_SERVICE", "CLI_SECRET_REFERENCE_PREFIX", "CLI_SECRET_NAME_PATTERN", "CLI_SECRET_MAX_VALUE_BYTES", "CLI_SECRET_MAX_LARGE_BYTES",
+    "CLI_SECRET_SEGMENT_PATTERN", "CLI_SECRET_MAX_SEGMENTS", "CLI_SECRET_MAX_PATH_LENGTH", "CLI_SECRET_RESERVED_NAMES", "CLI_SECRET_TYPES", "CLI_SECRET_STATUSES",
+    "CLI_SECRETS_CHANGED_EVENT", "CLI_SECRET_MASK", "CLI_SECRET_ANY_OWNER", "is_valid_secret_name", "secret_folder_of", "secret_leaf_of", "is_secret_reference",
+    "secret_reference_name", "parse_secret_reference", "secret_reference", "CliSecretInfo", "CliSecretRecord", "CliSecretVersionInfo", "CliSecretFilter",
+    "CliSecretSetOptions", "CliSecretPut", "ICliSecrets", "ICliSecretStore", "CliSecretError", "SecretUnreadableError", "SecretScopeError", "SecretNoKeyError",
+    "SecretConflictError", "SecretValueError", "SecretFieldsError", "SecretTooLargeError", "SecretTypeChangeError", "SecretVersionConflictError",
+    "SecretNotFoundError", "register_secret_redaction", "redact_secret_values", "has_secret_redactions",
 ]

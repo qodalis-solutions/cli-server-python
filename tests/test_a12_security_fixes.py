@@ -122,8 +122,8 @@ def test_put_secret_that_changes_nothing_does_not_re_seal_or_bump_the_version_a_
         assert put({"description": "the db"}).json()["version"] == 1
         assert put({"owner": None}).json()["version"] == 1
         other = put({"description": "other"})
-        assert other.status_code == 200 and other.json()["version"] == 2 and other.json()["description"] == "other"
-        assert put({"value": "v2"}).json()["version"] == 3
+        assert other.status_code == 200 and other.json()["version"] == 1 and other.json()["description"] == "other"  # metadata makes no version (second round)
+        assert put({"value": "v2"}).json()["version"] == 2
 
 
 class TestTheRateLimitOfConnectionTests:

@@ -36,6 +36,14 @@ class ActorRateLimit:
         self._calls[key] = recent
         return slot
 
+    def retry_after_ms(self, key: str) -> float:
+        """Milliseconds until the actor has a slot again (0 when it has one now)."""
+        now = self._now()
+        recent = [t for t in self._calls.get(key, []) if now - t < self._window_ms]
+        if len(recent) < self._max:
+            return 0
+        return max(0, recent[0] + self._window_ms - now)
+
     def release(self, key: str, slot: float) -> None:
         """Gives a slot back (the call was refused for its input and did not run anything)."""
         left = [t for t in self._calls.get(key, []) if t != slot]

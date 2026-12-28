@@ -112,3 +112,15 @@ def test_a_write_publishes_secrets_changed_with_the_name_never_the_value_and_ano
 
         c.portal.call(events_arrive)
         assert refreshed == [1]
+
+
+def test_flows_secrets_reads_a_field_of_a_typed_secret_with_hash_and_the_whole_secret_without(tmp_path):
+    from qodalis_cli_server_abstractions import CliSecretPut
+
+    cli = create_cli_server(CliServerOptions(data_dir=str(tmp_path)))
+    with TestClient(cli.app) as c:
+        c.portal.call(lambda: cli.builder.secrets.put("prod/db", CliSecretPut(type="login", fields={"username": "ann", "password": "pw-default-1"})))
+        flows = cli.builder.plugin_services.get("flows.secrets")
+        assert flows.get("prod/db") == "pw-default-1"
+        assert flows.get("prod/db#username") == "ann"
+        assert flows.get("prod/db#nope") is None

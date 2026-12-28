@@ -773,6 +773,10 @@ def _run(node: Node, context: Any, now: Optional[Clock]) -> Any:
     if kind == "name":
         return _member(context, node[1])
     if kind == "postfix":
+        field = _secret_field_of(node)
+        if field is not None:
+            # A field of a secret is read from the secrets view as ``name#field``
+            return _member(_member(context, "secrets"), f"{field[0]}#{field[1]}")
         value = _run(node[1], context, now)
         for op, arg in node[2]:
             value = _member(value, arg if op == "member" else _run(arg, context, now))
@@ -814,13 +818,34 @@ def _run(node: Node, context: Any, now: Optional[Clock]) -> Any:
 SECRET_EXPRESSION_MESSAGE = 'secrets can only be read as secrets.NAME or secrets["NAME"], alone inside its {{ }}: no function, operator or index around it'
 
 
-def is_bare_secret_reference(node: Node) -> bool:
-    """Whether an expression is exactly ``secrets.<name>`` or ``secrets["<name>"]``: the one way to read a secret (contract section 22.2).  A secret never
-    goes through a function, an operator, a filter or an index, so a value derived from it cannot slip past the masking."""
+def _literal_key(op: str, arg: Any) -> Optional[str]:
+    """The key of one step of a postfix chain when it is written out: ``.name`` or ``["text"]``."""
+    if op == "member":
+        return arg
+    return arg[1] if arg[0] == "lit" and isinstance(arg[1], str) else None
+
+
+def _secret_name_of(node: Node) -> Optional[str]:
+    """``secrets.NAME`` or ``secrets["NAME"]``: the name."""
     if node[0] != "postfix" or node[1] != ("name", "secrets") or len(node[2]) != 1:
-        return False
-    op, arg = node[2][0]
-    return op == "member" or (op == "index" and arg[0] == "lit" and isinstance(arg[1], str))
+        return None
+    return _literal_key(*node[2][0])
+
+
+def _secret_field_of(node: Node) -> Optional[tuple[str, str]]:
+    """``secrets["a/b"].field`` or ``secrets["a/b"]["field"]``: the secret's name and the field (the lookup key of the secrets view is ``name#field``)."""
+    if node[0] != "postfix" or node[1] != ("name", "secrets") or len(node[2]) != 2:
+        return None
+    name = _literal_key(*node[2][0])
+    field = _literal_key(*node[2][1])
+    return None if name is None or field is None else (name, field)
+
+
+def is_bare_secret_reference(node: Node) -> bool:
+    """Whether an expression is exactly ``secrets.<name>`` or ``secrets["<name>"]``, or one field of it (``secrets["a/b"].password``): the one way to read a
+    secret (contract section 22.2).  A secret never goes through a function, an operator, a filter or an index, so a value derived from it cannot slip past
+    the masking."""
+    return _secret_name_of(node) is not None or _secret_field_of(node) is not None
 
 
 def reads_secrets(node: Node) -> bool:
