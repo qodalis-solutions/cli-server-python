@@ -142,6 +142,11 @@ class DataExplorerSourceManager:
             self._stop_listening()
             self._stop_listening = None
         self._started = False
+        # The providers close what they hold (a worker thread, a client); the records stay
+        for slot in list(self._slots.values()):
+            provider, slot.provider = slot.provider, None
+            if provider is not None:
+                self._dispose(slot.record.name, provider)
 
     @property
     def has_stored(self) -> bool:
@@ -552,9 +557,5 @@ class DataExplorerSourceManager:
                 info["dialect"] = t.dialect
             if t.kind:
                 info["kind"] = t.kind
-            if t.settings:
-                from qodalis_cli_server_abstractions.config.stored_config_provider import cli_config_setting_data  # noqa: PLC0415
-
-                info["settings"] = [cli_config_setting_data(f) for f in t.settings]
             out.append(info)
         return out

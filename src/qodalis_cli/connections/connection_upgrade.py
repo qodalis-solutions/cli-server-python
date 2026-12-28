@@ -13,7 +13,7 @@ import re
 from typing import Any, Awaitable, Callable, Mapping, Optional, Protocol
 
 from qodalis_cli_server_abstractions import is_secret_reference, redact_secret_values, secret_reference_name
-from qodalis_cli_server_abstractions.config import CliConfigSectionDefinition, CliConfigSettingDefinition
+from qodalis_cli_server_abstractions.config import CliConfigConnectionDeclaration, CliConfigSectionDefinition, CliConfigSettingDefinition
 from qodalis_cli_server_abstractions.connections import CliConnectionInput, CliConnectionTypeDescriptor
 
 from .cli_connections import CliConnections, connection_name_problem
@@ -60,6 +60,14 @@ async def upgrade_plugin_settings(
 ) -> None:
     code = dict(code_options or {})
     decls = legacy_connection_settings(sections)
+    # A provider plugin has no ``connection`` setting: its source names the connection, and the step writes the name under the key ``connection``
+    own = (legacy_source or {}).get("connection")
+    if own and not decls and sections:
+        setting = CliConfigSettingDefinition(
+            key="connection", label="Connection", type="connection",
+            connection=CliConfigConnectionDeclaration(types=own.get("types") or None, legacy=own),
+        )
+        decls.append((sections[0].id, setting, own))
     if not decls and not legacy_source:
         return
     if plugin_id in connections.upgraded():
@@ -98,6 +106,9 @@ async def upgrade_plugin_settings(
                 mode = "stored"
             elif any_of(lambda k: _str(code.get(k)) if k else ""):
                 mode = "code"
+            # The old plugin filled the value in itself (a SQLite file in its data folder) and something else of it is stored: that is its storage
+            elif legacy.get("fieldDefaults") and not nothing_stored:
+                mode = "stored"
             else:
                 mode = "empty"
             items.append(_Item(section, setting.key, legacy, mode, old_keys))
@@ -174,6 +185,10 @@ async def upgrade_plugin_settings(
                 v = get(old_key)
                 if v:
                     settings[target] = _absolute_file(v, data_dir) if target == "file" else v
+            if not from_code:
+                for target, default in (item.legacy.get("fieldDefaults") or {}).items():
+                    if settings.get(target) is None and any(f.key == target for f in descriptor.fields):
+                        settings[target] = _absolute_file(default, data_dir) if target == "file" else default
 
             name_from = item.legacy.get("nameFrom")
             name_value = get(name_from) or (_str(code.get(name_from)) if name_from else "") or item.legacy.get("nameDefault") or ""
@@ -215,10 +230,11 @@ async def upgrade_plugin_settings(
                 v = val(old_key)
                 if v is not None and v != "":
                     source_values[field_name] = v
-            if source_values or _str(val(decl.get("nameFrom"))):
-                wanted = _str(val(decl.get("nameFrom")))
+            wanted = _str(val(decl.get("nameFrom")))
+            if created or source_values or wanted:
                 connection = next(iter(created.values()), None)
-                name = connection or _free_name(connections, wanted, plugin_id)
+                # The source keeps the name it had (saved queries and permissions refer to it), whatever its connection is called
+                name = wanted or decl.get("nameDefault") or plugin_id
                 description = _str(val(decl.get("descriptionFrom")))
                 record: dict[str, Any] = {"name": name}
                 if connection:

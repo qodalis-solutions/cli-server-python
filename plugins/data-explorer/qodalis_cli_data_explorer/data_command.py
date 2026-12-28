@@ -30,8 +30,12 @@ from qodalis_cli_server_abstractions import (
 from qodalis_cli_server_abstractions.cli_process_command import CliProcessCommand
 from qodalis_cli_server_abstractions.data_explorer_js import js_number_to_string
 
+from qodalis_cli_server_abstractions.data_explorer_sources import DataExplorerSourceError
+
 from ._http import parse_json, wire_json
 from .data_explorer_facade import DataAnswer, DataCall, DataExplorerFacade
+from .sources.controller import DATA_ADMIN_PERMISSION
+from .sources.manager import DataExplorerSourceManager
 
 #: The permission the command needs (the routes ask the same of a caller).
 QUERY_PERMISSION = "data:query"
@@ -395,8 +399,12 @@ def _write_confirmation(out: CliOutput, answer: DataAnswer, command: CliProcessC
 class Env:
     """What every sub-command is given."""
 
-    def __init__(self, facade: DataExplorerFacade, command: CliProcessCommand, out: CliOutput, call: DataCall, positionals: list[str], json_output: bool) -> None:
+    def __init__(
+        self, facade: DataExplorerFacade, command: CliProcessCommand, out: CliOutput, call: DataCall, positionals: list[str], json_output: bool,
+        sources: Callable[[], Optional[DataExplorerSourceManager]] = lambda: None,
+    ) -> None:
         self.facade = facade
+        self.sources = sources
         self.command = command
         self.out = out
         self.call = call
@@ -503,8 +511,10 @@ class _Leaf(CliCommandProcessor):
         self, facade: Callable[[], Optional[DataExplorerFacade]], path: str, command: str, description: str, usage: str,
         run: Callable[[Env], Any], examples: list[tuple[str, str]], parameters: Optional[list[CliCommandParameterDescriptor]] = None,
         documentation: Optional[str] = None, aliases: Optional[list[str]] = None,
+        sources: Callable[[], Optional[DataExplorerSourceManager]] = lambda: None,
     ) -> None:
         self._facade = facade
+        self._sources = sources
         self._path = path
         self._usage = usage
         self._run = run
@@ -540,7 +550,7 @@ class _Leaf(CliCommandProcessor):
             if unknown:
                 raise UsageError(f"unknown option {', '.join(unknown)}")
             command = dataclasses.replace(typed, args=args)
-            env = Env(facade, command, out, DataCall(caller=facade.current_caller(), signal=cancellation_event), get_positionals(command), as_json)
+            env = Env(facade, command, out, DataCall(caller=facade.current_caller(), signal=cancellation_event), get_positionals(command), as_json, self._sources)
             return int(await self._run(env))
         except UsageError as err:
             return usage(str(err))
@@ -577,9 +587,173 @@ def _run_arguments(env: Env) -> dict[str, Any]:
     return args
 
 
-def _leaves(facade: Callable[[], Optional[DataExplorerFacade]]) -> list[Any]:
+# ── data sources add|set|rm|list|types ──────────────────────────────
+
+
+async def _admin_sources(env: Env, run: Callable[[DataExplorerSourceManager], Any], render: Callable[[Any], Any]) -> int:
+    """Runs a sources administration call: needs ``data:admin``; a refusal of the manager is its message (and the fields it names), exit code 1."""
+    check = getattr(env.call.caller, "has_permission", None)
+    if callable(check) and not check(DATA_ADMIN_PERMISSION):
+        return _fail_admin(env, f"forbidden: missing permission {DATA_ADMIN_PERMISSION}", "forbidden")
+    manager = env.sources()
+    if manager is None:
+        return _fail_admin(env, "The data sources are not available on this server.", "not_ready")
+    try:
+        data = wire_json(await run(manager))
+    except DataExplorerSourceError as err:
+        fields = [f"{k}: {v}" for k, v in (err.fields or {}).items()]
+        return _fail_admin(env, "\n".join([str(err), *fields]), err.code, err.fields)
+    if env.json:
+        env.out.text(json_text(data))
+    else:
+        render(data)
+    return EXIT_OK
+
+
+def _fail_admin(env: Env, message: str, code: str, fields: Optional[dict[str, str]] = None) -> int:
+    if env.json:
+        env.out.text(json_text({"error": message, "code": code, **({"fields": fields} if fields else {})}))
+    else:
+        env.out.error(safe_text(scrub_secrets(message)))
+    return EXIT_FAILED
+
+
+def _source_state_row(s: dict[str, Any]) -> list[Any]:
+    return [s.get("name"), s.get("type"), s.get("origin"), s.get("state"), s.get("connection") or None, s.get("readOnly") is not False, s.get("maxRows"), s.get("message")]
+
+
+def _source_input_of(env: Env) -> dict[str, Any]:
+    """The options a source is made or changed with, as the input the admin API takes."""
+    data: dict[str, Any] = {}
+    connection = _text(env.command, "connection")
+    if connection is not None:
+        data["connection"] = connection
+    type_ = _text(env.command, "type")
+    if type_ is not None:
+        data["type"] = type_
+    description = _text(env.command, "description")
+    if description is not None:
+        data["description"] = description
+    read_write, read_only = _bool(env.command, "read-write", "readWrite"), _bool(env.command, "read-only", "readOnly")
+    if read_write:
+        data["readOnly"] = False
+    if read_only:
+        data["readOnly"] = True
+    if read_write and read_only:
+        raise UsageError("Give --read-write or --read-only, not both.")
+    max_rows = _whole(env.command, "max-rows", "maxRows")
+    if max_rows is not None:
+        data["maxRows"] = max_rows
+    timeout = _whole(env.command, "timeout", "timeoutMs")
+    if timeout is not None:
+        data["timeoutMs"] = timeout
+    return data
+
+
+_SOURCE_OPTIONS = [
+    _param("connection", "The connection the source reads (a name from `connections list`)"),
+    _param("type", "The source type (`data sources types`); optional when the connection fits one"),
+    _param("description", "Shown next to the name"),
+    _param("read-write", "Queries may change data (the default is read-only)", "boolean"),
+    _param("read-only", "Queries may only read", "boolean"),
+    _param("max-rows", "At most this many rows per query", "number"),
+    _param("timeout", "Query timeout in milliseconds", "number"),
+]
+
+
+def _sources_admin_leaves(make: Callable[..., _Leaf]) -> list[_Leaf]:
+    async def run_list(env: Env) -> int:
+        page, size, q = _whole(env.command, "page"), _whole(env.command, "size"), _text(env.command, "q")
+
+        def render(data: dict[str, Any]) -> None:
+            items = data.get("items") or []
+            if not items:
+                env.out.info("No data sources.")
+                return
+            write_table(env.out, ["Name", "Type", "Origin", "State", "Connection", "Read-only", "Row cap", "Message"], [_source_state_row(s) for s in items],
+                        ["text", "text", "text", "text", "text", "bool", "number", "text"])
+
+        async def call(m: DataExplorerSourceManager) -> Any:
+            listed = m.list(page=page or None, size=size or None, q=q or None)
+            return {"items": [s.to_json() for s in listed["items"]], "total": listed["total"]}
+
+        return await _admin_sources(env, call, render)
+
+    list_ = make("sources list", "list", "List every data source with its type, origin and state (needs data:admin)", "[--q <text>] [--page <n>] [--size <n>] [--json]", run_list,
+                 [("data sources list", "Every source, with the broken ones marked error")],
+                 parameters=[_param("q", "Only sources whose name, description, type or connection contains this text"), _PAGE, _SIZE])
+
+    async def run_types(env: Env) -> int:
+        def render(rows: list[dict[str, Any]]) -> None:
+            if not rows:
+                env.out.info("No source types: install a data explorer provider plugin.")
+                return
+            write_table(env.out, ["Type", "Title", "Connection types", "Language"],
+                        [[t.get("type"), t.get("title"), t.get("connectionTypes") or [], f"{t['language']} ({t['dialect']})" if t.get("dialect") else t.get("language")] for t in rows],
+                        ["text", "text", "tags", "text"])
+
+        async def call(m: DataExplorerSourceManager) -> Any:
+            return m.type_infos()
+
+        return await _admin_sources(env, call, render)
+
+    types = make("sources types", "types", "The source types this server can open (needs data:admin)", "[--json]", run_types,
+                 [("data sources types", "The types and the connection types they read")])
+
+    async def run_add(env: Env) -> int:
+        (name,) = _need(env, "name")
+        data = _source_input_of(env)
+        if not data.get("connection"):
+            raise UsageError("Give --connection <name>.")
+
+        async def call(m: DataExplorerSourceManager) -> Any:
+            return (await m.create({**data, "name": name})).to_json()
+
+        return await _admin_sources(env, call, lambda d: env.out.success(
+            f"Created data source {safe_cell(str(d['name']))} ({safe_cell(str(d['state']))}).{' ' + safe_cell(str(d['message'])) if d.get('message') else ''}"))
+
+    add = make("sources add", "add", "Create a stored data source on a connection (needs data:admin)",
+               "<name> --connection <name> [--type <type>] [--description <text>] [--read-write] [--max-rows <n>] [--timeout <ms>] [--json]", run_add,
+               [("data sources add main --connection app --max-rows 500", "A read-only source on the connection app")],
+               documentation="A source holds no credential: it names a connection (`connections add`). It is read-only unless you give --read-write.", parameters=_SOURCE_OPTIONS)
+
+    async def run_set(env: Env) -> int:
+        (name,) = _need(env, "name")
+        data = _source_input_of(env)
+        if not data:
+            raise UsageError("Give at least one option to change.")
+
+        async def call(m: DataExplorerSourceManager) -> Any:
+            current = m.get(name)
+            if current is None:
+                raise DataExplorerSourceError("not_found", f"no data source named {name}")
+            rest = {k: v for k, v in current.to_json().items() if k not in ("state", "message", "origin", "createdAt", "updatedAt", "version")}
+            return (await m.update(name, {**rest, **data, "name": name}, current.version)).to_json()
+
+        return await _admin_sources(env, call, lambda d: env.out.success(f"Updated data source {safe_cell(str(d['name']))} (version {d['version']})."))
+
+    set_ = make("sources set", "set", "Change a stored data source: only the options you give change (needs data:admin)",
+                "<name> [--connection <name>] [--type <type>] [--description <text>] [--read-write | --read-only] [--max-rows <n>] [--timeout <ms>] [--json]", run_set,
+                [("data sources set main --read-write", "Lets queries change data")], parameters=_SOURCE_OPTIONS)
+
+    async def run_rm(env: Env) -> int:
+        (name,) = _need(env, "name")
+
+        async def call(m: DataExplorerSourceManager) -> Any:
+            if not await m.delete(name):
+                raise DataExplorerSourceError("not_found", f"no data source named {name}")
+            return {"deleted": True}
+
+        return await _admin_sources(env, call, lambda _d: env.out.success(f"Deleted data source {safe_cell(name)}."))
+
+    rm = make("sources rm", "rm", "Delete a stored data source (needs data:admin)", "<name> [--json]", run_rm,
+              [("data sources rm main", "Removes the source (its connection stays)")], aliases=["remove", "delete"])
+    return [list_, types, add, set_, rm]
+
+
+def _leaves(facade: Callable[[], Optional[DataExplorerFacade]], source_manager: Callable[[], Optional[DataExplorerSourceManager]] = lambda: None) -> list[Any]:
     def make(path: str, command: str, description: str, usage: str, run: Callable[[Env], Any], examples: list[tuple[str, str]], **extra: Any) -> _Leaf:
-        return _Leaf(facade, path, command, description, usage, run, examples, **extra)
+        return _Leaf(facade, path, command, description, usage, run, examples, sources=source_manager, **extra)
 
     # ── sources, schema, objects, describe, count ───────────────────
 
@@ -600,6 +774,7 @@ def _leaves(facade: Callable[[], Optional[DataExplorerFacade]]) -> list[Any]:
 
     sources = make("sources", "sources", "List the data sources you may use", "[--json]", run_sources,
                    [("data sources", "The sources, their language, kind, capabilities and row cap"), ("data sources --json", "The same as the GET /sources JSON")])
+    sources.processors = _sources_admin_leaves(make)
 
     async def run_schema(env: Env) -> int:
         (source,) = _need(env, "source")
@@ -1059,7 +1234,7 @@ class DataCommandProcessor(CliCommandProcessor):
         "The data explorer from the server's command line: what scripts and agents that run server commands use (the browser-side data-explorer plugin runs in the browser and talks to "
         "the HTTP API). Every sub-command runs as you, with the permissions, row cap, allowed objects, masking and read-only rules of the REST API. Add --json for exactly the REST JSON. "
         "Exit codes: 0 done, 1 failed or refused, 2 a write needs confirmation (re-run with --confirm <token>) or the command line is wrong.\n\n"
-        "Sub-commands: sources, schema, objects, describe, count, browse, query, explain, cancel, export, relations, access, saved list|show|create|update|delete|run."
+        "Sub-commands: sources (and sources list|types|add|set|rm for those who hold data:admin), schema, objects, describe, count, browse, query, explain, cancel, export, relations, access, saved list|show|create|update|delete|run."
     )
     module: Any = "data"
     icon: Any = "\U0001f50d"
@@ -1075,8 +1250,8 @@ class DataCommandProcessor(CliCommandProcessor):
     #: The MCP endpoint offers these operations as the ``data_*`` tools, not once more as command tools (``data_saved_show``).
     expose_to_mcp = False
 
-    def __init__(self, facade: Callable[[], Optional[DataExplorerFacade]]) -> None:
-        self.processors = _leaves(facade)
+    def __init__(self, facade: Callable[[], Optional[DataExplorerFacade]], source_manager: Callable[[], Optional[DataExplorerSourceManager]] = lambda: None) -> None:
+        self.processors = _leaves(facade, source_manager)
 
     async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
         refused = _refuse_unknown(command, out, "data <sub-command>")

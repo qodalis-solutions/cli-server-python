@@ -460,12 +460,15 @@ def test_without_the_data_explorer_its_api_is_missing(tmp_path):
         assert client.get("/api/qcli/data-explorer/sources").status_code == 404
 
 
-def test_sources_with_a_connection_need_configuration_until_it_is_set(tmp_path):
+def test_a_provider_plugin_has_no_settings_to_miss_it_registers_a_source_type_and_adds_no_source(tmp_path):
+    """Until the sources named a connection the plugin needed its connection string; it has no settings now (a source names a connection)."""
     from qodalis_cli_data_explorer_postgres import plugin as postgres
 
     result = server(tmp_path, lambda b: b.add_plugin(postgres))
     with TestClient(result.app):
-        assert states(result)["data-explorer-postgres"]["missing"] == ["settings.connectionString"]
+        assert states(result)["data-explorer-postgres"]["status"] == "loaded"
+        assert not states(result)["data-explorer-postgres"].get("missing")
+        assert [t.type for t in result.builder.data_explorer_source_types] == ["postgres"]
         assert result.builder.data_explorer_registrations == []
 
 

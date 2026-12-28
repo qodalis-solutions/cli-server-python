@@ -771,6 +771,11 @@ class TestUnknownOptions:
 
 DECLARED_OPTIONS = {
     "sources": "json",
+    "sources add": "connection,description,json,max-rows,read-only,read-write,timeout,type",
+    "sources list": "json,page,q,size",
+    "sources rm": "json",
+    "sources set": "connection,description,json,max-rows,read-only,read-write,timeout,type",
+    "sources types": "json",
     "schema": "json",
     "objects": "cursor,json,kind,namespace,page,search(q),size",
     "describe": "json",
@@ -808,7 +813,8 @@ class TestOptionParityWithTheOtherServers:
             if p.get("processors"):
                 for s in p["processors"]:
                     declared[f"{p['command']} {s['command']}"] = options(s)
-            else:
+            # ``data sources`` lists the usable sources itself and also holds the administration sub-commands (data:admin)
+            if not p.get("processors") or p["command"] == "sources":
                 declared[p["command"]] = options(p)
         assert declared == DECLARED_OPTIONS
 

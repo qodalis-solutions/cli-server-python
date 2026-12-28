@@ -54,6 +54,17 @@ The provider itself refuses, on every source, writable or not: `FLUSHDB`, `FLUSH
 
 **Quoting** follows redis-cli, in the provider and in the policy alike. In double quotes a backslash escapes `\"`, `\\`, `\n`, `\r`, `\t`, `\b`, `\a` and `\xHH` (hex bytes, read as UTF-8); in single quotes everything is literal except `\'` and `\\`; outside quotes a backslash is literal. An unterminated quote runs to the end of the text, and an empty `""` is not an argument.
 
+## Source type and connections
+
+As a server plugin it registers the source type `redis` and a connection tester for `redis` connections, and has no settings of its own. A source is made in the
+Console (Data explorer, Sources) or with `data sources add <name> --connection <connection>` and names a **connection** (Connections page, `connections add`), which
+holds the address and the credential; the source holds neither (read-only unless `--read-write`, `--max-rows`, `--timeout`). `data sources types|list|set|rm` manage them
+and `POST /api/qcli/data-explorer/admin/sources` is the same API (permission `data:admin`).
+
+The one source the older settings of this plugin described (Redis) is converted once, at the first start, into a connection and a stored source of the same name. Options given in
+code (`builder.add_plugin(entry, {...})`) still work: they become a connection of origin `code` and a read-only source of origin `code`, with a deprecation warning; declare a
+connection with `builder.add_connection(...)` instead. A server without the connections service keeps reading the old settings as before (`legacy_settings()`).
+
 ## Workbench
 
 The workbench operations of the data explorer (the Console's Data explorer page, `GET /objects` and its siblings) work on keys. The provider is tested against a real Redis (`tests/integration/test_data_explorer_real_redis.py`, run when `DX_IT_REDIS` is set) and on a fake client in `tests/test_data_explorer_redis_workbench.py`. The driver is `redis` (`redis.asyncio`).
@@ -91,8 +102,7 @@ None of its own: the provider is queried through the [data explorer plugin](../d
 ## Install from the Console
 
 Installable at runtime from the server plugin store (the Console's Plugins → Store, or
-`admin plugins install data-explorer-redis`; it loads at the next start), or in code through the same entry, its options the
-defaults of the settings below (a saved setting overrides them):
+`admin plugins install data-explorer-redis`; it loads at the next start), or in code through the same entry (options under the old keys still work, with a deprecation warning):
 
 ```python
 from qodalis_cli_data_explorer_redis import plugin as data_explorer_redis
@@ -100,17 +110,7 @@ from qodalis_cli_data_explorer_redis import plugin as data_explorer_redis
 builder.add_plugin(data_explorer_redis, {...})
 ```
 
-Entry point `data-explorer-redis = "qodalis_cli_data_explorer_redis.plugin:create_plugin"` (group `qodalis_cli.plugins`), load order 70. Its settings
-(provider `data-explorer-redis`, section `settings`; `config set data-explorer-redis.settings.<key> <value>`, then a restart):
-
-| Setting | Type | Default | |
-|---|---|---|---|
-| `name` | string | `"redis"` | Shown in the data explorer |
-| `description` | string | `"Redis database"` | Description |
-| `connectionString` | secret (required) |  | e.g. redis://:password@host:6379/0 (kept as a secret, never returned) |
-| `readOnly` | boolean | `true` | Queries may only read |
-| `timeoutMs` | number | `30000` | Timeout (ms) |
-| `maxRows` | number | `1000` | Rows at most |
+Entry point `data-explorer-redis = "qodalis_cli_data_explorer_redis.plugin:create_plugin"` (group `qodalis_cli.plugins`), load order 70. It has no settings: see [Source type and connections](#source-type-and-connections).
 
 ## License
 

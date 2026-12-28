@@ -105,6 +105,9 @@ class SqlDataExplorerProvider(IDataExplorerProvider):
         """Nothing is kept between requests (every request opens and closes its own connection); here for parity with the
         other servers."""
 
+    async def dispose_async(self) -> None:
+        self.dispose()
+
     def quote_name(self, name: str) -> str:
         """A name quoted for SQLite, for the server's case fixing of names a query wrote without quotes."""
         return engine.quote_ident(name)

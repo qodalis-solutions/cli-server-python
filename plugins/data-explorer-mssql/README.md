@@ -44,6 +44,17 @@ Server=host,1433;Database=mydb;User Id=sa;Password=secret;TrustServerCertificate
 | `User Id` | `sa` | Login username |
 | `Password` | (empty) | Login password |
 
+## Source type and connections
+
+As a server plugin it registers the source type `mssql` and a connection tester for `mssql` connections, and has no settings of its own. A source is made in the
+Console (Data explorer, Sources) or with `data sources add <name> --connection <connection>` and names a **connection** (Connections page, `connections add`), which
+holds the address and the credential; the source holds neither (read-only unless `--read-write`, `--max-rows`, `--timeout`). `data sources types|list|set|rm` manage them
+and `POST /api/qcli/data-explorer/admin/sources` is the same API (permission `data:admin`).
+
+The one source the older settings of this plugin described (SQL Server) is converted once, at the first start, into a connection and a stored source of the same name. Options given in
+code (`builder.add_plugin(entry, {...})`) still work: they become a connection of origin `code` and a read-only source of origin `code`, with a deprecation warning; declare a
+connection with `builder.add_connection(...)` instead. A server without the connections service keeps reading the old settings as before (`legacy_settings()`).
+
 ## Workbench
 
 Besides queries, the provider gives the data explorer's workbench what it asks of a source. It was run against a real SQL Server (Azure SQL Edge 15.0 in a container) by `tests/integration/test_data_explorer_real_mssql.py` (set `DX_IT_MSSQL`, for example `mssql://sa:<password>@127.0.0.1:11433/mydb`; it creates only `it_py5_...` objects and drops them), next to the unit tests with a fake `pymssql` connection (`tests/test_data_explorer_mssql_workbench.py`). What the real server showed: a connection holds one statement at a time, so the column types are asked of the server (`sys.dm_exec_describe_first_result_set`) after the batch was read, never between the statement and its rows; the browse page bounds are written into the text, so the statement carries no parameters and can be analysed; and the grants of the access report leave out the `public` grants on the objects of the system. The driver is `pymssql`, which blocks: every request runs in a worker thread with a connection of its own.
@@ -91,8 +102,7 @@ None of its own: the provider is queried through the [data explorer plugin](../d
 ## Install from the Console
 
 Installable at runtime from the server plugin store (the Console's Plugins → Store, or
-`admin plugins install data-explorer-mssql`; it loads at the next start), or in code through the same entry, its options the
-defaults of the settings below (a saved setting overrides them):
+`admin plugins install data-explorer-mssql`; it loads at the next start), or in code through the same entry (options under the old keys still work, with a deprecation warning):
 
 ```python
 from qodalis_cli_data_explorer_mssql import plugin as data_explorer_mssql
@@ -100,17 +110,7 @@ from qodalis_cli_data_explorer_mssql import plugin as data_explorer_mssql
 builder.add_plugin(data_explorer_mssql, {...})
 ```
 
-Entry point `data-explorer-mssql = "qodalis_cli_data_explorer_mssql.plugin:create_plugin"` (group `qodalis_cli.plugins`), load order 70. Its settings
-(provider `data-explorer-mssql`, section `settings`; `config set data-explorer-mssql.settings.<key> <value>`, then a restart):
-
-| Setting | Type | Default | |
-|---|---|---|---|
-| `name` | string | `"mssql"` | Shown in the data explorer |
-| `description` | string | `"SQL Server database"` | Description |
-| `connectionString` | secret (required) |  | e.g. Server=host,1433;Database=db;User Id=user;Password=password; (kept as a secret, never returned) |
-| `readOnly` | boolean | `true` | Queries may only read |
-| `timeoutMs` | number | `30000` | Timeout (ms) |
-| `maxRows` | number | `1000` | Rows at most |
+Entry point `data-explorer-mssql = "qodalis_cli_data_explorer_mssql.plugin:create_plugin"` (group `qodalis_cli.plugins`), load order 70. It has no settings: see [Source type and connections](#source-type-and-connections).
 
 - Reports its `dialect` (`mssql`) in the data explorer's source list.
 - Named parameters: `@name` in a query is bound from the request's `parameters` (sent by name as `%(name)s` to pymssql; an array becomes `ids_0, ids_1, ...`; a literal `%` of the query is doubled for the driver). An array expands to a list for `IN (@ids)`, an empty one to `NULL`; a missing name fails with `error_code == "missing_parameter"` (`errorCode` over HTTP); `@@` stays. Without parameters the query runs as written.

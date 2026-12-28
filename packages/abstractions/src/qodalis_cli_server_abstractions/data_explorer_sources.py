@@ -304,6 +304,38 @@ def register_code_options_source(context: Any, type_: DataExplorerSourceType, na
     return chosen
 
 
+def connection_string_of(connection: CliResolvedConnection, *fallback_keys: str) -> str:
+    """The connection string of a connection, or an error that says what is missing (a live object has none).  ``fallback_keys``: settings that hold it
+    when the connection type composes none (a MongoDB connection's own ``connectionString``)."""
+    found = connection.connection_string or next((str(connection.settings[k]) for k in fallback_keys if connection.settings.get(k)), "")
+    if not found:
+        raise ValueError(f"the connection {connection.name} has no connection string to open")
+    return found
+
+
+async def create_source_type_plugin(
+    context: Any, type_: DataExplorerSourceType, *, title: str, legacy_entry: Any, legacy_source: dict[str, Any], default_name: str, default_description: str,
+) -> Any:
+    """The entry of a data explorer provider plugin: registers its source type and a tester for the connection types (the sources themselves are made in the
+    Console or with ``data sources add``, each on a connection by name), and converts the settings it had (one source) into a connection and a stored source
+    of the same name, once.  A server without connections (or older than source types) serves the one source of the old settings, as before."""
+    builder = context.builder
+    if getattr(context, "connections", None) is None or not hasattr(builder, "add_data_explorer_source_type"):
+        from .data_explorer_source_entry import create_data_explorer_source
+
+        return await create_data_explorer_source(context, legacy_entry)
+    builder.add_data_explorer_source_type(type_)
+    for connection_type in type_.connection_types:
+        try:
+            builder.add_connection_tester(connection_type, data_explorer_connection_tester(type_))
+        except ValueError:
+            pass  # another plugin already tests this type (cache-redis tests Redis): its tester stays
+    await context.settings(title=title, description=f"A source type of the data explorer: {type_.title}", settings=[], legacy_source=legacy_source)
+    # Options in code under the old keys: the step made their connection string a code connection; the source they described is served as before
+    register_code_options_source(context, type_, default_name, default_description)
+    return None
+
+
 def _positive(value: Any, default: int) -> int:
     try:
         number = int(value) if value is not None else default
@@ -320,6 +352,8 @@ __all__ = [
     "DataExplorerSourceState",
     "DataExplorerSourceStore",
     "DataExplorerSourceType",
+    "connection_string_of",
+    "create_source_type_plugin",
     "data_explorer_connection_tester",
     "dispose_provider",
     "probe_data_explorer_objects",

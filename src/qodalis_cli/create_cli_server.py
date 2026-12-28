@@ -1571,7 +1571,7 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
         if registry.find_processor("data") is None:
             from qodalis_cli_data_explorer.data_command import DataCommandProcessor
 
-            builder.add_processor(DataCommandProcessor(lambda: builder.plugin_services.get(DATA_EXPLORER_FACADE_SERVICE)))
+            builder.add_processor(DataCommandProcessor(lambda: builder.plugin_services.get(DATA_EXPLORER_FACADE_SERVICE), lambda: source_manager[0]))
         from qodalis_cli_data_explorer import SavedQueriesOptions
 
         saved_queries_options = SavedQueriesOptions(
