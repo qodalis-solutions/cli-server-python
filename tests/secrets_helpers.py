@@ -24,6 +24,10 @@ class AuditStore:
             raise RuntimeError("audit store down")
         self.entries.append(entry)
 
+    async def get_entries(self, options: Any = None) -> list[Any]:
+        """The entries, newest first."""
+        return list(reversed(self.entries))
+
 
 @contextmanager
 def rig(data_dir: str, users: dict[str, list[str]], options: Optional[CliServerOptions] = None, **option_fields: Any) -> Iterator[tuple[Any, TestClient, dict[str, str], AuditStore]]:

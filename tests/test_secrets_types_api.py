@@ -67,7 +67,7 @@ class TestSecretsWithPaths:
             a = Api(*parts)
             created = a.call("put", "/k", "writer", {"value": PW, "description": "d"}).json()
             assert list(created.keys()) == [
-                "onExpiry", "status", "name", "owner", "managed", "createdAt", "updatedAt", "type", "description", "version", "rotatedAt", "kid", "fields", "readable", "usedBy",
+                "name", "owner", "managed", "createdAt", "updatedAt", "type", "description", "version", "rotatedAt", "kid", "fields", "readable", "onExpiry", "status", "usedBy",
             ]
             assert list(a.call("get", "/k", "reader").json().keys())[-1] == "usedBy"
 
@@ -304,3 +304,126 @@ class TestNoValueLeaves:
             everything = "".join(r.text for r in refused) + a.call("get", "", "reader").text + a.call("get", "/k/-/versions", "reader").text
             everything += json.dumps([vars(e) for e in a.audit.entries], default=str)
             assert PW not in everything
+
+
+class TestExpiryRotateGenerateActivityAndTheOverview:
+    def test_get_overview_counts_the_page_header(self, tmp_path):
+        with with_rig(tmp_path) as parts:
+            a = Api(*parts)
+            day = 86_400_000
+            assert a.call("put", "/prod/a", "writer", {"value": "value-aaa-111"}).status_code == 201
+            assert a.call("put", "/prod/b", "writer", {"type": "login", "fields": {"password": "value-bbb-111"}, "expiresAt": _iso(-day)}).status_code == 201
+            assert a.call("put", "/prod/c", "writer", {"value": "value-ccc-111", "expiresAt": _iso(day)}).status_code == 201
+            a.cli.builder.secrets.use("flow:x").get_sync("prod/a")
+            res = a.call("get", "/overview", "reader")
+            assert res.status_code == 200
+            body = res.json()
+            assert body["total"] == 3
+            assert body["byType"] == {"text": 2, "login": 1, "keyvalue": 0, "json": 0, "certificate": 0, "file": 0}
+            assert body["byStatus"] == {"ok": 1, "due_soon": 1, "overdue": 0, "expired": 1}
+            assert (body["unreadable"], body["neverUsed"], body["mounts"]) == (0, 2, [])
+            assert isinstance(body["plainTextSettings"], int)
+            assert isinstance(body["key"]["keySource"], str) and body["key"]["needsRekey"] == 0
+            assert list(body.keys()) == ["total", "byType", "byStatus", "unreadable", "neverUsed", "key", "plainTextSettings", "mounts"]
+            assert res.headers["cache-control"] == "no-store"
+
+    def test_put_takes_expires_at_rotate_every_days_and_on_expiry_answers_them_with_rotation_due_at_and_status_null_clears_the_list_filters_by_status(self, tmp_path):
+        with with_rig(tmp_path) as parts:
+            a = Api(*parts)
+            in3 = _iso(3 * 86_400_000)
+            put = a.call("put", "/k/one", "writer", {"value": "value-one-1111", "expiresAt": in3, "rotateEveryDays": 30, "onExpiry": "block"})
+            assert put.status_code == 201
+            body = put.json()
+            assert (body["expiresAt"], body["rotateEveryDays"], body["onExpiry"], body["status"], body["version"]) == (in3, 30, "block", "due_soon", 1)
+            assert isinstance(body["rotationDueAt"], str)
+            cleared = a.call("put", "/k/one", "writer", {"expiresAt": None, "rotateEveryDays": None}).json()
+            assert (cleared["status"], cleared["version"]) == ("ok", 1)
+            bad = a.call("put", "/k/one", "writer", {"rotateEveryDays": 0})
+            assert bad.status_code == 400 and bad.json()["code"] == "invalid" and "rotateEveryDays" in bad.json()["fields"]
+            assert a.call("put", "/k/two", "writer", {"value": "value-two-1111", "expiresAt": in3}).status_code == 201
+            assert names(a.call("get", "?status=due_soon", "reader")) == ["k/two"]
+            assert a.call("get", "?status=nope", "reader").status_code == 400
+            assert a.call("get", "?sort=expiresAt", "reader").status_code == 200
+            assert a.call("put", "/k/two", "writer", {"expiresAt": 5}).json()["fields"] == {"expiresAt": "must be a date or null"}
+            assert a.call("put", "/k/two", "writer", {"onExpiry": "ignore"}).json()["fields"]["onExpiry"].startswith("must be one of")
+
+    def test_post_generate_answers_value_and_entropy_bits_and_stores_and_logs_nothing_a_bad_option_is_400_with_the_field(self, tmp_path):
+        with with_rig(tmp_path) as parts:
+            a = Api(*parts)
+            res = a.call("post", "/generate", "writer", {"kind": "password", "length": 20, "symbols": False})
+            assert res.status_code == 200
+            assert re.fullmatch(r"[A-Za-z0-9]{20}", res.json()["value"]) and res.json()["entropyBits"] > 100
+            assert list(res.json().keys()) == ["value", "entropyBits"]
+            assert len(a.call("post", "/generate", "writer", {"kind": "passphrase", "words": 4}).json()["value"].split("-")) == 4
+            assert a.call("post", "/generate", "reader", {"kind": "hex"}).status_code == 403
+            bad = a.call("post", "/generate", "writer", {"kind": "password", "length": 2})
+            assert bad.status_code == 400 and bad.json()["code"] == "invalid" and "length" in bad.json()["fields"]
+            assert "kind" in a.call("post", "/generate", "writer", {"kind": "bogus"}).json()["fields"]
+            assert a.call("post", "/generate", "writer", {}).status_code == 400
+            assert [e for e in a.audit.entries if str(e.event).startswith("secrets.")] == []
+            assert a.call("get", "", "reader").json()["total"] == 0
+
+    def test_post_rotate_makes_a_new_version_from_a_generated_value_never_answered_audits_secrets_rotate_needs_secrets_write_and_refuses_managed_and_unknown(self, tmp_path):
+        with with_rig(tmp_path) as parts:
+            a = Api(*parts)
+            assert a.call("put", "/prod/db", "writer", {"type": "login", "fields": {"username": "ann", "password": PW}}).status_code == 201
+            res = a.call("post", "/prod/db/-/rotate", "writer", {"generate": {"kind": "token"}, "comment": "quarterly"})
+            assert res.status_code == 200 and res.json()["name"] == "prod/db" and res.json()["version"] == 2
+            now = a.cli.builder.secrets.get_sync("prod/db")
+            assert now not in json.dumps(res.json())
+            assert re.fullmatch(r"[A-Za-z0-9_-]{43}", now)
+            assert a.cli.builder.secrets.get_sync("prod/db", "username") == "ann"
+            assert next(e for e in a.audit.entries if e.event == "secrets.rotate").details == "prod/db"
+            assert now not in json.dumps([vars(e) for e in a.audit.entries], default=str)
+            assert a.call("post", "/prod/db/-/rotate", "reader", {"generate": {"kind": "token"}}).status_code == 403
+            assert a.call("post", "/prod/none/-/rotate", "writer", {"generate": {"kind": "token"}}).json()["code"] == "not_found"
+            assert a.call("post", "/prod/db/-/rotate", "writer", {}).json()["code"] == "invalid"
+            assert a.call("post", "/prod/db/-/rotate", "writer", {"value": "by-hand-value-1", "field": "username"}).json()["version"] == 3
+            assert a.cli.builder.secrets.get_sync("prod/db", "username") == "by-hand-value-1"
+            versions = a.call("get", "/prod/db/-/versions", "reader").json()
+            assert (versions["items"][1]["version"], versions["items"][1]["comment"]) == (2, "quarterly")
+            a.managed("config:p:s:k", "managed-value-1")
+            assert a.call("post", "/config:p:s:k/-/rotate", "writer", {"generate": {"kind": "token"}}).json()["code"] == "managed"
+
+    def test_get_activity_merges_the_audit_entries_of_that_secret_with_its_usage_newest_first_filtered_by_kind_paged_with_no_value(self, tmp_path):
+        with with_rig(tmp_path) as parts:
+            a = Api(*parts)
+            assert a.call("put", "/prod/db", "writer", {"type": "login", "fields": {"password": PW}}).status_code == 201
+            assert a.call("put", "/prod/other", "writer", {"value": "other-value-111"}).status_code == 201
+            assert a.call("post", "/prod/db/-/reveal", "revealer", {"field": "password"}).status_code == 200
+            s = a.cli.builder.secrets
+            s.use("flow:nightly").get_sync("prod/db")
+            s.use("flow:nightly").get_sync("prod/db")
+            s.use("connection:main").get_sync("prod/db")
+            res = a.call("get", "/prod/db/-/activity", "reader")
+            assert res.status_code == 200
+            items = res.json()["items"]
+            usage = [i for i in items if i["kind"] == "usage"]
+            assert sorted(f"{i['consumer']}:{i['count']}" for i in usage) == ["connection:main:1", "flow:nightly:2"]
+            assert all(isinstance(usage[0][k], str) for k in ("at", "firstUsedAt", "lastUsedAt"))
+            audit = [i for i in items if i["kind"] == "audit"]
+            assert sorted(i["event"] for i in audit) == ["secrets.create", "secrets.reveal"]
+            assert isinstance(audit[0]["at"], str) and isinstance(audit[0]["actor"], str)
+            assert res.json()["total"] == 4
+            assert PW not in json.dumps(res.json()) and "prod/other" not in json.dumps(res.json())
+            only = a.call("get", "/prod/db/-/activity?kind=audit&size=1&page=2", "reader").json()
+            assert len(only["items"]) == 1 and only["total"] == 2
+            assert a.call("get", "/prod/db/-/activity?kind=nope", "reader").status_code == 400
+            assert a.call("get", "/prod/none/-/activity", "reader").status_code == 404
+
+    def test_the_list_item_and_get_carry_last_used_at_after_a_use_and_never_used_leaves_the_used_one_out(self, tmp_path):
+        with with_rig(tmp_path) as parts:
+            a = Api(*parts)
+            assert a.call("put", "/u/used", "writer", {"value": "used-value-1111"}).status_code == 201
+            assert a.call("put", "/u/idle", "writer", {"value": "idle-value-1111"}).status_code == 201
+            a.cli.builder.secrets.use("plugin:p").get_sync("u/used")
+            assert names(a.call("get", "?neverUsed=true", "reader")) == ["u/idle"]
+            assert isinstance(a.call("get", "/u/used", "reader").json()["lastUsedAt"], str)
+            assert names(a.call("get", "?sort=lastUsedAt&dir=desc", "reader")) == ["u/used", "u/idle"]
+
+
+def _iso(delta_ms: int) -> str:
+    from datetime import datetime, timedelta, timezone
+
+    t = datetime.now(timezone.utc) + timedelta(milliseconds=delta_ms)
+    return t.strftime("%Y-%m-%dT%H:%M:%S.") + f"{t.microsecond // 1000:03d}Z"

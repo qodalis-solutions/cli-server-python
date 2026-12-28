@@ -11,6 +11,7 @@ from typing import Any, Awaitable, Callable, Optional
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 from qodalis_cli_server_abstractions import (
+    CLI_SECRET_ON_EXPIRY,
     CLI_SECRET_STATUSES,
     CLI_SECRET_TYPES,
     CliSecretError,
@@ -28,6 +29,7 @@ from qodalis_cli_server_abstractions.js_compat import utf16_length
 from ..connections.rate_limit import ActorRateLimit
 from ..paging import parse_page_required
 from ..security import get_auth_context
+from .secret_generate import SECRET_GENERATE_KINDS, generate_secret
 
 SECRETS_READ = "secrets:read"
 SECRETS_WRITE = "secrets:write"
@@ -66,6 +68,8 @@ class CliSecretsApiOptions:
     reveal_rate_limit: Optional[dict[str, float]] = None
     #: The folder the commands read ``--file`` from (``<data_dir>/secrets-input``).
     input_dir: Optional[str] = None
+    #: The audit entries about a secret (its name in the details), newest first; without it the activity has no audit part.
+    audit_entries: Optional[Callable[[str], Awaitable[list[Any]]]] = None
 
 
 def secret_audit_entry(event: str, actor: str, details: str) -> Any:
@@ -75,6 +79,12 @@ def secret_audit_entry(event: str, actor: str, details: str) -> Any:
     return AuditEntry(event=event, username=actor, details=details, actor=actor, timestamp=int(time.time() * 1000))
 
 
+def _iso_of(ms: float) -> str:
+    from .secret_expiry import iso_of_ms
+
+    return iso_of_ms(ms)
+
+
 def _bad(message: str, code: str = "invalid_request", status: int = 400, **extra: Any) -> JSONResponse:
     return JSONResponse({"error": message, "code": code, **extra}, status_code=status)
 
@@ -82,8 +92,6 @@ def _bad(message: str, code: str = "invalid_request", status: int = 400, **extra
 def _list_item(info: CliSecretInfo, uses: list[dict[str, Any]]) -> dict[str, Any]:
     """A secret as the list shows it: metadata, ``readable``, its state and how many settings and connections use it."""
     return {
-        "onExpiry": "warn",
-        "status": "ok",
         **info.to_dict(),
         "usedBy": {"settings": sum(1 for u in uses if u.get("kind") == "setting"), "connections": sum(1 for u in uses if u.get("kind") == "connection")},
     }
@@ -239,6 +247,24 @@ def create_secrets_router(options: CliSecretsApiOptions) -> APIRouter:
             {"path": "$connections", "count": managed["connections"], "builtin": "connections"},
         ]))
 
+    @router.get("/overview")
+    async def overview(request: Request) -> Any:
+        if (refused := need(request, SECRETS_READ)) is not None:
+            return seal(refused)
+        plain = await options.plain_text_settings()
+        return seal(respond({**secrets.overview(), "plainTextSettings": len(plain), "mounts": []}))
+
+    @router.post("/generate")
+    async def generate(request: Request) -> Any:
+        if (refused := need(request, SECRETS_WRITE)) is not None:
+            return seal(refused)
+        body = await body_of(request)
+        try:
+            # Nothing is stored or logged: the value goes to the caller only
+            return seal(respond(generate_secret(body)))
+        except CliSecretError as err:
+            return seal(_fail(err))
+
     @router.post("/migrate")
     async def migrate(request: Request) -> Any:
         if (refused := need(request, SECRETS_ADMIN)) is not None:
@@ -284,6 +310,19 @@ def create_secrets_router(options: CliSecretsApiOptions) -> APIRouter:
             if body["owner"] is not None and (not isinstance(body["owner"], str) or not body["owner"]):
                 return _bad("owner is a plugin id or null")
             put.owner = body["owner"]
+        if "expiresAt" in body:
+            if body["expiresAt"] is not None and not isinstance(body["expiresAt"], str):
+                return _bad("expiresAt is a date or null", "invalid", 400, fields={"expiresAt": "must be a date or null"})
+            put.expires_at = body["expiresAt"]
+        if "rotateEveryDays" in body:
+            days = body["rotateEveryDays"]
+            if days is not None and (isinstance(days, bool) or not isinstance(days, (int, float))):
+                return _bad("rotateEveryDays is a number or null", "invalid", 400, fields={"rotateEveryDays": "must be a number or null"})
+            put.rotate_every_days = days
+        if "onExpiry" in body:
+            if not isinstance(body["onExpiry"], str) or body["onExpiry"] not in CLI_SECRET_ON_EXPIRY:
+                return _bad("onExpiry is warn or block", "invalid", 400, fields={"onExpiry": f"must be one of {', '.join(CLI_SECRET_ON_EXPIRY)}"})
+            put.on_expiry = body["onExpiry"]
         if "comment" in body:
             if not isinstance(body["comment"], str) or utf16_length(body["comment"]) > 200:
                 return _bad("comment is text of at most 200 characters")
@@ -403,6 +442,53 @@ def create_secrets_router(options: CliSecretsApiOptions) -> APIRouter:
             verb = action[0]
             if verb == "reveal" and len(action) == 1 and method == "POST":
                 return seal(await reveal(request, name, None, legacy_reveal))
+            if verb == "rotate" and len(action) == 1 and method == "POST":
+                if (refused := need(request, SECRETS_WRITE)) is not None:
+                    return seal(refused)
+                body = await body_of(request)
+                existing = await secrets.describe(name)
+                if existing is None:
+                    return seal(_bad(f"no secret {name}", "not_found", 404))
+                if existing.managed:
+                    return seal(_bad(f"{name} is managed by the server", "managed", 409))
+                if "comment" in body and (not isinstance(body["comment"], str) or utf16_length(body["comment"]) > 200):
+                    return seal(_bad("comment is text of at most 200 characters", "invalid", 400, fields={"comment": "at most 200 characters"}))
+                if "field" in body and not isinstance(body["field"], str):
+                    return seal(_bad("field is the name of a field", "invalid", 400, fields={"field": "must be text"}))
+                if "generate" in body and not isinstance(body["generate"], dict):
+                    return seal(_bad("generate is an object", "invalid", 400, fields={"generate": "must be an object"}))
+                if "value" in body and not isinstance(body["value"], str):
+                    return seal(_bad("value is text", "invalid", 400, fields={"value": "must be text"}))
+                rotation: dict[str, Any] = {k: body[k] for k in ("generate", "value", "field", "comment") if k in body}
+                rotation["by"] = actor_of(request)
+                info = await secrets.rotate(name, rotation)
+                await audit(request, "secrets.rotate", name)
+                # Never a value: a generated one is in the vault only
+                return seal(respond(_list_item(info, [])))
+            if verb == "activity" and len(action) == 1 and method == "GET":
+                if (refused := need(request, SECRETS_READ)) is not None:
+                    return seal(refused)
+                kind = request.query_params.get("kind")
+                if kind is not None and kind not in ("audit", "usage"):
+                    return seal(_bad("kind is audit or usage"))
+                page, size = parse_page_required(request.query_params)
+                if await secrets.describe(name) is None:
+                    return seal(_bad(f"no secret {name}", "not_found", 404))
+                items: list[dict[str, Any]] = []
+                if kind != "audit":
+                    for u in secrets.usage_of(name):
+                        items.append({"kind": "usage", "at": u["lastUsedAt"], "consumer": u["consumer"], "firstUsedAt": u["firstUsedAt"], "lastUsedAt": u["lastUsedAt"], "count": u["count"]})
+                if kind != "usage" and options.audit_entries is not None:
+                    for e in await options.audit_entries(name):
+                        details = str(getattr(e, "details", None) or "")
+                        if details != name and not details.startswith((f"{name} ", f"{name}#", f"{name}:")):
+                            continue
+                        stamp = getattr(e, "timestamp", None)
+                        at = _iso_of(stamp if stamp is not None else time.time() * 1000)
+                        items.append({"kind": "audit", "at": at, "event": e.event, "actor": getattr(e, "actor", None) or getattr(e, "username", None), "details": details})
+                items.sort(key=lambda i: i["at"], reverse=True)
+                start = (page - 1) * size
+                return seal(respond({"items": items[start:start + size], "total": len(items)}))
             if verb == "versions":
                 if len(action) == 1 and method == "GET":
                     if (refused := need(request, SECRETS_READ)) is not None:

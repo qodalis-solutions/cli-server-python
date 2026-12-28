@@ -21,7 +21,7 @@ def test_each_sub_command_declares_the_permission_of_its_route(tmp_path):
     with rig(str(tmp_path), USERS) as (cli, c, t, audit):
         assert sub_permissions(cli, "secrets") == {
             "list": ["secrets:read"], "status": ["secrets:read"], "set": ["secrets:write"], "rm": ["secrets:write"],
-            "reveal": ["secrets:reveal"], "versions": ["secrets:read"], "restore": ["secrets:write"], "migrate": ["secrets:admin"], "rekey": ["secrets:admin"],
+            "reveal": ["secrets:reveal"], "versions": ["secrets:read"], "restore": ["secrets:write"], "rotate": ["secrets:write"], "generate": ["secrets:write"], "activity": ["secrets:read"], "migrate": ["secrets:admin"], "rekey": ["secrets:admin"],
         }
 
 

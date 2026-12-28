@@ -95,7 +95,7 @@ async def tool_names(app: Any) -> list[str]:
 class TestBuiltIn:
     async def test_registered_on_every_server_in_order_filesystem_only_with_a_filesystem(self) -> None:
         plain = create_cli_server(CliServerOptions())
-        assert [p.id for p in plain.builder.config_providers] == ["server", "host", "cors", "mcp", "custom"]
+        assert [p.id for p in plain.builder.config_providers] == ["server", "host", "cors", "secrets", "mcp", "custom"]
         with_fs = create_cli_server(CliServerOptions(
             configure=lambda b: b.set_file_storage_provider(InMemoryFileStorageProvider()),
         ))

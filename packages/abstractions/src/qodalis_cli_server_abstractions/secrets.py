@@ -35,6 +35,8 @@ CLI_SECRET_MASK = "\u2022\u2022\u2022\u2022"
 CLI_SECRET_TYPES: tuple[str, ...] = ("text", "login", "keyvalue", "json", "certificate", "file")
 #: Where a secret stands against its expiry and rotation dates.
 CLI_SECRET_STATUSES: tuple[str, ...] = ("ok", "due_soon", "overdue", "expired")
+#: What an expired secret does: ``warn`` still resolves, ``block`` leaves it unresolved.
+CLI_SECRET_ON_EXPIRY: tuple[str, ...] = ("warn", "block")
 
 
 def is_valid_secret_name(name: Any) -> bool:
@@ -91,11 +93,11 @@ def secret_reference(name: str) -> str:
 
 #: The keys of a record in the order a new record is written (an existing one keeps the order of its file; a key it did not have is appended in this order).
 _RECORD_ORDER = (
-    "name", "owner", "managed", "createdAt", "updatedAt", "format", "type", "description", "version", "rotatedAt", "kid", "wrappedKey", "value", "fields",
-    "certificate", "file", "versionBy", "versionComment", "history",
+    "name", "owner", "managed", "createdAt", "updatedAt", "format", "type", "description", "expiresAt", "rotateEveryDays", "onExpiry", "version", "rotatedAt",
+    "kid", "wrappedKey", "value", "fields", "certificate", "file", "versionBy", "versionComment", "history",
 )
 #: What the info of a secret leaves out of its record.
-_NOT_IN_INFO = frozenset({"wrappedKey", "value", "history", "format", "versionBy", "versionComment"})
+_NOT_IN_INFO = frozenset({"wrappedKey", "value", "history", "format", "versionBy", "versionComment", "onExpiry"})
 
 
 @dataclass
@@ -126,6 +128,18 @@ class CliSecretInfo:
     certificate: Optional[dict[str, Any]] = None
     #: A file's name, type and size in bytes.
     file: Optional[dict[str, Any]] = None
+    #: When the secret expires (a certificate's ``notAfter`` when it has none of its own is used for the status).
+    expires_at: Optional[str] = None
+    #: The secret is meant to change at least this often (1 to 3650 days).
+    rotate_every_days: Optional[int] = None
+    #: ``rotated_at`` plus ``rotate_every_days``.
+    rotation_due_at: Optional[str] = None
+    #: What an expired secret does: ``warn`` still resolves, ``block`` leaves it unresolved.
+    on_expiry: str = "warn"
+    #: Where it stands against its dates (``ok``, ``due_soon``, ``overdue``, ``expired``).
+    status: str = "ok"
+    #: The last time anything used it (from the usage counters, 90 days back).
+    last_used_at: Optional[str] = None
     #: The keys of the record this describes, in its order (the API answers in it).
     order: list[str] = _field(default_factory=list, repr=False, compare=False)
 
@@ -141,6 +155,8 @@ class CliSecretInfo:
             values["certificate"] = self.certificate
         if self.file is not None:
             values["file"] = self.file
+        if self.rotate_every_days is not None:
+            values["rotateEveryDays"] = self.rotate_every_days
         out: dict[str, Any] = {}
         for key in self.order or _RECORD_ORDER:
             if key in values and key not in _NOT_IN_INFO:
@@ -148,6 +164,15 @@ class CliSecretInfo:
         for key in ("type", "fields", "readable"):
             if key not in out:
                 out[key] = values[key]
+        # After these: the dates the info derives, in the order the other servers append them
+        if self.expires_at is not None:
+            values["expiresAt"] = self.expires_at
+        values["onExpiry"] = self.on_expiry
+        values["status"] = self.status
+        if self.rotation_due_at is not None:
+            values["rotationDueAt"] = self.rotation_due_at
+        if self.last_used_at is not None:
+            values["lastUsedAt"] = self.last_used_at
         for key in values:
             if key not in out:
                 out[key] = values[key]
@@ -183,6 +208,10 @@ class CliSecretRecord:
     version_comment: Optional[str] = None
     #: The replaced versions, newest first: ``{ version, kid, wrappedKey, value, createdAt, createdBy?, comment?, fields }``.
     history: Optional[list[dict[str, Any]]] = None
+    expires_at: Optional[str] = None
+    rotate_every_days: Optional[int] = None
+    #: ``block`` (``warn``, the default, is not stored).
+    on_expiry: Optional[str] = None
     #: The keys of the stored record in their order, and the ones this version does not know (kept as they are).
     order: list[str] = _field(default_factory=list, repr=False, compare=False)
     extra: dict[str, Any] = _field(default_factory=dict, repr=False, compare=False)
@@ -195,7 +224,7 @@ class CliSecretRecord:
         }
         optional = {
             "format": self.format, "type": self.type, "description": self.description, "fields": self.fields, "certificate": self.certificate, "file": self.file,
-            "versionBy": self.version_by, "versionComment": self.version_comment, "history": self.history,
+            "expiresAt": self.expires_at, "rotateEveryDays": self.rotate_every_days, "onExpiry": self.on_expiry, "versionBy": self.version_by, "versionComment": self.version_comment, "history": self.history,
         }
         values.update({k: v for k, v in optional.items() if v is not None})
         values.update(self.extra)
@@ -228,7 +257,7 @@ class CliSecretRecord:
         fields = data.get("fields")
         history = data.get("history")
         known = {"name", "owner", "managed", "version", "createdAt", "updatedAt", "rotatedAt", "kid", "wrappedKey", "value", "description", "format", "type", "fields",
-                 "certificate", "file", "versionBy", "versionComment", "history"}
+                 "certificate", "file", "versionBy", "versionComment", "history", "expiresAt", "rotateEveryDays", "onExpiry"}
         return CliSecretRecord(
             name=data["name"],
             owner=data.get("owner") if isinstance(data.get("owner"), str) else None,
@@ -246,6 +275,9 @@ class CliSecretRecord:
             fields=[f for f in fields if isinstance(f, str)] if isinstance(fields, list) else None,
             certificate=obj("certificate"),
             file=obj("file"),
+            expires_at=text("expiresAt"),
+            rotate_every_days=data["rotateEveryDays"] if isinstance(data.get("rotateEveryDays"), int) and not isinstance(data.get("rotateEveryDays"), bool) else None,
+            on_expiry=text("onExpiry"),
             version_by=text("versionBy"),
             version_comment=text("versionComment"),
             history=[dict(h) for h in history if isinstance(h, dict)] if isinstance(history, list) else None,
@@ -280,6 +312,9 @@ class CliSecretVersionInfo:
 
 #: ``CliSecretFilter.owner`` when the owner does not matter (``None`` means: shared secrets only).
 CLI_SECRET_ANY_OWNER: Any = object()
+
+#: A date setting of :class:`CliSecretSetOptions` that was not given (keep what the secret has); ``None`` removes it.
+CLI_SECRET_UNSET: Any = object()
 
 
 @dataclass
@@ -317,6 +352,12 @@ class CliSecretSetOptions:
     #: Who makes the change and why: kept with the version.
     by: Optional[str] = None
     comment: Optional[str] = None
+    #: When it expires; ``None`` removes the date, ``CLI_SECRET_UNSET`` (default) keeps it.
+    expires_at: Any = CLI_SECRET_UNSET
+    #: 1 to 3650; ``None`` removes it, ``CLI_SECRET_UNSET`` (default) keeps it.
+    rotate_every_days: Any = CLI_SECRET_UNSET
+    #: ``warn`` or ``block``; ``None`` keeps what the secret has.
+    on_expiry: Optional[str] = None
 
 
 @dataclass
@@ -524,7 +565,7 @@ def has_secret_redactions() -> bool:
 __all__ = [
     "CLI_SECRETS_SERVICE", "CLI_SECRET_REFERENCE_PREFIX", "CLI_SECRET_NAME_PATTERN", "CLI_SECRET_MAX_VALUE_BYTES", "CLI_SECRET_MAX_LARGE_BYTES",
     "CLI_SECRET_SEGMENT_PATTERN", "CLI_SECRET_MAX_SEGMENTS", "CLI_SECRET_MAX_PATH_LENGTH", "CLI_SECRET_RESERVED_NAMES", "CLI_SECRET_TYPES", "CLI_SECRET_STATUSES",
-    "CLI_SECRETS_CHANGED_EVENT", "CLI_SECRET_MASK", "CLI_SECRET_ANY_OWNER", "is_valid_secret_name", "secret_folder_of", "secret_leaf_of", "is_secret_reference",
+    "CLI_SECRETS_CHANGED_EVENT", "CLI_SECRET_MASK", "CLI_SECRET_ANY_OWNER", "CLI_SECRET_UNSET", "CLI_SECRET_ON_EXPIRY", "is_valid_secret_name", "secret_folder_of", "secret_leaf_of", "is_secret_reference",
     "secret_reference_name", "parse_secret_reference", "secret_reference", "CliSecretInfo", "CliSecretRecord", "CliSecretVersionInfo", "CliSecretFilter",
     "CliSecretSetOptions", "CliSecretPut", "ICliSecrets", "ICliSecretStore", "CliSecretError", "SecretUnreadableError", "SecretScopeError", "SecretNoKeyError",
     "SecretConflictError", "SecretValueError", "SecretFieldsError", "SecretTooLargeError", "SecretTypeChangeError", "SecretVersionConflictError",

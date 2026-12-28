@@ -505,6 +505,14 @@ class CliBuilder:
         self._config_audit = audit
 
     @property
+    def audit_reader(self) -> Any:
+        """Reads the audit entries of the store set with :meth:`set_config_audit_store` (an async function taking an ``AuditQueryOptions``, newest first);
+        ``None`` when there is none or it cannot be read."""
+        store = self._config_audit_store
+        getter = getattr(store, "get_entries", None) if store is not None else None
+        return getter if callable(getter) else None
+
+    @property
     def audit_sink(self) -> Any:
         """Where the server's own changes are audited (``config.update``, the
         admin plugin's ``console.plugin.*``): the store set with

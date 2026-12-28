@@ -4,13 +4,17 @@ from __future__ import annotations
 
 import asyncio
 import functools
+import re
+import time
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable, Optional
 
 from qodalis_cli_server_abstractions import (
     CLI_SECRET_ANY_OWNER,
+    CLI_SECRET_ON_EXPIRY,
     CLI_SECRET_RESERVED_NAMES,
+    CLI_SECRET_UNSET,
     CLI_SECRET_TYPES,
     CliSecretFilter,
     CliSecretInfo,
@@ -35,6 +39,8 @@ from qodalis_cli_server_abstractions.js_compat import ordered_keys
 from qodalis_cli_server_abstractions.paging import matches, slice_page
 
 from .secret_crypto import open_secret, rewrap_secret, seal_secret, secret_kid
+from .secret_expiry import DEFAULT_DUE_SOON_DAYS, iso_of_ms, ms_of_iso, secret_status_of
+from .secret_generate import default_secret_random, generate_secret
 from .secret_key import CliSecretKeys
 from .secret_types import SecretContent, build_secret_content, canonical_json, fields_of_sealed, read_secret_field
 
@@ -42,11 +48,17 @@ from .secret_types import SecretContent, build_secret_content, canonical_json, f
 _REDACT_MIN_LENGTH = 8
 _RESERVED_PREFIXES = ("config:", "connection:")
 _DEFAULT_KEEP_VERSIONS = 10
+_DATE_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?\Z")
+_DATE_ZONE = re.compile(r"(Z|[+-]\d{2}:?\d{2})\Z")
 _NAME_MESSAGE = "a secret name is a path of 1 to 8 segments of letters, digits and _ . - (at most 64 characters each, 200 in all), or a first-round name with letters, digits and _ . : -"
 
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def _no_value_marker(value: Any) -> bool:
+    return value is CLI_SECRET_UNSET
 
 
 @dataclass
@@ -81,7 +93,8 @@ class CliSecrets:
     ``publish(name, change)`` tells the other copies (the ``secrets:changed`` event) after every write of this service; ``refresh_ms`` is how often a
     shared store is read again for the writes of other copies (default 30000); ``redact(value)`` gets every value of 8+ characters, so the server can mask
     it in logs and output; ``generate_key()`` creates the master key on the first write of a vault that has none (file store only), its result replaces
-    ``keys``; ``keep_versions()`` is how many replaced versions a secret keeps (the setting ``secrets.keepVersions``; default 10, clamped to 0 to 50)."""
+    ``keys``; ``keep_versions()`` is how many replaced versions a secret keeps (the setting ``secrets.keepVersions``; default 10, clamped to 0 to 50); ``due_soon_days()`` is the window of ``due_soon`` (the setting ``secrets.dueSoonDays``;
+    default 14); ``now()`` is the clock in ms (tests move it); ``usage`` counts the run-time use (:meth:`use`); ``random`` is the generator's source of randomness."""
 
     def __init__(
         self,
@@ -93,6 +106,10 @@ class CliSecrets:
         redact: Optional[Callable[[str], None]] = None,
         generate_key: Optional[Callable[[], CliSecretKeys]] = None,
         keep_versions: Optional[Callable[[], Any]] = None,
+        due_soon_days: Optional[Callable[[], Any]] = None,
+        now: Optional[Callable[[], float]] = None,
+        usage: Any = None,
+        random: Any = None,
     ) -> None:
         self._store = store
         self._keys = keys
@@ -102,6 +119,10 @@ class CliSecrets:
         self._redact_fn = redact
         self._generate_key = generate_key
         self._keep_versions = keep_versions
+        self._due_soon_days = due_soon_days
+        self._clock = now
+        self._usage = usage
+        self._random = random
         self._records: dict[str, CliSecretRecord] = {}
         self._values: dict[str, str] = {}
         self._listeners: list[Callable[[str, str, Optional[str], bool], None]] = []
@@ -229,11 +250,45 @@ class CliSecrets:
             except Exception as err:  # noqa: BLE001 - a listener never stops the vault
                 self._logger.warning(f"secrets: a change listener failed: {err}")
 
+    def _now_ms(self) -> float:
+        return self._clock() if self._clock is not None else time.time() * 1000
+
+    def _due_soon(self) -> float:
+        try:
+            n = float(self._due_soon_days()) if self._due_soon_days is not None else DEFAULT_DUE_SOON_DAYS
+        except (TypeError, ValueError):
+            return DEFAULT_DUE_SOON_DAYS
+        return n if n == n and n >= 0 and n != float("inf") else DEFAULT_DUE_SOON_DAYS
+
+    @staticmethod
+    def _expires_of(record: CliSecretRecord) -> Optional[str]:
+        """The expiry date that counts: the secret's own, else a certificate's ``notAfter``."""
+        if record.expires_at:
+            return record.expires_at
+        return (record.certificate or {}).get("notAfter") or None
+
+    def _dated(self, record: CliSecretRecord) -> dict[str, Any]:
+        return secret_status_of(
+            now=self._now_ms(), rotated_at=record.rotated_at, expires_at=self._expires_of(record), rotate_every_days=record.rotate_every_days,
+            due_soon_days=self._due_soon(),
+        )
+
+    def _status_of(self, record: CliSecretRecord) -> str:
+        return self._dated(record)["status"]
+
+    def _blocked(self, name: str) -> bool:
+        """True when the secret expired and is set to ``block``: it is then unresolved."""
+        record = self._records.get(name)
+        return record is not None and record.on_expiry == "block" and self._status_of(record) == "expired"
+
     def _info(self, record: CliSecretRecord) -> CliSecretInfo:
+        dated = self._dated(record)
         return CliSecretInfo(
             name=record.name, owner=record.owner, managed=record.managed, version=record.version, created_at=record.created_at,
             updated_at=record.updated_at, rotated_at=record.rotated_at, kid=record.kid, readable=record.name in self._values,
             description=record.description, type=record.type or "text", fields=list(record.fields or []), certificate=record.certificate, file=record.file,
+            expires_at=self._expires_of(record), rotate_every_days=record.rotate_every_days, rotation_due_at=dated.get("rotationDueAt"),
+            on_expiry=record.on_expiry or "warn", status=dated["status"], last_used_at=self._last_used(record.name),
             order=list(record.to_json().keys()),
         )
 
@@ -244,13 +299,53 @@ class CliSecrets:
 
     def get_sync(self, name: str, field: Optional[str] = None) -> Optional[str]:
         sealed = self._values.get(name)
-        if sealed is None:
+        if sealed is None or self._blocked(name):
             return None
         record = self._records.get(name)
         type_ = (record.type if record is not None else None) or "text"
         if type_ == "text":
             return sealed if field is None else None
         return read_secret_field(type_, sealed, field)
+
+    def use(self, consumer: str) -> "CliConsumerSecrets":
+        """A view for one consumer (``flow:<name>``, ``setting:...``, ``connection:<name>``, ``plugin:<id>``): reads like the service and counts each use."""
+        return CliConsumerSecrets(self, consumer)
+
+    def _counted(self, name: str, field: Optional[str], consumer: str) -> Optional[str]:
+        value = self.get_sync(name, field)
+        if value is not None and self._usage is not None:
+            self._usage.record(name, consumer)
+        return value
+
+    def usage_of(self, name: str) -> list[dict[str, Any]]:
+        """The consumers that used the secret in the last 90 days, the most recent first."""
+        return self._usage.consumers(name) if self._usage is not None else []
+
+    def list_sync(self) -> list[CliSecretInfo]:
+        """Every record as the list shows it (unpaged; the expiry check reads this)."""
+        return [self._info(r) for r in self._records.values()]
+
+    def overview(self) -> dict[str, Any]:
+        """The counts of the page header (managed secrets are not counted: they belong to settings and connections)."""
+        by_type = {t: 0 for t in CLI_SECRET_TYPES}
+        by_status = {"ok": 0, "due_soon": 0, "overdue": 0, "expired": 0}
+        total = unreadable = never_used = 0
+        for record in self._records.values():
+            if record.managed:
+                continue
+            total += 1
+            by_type[record.type or "text"] += 1
+            by_status[self._status_of(record)] += 1
+            if record.name not in self._values:
+                unreadable += 1
+            if self._last_used(record.name) is None:
+                never_used += 1
+        status = self.status()
+        key: dict[str, Any] = {"keySource": status.key_source}
+        if status.kid:
+            key["kid"] = status.kid
+        key["needsRekey"] = status.needs_rekey
+        return {"total": total, "byType": by_type, "byStatus": by_status, "unreadable": unreadable, "neverUsed": never_used, "key": key}
 
     async def resolve(self, value_or_reference: str) -> Optional[str]:
         return self.resolve_sync(value_or_reference)
@@ -290,15 +385,13 @@ class CliSecrets:
             return record.updated_at
         if key == "name":
             return record.name
-        return None
-
-    def _status_of(self, record: CliSecretRecord) -> str:
-        """Where the secret stands against its dates (expiry arrives with the second round's next task: every secret is ``ok`` until then)."""
-        return "ok"
+        if key == "expiresAt":
+            return self._expires_of(record)
+        return self._last_used(record.name)
 
     def _last_used(self, name: str) -> Optional[str]:
-        """When the secret was last used (usage is counted from the next task on)."""
-        return None
+        """When the secret was last used (the usage counters, 90 days back)."""
+        return self._usage.last_used_at(name) if self._usage is not None else None
 
     def _passes(self, record: CliSecretRecord, flt: CliSecretFilter) -> bool:
         if flt.status is not None and self._status_of(record) != flt.status:
@@ -374,7 +467,10 @@ class CliSecrets:
     @staticmethod
     def _put_of(options: Optional[CliSecretSetOptions], **more: Any) -> CliSecretPut:
         o = options or CliSecretSetOptions()
-        return CliSecretPut(description=o.description, owner=o.owner, managed=o.managed, by=o.by, comment=o.comment, **more)
+        return CliSecretPut(
+            description=o.description, owner=o.owner, managed=o.managed, by=o.by, comment=o.comment, expires_at=o.expires_at, rotate_every_days=o.rotate_every_days,
+            on_expiry=o.on_expiry, **more,
+        )
 
     async def put(self, name: str, put: CliSecretPut) -> CliSecretInfo:
         return await self._write(lambda: self._put_now(name, put))
@@ -488,16 +584,20 @@ class CliSecrets:
         """Stores the record: a new version when ``content`` is given (the replaced envelope goes to the history), else only its metadata, and only when that changed."""
         description = (options.description or None) if options.description is not None else (existing.description if existing is not None else None)
         owner = options.owner if options.owner is not CLI_SECRET_ANY_OWNER else (existing.owner if existing is not None else None)
-        if existing is not None and content is None and description == existing.description and owner == existing.owner and managed == existing.managed:
+        dates = self._dates_of(options, existing)
+        if (
+            existing is not None and content is None and description == existing.description and owner == existing.owner and managed == existing.managed
+            and dates["expires_at"] == existing.expires_at and dates["rotate_every_days"] == existing.rotate_every_days and dates["on_expiry"] == existing.on_expiry
+        ):
             return self._info(existing)
         key = self._sealing_key()
-        now = _now()
+        now = iso_of_ms(self._now_ms())
         if existing is not None:
-            base = replace(existing, name=name, owner=owner, managed=managed, updated_at=now, format=2, type=type_, description=description)
+            base = replace(existing, name=name, owner=owner, managed=managed, updated_at=now, format=2, type=type_, description=description, **dates)
         else:
             base = CliSecretRecord(
                 name=name, owner=owner, managed=managed, version=0, created_at=now, updated_at=now, rotated_at="", kid="", wrapped_key="", value="",
-                format=2, type=type_, description=description,
+                format=2, type=type_, description=description, **dates,
             )
         if content is not None:
             version = (existing.version if existing is not None else 0) + 1
@@ -524,12 +624,80 @@ class CliSecrets:
             self._publish(name, "set")
         return self._info(record)
 
+    def _dates_of(self, options: CliSecretSetOptions, existing: Optional[CliSecretRecord]) -> dict[str, Any]:
+        """The dates of a write: what it gives, else what the record had; ``None`` removes one.  Raises :class:`SecretFieldsError` for a bad one."""
+        problems: dict[str, str] = {}
+        expires_at = existing.expires_at if existing is not None else None
+        given = options.expires_at
+        if given is None:
+            expires_at = None
+        elif not _no_value_marker(given):
+            ms = None
+            if isinstance(given, str) and _DATE_PATTERN.match(given):
+                text = given if _DATE_ZONE.search(given) or len(given) <= 10 else f"{given}Z"
+                ms = ms_of_iso(text)
+            if ms is None:
+                problems["expiresAt"] = "must be a date in ISO 8601 form (2027-01-31 or 2027-01-31T12:00:00Z)"
+            else:
+                expires_at = iso_of_ms(ms)
+        rotate = existing.rotate_every_days if existing is not None else None
+        given_days = options.rotate_every_days
+        if given_days is None:
+            rotate = None
+        elif not _no_value_marker(given_days):
+            whole = (isinstance(given_days, int) and not isinstance(given_days, bool)) or (isinstance(given_days, float) and given_days.is_integer())
+            if not whole or given_days < 1 or given_days > 3650:
+                problems["rotateEveryDays"] = "must be a whole number of days from 1 to 3650"
+            else:
+                rotate = int(given_days)
+        on_expiry = existing.on_expiry if existing is not None else None
+        if options.on_expiry is not None:
+            if options.on_expiry not in CLI_SECRET_ON_EXPIRY:
+                problems["onExpiry"] = f"must be one of {', '.join(CLI_SECRET_ON_EXPIRY)}"
+            else:
+                on_expiry = None if options.on_expiry == "warn" else options.on_expiry
+        if problems:
+            raise SecretFieldsError(problems)
+        return {"expires_at": expires_at, "rotate_every_days": rotate, "on_expiry": on_expiry}
+
+    async def rotate(self, name: str, input: dict[str, Any]) -> CliSecretInfo:  # noqa: A002
+        """A new version with a value made here (``generate``) or given (``value``); the value is not returned.  ``input``: ``generate`` (the options of a generated
+        value) or ``value``, ``field`` (a login's default is ``password``), ``comment`` and ``by``."""
+        record = self._records.get(name)
+        if record is None:
+            raise SecretNotFoundError(f"no secret {name}")
+
+        def bad(fields: dict[str, str]) -> Any:
+            raise SecretFieldsError(fields)
+
+        generate, value = input.get("generate"), input.get("value")
+        if (generate is None) == (value is None):
+            bad({"generate": "give either generate (the options of a generated value) or value"})
+        if value is not None and (not isinstance(value, str) or value == ""):
+            bad({"value": "must be a text"})
+        type_ = record.type or "text"
+        text = value if value is not None else generate_secret(generate, self._random or default_secret_random)["value"]
+        by, comment = input.get("by"), input.get("comment") or "rotated"
+        field = input.get("field")
+        if type_ == "text":
+            if field is not None:
+                bad({"field": "a text secret has no fields"})
+            return await self.put(name, CliSecretPut(value=text, by=by, comment=comment))
+        if type_ in ("login", "keyvalue"):
+            target = field if field is not None else ("password" if type_ == "login" else None)
+            if not target:
+                bad({"field": "name the field to rotate"})
+            return await self.put(name, CliSecretPut(fields={target: text}, by=by, comment=comment))
+        return bad({"field": f"a {type_} secret cannot be rotated here: replace its content"})
+
     async def _delete_now(self, name: str) -> bool:
         existing = self._records.get(name)
         deleted = await self._store.delete(name)
         self._records.pop(name, None)
         self._values.pop(name, None)
         self._field_cache.pop(name, None)
+        if self._usage is not None:
+            self._usage.forget(name)
         if deleted or existing is not None:
             self._emit(name, "deleted", existing.owner if existing is not None else None, existing.managed if existing is not None else False)
             if self._publish is not None:
@@ -746,7 +914,7 @@ class CliScopedSecrets:
         return self.get_sync(name, field)
 
     def get_sync(self, name: str, field: Optional[str] = None) -> Optional[str]:
-        return self._vault.get_sync(name, field) if self._own(name) is not None else None
+        return self._vault._counted(name, field, f"plugin:{self._plugin_id}") if self._own(name) is not None else None
 
     async def resolve(self, value_or_reference: str) -> Optional[str]:
         return self.resolve_sync(value_or_reference)
@@ -811,3 +979,18 @@ class CliScopedSecrets:
         self._vault._listeners.append(wrapped)
         return lambda: self._vault._listeners.remove(wrapped) if wrapped in self._vault._listeners else None
 
+
+
+class CliConsumerSecrets:
+    """The view of :meth:`CliSecrets.use`: reads like the service and counts each successful read as the use of one consumer."""
+
+    def __init__(self, vault: CliSecrets, consumer: str) -> None:
+        self._vault = vault
+        self._consumer = consumer
+
+    def get_sync(self, name: str, field: Optional[str] = None) -> Optional[str]:
+        return self._vault._counted(name, field, self._consumer)
+
+    def resolve_sync(self, value_or_reference: str) -> Optional[str]:
+        ref = parse_secret_reference(value_or_reference)
+        return self._vault._counted(ref["name"], ref.get("field"), self._consumer) if ref is not None else value_or_reference
