@@ -22,6 +22,7 @@ from ..permissions import (
     CliPermissionSurface,
 )
 from ..config.cli_config_registry import CliConfigRegistry
+from ..config.cli_config_choices import CliConfigChoices
 from ..config.cli_config_service import CliConfigService
 from ..health_recovery import RECOVERY_PING_SECONDS, RecoveryPing
 from ..restart.cli_server_restart import CliServerRestart
@@ -132,8 +133,15 @@ class CliBuilder:
         #: ``config`` command, ``config_set``, ``admin plugins install``, ``admin console install``): false by
         #: default; ``create_cli_server`` sets it to ``allow_anonymous_admin`` or a protected server.
         self.anonymous_admin_allowed: Callable[[], bool] = lambda: False
+        #: The choice providers of the settings (``choices={"provider": id}``; ``GET /api/v1/qcli/config/choices/{id}``): the core's and the
+        #: ones added with :meth:`add_choice_provider`.
+        self.choices = CliConfigChoices()
+        #: The connections service's part of the ``connection`` setting type (existence and kind checks, ``resolved``); the core sets it once the
+        #: connections service exists.  Until then a ``connection`` setting is checked for syntax only.
+        self.connection_hook: Any = None
         self.config = CliConfigService(
             self.config_registry, audit=self._config_audit_sink, restart=lambda: self.restart,
+            choices=lambda: self.choices, connections=lambda: self.connection_hook,
             anonymous_writes=lambda: self.anonymous_admin_allowed(),
             instance_id=lambda: self.instance_id or None,
             on_store_unavailable=lambda message: self.config_store_failing(message),
@@ -386,6 +394,13 @@ class CliBuilder:
             ))
         """
         self.config_registry.add(provider)
+        return self
+
+    def add_choice_provider(self, id: str, provider: Any) -> CliBuilder:  # noqa: A002
+        """Registers a choice provider: the options a setting with ``choices={"provider": id}`` picks its value from
+        (``GET /api/v1/qcli/config/choices/{id}``); ``provider(request)`` (sync or async) returns :class:`CliConfigChoice` items or mappings for
+        ``request.caller``.  Raises ``ValueError`` when the id is invalid or taken."""
+        self.choices.add(id, provider)
         return self
 
     @property

@@ -1,5 +1,6 @@
 """Config providers: registry, service, built-in providers and the ``config`` command."""
 
+from .cli_config_choices import CLI_CONFIG_CHOICES_MAX, CliConfigChoices
 from .cli_config_registry import DEFAULT_CONFIG_PROVIDER_ORDER, CliConfigRegistry
 from .cli_config_service import (
     CliConfigService,
@@ -25,6 +26,8 @@ from .providers.runtime_config_providers import (
 from .providers.server_config_provider import CliServerConfigProvider
 
 __all__ = [
+    "CLI_CONFIG_CHOICES_MAX",
+    "CliConfigChoices",
     "DEFAULT_CONFIG_PROVIDER_ORDER",
     "CliConfigRegistry",
     "CliConfigService",

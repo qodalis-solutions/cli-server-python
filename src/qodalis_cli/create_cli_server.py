@@ -115,6 +115,9 @@ from .config import (
     create_mcp_config_provider,
 )
 from .mcp import ConfigMcpToolProvider
+from .mcp.core import McpCallContext
+from qodalis_cli_server_abstractions.config import CliConfigChoice
+from qodalis_cli_server_abstractions.secrets import CliSecretFilter
 from .mcp.endpoint import MCP_PATH
 from .restart import (
     CliRestartRequestTracker,
@@ -1609,6 +1612,7 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
         # operations) and a command that says ``expose_to_mcp = False`` (the tasks plugin's ``todo``) by its own tools
         skip=lambda root: isinstance(root, CliConfigCommandProcessor) or getattr(root, "expose_to_mcp", True) is False,
     ))
+    _register_choice_providers(builder, mcp_tools, cache)
     if mcp_options is not None and opts.cli_routes:
         mcp_tools.add_provider(NotificationsMcpToolProvider(notifications, notification_viewer), builtin=True)
         app.include_router(create_mcp_router(
@@ -1830,6 +1834,45 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
         CliEventSubscribeOptions(title="Shows or clears the restart notice", system=True),
     )
     return result
+
+
+def _register_choice_providers(builder: CliBuilder, mcp_tools: McpToolRegistry, cache: Any) -> None:
+    """The lists settings pick from, the core's (plugins add theirs with ``add_choice_provider``)."""
+
+    def permissions(request: Any) -> list[CliConfigChoice]:
+        caller = request.caller
+        return [
+            CliConfigChoice(value=p.name, description=p.description, group=p.group)
+            for p in builder.permissions.all() if caller is None or caller.has_permission(p.name)
+        ]
+
+    async def mcp_tool_names(request: Any) -> list[CliConfigChoice]:
+        tools = await mcp_tools.tools(McpCallContext(), apply_read_only=False)
+        return [CliConfigChoice(value=t.name, description=t.description or None) for t in tools.values()]
+
+    async def cache_namespaces(request: Any) -> list[CliConfigChoice]:
+        return [CliConfigChoice(value=n.name) for n in (await cache.statistics()).namespaces]
+
+    def time_zones(request: Any) -> list[CliConfigChoice]:
+        import zoneinfo
+
+        return [CliConfigChoice(value=name) for name in sorted(zoneinfo.available_timezones())]
+
+    async def shared_secrets(request: Any) -> list[CliConfigChoice]:
+        secrets = builder.secrets
+        if secrets is None or (request.caller is not None and not request.caller.has_permission("secrets:read")):
+            return []
+        listed = await secrets.list(CliSecretFilter(owner=None, managed=False))
+        return [
+            CliConfigChoice(value=s.name, description=s.description or None, **({} if s.readable else {"disabled": True, "badge": "unreadable"}))
+            for s in listed["items"]
+        ]
+
+    builder.choices.add("permissions", permissions)
+    builder.choices.add("mcp-tools", mcp_tool_names)
+    builder.choices.add("cache-namespaces", cache_namespaces)
+    builder.choices.add("time-zones", time_zones)
+    builder.choices.add("secrets", shared_secrets)
 
 
 def _routes_first(app: FastAPI, routes: list[Any]) -> None:

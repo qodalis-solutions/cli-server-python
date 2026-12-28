@@ -1,5 +1,17 @@
 """Config providers: the contract shared by the server, its plugins and hosts."""
 
+from .config_choices import (
+    CLI_CONFIG_CHOICE_PROVIDER_ID,
+    CLI_CONNECTION_NAME_PATTERN,
+    CliConfigChoice,
+    CliConfigChoiceProvider,
+    CliConfigChoiceRequest,
+    CliConfigChoicesDeclaration,
+    CliConfigConnectionDeclaration,
+    CliConfigConnectionHook,
+    CliConfigItems,
+    CliConfigVisibleWhen,
+)
 from .config_types import (
     CLI_CONFIG_AUDIT_EVENT,
     CLI_CONFIG_CHANGED_EVENT,
@@ -44,6 +56,7 @@ from .config_validation import (
     is_cli_config_secret_ref,
     parse_cli_config_duration,
     parse_cli_config_input,
+    validate_cli_config_items,
     validate_cli_config_value,
 )
 from .config_store import (
@@ -65,11 +78,24 @@ from .stored_config_provider import (
     CliConfigSettingDefinition,
     CliReloadableConfigProvider,
     CliStoredConfigProvider,
+    cli_config_setting_data,
     create_custom_config_provider,
     is_reloadable_config_provider,
 )
 
 __all__ = [
+    "CLI_CONFIG_CHOICE_PROVIDER_ID",
+    "CLI_CONNECTION_NAME_PATTERN",
+    "CliConfigChoice",
+    "CliConfigChoiceProvider",
+    "CliConfigChoiceRequest",
+    "CliConfigChoicesDeclaration",
+    "CliConfigConnectionDeclaration",
+    "CliConfigConnectionHook",
+    "CliConfigItems",
+    "CliConfigVisibleWhen",
+    "validate_cli_config_items",
+    "cli_config_setting_data",
     "CliSectionQueue",
     "CLI_CONFIG_AUDIT_EVENT",
     "CLI_CONFIG_CHANGED_EVENT",

@@ -15,7 +15,9 @@ from qodalis_cli_server_abstractions.config import (
     CLI_CONFIG_KEY,
     CLI_CONFIG_ORIGINS,
     CLI_CONFIG_SECRET_MASK,
+    CliConfigChoiceRequest,
     CliConfigConflictError,
+    CliConfigConnectionDeclaration,
     CliConfigContext,
     CliConfigEntry,
     CliConfigError,
@@ -38,6 +40,7 @@ from qodalis_cli_server_abstractions.config.config_types import CliConfigValidat
 from qodalis_cli_server_abstractions.events import CliEventAudience
 
 from ..security import anonymous_admin_refused
+from .cli_config_choices import CliConfigChoices
 from .cli_config_registry import CliConfigRegistry, _order
 
 logger = logging.getLogger("qodalis_cli.config")
@@ -81,6 +84,19 @@ def to_cli_config_entry_view(entry: Any, writable: bool) -> dict[str, Any]:
         view["required"] = True
     if sensitive and e.secret_ref:
         view["secretRef"] = e.secret_ref
+    if e.choices is not None:
+        view["choices"] = e.choices.to_dict()
+    if e.connection is not None:
+        view["connection"] = e.connection.to_dict()
+    for name in ("placeholder", "unit", "group"):
+        if getattr(e, name) is not None:
+            view[name] = getattr(e, name)
+    if e.advanced:
+        view["advanced"] = True
+    if e.visible_when is not None:
+        view["visibleWhen"] = e.visible_when.to_dict()
+    if e.items is not None:
+        view["items"] = e.items.to_dict()
     return view
 
 
@@ -155,8 +171,14 @@ class CliConfigService(ICliConfigService):
         anonymous_writes: Optional[Callable[[], bool]] = None,
         instance_id: Optional[Callable[[], Optional[str]]] = None,
         on_store_unavailable: Optional[Callable[[str], None]] = None,
+        choices: Optional[Callable[[], Optional[CliConfigChoices]]] = None,
+        connections: Optional[Callable[[], Any]] = None,
     ) -> None:
         self.registry = registry
+        #: The choice providers (``builder.choices``): a setting with ``choices`` is checked against its provider on write, :meth:`choices` serves the lists.
+        self._choices = choices
+        #: The connections service's part of the ``connection`` setting type (existence, kind, ``resolved``); ``None`` until it exists: then the type is checked for syntax only.
+        self._connections = connections
         #: Called with the message when a request failed because a store could not be reached (503): the host marks the ``config`` health entry failing (contract 40).
         self._on_store_unavailable = on_store_unavailable
         #: This copy's id, sent as ``origin`` in ``config:changed`` so the other copies read the section again and this one does not (contract 35.2).
@@ -225,8 +247,45 @@ class CliConfigService(ICliConfigService):
         store = self.describe_provider_store(provider)
         if store is not None:
             view["store"] = store.to_dict()
-        view["sections"] = [to_cli_config_section_view(s, writer) for s in sections]
+        view["sections"] = [self._with_resolved(to_cli_config_section_view(s, writer)) for s in sections]
         return view
+
+    def _with_resolved(self, section: dict[str, Any]) -> dict[str, Any]:
+        """A ``connection`` entry gains ``resolved`` once the connections service exists (until then the entry is returned as stored)."""
+        hook = self._connections() if self._connections is not None else None
+        if hook is None:
+            return section
+        for entry in section["entries"]:
+            if entry["type"] == "connection" and isinstance(entry["value"], str):
+                declaration = CliConfigConnectionDeclaration.of(entry.get("connection")) or CliConfigConnectionDeclaration()
+                entry["resolved"] = hook.resolve(declaration, entry["value"])
+        return section
+
+    async def choices(self, provider_id: str, request: Mapping[str, Any], context: CliConfigContext) -> dict[str, Any]:
+        self._require_permission(context, CliConfigPermissions.READ)
+        choices = self._choices() if self._choices is not None else None
+        if choices is None or not choices.has(provider_id):
+            raise CliConfigError(404, f"unknown choice provider: {provider_id}", code="unknown_choice_provider")
+        q = request.get("q")
+        items, total = await choices.list(provider_id, CliConfigChoiceRequest(q=q or None, params=dict(request.get("params") or {}), caller=context))
+        return {"items": [c.to_dict() for c in items], "total": total}
+
+    async def _check_choices(self, entry: CliConfigEntry, value: Any, context: CliConfigContext) -> Optional[str]:
+        """The value(s) of a setting with ``choices`` that its provider does not offer (unless ``allow_custom``): the message, or ``None``.  An unknown provider is not checked."""
+        declaration = entry.choices
+        choices = self._choices() if self._choices is not None else None
+        if declaration is None or declaration.allow_custom or choices is None or not choices.has(declaration.provider):
+            return None
+        if entry.type not in ("string", "string[]"):
+            return None
+        params = {k: str(v).lower() if isinstance(v, bool) else str(v) for k, v in (declaration.params or {}).items()}
+        for item in [value] if isinstance(value, str) else value if isinstance(value, list) else []:
+            if not isinstance(item, str) or item == "":
+                continue
+            offered, _ = await choices.list(declaration.provider, CliConfigChoiceRequest(q=item, params=params, caller=context))
+            if not any(c.value == item and c.disabled is not True for c in offered):
+                return f"'{item}' is not one of the options of {declaration.provider}"
+        return None
 
     def describe_default_store(self) -> CliConfigStoreDescription:
         """The store providers use unless they have their own: its own description (``custom`` when it has none)."""
@@ -315,6 +374,16 @@ class CliConfigService(ICliConfigService):
             error = validate_cli_config_value(entry, value)
             if error:
                 errors[key] = error
+            elif value is not None:
+                choice_error = await self._check_choices(entry, value, context)
+                if choice_error:
+                    errors[key] = choice_error
+                elif entry.type == "connection" and isinstance(value, str):
+                    hook = self._connections() if self._connections is not None else None
+                    if hook is not None:
+                        connection_error = await maybe_await(hook.check(entry.connection or CliConfigConnectionDeclaration(), value))
+                        if connection_error:
+                            errors[key] = connection_error
         if not errors:
             errors.update(await maybe_await(provider.validate(section_id, dict(changes), context)) or {})
         if errors:

@@ -61,7 +61,7 @@ def _error(exc: Exception) -> JSONResponse:
 def create_config_router(get_service: Callable[[], Any], auth_dependency: Any) -> APIRouter:
     """``GET /config`` (``{defaultStore, providers: [...]}``: the store
     providers use unless they have their own, and the providers the caller
-    may see, ``config:read``, each stored one with its ``store``), ``GET /config/{provider}`` and ``PATCH
+    may see, ``config:read``, each stored one with its ``store``), ``GET /config/choices/{provider}`` (``{items, total}``, ``?q=``), ``GET /config/{provider}`` and ``PATCH
     /config/{provider}/{section}`` (``{changes, version?}``, ``config:write``):
     200 with the section, 400 ``{error, errors}`` per key, 403, 404, 409
     ``{error, version}`` when the version is stale."""
@@ -81,6 +81,29 @@ def create_config_router(get_service: Callable[[], Any], auth_dependency: Any) -
         try:
             providers = await service.list(config_context_of(request, user))
             return JSONResponse({"defaultStore": service.describe_default_store().to_dict(), "providers": providers}, headers=_NO_STORE)
+        except Exception as exc:  # noqa: BLE001
+            return _error(exc)
+
+    @router.get("/config/choices/{provider}")
+    async def get_choices(provider: str, request: Request, user: Any = Depends(auth_dependency)) -> Any:
+        """The options a choice provider offers the caller: ``{items, total}`` (at most 200 items); ``?q=`` filters, every other query parameter is
+        a parameter of the provider; 404 ``unknown_choice_provider``."""
+        service = service_or_404()
+        if service is None:
+            return unavailable()
+        if not callable(getattr(service, "choices", None)):
+            return JSONResponse({"error": "choice providers are not available on this server", "code": "unknown_choice_provider"}, status_code=404)
+        try:
+            params: dict[str, str] = {}
+            q = None
+            for key in request.query_params:
+                value = request.query_params.get(key)
+                if key == "q":
+                    q = value
+                else:
+                    params[key] = value or ""
+            result = await service.choices(provider, {**({"q": q} if q else {}), "params": params}, config_context_of(request, user))
+            return JSONResponse(result, headers=_NO_STORE)
         except Exception as exc:  # noqa: BLE001
             return _error(exc)
 
