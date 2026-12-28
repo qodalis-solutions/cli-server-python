@@ -127,6 +127,8 @@ class CliServerPluginsHost:
     cache: Any = None
     #: The subscribers registry (``events.subscribers``): each plugin gets a handle stamped with its own id (``context.event_subscribers``).
     event_subscribers: Any = None
+    #: Called once, when the default settings store has settled (after the plugins of load order 20, before every other plugin): starts the secrets vault.
+    core_stores_settled: Optional[Callable[[], Any]] = None
 
 
 class _Skipped(Exception):
@@ -163,6 +165,8 @@ class CliServerPlugins:
         self._services = CliPluginServices()
         self._settings_file: Any = None
         self._config_store_pending = False
+        #: The core services on the settled default store (the secrets vault) start once, before the first plugin after load order 20.
+        self._core_stores_pending = True
         self._parked: list[str] = []
         #: The host's packages (installed without an entry) at this start: loaded plugins for the dependencies.
         self._host_packages: list[dict[str, Any]] = []
@@ -377,7 +381,7 @@ class CliServerPlugins:
             candidate = candidates[i]
             resolved = resolution.plugins[i]
             if effective[i] > CLI_PLUGIN_LOAD_ORDER.CONFIG_STORE:
-                self._settle_config_store(host)
+                await self._settle_config_store(host)
             # Every hard dependency must be loaded by now
             at_load = plugin_dependencies_at_load(
                 resolved.dependencies,
@@ -393,7 +397,7 @@ class CliServerPlugins:
                 if isinstance(exc, KeyboardInterrupt):
                     raise
                 self._fail(candidate.name, candidate.package, candidate.version, candidate.source, candidate.order, exc)
-        self._settle_config_store(host)
+        await self._settle_config_store(host)
         if self._parked_moved_need_ready(host):
             await host.config.ready()
         if candidates:
@@ -511,17 +515,26 @@ class CliServerPlugins:
             return None
         return self.settings_file()
 
-    def _settle_config_store(self, host: CliServerPluginsHost) -> None:
+    async def _settle_config_store(self, host: CliServerPluginsHost) -> None:
         """After the config store plugins: when none set the default store, the parked settings move to the file."""
-        if not self._config_store_pending:
-            return
-        self._config_store_pending = False
-        registry = getattr(host.builder, "config_registry", None)
-        if registry is not None and not registry.has_default_store:
-            for provider_id in self._parked:
-                if provider_id not in registry.provider_stores:
-                    registry.move_provider(provider_id, self.settings_file())
-        self._parked = []
+        if self._config_store_pending:
+            self._config_store_pending = False
+            registry = getattr(host.builder, "config_registry", None)
+            if registry is not None and not registry.has_default_store:
+                for provider_id in self._parked:
+                    if provider_id not in registry.provider_stores:
+                        registry.move_provider(provider_id, self.settings_file())
+            self._parked = []
+        # The core services that sit on the settled default store (the secrets vault): once, before the first plugin after load order 20
+        if self._core_stores_pending:
+            self._core_stores_pending = False
+            try:
+                if host.core_stores_settled is not None:
+                    result = host.core_stores_settled()
+                    if inspect.isawaitable(result):
+                        await result
+            except Exception as exc:  # noqa: BLE001
+                logger.error("starting the core services failed: %s", exc)
 
     async def _load_one(
         self, host: CliServerPluginsHost, candidate: "_Candidate", resolved: Optional[CliPluginResolved] = None,
@@ -610,6 +623,7 @@ class CliServerPlugins:
             needs_configuration=needs_configuration, options=dict(options), source=candidate.source,
             services=self._services, settings_file=self.settings_file(),
             notifications=getattr(host.builder, "notifications", None),
+            secrets=host.builder.secrets.scoped(candidate.name) if getattr(host.builder, "secrets", None) is not None else None,
             outbox=outbox, provide=provide, plugin=self._plugin_info, audit=audit, deployment_id=host.deployment_id, cache_backend=host.cache_backend,
             cache=host.cache.namespace_for(_cache_namespace(candidate.name, candidate.package), candidate.package) if host.cache is not None else None,
         )

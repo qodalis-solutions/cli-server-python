@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Awaitable
 
+from qodalis_cli_server_abstractions import redact_secret_values
 from qodalis_cli_server_abstractions.events import CliEventAudience, ICliEventBus
 
 
@@ -44,10 +45,11 @@ _REDACTIONS = [
 
 
 def redact(message: str) -> str:
-    """Mask bearer tokens, tickets and passwords in a log message."""
+    """Mask bearer tokens, tickets, passwords and the values of the stored secrets in a log message."""
     for pattern, repl in _REDACTIONS:
         message = pattern.sub(repl, message)
-    return message
+    # The values of the secrets in the vault (``secrets``), wherever they are in the text
+    return redact_secret_values(message)
 
 _LEVEL_MAP = {
     "WARNING": "WARN",

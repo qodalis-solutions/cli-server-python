@@ -111,6 +111,7 @@ class CliBuilder:
         #: "requiredPermission"?, "data"?})`` adds or updates the notification of a key, ``resolve(key)`` removes it once
         #: the condition ended.  Kept in ``<data_dir>/notifications.json``.
         self.notifications = CliNotificationService()
+        self._secrets: Any = None
         #: The host application's name, version and build time (``GET /status`` ``app``): set from
         #: ``CliServerOptions.app`` and the ``QCLI_APP_VERSION`` / ``QCLI_APP_BUILT_AT`` environment.
         self.app_info = CliAppInfo.resolve()
@@ -258,6 +259,17 @@ class CliBuilder:
                 self._installed_plugins[i] = _replace(p, **changes)
                 return True
         return False
+
+    @property
+    def secrets(self) -> Any:
+        """The secrets vault, unscoped (the host and the core use it; a plugin gets ``context.secrets``, scoped to it).
+        ``None`` before the settings store has settled (the plugins of load order 20 are done)."""
+        return self._secrets
+
+    def set_secrets(self, secrets: Any) -> CliBuilder:
+        """Set by the server when the vault started."""
+        self._secrets = secrets
+        return self
 
     def use_server_plugins(self, server_plugins: Any) -> CliBuilder:
         """Set by ``create_cli_server`` from its ``data_dir`` and ``server_plugins`` options."""

@@ -156,4 +156,8 @@ CORE_PERMISSIONS: tuple[CliPermission, ...] = (
     _core("events:operate", "Events", "Pause, resume and purge event groups, replay or discard all dead letters and cancel scheduled events (these can stop every flow and job)"),
     _core("cache:read", "Cache", "See the cache: its size, counters and keys"),
     _core("cache:manage", "Cache", "See cache values and clear cache entries"),
+    _core("secrets:read", "Secrets", "See the secrets vault: names, owners and state, never values"),
+    _core("secrets:write", "Secrets", "Create, replace and delete secrets"),
+    _core("secrets:reveal", "Secrets", "Show the value of a secret (audited, with a reason)"),
+    _core("secrets:admin", "Secrets", "Move plain-text settings into the vault and wrap the keys again (rekey)"),
 )

@@ -47,6 +47,9 @@ from fastapi import FastAPI, WebSocket
 from starlette.routing import Match, Mount
 
 from qodalis_cli_server_abstractions import (
+    CLI_SECRETS_CHANGED_EVENT,
+    CLI_SECRETS_SERVICE,
+    register_secret_redaction,
     CLI_NOTIFICATION_CHANGED_EVENT,
     CLI_SERVER_RESTART_REQUIRED_EVENT,
     CliAppInfo,
@@ -134,6 +137,11 @@ from .notifications import (
     sync_restart_notification,
 )
 from .server_health import CliAttentionCommandProcessor
+from .secrets import (
+    CliSecretCodeKeys, CliSecrets, CliSecretsApiOptions, CliSecretsCommandProcessor, ConfigStoreSecretStore, JsonFileSecretStore,
+    create_secrets_router, generate_secret_key, load_secret_keys, secret_audit_entry,
+)
+from .secrets.log_redaction import install_log_redaction
 from .security import LiveCorsMiddleware, WebSocketOriginMiddleware, auth_can, get_auth_context, origin_allowed
 from .shell_security import CliShellOptions, ShellAccessProvider, remote_address
 from .services.cli_prompt_streams import DEFAULT_PROMPT_TIMEOUT_SECONDS, CliPromptStreams
@@ -237,6 +245,13 @@ class CliServerOptions:
     cache: dict[str, Any] | None = None
     #: The id of this server copy (default: env ``QCLI_INSTANCE_ID``, else a new UUID per start); sent in the v2 events ``hello``.
     instance_id: str | None = None
+    #: The secrets vault (``/api/v1/qcli/secrets``, the ``secrets`` command, ``context.secrets``).  The master key comes from ``QCLI_SECRETS_KEY``,
+    #: ``QCLI_SECRETS_KEY_FILE``, ``key`` here, else a key generated into ``<data_dir>/secrets.key`` on the first secret that is stored (a shared
+    #: settings store needs one of the first three: its copies must use the same key).  ``previous_keys`` (and ``QCLI_SECRETS_KEY_PREVIOUS``) are
+    #: older keys that still open records until ``secrets rekey``.  Records go to ``file`` (``QCLI_SECRETS_FILE``, default ``<data_dir>/secrets.json``),
+    #: or into the default settings store when that one is shared (Redis, database), or into the host's ``store``.
+    #: A dict: ``{"key", "previous_keys", "store", "file"}``.
+    secrets: dict[str, Any] | None = None
     #: Names one deployment where copies share a Redis or a broker (letters, digits, ``-``, ``_``, at most 32; env ``QCLI_DEPLOYMENT_ID``).
     deployment_id: str | None = None
     #: ``False`` turns off FastAPI's own ``/docs``, ``/redoc`` and
@@ -327,6 +342,16 @@ def _plugin_capabilities(builder: Any) -> dict[str, Any]:
         if isinstance(extra, dict):
             fields.update(extra)
     return fields
+
+
+class _FlowSecrets:
+    """``flows.secrets``: ``{{ secrets.NAME }}`` in a flow reads the vault (``None`` when there is none by that name)."""
+
+    def __init__(self, secrets: CliSecrets) -> None:
+        self._secrets = secrets
+
+    def get(self, name: str) -> Optional[str]:
+        return self._secrets.get_sync(name)
 
 
 @dataclass
@@ -950,6 +975,13 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
         A ``CliServerResult`` containing the FastAPI app and all services.
     """
     opts = options or CliServerOptions()
+    # A malformed master key stops the server first, with the variable named, before anything runs; nothing is created on disk
+    secret_keys = load_secret_keys(
+        os.environ, resolve_data_dir(opts.data_dir),
+        CliSecretCodeKeys(key=(opts.secrets or {}).get("key"), previous_keys=list((opts.secrets or {}).get("previous_keys") or [])),
+        allow_generated=False,
+    )
+    install_log_redaction()
     set_trust_proxy(bool(opts.shell.trust_proxy))
 
     instance_id = (opts.instance_id or os.environ.get("QCLI_INSTANCE_ID", "").strip() or str(uuid.uuid4()))
@@ -1643,6 +1675,8 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
         result.route_permissions.append(CliRoutePermission(path="/api/v1/qcli/status/copies", read="admin:access"))
         result.route_permissions.append(CliRoutePermission(path="/api/v1/qcli/events", read="events:read"))
         result.route_permissions.append(CliRoutePermission(path="/api/v1/qcli/cache", read="cache:read"))
+        # The secrets vault: every route needs secrets:read, writing, revealing and the admin routes their own (checked per route)
+        result.route_permissions.append(CliRoutePermission(path="/api/v1/qcli/secrets", read="secrets:read"))
     result.copies = copies
     server_ref.append(result)
     _configure_config_providers(
@@ -1689,7 +1723,76 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
         result.mount_plugin(plugin, source)
         late_routes.extend(r for r in app.router.routes if r not in before)
 
-    builder.server_plugins.attach(CliServerPluginsHost(
+    #: The vault's API options, once it started (the command is registered before the settings store settles).
+    secrets_api: list[Optional[CliSecretsApiOptions]] = [None]
+
+    def secrets_can(request: Any, permission: str) -> bool:
+        ctx = get_auth_context(request)
+        if ctx is not None:
+            return auth_can(ctx, permission)
+        # Without sign-in the admin permissions are the host's to allow (``allow_anonymous_admin``), the read one is free
+        return permission == "secrets:read" or builder.anonymous_admin_allowed()
+
+    async def core_stores_settled() -> None:
+        """The vault starts once the default settings store has settled: its records sit in that store when it is shared (database, Redis), else in a JSON
+        file; a host passes its own store."""
+        secret_options = opts.secrets or {}
+        registry = builder.config_registry
+        shared_store = registry.has_default_store and getattr(registry.default_store, "source", None) == "database"
+        file = secret_options.get("file") or os.environ.get("QCLI_SECRETS_FILE", "").strip() or os.path.join(resolve_data_dir(opts.data_dir), "secrets.json")
+        store = secret_options.get("store") or (
+            ConfigStoreSecretStore(registry.default_store) if shared_store else JsonFileSecretStore(file, logging.getLogger("qcli.secrets"))
+        )
+        secrets = CliSecrets(
+            store=store, keys=secret_keys, logger=logging.getLogger("qcli.secrets"),
+            # The key file is created on the first write, never before, and only where this copy alone uses it
+            generate_key=None if store.shared else (lambda: generate_secret_key(resolve_data_dir(opts.data_dir))),
+            redact=register_secret_redaction,
+            publish=lambda name, change: _keep(asyncio.ensure_future(_publish_secret_change(name, change))),
+        )
+
+        async def _publish_secret_change(name: str, change: str) -> None:
+            try:
+                await event_bus.publish(CLI_SECRETS_CHANGED_EVENT, {"name": name, "change": change, "origin": instance_id})
+            except Exception:  # noqa: BLE001 - a lost event is caught by the periodic refresh of a shared store
+                pass
+
+        await secrets.start()
+
+        async def another_copy_changed(event: Any) -> None:
+            if (event.data or {}).get("origin") != instance_id:
+                try:
+                    await secrets.refresh()
+                except Exception:  # noqa: BLE001
+                    pass
+
+        # Another copy changed a secret: read the store again (a lost event is caught by the periodic refresh of a shared store)
+        event_bus.subscribe(CLI_SECRETS_CHANGED_EVENT, another_copy_changed, CliEventSubscribeOptions(title="Reads the secrets vault again after another copy changed it", system=True))
+        restart.on_shutdown("secrets", secrets.stop)
+        builder.set_secrets(secrets)
+        builder.plugin_services.set(CLI_SECRETS_SERVICE, secrets)
+        # ``{{ secrets.NAME }}`` in flows resolves from the vault after the host's map and QCLI_FLOW_SECRET_<NAME> (unless a host set the service)
+        if not builder.plugin_services.has("flows.secrets"):
+            builder.plugin_services.set("flows.secrets", _FlowSecrets(secrets))
+
+        async def audit(entry: Any) -> None:
+            sink = builder.audit_sink
+            if sink is not None:
+                await sink(entry)
+
+        secrets_api[0] = CliSecretsApiOptions(
+            secrets=secrets,
+            backend="file" if isinstance(store, JsonFileSecretStore) else "settings-store" if isinstance(store, ConfigStoreSecretStore) else "custom",
+            # The settings (and later the connections) that refer to a secret are added with ``secrets.add_usage_provider``
+            used_by=secrets.usages, audit=audit, can=secrets_can,
+        )
+        if opts.cli_routes:
+            before = list(app.router.routes)
+            app.include_router(create_secrets_router(secrets_api[0]), prefix="/api/v1/qcli/secrets")
+            late_routes.extend(r for r in app.router.routes if r not in before)
+            _routes_first(app, late_routes)
+
+    builder.server_plugins.attach(CliServerPluginsHost(core_stores_settled=core_stores_settled, 
         builder=builder, config=builder.config, event_bus=event_bus, restart=restart,
         mount=mount_late, after_load=after_plugins_loaded,
         # Plugins that failed to load or need configuration, once this start loaded them
@@ -1697,6 +1800,8 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
         cache_backend=wanted_cache_backend, event_subscribers=event_subscribers,
     ))
 
+    if opts.cli_routes and result.registry.find_processor("secrets") is None:
+        builder.add_processor(CliSecretsCommandProcessor(lambda: secrets_api[0]))
     if opts.cli_routes and result.registry.find_processor("notifications") is None:
         builder.add_processor(CliNotificationsCommandProcessor(
             notifications, lambda: notification_viewer(command_auth.get()),
