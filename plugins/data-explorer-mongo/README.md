@@ -88,6 +88,17 @@ Arguments used to be read with `json.loads`. They are now read by the same relax
 | `connection_string` | `str` | MongoDB connection URI (e.g., `mongodb://localhost:27017`) |
 | `database` | `str` | Database name to query |
 
+## Source type and connections
+
+As a server plugin it registers the source type `mongodb` and a connection tester for `mongodb` connections, and has no settings of its own. A source is made in the
+Console (Data explorer, Sources) or with `data sources add <name> --connection <connection>` and names a **connection** (Connections page, `connections add`), which
+holds the address and the credential; the source holds neither (read-only unless `--read-write`, `--max-rows`, `--timeout`). `data sources types|list|set|rm` manage them
+and `POST /api/qcli/data-explorer/admin/sources` is the same API (permission `data:admin`).
+
+The one source the older settings of this plugin described (MongoDB) is converted once, at the first start, into a connection and a stored source of the same name. Options given in
+code (`builder.add_plugin(entry, {...})`) still work: they become a connection of origin `code` and a read-only source of origin `code`, with a deprecation warning; declare a
+connection with `builder.add_connection(...)` instead. A server without the connections service keeps reading the old settings as before (`legacy_settings()`).
+
 ## Workbench
 
 The source declares `kind: document`, `terms: collection / field` and these capabilities. It is tested against a real MongoDB (`tests/integration/test_data_explorer_real_mongo.py`, run when `DX_IT_MONGO` is set; the database `demo`) and with a fake Motor client in `tests/test_data_explorer_mongo_workbench.py`. The driver is `motor`.
@@ -137,8 +148,7 @@ None of its own: the provider is queried through the [data explorer plugin](../d
 ## Install from the Console
 
 Installable at runtime from the server plugin store (the Console's Plugins → Store, or
-`admin plugins install data-explorer-mongo`; it loads at the next start), or in code through the same entry, its options the
-defaults of the settings below (a saved setting overrides them):
+`admin plugins install data-explorer-mongo`; it loads at the next start), or in code through the same entry (options under the old keys still work, with a deprecation warning):
 
 ```python
 from qodalis_cli_data_explorer_mongo import plugin as data_explorer_mongo
@@ -146,18 +156,7 @@ from qodalis_cli_data_explorer_mongo import plugin as data_explorer_mongo
 builder.add_plugin(data_explorer_mongo, {...})
 ```
 
-Entry point `data-explorer-mongo = "qodalis_cli_data_explorer_mongo.plugin:create_plugin"` (group `qodalis_cli.plugins`), load order 70. Its settings
-(provider `data-explorer-mongo`, section `settings`; `config set data-explorer-mongo.settings.<key> <value>`, then a restart):
-
-| Setting | Type | Default | |
-|---|---|---|---|
-| `name` | string | `"mongo"` | Shown in the data explorer |
-| `description` | string | `"MongoDB database"` | Description |
-| `connectionString` | secret (required) |  | e.g. mongodb://user:password@host:27017 (kept as a secret, never returned) |
-| `database` | string (required) |  | The database queried |
-| `readOnly` | boolean | `true` | Queries may only read |
-| `timeoutMs` | number | `30000` | Timeout (ms) |
-| `maxRows` | number | `1000` | Rows at most |
+Entry point `data-explorer-mongo = "qodalis_cli_data_explorer_mongo.plugin:create_plugin"` (group `qodalis_cli.plugins`), load order 70. It has no settings: see [Source type and connections](#source-type-and-connections).
 
 ## License
 

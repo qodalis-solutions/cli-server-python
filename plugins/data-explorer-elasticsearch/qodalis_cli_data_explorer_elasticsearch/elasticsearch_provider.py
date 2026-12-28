@@ -145,8 +145,16 @@ def _answer_text(response: Any) -> str:
 class Cluster:
     """One client of a call: every request goes through the transport and fails with :class:`EngineError` on a status of 400 or more."""
 
-    def __init__(self, node: str, options: DataExplorerProviderOptions, signal: Any) -> None:
-        self._client = AsyncElasticsearch(node, max_retries=0, serializers={"application/json": _AnswerSerializer()})
+    def __init__(
+        self, node: str, options: DataExplorerProviderOptions, signal: Any,
+        username: str | None = None, password: str | None = None, api_key: str | None = None,
+    ) -> None:
+        auth: dict[str, Any] = {}
+        if api_key:
+            auth["api_key"] = api_key
+        elif username:
+            auth["basic_auth"] = (username, password or "")
+        self._client = AsyncElasticsearch(node, max_retries=0, serializers={"application/json": _AnswerSerializer()}, **auth)
         self._options = options
         self._signal = signal
 
@@ -179,11 +187,16 @@ class ElasticsearchDataExplorerProvider(IDataExplorerProvider):
     #: Browse by page and sort (``from``/``size``, up to 10,000 documents); an abort cancels the HTTP request.
     capabilities = {"browse": "page", "browse_sort": True, "cancel": "request", "parameters": False}
 
-    def __init__(self, node: str = "http://localhost:9200") -> None:
+    def __init__(
+        self, node: str = "http://localhost:9200", username: str | None = None, password: str | None = None, api_key: str | None = None,
+    ) -> None:
         self._node = node
+        self._username = username
+        self._password = password
+        self._api_key = api_key
 
     async def _with(self, options: DataExplorerProviderOptions, signal: Any, work: Callable[[Cluster], Awaitable[Any]]) -> Any:
-        cluster = Cluster(self._node, options, signal)
+        cluster = Cluster(self._node, options, signal, self._username, self._password, self._api_key)
         try:
             return await work(cluster)
         finally:

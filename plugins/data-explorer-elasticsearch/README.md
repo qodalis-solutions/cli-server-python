@@ -53,6 +53,17 @@ If no method is specified, `GET` is used by default. The `_cat` endpoints automa
 |---|---|---|---|
 | `node` | `str` | `http://localhost:9200` | Elasticsearch node URL |
 
+## Source type and connections
+
+As a server plugin it registers the source type `elasticsearch` and a connection tester for `elasticsearch` connections, and has no settings of its own. A source is made in the
+Console (Data explorer, Sources) or with `data sources add <name> --connection <connection>` and names a **connection** (Connections page, `connections add`), which
+holds the address and the credential; the source holds neither (read-only unless `--read-write`, `--max-rows`, `--timeout`). `data sources types|list|set|rm` manage them
+and `POST /api/qcli/data-explorer/admin/sources` is the same API (permission `data:admin`).
+
+The one source the older settings of this plugin described (Elasticsearch) is converted once, at the first start, into a connection and a stored source of the same name. Options given in
+code (`builder.add_plugin(entry, {...})`) still work: they become a connection of origin `code` and a read-only source of origin `code`, with a deprecation warning; declare a
+connection with `builder.add_connection(...)` instead. A server without the connections service keeps reading the old settings as before (`legacy_settings()`).
+
 ## Workbench
 
 The provider is tested against a real Elasticsearch (`tests/integration/test_data_explorer_real_elasticsearch.py`, run when `DX_IT_ELASTICSEARCH` is set) and on a fake client in `tests/test_data_explorer_elasticsearch_workbench.py`. The driver is `elasticsearch[async]`; requests go through the client's transport, not its generated methods, because the 9.x client sends `compatible-with=9` media types that an 8.x cluster refuses.
@@ -91,8 +102,7 @@ None of its own: the provider is queried through the [data explorer plugin](../d
 ## Install from the Console
 
 Installable at runtime from the server plugin store (the Console's Plugins → Store, or
-`admin plugins install data-explorer-elasticsearch`; it loads at the next start), or in code through the same entry, its options the
-defaults of the settings below (a saved setting overrides them):
+`admin plugins install data-explorer-elasticsearch`; it loads at the next start), or in code through the same entry (options under the old keys still work, with a deprecation warning):
 
 ```python
 from qodalis_cli_data_explorer_elasticsearch import plugin as data_explorer_elasticsearch
@@ -100,17 +110,7 @@ from qodalis_cli_data_explorer_elasticsearch import plugin as data_explorer_elas
 builder.add_plugin(data_explorer_elasticsearch, {...})
 ```
 
-Entry point `data-explorer-elasticsearch = "qodalis_cli_data_explorer_elasticsearch.plugin:create_plugin"` (group `qodalis_cli.plugins`), load order 70. Its settings
-(provider `data-explorer-elasticsearch`, section `settings`; `config set data-explorer-elasticsearch.settings.<key> <value>`, then a restart):
-
-| Setting | Type | Default | |
-|---|---|---|---|
-| `name` | string | `"elasticsearch"` | Shown in the data explorer |
-| `description` | string | `"Elasticsearch database"` | Description |
-| `node` | secret (required) |  | e.g. https://user:password@host:9200 (kept as a secret, never returned) |
-| `readOnly` | boolean | `true` | Queries may only read |
-| `timeoutMs` | number | `30000` | Timeout (ms) |
-| `maxRows` | number | `1000` | Rows at most |
+Entry point `data-explorer-elasticsearch = "qodalis_cli_data_explorer_elasticsearch.plugin:create_plugin"` (group `qodalis_cli.plugins`), load order 70. It has no settings: see [Source type and connections](#source-type-and-connections).
 
 ## License
 

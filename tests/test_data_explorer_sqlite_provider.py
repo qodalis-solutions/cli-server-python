@@ -701,4 +701,4 @@ class TestThePluginEntry:
         provider.dispose()
 
     def test_offers_only_a_file_as_connection_no_type_setting(self) -> None:
-        assert [s.key for s in sql_entry.settings()][:3] == ["name", "description", "filename"]
+        assert [s.key for s in sql_entry.legacy_settings()][:3] == ["name", "description", "filename"]
