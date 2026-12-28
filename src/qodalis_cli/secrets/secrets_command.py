@@ -103,6 +103,11 @@ class _SecretsProcessor(CliCommandProcessor):
         options = self._vault()
         if options is None:
             return _fail(out, "the secrets vault is not started yet")
+        # A caller who is not signed in is refused what the routes refuse them (the admin permissions, unless the host allows anonymous administration)
+        if get_cli_caller() is None and options.anonymous_can is not None:
+            for permission in self.required_permissions or []:
+                if not options.anonymous_can(permission):
+                    return _fail(out, f"forbidden: missing permission {permission}")
         try:
             return await self.run(command, out, options)
         except (CliSecretError, CliPromptUnavailableError) as err:
