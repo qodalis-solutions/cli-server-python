@@ -28,6 +28,7 @@ from qodalis_cli_server_abstractions.config import (
     CliStoredConfigProvider,
     JsonFileConfigStore,
 )
+from qodalis_cli_server_abstractions.connections import CliPluginConnections
 from qodalis_cli_server_abstractions.events import cli_event_bus_with_source
 from qodalis_cli_server_abstractions.plugin_entry import (
     CLI_SERVER_PLUGIN_ENTRY_GROUP,
@@ -559,6 +560,8 @@ class CliServerPlugins:
         os.makedirs(data_dir, exist_ok=True)
         options = candidate.options
         missing: list[list[str]] = []
+        #: The settings providers this plugin registered: ``context.connections.for_setting`` reads their ``connection`` settings.
+        own_providers: list[CliStoredConfigProvider] = []
 
         async def settings(
             *, settings: Optional[list[Any]] = None, sections: Optional[list[Any]] = None, id: Optional[str] = None,
@@ -577,6 +580,7 @@ class CliServerPlugins:
                 store=store if store is not None else self._settings_store(host, provider_id),
             )
             host.builder.add_config_provider(provider)
+            own_providers.append(provider)
             state.settings = provider_id
             await host.config.ready()
             return provider
@@ -624,6 +628,9 @@ class CliServerPlugins:
             services=self._services, settings_file=self.settings_file(),
             notifications=getattr(host.builder, "notifications", None),
             secrets=host.builder.secrets.scoped(candidate.name) if getattr(host.builder, "secrets", None) is not None else None,
+            connections=(
+                CliPluginConnections(host.builder.connections, lambda: own_providers) if getattr(host.builder, "connections", None) is not None else None
+            ),
             outbox=outbox, provide=provide, plugin=self._plugin_info, audit=audit, deployment_id=host.deployment_id, cache_backend=host.cache_backend,
             cache=host.cache.namespace_for(_cache_namespace(candidate.name, candidate.package), candidate.package) if host.cache is not None else None,
         )

@@ -109,12 +109,41 @@ def _executor() -> concurrent.futures.ThreadPoolExecutor:
 
 
 def _parse_connection_string(connection_string: str) -> dict[str, str]:
-    """Return a lower-cased key dict from an ADO.NET connection string."""
+    """Return a lower-cased key dict from an ADO.NET connection string.  A value in ``{...}`` is taken as written (``}}`` is one ``}``), so a password
+    with ``;`` or a leading space survives (the connections service composes such values that way)."""
     result: dict[str, str] = {}
-    for match in _CS_RE.finditer(connection_string):
-        key = match.group("key").strip().lower().replace(" ", "")
-        value = match.group("value").strip()
-        result[key] = value
+    text, i, n = connection_string, 0, len(connection_string)
+    while i < n:
+        eq = text.find("=", i)
+        if eq < 0:
+            break
+        semi = text.find(";", i)
+        if 0 <= semi < eq:  # a segment without "=": skipped
+            i = semi + 1
+            continue
+        key = text[i:eq].strip().lower().replace(" ", "")
+        j = eq + 1
+        while j < n and text[j] in " \t":
+            j += 1
+        if j < n and text[j] == "{":
+            value, j = [], j + 1
+            while j < n:
+                if text[j] == "}":
+                    if j + 1 < n and text[j + 1] == "}":
+                        value.append("}")
+                        j += 2
+                        continue
+                    j += 1
+                    break
+                value.append(text[j])
+                j += 1
+            end = text.find(";", j)
+            i = n if end < 0 else end + 1
+            result[key] = "".join(value)
+        else:
+            end = text.find(";", eq + 1)
+            result[key] = text[eq + 1:(n if end < 0 else end)].strip()
+            i = n if end < 0 else end + 1
     return result
 
 

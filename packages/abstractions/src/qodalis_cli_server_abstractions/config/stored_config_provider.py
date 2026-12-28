@@ -419,6 +419,23 @@ class CliStoredConfigProvider(ICliConfigProvider, ICliConfigWriter):
             return "setting"
         return "code" if setting.source in ("code", "environment") else "default"
 
+    def connection_settings(self) -> list[dict[str, Any]]:
+        """The ``connection`` settings and the connection each names now (``""``: the default of its kind), for usage scans and ``for_setting``:
+        dicts with ``section``, ``key``, ``value``, ``connection`` (a :class:`CliConfigConnectionDeclaration`) and ``requiresRestart``."""
+        from .config_choices import CliConfigConnectionDeclaration
+
+        found: list[dict[str, Any]] = []
+        for section in self._sections:
+            for setting in section.settings:
+                if setting.type != "connection":
+                    continue
+                value = self.value(section.id, setting.key)
+                found.append({
+                    "section": section.id, "key": setting.key, "value": value if isinstance(value, str) else "",
+                    "connection": setting.connection or CliConfigConnectionDeclaration(), "requiresRestart": setting.requires_restart is True,
+                })
+        return found
+
     def missing_required(self) -> list[str]:
         """The settings marked ``required`` (or ``validation.required``) whose effective value is empty (``None``,
         blank text or ``[]``), as ``<section>.<key>``: what a plugin needs before it can run (``needs-configuration``)."""

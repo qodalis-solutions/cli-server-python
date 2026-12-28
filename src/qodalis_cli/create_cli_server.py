@@ -47,6 +47,8 @@ from fastapi import FastAPI, WebSocket
 from starlette.routing import Match, Mount
 
 from qodalis_cli_server_abstractions import (
+    CLI_CONNECTIONS_CHANGED_EVENT,
+    CLI_CONNECTIONS_SERVICE,
     CLI_SECRETS_CHANGED_EVENT,
     CLI_SECRETS_SERVICE,
     register_secret_redaction,
@@ -144,6 +146,9 @@ from .secrets import (
     CliSecretCodeKeys, CliSecrets, CliSecretsApiOptions, CliSecretsCommandProcessor, ConfigStoreSecretStore, JsonFileSecretStore,
     create_config_secret_resolver, create_secrets_router, find_plain_text_settings, generate_secret_key, load_secret_keys,
     migrate_plain_text_settings, secret_audit_entry, settings_using,
+)
+from .connections import (
+    CliConnections, ConfigStoreConnectionStore, JsonFileConnectionStore, create_connection_hook, settings_using_connection,
 )
 from .secrets.log_redaction import install_log_redaction
 from .security import LiveCorsMiddleware, WebSocketOriginMiddleware, auth_can, get_auth_context, origin_allowed
@@ -256,6 +261,10 @@ class CliServerOptions:
     #: or into the default settings store when that one is shared (Redis, database), or into the host's ``store``.
     #: A dict: ``{"key", "previous_keys", "store", "file"}``.
     secrets: dict[str, Any] | None = None
+    #: Connections (named, typed ways to reach a database, Redis or a broker; one default per kind).  Records go to ``file`` (``QCLI_CONNECTIONS_FILE``,
+    #: default ``<data_dir>/connections.json``) or, when the default settings store is a shared one, into it; ``store`` is a host's own.  Secret fields
+    #: live in the vault.  A dict: ``{"store", "file", "test_timeout_ms"}``.
+    connections: dict[str, Any] | None = None
     #: Names one deployment where copies share a Redis or a broker (letters, digits, ``-``, ``_``, at most 32; env ``QCLI_DEPLOYMENT_ID``).
     deployment_id: str | None = None
     #: ``False`` turns off FastAPI's own ``/docs``, ``/redoc`` and
@@ -1803,6 +1812,45 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
             late_routes.extend(r for r in app.router.routes if r not in before)
             _routes_first(app, late_routes)
 
+        # Connections: on the same settled store, after the vault (secret fields are its managed secrets)
+        connection_options = opts.connections or {}
+        connection_store = connection_options.get("store") or (
+            ConfigStoreConnectionStore(registry.default_store) if shared_store else JsonFileConnectionStore(
+                connection_options.get("file") or os.environ.get("QCLI_CONNECTIONS_FILE", "").strip()
+                or os.path.join(resolve_data_dir(opts.data_dir), "connections.json"), logging.getLogger("qcli.connections"))
+        )
+
+        async def _publish_connection_change(name: str, change: str) -> None:
+            try:
+                await event_bus.publish(CLI_CONNECTIONS_CHANGED_EVENT, {"name": name, "change": change, "origin": instance_id})
+            except Exception:  # noqa: BLE001 - a lost event is caught by the periodic refresh of a shared store
+                pass
+
+        connections = CliConnections(
+            store=connection_store, secrets=secrets, logger=logging.getLogger("qcli.connections"), data_dir=resolve_data_dir(opts.data_dir),
+            test_timeout_ms=connection_options.get("test_timeout_ms") or None,
+            publish=lambda name, change: _keep(asyncio.ensure_future(_publish_connection_change(name, change))),
+        )
+        await connections.start()
+
+        async def connections_changed_elsewhere(event: Any) -> None:
+            if (event.data or {}).get("origin") != instance_id:
+                try:
+                    await connections.refresh()
+                except Exception:  # noqa: BLE001
+                    pass
+
+        event_bus.subscribe(
+            CLI_CONNECTIONS_CHANGED_EVENT, connections_changed_elsewhere,
+            CliEventSubscribeOptions(title="Reads the connections again after another copy changed them", system=True),
+        )
+        restart.on_shutdown("connections", connections.stop)
+        builder.set_connections(connections)
+        builder.plugin_services.set(CLI_CONNECTIONS_SERVICE, connections)
+        builder.connection_hook = create_connection_hook(connections)
+        connections.add_usage_provider(lambda name: settings_using_connection(builder.config_registry, connections, name))
+        secrets.add_usage_provider(lambda name: connections.secret_usage(name))
+
     builder.server_plugins.attach(CliServerPluginsHost(core_stores_settled=core_stores_settled, 
         builder=builder, config=builder.config, event_bus=event_bus, restart=restart,
         mount=mount_late, after_load=after_plugins_loaded,
@@ -1873,6 +1921,24 @@ def _register_choice_providers(builder: CliBuilder, mcp_tools: McpToolRegistry, 
     builder.choices.add("cache-namespaces", cache_namespaces)
     builder.choices.add("time-zones", time_zones)
     builder.choices.add("secrets", shared_secrets)
+
+    def connection_choices(request: Any) -> list[CliConfigChoice]:
+        """The connections a ``connection`` setting or a picker offers: the params ``kind`` and ``types`` (comma separated) narrow the list."""
+        connections = builder.connections
+        if connections is None:
+            return []
+        params = request.params or {}
+        types = [t.strip() for t in (params.get("types") or "").split(",") if t.strip()]
+        titles = {t.id: t.title for t in connections.types()}
+        return [
+            CliConfigChoice(
+                value=c.name, label=c.name, group=c.kind, description=" · ".join(x for x in (titles.get(c.type, c.type), c.description) if x),
+                **({"badge": "default"} if c.is_default else {}),
+            )
+            for c in connections.list(kind=params.get("kind") or None)["items"] if not types or c.type in types
+        ]
+
+    builder.choices.add("connections", connection_choices)
 
 
 def _routes_first(app: FastAPI, routes: list[Any]) -> None:

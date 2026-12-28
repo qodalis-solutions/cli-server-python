@@ -262,6 +262,8 @@ from .permission_aliases import *  # noqa: F401,F403 (dashboard:install = consol
 from .permission_aliases import __all__ as _permission_aliases_all
 from .secrets import *  # noqa: F401,F403 (the secrets vault)
 from .secrets import __all__ as _secrets_all
+from .connections import *  # noqa: F401,F403 (the connections service contract)
+from .connections import __all__ as _connections_all
 from .config import *  # noqa: F401,F403 (config providers)
 from .config import __all__ as _config_all
 from .restart import *  # noqa: F401,F403 (restarting the server)
@@ -310,6 +312,7 @@ __all__ = [
     "package_source",
     "sanitize_source_id",
     *_secrets_all,
+    *_connections_all,
     *_config_all,
     *_restart_all,
     *_plugin_entry_all,
