@@ -9,6 +9,7 @@ import re
 from typing import Any, Optional
 from urllib.parse import urlsplit
 
+from ..secrets import CLI_SECRET_NAME_PATTERN
 from .config_types import CliConfigValidation, CliConfigValue
 
 _DURATION = re.compile(r"^(\d+)(ms|s|m|h|d)$")
@@ -37,6 +38,11 @@ def format_cli_config_duration(ms: float) -> str:
         if whole % _DURATION_MS[unit] == 0:
             return f"{whole // _DURATION_MS[unit]}{unit}"
     return f"{whole}ms"
+
+
+def is_cli_config_secret_ref(value: Any) -> bool:
+    """True for ``{"secretRef": "<name>"}``, the value that points a secret setting at a shared secret."""
+    return isinstance(value, dict) and isinstance(value.get("secretRef"), str) and len(value) == 1
 
 
 def _is_empty(value: Any) -> bool:
@@ -145,6 +151,10 @@ def validate_cli_config_value(entry: Any, value: Any) -> Optional[str]:
         return None
 
     if entry_type in ("string", "secret"):
+        if entry_type == "secret" and isinstance(value, dict):
+            if not is_cli_config_secret_ref(value):
+                return 'must be a string or { "secretRef": "<name>" }'
+            return None if CLI_SECRET_NAME_PATTERN.match(value["secretRef"]) else "secretRef must be the name of a secret"
         if not isinstance(value, str):
             return "must be a string"
         error = length_rules(value)

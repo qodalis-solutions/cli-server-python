@@ -14,14 +14,17 @@ from .config_types import (
     CliConfigContext,
     CliConfigEntry,
     CliConfigErrors,
+    CliConfigSecretResolver,
     CliConfigSection,
     CliConfigUpdateResult,
     CliConfigValidation,
+    CliConfigValidationError,
     CliConfigValue,
     ICliConfigProvider,
     ICliConfigWriter,
 )
-from .config_validation import clone_cli_config_value, infer_cli_config_entry_type
+from ..secrets import is_secret_reference, secret_reference_name
+from .config_validation import clone_cli_config_value, infer_cli_config_entry_type, is_cli_config_secret_ref
 from .section_queue import CliSectionQueue
 
 
@@ -153,6 +156,7 @@ class CliStoredConfigProvider(ICliConfigProvider, ICliConfigWriter):
         self._attached: Optional[ICliConfigStore] = None
         self._fallback: Optional[ICliConfigStore] = None
         self._cache: dict[str, CliConfigStoredSection] = {}
+        self._secret_resolver: Optional[CliConfigSecretResolver] = None
         #: Reloads and saves of one section run one at a time.
         self._queue = CliSectionQueue()
 
@@ -180,7 +184,48 @@ class CliStoredConfigProvider(ICliConfigProvider, ICliConfigWriter):
             self._cache[section.id] = stored
             for setting in section.settings:
                 if setting.mutable and setting.key in stored.values and setting.apply is not None:
-                    setting.apply(clone_cli_config_value(stored.values[setting.key]))
+                    setting.apply(self._read_secret(stored.values[setting.key]) if setting.type == "secret" else clone_cli_config_value(stored.values[setting.key]))
+
+    def set_secret_resolver(self, resolver: Optional[CliConfigSecretResolver]) -> "CliStoredConfigProvider":
+        """Keeps this provider's ``secret`` settings in the secrets vault: the store holds ``secret://<name>`` for each, a literal written is moved into
+        the vault and a reference is resolved on every read.  The server sets it once the vault exists (providers registered earlier get it then); the
+        references already stored are applied again.  Without one a secret setting is kept as the literal it was written with."""
+        self._secret_resolver = resolver
+        if resolver is not None:
+            for section in self._sections:
+                cached = self._cache.get(section.id)
+                values = cached.values if cached is not None else None
+                for setting in section.settings:
+                    if setting.type != "secret" or not setting.mutable or not values or not is_secret_reference(values.get(setting.key)):
+                        continue
+                    try:
+                        if setting.apply is not None:
+                            setting.apply(self._read_secret(values[setting.key]))
+                    except Exception:  # noqa: BLE001 - a setting that cannot take the resolved value keeps what it had
+                        pass
+        return self
+
+    def _read_secret(self, stored: CliConfigValue) -> CliConfigValue:
+        """What a stored value of a secret setting stands for: a reference gives the secret's value, or ``None`` when it is missing or unreadable (or
+        no vault yet); anything else is itself."""
+        if not isinstance(stored, str) or not is_secret_reference(stored):
+            return clone_cli_config_value(stored)
+        if self._secret_resolver is None:
+            return None
+        return self._secret_resolver.resolve(stored)
+
+    def stored_secrets(self) -> list[dict[str, str]]:
+        """The secret settings that hold a string in the store (a reference or a literal), for the vault's usage list and its plain-text scan."""
+        found: list[dict[str, str]] = []
+        for section in self._sections:
+            cached = self._cache.get(section.id)
+            if cached is None:
+                continue
+            for setting in section.settings:
+                stored = cached.values.get(setting.key)
+                if setting.type == "secret" and setting.mutable and isinstance(stored, str) and stored != "":
+                    found.append({"section": section.id, "key": setting.key, "stored": stored})
+        return found
 
     def held_versions(self) -> dict[str, Any]:
         """The store of the sections and the version of each this copy holds (a section not loaded yet holds 0)."""
@@ -209,7 +254,7 @@ class CliStoredConfigProvider(ICliConfigProvider, ICliConfigWriter):
 
         def effective(values: Optional[Mapping[str, CliConfigValue]], setting: CliConfigSettingDefinition) -> CliConfigValue:
             if values is not None and setting.key in values:
-                return clone_cli_config_value(values[setting.key])
+                return self._read_secret(values[setting.key]) if setting.type == "secret" else clone_cli_config_value(values[setting.key])
             return clone_cli_config_value(setting.default)
 
         old_values = old.values if old is not None else None
@@ -273,7 +318,7 @@ class CliStoredConfigProvider(ICliConfigProvider, ICliConfigWriter):
             if not setting.mutable:
                 return setting.value() if setting.value is not None else setting.default
             if stored is not None and key in stored:
-                return clone_cli_config_value(stored[key])
+                return self._read_secret(stored[key]) if setting.type == "secret" else clone_cli_config_value(stored[key])
             return clone_cli_config_value(setting.default)
         if section is not None and section.allow_custom_keys and stored is not None and key in stored:
             return clone_cli_config_value(stored[key])
@@ -320,6 +365,9 @@ class CliStoredConfigProvider(ICliConfigProvider, ICliConfigWriter):
                 else:
                     value = setting.default
                 sensitive = setting.sensitive or setting.type == "secret"
+                # A secret setting kept in the vault: set when its reference resolves; a shared secret's name is shown, a managed one's is not
+                reference = secret_reference_name(value) if setting.type == "secret" and isinstance(value, str) and is_secret_reference(value) else None
+                is_set = (self._read_secret(value) is not None) if reference is not None else (value is not None and value != "")
                 entries.append(CliConfigEntry(
                     key=setting.key,
                     type=setting.type,
@@ -327,7 +375,7 @@ class CliStoredConfigProvider(ICliConfigProvider, ICliConfigWriter):
                     description=setting.description,
                     value=None if sensitive else clone_cli_config_value(value),
                     default=None if sensitive else clone_cli_config_value(setting.default),
-                    is_set=(value is not None and value != "") if sensitive else None,
+                    is_set=is_set if sensitive else None,
                     source=source if overridden else (setting.source or "default"),
                     origin="setting" if overridden else "code" if setting.source in ("code", "environment") else "default",
                     mutable=setting.mutable,
@@ -336,6 +384,7 @@ class CliStoredConfigProvider(ICliConfigProvider, ICliConfigWriter):
                     validation=CliConfigValidation(**vars(setting.validation)) if setting.validation else None,
                     editor=setting.editor,
                     required=setting.required,
+                    secret_ref=reference if reference is not None and not reference.startswith("config:") else None,
                 ))
             if section.allow_custom_keys:
                 known = {s.key for s in section.settings}
@@ -380,6 +429,16 @@ class CliStoredConfigProvider(ICliConfigProvider, ICliConfigWriter):
             if not setting.mutable:
                 errors[key] = "read-only"
                 continue
+            if is_cli_config_secret_ref(value):
+                if setting.type != "secret":
+                    errors[key] = "must not be a secret reference"
+                elif self._secret_resolver is None:
+                    errors[key] = "the secrets vault is not available"
+                else:
+                    problem = self._secret_resolver.check(value["secretRef"])
+                    if problem:
+                        errors[key] = problem
+                continue
             if value is not None and setting.validate is not None:
                 error = setting.validate(value)
                 if error:
@@ -410,7 +469,28 @@ class CliStoredConfigProvider(ICliConfigProvider, ICliConfigWriter):
             if not _DIGITS.match(expected_version):
                 raise CliConfigConflictError(str((await self._stored(section_id)).version))
             expected = int(expected_version)
-        stored = await self._ensure_store().write(self.id, section_id, dict(changes), expected)
+        # A secret goes to the vault first and the store keeps its reference; a stale version is found before the vault is touched
+        to_store = dict(changes)
+        secret_keys = [
+            k for k in changes
+            if self._secret_resolver is not None and any(s.key == k and s.type == "secret" for s in section.settings)
+        ]
+        if secret_keys:
+            if expected is not None:
+                fresh = await self._ensure_store().read(self.id, section_id)
+                if fresh.version != expected:
+                    raise CliConfigConflictError(str(fresh.version))
+            for key in secret_keys:
+                value = changes[key]
+                if value is not None and not isinstance(value, str) and not is_cli_config_secret_ref(value):
+                    continue
+                try:
+                    to_store[key] = await self._secret_resolver.store(self.id, section_id, key, value)
+                except Exception as exc:  # noqa: BLE001
+                    if getattr(exc, "code", None) == "invalid":
+                        raise CliConfigValidationError({key: str(exc)}) from exc
+                    raise
+        stored = await self._ensure_store().write(self.id, section_id, to_store, expected)
         self._cache[section_id] = stored
         applied = list(changes.keys())
         requires_restart = False

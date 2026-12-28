@@ -9,7 +9,7 @@ import abc
 import inspect
 import re
 from dataclasses import dataclass, field
-from typing import Any, Awaitable, Callable, Literal, Mapping, Optional, Sequence, Union
+from typing import Any, Awaitable, Callable, Literal, Mapping, Optional, Protocol, Sequence, Union, runtime_checkable
 
 from ..permission_aliases import canonical_cli_permission
 
@@ -183,6 +183,8 @@ class CliConfigEntry:
     #: Who decided the value: ``code`` (the host's code options, an environment variable), ``setting`` (saved) or
     #: ``default``; from ``source`` when not given (:func:`cli_config_origin_of`).
     origin: Optional[str] = None
+    #: A secret setting that points at a shared secret of the vault (``secret://<name>``): its name.  Never set for a managed one.
+    secret_ref: Optional[str] = None
 
     @staticmethod
     def of(value: Any) -> "CliConfigEntry":
@@ -206,6 +208,7 @@ class CliConfigEntry:
                 editor=value.get("editor"),
                 required=bool(value.get("required", False)),
                 origin=value.get("origin"),
+                secret_ref=value.get("secret_ref", value.get("secretRef")),
             )
         raise TypeError(f"invalid config entry: {value!r}")
 
@@ -373,6 +376,23 @@ class CliConfigValidationError(Exception):
     def __init__(self, errors: CliConfigErrors) -> None:
         super().__init__("validation failed")
         self.errors = dict(errors)
+
+
+@runtime_checkable
+class CliConfigSecretResolver(Protocol):
+    """How a stored provider keeps its ``secret`` settings in the vault (the server sets it once the vault exists, see
+    ``CliStoredConfigProvider.set_secret_resolver``): the config store holds ``secret://<name>``, never the value."""
+
+    def resolve(self, stored: str) -> Optional[str]:
+        """The value a stored string stands for: a reference gives the secret's value (``None`` when missing or unreadable), anything else itself."""
+
+    async def store(self, provider: str, section: str, key: str, value: Any) -> Optional[str]:
+        """What the config store keeps for a write: a literal goes into the vault as the managed secret ``config:<provider>:<section>:<key>`` (the
+        reference to it is returned; the literal itself where the vault cannot take it), ``{"secretRef": name}`` gives the reference to that shared
+        secret, ``None`` or ``''`` deletes the managed secret and gives ``None`` / ``''``."""
+
+    def check(self, name: str) -> Optional[str]:
+        """The reason a setting may not point at this secret (missing, unreadable, managed, owned by a plugin), or ``None``."""
 
 
 class CliConfigPermissions:
