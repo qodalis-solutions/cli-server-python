@@ -6,3 +6,7 @@ from .secret_key import (  # noqa: F401
 )
 from .secret_stores import ConfigStoreSecretStore, JsonFileSecretStore  # noqa: F401
 from .cli_secrets import CliScopedSecrets, CliSecrets, CliSecretsStatus  # noqa: F401
+from .secrets_command import CliSecretsCommandProcessor  # noqa: F401
+from .secrets_controller import (  # noqa: F401
+    SECRETS_ADMIN, SECRETS_READ, SECRETS_REVEAL, SECRETS_WRITE, CliSecretsApiOptions, create_secrets_router, secret_audit_entry,
+)
