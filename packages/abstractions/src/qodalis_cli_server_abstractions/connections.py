@@ -183,6 +183,8 @@ class CliConnectionUse:
     source: Optional[str] = None
     plugin: Optional[str] = None
     requires_restart: bool = False
+    #: The setting is empty and only falls back to this connection as the default of its kind: it does not name it, so it never blocks deleting the connection.
+    implicit: bool = False
 
     def to_json(self) -> dict[str, Any]:
         out: dict[str, Any] = {"kind": self.kind}
@@ -191,6 +193,8 @@ class CliConnectionUse:
                 out[name] = getattr(self, name)
         if self.requires_restart:
             out["requiresRestart"] = True
+        if self.implicit:
+            out["implicit"] = True
         return out
 
 

@@ -14,6 +14,7 @@ from fastapi import APIRouter
 from qodalis_cli_server_abstractions import CliPluginEntryInfo
 from qodalis_cli_server_abstractions.config import CliConfigConnectionDeclaration, CliConfigSettingDefinition, CliConfigValidation, add_config_hints
 from qodalis_cli_server_abstractions.connections import CliConnectionTesterResult, chosen_sql_name, scrub_connection_message
+from qodalis_cli_server_abstractions.connection_errors import connection_target, describe_connection_error, preflight_connection
 
 from .transport import RabbitEventTransport
 
@@ -77,7 +78,7 @@ def rabbitmq_connection_tester(driver: Any = None, load: Any = None) -> Any:
         except ImportError:
             return CliConnectionTesterResult(ok=False, message="the aio-pika package is not installed")
         except Exception as exc:  # noqa: BLE001 - a failure is a result
-            return CliConnectionTesterResult(ok=False, message=scrub_connection_message(resolved, str(exc) or type(exc).__name__))
+            return CliConnectionTesterResult(ok=False, message=scrub_connection_message(resolved, await preflight_connection(resolved) or describe_connection_error(exc, connection_target(resolved), 10)))
         finally:
             if connection is not None:
                 try:

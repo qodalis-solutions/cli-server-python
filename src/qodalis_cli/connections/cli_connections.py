@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import inspect
+import os
 import re
 import time
 from datetime import datetime, timezone
@@ -385,7 +386,19 @@ class CliConnections(ICliConnections):
         d = self._descriptor(type)
         settings = {**(with_field_defaults(d, plain) if d is not None else plain), **secret_values}
         connection_string = compose_connection_string(d, settings, self._data_dir) if d is not None else None
+        self._ensure_folder(type, settings, connection_string)
         return CliResolvedConnection(name=name, type=type, kind=kind, settings=settings, connection_string=connection_string or None)
+
+    def _ensure_folder(self, type: str, settings: dict[str, Any], connection_string: Optional[str]) -> None:  # noqa: A002
+        """A relative sqlite file lives under ``<dataDir>/connections/``: its folder (0700) exists before anything opens the file."""
+        file = settings.get("file")
+        if type != "sqlite" or not connection_string or not self._data_dir or not isinstance(file, str) or not file or os.path.isabs(file):
+            return
+        folder = os.path.dirname(connection_string)
+        try:
+            os.makedirs(folder, mode=0o700, exist_ok=True)
+        except OSError as err:
+            self._logger.warning(f"connections: could not create {folder}: {err}")
 
     # --- usage --------------------------------------------------------------------------------------------------------------------------------------
 
@@ -556,6 +569,8 @@ class CliConnections(ICliConnections):
                     raise CliConnectionError("exists", f"there is already a connection {input.name}") from err
                 raise
             self._stored[record.name] = record
+            # resolving makes the folder of a relative sqlite file
+            self._resolve_record(record.name)
             default_change = await self._default_after_create(record, input.default is True)
             self._changed(record.name, "created")
             if default_change:
@@ -603,6 +618,7 @@ class CliConnections(ICliConnections):
             await self._apply_ops(name, plan.ops)
             await self._store.put_item(nxt, existing.version)
             self._stored[name] = nxt
+            self._resolve_record(name)
             self._changed(name, "updated")
             restart = [u for u in self.used_by(name) if u.requires_restart] if patch else []
             return self._record_of(nxt), restart
@@ -616,7 +632,8 @@ class CliConnections(ICliConnections):
             existing = self._stored.get(name)
             if existing is None:
                 return False
-            uses = self.used_by(name)
+            # A setting that is empty and only falls back to the default does not name the connection: deleting it leaves that setting as it was before the connection existed
+            uses = [u for u in self.used_by(name) if not u.implicit]
             if uses and not force:
                 raise CliConnectionError("in_use", f"{name} is used by {len(uses)} setting(s) or source(s)", used_by=uses)
             vault = self._secrets

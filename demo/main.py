@@ -72,6 +72,13 @@ from qodalis_cli_data_explorer_mysql import MysqlDataExplorerProvider
 from qodalis_cli_data_explorer_mssql import MssqlDataExplorerProvider
 from qodalis_cli_data_explorer_redis import RedisDataExplorerProvider
 from qodalis_cli_data_explorer_elasticsearch import ElasticsearchDataExplorerProvider
+from qodalis_cli_data_explorer_sql import plugin as data_explorer_sql_plugin
+from qodalis_cli_data_explorer_postgres import plugin as data_explorer_postgres_plugin
+from qodalis_cli_data_explorer_mysql import plugin as data_explorer_mysql_plugin
+from qodalis_cli_data_explorer_mssql import plugin as data_explorer_mssql_plugin
+from qodalis_cli_data_explorer_mongo import plugin as data_explorer_mongo_plugin
+from qodalis_cli_data_explorer_redis import plugin as data_explorer_redis_plugin
+from qodalis_cli_data_explorer_elasticsearch import plugin as data_explorer_elasticsearch_plugin
 from qodalis_cli_server_abstractions import (
     DataExplorerLanguage,
     DataExplorerOutputFormat,
@@ -218,6 +225,11 @@ def create_demo_server():  # noqa: ANN201
             CliPermission(name="demo:read", description="Read the demo's public API", group="Demo"),
         ])
         builder.add_config_provider(demo_config)
+        # The data explorer provider plugins through their entry points: each brings its source type and tests the connections of its types, so the Console
+        # can add a source (and test a connection) of any of them. The sources the demo registers in code below stay.
+        for entry in (data_explorer_sql_plugin, data_explorer_postgres_plugin, data_explorer_mysql_plugin, data_explorer_mssql_plugin,
+                      data_explorer_mongo_plugin, data_explorer_redis_plugin, data_explorer_elasticsearch_plugin):
+            builder.add_plugin(entry)
         builder \
             .add_module(DemoModule()) \
             .add_processor(CliHttpCommandProcessor()) \

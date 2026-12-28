@@ -19,6 +19,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 from qodalis_cli_server_abstractions import CLI_PLUGIN_LOAD_ORDER, CliPluginEntryInfo
 from qodalis_cli_server_abstractions.config import CliConfigConnectionDeclaration, CliConfigSettingDefinition, CliConfigValidation, add_config_hints
 from qodalis_cli_server_abstractions.connections import CliConnectionTesterResult, CliResolvedConnection
+from qodalis_cli_server_abstractions.connection_errors import connection_target, describe_connection_error, preflight_connection
 
 from ._ado import mssql_connect_args
 from .builder import CliDatabasesBuilder
@@ -223,7 +224,8 @@ def sql_connection_tester(dialect: str, data_dir: str) -> Callable[[CliResolvedC
         except CliDriverMissingError as exc:
             return CliConnectionTesterResult(ok=False, message=f"the {exc.package_name} package is not installed")
         except Exception as exc:  # noqa: BLE001 - a failure is a result
-            return CliConnectionTesterResult(ok=False, message=scrub(str(exc) or type(exc).__name__))
+            # The driver's own error can be empty (a refused connection to localhost): when the host does not answer, say that
+            return CliConnectionTesterResult(ok=False, message=scrub(await preflight_connection(resolved) or describe_connection_error(exc, connection_target(resolved), 10)))
         finally:
             if opened is not None:
                 try:
