@@ -23,6 +23,7 @@ from .cli_job_scheduler import JOB_FILTERS, CliJobScheduler, BroadcastFn
 from .jobs_config_provider import create_jobs_config_provider
 from .cli_jobs_controller import create_cli_jobs_router
 from .in_memory_job_storage_provider import InMemoryJobStorageProvider
+from .choices import create_jobs_choices
 from .events import JOBS_EVENTS, JOB_DEFINITION_EVENTS
 
 
@@ -82,6 +83,8 @@ class CliJobsPlugin:
     scheduler: CliJobScheduler
     #: The Console's Jobs page, when the package carries its build (mounted with the plugin).
     console_pages: list[Any] = field(default_factory=list)
+    #: The choice provider ``jobs`` (registered by ``mount_plugin``).
+    choices: list[Any] = field(default_factory=list)
     #: The ``jobs`` config provider (history retention defaults), registered by ``mount_plugin``.
     config_providers: list[Any] = field(default_factory=list)
     #: The filters of ``/stats`` and ``/executions``, announced in ``/capabilities`` as ``jobs.filters`` when mounted.
@@ -415,6 +418,7 @@ class CliJobsBuilder:
         return CliJobsPlugin(
             prefix="/api/v1/qcli/jobs", router=router, scheduler=scheduler,
             console_pages=[page] if page else [],
+            choices=create_jobs_choices(lambda: scheduler),
             config_providers=[create_jobs_config_provider(scheduler).set_store(self._config_store)],
             definitions=definitions, sources=sources, flow_steps={"plugin": "jobs", "steps": create_jobs_flow_steps(scheduler)},
             module=JobsModule(CliJobsCommandProcessor(scheduler, definitions)),

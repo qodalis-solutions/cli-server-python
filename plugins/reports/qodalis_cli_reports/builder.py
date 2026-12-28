@@ -13,6 +13,7 @@ from fastapi import APIRouter
 
 from qodalis_cli_server_abstractions import CliModule, CliRoutePermission, ICliCommandProcessor
 
+from .choices import create_reports_choices
 from .console_page import reports_page
 from .definition_sources import (
     ConfigurationSource, DirectorySource, FilesSource, PackageSource, UrlSource, ATTENTION_SOURCE,
@@ -89,6 +90,8 @@ class CliReportsPlugin:
     route_permissions: List[Any] = field(default_factory=list)
     permissions: List[Dict[str, str]] = field(default_factory=list)
     console_pages: List[Any] = field(default_factory=list)
+    #: The choice providers ``reports`` and ``reports.formats`` (registered by ``mount_plugin``).
+    choices: List[Any] = field(default_factory=list)
     extra_routers: List[Any] = field(default_factory=list)
     public_cli_routes: List[str] = field(default_factory=list)
     _server: Any = field(default=None, repr=False)
@@ -436,6 +439,7 @@ class CliReportsBuilder:
             route_permissions=[CliRoutePermission(REPORTS_PREFIX, P.READ, P.READ)],
             permissions=[dict(p) for p in REPORTS_PERMISSION_ENTRIES],
             console_pages=[page] if page else [],
+            choices=create_reports_choices(lambda: service),
             extra_routers=[(REPORTS_FILES_PREFIX, create_files_router(service))],
             public_cli_routes=[f"{REPORTS_FILES_PREFIX}/*"],
         )

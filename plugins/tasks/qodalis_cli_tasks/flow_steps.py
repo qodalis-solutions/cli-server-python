@@ -131,19 +131,22 @@ def _present(value: Optional[str]) -> Optional[str]:
     return ((value or "").strip()) or None
 
 
-PROJECT = {"type": "string", "title": "Project", "description": "The key of the project (the flow must be a member of it)", "format": "task-project"}
-REF = {"type": "string", "title": "Task", "description": "The task, such as RB-42 (usually a template like {{ trigger.input.task.ref }})", "format": "task-ref"}
+PROJECT = {"type": "string", "title": "Project", "description": "The key of the project (the flow must be a member of it)", "format": "task-project", "choices": {"provider": "tasks.projects"}}
+REF = {"type": "string", "title": "Task", "description": "The task, such as RB-42 (usually a template like {{ trigger.input.task.ref }})", "format": "task-ref",
+       "choices": {"provider": "tasks.tasks", "paramsFrom": {"project": "project"}, "allowCustom": True}}
 DUE = {"type": "string", "title": "Due", "description": "A day (2026-12-30) or a word: today, tomorrow, a weekday, +3d, +2w", "format": "task-due"}
 START = {"type": "string", "title": "Start", "description": "A day or a word, as the due day", "format": "task-due"}
 PRIORITY = {"type": "string", "title": "Priority", "enum": list(PRIORITIES)}
 
 
 def _people(title: str) -> dict[str, Any]:
-    return {"type": "array", "title": title, "items": {"type": "string"}, "description": "Names or ids of accounts that can see the project", "format": "task-people"}
+    return {"type": "array", "title": title, "items": {"type": "string"}, "description": "Names or ids of accounts that can see the project", "format": "task-people",
+            "choices": {"provider": "tasks.people", "paramsFrom": {"project": "project"}, "allowCustom": True}}
 
 
 def _labels(title: str) -> dict[str, Any]:
-    return {"type": "array", "title": title, "items": {"type": "string"}, "description": "Names of labels of the project", "format": "task-labels"}
+    return {"type": "array", "title": title, "items": {"type": "string"}, "description": "Names of labels of the project", "format": "task-labels",
+            "choices": {"provider": "tasks.labels", "paramsFrom": {"project": "project"}, "allowCustom": True}}
 
 
 TASK_OUTPUT = {
@@ -231,7 +234,8 @@ def create_tasks_flow_steps(service: TasksService, actions: Optional[TasksAction
                 "project": PROJECT,
                 "title": {"type": "string", "title": "Title", "description": "At most 300 characters; a template is rendered"},
                 "description": {"type": "string", "title": "Description", "description": "Markdown; a template is rendered"},
-                "status": {"type": "string", "title": "Status", "description": "The name of a status of the project (default: the first todo status)", "format": "task-status"},
+                "status": {"type": "string", "title": "Status", "description": "The name of a status of the project (default: the first todo status)", "format": "task-status",
+                       "choices": {"provider": "tasks.statuses", "paramsFrom": {"project": "project"}, "allowCustom": True}},
                 "priority": PRIORITY,
                 "assignees": _people("Assignees"),
                 "labels": _labels("Labels"),
@@ -318,7 +322,8 @@ def create_tasks_flow_steps(service: TasksService, actions: Optional[TasksAction
         ports=["out"],
         config_schema={
             "type": "object",
-            "properties": {"ref": REF, "status": {"type": "string", "title": "Status", "description": "The name of a status of the task's project, matched ignoring case, spaces, dashes and underscores", "format": "task-status"}},
+            "properties": {"ref": REF, "status": {"type": "string", "title": "Status", "description": "The name of a status of the task's project, matched ignoring case, spaces, dashes and underscores", "format": "task-status",
+                       "choices": {"provider": "tasks.statuses", "paramsFrom": {"project": "project"}, "allowCustom": True}}},
             "required": ["ref", "status"],
         },
         output_schema=TASK_OUTPUT, required_permissions=[PERMISSION], execute=move_execute,
@@ -427,7 +432,8 @@ def create_tasks_flow_steps(service: TasksService, actions: Optional[TasksAction
             "type": "object",
             "properties": {
                 "ref": REF,
-                "status": {"type": "string", "title": "Until the status", "description": "A status name of the task's project; or leave it and choose a category", "format": "task-status"},
+                "status": {"type": "string", "title": "Until the status", "description": "A status name of the task's project; or leave it and choose a category", "format": "task-status",
+                       "choices": {"provider": "tasks.statuses", "paramsFrom": {"project": "project"}, "allowCustom": True}},
                 "category": {"type": "string", "title": "Or until the category", "enum": list(CATEGORIES), "default": "done"},
                 "timeout": {"type": "string", "title": "Give up after", "description": "A duration such as 30m, 2d (at most 30 days, by default 7); then the step leaves by timeout", "format": "duration"},
             },
@@ -506,8 +512,9 @@ def create_tasks_flow_steps(service: TasksService, actions: Optional[TasksAction
             "type": "object",
             "properties": {
                 "on": {"type": "array", "title": "On", "items": {"type": "string", "enum": ["created", "moved", "commented"]}, "description": "created, moved (a status change) and commented (a comment was added)"},
-                "project": {"type": "string", "title": "Project", "description": "The key of the project; the flow must be a member of it", "format": "task-project"},
-                "toStatus": {"type": "string", "title": "Moved to the status", "description": "For moved: a status name (ignoring case, spaces, dashes and underscores)", "format": "task-status"},
+                "project": {"type": "string", "title": "Project", "description": "The key of the project; the flow must be a member of it", "format": "task-project", "choices": {"provider": "tasks.projects"}},
+                "toStatus": {"type": "string", "title": "Moved to the status", "description": "For moved: a status name (ignoring case, spaces, dashes and underscores)", "format": "task-status",
+                       "choices": {"provider": "tasks.statuses", "paramsFrom": {"project": "project"}, "allowCustom": True}},
                 "toCategory": {"type": "string", "title": "Or to the category", "enum": list(CATEGORIES)},
             },
             "required": ["on", "project"],

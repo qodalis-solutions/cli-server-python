@@ -13,6 +13,7 @@ from fastapi import APIRouter
 
 from qodalis_cli_server_abstractions import CliModule, CliRoutePermission, ICliCommandProcessor
 
+from .choices import create_messaging_choices
 from .console_page import messaging_page
 from .controller import create_messaging_router
 from .memory_store import MemoryMessagingStore
@@ -92,6 +93,8 @@ class CliMessagingPlugin:
     route_permissions: list[CliRoutePermission] = field(default_factory=list)
     permissions: list[dict[str, str]] = field(default_factory=list)
     console_pages: list[Any] = field(default_factory=list)
+    #: The choice providers ``messaging.templates`` and ``messaging.channels`` (registered by ``mount_plugin``).
+    choices: list[Any] = field(default_factory=list)
     extra_routers: list[tuple[str, APIRouter]] = field(default_factory=list)
     public_cli_routes: list[str] = field(default_factory=list)
     startup: Optional[Callable[[], Any]] = field(default=None, repr=False)
@@ -418,6 +421,7 @@ class CliMessagingBuilder:
             permissions=[dict(p) for p in MESSAGING_PERMISSION_ENTRIES],
             console_pages=[page] if (page := messaging_page(self._console_dir)) else [],
             public_cli_routes=[f"{MESSAGING_PUBLIC_PREFIX}/*"],
+            choices=create_messaging_choices(lambda: service),
             _scheduler=None,
             dev_provider=self._dev_provider,
         )

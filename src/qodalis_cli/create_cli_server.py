@@ -152,7 +152,9 @@ from .connections import (
     create_connection_hook, create_connections_router, settings_using_connection,
 )
 from .secrets.log_redaction import install_log_redaction
-from .security import LiveCorsMiddleware, WebSocketOriginMiddleware, auth_can, get_auth_context, origin_allowed
+from .security import ANONYMOUS_ADMIN_PERMISSIONS, LiveCorsMiddleware, WebSocketOriginMiddleware, auth_can, get_auth_context, origin_allowed
+from .config.choices_controller import create_choices_router
+from qodalis_cli_server_abstractions.config import CliConfigCaller, cli_config_context
 from .shell_security import CliShellOptions, ShellAccessProvider, remote_address
 from .services.cli_prompt_streams import DEFAULT_PROMPT_TIMEOUT_SECONDS, CliPromptStreams
 from .services.cli_command_executor_service import command_auth, set_trust_proxy
@@ -1458,6 +1460,18 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
         # The cache: stats and keys need cache:read; values and clearing cache:manage (checked per route)
         app.include_router(create_cache_router(cache, audit=audit_event, copy=instance_id), prefix="/api/v1/qcli/cache")
 
+        # Choices for forms, parameters and filters: any signed-in caller; a provider with a permission answers an empty list without it
+        def choices_caller(request: Any) -> Any:
+            ctx = get_auth_context(request)
+            if ctx is None:
+                allowed = builder.anonymous_admin_allowed
+                return cli_config_context(None, "api", has_permission=lambda p: p not in ANONYMOUS_ADMIN_PERMISSIONS or bool(allowed()))
+            user = getattr(ctx, "user", None)
+            caller = CliConfigCaller(user_id=getattr(user, "id", None), user_name=getattr(user, "name", None), permissions=tuple(getattr(ctx, "permissions", None) or ()))
+            return cli_config_context(caller, "api", has_permission=lambda p: auth_can(ctx, p))
+
+        app.include_router(create_choices_router(lambda: builder.choices, choices_caller), prefix="/api/v1/qcli/choices")
+
         if opts.base_path != "/api/v1/qcli":
             app.include_router(router, prefix=opts.base_path)
 
@@ -1657,7 +1671,7 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
         # operations) and a command that says ``expose_to_mcp = False`` (the tasks plugin's ``todo``) by its own tools
         skip=lambda root: isinstance(root, CliConfigCommandProcessor) or getattr(root, "expose_to_mcp", True) is False,
     ))
-    _register_choice_providers(builder, mcp_tools, cache)
+    _register_choice_providers(builder, mcp_tools, cache, event_catalog)
     if mcp_options is not None and opts.cli_routes:
         mcp_tools.add_provider(NotificationsMcpToolProvider(notifications, notification_viewer), builtin=True)
         app.include_router(create_mcp_router(
@@ -1999,7 +2013,7 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
     return result
 
 
-def _register_choice_providers(builder: CliBuilder, mcp_tools: McpToolRegistry, cache: Any) -> None:
+def _register_choice_providers(builder: CliBuilder, mcp_tools: McpToolRegistry, cache: Any, event_catalog: Any) -> None:
     """The lists settings pick from, the core's (plugins add theirs with ``add_choice_provider``)."""
 
     def permissions(request: Any) -> list[CliConfigChoice]:
@@ -2019,7 +2033,22 @@ def _register_choice_providers(builder: CliBuilder, mcp_tools: McpToolRegistry, 
     def time_zones(request: Any) -> list[CliConfigChoice]:
         import zoneinfo
 
-        return [CliConfigChoice(value=name) for name in sorted(zoneinfo.available_timezones())]
+        names = sorted(zoneinfo.available_timezones())
+        # ``UTC`` is not always in the runtime's list
+        return [CliConfigChoice(value=name) for name in (names if "UTC" in names else ["UTC", *names])]
+
+    def event_types(request: Any) -> list[CliConfigChoice]:
+        """The event types a trigger, a publish step or a subscriber names: the catalog and the custom types, but not the internal ones; a type only holders
+        of its permission see is left out for the rest."""
+        caller = request.caller
+        out = []
+        for e in event_catalog.all():
+            if e.audience == "internal":
+                continue
+            if isinstance(e.audience, dict) and e.audience.get("permission") and caller is not None and not caller.has_permission(e.audience["permission"]):
+                continue
+            out.append(CliConfigChoice(value=e.type, group=e.source, **({"description": e.description} if e.description else {}), **({"badge": "custom"} if e.custom else {})))
+        return out
 
     async def shared_secrets(request: Any) -> list[CliConfigChoice]:
         secrets = builder.secrets
@@ -2035,6 +2064,7 @@ def _register_choice_providers(builder: CliBuilder, mcp_tools: McpToolRegistry, 
     builder.choices.add("mcp-tools", mcp_tool_names)
     builder.choices.add("cache-namespaces", cache_namespaces)
     builder.choices.add("time-zones", time_zones)
+    builder.choices.add("event-types", event_types)
     builder.choices.add("secrets", shared_secrets)
 
     def connection_choices(request: Any) -> list[CliConfigChoice]:
@@ -2043,6 +2073,12 @@ def _register_choice_providers(builder: CliBuilder, mcp_tools: McpToolRegistry, 
         if connections is None:
             return []
         params = request.params or {}
+        caller = request.caller
+        # Any one of connections:read, config:read or data:admin sees them all; a caller who may run SQL (databases:query) sees the SQL ones (kind=sql)
+        sees = caller is None or any(caller.has_permission(p) for p in ("connections:read", "config:read", "data:admin")) or (
+            params.get("kind") == "sql" and caller.has_permission("databases:query"))
+        if not sees:
+            return []
         types = [t.strip() for t in (params.get("types") or "").split(",") if t.strip()]
         titles = {t.id: t.title for t in connections.types()}
         return [

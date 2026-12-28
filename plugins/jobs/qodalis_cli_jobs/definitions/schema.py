@@ -37,13 +37,16 @@ _FLOW_KIND: dict[str, Any] = {
 def job_kinds(flows_installed: bool, steps: Optional[list[dict[str, Any]]] = None) -> list[dict[str, Any]]:
     """command, http, flow (``available`` only with the flows plugin) and, with it, every available step type of its registry that is an action: the port
     ``out`` (and ``error``), never a trigger or control step, and not ``action.command`` or ``action.http`` (they are the kinds ``command`` and ``http``)."""
-    kinds = [dict(_COMMAND_KIND), dict(_HTTP_KIND), {**_FLOW_KIND, "available": flows_installed}]
+    # The two kinds that send a value out of the process read ``secrets`` once the flows plugin is there
+    secrets = {"secrets": True} if flows_installed else {}
+    kinds = [{**_COMMAND_KIND, **secrets}, {**_HTTP_KIND, **secrets}, {**_FLOW_KIND, "available": flows_installed}]
     if flows_installed:
         for step in steps or []:
             if not step.get("available") or not is_action_kind(step["type"], step.get("ports") or []):
                 continue
             kinds.append({"type": step["type"], "title": step["title"], "group": step.get("group"), "requiredPermissions": list(step.get("requiredPermissions") or []),
-                          "configSchema": step["configSchema"], "available": True})
+                          "configSchema": step["configSchema"], "available": True,
+                          **({"secrets": True} if step.get("secrets") else {})})
     return kinds
 
 

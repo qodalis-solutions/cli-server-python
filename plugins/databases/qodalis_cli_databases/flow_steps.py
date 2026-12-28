@@ -196,10 +196,11 @@ async def run_read_only(session: Any, sql: str, values: list[Any], max_rows: Opt
 def create_databases_flow_steps(databases: Callable[[], Any]) -> list[FlowStepType]:
     async def execute(ctx: Any) -> Any:
         c = ctx.config
-        name = str(c.get("connection") or "")
-        db = databases().database(name)
+        name = str(c.get("connection") or "").strip()
+        # An empty name is the default SQL connection
+        db = databases().database(name or None)
         if db is None:
-            raise FlowStepError("config_error", f"unknown database: {name}")
+            raise FlowStepError("config_error", f"unknown database: {name}" if name else "unknown database: no default SQL connection")
         write = c.get("write") is True
         permissions = ctx.caller.permissions
 
@@ -243,10 +244,11 @@ def create_databases_flow_steps(databases: Callable[[], Any]) -> list[FlowStepTy
                     "statement, in a read-only transaction where the database has one) unless `write` is on.",
         ports=["out"], required_permissions=["databases:query"],
         config_schema={"type": "object", "properties": {
-            "connection": {"type": "string", "title": "Database", "description": "The database (its name)", "format": "database-connection"},
+            "connection": {"type": "string", "title": "Database", "description": "The database (its name); empty: the default SQL connection", "format": "database-connection",
+                           "choices": {"provider": "connections", "params": {"kind": "sql"}}},
             "sql": {"type": "string", "title": "SQL", "format": "multiline", "verbatim": True, "description": "One statement; @name marks a parameter. Not a template: values go in `parameters`, never into the text"},
             "parameters": {"type": "object", "title": "Parameters", "description": "Values by name, bound to @name (templates are rendered first)"},
             "maxRows": {"type": "integer", "title": "Most rows", "description": f"Rows kept (default {DEFAULT_MAX_ROWS}, at most {MAX_ROWS})", "default": DEFAULT_MAX_ROWS},
             "write": {"type": "boolean", "title": "Allow writing", "description": "Run a statement that changes data; needs databases:migrate", "default": False}},
-            "required": ["connection", "sql"]},
+            "required": ["sql"]},
         output_schema={"type": "object", "properties": {"rows": {"type": "array"}, "rowCount": {"type": "integer"}, "truncated": {"type": "boolean"}}}, execute=execute)]

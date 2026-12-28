@@ -36,7 +36,8 @@ def create_docker_flow_steps(service: Callable[[], Any]) -> list[FlowStepType]:
         description="Starts, stops or restarts a container. The plugin's rules apply: a protected, locked or hidden container, or a read-only plugin, fail the step.",
         ports=["out"], required_permissions=["docker:manage"],
         config_schema={"type": "object", "properties": {
-            "container": {"type": "string", "title": "Container", "description": "Its name or id", "format": "docker-container"},
+            "container": {"type": "string", "title": "Container", "description": "Its name or id", "format": "docker-container",
+                          "choices": {"provider": "docker.containers", "paramsFrom": {"host": "host"}, "allowCustom": True}},
             "action": {"type": "string", "title": "Action", "enum": list(ACTIONS), "default": "restart"},
-            "host": {"type": "string", "title": "Docker host", "description": "A host of the plugin (default: the local one)"}}, "required": ["container", "action"]},
+            "host": {"type": "string", "title": "Docker host", "description": "A host of the plugin (default: the local one)", "choices": {"provider": "docker.hosts"}}}, "required": ["container", "action"]},
         output_schema={"type": "object", "properties": {"state": {"type": "string"}}}, execute=execute)]

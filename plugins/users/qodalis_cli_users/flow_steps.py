@@ -60,8 +60,9 @@ def create_users_flow_steps(user_store: Callable[[], Any], group_store: Callable
         ports=["out"], required_permissions=["users:read"],
         config_schema={"type": "object", "properties": {
             "actors": {"type": "object", "title": "Who", "description": "users (ids or names), groups and permission",
-                       "properties": {"users": {"type": "array", "items": {"type": "string"}}, "groups": {"type": "array", "items": {"type": "string"}},
-                                      "permission": {"type": "string", "format": "permission"}}},
+                       "properties": {"users": {"type": "array", "items": {"type": "string"}, "choices": {"provider": "users", "allowCustom": True}},
+                                      "groups": {"type": "array", "items": {"type": "string"}, "choices": {"provider": "groups"}},
+                                      "permission": {"type": "string", "format": "permission", "choices": {"provider": "permissions", "allowCustom": True}}}},
             "title": {"type": "string", "title": "Title"}, "message": {"type": "string", "title": "Message", "format": "multiline"},
             "link": {"type": "string", "title": "Link", "description": "A Console path or an http(s) URL"}}, "required": ["actors", "title"]},
         output_schema={"type": "object", "properties": {"count": {"type": "integer"}}}, execute=execute)]
