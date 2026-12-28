@@ -48,12 +48,14 @@ class DataExplorerRunningRequests:
 
     def __init__(self) -> None:
         self._entries: dict[str, Callable[[], None]] = {}
+        #: Every running request by the source it reads, with or without an id (a removed source stops them).
+        self._by_source: dict[str, set[Callable[[], None]]] = {}
 
     @staticmethod
     def _key(request_id: str, caller: Any) -> str:
         return f"{owner_of(caller)}\u0000{request_id}"
 
-    def start(self, request_id: str | None, caller: Any, signal: asyncio.Event | None = None) -> DataExplorerRunningTicket:
+    def start(self, request_id: str | None, caller: Any, signal: asyncio.Event | None = None, source: str | None = None) -> DataExplorerRunningTicket:
         """Registers a request.  Without an id nothing is registered, but the ticket still has a signal that follows the
         caller's.  An id that the same owner already has running is refused (``error``) and replaces nothing."""
         child = asyncio.Event()
@@ -64,11 +66,19 @@ class DataExplorerRunningRequests:
         abort = child.set
         if key is not None:
             self._entries[key] = abort
+        if source:
+            self._by_source.setdefault(source, set()).add(abort)
 
         def done() -> None:
             unfollow()
             if key is not None and self._entries.get(key) is abort:
                 del self._entries[key]
+            if source:
+                aborts = self._by_source.get(source)
+                if aborts is not None:
+                    aborts.discard(abort)
+                    if not aborts:
+                        del self._by_source[source]
 
         return DataExplorerRunningTicket(child, done)
 
@@ -80,3 +90,10 @@ class DataExplorerRunningRequests:
             return False
         abort()
         return True
+
+    def cancel_source(self, source: str) -> int:
+        """Aborts every running request that reads the source (it was changed or removed); returns how many."""
+        aborts = list(self._by_source.get(source, ()))
+        for abort in aborts:
+            abort()
+        return len(aborts)

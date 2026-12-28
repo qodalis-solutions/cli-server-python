@@ -105,7 +105,7 @@ def _compact(value: Any) -> Any:
 #: The members of a source as ``GET /sources`` lists them (the others stay on the server).
 _SOURCE_KEYS = (
     "name", "description", "language", "dialect", "default_output_format", "templates", "parameters", "read_only", "can_export",
-    "kind", "terms", "capabilities", "max_rows", "masking",
+    "kind", "terms", "capabilities", "max_rows", "masking", "type", "origin",
 )
 
 
@@ -153,6 +153,8 @@ def create_data_explorer_router(
     *,
     caller: Optional[CallerResolver] = None,
     saved_queries: Optional[SavedQueriesOptions] = None,
+    source_types: Optional[Callable[[], list[Any]]] = None,
+    sources_admin: Optional[APIRouter] = None,
 ) -> APIRouter:
     """Create and return a FastAPI router with data-explorer endpoints (relative to the mount point).
 
@@ -235,6 +237,25 @@ def create_data_explorer_router(
         return json_response([source_to_wire(info) for info in registry.get_sources(who, extras)])
 
     router.add_api_route("/sources", get_sources, methods=["GET"])
+
+    async def get_source_types(request: Request) -> Response:
+        out: list[dict[str, Any]] = []
+        for t in (source_types() if source_types is not None else []):
+            info: dict[str, Any] = {"type": t.type, "title": t.title, "connectionTypes": list(t.connection_types), "language": t.language}
+            if t.dialect:
+                info["dialect"] = t.dialect
+            if t.kind:
+                info["kind"] = t.kind
+            if t.settings:
+                from qodalis_cli_server_abstractions.config.stored_config_provider import cli_config_setting_data
+
+                info["settings"] = [cli_config_setting_data(f) for f in t.settings]
+            out.append(info)
+        return json_response(out)
+
+    router.add_api_route("/source-types", get_source_types, methods=["GET"])
+    if sources_admin is not None:
+        router.include_router(sources_admin, prefix="/admin/sources")
 
     if saved_queries is not None:
         router.include_router(create_saved_queries_router(registry, saved_queries, caller), prefix="/saved-queries")

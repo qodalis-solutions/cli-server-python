@@ -184,6 +184,9 @@ class DataExplorerProviderOptions:
     relations: bool | None = None
     #: ``False`` switches the access capability off (the route answers ``not_supported``).
     access: bool | None = None
+    #: Set to ``"code"`` by a plugin that registers the source its host's code options described: the server then keeps it ``code`` instead of marking it
+    #: ``plugin``.  Not listed by ``GET /sources`` (the entry's ``origin`` is).
+    origin: Literal["code"] | None = None
 
 
 #: Why the server refused a data explorer query.

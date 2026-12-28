@@ -40,7 +40,7 @@ if TYPE_CHECKING:
 class _DataExplorerRegistration:
     """Internal holder for a provider + options pair."""
 
-    __slots__ = ("provider", "options")
+    __slots__ = ("provider", "options", "origin")
 
     def __init__(
         self,
@@ -49,6 +49,8 @@ class _DataExplorerRegistration:
     ) -> None:
         self.provider = provider
         self.options = options
+        #: Where the source comes from: ``code`` (default), or ``plugin`` when a plugin registered it from its own settings.
+        self.origin: str | None = options.origin
 
 
 def _permission_name(entry: Any) -> Any:
@@ -91,6 +93,8 @@ class CliBuilder:
         self._filesystem_options: FileSystemOptions | None = None
         self._file_storage_provider: IFileStorageProvider | None = None
         self._data_explorer_registrations: list[_DataExplorerRegistration] = []
+        self._data_explorer_source_types: list[Any] = []
+        self._data_explorer_forced = False
         self._installed_plugins: list[CliInstalledPlugin] = []
         self._console_extensions: list[CliConsoleExtension] = []
         self.add_installed_plugin(CORE_DISTRIBUTION)
@@ -562,6 +566,27 @@ class CliBuilder:
         self.add_installed_plugin(provider)
         return self
 
+    def add_data_explorer_source_type(self, type: Any) -> CliBuilder:  # noqa: A002
+        """Registers a data explorer source type: what a provider plugin brings so that sources made at run time (the Console, ``data sources add``) can be
+        opened on connections of its types.  The data explorer's routes are served as soon as one exists.  Raises ``ValueError`` when the id is taken."""
+        connection_types = getattr(type, "connection_types", None)
+        if not getattr(type, "type", None) or not callable(getattr(type, "create", None)) or not isinstance(connection_types, list) or not connection_types:
+            raise ValueError("a data explorer source type needs a type, connection_types and create")
+        if any(t.type == type.type for t in self._data_explorer_source_types):
+            raise ValueError(f"data explorer source type already registered: {type.type}")
+        self._data_explorer_source_types.append(type)
+        return self
+
+    @property
+    def data_explorer_source_types(self) -> list[Any]:
+        """The data explorer source types registered so far."""
+        return list(self._data_explorer_source_types)
+
+    def enable_data_explorer(self) -> CliBuilder:
+        """Serves the data explorer (its API, page and MCP tools) even before a source is added (a stored source, or a source type, is enough)."""
+        self._data_explorer_forced = True
+        return self
+
     @property
     def data_explorer_registrations(self) -> list[_DataExplorerRegistration]:
         """Return all registered data explorer provider registrations."""
@@ -571,7 +596,10 @@ class CliBuilder:
     def data_explorer_enabled(self) -> bool:
         """True when the data explorer is served: a source was added, or its plugin (``data-explorer``) is loaded,
         which serves its API (no sources yet) so the Console's page does not take it for missing."""
-        return bool(self._data_explorer_registrations) or self.plugin_services.has(DATA_EXPLORER_POLICY_SERVICE)
+        return (
+            bool(self._data_explorer_registrations) or bool(self._data_explorer_source_types) or self._data_explorer_forced
+            or self.plugin_services.has(DATA_EXPLORER_POLICY_SERVICE)
+        )
 
     @property
     def registry(self) -> CliCommandRegistry:

@@ -267,6 +267,10 @@ class CliServerOptions:
     #: live in the vault.  A dict: ``{"store", "file", "test_timeout_ms", "rate_limit"}``
     #: (``rate_limit``: ``{"max", "window_ms"}``, the limit of the test routes per caller, default 10 per minute).
     connections: dict[str, Any] | None = None
+    #: Data explorer sources made at run time (the Console, ``data sources add``).  Records go to ``file`` (default
+    #: ``<data_dir>/data-explorer/sources.json``) or, when the default settings store is a shared one, into it; ``store`` is a host's own.  A record names a
+    #: connection and holds no credential.  A dict: ``{"store", "file"}``.
+    data_explorer_sources: dict[str, Any] | None = None
     #: Names one deployment where copies share a Redis or a broker (letters, digits, ``-``, ``_``, at most 32; env ``QCLI_DEPLOYMENT_ID``).
     deployment_id: str | None = None
     #: ``False`` turns off FastAPI's own ``/docs``, ``/redoc`` and
@@ -1465,6 +1469,8 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
 
     # The filesystem API and the data explorer: wired at creation, and again once the server plugins installed at
     # runtime are loaded (one of them may set the storage or add sources)
+    #: The manager of the stored data explorer sources (made once the connections service exists) and the admin routes that read it.
+    source_manager: list[Any] = [None]
     wired: dict[str, Any] = {"fs": None, "fs_limits": None, "de_registry": None, "de_executor": None, "de_routed": False, "de_count": 0}
 
     def fs_storage_name() -> str:
@@ -1513,6 +1519,7 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
             if not builder.data_explorer_enabled:
                 return None
             from qodalis_cli_data_explorer import DataExplorerExecutor, DataExplorerRegistry
+            from qodalis_cli_data_explorer.data_explorer_registry import DataExplorerRegistryMeta
 
             wired["de_registry"] = DataExplorerRegistry()
             wired["de_registry"].schema_cache = cache.namespace("data-explorer", private=True)
@@ -1526,9 +1533,15 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
                 ),
             )
         # Sources added later (a plugin loaded at runtime) join the served registry
+        from qodalis_cli_data_explorer.data_explorer_registry import DataExplorerRegistryMeta
+
         for reg in registrations[wired["de_count"]:]:
-            wired["de_registry"].register(reg.provider, reg.options)
+            wired["de_registry"].register(reg.provider, reg.options, DataExplorerRegistryMeta(origin=reg.origin or "code"))
         wired["de_count"] = len(registrations)
+        # A plugin marks the sources it registered once its entry returned: the registry may have copied them before
+        for reg in registrations:
+            if reg.origin and reg.origin != "code":
+                wired["de_registry"].set_origin(reg.options.name, reg.origin)
         return wired["de_registry"], wired["de_executor"]
 
     def wire_data_explorer() -> None:
@@ -1539,6 +1552,21 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
 
         data_explorer_registry, data_explorer_executor = shared
         wired["de_routed"] = True
+        from qodalis_cli_data_explorer import DataExplorerSourcesRouterOptions, create_sources_admin_router
+
+        async def source_audit(request: Any, event: str, details: str) -> None:
+            sink = builder.audit_sink
+            if sink is not None:
+                import time
+
+                from qodalis_cli_server_abstractions.audit import AuditEntry
+
+                actor = getattr(getattr(get_auth_context(request), "user", None), "name", None) or "anonymous"
+                await sink(AuditEntry(event=event, username=actor, details=details, actor=actor, timestamp=int(time.time() * 1000)))
+
+        sources_admin = create_sources_admin_router(DataExplorerSourcesRouterOptions(
+            manager=lambda: source_manager[0], can=lambda request, permission: connections_can(request, permission), audit=source_audit,
+        ))
         # The ``data`` command comes with the data explorer: no setup of its own
         if registry.find_processor("data") is None:
             from qodalis_cli_data_explorer.data_command import DataCommandProcessor
@@ -1559,6 +1587,8 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
             # The plugin entry shares the store; it is read per request (the plugin may load after the routes are made).
             # The saved queries' audit entries go through the same sink as the queries'.
             saved_queries=saved_queries_options,
+            source_types=lambda: builder.data_explorer_source_types,
+            sources_admin=sources_admin,
         )
         if opts.cli_routes:
             app.include_router(data_explorer_router, prefix="/api/qcli/data-explorer")
@@ -1711,9 +1741,16 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
         if page is not None:
             result.add_console_page(page)
 
-    def after_plugins_loaded() -> None:
+    async def after_plugins_loaded() -> None:
         """Wires what the plugins loaded at runtime set on the builder: the filesystem API (with its config provider
-        and page) and the data explorer (its new sources)."""
+        and page) and the data explorer (its new sources).  The stored sources open first, once the provider plugins registered their
+        source types (and again after a plugin installed later)."""
+        manager = source_manager[0]
+        if manager is not None:
+            try:
+                await manager.start()
+            except Exception as err:  # noqa: BLE001
+                logging.getLogger("qcli.data-explorer").warning(f"the stored data sources were not opened: {err}")
         if not opts.cli_routes:
             return
         before = list(app.router.routes)
@@ -1879,6 +1916,49 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
             app.include_router(create_connections_router(connections_api[0]), prefix="/api/v1/qcli/connections")
             late_routes.extend(r for r in app.router.routes if r not in before_connections)
             _routes_first(app, late_routes)
+
+        # Data explorer sources made at run time: records name a connection, the provider plugins' source types open them
+        try:
+            from qodalis_cli_data_explorer import ConfigStoreDataExplorerSourceStore, DataExplorerSourceManager, JsonFileDataExplorerSourceStore
+            from qodalis_cli_server_abstractions.data_explorer_sources import DATA_EXPLORER_SOURCES_SERVICE
+        except ImportError:  # pragma: no cover - the data explorer package is optional
+            return
+        source_options = opts.data_explorer_sources or {}
+        source_store = source_options.get("store") or (
+            ConfigStoreDataExplorerSourceStore(registry.default_store) if shared_store else JsonFileDataExplorerSourceStore(
+                source_options.get("file") or os.path.join(resolve_data_dir(opts.data_dir), "data-explorer", "sources.json"),
+                logging.getLogger("qcli.data-explorer"))
+        )
+
+        def source_registry() -> Any:
+            builder.enable_data_explorer()
+            shared = shared_data_explorer()
+            return shared[0]
+
+        def cancel_running(source: str) -> None:
+            executor = wired["de_executor"]
+            if executor is not None:
+                executor.running.cancel_source(source)
+
+        manager = DataExplorerSourceManager(
+            registry=source_registry, store=source_store, connections=connections, types=lambda: builder.data_explorer_source_types,
+            policy=lambda: builder.plugin_services.get(DATA_EXPLORER_POLICY_SERVICE), cancel_running=cancel_running, logger=logging.getLogger("qcli.data-explorer"),
+        )
+        source_manager[0] = manager
+        restart.on_shutdown("data-explorer sources", manager.stop)
+        builder.plugin_services.set(DATA_EXPLORER_SOURCES_SERVICE, manager)
+
+        def data_source_choices(request: Any) -> list[CliConfigChoice]:
+            """The sources a person may pick (for a setting, a flow step or a report): those of the explorer the caller may query or manage."""
+            caller = request.caller
+            if caller is not None and not (caller.has_permission("data:admin") or caller.has_permission("data:query")):
+                return []
+            return [
+                CliConfigChoice(value=s.name, description=s.description or None, badge=s.type or None, disabled=True if s.state == "error" else None)
+                for s in manager.list()["items"]
+            ]
+
+        builder.choices.add("data-sources", data_source_choices)
 
     builder.server_plugins.attach(CliServerPluginsHost(core_stores_settled=core_stores_settled, 
         builder=builder, config=builder.config, event_bus=event_bus, restart=restart,

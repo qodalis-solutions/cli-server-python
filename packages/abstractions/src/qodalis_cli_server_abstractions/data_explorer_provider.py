@@ -58,6 +58,11 @@ class IDataExplorerProvider(abc.ABC):
         quotes (ANSI)."""
         return '"' + name.replace('"', '""') + '"'
 
+    async def dispose_async(self) -> None:
+        """Closes what the provider holds open (pools, clients, worker threads).  Called when its source is changed or removed and when the server shuts
+        down; a later call may open them again.  Default: nothing is held."""
+        return None
+
     @abc.abstractmethod
     async def execute_async(
         self, context: DataExplorerExecutionContext

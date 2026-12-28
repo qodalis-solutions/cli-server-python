@@ -234,7 +234,7 @@ class DataExplorerExecutor:
             return await self._refuse(
                 req, options, caller, f"Too many queries: at most {max_queries} per {window:g} s", "rate_limited", run.origin,
             )
-        ticket = self.running.start(req.request_id, caller, run.signal)
+        ticket = self.running.start(req.request_id, caller, run.signal, req.source)
         if ticket.error:
             return await self._refuse(req, options, caller, ticket.error, "duplicate_request", run.origin)
         try:
