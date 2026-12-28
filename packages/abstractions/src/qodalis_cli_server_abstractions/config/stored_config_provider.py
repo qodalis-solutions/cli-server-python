@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import re
 from dataclasses import dataclass, field
@@ -405,6 +406,28 @@ class CliStoredConfigProvider(ICliConfigProvider, ICliConfigWriter):
         if section is not None and section.allow_custom_keys and stored is not None and key in stored:
             return clone_cli_config_value(stored[key])
         return None
+
+    def legacy_value(self, key: str) -> CliConfigValue:
+        """What a setting this version no longer has held under its old key and the upgrade step could not convert yet (a failed step leaves it
+        stored): a plugin falls back to it for the run.  ``None`` once converted or when there was none."""
+        legacy = getattr(self, "_legacy", None) or {}
+        return clone_cli_config_value(legacy[key]) if key in legacy else None
+
+    def set_legacy_values(self, values: Mapping[str, CliConfigValue]) -> "CliStoredConfigProvider":
+        """Set by the server's upgrade step: the old values still stored (``{}`` once converted)."""
+        self._legacy = dict(values)
+        return self
+
+    def set_runtime_default(self, section_id: str, key: str, value: CliConfigValue) -> "CliStoredConfigProvider":
+        """The default of a setting for this run only (nothing is stored): the old code options a plugin turned into a code connection."""
+        section = self._section(section_id)
+        index = next((i for i, s in enumerate(section.settings) if s.key == key), None) if section else None
+        if section is not None and index is not None:
+            # copies, so a definition the plugin shares between servers is not changed
+            settings = list(section.settings)
+            settings[index] = dataclasses.replace(settings[index], default=value, source="code")
+            self._sections[self._sections.index(section)] = dataclasses.replace(section, settings=settings)
+        return self
 
     def origin(self, section_id: str, key: str) -> Optional[str]:
         """Who decided a setting's effective value: ``setting`` (stored), ``code`` (its default comes from the host's
