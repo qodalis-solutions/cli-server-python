@@ -76,6 +76,7 @@ from .services.link_service import (
 )
 from .services.api_token_manager import ApiTokenManager
 from .services.users_service import UsersService
+from .choices import create_users_choices
 from .stores.invalidating import invalidating_api_token_store, invalidating_group_store, invalidating_session_store, invalidating_user_store
 from .stores.in_memory_api_token_store import InMemoryApiTokenStore
 from .stores.in_memory_credential_store import InMemoryCredentialStore
@@ -234,6 +235,8 @@ class CliUsersPlugin:
     #: The Console's Users, Account and API tokens pages, when the package carries their builds (not in
     #: guard-only mode).
     console_pages: list = field(default_factory=list)
+    #: The choice providers ``groups`` and ``users`` (registered by ``mount_plugin``).
+    choices: list = field(default_factory=list)
     #: The ``users`` config provider (sessions, lockout, passwords), registered by ``mount_plugin``.
     config_providers: list = field(default_factory=list)
     _link_limiter: Optional[LinkRateLimiter] = field(default=None, repr=False)
@@ -908,6 +911,7 @@ class CliUsersBuilder:
             audit_plugin=audit_plugin,
             api_tokens=ApiTokenManager(auth_service),
             guard_only=self._guard_only,
+            choices=create_users_choices(auth_service.user_store, auth_service.group_store),
             config_providers=[create_users_config_provider(auth_service, UsersConfigFacts(
                 protect_server=self._protect_server and not self._guard_only,
                 sign_in="guard-only" if self._guard_only else "external" if self._auth_adapter is not None else "users",

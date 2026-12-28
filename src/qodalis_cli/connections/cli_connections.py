@@ -438,7 +438,7 @@ class CliConnections(ICliConnections):
         settings: dict[str, Any] = dict(existing.settings) if existing is not None else {}
         secrets: dict[str, dict[str, Any]] = {k: dict(v) for k, v in existing.secrets.items()} if existing is not None else {}
         ops: list[tuple] = []
-        for key, raw in (patch or {}).items():
+        for key, raw in ((d.normalize(dict(patch or {})) if d.normalize else patch) or {}).items():
             f = next((x for x in d.fields if x.key == key), None)
             if f is None:
                 errors[key] = "unknown field"
@@ -674,7 +674,7 @@ class CliConnections(ICliConnections):
         plain: dict[str, Any] = {}
         secrets: dict[str, Any] = {}
         if not opaque:
-            for key, value in (settings or {}).items():
+            for key, value in ((d.normalize(dict(settings or {})) if d is not None and d.normalize else settings) or {}).items():
                 if value is None or value == "":
                     continue
                 if key in secret_keys or is_cli_config_secret_ref(value):

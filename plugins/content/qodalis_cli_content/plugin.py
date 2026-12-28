@@ -8,7 +8,7 @@ from __future__ import annotations
 from typing import Any
 
 from qodalis_cli_server_abstractions import CliPluginEntryInfo
-from qodalis_cli_server_abstractions.config import CliConfigConnectionDeclaration, CliConfigSettingDefinition, CliConfigValidation
+from qodalis_cli_server_abstractions.config import CliConfigConnectionDeclaration, CliConfigSettingDefinition, CliConfigValidation, add_config_hints
 from qodalis_cli_server_abstractions.connections import chosen_sql_name
 
 from .builder import CliContentBuilder
@@ -21,7 +21,7 @@ plugin = CliPluginEntryInfo(
 )
 
 
-def settings() -> list[CliConfigSettingDefinition]:
+def _settings() -> list[CliConfigSettingDefinition]:
     """Its settings (code options of the same keys are their defaults; ``store``, ``sources``, ``fetcher`` from code)."""
     restart = {"requires_restart": True}
     return [
@@ -41,6 +41,15 @@ def settings() -> list[CliConfigSettingDefinition]:
         CliConfigSettingDefinition(key="feedDescription", label="Feed description", description="The RSS channel description (default: the title)",
                                    type="string", default="", validation=CliConfigValidation(max=500), **restart),
     ]
+
+
+def settings() -> list[CliConfigSettingDefinition]:
+    """The settings with the hints of the form: groups, units, placeholders, visibility and choices (keys, defaults and stored values unchanged)."""
+    return add_config_hints(_settings(), {
+        "publicBaseUrl": {"placeholder": "https://example.com/blog"},
+        "publicApiBaseUrl": {"placeholder": "https://api.example.com"},
+        "cacheSeconds": {"unit": "seconds"},
+    })
 
 
 def legacy_settings() -> list[CliConfigSettingDefinition]:

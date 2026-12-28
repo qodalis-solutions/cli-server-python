@@ -62,11 +62,16 @@ class CliConfigChoicesDeclaration:
     params: Optional[dict[str, Any]] = None
     #: The list is a suggestion: a value that is not in it is accepted (patterns and names that do not exist yet).
     allow_custom: bool = False
+    #: For a flow step input, a job input or a parameter: takes a provider parameter from another input of the same form (``{"project": "project"}``:
+    #: the provider's ``project`` is what the input ``project`` holds).  The client resolves it; the server only carries it.
+    params_from: Optional[dict[str, str]] = None
 
     def to_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {"provider": self.provider}
         if self.params:
             out["params"] = dict(self.params)
+        if self.params_from:
+            out["paramsFrom"] = dict(self.params_from)
         if self.allow_custom:
             out["allowCustom"] = True
         return out
@@ -76,9 +81,11 @@ class CliConfigChoicesDeclaration:
         if value is None or isinstance(value, CliConfigChoicesDeclaration):
             return value
         if isinstance(value, Mapping):
+            params_from = value.get("params_from", value.get("paramsFrom"))
             return CliConfigChoicesDeclaration(
                 provider=value["provider"], params=dict(value["params"]) if value.get("params") else None,
                 allow_custom=bool(value.get("allow_custom", value.get("allowCustom", False))),
+                params_from=dict(params_from) if params_from else None,
             )
         raise TypeError(f"invalid choices declaration: {value!r}")
 
@@ -99,6 +106,40 @@ CliConfigChoiceProvider = Callable[[CliConfigChoiceRequest], Union[list[Any], Aw
 
 
 @dataclass
+class CliChoiceProviderOptions:
+    """How a provider is registered."""
+
+    #: The caller must hold any one of these permissions; without it the answer is an empty list (not an error), so a form degrades to free text.
+    permission: Union[str, list[str], None] = None
+    #: Replaces a provider of the same id (a plugin that starts again).
+    replace: bool = False
+
+    @staticmethod
+    def of(value: Any) -> "CliChoiceProviderOptions":
+        if value is None:
+            return CliChoiceProviderOptions()
+        if isinstance(value, CliChoiceProviderOptions):
+            return value
+        if isinstance(value, Mapping):
+            return CliChoiceProviderOptions(permission=value.get("permission"), replace=bool(value.get("replace", False)))
+        raise TypeError(f"invalid choice provider options: {value!r}")
+
+    @property
+    def permissions(self) -> list[str]:
+        """The permissions as a list (empty: a signed-in caller is enough)."""
+        raw = self.permission if isinstance(self.permission, list) else [self.permission] if self.permission else []
+        return [p for p in raw if isinstance(p, str) and p]
+
+
+@dataclass
+class CliChoiceRegistration(CliChoiceProviderOptions):
+    """A provider a plugin brings: registered when the plugin is mounted (a ``choices`` list on the plugin result)."""
+
+    id: str = ""
+    provider: Optional[CliConfigChoiceProvider] = None
+
+
+@dataclass
 class CliConfigVisibleWhen:
     """A setting that is shown only while another setting of the same section has a value (a hidden setting is not required and keeps its stored value)."""
 
@@ -108,6 +149,10 @@ class CliConfigVisibleWhen:
     #: ``in`` in the JSON.
     in_: Optional[list[Any]] = None
     not_empty: Optional[bool] = None
+    #: The text starts with one of these (``tcp://``, ``https://``).  A Console that does not know it shows the setting whenever the other conditions hold.
+    starts_with: Optional[list[str]] = None
+    #: Holds when any one of these holds (each on its own setting): for a setting several others switch on.  A Console that does not know it shows the setting.
+    any_of: Optional[list["CliConfigVisibleWhen"]] = None
 
     def to_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {"key": self.key}
@@ -117,6 +162,10 @@ class CliConfigVisibleWhen:
             out["in"] = list(self.in_)
         if self.not_empty is not None:
             out["notEmpty"] = self.not_empty
+        if self.starts_with is not None:
+            out["startsWith"] = list(self.starts_with)
+        if self.any_of is not None:
+            out["anyOf"] = [c.to_dict() for c in self.any_of]
         return out
 
     @staticmethod
@@ -126,25 +175,39 @@ class CliConfigVisibleWhen:
         if isinstance(value, Mapping):
             in_ = value.get("in", value.get("in_"))
             not_empty = value.get("notEmpty", value.get("not_empty"))
+            starts_with = value.get("startsWith", value.get("starts_with"))
+            any_of = value.get("anyOf", value.get("any_of"))
             return CliConfigVisibleWhen(
                 key=value["key"], equals=value["equals"] if "equals" in value else _UNSET,
                 in_=list(in_) if in_ is not None else None, not_empty=not_empty,
+                starts_with=list(starts_with) if starts_with is not None else None,
+                any_of=[CliConfigVisibleWhen.of(c) for c in any_of] if any_of is not None else None,
             )
         raise TypeError(f"invalid visible_when: {value!r}")
 
     def holds(self, value: Any) -> bool:
-        """Whether the condition holds for the current value of the other setting (``None`` when it has none)."""
-        if self.equals is not _UNSET and not _same(value, self.equals):
-            return False
-        if self.in_ is not None and not any(_same(value, v) for v in self.in_):
-            return False
-        if self.not_empty is True and (value is None or value == "" or (isinstance(value, list) and len(value) == 0)):
-            return False
-        return True
+        """Whether the condition on ``key`` holds for the current value of that setting (``None`` when it has none); ``any_of`` needs :func:`cli_config_condition_holds`."""
+        return cli_config_condition_holds(self, lambda _key: value)
 
 
 def _same(a: Any, b: Any) -> bool:
     return isinstance(a, bool) == isinstance(b, bool) and a == b
+
+
+def cli_config_condition_holds(when: CliConfigVisibleWhen, value_of: Callable[[str], Any]) -> bool:
+    """Whether a ``visible_when`` condition holds, given the value of a setting of the section (``value_of(key)``, ``None`` when it has none)."""
+    value = value_of(when.key)
+    if when.equals is not _UNSET and not _same(value, when.equals):
+        return False
+    if when.in_ is not None and not any(_same(value, v) for v in when.in_):
+        return False
+    if when.not_empty is True and (value is None or value == "" or (isinstance(value, list) and len(value) == 0)):
+        return False
+    if when.starts_with is not None and not (isinstance(value, str) and any(value.startswith(prefix) for prefix in when.starts_with)):
+        return False
+    if when.any_of is not None and not any(cli_config_condition_holds(c, value_of) for c in when.any_of):
+        return False
+    return True
 
 
 @dataclass
@@ -220,3 +283,25 @@ class CliConfigConnectionHook(Protocol):
 
     def resolve(self, declaration: CliConfigConnectionDeclaration, value: str) -> Optional[dict[str, Any]]:
         """What the stored value stands for (``''`` is the default of the kind, ``none`` nothing): ``{name, type, isDefault}`` or ``None``."""
+
+
+#: The hints a form takes besides the setting itself: how it is drawn and where its choices come from (never the key, type, default or meaning).
+CLI_CONFIG_HINT_FIELDS = (
+    "label", "description", "placeholder", "unit", "group", "advanced", "visible_when", "choices", "items", "editor", "validate",
+)
+
+
+def add_config_hints(settings: list[Any], hints: Mapping[str, Mapping[str, Any]]) -> list[Any]:
+    """Adds form hints to the settings of a plugin, in place and by key (so the definitions stay as they were and the hints read as one table).  Raises
+    ``ValueError`` on a key the settings do not have or on a member that is not a hint, so a typo or a renamed setting fails at load."""
+    for key, hint in hints.items():
+        setting = next((s for s in settings if s.key == key), None)
+        if setting is None:
+            raise ValueError(f"no setting {key} to add hints to")
+        for name, value in hint.items():
+            if name not in CLI_CONFIG_HINT_FIELDS:
+                raise ValueError(f"{name} is not a form hint (setting {key})")
+            setattr(setting, name, value)
+        # normalise what the dataclass turns into objects (a mapping given as a hint)
+        setting.__post_init__()
+    return settings

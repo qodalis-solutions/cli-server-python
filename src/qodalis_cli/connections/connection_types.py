@@ -6,8 +6,9 @@ the URL and path forms as they are; the ``data-explorer-mssql`` plugin reads the
 from __future__ import annotations
 
 import os
+import re
 from typing import Any, Optional
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 from qodalis_cli_server_abstractions.config import CliConfigSettingDefinition, CliConfigValidation
 from qodalis_cli_server_abstractions.connections import CliConnectionTypeDescriptor
@@ -102,6 +103,53 @@ def _elasticsearch(s: dict[str, Any], data_dir: Optional[str] = None) -> Optiona
     return _text(s.get("node")) or None
 
 
+_URL_CREDENTIALS = re.compile(r"^([A-Za-z][A-Za-z0-9+.-]*://)([^/?#]*)(.*)$", re.DOTALL)
+
+
+def split_url_credentials(url: str) -> dict[str, str]:
+    """A URL split into the user name and password of its ``user:password@`` and the URL without them (text is cut, nothing else of the URL is touched):
+    ``{"url", "username"?, "password"?}``."""
+    match = _URL_CREDENTIALS.match(url)
+    if match is None:
+        return {"url": url}
+    at = match.group(2).rfind("@")
+    if at < 0:
+        return {"url": url}
+    info = match.group(2)[:at]
+
+    def decode(value: str) -> str:
+        try:
+            return unquote(value, errors="strict")
+        except UnicodeDecodeError:
+            return value
+
+    colon = info.find(":")
+    username = decode(info if colon < 0 else info[:colon])
+    password = "" if colon < 0 else decode(info[colon + 1:])
+    out = {"url": f"{match.group(1)}{match.group(2)[at + 1:]}{match.group(3)}"}
+    if username:
+        out["username"] = username
+    if password:
+        out["password"] = password
+    return out
+
+
+def _elasticsearch_normalize(patch: dict[str, Any]) -> dict[str, Any]:
+    """``https://user:password@host`` in the node: the credentials go to the fields (the password is kept in the vault), the node keeps no secret."""
+    node = patch.get("node")
+    if not isinstance(node, str):
+        return patch
+    split = split_url_credentials(node)
+    if split["url"] == node:
+        return patch
+    out = {**patch, "node": split["url"]}
+    if "username" in split and patch.get("username") in (None, ""):
+        out["username"] = split["username"]
+    if "password" in split and patch.get("password") in (None, ""):
+        out["password"] = split["password"]
+    return out
+
+
 def _rabbitmq(s: dict[str, Any], data_dir: Optional[str] = None) -> str:
     scheme = "amqps" if s.get("tls") is True else "amqp"
     return f"{scheme}://{_user_info(_text(s.get('username')), _text(s.get('password')))}{_host_port(s)}/{enc(_text(s.get('vhost')) or '/')}"
@@ -174,7 +222,7 @@ def builtin_connection_types() -> list[CliConnectionTypeDescriptor]:
             ],
         ),
         CliConnectionTypeDescriptor(
-            id="elasticsearch", title="Elasticsearch", kind="elasticsearch", default_port=9200, compose=_elasticsearch,
+            id="elasticsearch", title="Elasticsearch", kind="elasticsearch", default_port=9200, compose=_elasticsearch, normalize=_elasticsearch_normalize,
             fields=[
                 _field("node", "Node", "url", validation=CliConfigValidation(required=True), placeholder="https://es.example.com:9200"),
                 _field("username", "User name", "string"),

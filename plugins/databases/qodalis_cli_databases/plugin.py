@@ -17,7 +17,7 @@ from typing import Any, Callable
 from urllib.parse import parse_qs, unquote, urlparse
 
 from qodalis_cli_server_abstractions import CLI_PLUGIN_LOAD_ORDER, CliPluginEntryInfo
-from qodalis_cli_server_abstractions.config import CliConfigConnectionDeclaration, CliConfigSettingDefinition, CliConfigValidation
+from qodalis_cli_server_abstractions.config import CliConfigConnectionDeclaration, CliConfigSettingDefinition, CliConfigValidation, add_config_hints
 from qodalis_cli_server_abstractions.connections import CliConnectionTesterResult, CliResolvedConnection
 
 from ._ado import mssql_connect_args
@@ -36,7 +36,7 @@ order = CLI_PLUGIN_LOAD_ORDER.CORE
 DIALECTS = ["postgres", "mysql", "mssql", "sqlite"]
 
 
-def settings() -> list[CliConfigSettingDefinition]:
+def _settings() -> list[CliConfigSettingDefinition]:
     """The settings of a server with connections (code options of the same keys are their defaults; ``configure`` and ``audit_store`` are read from code only)."""
     restart = {"requires_restart": True}
     return [
@@ -53,6 +53,13 @@ def settings() -> list[CliConfigSettingDefinition]:
         CliConfigSettingDefinition(key="applyOnStartup", label="Apply on startup", description="Pending migrations run when the server starts",
                                    type="boolean", default=False, **restart),
     ]
+
+
+def settings() -> list[CliConfigSettingDefinition]:
+    """The settings with the hints of the form: groups, units, placeholders, visibility and choices (keys, defaults and stored values unchanged)."""
+    return add_config_hints(_settings(), {
+        "migrationsFolder": {"placeholder": "migrations"},
+    })
 
 
 def legacy_settings() -> list[CliConfigSettingDefinition]:

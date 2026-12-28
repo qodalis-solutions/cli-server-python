@@ -12,7 +12,7 @@ import secrets
 from typing import Any
 
 from qodalis_cli_server_abstractions import CliPluginEntryInfo
-from qodalis_cli_server_abstractions.config import CliConfigConnectionDeclaration, CliConfigSettingDefinition, CliConfigValidation
+from qodalis_cli_server_abstractions.config import CliConfigConnectionDeclaration, CliConfigSettingDefinition, CliConfigValidation, add_config_hints
 from qodalis_cli_server_abstractions.connections import chosen_sql_name
 
 from .builder import REPORTS_DEFINITIONS_PREFIX, REPORTS_PROVIDERS_PREFIX, REPORTS_SOURCES_PREFIX, CliReportsBuilder
@@ -29,7 +29,7 @@ plugin = CliPluginEntryInfo(
 order = 70
 
 
-def settings() -> list[CliConfigSettingDefinition]:
+def _settings() -> list[CliConfigSettingDefinition]:
     """Its settings (code options of the same keys are their defaults)."""
     return [
         CliConfigSettingDefinition(key="database", label="Database", type="connection", requires_restart=True,
@@ -56,6 +56,26 @@ def settings() -> list[CliConfigSettingDefinition]:
         CliConfigSettingDefinition(key="linkSecret", label="Link secret", description="HMAC key of download links; empty: generated once and kept in the reports database (shared by an API and its workers), or in the plugin state with the in-memory store",
                                    type="string", default="", sensitive=True, validation=CliConfigValidation(max=200)),
     ]
+
+
+def settings() -> list[CliConfigSettingDefinition]:
+    """The settings with the hints of the form: groups, units, placeholders, visibility and choices (keys, defaults and stored values unchanged)."""
+    return add_config_hints(_settings(), {
+        "database": {"group": "Storage"},
+        "maxRows": {"group": "Storage", "unit": "rows"},
+        "timeoutSeconds": {"group": "Storage", "unit": "seconds"},
+        "runRetentionDays": {"group": "Storage", "unit": "days"},
+        "filesDir": {"group": "Storage", "placeholder": "/var/data/reports"},
+        "definitionFiles": {"group": "Definitions", "placeholder": "reports/*.json"},
+        "definitionDirectory": {"group": "Definitions", "placeholder": "reports"},
+        "definitionUrls": {"group": "Definitions", "placeholder": "https://example.com/reports/sales.json"},
+        "definitionUrlToken": {"group": "Definitions", "visible_when": {"key": "definitionUrls", "notEmpty": True}},
+        "definitionMode": {
+            "group": "Definitions",
+            "visible_when": {"key": "definitionFiles", "anyOf": [{"key": "definitionFiles", "notEmpty": True}, {"key": "definitionDirectory", "notEmpty": True}, {"key": "definitionUrls", "notEmpty": True}]},
+        },
+        "linkSecret": {"group": "Links"},
+    })
 
 
 def legacy_settings() -> list[CliConfigSettingDefinition]:

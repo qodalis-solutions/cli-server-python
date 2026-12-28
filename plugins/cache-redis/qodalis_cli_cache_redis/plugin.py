@@ -14,7 +14,7 @@ from fastapi import APIRouter
 
 from qodalis_cli_server_abstractions import CliPluginEntryInfo
 from qodalis_cli_server_abstractions.cache import MemoryCacheStore
-from qodalis_cli_server_abstractions.config import CliConfigConnectionDeclaration, CliConfigSettingDefinition, CliConfigValidation
+from qodalis_cli_server_abstractions.config import CliConfigConnectionDeclaration, CliConfigSettingDefinition, CliConfigValidation, add_config_hints
 from qodalis_cli_server_abstractions.connections import CliConnectionTesterResult, scrub_connection_message
 
 from .hybrid_store import HYBRID_FRONT_ENTRIES, HybridCacheStore
@@ -28,7 +28,7 @@ order = 40
 CACHE_EVENTS: list[Any] = []
 
 
-def settings() -> list[CliConfigSettingDefinition]:
+def _settings() -> list[CliConfigSettingDefinition]:
     restart = {"requires_restart": True}
     return [
         CliConfigSettingDefinition(key="connection", label="Redis", type="connection", required=True, **restart,
@@ -41,6 +41,13 @@ def settings() -> list[CliConfigSettingDefinition]:
                                    description="`hybrid`: Redis with a small memory in front (other copies empty it through the event cache:invalidated); `redis`: Redis only. "
                                                "QCLI_CACHE_BACKEND overrides it"),
     ]
+
+
+def settings() -> list[CliConfigSettingDefinition]:
+    """The settings with the hints of the form: groups, units, placeholders, visibility and choices (keys, defaults and stored values unchanged)."""
+    return add_config_hints(_settings(), {
+        "keyPrefix": {"placeholder": "qcli:cache:app:"},
+    })
 
 
 def legacy_settings() -> list[CliConfigSettingDefinition]:

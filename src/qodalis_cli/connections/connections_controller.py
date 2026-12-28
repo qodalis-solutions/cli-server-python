@@ -16,6 +16,7 @@ from qodalis_cli_server_abstractions.connections import CliConnectionError, CliC
 from ..paging import parse_page_required
 from ..security import get_auth_context
 from .cli_connections import CliConnections
+from .rate_limit import ActorRateLimit
 
 CONNECTIONS_READ = "connections:read"
 CONNECTIONS_WRITE = "connections:write"
@@ -75,7 +76,7 @@ def create_connections_router(options: CliConnectionsApiOptions) -> APIRouter:
     router = APIRouter()
     connections = options.connections
     limit = options.rate_limit or {"max": 10, "window_ms": 60_000}
-    calls: dict[str, list[float]] = {}
+    calls = ActorRateLimit(limit["max"], limit["window_ms"])
 
     def actor_of(request: Request) -> str:
         user = getattr(get_auth_context(request), "user", None)
@@ -123,18 +124,6 @@ def create_connections_router(options: CliConnectionsApiOptions) -> APIRouter:
         except ValueError:
             return {}
         return body if isinstance(body, dict) else {}
-
-    def under_limit(request: Request) -> bool:
-        """True while the caller may test again; counts the call."""
-        key = actor_of(request)
-        now = time.monotonic() * 1000
-        recent = [t for t in calls.get(key, []) if now - t < limit["window_ms"]]
-        if len(recent) >= limit["max"]:
-            calls[key] = recent
-            return False
-        recent.append(now)
-        calls[key] = recent
-        return True
 
     def with_usage(record: Any) -> dict[str, Any]:
         uses = connections.used_by(record.name)
@@ -203,11 +192,15 @@ def create_connections_router(options: CliConnectionsApiOptions) -> APIRouter:
             return seal(_bad("settings is an object", "invalid", 400, fields={"settings": "must be an object"}))
         if body.get("name") is not None and not isinstance(body["name"], str):
             return seal(_bad("name is text", "invalid", 400, fields={"name": "must be text"}))
-        if not under_limit(request):
+        slot = calls.reserve(actor_of(request))
+        if slot is None:
             return seal(_bad("too many tests: try again in a minute", "rate_limited", 429))
         try:
             result = await connections.test({"type": body["type"], "settings": body.get("settings") or {}, **({"name": body["name"]} if isinstance(body.get("name"), str) else {})})
         except Exception as err:  # noqa: BLE001
+            # Settings that fail validation ran nothing: the slot is given back
+            if isinstance(err, CliConnectionError) and err.code == "invalid":
+                calls.release(actor_of(request), slot)
             return seal(fail(err))
         await audit(request, "connections.test", body["name"] if isinstance(body.get("name"), str) else f"(unsaved {body['type']})")
         return respond(result.to_json())
@@ -321,7 +314,7 @@ def create_connections_router(options: CliConnectionsApiOptions) -> APIRouter:
             return seal(name)
         if connections.get(name) is None:
             return seal(_bad(f"no connection {name}", "not_found", 404))
-        if not under_limit(request):
+        if calls.reserve(actor_of(request)) is None:
             return seal(_bad("too many tests: try again in a minute", "rate_limited", 429))
         try:
             result = await connections.test(name)

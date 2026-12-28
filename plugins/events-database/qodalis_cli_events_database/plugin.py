@@ -9,7 +9,7 @@ from typing import Any
 from fastapi import APIRouter
 
 from qodalis_cli_server_abstractions import CliPluginEntryInfo
-from qodalis_cli_server_abstractions.config import CliConfigConnectionDeclaration, CliConfigSettingDefinition, CliConfigValidation
+from qodalis_cli_server_abstractions.config import CliConfigConnectionDeclaration, CliConfigSettingDefinition, CliConfigValidation, add_config_hints
 from qodalis_cli_server_abstractions.connections import chosen_sql_name
 
 from .transport import DatabaseEventTransport
@@ -21,7 +21,7 @@ plugin = CliPluginEntryInfo(id="events-database", package="qodalis-cli-server-pl
 order = 40
 
 
-def settings() -> list[CliConfigSettingDefinition]:
+def _settings() -> list[CliConfigSettingDefinition]:
     restart = {"requires_restart": True}
     return [
         CliConfigSettingDefinition(key="database", label="Database", type="connection", required=True, requires_restart=True,
@@ -32,6 +32,14 @@ def settings() -> list[CliConfigSettingDefinition]:
         CliConfigSettingDefinition(key="retentionHours", label="Retention (hours)", description="Events older than this that no group still has to deliver are deleted hourly",
                                    type="number", default=72, validation=CliConfigValidation(min=1, max=8760), **restart),
     ]
+
+
+def settings() -> list[CliConfigSettingDefinition]:
+    """The settings with the hints of the form: groups, units, placeholders, visibility and choices (keys, defaults and stored values unchanged)."""
+    return add_config_hints(_settings(), {
+        "pollMs": {"unit": "ms"},
+        "retentionHours": {"unit": "hours"},
+    })
 
 
 def legacy_settings() -> list[CliConfigSettingDefinition]:

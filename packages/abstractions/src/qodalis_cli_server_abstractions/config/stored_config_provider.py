@@ -13,6 +13,7 @@ from .config_choices import (
     CliConfigConnectionDeclaration,
     CliConfigItems,
     CliConfigVisibleWhen,
+    cli_config_condition_holds,
 )
 from .config_store import CliConfigStoredSection, ICliConfigStore, InMemoryConfigStore, cli_config_store_storage
 from .config_types import (
@@ -477,7 +478,7 @@ class CliStoredConfigProvider(ICliConfigProvider, ICliConfigWriter):
     def _is_visible(self, section: CliConfigSectionDefinition, setting: CliConfigSettingDefinition) -> bool:
         """False while the setting's ``visible_when`` condition on another setting of its section does not hold."""
         when = setting.visible_when
-        return when is None or when.holds(self.value(section.id, when.key))
+        return when is None or cli_config_condition_holds(when, lambda key: self.value(section.id, key))
 
     async def get_sections(self, context: Optional[CliConfigContext] = None) -> list[CliConfigSection]:
         result: list[CliConfigSection] = []

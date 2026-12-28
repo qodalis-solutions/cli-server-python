@@ -17,6 +17,8 @@ __all__ = [
 
 PARAMETER_TYPES = ("string", "text", "number", "boolean", "select", "json")
 PARAMETER_NAME_PATTERN = re.compile(r"[a-z][a-zA-Z0-9_]{0,39}\Z", re.ASCII)
+#: The id of a choice provider (``choices`` of a ``select``: ``{"provider", "params"?, "paramsFrom"?, "allowCustom"?}``, a provider of the server).
+_CHOICE_PROVIDER_ID = re.compile(r"[a-z0-9][a-z0-9_.-]{0,63}\Z")
 MAX_PARAMETERS = 30
 
 ParameterIssue = dict
@@ -61,6 +63,8 @@ def _fits(parameter: dict, value: Any) -> bool:
     if kind == "boolean":
         return isinstance(value, bool)
     if kind == "select":
+        if parameter.get("choices"):
+            return isinstance(value, str) and value != ""
         return isinstance(value, str) and value in (parameter.get("options") or [])
     if kind == "json":
         return isinstance(value, (dict, list))
@@ -103,12 +107,20 @@ def validate_parameters(params: Any, field: str = "params", on_default: Optional
             continue
         if "required" in raw and not isinstance(raw["required"], bool):
             issues.append(_issue("invalid_field", at("required"), "required must be true or false"))
-        if kind == "select":
+        if kind == "select" and "choices" in raw:
+            c = raw["choices"]
+            if not _is_object(c) or not isinstance(c.get("provider"), str) or not _CHOICE_PROVIDER_ID.match(c["provider"]):
+                issues.append(_issue("invalid_field", at("choices"), "choices needs a provider id"))
+            elif "options" in raw:
+                issues.append(_issue("invalid_field", at("options"), "a select has options or choices, not both"))
+        elif kind == "select":
             options = raw.get("options")
             if not isinstance(options, list) or not options or any(not isinstance(o, str) or o == "" for o in options) or len(set(o for o in options if isinstance(o, str))) != len(options):
                 issues.append(_issue("missing_field", at("options"), "a select needs options: a list of distinct, non-empty texts"))
         elif "options" in raw:
             issues.append(_issue("invalid_field", at("options"), "only a select has options"))
+        if kind != "select" and "choices" in raw:
+            issues.append(_issue("invalid_field", at("choices"), "only a select has choices"))
         default = raw.get("default")
         if not _fits(raw, default):
             issues.append(_issue("invalid_field", at("default"), f"the default does not match the type {kind}"))
@@ -119,7 +131,7 @@ def validate_parameters(params: Any, field: str = "params", on_default: Optional
 
 def canonicalize_parameters(params: list[dict]) -> list[dict]:
     """A parameter list in the canonical form: empty members dropped, ``required`` only when true (order: name, title, description, type,
-    required, default, options)."""
+    required, default, options, choices)."""
     out = []
     for p in params:
         item: dict[str, Any] = {"name": p["name"]}
@@ -134,6 +146,8 @@ def canonicalize_parameters(params: list[dict]) -> list[dict]:
             item["default"] = p["default"]
         if p["type"] == "select" and isinstance(p.get("options"), list):
             item["options"] = p["options"]
+        if p["type"] == "select" and p.get("choices"):
+            item["choices"] = p["choices"]
         out.append(item)
     return out
 
@@ -158,7 +172,7 @@ def parameters_to_schema(params: Optional[list[dict]]) -> dict[str, Any]:
         elif kind == "boolean":
             properties[p["name"]] = {"type": "boolean", **base}
         elif kind == "select":
-            properties[p["name"]] = {"type": "string", "enum": p.get("options") or [], **base}
+            properties[p["name"]] = {"type": "string", "choices": p["choices"], **base} if p.get("choices") else {"type": "string", "enum": p.get("options") or [], **base}
         elif kind == "json":
             properties[p["name"]] = base
         if p.get("required") and p.get("default") is None:
@@ -191,6 +205,6 @@ def check_parameter_values(params: Optional[list[dict]], values: Any) -> dict[st
                 raise ParameterValuesError(p["name"], f"{p['name']} is required")
             continue
         if not _fits(p, value):
-            raise ParameterValuesError(p["name"], f"{p['name']} must be one of {', '.join(p.get('options') or [])}" if p["type"] == "select" else f"{p['name']} must be of type {p['type']}")
+            raise ParameterValuesError(p["name"], f"{p['name']} must be one of {', '.join(p.get('options') or [])}" if p["type"] == "select" and not p.get("choices") else f"{p['name']} must be of type {p['type']}")
         out[p["name"]] = value
     return out

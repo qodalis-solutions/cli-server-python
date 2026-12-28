@@ -33,9 +33,9 @@ def identity_setting_definitions(defaults: Optional[dict[str, Any]] = None) -> l
          "allowedEmailDomains": base.allowed_email_domains, "passwordSignIn": base.password_sign_in, **(defaults or {})}
     return [
         CliConfigSettingDefinition(key="signUp", label="Sign-up", description="A person who signs in with a provider and has no account gets one", type="boolean", default=d["signUp"]),
-        CliConfigSettingDefinition(key="signUpGroups", label="Sign-up groups", description="The groups of an account created by a sign-up (each must exist)", type="string[]", default=d["signUpGroups"]),
+        CliConfigSettingDefinition(key="signUpGroups", label="Sign-up groups", description="The groups of an account created by a sign-up (each must exist)", type="string[]", default=d["signUpGroups"], choices={"provider": "groups"}),
         CliConfigSettingDefinition(key="linkByEmail", label="Link by email", description="Sign in as the one user whose email equals the provider's verified email. Off by default: whoever controls that email at the provider gets the account", type="boolean", default=d["linkByEmail"]),
-        CliConfigSettingDefinition(key="allowedEmailDomains", label="Allowed email domains", description="Sign-up only for these email domains (example.com); empty: any", type="string[]", default=d["allowedEmailDomains"]),
+        CliConfigSettingDefinition(key="allowedEmailDomains", label="Allowed email domains", description="Sign-up only for these email domains (example.com); empty: any", type="string[]", default=d["allowedEmailDomains"], placeholder="example.com"),
         CliConfigSettingDefinition(key="passwordSignIn", label="Password sign-in", description="The password form works. Off: only members of admin can use it, so a broken provider never locks the operator out", type="boolean", default=d["passwordSignIn"]),
     ]
 

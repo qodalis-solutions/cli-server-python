@@ -6,12 +6,16 @@ import json
 import math
 from typing import Any, Callable, Optional
 
-from qodalis_cli_server_abstractions.config import CliConfigSettingDefinition, CliConfigValidation
+from qodalis_cli_server_abstractions.config import CliConfigSettingDefinition, CliConfigValidation, add_config_hints
 
 from .engine import DockerHostConfig
 
 
-def docker_settings() -> list[CliConfigSettingDefinition]:
+#: The TLS files and the verification matter only to a ``tcp://`` or ``https://`` endpoint (older Consoles show them whenever the endpoint is set).
+_TLS_ENDPOINT = {"key": "endpoint", "notEmpty": True, "startsWith": ["tcp://", "https://"]}
+
+
+def _docker_settings() -> list[CliConfigSettingDefinition]:
     """The settings of the contract (code options of the same keys are their defaults)."""
     return [
         CliConfigSettingDefinition(
@@ -97,6 +101,45 @@ def docker_settings() -> list[CliConfigSettingDefinition]:
             validation=CliConfigValidation(min=1, max=120),
         ),
     ]
+
+
+def docker_settings() -> list[CliConfigSettingDefinition]:
+    """The settings with the hints of the form: groups, units, placeholders, visibility and choices (keys, defaults and stored values unchanged)."""
+    return add_config_hints(_docker_settings(), {
+        "endpoint": {"group": "Engine", "placeholder": "unix:///var/run/docker.sock"},
+        "timeoutSeconds": {"group": "Engine", "unit": "seconds"},
+        "hosts": {
+            "group": "Engine",
+            "items": {
+                "keyField": "name",
+                "fields": [
+                    CliConfigSettingDefinition(key="name", label="Name", type="string", required=True, validation=CliConfigValidation(pattern="^[a-z0-9][a-z0-9-]{0,31}$"), placeholder="staging"),
+                    CliConfigSettingDefinition(key="endpoint", label="Endpoint", type="string", required=True, validation=CliConfigValidation(max=500), placeholder="tcp://10.0.0.5:2376"),
+                    CliConfigSettingDefinition(key="tlsCa", label="TLS CA file", type="string", validation=CliConfigValidation(max=500), placeholder="/etc/docker/certs/ca.pem"),
+                    CliConfigSettingDefinition(key="tlsCert", label="TLS certificate file", type="string", validation=CliConfigValidation(max=500), placeholder="/etc/docker/certs/cert.pem"),
+                    CliConfigSettingDefinition(key="tlsKey", label="TLS key file", type="string", validation=CliConfigValidation(max=500), placeholder="/etc/docker/certs/key.pem"),
+                    CliConfigSettingDefinition(key="tlsVerify", label="Verify the certificate", type="boolean", default=True),
+                ],
+            },
+        },
+        "tlsCa": {"group": "TLS", "visible_when": _TLS_ENDPOINT, "placeholder": "/etc/docker/certs/ca.pem"},
+        "tlsCert": {"group": "TLS", "visible_when": _TLS_ENDPOINT, "placeholder": "/etc/docker/certs/cert.pem"},
+        "tlsKey": {"group": "TLS", "visible_when": _TLS_ENDPOINT, "placeholder": "/etc/docker/certs/key.pem"},
+        "tlsVerify": {"group": "TLS", "visible_when": _TLS_ENDPOINT},
+        "composeRoots": {"group": "Compose", "placeholder": "/srv/stacks"},
+        "composeCommand": {"group": "Compose", "placeholder": "docker compose"},
+        "composeHosts": {"group": "Compose", "choices": {"provider": "docker.hosts"}},
+        "composeEnv": {"group": "Compose", "placeholder": "TZ"},
+        "composeTimeoutSeconds": {"group": "Compose", "unit": "seconds"},
+        "readOnly": {"group": "Safety"},
+        "hide": {"group": "Safety", "choices": {"provider": "docker.containers", "allowCustom": True}, "placeholder": "postgres*"},
+        "protect": {"group": "Safety", "choices": {"provider": "docker.containers", "allowCustom": True}, "placeholder": "label:protected"},
+        "allowUnprotected": {"group": "Safety"},
+        "bindMounts": {"group": "Safety", "placeholder": "/srv/data"},
+        "allowPrivileged": {"group": "Safety"},
+        "statsIntervalSeconds": {"group": "Stats", "advanced": True, "unit": "seconds"},
+        "statsHistoryHours": {"group": "Stats", "advanced": True, "unit": "hours"},
+    })
 
 
 class DockerSettings:

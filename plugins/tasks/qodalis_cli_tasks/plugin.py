@@ -9,7 +9,7 @@ from __future__ import annotations
 from typing import Any
 
 from qodalis_cli_server_abstractions import CliPluginEntryInfo
-from qodalis_cli_server_abstractions.config import CliConfigConnectionDeclaration, CliConfigSettingDefinition, CliConfigValidation
+from qodalis_cli_server_abstractions.config import CliConfigConnectionDeclaration, CliConfigSettingDefinition, CliConfigValidation, add_config_hints
 from qodalis_cli_server_abstractions.connections import chosen_sql_name
 
 from .builder import CliTasksBuilder
@@ -40,7 +40,7 @@ _NOTIFY_LABELS = {
 }
 
 
-def settings() -> list[CliConfigSettingDefinition]:
+def _settings() -> list[CliConfigSettingDefinition]:
     """Its settings (code options of the same keys are their defaults)."""
     return [
         CliConfigSettingDefinition(key="database", label="Database", type="connection", requires_restart=True,
@@ -62,6 +62,44 @@ def settings() -> list[CliConfigSettingDefinition]:
         *[CliConfigSettingDefinition(key=NOTIFY_SETTING_KEYS[kind], label=_NOTIFY_LABELS[kind][0], description=_NOTIFY_LABELS[kind][1], type="boolean", default=DEFAULT_NOTIFY_SETTINGS[kind])
           for kind in NOTIFY_KINDS],
     ]
+
+
+_STATUS_ROW_FIELDS = [
+    CliConfigSettingDefinition(key="name", label="Name", type="string", required=True, validation=CliConfigValidation(max=60), placeholder="In review"),
+    CliConfigSettingDefinition(key="category", label="Category", type="enum", required=True, validation=CliConfigValidation(options=list(CATEGORIES))),
+    CliConfigSettingDefinition(key="color", label="Color", type="string", validation=CliConfigValidation(max=20), placeholder="#3b82f6"),
+]
+
+
+def _check_default_statuses(value: Any) -> str | None:
+    """The rules of a workflow: at most ``LIMITS['statusesPerProject']`` statuses, one ``todo`` and one ``done`` at least."""
+    if not isinstance(value, list):
+        return None
+    if len(value) > LIMITS["statusesPerProject"]:
+        return f"at most {LIMITS['statusesPerProject']} statuses"
+    if value and not any(isinstance(r, dict) and r.get("category") == "todo" for r in value):
+        return "needs at least one todo status"
+    if value and not any(isinstance(r, dict) and r.get("category") == "done" for r in value):
+        return "needs at least one done status"
+    return None
+
+
+def settings() -> list[CliConfigSettingDefinition]:
+    """The settings with the hints of the form: groups, units, placeholders, visibility and choices (keys, defaults and stored values unchanged)."""
+    return add_config_hints(_settings(), {
+        "database": {"group": "Storage"},
+        "timeZone": {
+            "group": "General", "placeholder": "Europe/Chisinau", "choices": {"provider": "time-zones", "allowCustom": True},
+            # A zone the server's list does not name but the runtime knows (an old alias) is accepted
+            "validate": lambda value: f"{value.strip()} is not an IANA time zone" if isinstance(value, str) and value.strip() and not is_time_zone(value.strip()) else None,
+        },
+        "allowProjectCreation": {"group": "General"},
+        "deletedTaskDays": {"group": "General", "unit": "days"},
+        "defaultStatuses": {"group": "Projects", "items": {"fields": _STATUS_ROW_FIELDS}, "validate": _check_default_statuses},
+        "flowTasksPerRun": {"group": "Flows", "unit": "tasks"},
+        "flowTasksPerHour": {"group": "Flows", "unit": "tasks"},
+        **{NOTIFY_SETTING_KEYS[kind]: {"group": "Notifications"} for kind in NOTIFY_KINDS},
+    })
 
 
 def legacy_settings() -> list[CliConfigSettingDefinition]:

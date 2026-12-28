@@ -9,7 +9,7 @@ from __future__ import annotations
 from typing import Any
 
 from qodalis_cli_server_abstractions import CliPluginEntryInfo
-from qodalis_cli_server_abstractions.config import CliConfigConnectionDeclaration, CliConfigSettingDefinition, CliConfigValidation
+from qodalis_cli_server_abstractions.config import CliConfigConnectionDeclaration, CliConfigSettingDefinition, CliConfigValidation, add_config_hints
 from qodalis_cli_server_abstractions.connections import chosen_sql_name
 
 from .builder import CliMessagingBuilder
@@ -20,7 +20,7 @@ plugin = CliPluginEntryInfo(
 )
 
 
-def settings() -> list[CliConfigSettingDefinition]:
+def _settings() -> list[CliConfigSettingDefinition]:
     restart = {"requires_restart": True}
     return [
         CliConfigSettingDefinition(key="database", label="Database", type="connection", requires_restart=True,
@@ -45,8 +45,19 @@ def settings() -> list[CliConfigSettingDefinition]:
                                    type="number", default=30, validation=CliConfigValidation(min=1, max=300), **restart),
         CliConfigSettingDefinition(key="devProvider", label="Development provider",
                                    description="console: log every message; capture: keep it in the capture inbox; empty: none (add providers in the Console or code)",
-                                   type="string", default="", validation=CliConfigValidation(max=20)),
+                                   type="enum", default="", validation=CliConfigValidation(options=["", "console", "capture"])),
     ]
+
+
+def settings() -> list[CliConfigSettingDefinition]:
+    """The settings with the hints of the form: groups, units, placeholders, visibility and choices (keys, defaults and stored values unchanged)."""
+    return add_config_hints(_settings(), {
+        "publicUrl": {"placeholder": "https://api.example.com"},
+        "perRecipientPerHour": {"unit": "messages"},
+        "retentionDays": {"unit": "days"},
+        "maxAttachmentBytes": {"unit": "bytes"},
+        "providerTimeoutSeconds": {"unit": "seconds"},
+    })
 
 
 def legacy_settings() -> list[CliConfigSettingDefinition]:

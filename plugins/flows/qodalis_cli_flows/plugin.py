@@ -11,7 +11,7 @@ import os
 from typing import Any
 
 from qodalis_cli_server_abstractions import COMMANDS_EXECUTOR_SERVICE, CliPluginEntryInfo
-from qodalis_cli_server_abstractions.config import CliConfigConnectionDeclaration, CliConfigSettingDefinition, CliConfigValidation
+from qodalis_cli_server_abstractions.config import CliConfigConnectionDeclaration, CliConfigSettingDefinition, CliConfigValidation, add_config_hints
 from qodalis_cli_server_abstractions.connections import chosen_sql_name
 
 from .clock import spawn
@@ -29,7 +29,7 @@ plugin = CliPluginEntryInfo(
 order = 60
 
 
-def settings() -> list[CliConfigSettingDefinition]:
+def _settings() -> list[CliConfigSettingDefinition]:
     """Its settings (code options of the same keys are their defaults)."""
     return [
         CliConfigSettingDefinition(key="database", label="Database", type="connection", requires_restart=True,
@@ -58,6 +58,27 @@ def settings() -> list[CliConfigSettingDefinition]:
         CliConfigSettingDefinition(key="maxParallelRuns", label="Max parallel runs", description="Runs this server advances at the same time",
                                    type="number", default=DEFAULT_FLOWS_SETTINGS["maxParallelRuns"], validation=CliConfigValidation(min=1, max=100)),
     ]
+
+
+def settings() -> list[CliConfigSettingDefinition]:
+    """The settings with the hints of the form: groups, units, placeholders, visibility and choices (keys, defaults and stored values unchanged)."""
+    return add_config_hints(_settings(), {
+        "database": {"group": "Storage"},
+        "definitionFiles": {"group": "Definitions", "placeholder": "flows/*.flow.yaml"},
+        "definitionDirectory": {"group": "Definitions", "placeholder": "flows"},
+        "definitionMode": {
+            "group": "Definitions",
+            "visible_when": {"key": "definitionFiles", "anyOf": [{"key": "definitionFiles", "notEmpty": True}, {"key": "definitionDirectory", "notEmpty": True}]},
+        },
+        "httpAllowedHosts": {"group": "Limits", "placeholder": "*.example.com"},
+        "cacheNamespaces": {"group": "Limits", "choices": {"provider": "cache-namespaces", "allowCustom": True}, "placeholder": "billing.rates"},
+        "maxRunSeconds": {"group": "Limits", "unit": "seconds"},
+        "maxRunDays": {"group": "Limits", "unit": "days"},
+        "maxRunSteps": {"group": "Limits", "unit": "steps"},
+        "runRetentionDays": {"group": "Limits", "unit": "days"},
+        "workerIntervalMs": {"group": "Limits", "unit": "ms"},
+        "maxParallelRuns": {"group": "Limits", "unit": "runs"},
+    })
 
 
 def legacy_settings() -> list[CliConfigSettingDefinition]:
