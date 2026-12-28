@@ -9,7 +9,8 @@ from __future__ import annotations
 from typing import Any
 
 from qodalis_cli_server_abstractions import CliPluginEntryInfo
-from qodalis_cli_server_abstractions.config import CliConfigSettingDefinition, CliConfigValidation
+from qodalis_cli_server_abstractions.config import CliConfigConnectionDeclaration, CliConfigSettingDefinition, CliConfigValidation
+from qodalis_cli_server_abstractions.connections import chosen_sql_name
 
 from .builder import CliMessagingBuilder
 
@@ -22,9 +23,9 @@ plugin = CliPluginEntryInfo(
 def settings() -> list[CliConfigSettingDefinition]:
     restart = {"requires_restart": True}
     return [
-        CliConfigSettingDefinition(key="database", label="Database",
-                                   description="The name of a database of the databases plugin that keeps the messages; empty: in memory (lost on a restart)",
-                                   type="string", default="", validation=CliConfigValidation(max=64), **restart),
+        CliConfigSettingDefinition(key="database", label="Database", type="connection", requires_restart=True,
+                                   description="The database that keeps the messages; empty: the default SQL connection; None: in memory (lost on a restart)",
+                                   connection=CliConfigConnectionDeclaration(kind="sql", optional=True, legacy={"emptyMeans": "none"})),
         CliConfigSettingDefinition(key="secret", label="Secret", description="Encrypts stored provider secrets and signs unsubscribe links; keep it the same across restarts",
                                    type="secret", default="", validation=CliConfigValidation(max=200)),
         CliConfigSettingDefinition(key="publicUrl", label="Public URL",
@@ -48,8 +49,15 @@ def settings() -> list[CliConfigSettingDefinition]:
     ]
 
 
+def legacy_settings() -> list[CliConfigSettingDefinition]:
+    """The settings of a server without connections (a host that loads the plugin before the connections service exists): the database is a name."""
+    return [CliConfigSettingDefinition(key="database", label="Database",
+                                   description="The name of a database of the databases plugin that keeps the messages; empty: in memory (lost on a restart)",
+                                   type="string", default="", validation=CliConfigValidation(max=64), requires_restart=True) if s.key == "database" else s for s in settings()]
+
+
 async def create_plugin(context: Any) -> Any:
-    provider = await context.settings(title="Messaging", description="Email, SMS, push and chat through providers", settings=settings())
+    provider = await context.settings(title="Messaging", description="Email, SMS, push and chat through providers", settings=settings() if getattr(context, "connections", None) is not None else legacy_settings())
 
     def text(key: str) -> str:
         return str(provider.value("settings", key) or "").strip()
@@ -59,7 +67,12 @@ async def create_plugin(context: Any) -> Any:
         return value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
 
     builder = CliMessagingBuilder().set_audit(context.audit).set_logger(context.logger)
-    database = text("database")
+    # The connection the setting names (empty: the default SQL one; none: no database); a server without connections reads the old name
+    named = text("database")
+    database = chosen_sql_name(getattr(context, "connections", None), named)
+    if database and not named and not (context.options.get("databases") or context.services.has("databases")):
+        context.logger.warning("messaging: the databases plugin is not loaded: the messages stay in memory")
+        database = ""
     if database:
         databases = context.options.get("databases") or context.services.get("databases")
         if databases is None:

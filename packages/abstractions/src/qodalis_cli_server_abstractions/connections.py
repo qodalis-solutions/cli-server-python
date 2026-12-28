@@ -376,6 +376,8 @@ class CliConnectionError(Exception):
 
 
 __all__ = [
+    "chosen_sql_name",
+    "scrub_connection_message",
     "CLI_CONNECTIONS_SERVICE",
     "CLI_CONNECTIONS_CHANGED_EVENT",
     "connection_secret_name",
@@ -398,3 +400,22 @@ __all__ = [
     "ICliConnectionStore",
     "CliConnectionError",
 ]
+
+
+def chosen_sql_name(connections: Any, named: str, key: str = "database") -> str:
+    """What a SQL consumer reads from its ``database`` setting: ``none`` is no database, a name or an empty setting is the connection the connections service
+    resolves for the setting (the default SQL connection when empty); a server without the service reads the old name."""
+    if named == "none":
+        return ""
+    found = connections.for_setting(key) if connections is not None else None
+    return found.name if found is not None else named
+
+
+def scrub_connection_message(resolved: Any, message: str) -> str:
+    """What a connection test can leak: the connection string, a password-like setting, and any ``user:password@`` of an address in the message."""
+    import re
+
+    secrets = [v for v in (resolved.connection_string, *(v for k, v in resolved.settings.items() if isinstance(v, str) and len(v) >= 4 and re.search(r"pass|key|secret|token|connectionstring", k, re.I))) if v]
+    for secret in sorted(secrets, key=len, reverse=True):
+        message = message.replace(secret, "••••")
+    return re.sub(r"(://[^\s:@/]*):[^\s@/]*@", r"\1:••••@", message)

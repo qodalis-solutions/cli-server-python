@@ -16,7 +16,8 @@ import os
 from typing import Any, Optional
 
 from qodalis_cli_server_abstractions import CLI_PLUGIN_LOAD_ORDER, CliPluginEntryInfo
-from qodalis_cli_server_abstractions.config import CliConfigSettingDefinition, CliConfigValidation
+from qodalis_cli_server_abstractions.config import CliConfigConnectionDeclaration, CliConfigSettingDefinition, CliConfigValidation
+from qodalis_cli_server_abstractions.connections import chosen_sql_name
 from qodalis_cli_server_abstractions.data_explorer_types import DataExplorerRateLimit
 
 from .saved_queries.json_store import JsonSavedQueryStore
@@ -65,10 +66,17 @@ def settings() -> list[CliConfigSettingDefinition]:
                                    description="Where saved queries are kept: auto (the database when one is named, else a file in the plugin data directory), "
                                                "memory, json, database, or off (no saved queries)",
                                    type="enum", default="auto", validation=CliConfigValidation(options=["auto", "memory", "json", "database", "off"]), **restart),
-        CliConfigSettingDefinition(key="database", label="Database",
-                                   description="The name of a database of the databases plugin that keeps the saved queries (savedQueries: auto or database)",
-                                   type="string", default="", validation=CliConfigValidation(max=64), **restart),
+        CliConfigSettingDefinition(key="database", label="Database", type="connection", requires_restart=True,
+                                   description="The database that keeps the saved queries (savedQueries: auto or database); empty: the default SQL connection; None: a file in the plugin data directory",
+                                   connection=CliConfigConnectionDeclaration(kind="sql", optional=True, legacy={"emptyMeans": "none"})),
     ]
+
+
+def legacy_settings() -> list[CliConfigSettingDefinition]:
+    """The settings of a server without connections (a host that loads the plugin before the connections service exists): the database is a name."""
+    return [CliConfigSettingDefinition(key="database", label="Database",
+                                   description="The name of a database of the databases plugin that keeps the saved queries (savedQueries: auto or database)",
+                                   type="string", default="", validation=CliConfigValidation(max=64), requires_restart=True) if s.key == "database" else s for s in settings()]
 
 
 class DeferredDatabaseStore(DataExplorerSavedQueryStore):
@@ -161,7 +169,8 @@ def _saved_query_store(context: Any, mode: str, database: str) -> Optional[DataE
 
 
 async def create_plugin(context: Any) -> Any:
-    provider = await context.settings(title="Data explorer", description="Rules every data explorer source follows", settings=settings())
+    connections = getattr(context, "connections", None)
+    provider = await context.settings(title="Data explorer", description="Rules every data explorer source follows", settings=settings() if connections is not None else legacy_settings())
 
     def num(key: str) -> int:
         value = provider.value("settings", key)
@@ -175,7 +184,9 @@ async def create_plugin(context: Any) -> Any:
         "rate_limit": DataExplorerRateLimit(queries, max(1, num("rateLimitWindowSeconds") or 60)) if queries > 0 else None,
     })
     store = _saved_query_store(
-        context, str(provider.value("settings", "savedQueries") or "auto"), str(provider.value("settings", "database") or "").strip(),
+        context, str(provider.value("settings", "savedQueries") or "auto"),
+        # The connection the setting names (empty: the default SQL one; none: no database); a server without connections reads the old name
+        chosen_sql_name(connections, str(provider.value("settings", "database") or "").strip()),
     )
     if store is not None:
         context.services.set(DATA_EXPLORER_SAVED_QUERIES_SERVICE, store)

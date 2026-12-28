@@ -12,7 +12,8 @@ import secrets
 from typing import Any
 
 from qodalis_cli_server_abstractions import CliPluginEntryInfo
-from qodalis_cli_server_abstractions.config import CliConfigSettingDefinition, CliConfigValidation
+from qodalis_cli_server_abstractions.config import CliConfigConnectionDeclaration, CliConfigSettingDefinition, CliConfigValidation
+from qodalis_cli_server_abstractions.connections import chosen_sql_name
 
 from .builder import REPORTS_DEFINITIONS_PREFIX, REPORTS_PROVIDERS_PREFIX, REPORTS_SOURCES_PREFIX, CliReportsBuilder
 from .providers import Services
@@ -31,8 +32,9 @@ order = 70
 def settings() -> list[CliConfigSettingDefinition]:
     """Its settings (code options of the same keys are their defaults)."""
     return [
-        CliConfigSettingDefinition(key="database", label="Database", description="The name of a database of the databases plugin that keeps definitions, runs, schedules and favorites; empty: in memory (lost on a restart)",
-                                   type="string", default="", requires_restart=True, validation=CliConfigValidation(max=64)),
+        CliConfigSettingDefinition(key="database", label="Database", type="connection", requires_restart=True,
+                                   description="The database that keeps definitions, runs, schedules and favorites; empty: the default SQL connection; None: in memory (lost on a restart)",
+                                   connection=CliConfigConnectionDeclaration(kind="sql", optional=True, legacy={"emptyMeans": "none"})),
         CliConfigSettingDefinition(key="maxRows", label="Max rows", description="Rows per dataset; more and the dataset is marked truncated",
                                    type="number", default=50000, validation=CliConfigValidation(min=1, max=1000000)),
         CliConfigSettingDefinition(key="timeoutSeconds", label="Timeout seconds", description="Time limit of one run (every dataset shares it)",
@@ -56,8 +58,14 @@ def settings() -> list[CliConfigSettingDefinition]:
     ]
 
 
+def legacy_settings() -> list[CliConfigSettingDefinition]:
+    """The settings of a server without connections (a host that loads the plugin before the connections service exists): the database is a name."""
+    return [CliConfigSettingDefinition(key="database", label="Database", description="The name of a database of the databases plugin that keeps definitions, runs, schedules and favorites; empty: in memory (lost on a restart)",
+                                   type="string", default="", requires_restart=True, validation=CliConfigValidation(max=64)) if s.key == "database" else s for s in settings()]
+
+
 async def create_plugin(context: Any) -> Any:
-    provider = await context.settings(title="Reports", description="Reports: data, parameters, charts, exports and schedules", settings=settings())
+    provider = await context.settings(title="Reports", description="Reports: data, parameters, charts, exports and schedules", settings=settings() if getattr(context, "connections", None) is not None else legacy_settings())
 
     def text(key: str) -> str:
         return str(provider.value("settings", key) or "").strip()
@@ -69,7 +77,12 @@ async def create_plugin(context: Any) -> Any:
     services = context.services
     builder = CliReportsBuilder()
     store = context.options.get("store")
-    database = text("database")
+    # The connection the setting names (empty: the default SQL one; none: no database); a server without connections reads the old name
+    named = text("database")
+    database = chosen_sql_name(getattr(context, "connections", None), named)
+    if database and not named and not (context.options.get("databases") or context.services.has("databases")):
+        context.logger.warning("reports: the databases plugin is not loaded: reports stay in memory")
+        database = ""
     if store is not None:
         builder.use_store(store)
     elif database:

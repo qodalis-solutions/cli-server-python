@@ -9,7 +9,8 @@ from __future__ import annotations
 from typing import Any
 
 from qodalis_cli_server_abstractions import CliPluginEntryInfo
-from qodalis_cli_server_abstractions.config import CliConfigSettingDefinition, CliConfigValidation
+from qodalis_cli_server_abstractions.config import CliConfigConnectionDeclaration, CliConfigSettingDefinition, CliConfigValidation
+from qodalis_cli_server_abstractions.connections import chosen_sql_name
 
 from .builder import CliTasksBuilder
 from .model import CATEGORIES, DEFAULT_STATUSES, LIMITS
@@ -42,8 +43,9 @@ _NOTIFY_LABELS = {
 def settings() -> list[CliConfigSettingDefinition]:
     """Its settings (code options of the same keys are their defaults)."""
     return [
-        CliConfigSettingDefinition(key="database", label="Database", description="The name of a database of the databases plugin that keeps projects and tasks; empty: in memory (lost on a restart)",
-                                   type="string", default="", requires_restart=True, validation=CliConfigValidation(max=64)),
+        CliConfigSettingDefinition(key="database", label="Database", type="connection", requires_restart=True,
+                                   description="The database that keeps projects and tasks; empty: the default SQL connection. Without a database the tasks are kept in memory (lost on a restart)",
+                                   connection=CliConfigConnectionDeclaration(kind="sql", legacy={"emptyMeans": "main"})),
         CliConfigSettingDefinition(key="timeZone", label="Time zone", description="The IANA time zone (Europe/Chisinau) whose calendar days decide what is overdue, due today or this week, My work and the daily reminders (08:00 in this zone); empty: the time zone of the server",
                                    type="string", default="", requires_restart=True, validation=CliConfigValidation(max=64)),
         CliConfigSettingDefinition(key="allowProjectCreation", label="Who may create projects", description="everyone: every account with tasks:use; admins: only tasks:admin",
@@ -62,8 +64,14 @@ def settings() -> list[CliConfigSettingDefinition]:
     ]
 
 
+def legacy_settings() -> list[CliConfigSettingDefinition]:
+    """The settings of a server without connections (a host that loads the plugin before the connections service exists): the database is a name."""
+    return [CliConfigSettingDefinition(key="database", label="Database", description="The name of a database of the databases plugin that keeps projects and tasks; empty: in memory (lost on a restart)",
+                                   type="string", default="", requires_restart=True, validation=CliConfigValidation(max=64)) if s.key == "database" else s for s in settings()]
+
+
 async def create_plugin(context: Any) -> Any:
-    provider = await context.settings(title="Tasks", description="Projects, tasks, a board and My work", settings=settings())
+    provider = await context.settings(title="Tasks", description="Projects, tasks, a board and My work", settings=settings() if getattr(context, "connections", None) is not None else legacy_settings())
 
     def text(key: str) -> str:
         return str(provider.value("settings", key) or "").strip()
@@ -90,7 +98,12 @@ async def create_plugin(context: Any) -> Any:
 
     builder = CliTasksBuilder()
     store = context.options.get("store")
-    database = text("database")
+    # The connection the setting names (empty: the default SQL one; none: no database); a server without connections reads the old name
+    named = text("database")
+    database = chosen_sql_name(getattr(context, "connections", None), named)
+    if database and not named and not (context.options.get("databases") or context.services.has("databases")):
+        context.logger.warning("tasks: the databases plugin is not loaded: tasks stay in memory")
+        database = ""
     if store is not None:
         builder.use_store(store)
     elif database:
