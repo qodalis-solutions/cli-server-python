@@ -41,6 +41,9 @@ class CliConnectionTypeDescriptor:
     dialect: Optional[str] = None
     compose: Optional[CliConnectionComposer] = None
     default_port: Optional[int] = None
+    #: Rewrites the fields a person or an old setting submits before they are checked and stored (a patch: only the keys sent).  A URL field that holds
+    #: ``user:password@`` gets them moved to the type's own fields, so a credential is never kept in a plain field.
+    normalize: Optional[Callable[[dict[str, Any]], dict[str, Any]]] = None
 
     def to_json(self) -> dict[str, Any]:
         """The API form of ``GET /connections/types``: no functions."""

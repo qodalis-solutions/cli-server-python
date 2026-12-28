@@ -332,6 +332,8 @@ def _resolve_old(value: str, secrets: Optional[Any], key: str) -> dict[str, Any]
 def _reuse(connections: Any, descriptor: CliConnectionTypeDescriptor, settings: dict[str, Any], literal: Optional[str]) -> Optional[str]:
     """A stored connection of the type that already holds this value (and the same extra fields): shared instead of a second copy."""
     field = _value_field(descriptor)
+    # A URL that holds credentials is stored without them: compare what would be stored
+    settings = descriptor.normalize(dict(settings)) if descriptor.normalize else settings
     wanted = settings.get(field)
     if wanted is None:
         return None

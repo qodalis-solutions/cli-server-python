@@ -13,6 +13,7 @@ from fastapi import APIRouter
 
 from qodalis_cli_server_abstractions import CliEventAudience, CliRoutePermission
 
+from .choices import create_docker_choices
 from .commands import DockerModule
 from .console_page import docker_page
 from .controller import (
@@ -50,6 +51,8 @@ class CliDockerPlugin:
     service: DockerService
     #: The Console's Docker page and Overview card (``/qcli/modules/docker``), when a build is found.
     console_pages: list[Any] = field(default_factory=list)
+    #: The choice providers ``docker.hosts`` and ``docker.containers`` (registered by ``mount_plugin``).
+    choices: list[Any] = field(default_factory=list)
     event_bus: Any = None
     #: Seconds between the session / ``docker:exec`` re-checks of an open exec socket (tests; default: the auth plugin's, 30).
     exec_check_interval: Optional[float] = None
@@ -237,6 +240,7 @@ class CliDockerBuilder:
             permissions=[dict(p) for p in DOCKER_PERMISSION_ENTRIES],
             service=service,
             console_pages=[page] if page else [],
+            choices=create_docker_choices(service),
             event_bus=self._event_bus,
             exec_check_interval=self._exec_check_interval,
         )

@@ -141,6 +141,7 @@ def create_users_config_provider(auth: Any, facts: UsersConfigFacts) -> CliStore
                     description="Signed-in accounts without this permission can only sign out, change their password "
                                 "and manage their own tokens; empty: every account can use the server",
                     type="string", default=initial["serverAccessPermission"], validate=_permission_name,
+                    choices={"provider": "permissions", "allowCustom": True}, placeholder="app:access",
                     requires_restart=False, apply=server_access,
                 ),
             ]),

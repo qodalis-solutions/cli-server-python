@@ -669,6 +669,10 @@ class CliServerResult:
         for name, value in getattr(plugin, "shared", None) or []:
             if not services.has(name):
                 services.set(name, value)
+        # Choice providers the plugin brings (``choices``: ``CliChoiceRegistration`` or mappings with ``id``, ``provider``, ``permission``); they replace a provider of the same id
+        for choice in getattr(plugin, "choices", None) or []:
+            registration = choice if isinstance(choice, dict) else {"id": choice.id, "provider": choice.provider, "permission": choice.permission}
+            self.builder.choices.add(registration["id"], registration["provider"], {"permission": registration.get("permission"), "replace": True})
         # What this copy runs of the plugin's background work, for its heartbeat (contract 29.1): ``{"jobs" | "flows" | "outbox": () -> bool | None}``
         copy_runs = getattr(plugin, "copy_runs", None)
         if isinstance(copy_runs, dict):

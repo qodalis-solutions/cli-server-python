@@ -453,11 +453,12 @@ class CliBuilder:
         self.config_registry.add(provider)
         return self
 
-    def add_choice_provider(self, id: str, provider: Any) -> CliBuilder:  # noqa: A002
+    def add_choice_provider(self, id: str, provider: Any, options: Any = None) -> CliBuilder:  # noqa: A002
         """Registers a choice provider: the options a setting with ``choices={"provider": id}`` picks its value from
-        (``GET /api/v1/qcli/config/choices/{id}``); ``provider(request)`` (sync or async) returns :class:`CliConfigChoice` items or mappings for
-        ``request.caller``.  Raises ``ValueError`` when the id is invalid or taken."""
-        self.choices.add(id, provider)
+        (``GET /api/v1/qcli/choices/{id}``, also ``/config/choices/{id}``); ``provider(request)`` (sync or async) returns :class:`CliConfigChoice` items or
+        mappings for ``request.caller``.  With ``options`` ``{"permission": str | list[str]}`` a caller without it gets an empty list.  Raises ``ValueError``
+        when the id is invalid or taken (unless ``options`` has ``"replace": True``)."""
+        self.choices.add(id, provider, options)
         return self
 
     @property

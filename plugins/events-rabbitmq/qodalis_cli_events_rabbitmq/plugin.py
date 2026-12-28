@@ -12,7 +12,7 @@ from typing import Any
 from fastapi import APIRouter
 
 from qodalis_cli_server_abstractions import CliPluginEntryInfo
-from qodalis_cli_server_abstractions.config import CliConfigConnectionDeclaration, CliConfigSettingDefinition, CliConfigValidation
+from qodalis_cli_server_abstractions.config import CliConfigConnectionDeclaration, CliConfigSettingDefinition, CliConfigValidation, add_config_hints
 from qodalis_cli_server_abstractions.connections import CliConnectionTesterResult, chosen_sql_name, scrub_connection_message
 
 from .transport import RabbitEventTransport
@@ -22,7 +22,7 @@ plugin = CliPluginEntryInfo(id="events-rabbitmq", package="qodalis-cli-server-pl
 order = 40
 
 
-def settings() -> list[CliConfigSettingDefinition]:
+def _settings() -> list[CliConfigSettingDefinition]:
     restart = {"requires_restart": True}
     return [
         CliConfigSettingDefinition(key="connection", label="Broker", type="connection", required=True, **restart,
@@ -41,6 +41,13 @@ def settings() -> list[CliConfigSettingDefinition]:
         CliConfigSettingDefinition(key="prefetch", label="Prefetch", type="number", default=10, validation=CliConfigValidation(min=1, max=200), **restart,
                                    description="Deliveries of a group one copy handles at the same time when the group sets no limit of its own"),
     ]
+
+
+def settings() -> list[CliConfigSettingDefinition]:
+    """The settings with the hints of the form: groups, units, placeholders, visibility and choices (keys, defaults and stored values unchanged)."""
+    return add_config_hints(_settings(), {
+        "exchange": {"placeholder": "qcli.events.default"},
+    })
 
 
 def legacy_settings() -> list[CliConfigSettingDefinition]:

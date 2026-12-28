@@ -154,7 +154,7 @@ def create_console_config_provider() -> ConsoleConfigProvider:
                     "Console pages (plugin ids) left out of the left menu for every user; they stay reachable from "
                     "the Plugins page and by their address"
                 ),
-                type="string[]", default=[],
+                type="string[]", default=[], choices={"provider": "console-pages", "allowCustom": True},
                 validation=CliConfigValidation(max=CONSOLE_HIDDEN_PAGES_MAX, pattern="^[A-Za-z0-9._-]+$"),
                 validate=_validate_hidden_pages,
             ),

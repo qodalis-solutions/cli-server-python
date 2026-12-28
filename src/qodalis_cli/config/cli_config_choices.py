@@ -1,12 +1,14 @@
 """The choice providers of a server (``builder.choices``): lists a setting picks its value from (``choices={"provider": id}``).  The core registers
-``permissions``, ``mcp-tools``, ``cache-namespaces``, ``time-zones``, ``secrets`` and ``connections``; plugins register theirs with ``add_choice_provider``."""
+``permissions``, ``mcp-tools``, ``cache-namespaces``, ``time-zones``, ``connections``, ``secrets`` and ``data-sources``; plugins register theirs with
+``add_choice_provider`` (or the ``choices`` of their mountable result).  A provider registered with a permission answers an empty list to a caller without it."""
 
 from __future__ import annotations
 
-from typing import Optional
+from typing import Any, Optional
 
 from qodalis_cli_server_abstractions.config import (
     CLI_CONFIG_CHOICE_PROVIDER_ID,
+    CliChoiceProviderOptions,
     CliConfigChoice,
     CliConfigChoiceProvider,
     CliConfigChoiceRequest,
@@ -14,24 +16,30 @@ from qodalis_cli_server_abstractions.config import (
 )
 
 #: The most options one answer carries.
-CLI_CONFIG_CHOICES_MAX = 200
+CLI_CONFIG_CHOICES_MAX = 50
 
 
 class CliConfigChoices:
     """The registered choice providers."""
 
     def __init__(self) -> None:
-        self._providers: dict[str, CliConfigChoiceProvider] = {}
+        self._providers: dict[str, tuple[CliConfigChoiceProvider, list[str]]] = {}
 
-    def add(self, id: str, provider: CliConfigChoiceProvider) -> None:  # noqa: A002
-        """Registers a provider.  Raises ``ValueError`` on an invalid id or one already taken."""
+    def add(self, id: str, provider: CliConfigChoiceProvider, options: Any = None) -> None:  # noqa: A002
+        """Registers a provider.  Raises ``ValueError`` on an invalid id or one already taken (unless ``options.replace``)."""
+        opts = CliChoiceProviderOptions.of(options)
         if not isinstance(id, str) or not CLI_CONFIG_CHOICE_PROVIDER_ID.match(id):
             raise ValueError(f"invalid choice provider id: {id}")
         if not callable(provider):
             raise ValueError(f"invalid choice provider: {id}")
-        if id in self._providers:
+        if id in self._providers and not opts.replace:
             raise ValueError(f"choice provider already registered: {id}")
-        self._providers[id] = provider
+        self._providers[id] = (provider, opts.permissions)
+
+    def permissions_of(self, id: str) -> list[str]:  # noqa: A002
+        """The permissions of which the caller needs any one (empty: a signed-in caller is enough)."""
+        entry = self._providers.get(id)
+        return list(entry[1]) if entry else []
 
     def has(self, id: str) -> bool:  # noqa: A002
         return id in self._providers
@@ -42,11 +50,15 @@ class CliConfigChoices:
         return sorted(self._providers)
 
     async def list(self, id: str, request: CliConfigChoiceRequest) -> tuple[list[CliConfigChoice], int]:  # noqa: A002
-        """The provider's options for the request, filtered by ``q`` (case-insensitive, in ``value`` and ``label``), at most 200, with how many
+        """The provider's options for the request, filtered by ``q`` (case-insensitive, in ``value`` and ``label``), at most 50, with how many
         matched.  Raises ``KeyError``-free ``ValueError``: ``unknown choice provider: <id>``."""
-        provider = self._providers.get(id)
-        if provider is None:
+        entry = self._providers.get(id)
+        if entry is None:
             raise ValueError(f"unknown choice provider: {id}")
+        provider, permissions = entry
+        caller = request.caller
+        if permissions and caller is not None and not any(caller.has_permission(p) for p in permissions):
+            return [], 0
         raw = await maybe_await(provider(CliConfigChoiceRequest(q=request.q, params=dict(request.params), caller=request.caller)))
         q: Optional[str] = request.q.strip().lower() if request.q else None
         matching: list[CliConfigChoice] = []

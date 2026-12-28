@@ -215,6 +215,9 @@ def create_secrets_router(options: CliSecretsApiOptions) -> APIRouter:
                 # Metadata only: the same value, sealed again at the next version
                 if existing is None:
                     return seal(_bad("value is required to create a secret"))
+                # Nothing to change (the same description and owner): the secret is not sealed again and keeps its version
+                if ("description" not in body or body["description"] == (existing.description or "")) and ("owner" not in body or body["owner"] == existing.owner):
+                    return seal(respond(existing.to_dict()))
                 current = await secrets.get(name)
                 if current is None:
                     return seal(_bad(f"{name} cannot be read with this server's keys (it needs {existing.kid})", "unreadable", 409))

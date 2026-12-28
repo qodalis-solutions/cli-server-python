@@ -12,7 +12,7 @@ import os
 from typing import Any
 
 from qodalis_cli_server_abstractions import CliPluginEntryInfo
-from qodalis_cli_server_abstractions.config import CliConfigConnectionDeclaration, CliConfigSettingDefinition, CliConfigValidation
+from qodalis_cli_server_abstractions.config import CliConfigConnectionDeclaration, CliConfigSettingDefinition, CliConfigValidation, add_config_hints
 from qodalis_cli_server_abstractions.connections import chosen_sql_name
 
 from .cli_jobs_builder import CliJobsBuilder
@@ -25,7 +25,7 @@ plugin = CliPluginEntryInfo(id="jobs", package="qodalis-cli-server-plugin-jobs",
 _TASKS: set[Any] = set()
 
 
-def settings() -> list[Any]:
+def _settings() -> list[Any]:
     """Its settings: where runtime jobs are kept, job files and the hosts an HTTP job may call (the ``jobs`` config provider, run history retention, is the scheduler's)."""
     return [
         CliConfigSettingDefinition(key="database", label="Database", type="connection", requires_restart=True,
@@ -38,6 +38,16 @@ def settings() -> list[Any]:
         CliConfigSettingDefinition(key="httpAllowedHosts", label="HTTP allowed hosts", description="Host names an HTTP job may call (entries may start with *.); empty: any public host",
                                    type="string[]", default=[], validation=CliConfigValidation(max=100)),
     ]
+
+
+def settings() -> list[CliConfigSettingDefinition]:
+    """The settings with the hints of the form: groups, units, placeholders, visibility and choices (keys, defaults and stored values unchanged)."""
+    return add_config_hints(_settings(), {
+        "database": {"group": "Storage"},
+        "definitionFiles": {"group": "Definitions", "placeholder": "jobs/*.job.yaml"},
+        "definitionDirectory": {"group": "Definitions", "placeholder": "jobs"},
+        "httpAllowedHosts": {"group": "Limits", "placeholder": "*.example.com"},
+    })
 
 
 def legacy_settings() -> list[CliConfigSettingDefinition]:

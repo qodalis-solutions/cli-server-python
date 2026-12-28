@@ -116,13 +116,13 @@ def create_mcp_config_provider(options: Any, path: str) -> CliStoredConfigProvid
             CliConfigSettingDefinition(
                 key="tools", label="Allowed tools",
                 description="Allow-list of tool names (a trailing * matches a prefix); empty: every tool",
-                type="string[]", default=tools, editor="tags", mutable=enabled,
+                type="string[]", default=tools, editor="tags", mutable=enabled, choices={"provider": "mcp-tools", "allowCustom": True},
                 validation=_TOOL_PATTERN, apply=setter("tools", as_list),
             ),
             CliConfigSettingDefinition(
                 key="exclude", label="Excluded tools",
                 description="Deny-list of tool names, applied after the allow-list",
-                type="string[]", default=exclude, editor="tags", mutable=enabled,
+                type="string[]", default=exclude, editor="tags", mutable=enabled, choices={"provider": "mcp-tools", "allowCustom": True},
                 validation=_TOOL_PATTERN, apply=setter("exclude", as_list),
             ),
             CliConfigSettingDefinition(

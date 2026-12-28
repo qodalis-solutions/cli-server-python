@@ -1,4 +1,4 @@
-"""Choice providers: the route, the 200 cap, validation of a setting against its provider, the core providers and the entry's hints.
+"""Choice providers: the route, the 50 cap, validation of a setting against its provider, the core providers and the entry's hints.
 
 Ported from cli-server-node ``src/__tests__/config-choices.test.ts``."""
 
@@ -101,9 +101,9 @@ def test_the_route_lists_a_registered_provider_and_filters_by_q_on_value_and_lab
     assert rig.seen[-1]["params"] == {"kind": "sql", "limit": "3"}
 
 
-def test_more_than_200_are_cut_to_200_total_says_how_many_matched(rig):
+def test_more_than_50_are_cut_to_50_total_says_how_many_matched(rig):
     body = rig.c.get(f"{V1}/config/choices/many", headers=rig.h).json()
-    assert len(body["items"]) == 200 and body["total"] == 450
+    assert len(body["items"]) == 50 and body["total"] == 450
     assert rig.c.get(f"{V1}/config/choices/many?q=item-44", headers=rig.h).json()["total"] == 11
 
 

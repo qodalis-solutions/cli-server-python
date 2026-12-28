@@ -13,7 +13,7 @@ from typing import Any, Callable, Awaitable, Optional
 
 from fastapi import APIRouter
 from qodalis_cli_server_abstractions import CliRoutePermission, redact_url
-from qodalis_cli_server_abstractions.config import CLI_CONFIG_CHANGED_EVENT, CliConfigPermissions
+from qodalis_cli_server_abstractions.config import CLI_CONFIG_CHANGED_EVENT, CliChoiceRegistration, CliConfigChoice, CliConfigPermissions
 from .framing import FramingHeaders, checked_framing_origins
 from .spa_static_files import SPAStaticFiles
 
@@ -153,6 +153,8 @@ class CliAdminPlugin:
     #: marketplace) config providers, registered with the server's (also by
     #: ``build`` when the builder takes them).
     config_providers: list[Any] = field(default_factory=list)
+    #: Choice providers the plugin brings (``console-pages``), registered when it is mounted.
+    choices: list[Any] = field(default_factory=list)
     #: Console plugins from the marketplace (``set_marketplace``), served at ``/api/v1/qcli/console/marketplace``
     #: (and the old ``/api/v1/qcli/dashboard/marketplace``); ``None`` when turned off
     #: (``set_marketplace(False)``) or the builder cannot add pages at runtime.
@@ -749,6 +751,11 @@ class CliAdminBuilder:
                 ),
             ],
             config_providers=config_providers,
+            # The pages of the Console's menu, for the setting that hides some of them
+            choices=[CliChoiceRegistration(id="console-pages", provider=lambda request: [
+                CliConfigChoice(value=e.id, label=e.title or e.id, **({"group": e.group} if getattr(e, "group", None) else {}))
+                for e in (getattr(deps.builder, "console_extensions", None) or getattr(deps.builder, "dashboard_extensions", None) or [])
+            ])],
             marketplace=marketplace,
             server_marketplace=server_marketplace,
             asset_routes=[ConsoleMarketplaceAssetRoute(marketplace)] if marketplace is not None else [],

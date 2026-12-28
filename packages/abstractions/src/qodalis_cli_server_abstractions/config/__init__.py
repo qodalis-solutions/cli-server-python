@@ -3,6 +3,8 @@
 from .config_choices import (
     CLI_CONFIG_CHOICE_PROVIDER_ID,
     CLI_CONNECTION_NAME_PATTERN,
+    CliChoiceProviderOptions,
+    CliChoiceRegistration,
     CliConfigChoice,
     CliConfigChoiceProvider,
     CliConfigChoiceRequest,
@@ -11,6 +13,8 @@ from .config_choices import (
     CliConfigConnectionHook,
     CliConfigItems,
     CliConfigVisibleWhen,
+    add_config_hints,
+    cli_config_condition_holds,
 )
 from .config_types import (
     CLI_CONFIG_AUDIT_EVENT,
@@ -94,6 +98,10 @@ __all__ = [
     "CliConfigConnectionHook",
     "CliConfigItems",
     "CliConfigVisibleWhen",
+    "CliChoiceProviderOptions",
+    "CliChoiceRegistration",
+    "add_config_hints",
+    "cli_config_condition_holds",
     "validate_cli_config_items",
     "cli_config_setting_data",
     "CliSectionQueue",

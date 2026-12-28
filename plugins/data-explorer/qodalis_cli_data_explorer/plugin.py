@@ -16,7 +16,7 @@ import os
 from typing import Any, Optional
 
 from qodalis_cli_server_abstractions import CLI_PLUGIN_LOAD_ORDER, CliPluginEntryInfo
-from qodalis_cli_server_abstractions.config import CliConfigConnectionDeclaration, CliConfigSettingDefinition, CliConfigValidation
+from qodalis_cli_server_abstractions.config import CliConfigConnectionDeclaration, CliConfigSettingDefinition, CliConfigValidation, add_config_hints
 from qodalis_cli_server_abstractions.connections import chosen_sql_name
 from qodalis_cli_server_abstractions.data_explorer_types import DataExplorerRateLimit
 
@@ -45,7 +45,7 @@ DATA_EXPLORER_POLICY_SERVICE = "data-explorer.policy"
 DATA_EXPLORER_SAVED_QUERIES_SERVICE = "data-explorer.saved-queries"
 
 
-def settings() -> list[CliConfigSettingDefinition]:
+def _settings() -> list[CliConfigSettingDefinition]:
     """Its settings (code options of the same keys are their defaults)."""
     restart = {"requires_restart": True}
     return [
@@ -70,6 +70,16 @@ def settings() -> list[CliConfigSettingDefinition]:
                                    description="The database that keeps the saved queries (savedQueries: auto or database); empty: the default SQL connection; None: a file in the plugin data directory",
                                    connection=CliConfigConnectionDeclaration(kind="sql", optional=True, legacy={"emptyMeans": "none"})),
     ]
+
+
+def settings() -> list[CliConfigSettingDefinition]:
+    """The settings with the hints of the form: groups, units, placeholders, visibility and choices (keys, defaults and stored values unchanged)."""
+    return add_config_hints(_settings(), {
+        "maxRows": {"unit": "rows"},
+        "rateLimitQueries": {"unit": "queries"},
+        "rateLimitWindowSeconds": {"unit": "seconds"},
+        "database": {"visible_when": {"key": "savedQueries", "in": ["auto", "database"]}},
+    })
 
 
 def legacy_settings() -> list[CliConfigSettingDefinition]:
