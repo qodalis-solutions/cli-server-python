@@ -21,9 +21,12 @@ def settings_using_connection(registry: Any, connections: CliConnections, name: 
         if not _has_connection_settings(provider):
             continue
         for s in provider.connection_settings():
-            resolved = connections.resolve_declared(s["connection"], "") if s["value"] == "" else None
-            if s["value"] == name or (resolved is not None and resolved.name == name):
-                uses.append(CliConnectionUse(kind="setting", provider=provider.id, section=s["section"], key=s["key"], requires_restart=bool(s["requiresRestart"])))
+            explicit = s["value"] == name
+            # an empty value that only falls back to this connection as the default does not name it
+            resolved = connections.resolve_declared(s["connection"], "") if not explicit and s["value"] == "" else None
+            implicit = resolved is not None and resolved.name == name
+            if explicit or implicit:
+                uses.append(CliConnectionUse(kind="setting", provider=provider.id, section=s["section"], key=s["key"], requires_restart=bool(s["requiresRestart"]), implicit=implicit))
     return uses
 
 

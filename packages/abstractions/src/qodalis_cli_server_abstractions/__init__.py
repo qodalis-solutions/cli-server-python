@@ -264,6 +264,7 @@ from .secrets import *  # noqa: F401,F403 (the secrets vault)
 from .secrets import __all__ as _secrets_all
 from .connections import *  # noqa: F401,F403 (the connections service contract)
 from .connections import __all__ as _connections_all
+from .connection_errors import ConnectionTarget, connection_target, describe_connection_error, preflight_connection  # noqa: F401
 from .config import *  # noqa: F401,F403 (config providers)
 from .config import __all__ as _config_all
 from .restart import *  # noqa: F401,F403 (restarting the server)
@@ -313,6 +314,7 @@ __all__ = [
     "sanitize_source_id",
     *_secrets_all,
     *_connections_all,
+    "ConnectionTarget", "connection_target", "describe_connection_error", "preflight_connection",
     *_config_all,
     *_restart_all,
     *_plugin_entry_all,

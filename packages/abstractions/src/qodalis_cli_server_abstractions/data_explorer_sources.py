@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable, Literal, Optional
 
 from .config import CliConfigSettingDefinition
+from .connection_errors import connection_target, describe_connection_error, preflight_connection
 from .connections import CliConnectionTesterResult, CliResolvedConnection
 from .data_explorer_provider import IDataExplorerProvider
 from .data_explorer_types import (
@@ -246,7 +247,8 @@ def data_explorer_connection_tester(type_: DataExplorerSourceType) -> Callable[[
             version = checked.get("serverVersion") if isinstance(checked, dict) else None
             return CliConnectionTesterResult(ok=True, server_version=version or None)
         except Exception as err:  # noqa: BLE001
-            return CliConnectionTesterResult(ok=False, message=str(err) or "the connection could not be opened")
+            # The provider's own error can be empty (a refused connection to localhost): when the host does not answer, say that
+            return CliConnectionTesterResult(ok=False, message=await preflight_connection(connection) or describe_connection_error(err, connection_target(connection), 10))
         finally:
             await dispose_provider(provider)
 

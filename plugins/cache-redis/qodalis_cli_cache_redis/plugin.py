@@ -16,6 +16,7 @@ from qodalis_cli_server_abstractions import CliPluginEntryInfo
 from qodalis_cli_server_abstractions.cache import MemoryCacheStore
 from qodalis_cli_server_abstractions.config import CliConfigConnectionDeclaration, CliConfigSettingDefinition, CliConfigValidation, add_config_hints
 from qodalis_cli_server_abstractions.connections import CliConnectionTesterResult, scrub_connection_message
+from qodalis_cli_server_abstractions.connection_errors import connection_target, describe_connection_error, preflight_connection
 
 from .hybrid_store import HYBRID_FRONT_ENTRIES, HybridCacheStore
 from .redis_store import DEFAULT_REDIS_CACHE_KEY_PREFIX, RedisCacheStore
@@ -81,7 +82,7 @@ def redis_connection_tester(load: Any = None) -> Any:
         except ImportError:
             return CliConnectionTesterResult(ok=False, message="the redis package is not installed")
         except Exception as exc:  # noqa: BLE001 - a failure is a result
-            return CliConnectionTesterResult(ok=False, message=scrub_connection_message(resolved, str(exc) or type(exc).__name__))
+            return CliConnectionTesterResult(ok=False, message=scrub_connection_message(resolved, await preflight_connection(resolved) or describe_connection_error(exc, connection_target(resolved), 3)))
         finally:
             if client is not None:
                 try:

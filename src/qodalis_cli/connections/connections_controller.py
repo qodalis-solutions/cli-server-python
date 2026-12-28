@@ -126,7 +126,9 @@ def create_connections_router(options: CliConnectionsApiOptions) -> APIRouter:
         return body if isinstance(body, dict) else {}
 
     def with_usage(record: Any) -> dict[str, Any]:
-        uses = connections.used_by(record.name)
+        # The counts are the settings and sources that name the connection; an empty setting that falls back to the default is listed in ``usedBy`` of one
+        # connection but not counted
+        uses = [u for u in connections.used_by(record.name) if not u.implicit]
         out = {
             **record.to_json(),
             "usedBy": {"total": len(uses), "settings": sum(1 for u in uses if u.kind == "setting"), "sources": sum(1 for u in uses if u.kind == "source")},

@@ -129,12 +129,13 @@ async def test_used_by_lists_the_setting_with_its_requires_restart_for_a_named_u
     cli, _, connections = await rig()
     await connections.create(make("a", "postgres", {"host": "h", "database": "d"}))
     await connections.create(make("b", "postgres", {"host": "h", "database": "d"}))
-    use = {"kind": "setting", "provider": "probe", "section": "main", "key": "db", "requiresRestart": True}
+    use = {"kind": "setting", "provider": "probe", "section": "main", "key": "db", "requiresRestart": True, "implicit": True}
     assert [u.to_json() for u in connections.used_by("a")] == [use]
     assert connections.used_by("b") == []
     await set_(cli, {"db": "b"})
     assert connections.used_by("a") == []
-    assert [u.to_json() for u in connections.used_by("b")] == [use]
+    # a setting that names the connection is an explicit use
+    assert [u.to_json() for u in connections.used_by("b")] == [{k: v for k, v in use.items() if k != "implicit"}]
 
 
 async def test_the_usage_of_a_secret_includes_the_connections_that_point_at_it_or_hold_it(rig):

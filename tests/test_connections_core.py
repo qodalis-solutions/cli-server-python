@@ -357,11 +357,12 @@ async def test_resolve_none_is_nothing_an_empty_name_the_default_of_the_kind_kin
     assert connections.resolve("ghost") is None
 
 
-async def test_the_sqlite_file_resolves_under_data_dir_connections_and_the_core_creates_nothing_there(rig, dir_):
+async def test_the_sqlite_file_resolves_under_data_dir_connections_the_core_makes_the_folder_so_the_file_can_be_opened_but_never_the_file(rig, dir_):
     connections, _ = await rig()
     await connections.create(make("local", "sqlite", {"file": "app.db"}))
     assert connections.resolve("local").connection_string == os.path.join(dir_, "connections", "app.db")
-    assert not os.path.exists(os.path.join(dir_, "connections"))
+    assert os.path.exists(os.path.join(dir_, "connections"))
+    assert not os.path.exists(os.path.join(dir_, "connections", "app.db"))
 
 
 async def test_list_filters_by_kind_type_and_text_and_pages(rig):

@@ -7,6 +7,7 @@ from typing import Any, Optional
 from urllib.parse import urlsplit
 
 from qodalis_cli_server_abstractions import redact_secret_values, scrub_secrets
+from qodalis_cli_server_abstractions.connection_errors import ConnectionTarget, describe_connection_error
 from qodalis_cli_server_abstractions.connections import CliConnectionTesterResult, CliConnectionTypeDescriptor, CliResolvedConnection
 
 from .connection_types import _text, enc
@@ -63,9 +64,9 @@ async def check_reachable(connection: CliResolvedConnection, descriptor: Optiona
     try:
         _, writer = await asyncio.wait_for(asyncio.open_connection(host, port), timeout_ms / 1000)
     except asyncio.TimeoutError:
-        return CliConnectionTesterResult(ok=False, message=f"{host}:{port} did not answer in time")
+        return CliConnectionTesterResult(ok=False, message=f"timed out after {max(1, round(timeout_ms / 1000))} s ({host}:{port})")
     except OSError as err:
-        return CliConnectionTesterResult(ok=False, message=f"{host}:{port}: {err.strerror or err}")
+        return CliConnectionTesterResult(ok=False, message=describe_connection_error(err, ConnectionTarget(host, port), max(1, round(timeout_ms / 1000))))
     writer.close()
     try:
         await writer.wait_closed()

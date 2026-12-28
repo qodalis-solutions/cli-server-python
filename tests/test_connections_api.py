@@ -92,6 +92,20 @@ def test_types_is_a_plain_array_id_title_kind_dialect_fields_as_data_testable(tm
         assert "dialect" not in by_id["mongodb"]
 
 
+def test_implicit_uses_are_listed_in_get_name_implicit_true_left_out_of_the_list_counts_and_do_not_block_delete_without_force(tmp_path):
+    with rig(str(tmp_path), USERS) as (cli, c, t, audit):
+        api = Api(c)
+        api.post("", t["writer"], {"name": "main", "type": "sqlite", "settings": {"file": "a.db"}})
+        api.post("", t["writer"], {"name": "next", "type": "sqlite", "settings": {"file": "b.db"}})
+        use = CliConnectionUse(kind="setting", provider="data-explorer", section="settings", key="database", implicit=True)
+        cli.builder.connections.add_usage_provider(lambda n: [use] if n == "main" else [])
+        listed = api.get("?q=main", t["reader"]).json()
+        assert listed["items"][0]["usedBy"] == {"total": 0, "settings": 0, "sources": 0}
+        assert api.get("/main", t["reader"]).json()["usedBy"] == [{"kind": "setting", "provider": "data-explorer", "section": "settings", "key": "database", "implicit": True}]
+        assert api.delete("/main", t["writer"]).status_code == 200
+        assert api.get("/next", t["reader"]).json()["isDefault"] is True
+
+
 def test_post_creates_201_get_list_is_paged_with_used_by_counts_get_name_has_used_by_as_an_array(tmp_path):
     with rig(str(tmp_path), USERS) as (cli, c, t, audit):
         api = Api(c)
