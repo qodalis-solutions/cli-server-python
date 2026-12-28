@@ -10,6 +10,7 @@ from typing import Any, Optional
 from urllib.parse import urlsplit
 
 from ..secrets import CLI_SECRET_NAME_PATTERN
+from .config_choices import CLI_CONNECTION_NAME_PATTERN
 from .config_types import CliConfigValidation, CliConfigValue
 
 _DURATION = re.compile(r"^(\d+)(ms|s|m|h|d)$")
@@ -131,7 +132,9 @@ def validate_cli_config_value(entry: Any, value: Any) -> Optional[str]:
     - ``enum``: one of ``options``.
     - ``string[]``: a list of strings; ``min``/``max`` the item count, ``pattern`` and ``options`` each item.
     - ``duration``: ``<integer><ms|s|m|h|d>``; ``min``/``max`` in milliseconds.
-    - ``json``: any JSON value.
+    - ``json``: any JSON value; with ``items``, rows (see :func:`validate_cli_config_items`).
+    - ``connection``: ``''`` (the default connection), a connection name, or ``none`` when the setting is ``connection.optional``; whether the
+      connection exists is the connections service's check.
     - ``required``: not ``''``, not ``[]``.
     """
     entry_type = getattr(entry, "type", None)
@@ -215,8 +218,70 @@ def validate_cli_config_value(entry: Any, value: Any) -> Optional[str]:
             return f"must be at most {format_cli_config_duration(rules.max)}"
         return None
     if entry_type == "json":
-        return None if _is_json(value) else "must be a JSON value"
+        if not _is_json(value):
+            return "must be a JSON value"
+        items = getattr(entry, "items", None)
+        return validate_cli_config_items(items, value) if items is not None else None
+    if entry_type == "connection":
+        if not isinstance(value, str):
+            return "must be a connection name"
+        if value == "":
+            return None
+        if value == "none":
+            declaration = getattr(entry, "connection", None)
+            return None if declaration is not None and getattr(declaration, "optional", False) else "a connection is required"
+        if value == "default":
+            return "must be a connection name, or empty for the default one"
+        return None if CLI_CONNECTION_NAME_PATTERN.match(value) else "must be a connection name: letters, digits, _, . and - (at most 64 characters)"
     return f"unknown type {entry_type}"
+
+
+def validate_cli_config_items(items: Any, value: Any) -> Optional[str]:
+    """Checks the rows of a ``json`` setting declared with ``items``: a list of objects (with ``key_field``: an object of objects keyed by that
+    field, a row's own ``key_field`` value, when present, equal to its key).  Every field is checked with its type and rules; a missing
+    ``required`` field and a field the declaration does not know are errors.  The message names the row and the field: ``[2].name: is required``
+    (the index counts from 0; with ``key_field`` the row's key stands in its place: ``[main].endpoint: ...``)."""
+    key_field = getattr(items, "key_field", None)
+    fields = items.fields
+    rows: list[tuple[str, Any]] = []
+    if key_field:
+        if not isinstance(value, dict):
+            return f"must be an object keyed by {key_field}"
+        rows = [(k, row) for k, row in value.items()]
+    else:
+        if not isinstance(value, list):
+            return "must be a list of rows"
+        rows = [(str(i), row) for i, row in enumerate(value)]
+    known = {f.key for f in fields}
+    for row_id, row in rows:
+        at = f"[{row_id}]"
+        if not isinstance(row, dict):
+            return f"{at}: must be an object"
+        if key_field:
+            if key_field in row and row[key_field] != row_id:
+                return f"{at}.{key_field}: must equal the key '{row_id}'"
+            key_definition = next((f for f in fields if f.key == key_field), None)
+            if key_definition is not None:
+                error = validate_cli_config_value(key_definition, row_id)
+                if error:
+                    return f"{at}.{key_field}: {error}"
+        for key in row:
+            if key not in known:
+                return f"{at}.{key}: unknown field"
+        for field in fields:
+            if field.key == key_field and field.key not in row:
+                continue
+            present = row.get(field.key)
+            validation = CliConfigValidation.of(getattr(field, "validation", None))
+            required = bool(getattr(field, "required", False)) or bool(validation and validation.required)
+            if (present is None or present == "") and required and _is_empty(getattr(field, "default", None)):
+                return f"{at}.{field.key}: is required"
+            if field.key not in row:
+                continue
+            error = validate_cli_config_value(field, present)
+            if error:
+                return f"{at}.{field.key}: {error}"
+    return None
 
 
 _TRUE = {"true", "yes", "on", "1"}
@@ -296,6 +361,7 @@ __all__ = [
     "parse_cli_config_duration",
     "format_cli_config_duration",
     "validate_cli_config_value",
+    "validate_cli_config_items",
     "parse_cli_config_input",
     "infer_cli_config_entry_type",
     "clone_cli_config_value",

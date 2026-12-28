@@ -12,13 +12,19 @@ from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable, Literal, Mapping, Optional, Protocol, Sequence, Union, runtime_checkable
 
 from ..permission_aliases import canonical_cli_permission
+from .config_choices import (
+    CliConfigChoicesDeclaration,
+    CliConfigConnectionDeclaration,
+    CliConfigItems,
+    CliConfigVisibleWhen,
+)
 
 #: The type of a setting; it decides the input the Console shows and how a value is validated.
-CliConfigEntryType = Literal["string", "number", "boolean", "string[]", "enum", "secret", "json", "duration", "url"]
+CliConfigEntryType = Literal["string", "number", "boolean", "string[]", "enum", "secret", "json", "duration", "url", "connection"]
 
 #: Every entry type.
 CLI_CONFIG_ENTRY_TYPES: tuple[str, ...] = (
-    "string", "number", "boolean", "string[]", "enum", "secret", "json", "duration", "url",
+    "string", "number", "boolean", "string[]", "enum", "secret", "json", "duration", "url", "connection",
 )
 
 #: Where a setting's current value comes from: its ``default``, a configuration
@@ -185,6 +191,15 @@ class CliConfigEntry:
     origin: Optional[str] = None
     #: A secret setting that points at a shared secret of the vault (``secret://<name>``): its name.  Never set for a managed one.
     secret_ref: Optional[str] = None
+    #: Form hints, carried as declared (a setting that declares none returns none of these keys).
+    choices: Optional[CliConfigChoicesDeclaration] = None
+    connection: Optional[CliConfigConnectionDeclaration] = None
+    placeholder: Optional[str] = None
+    unit: Optional[str] = None
+    group: Optional[str] = None
+    advanced: bool = False
+    visible_when: Optional[CliConfigVisibleWhen] = None
+    items: Optional[CliConfigItems] = None
 
     @staticmethod
     def of(value: Any) -> "CliConfigEntry":
@@ -209,6 +224,14 @@ class CliConfigEntry:
                 required=bool(value.get("required", False)),
                 origin=value.get("origin"),
                 secret_ref=value.get("secret_ref", value.get("secretRef")),
+                choices=CliConfigChoicesDeclaration.of(value.get("choices")),
+                connection=CliConfigConnectionDeclaration.of(value.get("connection")),
+                placeholder=value.get("placeholder"),
+                unit=value.get("unit"),
+                group=value.get("group"),
+                advanced=bool(value.get("advanced", False)),
+                visible_when=CliConfigVisibleWhen.of(value.get("visible_when", value.get("visibleWhen"))),
+                items=CliConfigItems.of(value.get("items")),
             )
         raise TypeError(f"invalid config entry: {value!r}")
 
@@ -483,6 +506,11 @@ class ICliConfigService(abc.ABC):
         self, provider_id: str, section_id: str, request: Mapping[str, Any], context: CliConfigContext,
     ) -> dict[str, Any]:
         """Changes a section (``request``: ``{changes, version?}``).  Raises :class:`CliConfigError` 400 / 403 / 404 / 409."""
+
+    async def choices(self, provider_id: str, request: Mapping[str, Any], context: CliConfigContext) -> dict[str, Any]:
+        """The options of a choice provider for the caller (``config:read``): ``{items, total}``, at most 200 items, filtered by ``request["q"]``.
+        Raises :class:`CliConfigError` 403 / 404 ``unknown_choice_provider``."""
+        raise CliConfigError(404, "choice providers are not available on this server", code="unknown_choice_provider")
 
 
 def cli_permission_matches(granted: str, required: str) -> bool:

@@ -108,7 +108,7 @@ class TestValidateTypes:
 
     def test_covers_every_entry_type(self):
         assert list(CLI_CONFIG_ENTRY_TYPES) == [
-            "string", "number", "boolean", "string[]", "enum", "secret", "json", "duration", "url",
+            "string", "number", "boolean", "string[]", "enum", "secret", "json", "duration", "url", "connection",
         ]
 
 

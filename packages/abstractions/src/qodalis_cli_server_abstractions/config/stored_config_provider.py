@@ -7,6 +7,12 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Callable, Mapping, Optional, Protocol, Sequence, runtime_checkable
 
+from .config_choices import (
+    CliConfigChoicesDeclaration,
+    CliConfigConnectionDeclaration,
+    CliConfigItems,
+    CliConfigVisibleWhen,
+)
 from .config_store import CliConfigStoredSection, ICliConfigStore, InMemoryConfigStore, cli_config_store_storage
 from .config_types import (
     CLI_CONFIG_KEY,
@@ -59,9 +65,85 @@ class CliConfigSettingDefinition:
     #: ``needs-configuration`` (see :meth:`CliStoredConfigProvider.missing_required`); unlike
     #: ``validation.required`` the value may still be reset.
     required: bool = False
+    #: The value is picked from a choice provider's list (``string`` and ``string[]``): the server refuses a value outside it unless ``allow_custom``.
+    choices: Optional[CliConfigChoicesDeclaration] = None
+    #: The setting takes a connection by name (``type="connection"``).
+    connection: Optional[CliConfigConnectionDeclaration] = None
+    #: An example shown in the empty input.
+    placeholder: Optional[str] = None
+    #: Shown after a number (``ms``, ``days``).
+    unit: Optional[str] = None
+    #: A sub-heading inside the section.
+    group: Optional[str] = None
+    #: Shown under a collapsed "Advanced" at the end.
+    advanced: bool = False
+    #: Shown only while a setting of the same section has a value; a hidden setting is not required and keeps its stored value.
+    visible_when: Optional[CliConfigVisibleWhen] = None
+    #: A ``json`` setting edited as rows.
+    items: Optional[CliConfigItems] = None
 
     def __post_init__(self) -> None:
         self.validation = CliConfigValidation.of(self.validation)
+        self.choices = CliConfigChoicesDeclaration.of(self.choices)
+        self.connection = CliConfigConnectionDeclaration.of(self.connection)
+        self.visible_when = CliConfigVisibleWhen.of(self.visible_when)
+        self.items = CliConfigItems.of(self.items)
+
+    @staticmethod
+    def of(value: Any) -> "CliConfigSettingDefinition":
+        """A definition from a :class:`CliConfigSettingDefinition` or a mapping (camelCase or snake_case keys; the data of a definition, as
+        :func:`cli_config_setting_data` writes it)."""
+        if isinstance(value, CliConfigSettingDefinition):
+            return value
+        if not isinstance(value, Mapping):
+            raise TypeError(f"invalid setting definition: {value!r}")
+        v = value
+        return CliConfigSettingDefinition(
+            key=v["key"], type=v["type"], label=v.get("label"), description=v.get("description"), default=v.get("default"), source=v.get("source"),
+            mutable=bool(v.get("mutable", True)), requires_restart=bool(v.get("requires_restart", v.get("requiresRestart", False))),
+            sensitive=bool(v.get("sensitive", False)), validation=v.get("validation"), editor=v.get("editor"), required=bool(v.get("required", False)),
+            choices=v.get("choices"), connection=v.get("connection"), placeholder=v.get("placeholder"), unit=v.get("unit"), group=v.get("group"),
+            advanced=bool(v.get("advanced", False)), visible_when=v.get("visible_when", v.get("visibleWhen")), items=v.get("items"),
+        )
+
+
+def cli_config_setting_data(setting: CliConfigSettingDefinition) -> dict[str, Any]:
+    """The data of a setting definition (its functions left out) as the API and a manifest carry it: camelCase JSON, members that are not set omitted."""
+    out: dict[str, Any] = {"key": setting.key}
+    for name, value in (("label", setting.label), ("description", setting.description)):
+        if value is not None:
+            out[name] = value
+    out["type"] = setting.type
+    if setting.default is not None:
+        out["default"] = clone_cli_config_value(setting.default)
+    if setting.source is not None:
+        out["source"] = setting.source
+    if not setting.mutable:
+        out["mutable"] = False
+    if setting.requires_restart:
+        out["requiresRestart"] = True
+    if setting.sensitive:
+        out["sensitive"] = True
+    if setting.validation is not None:
+        out["validation"] = setting.validation.to_dict()
+    if setting.editor:
+        out["editor"] = setting.editor
+    if setting.required:
+        out["required"] = True
+    if setting.choices is not None:
+        out["choices"] = setting.choices.to_dict()
+    if setting.connection is not None:
+        out["connection"] = setting.connection.to_dict()
+    for name, value in (("placeholder", setting.placeholder), ("unit", setting.unit), ("group", setting.group)):
+        if value is not None:
+            out[name] = value
+    if setting.advanced:
+        out["advanced"] = True
+    if setting.visible_when is not None:
+        out["visibleWhen"] = setting.visible_when.to_dict()
+    if setting.items is not None:
+        out["items"] = setting.items.to_dict()
+    return out
 
 
 @dataclass
@@ -345,10 +427,17 @@ class CliStoredConfigProvider(ICliConfigProvider, ICliConfigWriter):
             for setting in section.settings:
                 if not setting.required and not (setting.validation is not None and setting.validation.required):
                     continue
+                if not self._is_visible(section, setting):
+                    continue
                 value = self.value(section.id, setting.key)
                 if value is None or (isinstance(value, str) and not value.strip()) or value == []:
                     out.append(f"{section.id}.{setting.key}")
         return out
+
+    def _is_visible(self, section: CliConfigSectionDefinition, setting: CliConfigSettingDefinition) -> bool:
+        """False while the setting's ``visible_when`` condition on another setting of its section does not hold."""
+        when = setting.visible_when
+        return when is None or when.holds(self.value(section.id, when.key))
 
     async def get_sections(self, context: Optional[CliConfigContext] = None) -> list[CliConfigSection]:
         result: list[CliConfigSection] = []
@@ -385,6 +474,14 @@ class CliStoredConfigProvider(ICliConfigProvider, ICliConfigWriter):
                     editor=setting.editor,
                     required=setting.required,
                     secret_ref=reference if reference is not None and not reference.startswith("config:") else None,
+                    choices=setting.choices,
+                    connection=setting.connection,
+                    placeholder=setting.placeholder,
+                    unit=setting.unit,
+                    group=setting.group,
+                    advanced=setting.advanced,
+                    visible_when=setting.visible_when,
+                    items=setting.items,
                 ))
             if section.allow_custom_keys:
                 known = {s.key for s in section.settings}
