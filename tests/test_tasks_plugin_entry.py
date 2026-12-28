@@ -97,7 +97,7 @@ def test_with_its_dependencies_and_default_settings(tmp_path):
         item = next(i for i in attention["items"] if i["source"] == "tasks")
         assert item["level"] == "warning" and item["title"] == "Tasks are kept in memory and are lost on restart"
         found = tasks_entry.settings()
-        assert [(s.key, s.default) for s in found][:4] == [("database", ""), ("timeZone", ""), ("allowProjectCreation", "everyone"), ("deletedTaskDays", 30)]
+        assert [(s.key, s.default) for s in found][:4] == [("database", None), ("timeZone", ""), ("allowProjectCreation", "everyone"), ("deletedTaskDays", 30)]
         assert [s.key for s in found] == ["database", "timeZone", "allowProjectCreation", "deletedTaskDays", "defaultStatuses", "flowTasksPerRun", "flowTasksPerHour", "notifyAssigned", "notifyMentioned", "notifyComments",
                                           "notifyStatus", "notifyDue", "notifyOverdue"]
         # one switch per kind of notification, all on

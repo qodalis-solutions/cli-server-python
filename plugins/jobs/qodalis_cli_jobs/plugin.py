@@ -12,7 +12,8 @@ import os
 from typing import Any
 
 from qodalis_cli_server_abstractions import CliPluginEntryInfo
-from qodalis_cli_server_abstractions.config import CliConfigSettingDefinition, CliConfigValidation
+from qodalis_cli_server_abstractions.config import CliConfigConnectionDeclaration, CliConfigSettingDefinition, CliConfigValidation
+from qodalis_cli_server_abstractions.connections import chosen_sql_name
 
 from .cli_jobs_builder import CliJobsBuilder
 from .definitions.files import job_directory, job_files
@@ -27,8 +28,9 @@ _TASKS: set[Any] = set()
 def settings() -> list[Any]:
     """Its settings: where runtime jobs are kept, job files and the hosts an HTTP job may call (the ``jobs`` config provider, run history retention, is the scheduler's)."""
     return [
-        CliConfigSettingDefinition(key="database", label="Database", description="The name of a database of the databases plugin that keeps the definitions of jobs defined at runtime; empty: a JSON file in the server data directory",
-                                   type="string", default="", requires_restart=True, validation=CliConfigValidation(max=64)),
+        CliConfigSettingDefinition(key="database", label="Database", type="connection", requires_restart=True,
+                                   description="The database that keeps the definitions of jobs defined at runtime; empty: the default SQL connection; None: a JSON file in the server data directory",
+                                   connection=CliConfigConnectionDeclaration(kind="sql", optional=True, legacy={"emptyMeans": "none"})),
         CliConfigSettingDefinition(key="definitionFiles", label="Definition files", description="Paths or globs (*, **) of *.job.yaml files, relative to the server data directory; jobs are reloaded when the files change",
                                    type="string[]", default=[], validation=CliConfigValidation(max=100)),
         CliConfigSettingDefinition(key="definitionDirectory", label="Definition directory", description="A directory whose *.job.yaml files are jobs (relative to the server data directory); empty: none",
@@ -36,6 +38,12 @@ def settings() -> list[Any]:
         CliConfigSettingDefinition(key="httpAllowedHosts", label="HTTP allowed hosts", description="Host names an HTTP job may call (entries may start with *.); empty: any public host",
                                    type="string[]", default=[], validation=CliConfigValidation(max=100)),
     ]
+
+
+def legacy_settings() -> list[CliConfigSettingDefinition]:
+    """The settings of a server without connections (a host that loads the plugin before the connections service exists): the database is a name."""
+    return [CliConfigSettingDefinition(key="database", label="Database", description="The name of a database of the databases plugin that keeps the definitions of jobs defined at runtime; empty: a JSON file in the server data directory",
+                                   type="string", default="", requires_restart=True, validation=CliConfigValidation(max=64)) if s.key == "database" else s for s in settings()]
 
 
 async def create_plugin(context: Any) -> Any:
@@ -47,7 +55,7 @@ async def create_plugin(context: Any) -> Any:
         if fn is not None:
             fn()
 
-    definitions = [dataclasses.replace(d, apply=apply) if d.key.startswith("definition") else d for d in settings()]
+    definitions = [dataclasses.replace(d, apply=apply) if d.key.startswith("definition") else d for d in (settings() if getattr(context, "connections", None) is not None else legacy_settings())]
     provider = await context.settings(id="jobs-definitions", title="Job definitions", description="Jobs defined at runtime: where they are kept, job files and HTTP hosts", settings=definitions)
 
     def text(key: str) -> str:
@@ -58,7 +66,12 @@ async def create_plugin(context: Any) -> Any:
         return [str(x).strip() for x in (value if isinstance(value, list) else [value] if isinstance(value, str) and value else []) if str(x).strip()]
 
     builder = CliJobsBuilder().set_logger(context.logger).set_http_allowed_hosts(lambda: items("httpAllowedHosts")).set_audit(context.audit)
-    database = text("database")
+    # The connection the setting names (empty: the default SQL one; none: no database); a server without connections reads the old name
+    named = text("database")
+    database = chosen_sql_name(getattr(context, "connections", None), named)
+    if database and not named and not (context.options.get("databases") or context.services.has("databases")):
+        context.logger.warning("jobs: the databases plugin is not loaded: job definitions stay in a file")
+        database = ""
     if database:
         services = context.services
         databases = context.options.get("databases") or (services.get("databases") if services.has("databases") else None)

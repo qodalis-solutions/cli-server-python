@@ -122,7 +122,7 @@ class TestSettingsAndOptions:
     def test_the_settings_and_their_defaults(self):
         found = {s.key: s for s in reports_settings()}
         assert list(found) == ["database", "maxRows", "timeoutSeconds", "runRetentionDays", "filesDir", "definitionFiles", "definitionDirectory", "definitionUrls", "definitionUrlToken", "definitionMode", "linkSecret"]
-        assert [found[k].default for k in found] == ["", 50000, 60, 30, "", [], "", [], "", "code", ""]
+        assert [found[k].default for k in found] == [None, 50000, 60, 30, "", [], "", [], "", "code", ""]
         assert found["linkSecret"].sensitive is True and found["database"].requires_restart is True
 
     def test_without_a_database_it_is_in_memory_and_the_settings_reach_the_service(self, tmp_path):

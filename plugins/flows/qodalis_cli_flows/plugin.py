@@ -11,7 +11,8 @@ import os
 from typing import Any
 
 from qodalis_cli_server_abstractions import COMMANDS_EXECUTOR_SERVICE, CliPluginEntryInfo
-from qodalis_cli_server_abstractions.config import CliConfigSettingDefinition, CliConfigValidation
+from qodalis_cli_server_abstractions.config import CliConfigConnectionDeclaration, CliConfigSettingDefinition, CliConfigValidation
+from qodalis_cli_server_abstractions.connections import chosen_sql_name
 
 from .clock import spawn
 from .builder import DEFAULT_FLOWS_SETTINGS, CliFlowsBuilder
@@ -31,8 +32,9 @@ order = 60
 def settings() -> list[CliConfigSettingDefinition]:
     """Its settings (code options of the same keys are their defaults)."""
     return [
-        CliConfigSettingDefinition(key="database", label="Database", description="The name of a database of the databases plugin that keeps flows, versions and runs; empty: in memory (lost on a restart)",
-                                   type="string", default="", requires_restart=True, validation=CliConfigValidation(max=64)),
+        CliConfigSettingDefinition(key="database", label="Database", type="connection", requires_restart=True,
+                                   description="The database that keeps flows and runs; empty: the default SQL connection; None: in memory (lost on a restart)",
+                                   connection=CliConfigConnectionDeclaration(kind="sql", optional=True, legacy={"emptyMeans": "none"})),
         CliConfigSettingDefinition(key="definitionFiles", label="Definition files", description="Paths or globs (*, **) of *.flow.yaml files, relative to the server data directory; flows are reloaded when the files change",
                                    type="string[]", default=[]),
         CliConfigSettingDefinition(key="definitionDirectory", label="Definition directory", description="A directory whose *.flow.yaml files are flows (relative to the server data directory); empty: none",
@@ -58,6 +60,12 @@ def settings() -> list[CliConfigSettingDefinition]:
     ]
 
 
+def legacy_settings() -> list[CliConfigSettingDefinition]:
+    """The settings of a server without connections (a host that loads the plugin before the connections service exists): the database is a name."""
+    return [CliConfigSettingDefinition(key="database", label="Database", description="The name of a database of the databases plugin that keeps flows, versions and runs; empty: in memory (lost on a restart)",
+                                   type="string", default="", requires_restart=True, validation=CliConfigValidation(max=64)) if s.key == "database" else s for s in settings()]
+
+
 async def create_plugin(context: Any) -> Any:
     # A change of a definition setting rebuilds the sources made from the settings (hooked up once the plugin is built)
     rebuild: dict[str, Any] = {}
@@ -67,7 +75,7 @@ async def create_plugin(context: Any) -> Any:
         if fn is not None:
             fn()
 
-    definitions = [d if not d.key.startswith("definition") else _with_apply(d, apply) for d in settings()]
+    definitions = [d if not d.key.startswith("definition") else _with_apply(d, apply) for d in (settings() if getattr(context, "connections", None) is not None else legacy_settings())]
     provider = await context.settings(title="Flows", description="Flows: automations of triggers, commands, HTTP calls, events and notifications", settings=definitions)
 
     def text(key: str) -> str:
@@ -80,7 +88,12 @@ async def create_plugin(context: Any) -> Any:
     services = context.services
     builder = CliFlowsBuilder()
     store = context.options.get("store")
-    database = text("database")
+    # The connection the setting names (empty: the default SQL one; none: no database); a server without connections reads the old name
+    named = text("database")
+    database = chosen_sql_name(getattr(context, "connections", None), named)
+    if database and not named and not (context.options.get("databases") or context.services.has("databases")):
+        context.logger.warning("flows: the databases plugin is not loaded: flows stay in memory")
+        database = ""
     if store is not None:
         builder.use_store(store)
     elif database:

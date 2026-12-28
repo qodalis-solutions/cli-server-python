@@ -9,7 +9,8 @@ from typing import Any
 from fastapi import APIRouter
 
 from qodalis_cli_server_abstractions import CliPluginEntryInfo
-from qodalis_cli_server_abstractions.config import CliConfigSettingDefinition, CliConfigValidation
+from qodalis_cli_server_abstractions.config import CliConfigConnectionDeclaration, CliConfigSettingDefinition, CliConfigValidation
+from qodalis_cli_server_abstractions.connections import chosen_sql_name
 
 from .transport import DatabaseEventTransport
 
@@ -23,13 +24,20 @@ order = 40
 def settings() -> list[CliConfigSettingDefinition]:
     restart = {"requires_restart": True}
     return [
-        CliConfigSettingDefinition(key="database", label="Database", description="The name of a database of the databases plugin that keeps the events, groups and deliveries",
-                                   type="string", default="main", required=True, validation=CliConfigValidation(required=True, max=64), **restart),
+        CliConfigSettingDefinition(key="database", label="Database", type="connection", required=True, requires_restart=True,
+                                   description="The database that keeps the events, groups and deliveries; empty: the default SQL connection",
+                                   connection=CliConfigConnectionDeclaration(kind="sql", legacy={"emptyMeans": "main"})),
         CliConfigSettingDefinition(key="pollMs", label="Poll interval (ms)", description="How often a copy looks for events to deliver (a publish in the same process is delivered at once)",
                                    type="number", default=1000, validation=CliConfigValidation(min=50, max=60000), **restart),
         CliConfigSettingDefinition(key="retentionHours", label="Retention (hours)", description="Events older than this that no group still has to deliver are deleted hourly",
                                    type="number", default=72, validation=CliConfigValidation(min=1, max=8760), **restart),
     ]
+
+
+def legacy_settings() -> list[CliConfigSettingDefinition]:
+    """The settings of a server without connections (a host that loads the plugin before the connections service exists): the database is a name."""
+    return [CliConfigSettingDefinition(key="database", label="Database", description="The name of a database of the databases plugin that keeps the events, groups and deliveries",
+                                   type="string", default="main", required=True, validation=CliConfigValidation(required=True, max=64), requires_restart=True) if s.key == "database" else s for s in settings()]
 
 
 class _TransportPlugin:
@@ -51,8 +59,11 @@ class _TransportPlugin:
 
 
 async def create_plugin(context: Any) -> Any:
-    provider = await context.settings(title="Events on a database", description="The database the server's events travel over", settings=settings())
-    database = str(provider.value("settings", "database") or "").strip()
+    provider = await context.settings(title="Events on a database", description="The database the server's events travel over", settings=settings() if getattr(context, "connections", None) is not None else legacy_settings())
+    # The connection the setting names (empty: the default SQL one, else the old default name main); a server without connections reads the old name
+    named = str(provider.value("settings", "database") or "").strip()
+    connections = getattr(context, "connections", None)
+    database = chosen_sql_name(connections, named) or "main" if connections is not None else named
     databases = context.services.get("databases")
     runner = databases.database(database) if databases is not None and database else None
     if runner is None:
