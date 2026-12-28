@@ -172,7 +172,7 @@ variables point at empty databases the tests may use:
 
 ## Terminal commands
 
-`databases` (alias `db`), registered by `mount_plugin`. The database name may be left out when there is only one.
+`databases` (alias `db`), registered by `mount_plugin`. The database name may be left out: it is the default SQL connection (or the only database there is). The list shows every SQL connection of the server by name; one is opened (and its counts read) when you look inside it.
 
 | Command | Permission | Does |
 |---|---|---|
@@ -204,16 +204,24 @@ from qodalis_cli_databases import plugin as databases
 builder.add_plugin(databases, {...})
 ```
 
-Entry point `databases = "qodalis_cli_databases.plugin:create_plugin"` (group `qodalis_cli.plugins`), load order 30. Its settings
-(provider `databases`, section `settings`; `config set databases.settings.<key> <value>`, then a restart):
+Entry point `databases = "qodalis_cli_databases.plugin:create_plugin"` (group `qodalis_cli.plugins`), load order 30. Every SQL connection of the
+server (Console, `connections`, `GET /api/v1/qcli/connections`) is a database of this plugin: `CliDatabases.database(name=None)` gives its migration
+runner, opened on first use with the driver and kept (no name: the default SQL connection); a changed or deleted connection closes it. A PostgreSQL or
+MySQL pool is created at the first session, SQL Server connects per session, a SQLite file is opened at once. Databases added in code
+(`configure(builder)`) are listed as opaque connections. Its settings (provider `databases`, section `settings`;
+`config set databases.settings.<key> <value>`, then a restart):
 
 | Setting | Type | Default | |
 |---|---|---|---|
-| `name` | string | `"main"` | The database in the API, the terminal and the Console |
-| `dialect` | enum | `"postgres"` | Dialect |
-| `connectionString` | secret (required) |  | A connection string (postgresql://, mysql://, mssql://user:password@host:1433/db), or the SQLite file (relative: the plugin data folder); kept as a secret |
+| `connection` | connection (`sql`) |  | The database the migrations folder and "apply on startup" apply to; empty: the default SQL connection |
 | `migrationsFolder` | string |  | NNNN_name.up.sql / .down.sql files (relative: the plugin data folder); empty: none |
 | `applyOnStartup` | boolean | `false` | Pending migrations run when the server starts |
+
+Testers for `postgres`, `mysql`, `mssql` and `sqlite` (`SELECT 1` and the server version) are registered for the connections' Test button.
+
+An install from an earlier release (settings `name`, `dialect`, `connectionString`) is upgraded once at the first start: the single database becomes the
+connection `main` (the old name), `connection` points at it and the old keys go; nothing moves, a relative SQLite file stays under the plugin data
+folder. A server that loads the plugin before its connections service exists keeps the old three settings and its single database.
 
 ## License
 

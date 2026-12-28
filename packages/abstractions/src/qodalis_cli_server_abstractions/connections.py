@@ -266,6 +266,14 @@ class CliPluginConnections:
     def on_change(self, listener: Callable[[str, str], None]) -> Callable[[], None]:
         return self._connections.on_change(listener)
 
+    def list(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        """The connections (``kind``, ``type``, ``q``, ``page``, ``size`` as the service takes them): ``{"items", "total"}``."""
+        return self._connections.list(*args, **kwargs)
+
+    def register_external(self, *args: Any, **kwargs: Any) -> None:
+        """Lists a connection a plugin brings (``origin="plugin"``) or a database added in code (``origin="code"``, ``opaque=True``)."""
+        return self._connections.register_external(*args, **kwargs)
+
     def for_setting(self, key: str, section: Optional[str] = None) -> Optional[CliResolvedConnection]:
         """The connection the plugin's ``connection`` setting names (the default of its kind when empty); ``None`` for none or an unknown setting."""
         for provider in self._providers():
