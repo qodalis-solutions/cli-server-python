@@ -17,6 +17,7 @@ from fastapi import APIRouter
 
 from qodalis_cli_server_abstractions import CliAttentionItem, CliModule, ICliCommandProcessor
 
+from .choices import create_tasks_choices
 from .console_page import tasks_page
 from .controller import TASKS_PERMISSION_ENTRIES, create_tasks_router
 from .directory import TasksDirectory, users_directory
@@ -95,6 +96,8 @@ class CliTasksPlugin:
     store: TasksStore
     permissions: list[dict[str, str]] = field(default_factory=lambda: [dict(p) for p in TASKS_PERMISSION_ENTRIES])
     console_pages: list[Any] = field(default_factory=list)
+    #: The choice providers ``tasks.projects``, ``tasks.statuses``, ``tasks.people``, ``tasks.labels`` and ``tasks.tasks`` (registered by ``mount_plugin``).
+    choices: list[Any] = field(default_factory=list)
     attention_providers: list[Any] = field(default_factory=list)
     #: The ``todo`` command tree (None while the commands module cannot be imported).
     module: Optional[CliModule] = None
@@ -476,7 +479,7 @@ class CliTasksBuilder:
         holder["impl"] = impl
         plugin = CliTasksPlugin(
             prefix=TASKS_PREFIX, router=create_tasks_router(service, impl.ready), service=service, store=store,
-            console_pages=[page] if page else [], attention_providers=[TasksAttentionProvider(store)], module=impl.module(),
+            console_pages=[page] if page else [], attention_providers=[TasksAttentionProvider(store)], module=impl.module(), choices=create_tasks_choices(lambda: service),
             shared=[("tasks", service), ("flows.guards:tasks", service.flow_guards())], _impl=impl,
         )
         from .flow_steps import create_tasks_flow_steps

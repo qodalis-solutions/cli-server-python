@@ -72,7 +72,7 @@ def create_jobs_flow_steps(scheduler: Any) -> list[FlowStepType]:
         ports=["out"],
         config_schema={"type": "object", "properties": {
             # ``format: job``: the Console offers the server's jobs (GET /api/v1/qcli/jobs, ids and names), so jobs added at runtime are listed too
-            "job": {"type": "string", "title": "Job", "description": "The job to start (its id or name)", "format": "job"},
+            "job": {"type": "string", "title": "Job", "description": "The job to start (its id or name)", "format": "job", "choices": {"provider": "jobs"}},
             "params": {"type": "object", "title": "Parameters", "description": "The values of the job's parameters (templates are rendered); the defaults fill the rest"},
             "wait": {"type": "boolean", "title": "Wait for the run", "description": "End when the job run has finished; fail when it fails", "default": False}},
             "required": ["job"]},

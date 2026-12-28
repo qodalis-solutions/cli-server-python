@@ -393,6 +393,23 @@ class MessagingService:
                 return self._default_record(d)
         return None
 
+    async def template_choices(self) -> list[Record]:
+        """The template keys (defaults and stored), one per key with the channels it has: what a form picks from (the choice provider checks the caller's permission)."""
+        out: dict[str, set[str]] = {}
+        for d in self.defaults.values():
+            out.setdefault(d.key, set()).add(d.channel)
+        for o in await self.store.list_templates():
+            out.setdefault(o["key"], set()).add(o["channel"])
+        return [{"key": key, "channels": sorted(channels)} for key, channels in sorted(out.items())]
+
+    def channel_choices(self) -> list[Record]:
+        """The channels and the providers that send on them (enabled ones only)."""
+        return [
+            {"channel": channel, "providers": sorted(
+                pid for pid, e in self.providers.items() if (e.record["enabled"] if e.record else True) and channel in tuple(e.provider.channels))}
+            for channel in CHANNELS
+        ]
+
     async def list_templates(self, caller: MessagingCaller, q: Optional[dict[str, Any]] = None) -> Record:
         self.require(caller, MESSAGING_MANAGE)
         skip, take = self.paging(q or {})

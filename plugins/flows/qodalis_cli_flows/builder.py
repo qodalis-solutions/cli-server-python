@@ -18,6 +18,7 @@ from qodalis_cli_server_abstractions.expressions import clear_expression_caches,
 from .actions.service import FlowActionsService
 from .actions.step import ActionStepDeps
 from .compile import CompiledCache
+from .choices import create_flows_choices
 from .console_page import flows_page
 from .controller import FLOWS_PERMISSION_ENTRIES, FLOWS_PREFIX, create_flows_router
 from .engine import FlowEngine
@@ -202,6 +203,8 @@ class CliFlowsPlugin:
     extra_routers: List[Any] = field(default_factory=list)
     public_cli_routes: List[str] = field(default_factory=list)
     console_pages: List[Any] = field(default_factory=list)
+    #: The choice providers ``flows`` and ``flows.cache-namespaces`` (registered by ``mount_plugin``).
+    choices: List[Any] = field(default_factory=list)
     attention_providers: List[Any] = field(default_factory=list)
     _impl: Any = field(default=None, repr=False)
 
@@ -926,5 +929,6 @@ class CliFlowsBuilder:
             route_permissions=[CliRoutePermission(FLOWS_PREFIX, P.read, P.read), CliRoutePermission(f"{FLOWS_PREFIX}/tasks", P.tasks, P.tasks)],
             extra_routers=[(HOOKS_PREFIX, create_hooks_router(webhooks))], public_cli_routes=[f"{HOOKS_PREFIX}/*"],
             permissions=[dict(p) for p in FLOWS_PERMISSION_ENTRIES], console_pages=[page] if page else [],
+            choices=create_flows_choices(lambda: service, lambda: list(settings().get("cacheNamespaces") or [])),
             attention_providers=[FlowsAttentionProvider(store, triggers, sources)], _impl=impl,
         )

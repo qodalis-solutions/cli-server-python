@@ -78,6 +78,13 @@ def missing_processor_permissions(ctx: AuthContextLike | None, *processors: Any)
 #: ``server:restart``).
 ANONYMOUS_ADMIN_OPTION = "allow_anonymous_admin"
 
+#: Permissions that install code or change the server's configuration (as on Node): a caller who is not signed in is refused them on a server no auth
+#: provider protects, unless the host sets ``allow_anonymous_admin``.
+ANONYMOUS_ADMIN_PERMISSIONS: tuple[str, ...] = (
+    "plugins:install", "console:install", "dashboard:install", "config:write", "server:restart", "cache:manage", "events:operate", "secrets:write",
+    "secrets:reveal", "secrets:admin", "connections:write", "data:admin",
+)
+
 #: The refusal of those changes to a caller who is not signed in (as on Node).
 ANONYMOUS_ADMIN_REFUSAL = f"sign-in required: protect the server (users plugin) or set {ANONYMOUS_ADMIN_OPTION}=True"
 

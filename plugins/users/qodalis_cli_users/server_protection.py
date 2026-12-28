@@ -127,6 +127,7 @@ def http_permission(path: str, method: str, base_paths: list[str] | None = None)
 #: read the names of the connections for a picker).
 OPEN_TO_SIGNED_IN: list[tuple[re.Pattern[str], frozenset[str]]] = [
     (re.compile(r"^/api/v1/qcli/connections/choices/?$"), frozenset({"GET", "HEAD"})),
+    (re.compile(r"^/api/v1/qcli/choices/[^/]+/?$"), frozenset({"GET", "HEAD"})),
 ]
 
 
