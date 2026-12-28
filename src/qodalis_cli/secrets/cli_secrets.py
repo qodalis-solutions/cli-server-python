@@ -3,34 +3,46 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass, field
+import functools
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable, Optional
 
 from qodalis_cli_server_abstractions import (
     CLI_SECRET_ANY_OWNER,
-    CLI_SECRET_MAX_VALUE_BYTES,
-    CLI_SECRET_NAME_PATTERN,
+    CLI_SECRET_RESERVED_NAMES,
+    CLI_SECRET_TYPES,
     CliSecretFilter,
     CliSecretInfo,
+    CliSecretPut,
     CliSecretRecord,
     CliSecretSetOptions,
+    CliSecretVersionInfo,
     ICliSecretStore,
+    SecretFieldsError,
     SecretNoKeyError,
+    SecretNotFoundError,
     SecretScopeError,
+    SecretTypeChangeError,
     SecretUnreadableError,
     SecretValueError,
-    is_secret_reference,
-    secret_reference_name,
+    SecretVersionConflictError,
+    is_valid_secret_name,
+    parse_secret_reference,
+    secret_folder_of,
 )
+from qodalis_cli_server_abstractions.js_compat import ordered_keys
 from qodalis_cli_server_abstractions.paging import matches, slice_page
 
-from .secret_crypto import open_secret, rewrap_secret, seal_secret, secret_kid, utf8
+from .secret_crypto import open_secret, rewrap_secret, seal_secret, secret_kid
 from .secret_key import CliSecretKeys
+from .secret_types import SecretContent, build_secret_content, canonical_json, fields_of_sealed, read_secret_field
 
 #: Values shorter than this are not passed to ``redact`` (they would mask ordinary text).
 _REDACT_MIN_LENGTH = 8
 _RESERVED_PREFIXES = ("config:", "connection:")
+_DEFAULT_KEEP_VERSIONS = 10
+_NAME_MESSAGE = "a secret name is a path of 1 to 8 segments of letters, digits and _ . - (at most 64 characters each, 200 in all), or a first-round name with letters, digits and _ . : -"
 
 
 def _now() -> str:
@@ -49,6 +61,18 @@ class CliSecretsStatus:
     writable: bool
 
 
+def _is_js_falsy(v: Any) -> bool:
+    return v is None or v is False or v == "" or (isinstance(v, (int, float)) and not isinstance(v, bool) and v == 0)
+
+
+def _entry_record(name: str, entry: dict[str, Any]) -> CliSecretRecord:
+    """A history entry as a record the envelope functions can open (its name and version are the AAD)."""
+    return CliSecretRecord(
+        name=name, owner=None, managed=False, version=int(entry.get("version", 0)), created_at="", updated_at="", rotated_at="", kid=str(entry.get("kid", "")),
+        wrapped_key=str(entry.get("wrappedKey", "")), value=str(entry.get("value", "")),
+    )
+
+
 class CliSecrets:
     """The secrets vault: records in an :class:`ICliSecretStore`, sealed with the master key (:func:`seal_secret`), every readable value kept
     decrypted in memory so settings can read it synchronously.  A record that cannot be opened (wrong or lost key, failed authentication) is
@@ -57,7 +81,7 @@ class CliSecrets:
     ``publish(name, change)`` tells the other copies (the ``secrets:changed`` event) after every write of this service; ``refresh_ms`` is how often a
     shared store is read again for the writes of other copies (default 30000); ``redact(value)`` gets every value of 8+ characters, so the server can mask
     it in logs and output; ``generate_key()`` creates the master key on the first write of a vault that has none (file store only), its result replaces
-    ``keys``."""
+    ``keys``; ``keep_versions()`` is how many replaced versions a secret keeps (the setting ``secrets.keepVersions``; default 10, clamped to 0 to 50)."""
 
     def __init__(
         self,
@@ -68,6 +92,7 @@ class CliSecrets:
         refresh_ms: Optional[float] = None,
         redact: Optional[Callable[[str], None]] = None,
         generate_key: Optional[Callable[[], CliSecretKeys]] = None,
+        keep_versions: Optional[Callable[[], Any]] = None,
     ) -> None:
         self._store = store
         self._keys = keys
@@ -76,6 +101,7 @@ class CliSecrets:
         self._refresh_ms = refresh_ms if refresh_ms is not None else 30000
         self._redact_fn = redact
         self._generate_key = generate_key
+        self._keep_versions = keep_versions
         self._records: dict[str, CliSecretRecord] = {}
         self._values: dict[str, str] = {}
         self._listeners: list[Callable[[str, str, Optional[str], bool], None]] = []
@@ -83,6 +109,7 @@ class CliSecrets:
         self._lock: Optional[asyncio.Lock] = None
         self._redacted: set[str] = set()
         self._usage_providers: list[Callable[[str], list[dict[str, Any]]]] = []
+        self._field_cache: dict[str, tuple[str, Optional[dict[str, Any]]]] = {}
 
     # --- keys ---------------------------------------------------------------------------------------------------------------------------------------
 
@@ -155,8 +182,9 @@ class CliSecrets:
         before = self._records
         self._records = records
         self._values = values
-        for value in values.values():
-            self._redact(value)
+        self._field_cache.clear()
+        for name, value in values.items():
+            self._redact_sealed(records[name].type or "text", value)
         if not notify:
             return
 
@@ -175,6 +203,25 @@ class CliSecrets:
             self._redacted.add(value)
             self._redact_fn(value)
 
+    def _redact_sealed(self, type_: str, sealed: str) -> None:
+        """The values a record's text holds that must never be printed: the text, or every string inside the fields."""
+        if type_ == "text":
+            self._redact(sealed)
+            return
+        fields = fields_of_sealed(type_, sealed)
+
+        def walk(v: Any) -> None:
+            if isinstance(v, str):
+                self._redact(v)
+            elif isinstance(v, list):
+                for item in v:
+                    walk(item)
+            elif isinstance(v, dict):
+                for item in v.values():
+                    walk(item)
+
+        walk(None if fields is None else (fields.get("$") if type_ == "json" else fields))
+
     def _emit(self, name: str, change: str, owner: Optional[str], managed: bool) -> None:
         for listener in list(self._listeners):
             try:
@@ -186,22 +233,31 @@ class CliSecrets:
         return CliSecretInfo(
             name=record.name, owner=record.owner, managed=record.managed, version=record.version, created_at=record.created_at,
             updated_at=record.updated_at, rotated_at=record.rotated_at, kid=record.kid, readable=record.name in self._values,
-            description=record.description,
+            description=record.description, type=record.type or "text", fields=list(record.fields or []), certificate=record.certificate, file=record.file,
+            order=list(record.to_json().keys()),
         )
 
     # --- ICliSecrets --------------------------------------------------------------------------------------------------------------------------------
 
-    async def get(self, name: str) -> Optional[str]:
-        return self.get_sync(name)
+    async def get(self, name: str, field: Optional[str] = None) -> Optional[str]:
+        return self.get_sync(name, field)
 
-    def get_sync(self, name: str) -> Optional[str]:
-        return self._values.get(name)
+    def get_sync(self, name: str, field: Optional[str] = None) -> Optional[str]:
+        sealed = self._values.get(name)
+        if sealed is None:
+            return None
+        record = self._records.get(name)
+        type_ = (record.type if record is not None else None) or "text"
+        if type_ == "text":
+            return sealed if field is None else None
+        return read_secret_field(type_, sealed, field)
 
     async def resolve(self, value_or_reference: str) -> Optional[str]:
         return self.resolve_sync(value_or_reference)
 
     def resolve_sync(self, value_or_reference: str) -> Optional[str]:
-        return self.get_sync(secret_reference_name(value_or_reference)) if is_secret_reference(value_or_reference) else value_or_reference
+        ref = parse_secret_reference(value_or_reference)
+        return self.get_sync(ref["name"], ref.get("field")) if ref is not None else value_or_reference
 
     def describe_sync(self, name: str) -> Optional[CliSecretInfo]:
         """:meth:`describe` without waiting (the records are in memory)."""
@@ -228,22 +284,100 @@ class CliSecrets:
     async def list(self, filter: Optional[CliSecretFilter] = None) -> dict[str, Any]:
         return self._list_where(filter or CliSecretFilter(), lambda r: True)
 
+    def _sort_key(self, record: CliSecretRecord, key: str) -> Optional[str]:
+        """The key a list is sorted on (a text, so dates sort as they read); ``None`` sorts last."""
+        if key == "updatedAt":
+            return record.updated_at
+        if key == "name":
+            return record.name
+        return None
+
+    def _status_of(self, record: CliSecretRecord) -> str:
+        """Where the secret stands against its dates (expiry arrives with the second round's next task: every secret is ``ok`` until then)."""
+        return "ok"
+
+    def _last_used(self, name: str) -> Optional[str]:
+        """When the secret was last used (usage is counted from the next task on)."""
+        return None
+
+    def _passes(self, record: CliSecretRecord, flt: CliSecretFilter) -> bool:
+        if flt.status is not None and self._status_of(record) != flt.status:
+            return False
+        if flt.never_used and self._last_used(record.name) is not None:
+            return False
+        return True
+
+    @staticmethod
+    def _in_folder(record: CliSecretRecord, folder: str, direct: bool) -> bool:
+        if folder.startswith("$"):
+            prefix = "config:" if folder == "$settings" else "connection:" if folder == "$connections" else None
+            return prefix is not None and record.name.startswith(prefix)
+        own = secret_folder_of(record.name)
+        if direct:
+            return own == folder
+        return folder == "" or own == folder or own.startswith(f"{folder}/")
+
     def _list_where(self, flt: CliSecretFilter, visible: Callable[[CliSecretRecord], bool]) -> dict[str, Any]:
+        sort = flt.sort or "name"
+        sign = -1 if flt.dir == "desc" else 1
         rows = [
             r for r in self._records.values()
             if visible(r) and matches(flt.q, r.name, r.description)
             and (flt.owner is CLI_SECRET_ANY_OWNER or r.owner == flt.owner)
             and (flt.managed is None or r.managed == flt.managed)
+            and (flt.type is None or (r.type or "text") == flt.type)
+            and (flt.readable is None or (r.name in self._values) == flt.readable)
+            and (flt.folder is None or self._in_folder(r, flt.folder, flt.direct is True))
+            and self._passes(r, flt)
         ]
-        rows.sort(key=lambda r: r.name)
+
+        def compare(a: CliSecretRecord, b: CliSecretRecord) -> int:
+            ka, kb = self._sort_key(a, sort), self._sort_key(b, sort)
+            # What has no value sorts last, whichever way; ties by name
+            if ka is None and kb is not None:
+                return 1
+            if ka is not None and kb is None:
+                return -1
+            if ka is not None and kb is not None and ka != kb:
+                return (-1 if ka < kb else 1) * sign
+            return (-1 if a.name < b.name else 1 if a.name > b.name else 0) * (sign if sort == "name" else 1)
+
+        rows.sort(key=functools.cmp_to_key(compare))
         infos = [self._info(r) for r in rows]
         if flt.page is None and flt.size is None:
             return {"items": infos, "total": len(infos)}
         return slice_page(infos, flt.page if flt.page is not None else 1, flt.size if flt.size is not None else 20)
 
+    def folders(self) -> list[dict[str, Any]]:
+        """The folders the secrets live in (every prefix of a name, with how many secrets are below it), the managed ones left out."""
+        counts: dict[str, int] = {}
+        for record in self._records.values():
+            if record.managed:
+                continue
+            parts = [p for p in secret_folder_of(record.name).split("/") if p]
+            for i in range(1, len(parts) + 1):
+                path = "/".join(parts[:i])
+                counts[path] = counts.get(path, 0) + 1
+        return [{"path": path, "count": count} for path, count in sorted(counts.items(), key=lambda kv: kv[0])]
+
+    def managed_counts(self) -> dict[str, int]:
+        """How many managed secrets the two built-in folders hold."""
+        settings = sum(1 for r in self._records.values() if r.name.startswith("config:"))
+        connections = sum(1 for r in self._records.values() if r.name.startswith("connection:"))
+        return {"settings": settings, "connections": connections}
+
     async def set(self, name: str, value: str, options: Optional[CliSecretSetOptions] = None) -> CliSecretInfo:
-        opts = options or CliSecretSetOptions()
-        return await self._write(lambda: self._set_now(name, value, opts))
+        if not isinstance(value, str):
+            raise SecretValueError("a secret value is a string")
+        return await self.put(name, self._put_of(options, value=value))
+
+    @staticmethod
+    def _put_of(options: Optional[CliSecretSetOptions], **more: Any) -> CliSecretPut:
+        o = options or CliSecretSetOptions()
+        return CliSecretPut(description=o.description, owner=o.owner, managed=o.managed, by=o.by, comment=o.comment, **more)
+
+    async def put(self, name: str, put: CliSecretPut) -> CliSecretInfo:
+        return await self._write(lambda: self._put_now(name, put))
 
     async def delete(self, name: str) -> bool:
         return await self._write(lambda: self._delete_now(name))
@@ -255,17 +389,16 @@ class CliSecrets:
         async with self._lock:
             return await fn()
 
-    async def _set_now(self, name: str, value: str, options: CliSecretSetOptions) -> CliSecretInfo:
-        if not isinstance(name, str) or not CLI_SECRET_NAME_PATTERN.match(name):
-            raise SecretValueError("a secret name starts with a letter or digit and holds letters, digits and _ . : - (at most 160 characters)")
-        if not isinstance(value, str):
-            raise SecretValueError("a secret value is a string")
-        if len(utf8(value)) > CLI_SECRET_MAX_VALUE_BYTES:
-            raise SecretValueError("a secret value is at most 64 KiB")
-        existing = self._records.get(name)
-        managed = options.managed if options.managed is not None else (existing.managed if existing is not None else False)
-        if not managed and any(name.startswith(p) for p in _RESERVED_PREFIXES):
-            raise SecretValueError(f"names starting with {' or '.join(_RESERVED_PREFIXES)} are reserved for managed secrets")
+    def _keep(self) -> int:
+        try:
+            raw = self._keep_versions() if self._keep_versions is not None else _DEFAULT_KEEP_VERSIONS
+            n = int(float(raw))
+        except (TypeError, ValueError, OverflowError):
+            return _DEFAULT_KEEP_VERSIONS
+        return min(50, max(0, n))
+
+    def _sealing_key(self) -> bytes:
+        """A write needs the master key (made now for a file store that has none) and a vault that may write."""
         if self._current is None and not self._store.shared and self._generate_key is not None:
             self._keys = self._generate_key()
             self._warn_generated()
@@ -274,27 +407,118 @@ class CliSecrets:
             raise SecretNoKeyError()
         if not self._writable:
             raise SecretNoKeyError("the secrets vault is read-only: the master key was generated on this copy; set QCLI_SECRETS_KEY (the same on every copy)")
-        now = _now()
-        version = (existing.version if existing is not None else 0) + 1
-        sealed = seal_secret(name, version, value, key)
+        return key
+
+    async def _put_now(self, name: str, put: CliSecretPut) -> CliSecretInfo:
+        if not is_valid_secret_name(name):
+            raise SecretValueError(_NAME_MESSAGE)
+        existing = self._records.get(name)
+        managed = put.managed if put.managed is not None else (existing.managed if existing is not None else False)
+        if not managed and any(name.startswith(p) for p in _RESERVED_PREFIXES):
+            raise SecretValueError(f"names starting with {' or '.join(_RESERVED_PREFIXES)} are reserved for managed secrets")
+        if existing is None and name in CLI_SECRET_RESERVED_NAMES:
+            raise SecretValueError(f"{name} is the name of a route of the API: choose another name")
+        if put.value is not None and not isinstance(put.value, str):
+            raise SecretValueError("a secret value is a string")
+        if put.fields is not None and not isinstance(put.fields, dict):
+            raise SecretFieldsError({"fields": "must be an object"})
+        if put.type is not None and put.type not in CLI_SECRET_TYPES:
+            raise SecretFieldsError({"type": f"must be one of {', '.join(CLI_SECRET_TYPES)}"})
+        existing_type = (existing.type or "text") if existing is not None else None
+        writes_content = put.value is not None or put.fields is not None
+        type_ = put.type or existing_type or "text"
+        if existing is None and put.type is None and put.fields is not None and put.value is None:
+            raise SecretFieldsError({"type": "a type is required to create a secret from fields"})
+        if existing is not None and existing_type != type_:
+            raise SecretTypeChangeError(name, str(existing_type), type_)
+        if existing is not None and put.value is not None and type_ != "text":
+            raise SecretTypeChangeError(name, type_, "text")
+        if put.expected_version is not None and put.expected_version != (existing.version if existing is not None else 0):
+            raise SecretVersionConflictError(name, put.expected_version, existing.version if existing is not None else 0)
+        if existing is None and not writes_content:
+            raise SecretValueError("value is required to create a secret")
+        if existing is None and put.type is not None and put.type != "text" and put.fields is None:
+            raise SecretFieldsError({"fields": "fields are required to create a secret of this type"})
+        if type_ == "text" and put.fields is not None:
+            raise SecretFieldsError({"fields": "a text secret takes a value, not fields"})
+        if type_ != "text" and put.value is not None:
+            raise SecretFieldsError({"value": f"a {type_} secret takes fields, not a value"})
+
+        content: Optional[SecretContent] = None
+        if writes_content:
+            current: Optional[dict[str, Any]] = None
+            if type_ != "text" and existing is not None:
+                sealed = self._values.get(name)
+                if sealed is None:
+                    raise SecretUnreadableError("unknown_key", existing.kid)
+                current = self._fields_of(name, type_, sealed)
+            content = build_secret_content(type_, {"value": put.value} if type_ == "text" else put.fields, current)
+        changed = content is not None and (existing is None or self._values.get(name) != content.sealed)
+        return await self._commit(name, existing, type_, managed, put, content if changed else None)
+
+    def _fields_of(self, name: str, type_: str, sealed: str) -> Optional[dict[str, Any]]:
+        """The fields of a record's sealed text, parsed once."""
+        hit = self._field_cache.get(name)
+        if hit is not None and hit[0] == sealed:
+            return hit[1]
+        fields = fields_of_sealed(type_, sealed)
+        self._field_cache[name] = (sealed, fields)
+        return fields
+
+    @staticmethod
+    def _history_entry_of(record: CliSecretRecord) -> dict[str, Any]:
+        """The envelope of the current version as a history entry."""
+        entry: dict[str, Any] = {"version": record.version, "kid": record.kid, "wrappedKey": record.wrapped_key, "value": record.value, "createdAt": record.rotated_at}
+        if record.version_by:
+            entry["createdBy"] = record.version_by
+        if record.version_comment:
+            entry["comment"] = record.version_comment
+        entry["fields"] = list(record.fields or [])
+        return entry
+
+    @staticmethod
+    def _settled(record: CliSecretRecord) -> CliSecretRecord:
+        """The record with its key order as it is written (a key that was dropped and comes back goes to the end, as in a JavaScript object)."""
+        record.order = list(record.to_json().keys())
+        return record
+
+    async def _commit(
+        self, name: str, existing: Optional[CliSecretRecord], type_: str, managed: bool, options: CliSecretSetOptions, content: Optional[SecretContent]
+    ) -> CliSecretInfo:
+        """Stores the record: a new version when ``content`` is given (the replaced envelope goes to the history), else only its metadata, and only when that changed."""
+        description = (options.description or None) if options.description is not None else (existing.description if existing is not None else None)
         owner = options.owner if options.owner is not CLI_SECRET_ANY_OWNER else (existing.owner if existing is not None else None)
-        record = CliSecretRecord(
-            name=name,
-            description=options.description if options.description is not None else (existing.description if existing is not None else None),
-            owner=owner,
-            managed=managed,
-            version=version,
-            created_at=existing.created_at if existing is not None else now,
-            updated_at=now,
-            rotated_at=existing.rotated_at if existing is not None and self._values.get(name) == value else now,
-            kid=sealed.kid,
-            wrapped_key=sealed.wrapped_key,
-            value=sealed.value,
-        )
+        if existing is not None and content is None and description == existing.description and owner == existing.owner and managed == existing.managed:
+            return self._info(existing)
+        key = self._sealing_key()
+        now = _now()
+        if existing is not None:
+            base = replace(existing, name=name, owner=owner, managed=managed, updated_at=now, format=2, type=type_, description=description)
+        else:
+            base = CliSecretRecord(
+                name=name, owner=owner, managed=managed, version=0, created_at=now, updated_at=now, rotated_at="", kid="", wrapped_key="", value="",
+                format=2, type=type_, description=description,
+            )
+        if content is not None:
+            version = (existing.version if existing is not None else 0) + 1
+            sealed = seal_secret(name, version, content.sealed, key)
+            keep = self._keep()
+            history = ([self._history_entry_of(existing)] + list(existing.history or []))[:keep] if existing is not None else []
+            record = replace(
+                base, version=version, rotated_at=now, kid=sealed.kid, wrapped_key=sealed.wrapped_key, value=sealed.value, fields=list(content.field_names),
+                certificate=content.certificate, file=content.file, version_by=options.by or None, version_comment=options.comment or None,
+                history=history or None,
+            )
+        else:
+            assert existing is not None
+            record = replace(base, version=existing.version, rotated_at=existing.rotated_at, fields=list(existing.fields or []))
+        self._settled(record)
         await self._store.put(record, existing.version if existing is not None else 0)
         self._records[name] = record
-        self._values[name] = value
-        self._redact(value)
+        if content is not None:
+            self._values[name] = content.sealed
+            self._field_cache.pop(name, None)
+            self._redact_sealed(type_, content.sealed)
         self._emit(name, "set", record.owner, record.managed)
         if self._publish is not None:
             self._publish(name, "set")
@@ -305,11 +529,122 @@ class CliSecrets:
         deleted = await self._store.delete(name)
         self._records.pop(name, None)
         self._values.pop(name, None)
+        self._field_cache.pop(name, None)
         if deleted or existing is not None:
             self._emit(name, "deleted", existing.owner if existing is not None else None, existing.managed if existing is not None else False)
             if self._publish is not None:
                 self._publish(name, "deleted")
         return deleted or existing is not None
+
+    # --- versions -----------------------------------------------------------------------------------------------------------------------------------
+
+    def _open_version(self, name: str, version: int) -> tuple[CliSecretRecord, str]:
+        """The sealed text of a version (the current one from memory, an old one opened from the history); raises :class:`SecretNotFoundError` or :class:`SecretUnreadableError`."""
+        record = self._records.get(name)
+        if record is None:
+            raise SecretNotFoundError(f"no secret {name}")
+        if version == record.version:
+            sealed = self._values.get(name)
+            if sealed is None:
+                raise SecretUnreadableError("unknown_key", record.kid)
+            return record, sealed
+        entry = next((h for h in (record.history or []) if h.get("version") == version), None)
+        if entry is None:
+            raise SecretNotFoundError(f"{name} has no version {version}")
+        return record, open_secret(_entry_record(name, entry), self._keys.keys)
+
+    def _try_open(self, name: str, entry: dict[str, Any]) -> Optional[str]:
+        try:
+            return open_secret(_entry_record(name, entry), self._keys.keys)
+        except SecretUnreadableError:
+            return None
+
+    def _changed_between(self, type_: str, newer: str, older: str) -> list[str]:
+        """The fields whose value differs between two sealed texts of a type, in the order of the newer one, the removed ones last."""
+        if newer == older:
+            return []
+        if type_ == "text":
+            return ["value"]
+        a = fields_of_sealed(type_, newer)
+        b = fields_of_sealed(type_, older)
+        if a is None or b is None:
+            return []
+        if type_ == "json":
+            if _is_js_falsy(a["$"]) or _is_js_falsy(b["$"]) or not isinstance(a["$"], dict) or not isinstance(b["$"], dict):
+                return ["$"]
+            return self._changed_between("keyvalue", canonical_json(a["$"]), canonical_json(b["$"]))
+        out: list[str] = []
+        for key in ordered_keys(a):
+            if key not in b or canonical_json(a[key]) != canonical_json(b[key]):
+                out.append(key)
+        for key in ordered_keys(b):
+            if key not in a:
+                out.append(key)
+        return out
+
+    async def versions(self, name: str, page: Optional[int] = None, size: Optional[int] = None) -> dict[str, Any]:
+        record = self._records.get(name)
+        if record is None:
+            raise SecretNotFoundError(f"no secret {name}")
+        type_ = record.type or "text"
+        chain: list[tuple[dict[str, Any], Optional[str], bool]] = [(self._history_entry_of(record), self._values.get(name), True)]
+        chain.extend((entry, self._try_open(name, entry), False) for entry in (record.history or []))
+        everything: list[CliSecretVersionInfo] = []
+        for i, (entry, sealed, current) in enumerate(chain):
+            before = chain[i + 1] if i + 1 < len(chain) else None
+            changed: list[str] = []
+            if sealed is not None and before is not None and before[1] is not None:
+                changed = self._changed_between(type_, sealed, before[1])
+            elif before is None and entry["version"] == 1:
+                changed = ["value"] if type_ == "text" else list(entry.get("fields", []))
+            everything.append(CliSecretVersionInfo(
+                version=entry["version"], created_at=entry.get("createdAt", ""), created_by=entry.get("createdBy") or None, comment=entry.get("comment") or None,
+                current=current, fields=list(entry.get("fields", [])), changed_fields=changed, readable=sealed is not None,
+            ))
+        if page is None and size is None:
+            return {"items": everything, "total": len(everything)}
+        return slice_page(everything, page if page is not None else 1, size if size is not None else len(everything))
+
+    async def reveal_version(self, name: str, version: int, field: Optional[str] = None) -> str:
+        record, sealed = self._open_version(name, version)
+        type_ = record.type or "text"
+        value = (sealed if field is None else None) if type_ == "text" else read_secret_field(type_, sealed, field)
+        if value is None:
+            raise SecretNotFoundError(f"{name} has no field {field}")
+        return value
+
+    async def restore(self, name: str, version: int, options: Optional[CliSecretSetOptions] = None) -> CliSecretInfo:
+        opts = options or CliSecretSetOptions()
+
+        async def run() -> CliSecretInfo:
+            record, sealed = self._open_version(name, version)
+            type_ = record.type or "text"
+            fields = fields_of_sealed(type_, sealed)
+            if fields is None:
+                raise SecretValueError(f"version {version} of {name} cannot be read as a {type_} secret")
+            content = build_secret_content(type_, fields)
+            if self._values.get(name) == content.sealed:
+                return self._info(record)
+            given = replace(opts, comment=opts.comment if opts.comment is not None else f"restored from v{version}")
+            return await self._commit(name, record, type_, record.managed, given, content)
+
+        return await self._write(run)
+
+    async def delete_version(self, name: str, version: int) -> None:
+        async def run() -> None:
+            record = self._records.get(name)
+            if record is None:
+                raise SecretNotFoundError(f"no secret {name}")
+            if version == record.version:
+                raise SecretValueError("the current version cannot be deleted")
+            history = [h for h in (record.history or []) if h.get("version") != version]
+            if len(history) == len(record.history or []):
+                raise SecretNotFoundError(f"{name} has no version {version}")
+            nxt = self._settled(replace(record, format=2, history=history or None))
+            await self._store.put(nxt, record.version)
+            self._records[name] = nxt
+
+        await self._write(run)
 
     def on_change(self, listener: Callable[[str, str], None]) -> Callable[[], None]:
         wrapped = lambda name, change, owner, managed: listener(name, change)  # noqa: E731
@@ -326,7 +661,7 @@ class CliSecrets:
         for record in self._records.values():
             if record.name not in self._values:
                 unreadable += 1
-            elif kid is not None and record.kid != kid:
+            elif kid is not None and (record.kid != kid or any(h.get("kid") != kid and h.get("kid") in self._keys.keys for h in (record.history or []))):
                 needs_rekey += 1
         return CliSecretsStatus(
             key_source=self._keys.source, kid=kid, previous_kids=[k for k in self._keys.keys if k != kid], unreadable=unreadable,
@@ -334,7 +669,7 @@ class CliSecrets:
         )
 
     async def rekey(self) -> dict[str, int]:
-        """Wraps the data key of every readable record that sits under a previous master key under the current one; values are not re-encrypted."""
+        """Wraps the data key of every readable record (and of each version in its history) that sits under a previous master key under the current one; values are not re-encrypted."""
         return await self._write(self._rekey_now)
 
     async def _rekey_now(self) -> dict[str, int]:
@@ -348,9 +683,27 @@ class CliSecrets:
             if record.name not in self._values:
                 unreadable += 1
                 continue
-            if record.kid == kid:
+            nxt = record
+            if record.kid != kid:
+                wrapped = rewrap_secret(record, self._keys.keys, key)
+                nxt = replace(record, kid=wrapped.kid, wrapped_key=wrapped.wrapped_key)
+            history: list[dict[str, Any]] = []
+            history_changed = False
+            for h in record.history or []:
+                if h.get("kid") == kid or h.get("kid") not in self._keys.keys:
+                    history.append(h)
+                    continue
+                try:
+                    wrapped = rewrap_secret(_entry_record(record.name, h), self._keys.keys, key)
+                    history.append({**h, "kid": wrapped.kid, "wrappedKey": wrapped.wrapped_key})
+                    history_changed = True
+                except SecretUnreadableError:
+                    history.append(h)
+            if nxt is record and not history_changed:
                 continue
-            nxt = rewrap_secret(record, self._keys.keys, key)
+            if history_changed:
+                nxt = replace(nxt, history=history)
+            self._settled(nxt)
             await self._store.put(nxt, record.version)
             self._records[record.name] = nxt
             rewrapped += 1
@@ -376,35 +729,48 @@ class CliScopedSecrets:
     def _record(self, name: str) -> Optional[CliSecretRecord]:
         return self._vault._records.get(name)
 
-    async def get(self, name: str) -> Optional[str]:
-        return self.get_sync(name)
+    def _own(self, name: str) -> Optional[CliSecretRecord]:
+        record = self._record(name)
+        return record if self._mine(record) else None
 
-    def get_sync(self, name: str) -> Optional[str]:
-        return self._vault.get_sync(name) if self._mine(self._record(name)) else None
+    def _must_own(self, name: str) -> None:
+        existing = self._record(name)
+        if existing is not None and (existing.owner != self._plugin_id or existing.managed):
+            raise SecretScopeError(name)
+
+    def _visible(self, name: str) -> None:
+        if self._own(name) is None:
+            raise SecretNotFoundError(f"no secret {name}")
+
+    async def get(self, name: str, field: Optional[str] = None) -> Optional[str]:
+        return self.get_sync(name, field)
+
+    def get_sync(self, name: str, field: Optional[str] = None) -> Optional[str]:
+        return self._vault.get_sync(name, field) if self._own(name) is not None else None
 
     async def resolve(self, value_or_reference: str) -> Optional[str]:
         return self.resolve_sync(value_or_reference)
 
     def resolve_sync(self, value_or_reference: str) -> Optional[str]:
-        if not is_secret_reference(value_or_reference):
+        ref = parse_secret_reference(value_or_reference)
+        if ref is None:
             return value_or_reference
-        return self.get_sync(secret_reference_name(value_or_reference))
+        return self.get_sync(ref["name"], ref.get("field"))
 
     async def describe(self, name: str) -> Optional[CliSecretInfo]:
-        record = self._record(name)
-        return self._vault._info(record) if self._mine(record) and record is not None else None
+        record = self._own(name)
+        return self._vault._info(record) if record is not None else None
 
     async def list(self, filter: Optional[CliSecretFilter] = None) -> dict[str, Any]:
         return self._vault._list_where(filter or CliSecretFilter(), self._mine)
 
     async def set(self, name: str, value: str, options: Optional[CliSecretSetOptions] = None) -> CliSecretInfo:
-        opts = options or CliSecretSetOptions()
+        return await self.put(name, CliSecrets._put_of(options, value=value))
 
+    async def put(self, name: str, put: CliSecretPut) -> CliSecretInfo:
         async def run() -> CliSecretInfo:
-            existing = self._record(name)
-            if existing is not None and (existing.owner != self._plugin_id or existing.managed):
-                raise SecretScopeError(name)
-            return await self._vault._set_now(name, value, CliSecretSetOptions(description=opts.description, owner=self._plugin_id, managed=False))
+            self._must_own(name)
+            return await self._vault._put_now(name, replace(put, owner=self._plugin_id, managed=False))
 
         return await self._vault._write(run)
 
@@ -419,6 +785,24 @@ class CliScopedSecrets:
 
         return await self._vault._write(run)
 
+    async def versions(self, name: str, page: Optional[int] = None, size: Optional[int] = None) -> dict[str, Any]:
+        self._visible(name)
+        return await self._vault.versions(name, page, size)
+
+    async def reveal_version(self, name: str, version: int, field: Optional[str] = None) -> str:
+        self._visible(name)
+        return await self._vault.reveal_version(name, version, field)
+
+    async def restore(self, name: str, version: int, options: Optional[CliSecretSetOptions] = None) -> CliSecretInfo:
+        self._visible(name)
+        self._must_own(name)
+        return await self._vault.restore(name, version, options)
+
+    async def delete_version(self, name: str, version: int) -> None:
+        self._visible(name)
+        self._must_own(name)
+        await self._vault.delete_version(name, version)
+
     def on_change(self, listener: Callable[[str, str], None]) -> Callable[[], None]:
         def wrapped(name: str, change: str, owner: Optional[str], managed: bool) -> None:
             if owner == self._plugin_id or (owner is None and not managed):
@@ -426,3 +810,4 @@ class CliScopedSecrets:
 
         self._vault._listeners.append(wrapped)
         return lambda: self._vault._listeners.remove(wrapped) if wrapped in self._vault._listeners else None
+
