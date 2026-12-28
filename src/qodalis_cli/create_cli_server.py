@@ -148,7 +148,8 @@ from .secrets import (
     migrate_plain_text_settings, secret_audit_entry, settings_using,
 )
 from .connections import (
-    CliConnections, ConfigStoreConnectionStore, JsonFileConnectionStore, create_connection_hook, settings_using_connection,
+    CliConnections, CliConnectionsApiOptions, CliConnectionsCommandProcessor, ConfigStoreConnectionStore, JsonFileConnectionStore,
+    create_connection_hook, create_connections_router, settings_using_connection,
 )
 from .secrets.log_redaction import install_log_redaction
 from .security import LiveCorsMiddleware, WebSocketOriginMiddleware, auth_can, get_auth_context, origin_allowed
@@ -263,7 +264,8 @@ class CliServerOptions:
     secrets: dict[str, Any] | None = None
     #: Connections (named, typed ways to reach a database, Redis or a broker; one default per kind).  Records go to ``file`` (``QCLI_CONNECTIONS_FILE``,
     #: default ``<data_dir>/connections.json``) or, when the default settings store is a shared one, into it; ``store`` is a host's own.  Secret fields
-    #: live in the vault.  A dict: ``{"store", "file", "test_timeout_ms"}``.
+    #: live in the vault.  A dict: ``{"store", "file", "test_timeout_ms", "rate_limit"}``
+    #: (``rate_limit``: ``{"max", "window_ms"}``, the limit of the test routes per caller, default 10 per minute).
     connections: dict[str, Any] | None = None
     #: Names one deployment where copies share a Redis or a broker (letters, digits, ``-``, ``_``, at most 32; env ``QCLI_DEPLOYMENT_ID``).
     deployment_id: str | None = None
@@ -1691,6 +1693,8 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
         result.route_permissions.append(CliRoutePermission(path="/api/v1/qcli/cache", read="cache:read"))
         # The secrets vault: every route needs secrets:read, writing, revealing and the admin routes their own (checked per route)
         result.route_permissions.append(CliRoutePermission(path="/api/v1/qcli/secrets", read="secrets:read"))
+        # Connections: reads need connections:read, everything else connections:write (the gate); /choices checks its own any-of permissions
+        result.route_permissions.append(CliRoutePermission(path="/api/v1/qcli/connections", read="connections:read", write="connections:write"))
     result.copies = copies
     server_ref.append(result)
     _configure_config_providers(
@@ -1746,6 +1750,16 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
             return auth_can(ctx, permission)
         # Without sign-in the admin permissions are the host's to allow (``allow_anonymous_admin``), the read one is free
         return permission == "secrets:read" or builder.anonymous_admin_allowed()
+
+    #: The connections API's options, once the service started (the command is registered before the settings store settles).
+    connections_api: list[Optional[CliConnectionsApiOptions]] = [None]
+
+    def connections_can(request: Any, permission: str) -> bool:
+        ctx = get_auth_context(request)
+        if ctx is not None:
+            return auth_can(ctx, permission)
+        # Without sign-in the admin permissions are the host's to allow (``allow_anonymous_admin``), reading is free
+        return permission not in ("connections:write", "data:admin") or builder.anonymous_admin_allowed()
 
     async def core_stores_settled() -> None:
         """The vault starts once the default settings store has settled: its records sit in that store when it is shared (database, Redis), else in a JSON
@@ -1851,6 +1865,21 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
         connections.add_usage_provider(lambda name: settings_using_connection(builder.config_registry, connections, name))
         secrets.add_usage_provider(lambda name: connections.secret_usage(name))
 
+        async def connection_audit(entry: Any) -> None:
+            sink = builder.audit_sink
+            if sink is not None:
+                await sink(entry)
+
+        connections_api[0] = CliConnectionsApiOptions(
+            connections=connections, audit=connection_audit, can=connections_can,
+            rate_limit=connection_options.get("rate_limit") or None,
+        )
+        if opts.cli_routes:
+            before_connections = list(app.router.routes)
+            app.include_router(create_connections_router(connections_api[0]), prefix="/api/v1/qcli/connections")
+            late_routes.extend(r for r in app.router.routes if r not in before_connections)
+            _routes_first(app, late_routes)
+
     builder.server_plugins.attach(CliServerPluginsHost(core_stores_settled=core_stores_settled, 
         builder=builder, config=builder.config, event_bus=event_bus, restart=restart,
         mount=mount_late, after_load=after_plugins_loaded,
@@ -1861,6 +1890,8 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
 
     if opts.cli_routes and result.registry.find_processor("secrets") is None:
         builder.add_processor(CliSecretsCommandProcessor(lambda: secrets_api[0]))
+    if opts.cli_routes and result.registry.find_processor("connections") is None:
+        builder.add_processor(CliConnectionsCommandProcessor(lambda: connections_api[0]))
     if opts.cli_routes and result.registry.find_processor("notifications") is None:
         builder.add_processor(CliNotificationsCommandProcessor(
             notifications, lambda: notification_viewer(command_auth.get()),

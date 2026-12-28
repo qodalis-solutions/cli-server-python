@@ -160,4 +160,7 @@ CORE_PERMISSIONS: tuple[CliPermission, ...] = (
     _core("secrets:write", "Secrets", "Create, replace and delete secrets"),
     _core("secrets:reveal", "Secrets", "Show the value of a secret (audited, with a reason)"),
     _core("secrets:admin", "Secrets", "Move plain-text settings into the vault and wrap the keys again (rekey)"),
+    _core("connections:read", "Connections", "See the connections to databases and other systems: types, fields and where each is used (never secret values)"),
+    _core("connections:write", "Connections", "Create, change, delete and test connections (a test makes the server open a network connection to the host)"),
+    _core("data:admin", "Data", "Manage the data explorer sources and open connections to the hosts they name"),
 )

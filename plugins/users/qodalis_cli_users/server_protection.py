@@ -123,6 +123,17 @@ def http_permission(path: str, method: str, base_paths: list[str] | None = None)
     return None
 
 
+#: Routes a signed-in caller passes the gate for: the route checks which permission it wants (``connections:read``, ``config:read`` or ``data:admin``
+#: read the names of the connections for a picker).
+OPEN_TO_SIGNED_IN: list[tuple[re.Pattern[str], frozenset[str]]] = [
+    (re.compile(r"^/api/v1/qcli/connections/choices/?$"), frozenset({"GET", "HEAD"})),
+]
+
+
+def is_open_to_signed_in(path: str, method: str) -> bool:
+    return any(p.match(path) and method in methods for p, methods in OPEN_TO_SIGNED_IN)
+
+
 def declared_permission(path: str, method: str, rules: list[Any] | None) -> str | None:
     """The permission plugins declared for ``path`` (``route_permissions``):
     the longest matching path wins; ``read`` for GET and HEAD, ``write``
@@ -328,7 +339,7 @@ class ServerProtectionMiddleware:
             if self.auth.server_access.refused(ctx, method, path):
                 raise UsersApiError(403, SERVER_ACCESS_MESSAGE, SERVER_ACCESS_CODE)
             permission = http_permission(path, method, self.base_paths)
-            if permission is None and self.route_permissions is not None:
+            if permission is None and self.route_permissions is not None and not is_open_to_signed_in(path, method):
                 permission = declared_permission(path, method, self.route_permissions())
             if permission and not ctx.can(permission):
                 raise UsersApiError(403, f"missing permission: {permission}")

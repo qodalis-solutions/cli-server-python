@@ -51,6 +51,9 @@ CORE_NAMES = [
     "secrets:write",
     "secrets:reveal",
     "secrets:admin",
+    "connections:read",
+    "connections:write",
+    "data:admin",
 ]
 
 RATES = CliPermission(name="rates:read", description="Official exchange rates", group="Rates")
