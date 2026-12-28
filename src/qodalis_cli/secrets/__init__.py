@@ -10,3 +10,6 @@ from .secrets_command import CliSecretsCommandProcessor  # noqa: F401
 from .secrets_controller import (  # noqa: F401
     SECRETS_ADMIN, SECRETS_READ, SECRETS_REVEAL, SECRETS_WRITE, CliSecretsApiOptions, create_secrets_router, secret_audit_entry,
 )
+from .secret_settings import (  # noqa: F401
+    create_config_secret_resolver, find_plain_text_settings, managed_setting_secret_name, migrate_plain_text_settings, settings_using,
+)

@@ -79,6 +79,8 @@ def to_cli_config_entry_view(entry: Any, writable: bool) -> dict[str, Any]:
         view["editor"] = e.editor
     if e.required:
         view["required"] = True
+    if sensitive and e.secret_ref:
+        view["secretRef"] = e.secret_ref
     return view
 
 

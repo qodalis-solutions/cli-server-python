@@ -139,7 +139,8 @@ from .notifications import (
 from .server_health import CliAttentionCommandProcessor
 from .secrets import (
     CliSecretCodeKeys, CliSecrets, CliSecretsApiOptions, CliSecretsCommandProcessor, ConfigStoreSecretStore, JsonFileSecretStore,
-    create_secrets_router, generate_secret_key, load_secret_keys, secret_audit_entry,
+    create_config_secret_resolver, create_secrets_router, find_plain_text_settings, generate_secret_key, load_secret_keys,
+    migrate_plain_text_settings, secret_audit_entry, settings_using,
 )
 from .secrets.log_redaction import install_log_redaction
 from .security import LiveCorsMiddleware, WebSocketOriginMiddleware, auth_can, get_auth_context, origin_allowed
@@ -1775,6 +1776,10 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
         if not builder.plugin_services.has("flows.secrets"):
             builder.plugin_services.set("flows.secrets", _FlowSecrets(secrets))
 
+        # Secret settings: stored providers keep them in the vault as references (those registered before the vault get the resolver now)
+        builder.config_registry.set_secret_resolver(create_config_secret_resolver(secrets))
+        secrets.add_usage_provider(lambda name: settings_using(builder.config_registry, name))
+
         async def audit(entry: Any) -> None:
             sink = builder.audit_sink
             if sink is not None:
@@ -1785,6 +1790,8 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
             backend="file" if isinstance(store, JsonFileSecretStore) else "settings-store" if isinstance(store, ConfigStoreSecretStore) else "custom",
             # The settings (and later the connections) that refer to a secret are added with ``secrets.add_usage_provider``
             used_by=secrets.usages, audit=audit, can=secrets_can,
+            plain_text_settings=lambda: find_plain_text_settings(builder.config_registry),
+            migrate=lambda: migrate_plain_text_settings(builder.config_registry, secrets),
         )
         if opts.cli_routes:
             before = list(app.router.routes)

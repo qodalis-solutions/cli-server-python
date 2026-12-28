@@ -23,6 +23,11 @@ def _order(provider: Any) -> int:
     return order if isinstance(order, int) and not isinstance(order, bool) else DEFAULT_CONFIG_PROVIDER_ORDER
 
 
+def _is_secret_resolvable(provider: Any) -> bool:
+    """A provider that keeps its ``secret`` settings in the vault (a ``CliStoredConfigProvider``; duck-typed, a plugin may hold its own copy of the class)."""
+    return callable(getattr(provider, "set_secret_resolver", None))
+
+
 def _is_store_attachable(provider: Any) -> bool:
     """A provider that keeps its settings in a config store (e.g. a ``CliStoredConfigProvider``), maybe its own."""
     return callable(getattr(provider, "attach_store", None))
@@ -60,6 +65,7 @@ class CliConfigRegistry:
         self._started = False
         self._pending: list[Any] = []
         self._error: Optional[BaseException] = None
+        self._secret_resolver: Any = None
 
     def add(self, provider: Any) -> None:
         """Registers a provider.  Raises ``ValueError``: ``invalid config
@@ -179,6 +185,9 @@ class CliConfigRegistry:
 
     def _resolve_now(self, provider: Any) -> None:
         """Gives a provider its store (attached by :meth:`ready`); from then on its store is fixed."""
+        # Before the stored values are applied, so a reference is resolved the first time
+        if self._secret_resolver is not None and _is_secret_resolvable(provider):
+            provider.set_secret_resolver(self._secret_resolver)
         self._attached[provider.id] = self._resolve(provider)
         self._pending.append(provider)
 
@@ -205,6 +214,19 @@ class CliConfigRegistry:
     @property
     def started(self) -> bool:
         return self._started
+
+    @property
+    def secret_resolver(self) -> Any:
+        """The resolver that keeps the ``secret`` settings in the vault (``None`` before the vault exists)."""
+        return self._secret_resolver
+
+    def set_secret_resolver(self, resolver: Any) -> None:
+        """Gives every stored provider the resolver of the secrets vault: those registered so far now (they re-apply the references they
+        hold), those registered later when they are added."""
+        self._secret_resolver = resolver
+        for provider in self._providers:
+            if _is_secret_resolvable(provider):
+                provider.set_secret_resolver(resolver)
 
     async def ready(self) -> None:
         """Waits for every store's own ``ready`` and attaches their store to the
