@@ -8,6 +8,7 @@ from .connections_controller import (
 from .connection_probe import check_reachable, scrub_message
 from .connection_settings import ConnectionHook, create_connection_hook, settings_using_connection
 from .connection_stores import ConfigStoreConnectionStore, JsonFileConnectionStore
+from .connection_upgrade import CliLegacySources, legacy_connection_settings, upgrade_plugin_settings
 from .connection_types import builtin_connection_types, compose_connection_string, with_field_defaults
 
 __all__ = [
@@ -27,6 +28,9 @@ __all__ = [
     "settings_using_connection",
     "ConfigStoreConnectionStore",
     "JsonFileConnectionStore",
+    "CliLegacySources",
+    "legacy_connection_settings",
+    "upgrade_plugin_settings",
     "builtin_connection_types",
     "compose_connection_string",
     "with_field_defaults",

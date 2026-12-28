@@ -57,6 +57,7 @@ from qodalis_cli_server_abstractions.plugin_dependencies import (
     resolve_plugin_dependencies,
 )
 
+from ..connections.connection_upgrade import legacy_connection_settings, upgrade_plugin_settings
 from ..models.cli_installed_plugin import CliInstalledPlugin, short_plugin_name
 
 logger = logging.getLogger("qodalis_cli.server_plugins")
@@ -565,24 +566,35 @@ class CliServerPlugins:
 
         async def settings(
             *, settings: Optional[list[Any]] = None, sections: Optional[list[Any]] = None, id: Optional[str] = None,
-            title: Optional[str] = None, description: Optional[str] = None, store: Any = None,
+            title: Optional[str] = None, description: Optional[str] = None, store: Any = None, legacy_source: Optional[dict[str, Any]] = None,
         ) -> CliStoredConfigProvider:
             provider_id = id or candidate.name
             defs = sections or [CliConfigSectionDefinition(
                 id="settings", title="Settings",
                 settings=[s if isinstance(s, CliConfigSettingDefinition) else CliConfigSettingDefinition(**s) for s in settings or []],
             )]
+            provider_sections = with_code_defaults(defs, options)
             provider = CliStoredConfigProvider(
                 id=provider_id,
                 title=title or candidate.title or short_plugin_name(candidate.package),
                 description=description,
-                sections=with_code_defaults(defs, options),
+                sections=provider_sections,
                 store=store if store is not None else self._settings_store(host, provider_id),
             )
             host.builder.add_config_provider(provider)
             own_providers.append(provider)
             state.settings = provider_id
             await host.config.ready()
+            # The per-plugin upgrade of old connection settings: only for a version that declares it, once the connections service exists
+            connections = getattr(host.builder, "connections", None)
+            if connections is not None and (legacy_source or legacy_connection_settings(provider_sections)):
+                await upgrade_plugin_settings(
+                    plugin_id=candidate.name, provider=provider, sections=provider_sections, legacy_source=legacy_source, code_options=options,
+                    connections=connections,
+                    # The data explorer's stored sources, once that plugin shares them (a later start converts a provider's source)
+                    sources=self._services.get("data-explorer.sources"),
+                    secrets=getattr(host.builder, "secrets", None), data_dir=data_dir, logger=plugin_logger,
+                )
             return provider
 
         def needs_configuration(reason: Any) -> None:
