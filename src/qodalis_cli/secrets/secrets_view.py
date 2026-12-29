@@ -81,6 +81,21 @@ class CliSecretsView:
         self._require(name, "write")
         return await self._vault.put_with_change(name, put)
 
+    async def preview_put(self, name: str, put: CliSecretPut) -> dict[str, Any]:
+        """What a write would do (the caller needs the right to write there; the answer holds no value)."""
+        self._require(name, "write")
+        return await self._vault.preview_put(name, put)
+
+    async def put_many(self, items: list[tuple[str, CliSecretPut]]) -> list[CliSecretInfo]:
+        """Several writes as one (all or nothing); every one needs the right to write there, checked before the first is written."""
+        for key, _ in items:
+            self._require(key, "write")
+        return await self._vault.put_many(items)
+
+    def export_items(self, paths: Optional[list[str]] = None, history: bool = False) -> dict[str, Any]:
+        """The records an export holds: the ones this caller may read."""
+        return self._vault.export_items(paths, history, self._visible)
+
     async def set(self, name: str, value: str, options: Optional[CliSecretSetOptions] = None) -> CliSecretInfo:
         self._require(name, "write")
         return await self._vault.set(name, value, options)

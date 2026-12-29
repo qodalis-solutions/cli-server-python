@@ -1,10 +1,11 @@
-"""``secrets``: list, status, set, rm, reveal, versions, restore, rotate, generate, activity, folders, rules, access, envs, migrate and rekey.  Each sub-command needs the permission of its API route; only ``reveal``
+"""``secrets``: list, status, set, rm, reveal, versions, restore, rotate, generate, activity, folders, rules, access, envs, import, export, restore-file, migrate and rekey.  Each sub-command needs the permission of its API route; only ``reveal``
 prints a value.  ``set`` asks for the value without echo when the terminal can; otherwise ``--value`` (the history keeps it) or ``--file``."""
 
 from __future__ import annotations
 
 import base64
 import json
+import math
 import os
 import re
 import time
@@ -35,6 +36,7 @@ from qodalis_cli_server_abstractions import (
     split_secret_key,
 )
 from qodalis_cli_server_abstractions.config import has_cli_permission
+from qodalis_cli_server_abstractions.js_compat import utf16_length
 
 from ..services.cli_command_executor_service import get_cli_caller
 from .secret_access import SecretPerson
@@ -49,6 +51,8 @@ from .secrets_controller import (
     _list_item,
     secret_audit_entry,
 )
+from .secret_transfer import SECRET_EXPORT_MIN_PASSPHRASE, SecretExportFileError, open_export_file, seal_export_file
+from .secrets_transfer import TransferPlan, TransferRequestError, apply_transfer, build_import, build_restore, count_rows, items_of_export
 
 _CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 
@@ -1018,6 +1022,210 @@ class SecretsEnvsProcessor(_SecretsProcessor):
         return 0
 
 
+def _rows_table(out: CliOutput, rows: list[dict[str, Any]]) -> None:
+    out.table(
+        [[_printable(r["name"]), r.get("environment") or "", r["action"], r["type"], _fields_text(r["fields"]), _printable(r.get("reason") or "")] for r in rows],
+        [col.code("Name"), col.text("Env"), col.text("Action"), col.text("Type"), col.text("Fields"), col.text("Reason")],
+    )
+    c = count_rows(rows)
+    out.info(f"{c['create']} to create, {c['update']} to change, {c['same']} unchanged, {c['invalid']} invalid")
+
+
+def _names_arg(command: CliProcessCommand) -> Optional[list[str]]:
+    raw = _text(command, "names")
+    return [n for n in (n.strip() for n in raw.split(",")) if n] if raw else None
+
+
+def _json_text(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+
+def _transfer_error(out: CliOutput, err: TransferRequestError) -> int:
+    return _fail(out, "; ".join(f"{k}: {v}" for k, v in err.fields.items()))
+
+
+async def _passphrase_of(command: CliProcessCommand, out: CliOutput, options: CliSecretsApiOptions) -> Optional[str]:
+    """The passphrase of an export or a restore: from a file of the secrets-input folder or a prompt, never an argument."""
+    file = _text(command, "passphrase-file")
+    if file is not None:
+        return re.sub(r"\r?\n$", "", _read_input_file(options, file).decode("utf-8", "replace"))
+    if not out.interactive:
+        _fail(out, "this terminal cannot ask for the passphrase: pass --passphrase-file <name> (a file of the secrets-input folder); a passphrase is never taken from an argument")
+        return None
+    value = await out.password("Passphrase")
+    if not value:
+        _fail(out, "no passphrase given")
+        return None
+    return value
+
+
+def _slot_of(out: CliOutput, limits: Optional[dict[str, Any]], which: str, what: str) -> bool:
+    """Takes a slot of a limit the router shares; false (after an error line) when there is none."""
+    limit = (limits or {}).get(which)
+    if limit is None:
+        return True
+    caller = get_cli_caller()
+    key = getattr(caller, "user_name", None) or "anonymous"
+    if limit.reserve(key) is not None:
+        return True
+    _fail(out, f"too many {what}: try again in {max(1, math.ceil(limit.retry_after_ms(key) / 60_000))} minute(s)")
+    return False
+
+
+class SecretsImportProcessor(_SecretsProcessor):
+    command = "import"
+    description = "Imports a .env or JSON file of the secrets-input folder: a preview of what would be created or changed, and with --apply the writing"
+    required_permissions = [SECRETS_WRITE]
+    parameters = [
+        CliCommandParameterDescriptor("file", "The file, a name inside the secrets-input folder of the data folder", True, "string"),
+        CliCommandParameterDescriptor("format", "env or json (default: json for a .json file, else env)", False, "string"),
+        CliCommandParameterDescriptor("folder", "Put the secrets in this folder", False, "string"),
+        _ENV,
+        CliCommandParameterDescriptor("type", "text (one secret per entry, default) or keyvalue (the whole file is one secret, named by --name)", False, "string"),
+        CliCommandParameterDescriptor("name", "The name of the secret for --type keyvalue", False, "string"),
+        CliCommandParameterDescriptor("keep-names", "Keep the keys as they are (default: lower case, _ becomes -)", False, "boolean"),
+        CliCommandParameterDescriptor("names", "Only these rows (names, comma separated); default every row that is new or changed", False, "string"),
+        CliCommandParameterDescriptor("comment", "Why (kept with the versions)", False, "string"),
+        CliCommandParameterDescriptor("apply", "Write the rows; without it only the preview is shown", False, "boolean"),
+        _JSON,
+    ]
+
+    async def run(self, command: CliProcessCommand, out: CliOutput, options: CliSecretsApiOptions) -> int:
+        file = _text(command, "file")
+        if not file:
+            return _fail(out, "usage: secrets import --file <name> [--format env|json] [--folder <path>] [--env <name>] [--apply]")
+        env = _env_arg(command)
+        try:
+            content = _read_input_file(options, file).decode("utf-8", "replace")
+            fmt = _text(command, "format") or ("json" if file.lower().endswith(".json") else "env")
+            caller = get_cli_caller()
+            by = getattr(caller, "user_name", None) or "anonymous"
+            body: dict[str, Any] = {"format": fmt, "content": content}
+            for key in ("folder", "type", "name"):
+                if _text(command, key):
+                    body[key] = _text(command, key)
+            if env:
+                body["env"] = env
+            body["keepNames"] = _flag(command, "keep-names")
+            plan = await build_import(_view(options), body, by, _text(command, "comment"))
+            if not _flag(command, "apply"):
+                if _flag(command, "json"):
+                    out.text(_json_text({"items": plan.rows, "counts": count_rows(plan.rows)}))
+                else:
+                    _rows_table(out, plan.rows)
+                return 0
+            result = await apply_transfer(_view(options), plan, _names_arg(command))
+            await _audit(options, "secrets.import", f"{result['created']} created, {result['updated']} updated, {result['same']} unchanged")
+            if _flag(command, "json"):
+                out.text(_json_text(result))
+            else:
+                out.success(f"Imported: {result['created']} created, {result['updated']} changed, {result['same']} unchanged.")
+            return 0
+        except TransferRequestError as err:
+            return _transfer_error(out, err)
+
+
+class SecretsExportProcessor(_SecretsProcessor):
+    command = "export"
+    description = "Exports secrets as a file encrypted with a passphrase (written to the secrets-input folder); there is no plain export"
+    required_permissions = [SECRETS_ADMIN]
+    parameters = [
+        CliCommandParameterDescriptor("passphrase-file", "A file of the secrets-input folder that holds the passphrase (at least 12 characters); without it you are asked", False, "string"),
+        CliCommandParameterDescriptor("paths", "Only these secrets and folders (comma separated); default all", False, "string"),
+        CliCommandParameterDescriptor("history", "Include the older versions", False, "boolean"),
+        _JSON,
+    ]
+
+    async def run(self, command: CliProcessCommand, out: CliOutput, options: CliSecretsApiOptions) -> int:
+        directory = options.input_dir
+        if not directory:
+            return _fail(out, "exporting to a file is not available on this server")
+        passphrase = await _passphrase_of(command, out, options)
+        if passphrase is None:
+            return 1
+        if utf16_length(passphrase) < SECRET_EXPORT_MIN_PASSPHRASE:
+            return _fail(out, f"the passphrase needs at least {SECRET_EXPORT_MIN_PASSPHRASE} characters")
+        raw = _text(command, "paths")
+        paths = [p for p in (p.strip() for p in raw.split(",")) if p] if raw else None
+        if paths and any(not is_valid_secret_name(re.sub(r"^/+|/+$", "", p)) for p in paths):
+            return _fail(out, "paths are secret names or folders")
+        if not _slot_of(out, options.transfer_limits, "exports", "exports"):
+            return 1
+        history = _flag(command, "history")
+        found = _view(options).export_items(paths if paths else None, history)
+        items, skipped = found["items"], found["skipped"]
+        if not items:
+            return _fail(out, "there is nothing to export")
+        plain = _json_text({"format": 1, "exportedAt": iso_of_ms(time.time() * 1000), "items": items})
+        file = await seal_export_file(plain, passphrase)
+        os.makedirs(directory, mode=0o700, exist_ok=True)
+        day = time.strftime("%Y-%m-%d", time.gmtime())
+        name = f"secrets-{day}.qcli"
+        i = 2
+        while os.path.exists(os.path.join(directory, name)):
+            name = f"secrets-{day}-{i}.qcli"
+            i += 1
+        fd = os.open(os.path.join(directory, name), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(file)
+        await _audit(options, "secrets.export", f"{len(items)} secret(s){f', {skipped} unreadable left out' if skipped else ''}{f', paths {chr(32).join(paths)}' if paths else ''}{', with history' if history else ''}")
+        if _flag(command, "json"):
+            out.text(_json_text({"count": len(items), "skipped": skipped, "file": name}))
+        else:
+            out.success(f"Exported {len(items)} secret(s) to {name} in the secrets-input folder. Keep the passphrase: without it the file cannot be opened.")
+        return 0
+
+
+class SecretsRestoreFileProcessor(_SecretsProcessor):
+    command = "restore-file"
+    description = "Restores secrets from an export file of the secrets-input folder: a preview (what would be created or overwritten), and with --apply the writing, all or nothing"
+    required_permissions = [SECRETS_ADMIN]
+    parameters = [
+        CliCommandParameterDescriptor("file", "The export file, a name inside the secrets-input folder", True, "string"),
+        CliCommandParameterDescriptor("passphrase-file", "A file of the secrets-input folder that holds the passphrase; without it you are asked", False, "string"),
+        CliCommandParameterDescriptor("names", "Only these secrets (names, comma separated; their environments come along); default all", False, "string"),
+        CliCommandParameterDescriptor("comment", "Why (kept with the versions)", False, "string"),
+        CliCommandParameterDescriptor("apply", "Write the rows; without it only the preview is shown", False, "boolean"),
+        _JSON,
+    ]
+
+    async def run(self, command: CliProcessCommand, out: CliOutput, options: CliSecretsApiOptions) -> int:
+        file = _text(command, "file")
+        if not file:
+            return _fail(out, "usage: secrets restore-file --file <name> [--passphrase-file <name>] [--apply]")
+        try:
+            content = _read_input_file(options, file).decode("utf-8", "replace")
+            passphrase = await _passphrase_of(command, out, options)
+            if passphrase is None:
+                return 1
+            if not _slot_of(out, options.transfer_limits, "openings", "tries at opening a file"):
+                return 1
+            try:
+                plain = await open_export_file(content, passphrase)
+            except SecretExportFileError as err:
+                return _fail(out, str(err))
+            caller = get_cli_caller()
+            plan: TransferPlan = await build_restore(_view(options), items_of_export(plain)["items"], getattr(caller, "user_name", None) or "anonymous", _text(command, "comment"))
+            if not _flag(command, "apply"):
+                counts = count_rows(plan.rows)
+                if _flag(command, "json"):
+                    out.text(_json_text({"items": plan.rows, "counts": counts, "overwrites": counts["update"], "total": len(plan.rows), "historyRestored": False}))
+                else:
+                    _rows_table(out, plan.rows)
+                    if counts["update"]:
+                        out.info(f"{counts['update']} existing secret(s) would be overwritten.")
+                return 0
+            result = await apply_transfer(_view(options), plan, _names_arg(command))
+            await _audit(options, "secrets.restore.file", f"{result['created']} created, {result['updated']} overwritten, {result['same']} unchanged")
+            if _flag(command, "json"):
+                out.text(_json_text({**result, "historyRestored": False}))
+            else:
+                out.success(f"Restored: {result['created']} created, {result['updated']} overwritten, {result['same']} unchanged. The older versions in the file are not restored.")
+            return 0
+        except TransferRequestError as err:
+            return _transfer_error(out, err)
+
+
 class SecretsMigrateProcessor(_SecretsProcessor):
     command = "migrate"
     description = "Moves the secret settings that hold plain text into the vault (safe to repeat)"
@@ -1059,7 +1267,8 @@ class CliSecretsCommandProcessor(CliCommandProcessor):
             SecretsVersionsProcessor(options), SecretsRestoreProcessor(options), SecretsRotateProcessor(options), SecretsGenerateProcessor(options),
             SecretsActivityProcessor(options),
             SecretsFoldersProcessor(options), SecretsFolderProcessor(options), SecretsFolderSetProcessor(options), SecretsFolderRmProcessor(options), SecretsFolderRenameProcessor(options),
-            SecretsRulesProcessor(options), SecretsRulesSetProcessor(options), SecretsAccessProcessor(options), SecretsEnvsProcessor(options), SecretsMigrateProcessor(options), SecretsRekeyProcessor(options),
+            SecretsRulesProcessor(options), SecretsRulesSetProcessor(options), SecretsAccessProcessor(options), SecretsEnvsProcessor(options),
+            SecretsImportProcessor(options), SecretsExportProcessor(options), SecretsRestoreFileProcessor(options), SecretsMigrateProcessor(options), SecretsRekeyProcessor(options),
         ]
 
     @property

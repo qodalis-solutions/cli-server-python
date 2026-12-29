@@ -23,7 +23,8 @@ def test_each_sub_command_declares_the_permission_of_its_route(tmp_path):
             "list": ["secrets:read"], "status": ["secrets:read"], "set": ["secrets:write"], "rm": ["secrets:write"],
             "reveal": ["secrets:reveal"], "versions": ["secrets:read"], "restore": ["secrets:write"], "rotate": ["secrets:write"], "generate": ["secrets:write"], "activity": ["secrets:read"],
             "folders": ["secrets:read"], "folder": ["secrets:read"], "folder-set": ["secrets:write"], "folder-rm": ["secrets:write"], "folder-rename": ["secrets:admin"],
-            "rules": ["secrets:read"], "rules-set": ["secrets:write"], "access": ["secrets:read"], "envs": ["secrets:read"], "migrate": ["secrets:admin"], "rekey": ["secrets:admin"],
+            "rules": ["secrets:read"], "rules-set": ["secrets:write"], "access": ["secrets:read"], "envs": ["secrets:read"], "import": ["secrets:write"], "export": ["secrets:admin"], "restore-file": ["secrets:admin"],
+            "migrate": ["secrets:admin"], "rekey": ["secrets:admin"],
         }
 
 

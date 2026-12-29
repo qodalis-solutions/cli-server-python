@@ -3,13 +3,16 @@ revealing one value (with a reason, audited), moving plain-text settings in and 
 
 from __future__ import annotations
 
+import json
+import logging
 import math
+import re
 import time
 from dataclasses import dataclass, field, replace
 from typing import Any, Awaitable, Callable, Optional
 
 from fastapi import APIRouter, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from qodalis_cli_server_abstractions import (
     CLI_SECRET_ACTIONS,
     CLI_SECRET_ON_EXPIRY,
@@ -36,6 +39,10 @@ from ..security import get_auth_context
 from .cli_secrets import SECRET_ROOT_FOLDER
 from .secret_access import SecretPerson
 from .secret_generate import SECRET_GENERATE_KINDS, generate_secret
+from .secret_transfer import SECRET_EXPORT_CONTENT_TYPE, SECRET_EXPORT_MIN_PASSPHRASE, SecretExportFileError, open_export_file, seal_export_file
+from .secrets_transfer import TransferPlan, TransferRequestError, apply_transfer, build_import, build_restore, count_rows, items_of_export
+
+_log = logging.getLogger("qcli.secrets")
 
 SECRETS_READ = "secrets:read"
 SECRETS_WRITE = "secrets:write"
@@ -86,6 +93,9 @@ class CliSecretsApiOptions:
     environment: Optional[str] = None
     #: The limit of exports per person (default 3 an hour): ``{"max": n, "window_ms": ms}``.
     export_rate_limit: Optional[dict[str, float]] = None
+    #: Set by :func:`create_secrets_router`: the limits of exports and of tries at opening a file, shared with the commands: ``{"exports": ActorRateLimit, "openings": ActorRateLimit}``
+    #: (take a slot with ``reserve(actor)``, ``retry_after_ms(actor)`` says how long to wait).
+    transfer_limits: Optional[dict[str, ActorRateLimit]] = None
 
 
 def secret_audit_entry(event: str, actor: str, details: str) -> Any:
@@ -122,7 +132,9 @@ def _fail(err: BaseException) -> JSONResponse:
     if isinstance(err, CliSecretError):
         status = {"invalid": 400, "scope": 403, "forbidden": 403, "too_large": 413, "not_found": 404}.get(err.code, 409)
         return _bad(str(err), err.code, status)
-    raise err
+    # Anything else is ours: answered, never left hanging
+    _log.error("secrets: %s", err)
+    return JSONResponse({"error": "internal error", "code": "internal"}, status_code=500)
 
 
 _SORTS = ("name", "updatedAt", "lastUsedAt", "expiresAt")
@@ -152,6 +164,12 @@ def create_secrets_router(options: CliSecretsApiOptions) -> APIRouter:
     secrets = options.secrets
     limit = options.reveal_rate_limit or {"max": 30, "window_ms": 60_000}
     reveals = ActorRateLimit(limit["max"], limit["window_ms"])
+    # At most 3 exports an hour per person (spec 1b.7) and 20 tries an hour at opening a file (a passphrase cannot be guessed here)
+    export_limit = options.export_rate_limit
+    exports = ActorRateLimit(export_limit["max"] if export_limit else 3, export_limit["window_ms"] if export_limit else 3_600_000)
+    openings = ActorRateLimit(export_limit["max"] * 7 if export_limit else 20, export_limit["window_ms"] if export_limit else 3_600_000)
+    # The commands go through the same limits
+    options.transfer_limits = {"exports": exports, "openings": openings}
 
     def actor_of(request: Request) -> str:
         user = getattr(get_auth_context(request), "user", None)
@@ -200,6 +218,16 @@ def create_secrets_router(options: CliSecretsApiOptions) -> APIRouter:
             return None
         retry_after = max(1, math.ceil(reveals.retry_after_ms(key) / 1000))
         response = _bad("too many reveals: wait a moment", "rate_limited", 429, retryAfterSeconds=retry_after)
+        response.headers["Retry-After"] = str(retry_after)
+        return response
+
+    def take(bucket: ActorRateLimit, request: Request, what: str) -> Optional[JSONResponse]:
+        """Takes a slot of a limit; the answer (429) when the caller has none."""
+        key = actor_of(request)
+        if bucket.reserve(key) is not None:
+            return None
+        retry_after = max(1, math.ceil(bucket.retry_after_ms(key) / 1000))
+        response = _bad(f"too many {what}: wait a while", "rate_limited", 429, retryAfterSeconds=retry_after)
         response.headers["Retry-After"] = str(retry_after)
         return response
 
@@ -345,6 +373,144 @@ def create_secrets_router(options: CliSecretsApiOptions) -> APIRouter:
             return seal(_fail(err))
         await audit(request, "secrets.rekey", f"{result['rewrapped']} re-wrapped, {result['unreadable']} unreadable")
         return seal(respond(result))
+
+    # Import (spec 1b.7): the preview and the chosen rows; the content is read, judged and dropped, never logged or kept
+    async def import_plan(request: Request, body: dict[str, Any]) -> Any:
+        """The plan of an import body, or the answer (400) when the body is not valid."""
+        comment = body.get("comment")
+        if "comment" in body and (not isinstance(comment, str) or utf16_length(comment) > 200):
+            return _bad("comment is text of at most 200 characters", "invalid", 400, fields={"comment": "at most 200 characters"})
+        names = body.get("names")
+        if "names" in body and (not isinstance(names, list) or any(not isinstance(n, str) for n in names)):
+            return _bad("names is a list of names", "invalid", 400, fields={"names": "must be a list of names"})
+        return await build_import(view_of(request), body, actor_of(request), comment if isinstance(comment, str) else None)
+
+    @router.post("/import/preview")
+    async def import_preview(request: Request) -> Any:
+        if (refused := need(request, SECRETS_WRITE)) is not None:
+            return seal(refused)
+        try:
+            plan = await import_plan(request, await body_of(request))
+            if isinstance(plan, JSONResponse):
+                return seal(plan)
+            return seal(respond({"items": plan.rows, "counts": count_rows(plan.rows)}))
+        except Exception as err:  # noqa: BLE001
+            return seal(_fail(err))
+
+    @router.post("/import")
+    async def import_apply(request: Request) -> Any:
+        if (refused := need(request, SECRETS_WRITE)) is not None:
+            return seal(refused)
+        try:
+            body = await body_of(request)
+            plan = await import_plan(request, body)
+            if isinstance(plan, JSONResponse):
+                return seal(plan)
+            folder = f", folder {body['folder']}" if isinstance(body.get("folder"), str) and body["folder"] else ""
+            env = f", environment {body['env']}" if isinstance(body.get("env"), str) and body["env"] else ""
+            result = await apply_transfer(view_of(request), plan, body.get("names"))
+            await audit(request, "secrets.import", f"{result['created']} created, {result['updated']} updated, {result['same']} unchanged{folder}{env}")
+            return seal(respond(result))
+        except Exception as err:  # noqa: BLE001
+            return seal(_fail(err))
+
+    # Export as an encrypted file and restore from one (spec 1b.7): the passphrase is in no log, audit entry or answer
+    @router.post("/export")
+    async def export_file(request: Request) -> Any:
+        if (refused := need(request, SECRETS_ADMIN)) is not None:
+            return seal(refused)
+        body = await body_of(request)
+        passphrase, paths, history = body.get("passphrase"), body.get("paths"), body.get("history")
+        fields: dict[str, str] = {}
+        if not isinstance(passphrase, str) or utf16_length(passphrase) < SECRET_EXPORT_MIN_PASSPHRASE:
+            fields["passphrase"] = f"needs at least {SECRET_EXPORT_MIN_PASSPHRASE} characters"
+        elif utf16_length(passphrase) > 1024:
+            fields["passphrase"] = "is too long"
+        if "paths" in body and (not isinstance(paths, list) or any(not isinstance(p, str) or not is_valid_secret_name(re.sub(r"^/+|/+$", "", p)) for p in paths)):
+            fields["paths"] = "must be a list of secret names or folders"
+        if "history" in body and not isinstance(history, bool):
+            fields["history"] = "must be true or false"
+        if fields:
+            return seal(_bad("the export needs a passphrase of at least 12 characters", "invalid", 400, fields=fields))
+        if (limited := take(exports, request, "exports")) is not None:
+            return seal(limited)
+        try:
+            found = view_of(request).export_items(paths if paths else None, history is True)
+            items, skipped = found["items"], found["skipped"]
+            if not items:
+                return seal(_bad("there is nothing to export", "invalid", 400, fields={"paths": "no secret matches"}))
+            plain = json.dumps({"format": 1, "exportedAt": _iso_of(time.time() * 1000), "items": items}, separators=(",", ":"), ensure_ascii=False)
+            file = await seal_export_file(plain, passphrase)
+            try:
+                await audit_now(request, "secrets.export", f"{len(items)} secret(s){f', {skipped} unreadable left out' if skipped else ''}{f', paths {chr(32).join(paths)}' if paths else ''}{', with history' if history is True else ''}")
+            except Exception:  # noqa: BLE001
+                return seal(_bad("the export could not be audited, so the file is not returned", "audit_failed", 500))
+            return seal(Response(content=file, headers={
+                "Content-Type": f"{SECRET_EXPORT_CONTENT_TYPE}; charset=utf-8",
+                "Content-Disposition": f'attachment; filename="secrets-{_iso_of(time.time() * 1000)[:10]}.qcli"',
+                "X-Qcli-Secrets-Count": str(len(items)),
+            }))
+        except Exception as err:  # noqa: BLE001
+            return seal(_fail(err))
+
+    async def open_restore(request: Request, body: dict[str, Any]) -> Any:
+        """Opens the file of a restore request: ``(plan, exported_at)``, or the answer; the same answer for a wrong passphrase and for a file that is not one."""
+        # The Console sends the text of the file as ``content``
+        if "file" not in body and "content" in body:
+            body["file"] = body["content"]
+        file, passphrase, names, comment = body.get("file"), body.get("passphrase"), body.get("names"), body.get("comment")
+        fields: dict[str, str] = {}
+        if not isinstance(file, (str, dict, list)):
+            fields["file"] = "must be the file"
+        elif isinstance(file, str) and utf16_length(file) > 2_000_000:
+            fields["file"] = "is too large"
+        if not isinstance(passphrase, str) or passphrase == "":
+            fields["passphrase"] = "is required"
+        if "names" in body and (not isinstance(names, list) or any(not isinstance(n, str) for n in names)):
+            fields["names"] = "must be a list of names"
+        if "comment" in body and (not isinstance(comment, str) or utf16_length(comment) > 200):
+            fields["comment"] = "at most 200 characters"
+        if fields:
+            return _bad("the file and the passphrase are required", "invalid", 400, fields=fields)
+        if (limited := take(openings, request, "tries at opening a file")) is not None:
+            return limited
+        try:
+            plain = await open_export_file(file, passphrase)
+        except SecretExportFileError as err:
+            return _bad(str(err), err.code, 400)
+        opened = items_of_export(plain)
+        plan = await build_restore(view_of(request), opened["items"], actor_of(request), comment if isinstance(comment, str) else None)
+        return plan, opened.get("exportedAt")
+
+    @router.post("/restore/preview")
+    async def restore_preview(request: Request) -> Any:
+        if (refused := need(request, SECRETS_ADMIN)) is not None:
+            return seal(refused)
+        try:
+            opened = await open_restore(request, await body_of(request))
+            if isinstance(opened, JSONResponse):
+                return seal(opened)
+            plan, exported_at = opened
+            counts = count_rows(plan.rows)
+            return seal(respond({"items": plan.rows, "counts": counts, "overwrites": counts["update"], "total": len(plan.rows), "historyRestored": False, **({"exportedAt": exported_at} if exported_at else {})}))
+        except Exception as err:  # noqa: BLE001
+            return seal(_fail(err))
+
+    @router.post("/restore")
+    async def restore_apply(request: Request) -> Any:
+        if (refused := need(request, SECRETS_ADMIN)) is not None:
+            return seal(refused)
+        try:
+            body = await body_of(request)
+            opened = await open_restore(request, body)
+            if isinstance(opened, JSONResponse):
+                return seal(opened)
+            plan, _ = opened
+            result = await apply_transfer(view_of(request), plan, body["names"] if "names" in body else None)
+            await audit(request, "secrets.restore.file", f"{result['created']} created, {result['updated']} overwritten, {result['same']} unchanged")
+            return seal(respond({**result, "historyRestored": False}))
+        except Exception as err:  # noqa: BLE001
+            return seal(_fail(err))
 
     def put_of(body: dict[str, Any], by: str) -> Any:
         """The write body, checked: ``value`` or ``fields`` for the content, the metadata, ``expectedVersion`` and ``comment``; the answer (400) when it is not valid."""
