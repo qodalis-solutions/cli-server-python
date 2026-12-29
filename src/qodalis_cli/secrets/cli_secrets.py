@@ -640,6 +640,9 @@ class CliSecrets:
         return self.get_sync(name, field)
 
     def get_sync(self, name: str, field: Optional[str] = None, exact: bool = False) -> Optional[str]:
+        # A reference never names an environment record (``name@env``): only an exact read (the person's own reveal) may
+        if "@" in name and not exact:
+            return None
         key = name if exact else self._resolve_key(name)
         sealed = self._values.get(key)
         if sealed is None or self._blocked(key) or not self._served(key):
@@ -771,16 +774,17 @@ class CliSecrets:
 
         return CliSecretsView(self, person)
 
-    def use(self, consumer: str) -> "CliConsumerSecrets":
-        """A view for one consumer (``flow:<name>``, ``setting:...``, ``connection:<name>``, ``plugin:<id>``): reads like the service and counts each use."""
-        return CliConsumerSecrets(self, consumer)
+    def use(self, consumer: str, record: bool = True) -> "CliConsumerSecrets":
+        """A view for one consumer (``flow:<name>``, ``setting:...``, ``connection:<name>``, ``plugin:<id>``): reads like the service and counts each use
+        (``record=False``: a read that is not a use, such as a test of an unsaved connection, is not counted)."""
+        return CliConsumerSecrets(self, consumer, record)
 
-    def _counted(self, name: str, field: Optional[str], consumer: str, subject: Optional[SecretSubject] = None) -> Optional[str]:
+    def _counted(self, name: str, field: Optional[str], consumer: str, subject: Optional[SecretSubject] = None, record: bool = True) -> Optional[str]:
         """A read for a consumer: refused where the rules do not let the subject use the secret; counted (under the secret's name) when it succeeds."""
         if subject is not None and not self.permit(name, subject, "use").allowed:
             return None
         value = self.get_sync(name, field)
-        if value is not None and self._usage is not None:
+        if value is not None and record and self._usage is not None:
             self._usage.record(split_secret_key(name)["name"], consumer)
         return value
 
@@ -1873,6 +1877,8 @@ class CliScopedSecrets:
         return self._vault._records.get(name)
 
     def _own(self, name: str) -> Optional[CliSecretRecord]:
+        if "@" in name:
+            return None
         record = self._record(name)
         return record if self._mine(record) else None
 
@@ -1881,6 +1887,13 @@ class CliScopedSecrets:
         existing = self._record(name)
         if existing is not None and (existing.owner != self._plugin_id or existing.managed):
             raise SecretScopeError(name)
+        if existing is None:
+            # A name the plugin creates: not inside a mount, and where the rules let this plugin write
+            vault = self._vault
+            if vault._mount_host is not None and vault._mount_host.mount_at(name) is not None:
+                raise SecretScopeError(name)
+            if not vault.permit(name, SecretMachine("plugin", self._plugin_id), "write").allowed:
+                raise SecretScopeError(name)
 
     def _visible(self, name: str) -> None:
         if self._own(name) is None:
@@ -1960,14 +1973,15 @@ class CliScopedSecrets:
 class CliConsumerSecrets:
     """The view of :meth:`CliSecrets.use`: reads like the service and counts each successful read as the use of one consumer."""
 
-    def __init__(self, vault: CliSecrets, consumer: str) -> None:
+    def __init__(self, vault: CliSecrets, consumer: str, record: bool = True) -> None:
         self._vault = vault
         self._consumer = consumer
+        self._record = record
         self._subject = subject_of_consumer(consumer)
 
     def get_sync(self, name: str, field: Optional[str] = None) -> Optional[str]:
-        return self._vault._counted(name, field, self._consumer, self._subject)
+        return self._vault._counted(name, field, self._consumer, self._subject, self._record)
 
     def resolve_sync(self, value_or_reference: str) -> Optional[str]:
         ref = parse_secret_reference(value_or_reference)
-        return self._vault._counted(ref["name"], ref.get("field"), self._consumer, self._subject) if ref is not None else value_or_reference
+        return self._vault._counted(ref["name"], ref.get("field"), self._consumer, self._subject, self._record) if ref is not None else value_or_reference

@@ -46,11 +46,11 @@ def aws_setting_definitions() -> list[CliConfigSettingDefinition]:
         D(key="endpoint", label="Endpoint", description="A different endpoint (a VPC endpoint, LocalStack); empty for https://secretsmanager.<region>.amazonaws.com", type="string", default="", validation={"max": 500}),
     ]
     return add_config_hints(settings, {
-        "region": {"placeholder": "eu-north-1"},
+        "region": {"placeholder": "eu-north-1", "endpoint": True},
         "accessKeyId": {"placeholder": "AKIA…"},
         "sessionToken": {"advanced": True},
         "namePrefix": {"placeholder": "prod/"},
-        "endpoint": {"advanced": True, "placeholder": "https://secretsmanager.eu-north-1.amazonaws.com"},
+        "endpoint": {"advanced": True, "endpoint": True, "placeholder": "https://secretsmanager.eu-north-1.amazonaws.com"},
     })
 
 

@@ -143,7 +143,7 @@ class TestImportThroughTheApi:
             assert a.call("put", "/db", "admin", {"value": "base-value-123"}).status_code == 201
             res = a.call("post", "/import", "writer", {"format": "env", "content": "DB=prod-value-123", "env": "prod", "names": ["db"]})
             assert res.json()["created"] == 1
-            assert a.vault.get_sync("db@prod") == "prod-value-123"
+            assert a.vault.get_sync("db@prod", None, True) == "prod-value-123"
             assert a.vault.get_sync("db") == "base-value-123"
             assert next(e for e in a.audit.entries if e.event == "secrets.import").details.endswith(", environment prod")
 

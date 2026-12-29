@@ -22,6 +22,7 @@ __all__ = [
     "FlowExpressionError",
     "SECRET_EXPRESSION_MESSAGE",
     "is_bare_secret_reference",
+    "secret_name_read",
     "reads_secrets",
     "MAX_EXPRESSION_DEPTH",
     "MAX_EXPRESSION_LENGTH",
@@ -846,6 +847,15 @@ def is_bare_secret_reference(node: Node) -> bool:
     secret (contract section 22.2).  A secret never goes through a function, an operator, a filter or an index, so a value derived from it cannot slip past
     the masking."""
     return _secret_name_of(node) is not None or _secret_field_of(node) is not None
+
+
+def secret_name_read(node: Node) -> Optional[str]:
+    """The name of the secret a bare reference reads (``secrets.NAME``, ``secrets["NAME"]`` or one field of it), or ``None`` for any other expression."""
+    name = _secret_name_of(node)
+    if name is not None:
+        return name
+    field = _secret_field_of(node)
+    return field[0] if field is not None else None
 
 
 def reads_secrets(node: Node) -> bool:

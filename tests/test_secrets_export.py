@@ -148,7 +148,7 @@ class TestExportAndRestoreThroughTheApi:
                 assert list(result) == ["created", "updated", "same", "total", "items", "historyRestored"]
                 s = b.vault
                 assert s.get_sync("api-key") == "api-key-value-1"
-                assert s.get_sync("api-key@prod") == "api-key-prod-1"
+                assert s.get_sync("api-key@prod", None, True) == "api-key-prod-1"
                 assert s.get_sync("prod/db", "password") == "db-password-2"
                 info = s.describe_sync("prod/db")
                 assert info.type == "login" and info.description == "Main database"
@@ -240,7 +240,7 @@ class TestExportAndRestoreThroughTheApi:
                 # choosing only the ones that can be written works
                 some = b.call("post", "/restore", "admin", {"file": file, "passphrase": PASS, "names": ["api-key", "docs/notes"]})
                 assert some.json()["created"] == 3
-                assert b.vault.get_sync("api-key@prod") == "api-key-prod-1"
+                assert b.vault.get_sync("api-key@prod", None, True) == "api-key-prod-1"
 
     async def test_all_or_nothing_at_the_store_a_write_that_fails_half_way_puts_everything_back(self, tmp_path):
         with seeded(tmp_path) as a:

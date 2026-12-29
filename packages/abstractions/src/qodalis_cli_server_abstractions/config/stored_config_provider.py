@@ -80,6 +80,9 @@ class CliConfigSettingDefinition:
     group: Optional[str] = None
     #: Shown under a collapsed "Advanced" at the end.
     advanced: bool = False
+    #: Names where the credentials of a connection or a secret mount are sent (an address, a host, a port, a region, an endpoint).  When such a field of a
+    #: saved record changes, the credentials stored with it are not reused: the request must carry them again.
+    endpoint: bool = False
     #: Shown only while a setting of the same section has a value; a hidden setting is not required and keeps its stored value.
     visible_when: Optional[CliConfigVisibleWhen] = None
     #: A ``json`` setting edited as rows.
@@ -106,7 +109,7 @@ class CliConfigSettingDefinition:
             mutable=bool(v.get("mutable", True)), requires_restart=bool(v.get("requires_restart", v.get("requiresRestart", False))),
             sensitive=bool(v.get("sensitive", False)), validation=v.get("validation"), editor=v.get("editor"), required=bool(v.get("required", False)),
             choices=v.get("choices"), connection=v.get("connection"), placeholder=v.get("placeholder"), unit=v.get("unit"), group=v.get("group"),
-            advanced=bool(v.get("advanced", False)), visible_when=v.get("visible_when", v.get("visibleWhen")), items=v.get("items"),
+            advanced=bool(v.get("advanced", False)), endpoint=bool(v.get("endpoint", False)), visible_when=v.get("visible_when", v.get("visibleWhen")), items=v.get("items"),
         )
 
 
@@ -574,7 +577,7 @@ class CliStoredConfigProvider(ICliConfigProvider, ICliConfigWriter):
                 elif self._secret_resolver is None:
                     errors[key] = "the secrets vault is not available"
                 else:
-                    problem = self._secret_resolver.check(value["secretRef"])
+                    problem = self._secret_resolver.check(value["secretRef"], context)
                     if problem:
                         errors[key] = problem
                 continue

@@ -15,6 +15,8 @@ from qodalis_cli_server_abstractions.connections import CliConnectionTypeDescrip
 
 
 def _field(key: str, label: str, type: str, **extra: Any) -> CliConfigSettingDefinition:  # noqa: A002
+    # Where the credentials go: a change of it asks for them again (see ``secrets_to_enter_again``)
+    extra.setdefault("endpoint", key in ("host", "node"))
     return CliConfigSettingDefinition(key=key, label=label, type=type, **extra)
 
 
@@ -22,7 +24,7 @@ _REQUIRED = CliConfigValidation(required=True)
 
 
 def _port(value: int) -> CliConfigSettingDefinition:
-    return _field("port", "Port", "number", default=value, validation=CliConfigValidation(min=1, max=65535))
+    return _field("port", "Port", "number", default=value, validation=CliConfigValidation(min=1, max=65535), endpoint=True)
 
 
 def _override(placeholder: str) -> CliConfigSettingDefinition:

@@ -11,9 +11,10 @@ import logging
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable, Optional
 
-from qodalis_cli_server_abstractions import CliEventAudience, CliEventSubscribeOptions, ICliEventBus, cli_event_pattern_matches, has_cli_permission
+from qodalis_cli_server_abstractions import CLI_SECRET_REFERENCE_REFUSAL, CliEventAudience, CliEventSubscribeOptions, ICliEventBus, cli_event_pattern_matches, has_cli_permission
 from qodalis_cli_server_abstractions.events import CliEventSubscriberDraft, check_event_trigger, event_group_declaration, event_triggers, trigger_requirement
 from urllib.parse import quote
+from qodalis_cli_server_abstractions.expressions import parse_template, secret_name_read
 from qodalis_cli_server_abstractions.definitions import ParameterValuesError, check_parameter_values
 from qodalis_cli_server_abstractions.paging import PagingError, parse_page_required
 
@@ -45,6 +46,9 @@ class JobsCaller:
     user_id: Optional[str] = None
     user_name: Optional[str] = None
     permissions: Optional[list[str]] = None
+    #: The caller's groups and API token, when known: the rules of the vault judge a person by them.
+    groups: Optional[list[str]] = None
+    token_id: Optional[str] = None
 
 
 SYSTEM_JOBS_CALLER = JobsCaller(can=lambda _p: True, user_id="system", user_name="system")
@@ -66,8 +70,10 @@ def _clone(value: Any) -> Any:
 class JobDefinitionsService:
     def __init__(self, scheduler: Any, store: Any, deps: RuntimeJobDeps, event_bus: Callable[[], Optional[ICliEventBus]],
                  audit: Optional[Callable[[dict[str, Any]], Awaitable[None]]] = None, clock: Optional[Callable[[], datetime.datetime]] = None,
-                 events: Optional[Callable[[], Any]] = None) -> None:
+                 events: Optional[Callable[[], Any]] = None, secret_use: Optional[Callable[[JobsCaller, str], bool]] = None) -> None:
         self.scheduler = scheduler
+        #: Whether the caller may use the named secret (the rules of the vault, in their own view): a job that newly reads one they may not use is refused.
+        self.secret_use = secret_use
         self.store = store
         self.deps = deps
         self.event_bus = event_bus
@@ -153,8 +159,46 @@ class JobDefinitionsService:
             raise JobDefinitionError.invalid_definition([i for i in issues if i["severity"] == "error"])
         return [i for i in issues if i["severity"] != "error"]
 
-    async def _check_escalation(self, caller: JobsCaller, definition: Record) -> None:
+    @staticmethod
+    def _secrets_read(definition: Record) -> set[str]:
+        """The secrets the templates of a job's ``run`` read."""
+        names: set[str] = set()
+
+        def walk(value: Any) -> None:
+            if isinstance(value, str):
+                if "{{" not in value:
+                    return
+                try:
+                    parts, _whole = parse_template(value)
+                except Exception:  # noqa: BLE001
+                    return  # an unparseable text is reported by validation
+                for _text, node in parts:
+                    name = secret_name_read(node) if node is not None else None
+                    if name is not None:
+                        names.add(name)
+            elif isinstance(value, list):
+                for item in value:
+                    walk(item)
+            elif isinstance(value, dict):
+                for item in value.values():
+                    walk(item)
+
+        walk(definition.get("run"))
+        return names
+
+    def _check_secret_use(self, caller: JobsCaller, definition: Record, before: Optional[Record] = None) -> None:
+        """A person who saves a job may only add a read of a secret they may use themselves (the rules of the vault); existing reads stay.  One message for every refusal."""
+        may = self.secret_use
+        if may is None or caller is SYSTEM_JOBS_CALLER:
+            return
+        known = self._secrets_read(before) if before is not None else set()
+        for name in sorted(self._secrets_read(definition)):
+            if name not in known and not may(caller, name):
+                raise JobDefinitionError.invalid_field("definition", f"{CLI_SECRET_REFERENCE_REFUSAL}: {name}")
+
+    async def _check_escalation(self, caller: JobsCaller, definition: Record, before: Optional[Record] = None) -> None:
         """A user may not save a job that can do more than they can (files and code are trusted)."""
+        self._check_secret_use(caller, definition, before)
         lacking = [p for p in definition.get("permissions") or [] if not caller.can(p)]
         if lacking:
             raise JobDefinitionError.permission_escalation(lacking)
@@ -478,7 +522,7 @@ class JobDefinitionsService:
         if record["revision"] != expected:
             raise JobDefinitionError.conflict(record["revision"])
         self._check(definition)
-        await self._check_escalation(caller, definition)
+        await self._check_escalation(caller, definition, record["definition"])
         saved = await self._save(caller, definition, record, None)
         await self._audit("jobs.definition.update", caller, saved["name"], f"Updated job {saved['name']} (version {saved['version']})", {"version": saved["version"]})
         await self._publish("job:updated", {"jobId": view["id"], "name": saved["name"], "version": saved["version"]})

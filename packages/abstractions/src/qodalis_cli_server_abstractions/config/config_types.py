@@ -429,8 +429,9 @@ class CliConfigSecretResolver(Protocol):
         reference to it is returned; the literal itself where the vault cannot take it), ``{"secretRef": name}`` gives the reference to that shared
         secret, ``None`` or ``''`` deletes the managed secret and gives ``None`` / ``''``."""
 
-    def check(self, name: str) -> Optional[str]:
-        """The reason a setting may not point at this secret (missing, unreadable, managed, owned by a plugin), or ``None``."""
+    def check(self, name: str, context: Optional["CliConfigContext"] = None) -> Optional[str]:
+        """The reason a setting may not point at this secret (missing, unreadable, managed, owned by a plugin), or ``None``.  With the context of the person who
+        saves it, they must also be allowed to use the secret, and anyone who is not an administrator is told one message for every refusal."""
 
 
 class CliConfigPermissions:
