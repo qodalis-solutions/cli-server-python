@@ -1,10 +1,11 @@
 """The routes under ``/api/qcli/data-explorer/admin/sources`` (every one needs ``data:admin``; the prefix keeps needing ``data:query``): ``GET /`` paged
-``{items, total}`` (``page``, ``size``, ``q``), ``POST /`` (201), ``POST /test``, ``GET|PUT|DELETE /{name}`` (``PUT`` takes ``expectedVersion`` and replaces
-the optional fields).  Errors are ``{error, code}`` (and ``fields`` for ``invalid``): 400 invalid, 404 not_found, 409 exists, read_only_origin and
+``{items, total}`` (``page``, ``size``, ``q``), ``POST /`` (201), ``POST /test``, ``GET|PUT|DELETE /{name}`` (``PUT`` takes ``expectedVersion``; a key it does not name
+stays as it was, ``null`` clears it).  Errors are ``{error, code}`` (and ``fields`` for ``invalid``): 400 invalid, 404 not_found, 409 exists, read_only_origin and
 version_conflict."""
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, Optional
 
@@ -17,6 +18,9 @@ from .manager import DataExplorerSourceManager
 
 #: The permission that manages sources.
 DATA_ADMIN_PERMISSION = "data:admin"
+
+#: What a source takes (``DataExplorerSourceInput``).
+_SOURCE_KEYS = ["name", "description", "type", "connection", "readOnly", "timeoutMs", "maxRows", "masking", "maskColumns", "dropColumns", "allowedObjects", "requiredPermissions", "exportPermissions", "audit"]
 
 _STATUS = {"invalid": 400, "exists": 409, "read_only_origin": 409, "version_conflict": 409, "not_found": 404}
 
@@ -72,6 +76,14 @@ def create_sources_admin_router(options: DataExplorerSourcesRouterOptions) -> AP
         except BadRequest:
             raise DataExplorerSourceError("invalid", "the request body must be a JSON object") from None
 
+    async def known_body(request: Request, allowed: list[str]) -> dict[str, Any]:
+        """The body, a JSON object that holds no key the request does not take (an ignored key would let it look like it worked)."""
+        data = await body(request)
+        key = next((k for k in data if k not in allowed), None)
+        if key is not None:
+            raise DataExplorerSourceError("invalid", f"{json.dumps(key, ensure_ascii=False)} is not a field of this request: it takes {', '.join(allowed)}", {key: "is not a field of this request"})
+        return data
+
     async def list_sources(request: Request, manager: DataExplorerSourceManager) -> Response:
         page, size = parse_page_required(request.query_params)
         q = query_value(request.query_params, "q")
@@ -79,7 +91,7 @@ def create_sources_admin_router(options: DataExplorerSourcesRouterOptions) -> AP
         return json_response({"items": [s.to_json() for s in listed["items"]], "total": listed["total"]})
 
     async def test_source(request: Request, manager: DataExplorerSourceManager) -> Response:
-        data = await body(request)
+        data = await known_body(request, ["connection", "type"])
         connection = data.get("connection")
         if not isinstance(connection, str) or not connection.strip():
             raise DataExplorerSourceError("invalid", "connection is required", {"connection": "name the connection to test"})
@@ -88,7 +100,7 @@ def create_sources_admin_router(options: DataExplorerSourcesRouterOptions) -> AP
         return json_response(result.to_json())
 
     async def create_source(request: Request, manager: DataExplorerSourceManager) -> Response:
-        created = await manager.create(await body(request))
+        created = await manager.create(await known_body(request, _SOURCE_KEYS))
         await audited(request, "data_source_created", created.name)
         return json_response(created.to_json(), 201)
 
@@ -101,7 +113,7 @@ def create_sources_admin_router(options: DataExplorerSourcesRouterOptions) -> AP
 
     async def update_source(request: Request, manager: DataExplorerSourceManager) -> Response:
         name = request.path_params["name"]
-        data = await body(request)
+        data = await known_body(request, [*_SOURCE_KEYS, "expectedVersion"])
         expected = data.pop("expectedVersion", None)
         if isinstance(expected, bool) or not isinstance(expected, int):
             raise DataExplorerSourceError("invalid", "expectedVersion is required", {"expectedVersion": "send the version the edit is based on"})

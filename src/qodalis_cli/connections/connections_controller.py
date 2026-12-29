@@ -15,6 +15,7 @@ from qodalis_cli_server_abstractions.connections import CliConnectionError, CliC
 
 from ..paging import parse_page_required
 from ..secrets.secret_access import SecretPerson
+from ..request_keys import refuse_unknown_keys
 from ..security import get_auth_context
 from .cli_connections import CliConnections
 from .rate_limit import ActorRateLimit
@@ -84,6 +85,7 @@ def _type_data(connections: CliConnections, d: CliConnectionTypeDescriptor) -> d
 
 def _bad(message: str, code: str = "invalid", status: int = 400, **extra: Any) -> JSONResponse:
     return JSONResponse({"error": message, "code": code, **extra}, status_code=status)
+
 
 
 def create_connections_router(options: CliConnectionsApiOptions) -> APIRouter:
@@ -206,6 +208,8 @@ def create_connections_router(options: CliConnectionsApiOptions) -> APIRouter:
         if (refused := need(request, CONNECTIONS_WRITE)) is not None:
             return seal(refused)
         body = await body_of(request)
+        if (unknown := refuse_unknown_keys(body, ["type", "settings", "name"])) is not None:
+            return seal(unknown)
         if not isinstance(body.get("type"), str):
             return seal(_bad("type is required", "invalid", 400, fields={"type": "is required"}))
         if body.get("settings") is not None and not is_object(body["settings"]):
@@ -246,6 +250,8 @@ def create_connections_router(options: CliConnectionsApiOptions) -> APIRouter:
         if (refused := need(request, CONNECTIONS_WRITE)) is not None:
             return seal(refused)
         body = await body_of(request)
+        if (unknown := refuse_unknown_keys(body, ["name", "type", "description", "settings", "default"])) is not None:
+            return seal(unknown)
         if not isinstance(body.get("name"), str):
             return seal(_bad("name is required", "invalid", 400, fields={"name": "is required"}))
         if not isinstance(body.get("type"), str):
@@ -288,6 +294,8 @@ def create_connections_router(options: CliConnectionsApiOptions) -> APIRouter:
         if isinstance(name, JSONResponse):
             return seal(name)
         body = await body_of(request)
+        if (unknown := refuse_unknown_keys(body, ["description", "settings", "expectedVersion"])) is not None:
+            return seal(unknown)
         if body.get("settings") is not None and not is_object(body["settings"]):
             return seal(_bad("settings is an object", "invalid", 400, fields={"settings": "must be an object"}))
         if body.get("description") is not None and not isinstance(body["description"], str):

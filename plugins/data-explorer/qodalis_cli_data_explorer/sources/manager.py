@@ -37,6 +37,7 @@ MAX_LIST_ITEMS = 200
 MAX_LIST_ITEM_LENGTH = 200
 _NAME_MESSAGE = "a name is letters, digits, _, . and -, at most 64, starting with a letter or digit"
 _LIST_KEYS = ("maskColumns", "dropColumns", "allowedObjects", "requiredPermissions", "exportPermissions")
+_ATTR_OF = {"maskColumns": "mask_columns", "dropColumns": "drop_columns", "allowedObjects": "allowed_objects", "requiredPermissions": "required_permissions", "exportPermissions": "export_permissions"}
 _URL = re.compile(r"\b[a-z][a-z0-9+.-]*://\S*", re.IGNORECASE)
 
 #: What :meth:`DataExplorerSourceManager.test` and a source's own state call "now".
@@ -376,12 +377,13 @@ class DataExplorerSourceManager:
         read_only = data["readOnly"] if "readOnly" in data and data["readOnly"] is not None else (existing.read_only if existing else SOURCE_DEFAULTS["readOnly"])
         if not isinstance(read_only, bool):
             fields["readOnly"] = "readOnly is true or false"
-        masking = data.get("masking")
+        # A key that is absent keeps what the source has, ``None`` clears it
+        masking = data["masking"] if "masking" in data else (existing.masking if existing else None)
         if masking is not None and masking not in MASKING_MODES:
             fields["masking"] = f"masking is one of {', '.join(MASKING_MODES)}"
 
         def listed(key: str) -> Optional[list[str]]:
-            value = data.get(key)
+            value = data[key] if key in data else getattr(existing, _ATTR_OF[key], None) if existing else None
             if value is None:
                 return None
             if (not isinstance(value, list) or len(value) > MAX_LIST_ITEMS
@@ -391,7 +393,7 @@ class DataExplorerSourceManager:
             return [v.strip() for v in value]
 
         lists = {key: listed(key) for key in _LIST_KEYS}
-        audit = data.get("audit")
+        audit = data["audit"] if "audit" in data else (existing.audit if existing else None)
         if audit is not None and not isinstance(audit, bool):
             fields["audit"] = "audit is true or false"
         if "description" in data and data["description"] is None:

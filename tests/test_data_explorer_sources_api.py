@@ -124,12 +124,15 @@ async def test_create_201_get_list_paged_with_q_update_with_expected_version_del
     assert (await api.call("DELETE", "/admin/sources/orders")).status_code == 404
 
 
-async def test_a_put_replaces_the_optional_fields(api):
+async def test_a_put_keeps_the_optional_fields_it_does_not_name_and_null_clears_them(api):
     await api.call("POST", "/admin/sources", {"name": "r", "connection": "app", "masking": "results", "maskColumns": ["b"], "requiredPermissions": ["data:x"]})
     put = (await api.call("PUT", "/admin/sources/r", {"description": "d", "expectedVersion": 1})).json()
-    for key in ("masking", "maskColumns", "requiredPermissions"):
-        assert key not in put, key
+    assert (put["masking"], put["maskColumns"], put["requiredPermissions"]) == ("results", ["b"], ["data:x"])
     assert put["description"] == "d" and put["connection"] == "app"
+    cleared = (await api.call("PUT", "/admin/sources/r", {"masking": None, "maskColumns": None, "expectedVersion": 2})).json()
+    for key in ("masking", "maskColumns"):
+        assert key not in cleared, key
+    assert cleared["requiredPermissions"] == ["data:x"]
 
 
 async def test_errors_400_invalid_with_fields_409_exists_409_version_conflict_404_not_found_409_read_only_origin(api):
