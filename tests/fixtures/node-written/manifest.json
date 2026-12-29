@@ -1,0 +1,122 @@
+{
+  "node": "4f93a08e",
+  "masterKeyHex": "0707070707070707070707070707070707070707070707070707070707070707",
+  "passphrase": "demo-passphrase-123",
+  "store": {
+    "names": [
+      "demo/api-key",
+      "demo/db"
+    ],
+    "apiKey": "api-demo-1",
+    "dbUsername": "app-demo",
+    "dbPassword": "pw-demo-2",
+    "dbVersion": 2,
+    "dbPasswordV1": "pw-demo-1",
+    "dbPasswordV2": "pw-demo-2",
+    "dbProdVersion": 1,
+    "dbProdPassword": "pw-prod-1",
+    "folderRules": [
+      {
+        "subject": {
+          "kind": "group",
+          "id": "readers"
+        },
+        "actions": [
+          "read"
+        ]
+      }
+    ]
+  },
+  "export": {
+    "names": [
+      "demo/api-key",
+      "demo/db",
+      "demo/db@prod"
+    ],
+    "count": 3
+  },
+  "journal-writing": {
+    "phase": "writing",
+    "names": [
+      "new/a",
+      "new/b",
+      "old/a",
+      "old/b"
+    ],
+    "folders": [
+      "$rename-journal",
+      "old"
+    ],
+    "recovered": {
+      "names": [
+        "old/a",
+        "old/b"
+      ],
+      "folders": [
+        "old"
+      ],
+      "valueOfFirst": "value-of-a-demo-1"
+    }
+  },
+  "journal-deleting": {
+    "phase": "deleting",
+    "names": [
+      "new/a",
+      "new/b",
+      "old/a",
+      "old/b"
+    ],
+    "folders": [
+      "$rename-journal",
+      "new",
+      "old"
+    ],
+    "recovered": {
+      "names": [
+        "new/a",
+        "new/b"
+      ],
+      "folders": [
+        "new"
+      ],
+      "valueOfFirst": "value-of-a-demo-1"
+    }
+  },
+  "connections": {
+    "name": "main-db",
+    "type": "postgres",
+    "kind": "sql",
+    "connectionString": "postgres://app_user:pw-demo-conn-1@db.demo.local:5432/app",
+    "settings": {
+      "port": 5432,
+      "ssl": "off",
+      "host": "db.demo.local",
+      "database": "app",
+      "username": "app_user",
+      "password": "pw-demo-conn-1"
+    },
+    "managedSecret": {
+      "name": "connection:main-db:password",
+      "managed": true,
+      "value": "pw-demo-conn-1"
+    }
+  },
+  "usage": {
+    "demo/api-key": [
+      [
+        "flow:nightly",
+        2
+      ],
+      [
+        "setting:weather/api/apiKey",
+        1
+      ]
+    ],
+    "demo/db": [
+      [
+        "connection:main-db",
+        1
+      ]
+    ]
+  }
+}
