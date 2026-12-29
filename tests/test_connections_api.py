@@ -86,7 +86,7 @@ def test_types_is_a_plain_array_id_title_kind_dialect_fields_as_data_testable(tm
         by_id = {x["id"]: x for x in res.json()}
         postgres = by_id["postgres"]
         assert (postgres["id"], postgres["title"], postgres["kind"], postgres["dialect"], postgres["testable"]) == ("postgres", "PostgreSQL", "sql", "postgres", False)
-        assert postgres["fields"][0] == {"key": "host", "label": "Host", "description": "", "type": "string", "default": None, "validation": {"required": True}, "placeholder": "db.example.com"}
+        assert postgres["fields"][0] == {"key": "host", "label": "Host", "description": "", "type": "string", "default": None, "validation": {"required": True}, "placeholder": "db.example.com", "endpoint": True}
         assert next(f for f in postgres["fields"] if f["key"] == "password")["type"] == "secret"
         assert by_id["redis"]["testable"] is True
         assert "dialect" not in by_id["mongodb"]

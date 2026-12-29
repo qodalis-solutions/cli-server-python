@@ -67,6 +67,8 @@ def _field_data(f: Any) -> dict[str, Any]:
         out["group"] = f.group
     if getattr(f, "visible_when", None) is not None:
         out["visibleWhen"] = f.visible_when.to_dict()
+    if getattr(f, "endpoint", False):
+        out["endpoint"] = True
     return out
 
 

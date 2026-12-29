@@ -147,6 +147,8 @@ def cli_config_setting_data(setting: CliConfigSettingDefinition) -> dict[str, An
         out["advanced"] = True
     if setting.visible_when is not None:
         out["visibleWhen"] = setting.visible_when.to_dict()
+    if setting.endpoint:
+        out["endpoint"] = True
     if setting.items is not None:
         out["items"] = setting.items.to_dict()
     return out
