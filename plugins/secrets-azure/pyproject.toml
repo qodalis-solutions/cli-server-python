@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "qodalis-cli-server-plugin-secrets-azure"
-version = "1.0.0b59"
+version = "3.0.0"
 description = "Azure Key Vault as an external backend of the Qodalis CLI server secrets vault: the secrets of a vault mounted at a folder, read with an app registration (client credentials)"
 readme = "README.md"
 license = "MIT"
