@@ -85,6 +85,7 @@ jobs:
           pip install -e plugins/data-explorer/
           pip install -e plugins/data-explorer-sql/
           pip install -e plugins/data-explorer-postgres/
+          pip install -e plugins/data-explorer-mongo/
           pip install -e plugins/data-explorer-mysql/
           pip install -e plugins/data-explorer-mssql/
           pip install -e plugins/data-explorer-redis/
