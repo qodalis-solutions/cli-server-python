@@ -1250,6 +1250,14 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
     # added first, so the CORS middleware below wraps its answer
     app.add_middleware(DuplicateKeyMiddleware)
 
+    from fastapi.responses import JSONResponse
+
+    from .utils.body_limit import RequestBodyTooLarge
+
+    @app.exception_handler(RequestBodyTooLarge)
+    async def _body_too_large(_request: Any, _exc: RequestBodyTooLarge) -> JSONResponse:
+        return JSONResponse({"error": "request body too large"}, status_code=413)
+
     from .paging import install_paging_error_handler
 
     install_paging_error_handler(app)  # a PagingError raised in any list route answers 400 { error, field }

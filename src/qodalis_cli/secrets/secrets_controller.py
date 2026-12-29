@@ -43,6 +43,7 @@ from .secret_access import SecretPerson
 from .secret_generate import SECRET_GENERATE_KINDS, generate_secret
 from .secret_transfer import SECRET_EXPORT_CONTENT_TYPE, SECRET_EXPORT_MIN_PASSPHRASE, SecretExportFileError, open_export_file, seal_export_file
 from .secrets_transfer import TransferPlan, TransferRequestError, apply_transfer, build_import, build_restore, count_rows, items_of_export
+from ..utils.body_limit import read_capped
 
 _log = logging.getLogger("qcli.secrets")
 
@@ -350,7 +351,7 @@ def create_secrets_router(options: CliSecretsApiOptions) -> APIRouter:
 
     async def body_of(request: Request) -> dict[str, Any]:
         try:
-            body = await request.json()
+            body = json.loads(await read_capped(request))
         except ValueError:
             return {}
         return body if isinstance(body, dict) else {}
