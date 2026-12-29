@@ -6,14 +6,14 @@ import asyncio
 
 from fastapi.testclient import TestClient
 
-from qodalis_cli import create_cli_server
-from qodalis_cli_content import CONTENT_PREFIX, CONTENT_PUBLIC_PREFIX, CliContentBuilder, MemoryContentStore
+from qodalis_server import create_qd_server
+from qodalis_server_content import CONTENT_PREFIX, CONTENT_PUBLIC_PREFIX, QdContentBuilder, MemoryContentStore
 
 
 def make(configure=None):
-    builder = CliContentBuilder().set_store(MemoryContentStore()) if hasattr(CliContentBuilder(), "set_store") else CliContentBuilder()
+    builder = QdContentBuilder().set_store(MemoryContentStore()) if hasattr(QdContentBuilder(), "set_store") else QdContentBuilder()
     plugin = (configure(builder) or builder).build() if configure else builder.build()
-    cli = create_cli_server()
+    cli = create_qd_server()
     cli.mount_plugin(plugin)
     cli.cache.attach_bus(cli.event_bus)
     return cli, plugin
@@ -74,10 +74,10 @@ def test_a_comment_posted_by_a_reader_which_writes_no_audit_entry_drops_the_cach
 
 
 def test_a_cache_hit_carries_the_cors_headers_of_the_server_the_response_cache_sits_inside_cors_and_authentication():
-    from qodalis_cli import CliServerOptions
+    from qodalis_server import QdServerOptions
 
-    plugin = CliContentBuilder().use_store(MemoryContentStore()).build()
-    cli = create_cli_server(CliServerOptions(allowed_origins=["https://site.example"]))
+    plugin = QdContentBuilder().use_store(MemoryContentStore()).build()
+    cli = create_qd_server(QdServerOptions(allowed_origins=["https://site.example"]))
     cli.mount_plugin(plugin)
     cli.cache.attach_bus(cli.event_bus)
     with TestClient(cli.app) as c:
@@ -91,25 +91,25 @@ def test_a_cache_hit_carries_the_cors_headers_of_the_server_the_response_cache_s
 
 
 def test_the_cache_key_uses_the_forwarded_host_only_when_the_proxy_is_trusted():
-    from qodalis_cli_server_abstractions import CliResponseCacheMiddleware
+    from qodalis_server_abstractions import QdResponseCacheMiddleware
 
     class App:
         class state:
-            qcli_trust_proxy = True
+            qd_trust_proxy = True
 
     scope = {"app": App}
     headers = {"host": "internal:8080", "x-forwarded-host": "site.example, other"}
-    assert CliResponseCacheMiddleware.request_host(scope, headers) == "site.example"
-    App.state.qcli_trust_proxy = False
-    assert CliResponseCacheMiddleware.request_host(scope, headers) == "internal"
+    assert QdResponseCacheMiddleware.request_host(scope, headers) == "site.example"
+    App.state.qd_trust_proxy = False
+    assert QdResponseCacheMiddleware.request_host(scope, headers) == "internal"
 
 
 async def test_an_answer_that_will_not_be_stored_is_streamed_at_once_not_held_until_its_end():
     import asyncio
 
-    from qodalis_cli_server_abstractions import CliResponseCacheMiddleware
-    from qodalis_cli_server_abstractions.cache import MemoryCacheStore
-    from qodalis_cli.cache import CliCache
+    from qodalis_server_abstractions import QdResponseCacheMiddleware
+    from qodalis_server_abstractions.cache import MemoryCacheStore
+    from qodalis_server.cache import QdCache
 
     release = asyncio.Event()
 
@@ -124,8 +124,8 @@ async def test_an_answer_that_will_not_be_stored_is_streamed_at_once_not_held_un
     async def send(message):
         sent.append(message)
 
-    cache = CliCache(MemoryCacheStore())
-    middleware = CliResponseCacheMiddleware(app, cache=cache, ttl=60)
+    cache = QdCache(MemoryCacheStore())
+    middleware = QdResponseCacheMiddleware(app, cache=cache, ttl=60)
     scope = {"type": "http", "method": "GET", "path": "/events", "raw_path": b"/events", "query_string": b"", "headers": [(b"host", b"h")]}
     task = asyncio.ensure_future(middleware(scope, None, send))
     await asyncio.sleep(0.05)
@@ -139,7 +139,7 @@ def test_without_trust_proxy_a_forwarded_host_selects_and_poisons_nothing():
     with TestClient(cli.app) as c:
         c.post(f"{CONTENT_PREFIX}/articles", json={"kind": "article", "title": "Hello", "status": "published"})
         url = f"{CONTENT_PUBLIC_PREFIX}/articles"
-        assert cli.app.state.qcli_trust_proxy is False
+        assert cli.app.state.qd_trust_proxy is False
         assert c.get(url).headers["x-cache"] == "MISS"
         # the forged forwarded host is not the key's host: the answer for the real Host is a hit, and nothing is stored under the forged one
         forged = c.get(url, headers={"X-Forwarded-Host": "evil.example"})

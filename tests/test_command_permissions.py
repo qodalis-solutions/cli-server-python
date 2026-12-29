@@ -10,18 +10,18 @@ from typing import Any
 
 from fastapi.testclient import TestClient
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli.processors import CliHttpCommandProcessor
-from qodalis_cli_admin import AdminBuildDeps, CliAdminBuilder
-from qodalis_cli_aws import AwsModule
-from qodalis_cli_databases import CliDatabasesBuilder, CliMigrationDatabaseOptions, sqlite_connection
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server.processors import CliHttpCommandProcessor
+from qodalis_server_admin import AdminBuildDeps, QdAdminBuilder
+from qodalis_server_aws import AwsModule
+from qodalis_server_databases import QdDatabasesBuilder, QdMigrationDatabaseOptions, sqlite_connection
 
 from .demo_processors import CliEchoCommandProcessor
 
 
 def _commands() -> list[dict[str, Any]]:
-    result = create_cli_server(
-        CliServerOptions(
+    result = create_qd_server(
+        QdServerOptions(
             configure=lambda b: b.add_module(AwsModule())
             .add_processor(CliHttpCommandProcessor())
             .add_processor(CliEchoCommandProcessor())
@@ -29,15 +29,15 @@ def _commands() -> list[dict[str, Any]]:
     )
     conn = sqlite3.connect(":memory:", check_same_thread=False)
     result.mount_plugin(
-        CliDatabasesBuilder().add_database("main", CliMigrationDatabaseOptions(sqlite_connection(conn))).build()
+        QdDatabasesBuilder().add_database("main", QdMigrationDatabaseOptions(sqlite_connection(conn))).build()
     )
-    admin = CliAdminBuilder().set_credentials("admin", "pass").set_jwt_secret("secret-for-permission-tests").build(
+    admin = QdAdminBuilder().set_credentials("admin", "pass").set_jwt_secret("secret-for-permission-tests").build(
         AdminBuildDeps(registry=result.registry, event_socket_manager=result.event_socket_manager, builder=result.builder),
     )
     admin.log_buffer.uninstall_handler()
     result.mount_plugin(admin)
     with TestClient(result.app) as client:
-        res = client.get("/api/v1/qcli/commands")
+        res = client.get("/api/v1/qd/commands")
         assert res.status_code == 200
         return res.json()
 

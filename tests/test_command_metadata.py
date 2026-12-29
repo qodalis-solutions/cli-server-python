@@ -6,18 +6,18 @@ import asyncio
 
 from fastapi.testclient import TestClient
 
-from qodalis_cli.abstractions import (
+from qodalis_server.abstractions import (
     CliCommandExample,
     CliCommandParameterDescriptor,
     CliCommandProcessor,
     CliProcessCommand,
 )
-from qodalis_cli.controllers.cli_controller import _chain_processors
-from qodalis_cli.create_cli_server import CliServerOptions, create_cli_server
-from qodalis_cli.mcp.commands import command_input_schema
-from qodalis_cli.mcp.core import validate_arguments
+from qodalis_server.controllers.qd_controller import _chain_processors
+from qodalis_server.create_qd_server import QdServerOptions, create_qd_server
+from qodalis_server.mcp.commands import command_input_schema
+from qodalis_server.mcp.core import validate_arguments
 from .demo_processors import CliHashCommandProcessor
-from qodalis_cli.services.cli_command_registry import CliCommandRegistry
+from qodalis_server.services.cli_command_registry import CliCommandRegistry
 
 
 class ShowProcessor(CliCommandProcessor):
@@ -90,12 +90,12 @@ class ThingsProcessor(CliCommandProcessor):
 
 
 def _client() -> TestClient:
-    result = create_cli_server(CliServerOptions(configure=lambda b: b.add_processor(ThingsProcessor())))
+    result = create_qd_server(QdServerOptions(configure=lambda b: b.add_processor(ThingsProcessor())))
     return TestClient(result.app)
 
 
 def test_commands_send_the_metadata() -> None:
-    things = next(c for c in _client().get("/api/v1/qcli/commands").json() if c["command"] == "things")
+    things = next(c for c in _client().get("/api/v1/qd/commands").json() if c["command"] == "things")
     assert things["aliases"] == ["th"]
     assert things["module"] == "inventory"
     assert things["icon"] == "📦"
@@ -112,9 +112,9 @@ def test_commands_send_the_metadata() -> None:
 
 def test_runs_a_command_and_a_sub_command_by_alias() -> None:
     client = _client()
-    root = client.post("/api/v1/qcli/execute", json={"command": "TH", "chainCommands": [], "args": {}}).json()
+    root = client.post("/api/v1/qd/execute", json={"command": "TH", "chainCommands": [], "args": {}}).json()
     assert root["exitCode"] == 0 and root["outputs"][0]["value"] == "things"
-    sub = client.post("/api/v1/qcli/execute",
+    sub = client.post("/api/v1/qd/execute",
                       json={"command": "th", "chainCommands": ["sh"], "value": "7", "args": {}}).json()
     assert sub["exitCode"] == 0 and sub["outputs"][0]["value"] == "show 7"
 

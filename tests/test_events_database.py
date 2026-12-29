@@ -1,5 +1,5 @@
 """The database events transport (contract sections 5 and 17): two copies with different instance ids on one database, on SQLite (two handles on one file) and,
-when ``QCLI_TEST_POSTGRES`` is set, on PostgreSQL (two pools)."""
+when ``QD_TEST_POSTGRES`` is set, on PostgreSQL (two pools)."""
 
 from __future__ import annotations
 
@@ -13,13 +13,13 @@ from typing import Any, Callable
 
 import pytest
 
-from qodalis_cli.services.cli_event_bus import CliEventBus
-from qodalis_cli_databases import postgres_connection, sqlite_connection
-from qodalis_cli_events_database import EVENTS_TABLES, DatabaseEventTransport
-from qodalis_cli_server_abstractions import CliEventPublishOptions, CliEventSubscribeOptions
-from qodalis_cli_server_abstractions.events import CliEvent, CliEventGroup, CliEventTransportHost, create_cli_event
+from qodalis_server.services.qd_event_bus import QdEventBus
+from qodalis_server_databases import postgres_connection, sqlite_connection
+from qodalis_server_events_database import EVENTS_TABLES, DatabaseEventTransport
+from qodalis_server_abstractions import QdEventPublishOptions, QdEventSubscribeOptions
+from qodalis_server_abstractions.events import QdEvent, QdEventGroup, QdEventTransportHost, create_qd_event
 
-PG = os.environ.get("QCLI_TEST_POSTGRES")
+PG = os.environ.get("QD_TEST_POSTGRES")
 
 FAST = dict(poll_ms=25, batch_window_ms=5, group_cache_ms=0, retry_delay=lambda n: 30, stop_wait_ms=100, refresh_ms=60_000)
 
@@ -44,7 +44,7 @@ class Backend:
 
 class SqliteBackend(Backend):
     async def open(self):
-        directory = tempfile.mkdtemp(prefix="qcli-events-")
+        directory = tempfile.mkdtemp(prefix="qd-events-")
         path = os.path.join(directory, "events.db")
         first = sqlite3.connect(path, check_same_thread=False, timeout=10)
         first.execute("PRAGMA journal_mode = WAL")
@@ -55,7 +55,7 @@ class SqliteBackend(Backend):
             second.close()
             shutil.rmtree(directory, ignore_errors=True)
 
-        return (sqlite_connection(first), sqlite_connection(second)), "Qcli", cleanup
+        return (sqlite_connection(first), sqlite_connection(second)), "Qd", cleanup
 
 
 class PostgresBackend(Backend):
@@ -82,7 +82,7 @@ if PG:
 class Copy:
     def __init__(self, transport: DatabaseEventTransport, id_: str) -> None:
         self.transport, self.id = transport, id_
-        self.received: list[CliEvent] = []
+        self.received: list[QdEvent] = []
         self.logs: list[str] = []
         self.health: list[str] = []
         #: What the transport told the bus about its deliveries (the event stats, contract 27.1): ``(group, outcome, event type, error)``.
@@ -114,13 +114,13 @@ class Rig:
     async def make(self, index: int, id_: str, deliver_with: Callable | None = None, **options: Any) -> Copy:
         copy = Copy(self.transport(index, **options), id_)
 
-        async def deliver(event: CliEvent) -> None:
+        async def deliver(event: QdEvent) -> None:
             if deliver_with is not None:
                 await deliver_with(event)
             else:
                 copy.received.append(event)
 
-        host = CliEventTransportHost(instance_id=id_, deliver_broadcast=deliver, log_warn=lambda m, *a: copy.logs.append(f"warn: {m}"), log_error=lambda m, *a: copy.logs.append(f"error: {m}"),
+        host = QdEventTransportHost(instance_id=id_, deliver_broadcast=deliver, log_warn=lambda m, *a: copy.logs.append(f"warn: {m}"), log_error=lambda m, *a: copy.logs.append(f"error: {m}"),
                                      health_ok=lambda: copy.health.append("ok"), health_failing=lambda m: copy.health.append(f"failing: {m}"),
                                      observe=lambda g, outcome, e, error=None: copy.observed.append((g, outcome, e.type, error)))
         await copy.transport.ready()
@@ -134,12 +134,12 @@ class Rig:
             return int(rows[0]["n"])
 
 
-def event(type_: str, n: int = 0, id_: str | None = None) -> CliEvent:
-    return create_cli_event(type_, {"n": n}, None, CliEventPublishOptions(source="test", id=id_))
+def event(type_: str, n: int = 0, id_: str | None = None) -> QdEvent:
+    return create_qd_event(type_, {"n": n}, None, QdEventPublishOptions(source="test", id=id_))
 
 
-def group(name: str, pattern: str, handler: Callable, max_attempts: int = 5, **kw: Any) -> CliEventGroup:
-    return CliEventGroup(name=name, pattern=pattern, max_attempts=max_attempts, handler=handler, source="test", **kw)
+def group(name: str, pattern: str, handler: Callable, max_attempts: int = 5, **kw: Any) -> QdEventGroup:
+    return QdEventGroup(name=name, pattern=pattern, max_attempts=max_attempts, handler=handler, source="test", **kw)
 
 
 
@@ -180,7 +180,7 @@ async def test_the_transport_tells_the_bus_what_happened_to_each_delivery_for_th
     async with Rig(backend, {}) as rig:
         a = await rig.make(0, "copy-a")
 
-        def broken(e: CliEvent) -> None:
+        def broken(e: QdEvent) -> None:
             raise RuntimeError("boom")
 
         await a.transport.add_group(group("test.fail", "f:*", broken, 2))
@@ -199,7 +199,7 @@ async def test_a_handler_that_fails_is_retried_and_dead_lettered_after_max_attem
         a = await rig.make(0, "copy-a")
         state = {"calls": 0, "broken": True}
 
-        def handler(e: CliEvent) -> None:
+        def handler(e: QdEvent) -> None:
             state["calls"] += 1
             if state["broken"]:
                 raise RuntimeError("boom " * 1000)
@@ -240,7 +240,7 @@ async def test_a_claim_whose_copy_dies_the_lease_runs_out_is_delivered_again_by_
         seen_a: list[str] = []
         seen_b: list[str] = []
 
-        async def hang(e: CliEvent) -> None:
+        async def hang(e: QdEvent) -> None:
             seen_a.append(e.id)
             await asyncio.Event().wait()
 
@@ -267,7 +267,7 @@ async def test_a_copy_runs_at_most_parallel_deliveries_of_a_group_at_once_defaul
         a = await rig.make(0, "copy-a")
         state = {"active": 0, "peak": 0, "finished": 0}
 
-        async def slow(e: CliEvent) -> None:
+        async def slow(e: QdEvent) -> None:
             state["active"] += 1
             state["peak"] = max(state["peak"], state["active"])
             await asyncio.sleep(0.06)
@@ -371,7 +371,7 @@ async def test_retention_deletes_old_events_that_no_delivery_needs_and_keeps_a_d
         a = await rig.make(0, "copy-a")
         ok: list[str] = []
 
-        def bad(e: CliEvent) -> None:
+        def bad(e: QdEvent) -> None:
             raise RuntimeError("no")
 
         await a.transport.add_group(group("test.keep", "k:ok", lambda e: ok.append(e.id)))
@@ -428,12 +428,12 @@ async def test_two_copies_subscribing_one_group_with_different_patterns_logged_o
 @pytest.mark.parametrize("backend", BACKENDS)
 async def test_the_bus_over_the_database_transport_groups_and_broadcast_between_two_buses(backend):
     async with Rig(backend, {}) as rig:
-        bus1 = CliEventBus(transport=rig.transport(0), instance_id="bus-1")
-        bus2 = CliEventBus(transport=rig.transport(1), instance_id="bus-2")
+        bus1 = QdEventBus(transport=rig.transport(0), instance_id="bus-1")
+        bus2 = QdEventBus(transport=rig.transport(1), instance_id="bus-2")
         grouped: list[str] = []
         broadcast: list[str] = []
-        bus1.subscribe("z:*", lambda e: grouped.append(f"1:{e.type}"), CliEventSubscribeOptions(group="test.bus"))
-        bus2.subscribe("z:*", lambda e: grouped.append(f"2:{e.type}"), CliEventSubscribeOptions(group="test.bus"))
+        bus1.subscribe("z:*", lambda e: grouped.append(f"1:{e.type}"), QdEventSubscribeOptions(group="test.bus"))
+        bus2.subscribe("z:*", lambda e: grouped.append(f"2:{e.type}"), QdEventSubscribeOptions(group="test.bus"))
         bus2.subscribe("z:*", lambda e: broadcast.append(e.type))
         # one after the other: a copy that registers after a publish gets no broadcast of it
         await bus1.start()
@@ -452,8 +452,8 @@ async def test_one_bad_event_never_costs_a_batch_its_delivery_only_that_publish_
         solo = await rig.make(0, "solo")
         received: list[str] = []
         await solo.transport.add_group(group("test.work", "t:*", lambda e: received.append(e.type), 3))
-        good = lambda t: create_cli_event(t, {"n": 1}, None, CliEventPublishOptions(source="test"))  # noqa: E731
-        bad = create_cli_event("t:bad", {"n": 1}, None, CliEventPublishOptions(source="test"))
+        good = lambda t: create_qd_event(t, {"n": 1}, None, QdEventPublishOptions(source="test"))  # noqa: E731
+        bad = create_qd_event("t:bad", {"n": 1}, None, QdEventPublishOptions(source="test"))
         circular: dict = {}
         circular["self"] = circular  # json refuses a circular reference
         bad.data = circular
@@ -466,18 +466,18 @@ async def test_one_bad_event_never_costs_a_batch_its_delivery_only_that_publish_
 async def test_a_copy_another_copy_declared_dead_notices_its_instance_group_is_gone_at_its_next_heartbeat_and_registers_again():
     async with Rig(SqliteBackend(), {}) as rig:
         a, b = await rig.make(0, "copy-a"), await rig.make(1, "copy-b")
-        await b.transport.publish([create_cli_event("t:before", {}, None, CliEventPublishOptions(source="test"))])
+        await b.transport.publish([create_qd_event("t:before", {}, None, QdEventPublishOptions(source="test"))])
         await until(lambda: len(a.received) == 1)
         # The other copy removed A's instance group (and its deliveries) while A stalled
         async with rig.connections[1].session() as db:
             await db.query(f'DELETE FROM "{rig.prefix}EventGroups" WHERE "Kind" = \'instance\' AND "Name" LIKE \'%copy-a%\'')
-        await b.transport.publish([create_cli_event("t:lost", {}, None, CliEventPublishOptions(source="test"))])
+        await b.transport.publish([create_qd_event("t:lost", {}, None, QdEventPublishOptions(source="test"))])
         await asyncio.sleep(0.15)
         assert [e.type for e in a.received] == ["t:before"]
         await a.transport.maintain()
         assert any(h.startswith("failing") and "registering again" in h for h in a.health)
         assert a.health[-1] == "ok"
-        await b.transport.publish([create_cli_event("t:after", {}, None, CliEventPublishOptions(source="test"))])
+        await b.transport.publish([create_qd_event("t:after", {}, None, QdEventPublishOptions(source="test"))])
         await until(lambda: "t:after" in [e.type for e in a.received])
 
 
@@ -487,7 +487,7 @@ async def test_broadcasts_are_not_rationed_a_copy_whose_handlers_are_stuck_still
         delivered: list[str] = []
         stuck = asyncio.Event()
 
-        async def hold(e: CliEvent) -> None:
+        async def hold(e: QdEvent) -> None:
             delivered.append(e.id)
             await stuck.wait()  # every handler of the first ten never ends
 

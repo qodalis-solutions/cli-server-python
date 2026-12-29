@@ -1,4 +1,4 @@
-"""``GET /api/v1/qcli/auth/mode`` tells the Qodalis Console which sign-in to
+"""``GET /api/v1/qd/auth/mode`` tells the Qodalis Console which sign-in to
 show: its own password form, or the host application's sign-in when the users
 plugin uses an external auth adapter (mirrors the .NET
 ``AdminAuthModeTests``)."""
@@ -10,17 +10,17 @@ from typing import Callable
 import pytest
 from fastapi.testclient import TestClient
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli_admin import AdminBuildDeps, CliAdminBuilder
-from qodalis_cli_admin.services.admin_config import AdminConfig, is_valid_sign_in_url
-from qodalis_cli_users import CliUsersBuilder, ExternalAuthResult, User
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server_admin import AdminBuildDeps, QdAdminBuilder
+from qodalis_server_admin.services.admin_config import AdminConfig, is_valid_sign_in_url
+from qodalis_server_users import QdUsersBuilder, ExternalAuthResult, User
 
 ADMIN_USER = "dashadmin"
 ADMIN_PASS = "dashpass"
 HOST_USER_HEADER = "x-host-user"
-MODE = "/api/v1/qcli/auth/mode"
-LOGIN = "/api/v1/qcli/auth/login"
-ME = "/api/v1/qcli/auth/me"
+MODE = "/api/v1/qd/auth/mode"
+LOGIN = "/api/v1/qd/auth/login"
+ME = "/api/v1/qd/auth/me"
 
 
 def _external_auth(request):
@@ -35,14 +35,14 @@ def _external_auth(request):
 def start():
     clients: list[TestClient] = []
 
-    def factory(users: Callable[[CliUsersBuilder], CliUsersBuilder] | None,
+    def factory(users: Callable[[QdUsersBuilder], QdUsersBuilder] | None,
                 sign_in_url: str | None = None) -> TestClient:
-        result = create_cli_server(CliServerOptions())
-        builder = CliAdminBuilder().set_credentials(ADMIN_USER, ADMIN_PASS) \
+        result = create_qd_server(QdServerOptions())
+        builder = QdAdminBuilder().set_credentials(ADMIN_USER, ADMIN_PASS) \
             .set_jwt_secret("auth-mode-test-secret-that-is-long-enough-for-hmac") \
             .set_sign_in_url(sign_in_url)
         if users is not None:
-            users_plugin = users(CliUsersBuilder().set_default_admin_password("rootpass1")).build()
+            users_plugin = users(QdUsersBuilder().set_default_admin_password("rootpass1")).build()
             result.mount_plugin(users_plugin)
             builder.set_users_plugin(users_plugin)
         admin = builder.build(AdminBuildDeps(
@@ -86,18 +86,18 @@ def test_mode_external_auth_without_sign_in_url_returns_null(start):
 
 
 def test_server_option_is_set_by_the_users_plugin():
-    result = create_cli_server(CliServerOptions())
+    result = create_qd_server(QdServerOptions())
     assert result.options.external_authentication is False
-    result.mount_plugin(CliUsersBuilder().build())
+    result.mount_plugin(QdUsersBuilder().build())
     assert result.options.external_authentication is False
-    result.mount_plugin(CliUsersBuilder().set_auth_adapter(_external_auth).build())
+    result.mount_plugin(QdUsersBuilder().set_auth_adapter(_external_auth).build())
     assert result.options.external_authentication is True
 
 
 def test_mode_follows_server_options_given_in_deps():
-    options = CliServerOptions(external_authentication=True)
-    result = create_cli_server(options)
-    admin = CliAdminBuilder().build(AdminBuildDeps(
+    options = QdServerOptions(external_authentication=True)
+    result = create_qd_server(options)
+    admin = QdAdminBuilder().build(AdminBuildDeps(
         registry=result.registry, event_socket_manager=result.event_socket_manager,
         builder=result.builder, server_options=options,
     ))
@@ -131,7 +131,7 @@ def test_external_auth_host_session_reaches_admin_routes(start):
     me = client.get(ME, headers={HOST_USER_HEADER: "alice"})
     assert me.status_code == 200, me.text
     assert me.json()["username"] == "alice"
-    assert client.get("/api/v1/qcli/status", headers={HOST_USER_HEADER: "alice"}).status_code == 200
+    assert client.get("/api/v1/qd/status", headers={HOST_USER_HEADER: "alice"}).status_code == 200
 
 
 def test_login_password_mode_still_signs_in(start):
@@ -171,9 +171,9 @@ def test_sign_in_url_invalid(url):
 
 
 def test_sign_in_url_invalid_fails_at_startup():
-    result = create_cli_server(CliServerOptions())
+    result = create_qd_server(QdServerOptions())
     with pytest.raises(ValueError, match="sign_in_url"):
-        CliAdminBuilder().set_sign_in_url("javascript:alert(1)").build(AdminBuildDeps(
+        QdAdminBuilder().set_sign_in_url("javascript:alert(1)").build(AdminBuildDeps(
             registry=result.registry, event_socket_manager=result.event_socket_manager, builder=result.builder,
         ))
 

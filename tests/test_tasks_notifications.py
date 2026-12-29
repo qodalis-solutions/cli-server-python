@@ -7,8 +7,8 @@ from __future__ import annotations
 import pytest
 from datetime import datetime, timedelta, timezone
 
-from qodalis_cli.notifications import CliNotificationViewer
-from qodalis_cli_tasks import DEFAULT_TASKS_SETTINGS
+from qodalis_server.notifications import QdNotificationViewer
+from qodalis_server_tasks import DEFAULT_TASKS_SETTINGS
 
 from .tasks_api_helpers import World, make_project, make_task, status_of, world
 
@@ -25,7 +25,7 @@ TEAM = members(("ann", "admin"), ("bob", "member"), ("cy", "member"), ("dee", "m
 
 def inbox(w: World, who: str):
     """What a person sees in the bell: tasks notifications, oldest first (the server's own notices are not ours)."""
-    items = w.cli.notifications.list(CliNotificationViewer(w.ids[who], lambda p: True))["items"]
+    items = w.cli.notifications.list(QdNotificationViewer(w.ids[who], lambda p: True))["items"]
     return [n for n in reversed(items) if n["kind"].startswith("tasks.")]
 
 
@@ -151,5 +151,5 @@ class TestNotifications:
         with world(store, anonymous=True) as alone:
             assert alone.api("post", "/projects", None, {"key": "RB", "name": "RateBell"}).status_code == 201
             assert alone.api("post", "/tasks", None, {"project": "RB", "title": "A", "assignees": ["bob"]}).status_code == 201
-            viewer = CliNotificationViewer("anonymous", lambda p: True)
+            viewer = QdNotificationViewer("anonymous", lambda p: True)
             assert [n for n in alone.cli.notifications.list(viewer)["items"] if n["kind"].startswith("tasks.")] == []

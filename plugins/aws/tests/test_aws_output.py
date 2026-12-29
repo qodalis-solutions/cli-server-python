@@ -9,32 +9,32 @@ from typing import Any
 
 import pytest
 
-from qodalis_cli_server_abstractions import (
+from qodalis_server_abstractions import (
     CliCollectingOutput,
     CliProcessCommand,
     CliPromptUnavailableError,
     CliStreamingOutput,
 )
 
-from qodalis_cli_aws import AwsModule
-from qodalis_cli_aws.processors.aws_command_processor import (
+from qodalis_server_aws import AwsModule
+from qodalis_server_aws.processors.aws_command_processor import (
     _AwsConfigureGetProcessor,
     _AwsConfigureProfilesProcessor,
     _AwsConfigureSetProcessor,
     _AwsStatusProcessor,
 )
-from qodalis_cli_aws.processors.cloudwatch_processor import (
+from qodalis_server_aws.processors.cloudwatch_processor import (
     _CloudWatchAlarmsProcessor,
     _CloudWatchLogsProcessor,
     _CloudWatchMetricsProcessor,
 )
-from qodalis_cli_aws.processors.dynamodb_processor import (
+from qodalis_server_aws.processors.dynamodb_processor import (
     _DynamoDbDescribeProcessor,
     _DynamoDbQueryProcessor,
     _DynamoDbScanProcessor,
     _DynamoDbTablesProcessor,
 )
-from qodalis_cli_aws.processors.ec2_processor import (
+from qodalis_server_aws.processors.ec2_processor import (
     _Ec2DescribeProcessor,
     _Ec2ListProcessor,
     _Ec2RebootProcessor,
@@ -42,14 +42,14 @@ from qodalis_cli_aws.processors.ec2_processor import (
     _Ec2StartProcessor,
     _Ec2StopProcessor,
 )
-from qodalis_cli_aws.processors.ecs_processor import _EcsClustersProcessor, _EcsServicesProcessor, _EcsTasksProcessor
-from qodalis_cli_aws.processors.iam_processor import _IamPoliciesProcessor, _IamRolesProcessor, _IamUsersProcessor
-from qodalis_cli_aws.processors.lambda_processor import (
+from qodalis_server_aws.processors.ecs_processor import _EcsClustersProcessor, _EcsServicesProcessor, _EcsTasksProcessor
+from qodalis_server_aws.processors.iam_processor import _IamPoliciesProcessor, _IamRolesProcessor, _IamUsersProcessor
+from qodalis_server_aws.processors.lambda_processor import (
     _LambdaInvokeProcessor,
     _LambdaListProcessor,
     _LambdaLogsProcessor,
 )
-from qodalis_cli_aws.processors.s3_processor import (
+from qodalis_server_aws.processors.s3_processor import (
     _S3CpProcessor,
     _S3LsProcessor,
     _S3MbProcessor,
@@ -57,19 +57,19 @@ from qodalis_cli_aws.processors.s3_processor import (
     _S3RbProcessor,
     _S3RmProcessor,
 )
-from qodalis_cli_aws.processors.sns_processor import (
+from qodalis_server_aws.processors.sns_processor import (
     _SnsPublishProcessor,
     _SnsSubscriptionsProcessor,
     _SnsTopicsProcessor,
 )
-from qodalis_cli_aws.processors.sqs_processor import (
+from qodalis_server_aws.processors.sqs_processor import (
     _SqsListProcessor,
     _SqsPurgeProcessor,
     _SqsReceiveProcessor,
     _SqsSendProcessor,
 )
-from qodalis_cli_aws.services.aws_config_service import AwsConfigService
-from qodalis_cli_aws.utils.output_helpers import iso_date, json_safe
+from qodalis_server_aws.services.aws_config_service import AwsConfigService
+from qodalis_server_aws.utils.output_helpers import iso_date, json_safe
 
 T0 = datetime(2026, 11, 25, 10, 4, 5, 123000, tzinfo=timezone.utc)
 T0_ISO = "2026-11-25T10:04:05.123Z"

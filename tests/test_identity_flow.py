@@ -35,7 +35,7 @@ class TestSignInOfALinkedUser:
         h.run(h.store.add, link("l1", user_id, "github", "583231", "old"))
         signed = h.sign_in(OCTOCAT)
         assert signed.res.status_code == 302
-        assert signed.location.path == "/qcli/admin/" and signed.location.query == ""
+        assert signed.location.path == "/qd/admin/" and signed.location.query == ""
         token = h.token_of(signed.location)
         assert len(token) == 64
         current = h.get(f"{BASE}/sessions/current", token)
@@ -46,7 +46,7 @@ class TestSignInOfALinkedUser:
         assert lnk.login == "octocat" and lnk.email == "octo@example.com" and lnk.last_used_at > 1
         events = [e.event for e in h.audit()]
         assert "identity.signIn" in events and "login" in events
-        assert "qcli_identity=; Max-Age=0" in signed.res.headers["set-cookie"]
+        assert "qd_identity=; Max-Age=0" in signed.res.headers["set-cookie"]
         entry = next(e for e in h.audit() if e.event == "login" and e.user_id == user_id)
         assert entry.details == "Login with GitHub"
 
@@ -245,8 +245,8 @@ class TestProviderFailures:
         q = started.params
         assert f"{started.authorize.scheme}://{started.authorize.netloc}{started.authorize.path}" == f"{GITHUB}/login/oauth/authorize"
         assert q["client_id"] == "client-id"
-        assert q["redirect_uri"].endswith("/api/v1/qcli/identity/github/callback")
-        assert q["redirect_uri"] == "http://testserver/api/v1/qcli/identity/github/callback"
+        assert q["redirect_uri"].endswith("/api/v1/qd/identity/github/callback")
+        assert q["redirect_uri"] == "http://testserver/api/v1/qd/identity/github/callback"
         assert q["scope"] == "read:user user:email"
         assert q["code_challenge_method"] == "S256" and q["allow_signup"] == "true"
         import re
@@ -261,11 +261,11 @@ class TestProviderFailures:
         form = {k: v[0] for k, v in parse_qs(exchange.body).items()}
         assert list(form) == ["client_id", "client_secret", "code", "redirect_uri", "code_verifier"]
         assert exchange.headers["accept"] == "application/json" and exchange.headers["content-type"] == "application/x-www-form-urlencoded"
-        assert exchange.headers["user-agent"] == "qodalis-cli-server"
+        assert exchange.headers["user-agent"] == "qodalis-server"
         user = next(r for r in h.fake.requests if r.url == "/user")
         assert user.headers["authorization"] == f"Bearer {ACCESS_TOKEN}"
         assert user.headers["accept"] == "application/vnd.github+json" and user.headers["x-github-api-version"] == "2022-11-28"
-        assert user.headers["user-agent"] == "qodalis-cli-server"
+        assert user.headers["user-agent"] == "qodalis-server"
 
 
 class TestProviderList:

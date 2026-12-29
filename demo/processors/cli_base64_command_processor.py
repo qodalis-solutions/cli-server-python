@@ -2,9 +2,9 @@ from __future__ import annotations
 
 import base64
 
-from qodalis_cli import CliCommandProcessor, CliProcessCommand, ICliCommandProcessor, get_positional_text
-from qodalis_cli import CliCommandExample
-from qodalis_cli_server_abstractions import CliOutput
+from qodalis_server import CliCommandProcessor, CliProcessCommand, ICliCommandProcessor, get_positional_text
+from qodalis_server import CliCommandExample
+from qodalis_server_abstractions import CliOutput
 
 
 class _Base64EncodeProcessor(CliCommandProcessor):

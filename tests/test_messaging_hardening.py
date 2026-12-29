@@ -8,8 +8,8 @@ from datetime import timedelta
 
 import pytest
 
-from qodalis_cli_messaging import MessagingError, ProviderWebhookEvent, ProviderWebhookRequest, SYSTEM_CALLER
-from qodalis_cli_messaging.model import ProviderSendResult
+from qodalis_server_messaging import MessagingError, ProviderWebhookEvent, ProviderWebhookRequest, SYSTEM_CALLER
+from qodalis_server_messaging.model import ProviderSendResult
 
 from .messaging_helpers import KINDS, Clock, FakeProvider, build, permanent, secret_type, started, temporary
 
@@ -86,7 +86,7 @@ async def test_changing_reject_unauthorized_needs_the_secrets_again(kind):
     plugin = await started(kind, None, secret="s")
     service = plugin.service
     t = secret_type()
-    t.settings.append(__import__("qodalis_cli_messaging", fromlist=["ProviderSettingDefinition"]).ProviderSettingDefinition("rejectUnauthorized", "Verify", "boolean", default=True))
+    t.settings.append(__import__("qodalis_server_messaging", fromlist=["ProviderSettingDefinition"]).ProviderSettingDefinition("rejectUnauthorized", "Verify", "boolean", default=True))
     service.register_provider_type(t)
     await service.create_provider(SYSTEM_CALLER, {"id": "m", "type": "fake-smtp", "settings": {"host": "h", "password": "averysecretvalue"}})
     with pytest.raises(MessagingError, match="secrets required"):
@@ -195,8 +195,8 @@ async def test_a_test_send_is_audited_with_the_real_caller_and_clearing_the_capt
 
     plugin = await started(kind, None, FakeProvider(), set_audit=audit)
     service = plugin.service
-    service.register_template(__import__("qodalis_cli_messaging", fromlist=["TemplateDefault"]).TemplateDefault("t", "email", "x", subject="s"))
-    from qodalis_cli_messaging import MessagingCaller
+    service.register_template(__import__("qodalis_server_messaging", fromlist=["TemplateDefault"]).TemplateDefault("t", "email", "x", subject="s"))
+    from qodalis_server_messaging import MessagingCaller
 
     caller = MessagingCaller(name="manager", user_id="u1", signed_in=True, can_fn=lambda p: True)
     sent = await service.test_send(caller, {"key": "t", "channel": "email", "to": "a@e.com"})
@@ -265,7 +265,7 @@ async def test_a_split_push_send_is_one_transaction_and_a_repeat_returns_every_i
     again = await service.send(body)
     assert again["ids"] == first["ids"]
     # A failing insert of the batch leaves none of them behind
-    from qodalis_cli_messaging.store import DuplicateIdempotencyKey
+    from qodalis_server_messaging.store import DuplicateIdempotencyKey
 
     base = await service.store.get_message(first["ids"][0])
     now = Clock().now()
@@ -368,7 +368,7 @@ async def test_shutdown_lets_a_slow_send_finish_instead_of_cancelling_it(kind):
 def test_a_plugin_drain_runs_on_every_shutdown_not_only_a_restart():
     from fastapi.testclient import TestClient
 
-    from qodalis_cli import create_cli_server
+    from qodalis_server import create_qd_server
 
     drained = []
 
@@ -379,7 +379,7 @@ def test_a_plugin_drain_runs_on_every_shutdown_not_only_a_restart():
         async def drain(self):
             drained.append(1)
 
-    result = create_cli_server()
+    result = create_qd_server()
     result.mount_plugin(Drains())
     assert len(result.stop_hooks) == 1
     with TestClient(result.app):

@@ -11,11 +11,11 @@ from urllib.parse import unquote
 
 import pytest
 
-from qodalis_cli_docker import (
+from qodalis_server_docker import (
     DockerError, bind_allowed, canonical_spec, changed_fields, map_spec, mask_spec, normalize_host_path, parse_duration, parse_mount, parse_options,
     parse_publish, parse_restart, parse_size, parse_volume, resolve_masked, spec_from_inspect, validate_spec, words_after_verb,
 )
-from qodalis_cli_server_abstractions import split_shell_words
+from qodalis_server_abstractions import split_shell_words
 
 from .command_helpers import add_users, protect, run_command, sub_permissions
 from .docker_helpers import DOCKER, start_docker, until
@@ -2207,7 +2207,7 @@ def test_third_4_within_one_container_spec_no_bind_lies_inside_a_read_write_bind
 
 
 def test_third_5_the_edit_rule_counts_what_a_spec_cannot_express_and_binds_outside_bind_mounts() -> None:
-    from qodalis_cli_docker import has_bind_outside, has_gated_powers
+    from qodalis_server_docker import has_bind_outside, has_gated_powers
 
     assert has_gated_powers({"HostConfig": {}}) is False
     for power in ({"DeviceCgroupRules": ["c 1:3 mr"]}, {"DeviceRequests": [{"Driver": "nvidia"}]}, {"UTSMode": "host"}, {"Runtime": "nvidia"}, {"CgroupParent": "g"}, {"GroupAdd": ["1"]}, {"CapAdd": ["X"]}, {"Privileged": True}):
@@ -2546,5 +2546,5 @@ def test_fifth_4_without_a_data_folder_the_private_files_go_to_a_fresh_0700_fold
     a.wait(res.json()["operation"]["id"])
     up = next(c for c in a.h.compose_calls() if "up" in c.args)
     file = next(x for x in up.args if x.startswith("--file="))[len("--file="):]
-    assert re.search(r"/qcli-docker-[^/]+$", os.path.dirname(file))
+    assert re.search(r"/qd-docker-[^/]+$", os.path.dirname(file))
     assert not os.path.exists(os.path.dirname(file))

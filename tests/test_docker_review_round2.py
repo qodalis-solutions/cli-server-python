@@ -17,15 +17,15 @@ from typing import Any, Iterator
 
 import pytest
 
-from qodalis_cli_docker import DockerCaller
-from qodalis_cli_docker import engine as engine_module
-from qodalis_cli_docker.engine import DockerError, DockerHostConfig, EngineClient
-from qodalis_cli_server_abstractions.events import CliEvent, CliEventAudience
+from qodalis_server_docker import DockerCaller
+from qodalis_server_docker import engine as engine_module
+from qodalis_server_docker.engine import DockerError, DockerHostConfig, EngineClient
+from qodalis_server_abstractions.events import QdEvent, QdEventAudience
 
 from .command_helpers import add_users, protect
 from .docker_helpers import DOCKER, start_docker, until
 
-EXEC = "/ws/v1/qcli/docker/exec"
+EXEC = "/ws/v1/qd/docker/exec"
 
 
 @pytest.fixture()
@@ -60,12 +60,12 @@ def tmp() -> Iterator[Any]:
 
 
 def test_exec_on_a_protected_server_whose_users_plugin_cannot_supervise_it_is_refused_with_one_error_and_a_normal_close(start: Any, monkeypatch: pytest.MonkeyPatch) -> None:
-    from qodalis_cli_users.cli_users_builder import CliUsersPlugin
+    from qodalis_server_users.qd_users_builder import QdUsersPlugin
 
-    monkeypatch.setattr(CliUsersPlugin, "socket_access_state", None)  # an older users plugin has no such method
+    monkeypatch.setattr(QdUsersPlugin, "socket_access_state", None)  # an older users plugin has no such method
     h = start(protect=protect)
     tokens = add_users(h.client, {"exec": ["commands:execute", "docker:exec"]})
-    res = h.client.post("/api/v1/qcli/sessions/ws-ticket", headers={"Authorization": f"Bearer {tokens['exec']}"})
+    res = h.client.post("/api/v1/qd/sessions/ws-ticket", headers={"Authorization": f"Bearer {tokens['exec']}"})
     ticket = res.json()["ticket"]
     with h.client.websocket_connect(f"{EXEC}?container=web&ticket={ticket}") as ws:
         assert ws.receive_json() == {"type": "error", "message": "the exec session cannot be supervised on this server (update the users plugin)"}
@@ -106,9 +106,9 @@ def test_many_stdin_frames_in_a_row_all_reach_the_exec_in_order(start: Any) -> N
 
 
 def _manager_with_socket() -> tuple[Any, Any, "asyncio.Queue[str]"]:
-    from qodalis_cli.services.cli_event_socket_manager import CliEventSocketManager, _Client
+    from qodalis_server.services.qd_event_socket_manager import QdEventSocketManager, _Client
 
-    manager = CliEventSocketManager()
+    manager = QdEventSocketManager()
     # a client without a send loop: what the bus writes for it waits in its outbox as (frame, size)
     client = _Client(id="evt-1", websocket=object(), connected_at="", remote_address="test", identity=None, v2=False)  # type: ignore[arg-type]
     manager._clients.add(client)
@@ -128,8 +128,8 @@ class _Frames:
         return self.outbox.get_nowait()[0]
 
 
-def _event() -> CliEvent:
-    return CliEvent(type="x:changed", timestamp=datetime.now(timezone.utc).isoformat(), data={"secret": "the log"}, audience=CliEventAudience())
+def _event() -> QdEvent:
+    return QdEvent(type="x:changed", timestamp=datetime.now(timezone.utc).isoformat(), data={"secret": "the log"}, audience=QdEventAudience())
 
 
 async def test_a_personalizer_that_raises_sends_nothing_to_that_socket() -> None:

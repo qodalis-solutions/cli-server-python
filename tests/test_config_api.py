@@ -13,22 +13,22 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli_admin import AdminBuildDeps, CliAdminBuilder
-from qodalis_cli_jobs import CliJobsBuilder
-from qodalis_cli_server_abstractions.audit import AuditQueryOptions
-from qodalis_cli_server_abstractions.config import (
-    CliConfigSectionDefinition,
-    CliConfigSettingDefinition,
-    CliConfigValidation,
-    CliStoredConfigProvider,
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server_admin import AdminBuildDeps, QdAdminBuilder
+from qodalis_server_jobs import QdJobsBuilder
+from qodalis_server_abstractions.audit import AuditQueryOptions
+from qodalis_server_abstractions.config import (
+    QdConfigSectionDefinition,
+    QdConfigSettingDefinition,
+    QdConfigValidation,
+    QdStoredConfigProvider,
 )
-from qodalis_cli_users import CliUsersBuilder
+from qodalis_server_users import QdUsersBuilder
 
 # One xdist worker runs the whole file (run the suite with ``-n N --dist loadgroup``): the tests of a class build on the state a module-scoped server keeps from the ones before (a stale version, the old value of a key), so xdist must not split the file between workers.
 pytestmark = pytest.mark.xdist_group("config-api")
 
-V1 = "/api/v1/qcli"
+V1 = "/api/v1/qd"
 ROOT_PASS = "rootpass1"
 JWT_SECRET = "jwt-secret-for-tests-that-is-long-enough-for-hmac"
 
@@ -37,22 +37,22 @@ def bearer(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
 
 
-def billing(required_permission: str | None = None) -> CliStoredConfigProvider:
-    return CliStoredConfigProvider(
+def billing(required_permission: str | None = None) -> QdStoredConfigProvider:
+    return QdStoredConfigProvider(
         id="vault" if required_permission else "billing",
         title="Vault" if required_permission else "Billing",
         required_permission=required_permission,
         sections=[
-            CliConfigSectionDefinition(id="invoices", settings=[
-                CliConfigSettingDefinition(
-                    key="dueDays", type="number", default=30, validation=CliConfigValidation(min=1, max=90),
+            QdConfigSectionDefinition(id="invoices", settings=[
+                QdConfigSettingDefinition(
+                    key="dueDays", type="number", default=30, validation=QdConfigValidation(min=1, max=90),
                 ),
-                CliConfigSettingDefinition(key="apiKey", type="secret"),
-                CliConfigSettingDefinition(
-                    key="currency", type="enum", default="EUR", validation=CliConfigValidation(options=["EUR", "USD"]),
+                QdConfigSettingDefinition(key="apiKey", type="secret"),
+                QdConfigSettingDefinition(
+                    key="currency", type="enum", default="EUR", validation=QdConfigValidation(options=["EUR", "USD"]),
                 ),
-                CliConfigSettingDefinition(key="webhook", type="url", default="https://hooks.example/a"),
-                CliConfigSettingDefinition(key="region", type="string", mutable=False, default="eu"),
+                QdConfigSettingDefinition(key="webhook", type="url", default="https://hooks.example/a"),
+                QdConfigSettingDefinition(key="region", type="string", mutable=False, default="eu"),
             ]),
         ],
     )
@@ -82,15 +82,15 @@ class _Open:
 
 @pytest.fixture(scope="module")
 def open_srv():
-    result = create_cli_server(CliServerOptions(
+    result = create_qd_server(QdServerOptions(
         allowed_origins=["https://app.example"],
         mcp=True,
         configure=lambda b: b.add_config_provider(billing()),
     ))
-    admin = CliAdminBuilder().set_credentials("admin", "adminpass").set_jwt_secret(JWT_SECRET).build(AdminBuildDeps(
+    admin = QdAdminBuilder().set_credentials("admin", "adminpass").set_jwt_secret(JWT_SECRET).build(AdminBuildDeps(
         registry=result.registry, event_socket_manager=result.event_socket_manager, builder=result.builder,
     ))
-    result.mount_plugin(CliJobsBuilder().build())
+    result.mount_plugin(QdJobsBuilder().build())
     result.mount_plugin(admin)
     events: list[Any] = []
     result.event_bus.subscribe("config:*", events.append)
@@ -309,11 +309,11 @@ def protected_srv():
         b.add_config_provider(billing())
         b.add_config_provider(billing("vault:admin"))
 
-    result = create_cli_server(CliServerOptions(configure=configure))
+    result = create_qd_server(QdServerOptions(configure=configure))
     users = (
-        CliUsersBuilder().set_default_admin_password(ROOT_PASS).set_rate_limit(10_000).set_min_password_length(4).build()
+        QdUsersBuilder().set_default_admin_password(ROOT_PASS).set_rate_limit(10_000).set_min_password_length(4).build()
     )
-    admin = CliAdminBuilder().set_jwt_secret(JWT_SECRET).set_users_plugin(users).build(AdminBuildDeps(
+    admin = QdAdminBuilder().set_jwt_secret(JWT_SECRET).set_users_plugin(users).build(AdminBuildDeps(
         registry=result.registry, event_socket_manager=result.event_socket_manager, builder=result.builder,
     ))
     result.mount_plugin(admin)

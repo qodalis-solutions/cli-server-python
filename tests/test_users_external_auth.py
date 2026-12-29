@@ -14,11 +14,11 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from qodalis_cli import CliServerOptions, CliShellOptions, create_cli_server
+from qodalis_server import QdServerOptions, QdShellOptions, create_qd_server
 
 from .event_helpers import declare
-from qodalis_cli_users import (
-    CliUsersBuilder,
+from qodalis_server_users import (
+    QdUsersBuilder,
     ExternalAuthResult,
     Group,
     InMemoryGroupStore,
@@ -26,11 +26,11 @@ from qodalis_cli_users import (
     User,
 )
 
-BASE = "/api/v1/qcli"
+BASE = "/api/v1/qd"
 ORIGIN = "http://app.test"
-SHELL = "/ws/qcli/shell"
-EVENTS = "/ws/qcli/events"
-LOGS = "/ws/qcli/logs"
+SHELL = "/ws/qd/shell"
+EVENTS = "/ws/qd/events"
+LOGS = "/ws/qd/logs"
 
 
 def _user(name: str, groups: list[str] | None = None, disabled: bool = False) -> User:
@@ -44,12 +44,12 @@ def make_server():
     started like a host app would (``startup()``)."""
     started: list[tuple[TestClient, Any]] = []
 
-    def factory(adapter: Callable, builder: CliUsersBuilder | None = None, **shell: Any):
+    def factory(adapter: Callable, builder: QdUsersBuilder | None = None, **shell: Any):
         shell.setdefault("shell", "/bin/sh")
-        result = create_cli_server(CliServerOptions(
-            enable_shell=True, shell=CliShellOptions(**shell), allowed_origins=[ORIGIN],
+        result = create_qd_server(QdServerOptions(
+            enable_shell=True, shell=QdShellOptions(**shell), allowed_origins=[ORIGIN],
         ))
-        users = (builder or CliUsersBuilder()).set_auth_adapter(adapter).build()
+        users = (builder or QdUsersBuilder()).set_auth_adapter(adapter).build()
         result.mount_plugin(users)
         client = TestClient(result.app)
         client.cli = result  # type: ignore[attr-defined]
@@ -96,7 +96,7 @@ def _connected(ws) -> None:
 
 
 # =========================================================================
-# Async adapter (mirrors cli-server-dotnet#26)
+# Async adapter (mirrors server-dotnet#26)
 # =========================================================================
 
 
@@ -160,12 +160,12 @@ class TestAsyncAdapter:
 
     def test_non_callable_adapter_rejected(self):
         with pytest.raises(TypeError):
-            CliUsersBuilder().set_auth_adapter("not an adapter")  # type: ignore[arg-type]
+            QdUsersBuilder().set_auth_adapter("not an adapter")  # type: ignore[arg-type]
 
 
 # =========================================================================
 # Events/logs sockets re-checked through the adapter (mirrors
-# cli-server-dotnet#25)
+# server-dotnet#25)
 # =========================================================================
 
 
@@ -319,9 +319,9 @@ class TestSocketRecheck:
 
     def test_check_interval_follows_session_check_interval_capped_at_60s(self):
         def interval(value: float | None) -> float:
-            shell = CliShellOptions() if value is None else CliShellOptions(session_check_interval=value)
-            result = create_cli_server(CliServerOptions(shell=shell))
-            users = CliUsersBuilder().set_auth_adapter(HostState()).build()
+            shell = QdShellOptions() if value is None else QdShellOptions(session_check_interval=value)
+            result = create_qd_server(QdServerOptions(shell=shell))
+            users = QdUsersBuilder().set_auth_adapter(HostState()).build()
             result.mount_plugin(users)
             return users.external_socket_check_interval
 
@@ -333,7 +333,7 @@ class TestSocketRecheck:
 
 # =========================================================================
 # ExternalAuthResult.permissions and read-only stores (mirrors
-# cli-server-dotnet#27)
+# server-dotnet#27)
 # =========================================================================
 
 USERS_MESSAGE = "Users are managed by the host application"
@@ -424,7 +424,7 @@ class RecordingGroupStore(InMemoryGroupStore):
         raise RuntimeError("write")
 
 
-def _app(builder: CliUsersBuilder):
+def _app(builder: QdUsersBuilder):
     plugin = builder.build()
     app = FastAPI()
     app.include_router(plugin.router, prefix=plugin.prefix)
@@ -438,7 +438,7 @@ def _app(builder: CliUsersBuilder):
 def _read_only(users: bool, groups: bool):
     user_store, group_store = RecordingUserStore(), RecordingGroupStore()
     client, plugin = _app(
-        CliUsersBuilder().set_auth_adapter(_header_adapter)
+        QdUsersBuilder().set_auth_adapter(_header_adapter)
         .set_user_store(user_store).set_group_store(group_store)
         .set_read_only_users(users).set_read_only_groups(groups),
     )
@@ -447,7 +447,7 @@ def _read_only(users: bool, groups: bool):
 
 class TestAdapterPermissions:
     def test_permissions_are_added_to_the_groups_permissions(self):
-        client, _ = _app(CliUsersBuilder().set_auth_adapter(_header_adapter))
+        client, _ = _app(QdUsersBuilder().set_auth_adapter(_header_adapter))
         # 'users' grants commands:execute; the result adds logs:read and
         # jobs:read; 'nope' does not exist.
         body = _send(client, "GET", "sessions/current", "bob", admin=False, groups="users,nope",
@@ -456,12 +456,12 @@ class TestAdapterPermissions:
         assert body["user"]["groups"] == ["users", "nope"]
 
     def test_permissions_alone_authorize_routes(self):
-        client, _ = _app(CliUsersBuilder().set_auth_adapter(_header_adapter))
+        client, _ = _app(QdUsersBuilder().set_auth_adapter(_header_adapter))
         assert _send(client, "GET", "audit", "carol", admin=False).status_code == 403
         assert _send(client, "GET", "audit", "carol", admin=False, permissions="audit:read").status_code == 200
 
     def test_permissions_with_is_admin_keep_everything(self):
-        client, _ = _app(CliUsersBuilder().set_auth_adapter(_header_adapter))
+        client, _ = _app(QdUsersBuilder().set_auth_adapter(_header_adapter))
         body = _send(client, "GET", "sessions/current", "dana", permissions="logs:read").json()
         assert body["permissions"] == ["*", "logs:read"]
 
@@ -510,7 +510,7 @@ class TestReadOnlyStores:
         assert res.json()["error"] in (USERS_MESSAGE, GROUPS_MESSAGE)
 
     def test_read_only_users_password_changes_answer_501_without_external_auth(self):
-        client, plugin = _app(CliUsersBuilder().set_default_admin_password("rootpass1"))
+        client, plugin = _app(QdUsersBuilder().set_default_admin_password("rootpass1"))
         token = client.post(BASE + "/sessions", json={"username": "root", "password": "rootpass1"}).json()["token"]
         plugin.auth_service.options.read_only_users = True  # read on every request
         h = {"Authorization": f"Bearer {token}"}
@@ -525,7 +525,7 @@ class TestReadOnlyStores:
 
     def test_read_only_users_root_is_not_seeded(self):
         store = RecordingUserStore(seeded=False)
-        client, _ = _app(CliUsersBuilder().set_user_store(store).set_read_only_users())
+        client, _ = _app(QdUsersBuilder().set_user_store(store).set_read_only_users())
         res = client.post(BASE + "/sessions", json={"username": "root", "password": "root"})
         assert res.status_code == 401
         assert store.writes == 0
@@ -547,14 +547,14 @@ class TestReadOnlyStores:
 
     def test_read_only_groups_are_not_seeded_and_reads_work(self):
         store = RecordingGroupStore()
-        client, _ = _app(CliUsersBuilder().set_auth_adapter(_header_adapter)
+        client, _ = _app(QdUsersBuilder().set_auth_adapter(_header_adapter)
                          .set_group_store(store).set_read_only_groups())
         assert len(_send(client, "GET", "groups").json()) == 3
         assert store.writes == 0
 
     def test_read_only_groups_with_writable_users_keep_user_writes_and_memberships(self):
         store = RecordingGroupStore()
-        client, _ = _app(CliUsersBuilder().set_auth_adapter(_header_adapter)
+        client, _ = _app(QdUsersBuilder().set_auth_adapter(_header_adapter)
                          .set_group_store(store).set_read_only_groups())
         res = _send(client, "POST", "users", body={"name": "new-user", "email": "new@test.com"})
         assert res.status_code == 201, res.text
@@ -563,7 +563,7 @@ class TestReadOnlyStores:
 
     def test_read_only_users_group_delete_keeps_memberships(self):
         users = RecordingUserStore()
-        client, _ = _app(CliUsersBuilder().set_auth_adapter(_header_adapter)
+        client, _ = _app(QdUsersBuilder().set_auth_adapter(_header_adapter)
                          .set_user_store(users).set_read_only_users())
         assert _send(client, "POST", "groups", body={"name": "temp", "permissions": []}).status_code == 201
         users._users["ext-bob"].groups = ["temp"]
@@ -572,7 +572,7 @@ class TestReadOnlyStores:
         assert users._users["ext-bob"].groups == ["temp"]
 
     def test_writable_stores_are_unaffected(self):
-        client, _ = _app(CliUsersBuilder().set_auth_adapter(_header_adapter))
+        client, _ = _app(QdUsersBuilder().set_auth_adapter(_header_adapter))
         res = _send(client, "POST", "groups", body={"name": "auditors", "permissions": ["audit:read"]})
         assert res.status_code == 201
         res = _send(client, "POST", "users", body={"name": "new-user", "email": "new@test.com"})
@@ -586,13 +586,13 @@ class TestReadOnlyStores:
         assert body["groupsReadOnly"] is groups
 
     def test_login_publishes_the_read_only_flags(self):
-        client, _ = _app(CliUsersBuilder().set_default_admin_password("rootpass1").set_read_only_groups())
+        client, _ = _app(QdUsersBuilder().set_default_admin_password("rootpass1").set_read_only_groups())
         session = client.post(BASE + "/sessions", json={"username": "root", "password": "rootpass1"}).json()["session"]
         assert session["usersReadOnly"] is False
         assert session["groupsReadOnly"] is True
 
     def test_builder_fluent_options(self):
-        builder = CliUsersBuilder()
+        builder = QdUsersBuilder()
         assert builder.set_read_only_users() is builder
         assert builder.set_read_only_groups() is builder
         options = builder.build().auth_service.options

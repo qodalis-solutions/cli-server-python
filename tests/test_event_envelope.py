@@ -7,29 +7,29 @@ import re
 
 from fastapi.testclient import TestClient
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli.services import CliEventBus
-from qodalis_cli_server_abstractions import CliEvent, CliEventPublishOptions, cli_event_bus_with_source
-from qodalis_cli_server_abstractions.plugin_entry import CliPluginEntryInfo
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server.services import QdEventBus
+from qodalis_server_abstractions import QdEvent, QdEventPublishOptions, qd_event_bus_with_source
+from qodalis_server_abstractions.plugin_entry import QdPluginEntryInfo
 
 from .event_helpers import declare
 
 UUID_V4 = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
 
 
-def record(bus: CliEventBus) -> list[CliEvent]:
-    events: list[CliEvent] = []
+def record(bus: QdEventBus) -> list[QdEvent]:
+    events: list[QdEvent] = []
     bus.subscribe("*", lambda e: events.append(e))
     return events
 
 
 async def test_publish_gives_every_event_a_uuid_id_source_core_and_hops_0():
-    from qodalis_cli_server_abstractions import CliEventAudience
+    from qodalis_server_abstractions import QdEventAudience
 
-    bus = CliEventBus()
+    bus = QdEventBus()
     events = record(bus)
     await bus.publish("a:one")
-    await bus.publish("a:two", {"x": 1}, CliEventAudience(permission="p:read"))
+    await bus.publish("a:two", {"x": 1}, QdEventAudience(permission="p:read"))
     assert len(events) == 2
     for e in events:
         assert UUID_V4.match(e.id)
@@ -41,31 +41,31 @@ async def test_publish_gives_every_event_a_uuid_id_source_core_and_hops_0():
 
 
 async def test_options_set_id_source_correlation_id_causation_id_and_hops():
-    bus = CliEventBus()
+    bus = QdEventBus()
     events = record(bus)
     await bus.publish(
         "a:one", {"x": 1}, None,
-        options=CliEventPublishOptions(id="evt-1", source="flows", correlation_id="run-9", causation_id="evt-0", hops=3),
+        options=QdEventPublishOptions(id="evt-1", source="flows", correlation_id="run-9", causation_id="evt-0", hops=3),
     )
     e = events[0]
     assert (e.id, e.source, e.correlation_id, e.causation_id, e.hops, e.data) == ("evt-1", "flows", "run-9", "evt-0", 3, {"x": 1})
 
 
 async def test_ignores_a_hops_that_is_not_a_whole_number_of_0_or_more():
-    bus = CliEventBus()
+    bus = QdEventBus()
     events = record(bus)
-    await bus.publish("a:one", {}, None, options=CliEventPublishOptions(hops=-2))
-    await bus.publish("a:one", {}, None, options=CliEventPublishOptions(hops=1.5))
-    await bus.publish("a:one", {}, None, options=CliEventPublishOptions(hops=True))
+    await bus.publish("a:one", {}, None, options=QdEventPublishOptions(hops=-2))
+    await bus.publish("a:one", {}, None, options=QdEventPublishOptions(hops=1.5))
+    await bus.publish("a:one", {}, None, options=QdEventPublishOptions(hops=True))
     assert [e.hops for e in events] == [0, 0, 0]
 
 
 async def test_the_websocket_message_has_no_envelope_fields():
-    bus = CliEventBus()
+    bus = QdEventBus()
     events = record(bus)
     await bus.publish(
         "job:started", {"id": "payload-id", "source": "payload-source", "hops": "x"}, None,
-        options=CliEventPublishOptions(id="evt-1", source="flows", correlation_id="c", causation_id="d", hops=2),
+        options=QdEventPublishOptions(id="evt-1", source="flows", correlation_id="c", causation_id="d", hops=2),
     )
     message = events[0].to_message()
     assert sorted(message) == ["hops", "id", "source", "timestamp", "type"]
@@ -76,14 +76,14 @@ async def test_the_websocket_message_has_no_envelope_fields():
 
 
 def test_the_events_socket_sends_the_flat_message_and_subscribers_get_the_envelope():
-    result = create_cli_server()
+    result = create_qd_server()
     declare(result, "a:one", "authenticated", "n")
     seen = record(result.event_bus)
     with TestClient(result.app) as client:
-        with client.websocket_connect("/ws/v1/qcli/events") as ws:
+        with client.websocket_connect("/ws/v1/qd/events") as ws:
             assert json.loads(ws.receive_text()) == {"type": "connected"}
             client.portal.call(
-                lambda: result.event_bus.publish("a:one", {"n": 1}, None, options=CliEventPublishOptions(source="x")),
+                lambda: result.event_bus.publish("a:one", {"n": 1}, None, options=QdEventPublishOptions(source="x")),
             )
             message = json.loads(ws.receive_text())
     assert sorted(message) == ["n", "timestamp", "type"]
@@ -99,8 +99,8 @@ def test_the_events_socket_sends_the_flat_message_and_subscribers_get_the_envelo
 class Probe:
     """A plugin result that serves no routes and keeps the bus it is handed (in ``on_mount``, as plugins do)."""
 
-    prefix = "/api/v1/qcli/probe"
-    cli_routes = False
+    prefix = "/api/v1/qd/probe"
+    qd_routes = False
     installed_plugin = {"id": "@x/probe", "name": "probe"}
 
     def __init__(self) -> None:
@@ -114,7 +114,7 @@ class Probe:
 
 
 def mount_probe(probe_class=Probe):
-    cli = create_cli_server(CliServerOptions(cli_routes=False))
+    cli = create_qd_server(QdServerOptions(qd_routes=False))
     probe = probe_class()
     cli.mount_plugin(probe)
     return cli, probe, record(cli.event_bus)
@@ -128,7 +128,7 @@ async def test_an_event_a_plugin_publishes_carries_the_plugins_id_as_source():
 
 async def test_a_plugin_cannot_name_another_source_its_own_id_is_stamped():
     _cli, probe, events = mount_probe()
-    await probe.bus.publish("probe:done", {}, None, options=CliEventPublishOptions(source="other", hops=2))
+    await probe.bus.publish("probe:done", {}, None, options=QdEventPublishOptions(source="other", hops=2))
     assert (events[0].source, events[0].hops) == ("@x/probe", 2)
 
 
@@ -139,9 +139,9 @@ async def test_the_hosts_bus_publishes_as_core():
 
 
 async def test_subscribing_through_the_wrapped_bus_works_and_unsubscribes():
-    base = CliEventBus()
-    wrapped = cli_event_bus_with_source(base, "p")
-    seen: list[CliEvent] = []
+    base = QdEventBus()
+    wrapped = qd_event_bus_with_source(base, "p")
+    seen: list[QdEvent] = []
     off = wrapped.subscribe("a:*", lambda e: seen.append(e))
     await base.publish("a:one")
     await wrapped.publish("a:two")
@@ -167,23 +167,23 @@ async def test_a_plugin_added_in_code_gets_a_bus_that_stamps_its_package_at_crea
         got.append(context.event_bus)
         return None
 
-    entry.plugin = CliPluginEntryInfo(id="probe-entry", package="qcli-probe-entry", version="1.0.0")
-    cli = create_cli_server(CliServerOptions(configure=lambda b: b.add_plugin(entry, {})))
+    entry.plugin = QdPluginEntryInfo(id="probe-entry", package="qd-probe-entry", version="1.0.0")
+    cli = create_qd_server(QdServerOptions(configure=lambda b: b.add_plugin(entry, {})))
     events = record(cli.event_bus)
     with TestClient(cli.app):
         pass
     assert got
     await got[0].publish("from:plugin")
-    assert events[0].source == "qcli-probe-entry"
+    assert events[0].source == "qd-probe-entry"
 
 
 async def test_a_first_party_plugin_publishes_with_its_distribution_as_source():
-    from qodalis_cli_jobs import CliJobsBuilder
+    from qodalis_server_jobs import QdJobsBuilder
 
-    cli = create_cli_server()
-    jobs = CliJobsBuilder().build()
+    cli = create_qd_server()
+    jobs = QdJobsBuilder().build()
     cli.mount_plugin(jobs)
     events = record(cli.event_bus)
     await jobs.scheduler.event_bus.publish("job:probe")
     await cli.event_bus.publish("host:probe")
-    assert [(e.type, e.source) for e in events] == [("job:probe", "qodalis-cli-server-plugin-jobs"), ("host:probe", "core")]
+    assert [(e.type, e.source) for e in events] == [("job:probe", "qodalis-server-plugin-jobs"), ("host:probe", "core")]

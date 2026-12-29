@@ -1,4 +1,4 @@
-"""The ``config`` terminal command through POST /api/v1/qcli/execute: list,
+"""The ``config`` terminal command through POST /api/v1/qd/execute: list,
 get, set, reset; values parsed by type, per-key errors, --expected-version
 conflicts, secrets never printed, config:read / config:write on a protected
 server.  Port of the Node ``config-command.test.ts``."""
@@ -14,54 +14,54 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli.config import format_config_value
-from qodalis_cli.create_cli_server import ANONYMOUS_ADMIN_WARNING, CliServerConfigOptions, log_startup_warning
-from qodalis_cli_server_abstractions.audit import AuditQueryOptions
-from qodalis_cli_server_abstractions.config import (
-    CliConfigSectionDefinition,
-    CliConfigSettingDefinition,
-    CliConfigValidation,
-    CliStoredConfigProvider,
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server.config import format_config_value
+from qodalis_server.create_qd_server import ANONYMOUS_ADMIN_WARNING, QdServerConfigOptions, log_startup_warning
+from qodalis_server_abstractions.audit import AuditQueryOptions
+from qodalis_server_abstractions.config import (
+    QdConfigSectionDefinition,
+    QdConfigSettingDefinition,
+    QdConfigValidation,
+    QdStoredConfigProvider,
     InMemoryConfigStore,
     JsonFileConfigStore,
-    cli_config_context,
+    qd_config_context,
 )
-from qodalis_cli_server_abstractions.shell_words import split_shell_words
-from qodalis_cli_server_abstractions import render_plain_text
-from qodalis_cli_admin import AdminBuildDeps, CliAdminBuilder
-from qodalis_cli_users import CliUsersBuilder
+from qodalis_server_abstractions.shell_words import split_shell_words
+from qodalis_server_abstractions import render_plain_text
+from qodalis_server_admin import AdminBuildDeps, QdAdminBuilder
+from qodalis_server_users import QdUsersBuilder
 
 # Tests of a class build on what earlier ones left in the module's server: one xdist worker runs the file (``--dist loadgroup``)
 pytestmark = pytest.mark.xdist_group("config-command")
 
-V1 = "/api/v1/qcli"
+V1 = "/api/v1/qd"
 ROOT_PASS = "rootpass1"
 
 
-def app_provider() -> CliStoredConfigProvider:
-    return CliStoredConfigProvider(
+def app_provider() -> QdStoredConfigProvider:
+    return QdStoredConfigProvider(
         id="app",
         title="App",
         description="The app",
         sections=[
-            CliConfigSectionDefinition(id="main", title="Main", settings=[
-                CliConfigSettingDefinition(
-                    key="limit", type="number", default=5, validation=CliConfigValidation(min=1, max=10),
+            QdConfigSectionDefinition(id="main", title="Main", settings=[
+                QdConfigSettingDefinition(
+                    key="limit", type="number", default=5, validation=QdConfigValidation(min=1, max=10),
                     description="How many",
                 ),
-                CliConfigSettingDefinition(key="apiKey", type="secret"),
-                CliConfigSettingDefinition(key="tags", type="string[]", default=[]),
-                CliConfigSettingDefinition(key="beta", type="boolean", default=False),
-                CliConfigSettingDefinition(key="timeout", type="duration", default="30s", requires_restart=True),
-                CliConfigSettingDefinition(
-                    key="mode", type="enum", default="a", validation=CliConfigValidation(options=["a", "b"]),
+                QdConfigSettingDefinition(key="apiKey", type="secret"),
+                QdConfigSettingDefinition(key="tags", type="string[]", default=[]),
+                QdConfigSettingDefinition(key="beta", type="boolean", default=False),
+                QdConfigSettingDefinition(key="timeout", type="duration", default="30s", requires_restart=True),
+                QdConfigSettingDefinition(
+                    key="mode", type="enum", default="a", validation=QdConfigValidation(options=["a", "b"]),
                 ),
-                CliConfigSettingDefinition(key="fixed", type="string", mutable=False, default="x"),
+                QdConfigSettingDefinition(key="fixed", type="string", mutable=False, default="x"),
             ]),
             # A section id with a dot: the longest matching section wins
-            CliConfigSectionDefinition(id="main.extra", settings=[
-                CliConfigSettingDefinition(key="deep.key", type="string", default="d"),
+            QdConfigSectionDefinition(id="main.extra", settings=[
+                QdConfigSettingDefinition(key="deep.key", type="string", default="d"),
             ]),
         ],
     )
@@ -115,7 +115,7 @@ class Runner:
 
 @pytest.fixture(scope="module")
 def cli():
-    result = create_cli_server(CliServerOptions(
+    result = create_qd_server(QdServerOptions(
         configure=lambda b: b.add_config_provider(app_provider()), allow_anonymous_admin=True,
     ))
     with TestClient(result.app) as client:
@@ -123,7 +123,7 @@ def cli():
 
 
 def test_an_open_server_without_allow_anonymous_admin_refuses_set_and_reset_and_still_reads():
-    result = create_cli_server(CliServerOptions(configure=lambda b: b.add_config_provider(app_provider())))
+    result = create_qd_server(QdServerOptions(configure=lambda b: b.add_config_provider(app_provider())))
     with TestClient(result.app) as client:
         cli = Runner(client, result)
         refusal = "Error: sign-in required: protect the server (users plugin) or set allow_anonymous_admin=True (config:write)"
@@ -139,7 +139,7 @@ def test_an_open_server_without_allow_anonymous_admin_refuses_set_and_reset_and_
 
 
 def test_refusals_exit_with_1_on_execute_stream_too():
-    result = create_cli_server(CliServerOptions(configure=lambda b: b.add_config_provider(app_provider())))
+    result = create_qd_server(QdServerOptions(configure=lambda b: b.add_config_provider(app_provider())))
     with TestClient(result.app) as client:
         body = {"command": "config", "chainCommands": ["set"], "positionals": ["app.main.limit", "7"], "value": "app.main.limit 7"}
         stream = client.post(f"{V1}/execute/stream", json=body).text
@@ -228,7 +228,7 @@ class TestConfigCommandOpenServer:
         assert "usage: config set" in cli.text("config set app.main.limit")
 
     def test_set_expected_version_refused_when_stale(self, cli: Runner):
-        view = cli.c.portal.call(cli.result.config.get, "app", cli_config_context(None, "test", lambda _p: True))
+        view = cli.c.portal.call(cli.result.config.get, "app", qd_config_context(None, "test", lambda _p: True))
         current = view["sections"][0]["version"]
         assert current is not None
         assert cli.text("config set app.main.limit 3 --expected-version 0") == (
@@ -266,17 +266,17 @@ class TestConfigCommandOpenServer:
         assert format_config_value({"value": None, "sensitive": True, "isSet": True}) == "(set)"
 
     def test_can_be_left_out_with_config_command_false(self):
-        result = create_cli_server(CliServerOptions(config=CliServerConfigOptions(command=False)))
+        result = create_qd_server(QdServerOptions(config=QdServerConfigOptions(command=False)))
         assert result.registry.find_processor("config") is None
 
 
 class TestConfigListStore:
     def test_a_json_file_outside_the_app_its_name_only_kept_across_restarts(self, tmp_path):
-        store = JsonFileConfigStore(tmp_path / "qcli-demo-config.json")
-        result = create_cli_server(CliServerOptions(config=CliServerConfigOptions(store=store)))
+        store = JsonFileConfigStore(tmp_path / "qd-demo-config.json")
+        result = create_qd_server(QdServerOptions(config=QdServerConfigOptions(store=store)))
         with TestClient(result.app) as client:
             text = Runner(client, result).text("config list")
-        assert text.split("\n")[0] == "Default store: JSON file (qcli-demo-config.json), kept across restarts"
+        assert text.split("\n")[0] == "Default store: JSON file (qd-demo-config.json), kept across restarts"
         assert str(tmp_path) not in text
 
     def test_a_store_that_does_not_describe_itself_a_custom_store_named_after_its_class(self):
@@ -285,7 +285,7 @@ class TestConfigListStore:
 
         store = VaultStore()
         store.describe = None  # type: ignore[assignment,method-assign]
-        result = create_cli_server(CliServerOptions(config=CliServerConfigOptions(store=store)))
+        result = create_qd_server(QdServerOptions(config=QdServerConfigOptions(store=store)))
         with TestClient(result.app) as client:
             text = Runner(client, result).text("config list")
         assert text.split("\n")[0] == "Default store: Custom store (VaultStore), kept across restarts"
@@ -304,9 +304,9 @@ class _Protected(Runner):
 
 @pytest.fixture(scope="module")
 def protected():
-    result = create_cli_server(CliServerOptions(configure=lambda b: b.add_config_provider(app_provider())))
+    result = create_qd_server(QdServerOptions(configure=lambda b: b.add_config_provider(app_provider())))
     users = (
-        CliUsersBuilder().set_default_admin_password(ROOT_PASS).set_rate_limit(10_000).set_min_password_length(4).build()
+        QdUsersBuilder().set_default_admin_password(ROOT_PASS).set_rate_limit(10_000).set_min_password_length(4).build()
     )
     result.mount_plugin(users)
     tokens: dict[str, str] = {}
@@ -364,13 +364,13 @@ class TestConfigCommandProtectedServer:
 
 
 def test_allow_anonymous_admin_logs_a_warning_at_startup(caplog):
-    with caplog.at_level("WARNING", logger="qodalis_cli.create_cli_server"):
-        with TestClient(create_cli_server(CliServerOptions(allow_anonymous_admin=True)).app):
+    with caplog.at_level("WARNING", logger="qodalis_server.create_qd_server"):
+        with TestClient(create_qd_server(QdServerOptions(allow_anonymous_admin=True)).app):
             pass
     assert any("allow_anonymous_admin is on" in r.getMessage() for r in caplog.records)
     caplog.clear()
-    with caplog.at_level("WARNING", logger="qodalis_cli.create_cli_server"):
-        with TestClient(create_cli_server().app):
+    with caplog.at_level("WARNING", logger="qodalis_server.create_qd_server"):
+        with TestClient(create_qd_server().app):
             pass
     assert not any("allow_anonymous_admin" in r.getMessage() for r in caplog.records)
 
@@ -384,7 +384,7 @@ def _isolated_logger(name: str) -> logging.Logger:
 
 
 def test_startup_warning_goes_to_stderr_when_logging_is_not_configured(capsys):
-    target = _isolated_logger("qcli.test.startup-warning.bare")
+    target = _isolated_logger("qd.test.startup-warning.bare")
     ring: list[str] = []
 
     class _Buffer(logging.Handler):  # not a stream: as the log socket and the admin log buffer
@@ -398,7 +398,7 @@ def test_startup_warning_goes_to_stderr_when_logging_is_not_configured(capsys):
 
 
 def test_startup_warning_not_printed_twice_when_a_console_handler_writes_it(capsys):
-    target = _isolated_logger("qcli.test.startup-warning.configured")
+    target = _isolated_logger("qd.test.startup-warning.configured")
     stream = io.StringIO()
     target.addHandler(logging.StreamHandler(stream))
     log_startup_warning(ANONYMOUS_ADMIN_WARNING, target)
@@ -407,8 +407,8 @@ def test_startup_warning_not_printed_twice_when_a_console_handler_writes_it(caps
 
 
 def test_allow_anonymous_admin_warning_lands_in_the_admin_log_buffer():
-    result = create_cli_server(CliServerOptions(allow_anonymous_admin=True))
-    admin = CliAdminBuilder().set_credentials("admin", "adminpass").set_jwt_secret("secret-for-the-warning-test").build(
+    result = create_qd_server(QdServerOptions(allow_anonymous_admin=True))
+    admin = QdAdminBuilder().set_credentials("admin", "adminpass").set_jwt_secret("secret-for-the-warning-test").build(
         AdminBuildDeps(registry=result.registry, event_socket_manager=result.event_socket_manager, builder=result.builder),
     )
     result.mount_plugin(admin)

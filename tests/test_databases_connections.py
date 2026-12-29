@@ -2,7 +2,7 @@
 code as opaque connections, testers, every dialect of a stored connection opened from the resolved connection, the upgrade of the old three settings and the
 plugin without the connections service.
 
-Ported from cli-server-node ``src/__tests__/databases-connections.test.ts``."""
+Ported from server-node ``src/__tests__/databases-connections.test.ts``."""
 
 from __future__ import annotations
 
@@ -17,17 +17,17 @@ from typing import Any
 
 import pytest
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli.connections import CliConnections, JsonFileConnectionStore
-from qodalis_cli.secrets.cli_secrets import CliSecrets
-from qodalis_cli.secrets.secret_key import load_secret_keys
-from qodalis_cli.secrets.secret_stores import JsonFileSecretStore
-from qodalis_cli_databases import CliDatabases, CliDatabasesBuilder, CliMigrationDatabaseOptions, CliMigrationRunner, plugin as entry, sqlite_connection
-from qodalis_cli_server_abstractions import InMemoryConfigStore
-from qodalis_cli_server_abstractions.config import CliConfigSectionDefinition, CliStoredConfigProvider
-from qodalis_cli_server_abstractions.connections import CliConnectionInput, CliResolvedConnection
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server.connections import QdConnections, JsonFileConnectionStore
+from qodalis_server.secrets.qd_secrets import QdSecrets
+from qodalis_server.secrets.secret_key import load_secret_keys
+from qodalis_server.secrets.secret_stores import JsonFileSecretStore
+from qodalis_server_databases import QdDatabases, QdDatabasesBuilder, QdMigrationDatabaseOptions, QdMigrationRunner, plugin as entry, sqlite_connection
+from qodalis_server_abstractions import InMemoryConfigStore
+from qodalis_server_abstractions.config import QdConfigSectionDefinition, QdStoredConfigProvider
+from qodalis_server_abstractions.connections import QdConnectionInput, QdResolvedConnection
 
-from qodalis_cli_databases import plugin as plugin_module  # noqa: F401  (the module: open_resolved, sql_connection_tester)
+from qodalis_server_databases import plugin as plugin_module  # noqa: F401  (the module: open_resolved, sql_connection_tester)
 
 
 class Log:
@@ -53,14 +53,14 @@ def closers():
 @pytest.fixture
 def rig(dir_, closers):
     async def make():
-        secrets = CliSecrets(
+        secrets = QdSecrets(
             store=JsonFileSecretStore(os.path.join(dir_, "secrets.json")),
-            keys=load_secret_keys({"QCLI_SECRETS_KEY": (bytes([3]) * 32).hex()}, dir_, allow_generated=False), logger=Log(),
+            keys=load_secret_keys({"QD_SECRETS_KEY": (bytes([3]) * 32).hex()}, dir_, allow_generated=False), logger=Log(),
         )
         await secrets.start()
-        connections = CliConnections(store=JsonFileConnectionStore(os.path.join(dir_, "connections.json")), secrets=secrets, logger=Log(), data_dir=dir_)
+        connections = QdConnections(store=JsonFileConnectionStore(os.path.join(dir_, "connections.json")), secrets=secrets, logger=Log(), data_dir=dir_)
         await connections.start()
-        databases = CliDatabases()
+        databases = QdDatabases()
         databases.use_connections(connections, lambda resolved: plugin_module.open_resolved(resolved, dir_))
         closers.append(lambda: (databases.dispose(), connections.stop(), secrets.stop()))
         return SimpleNamespace(secrets=secrets, connections=connections, databases=databases)
@@ -72,13 +72,13 @@ def file(dir_: str, name: str) -> str:
     return os.path.join(dir_, name)
 
 
-async def rows(runner: CliMigrationRunner, sql: str) -> list[dict[str, Any]]:
+async def rows(runner: QdMigrationRunner, sql: str) -> list[dict[str, Any]]:
     async with runner.options.connection.session() as s:
         return await s.query(sql)
 
 
-def sqlite_in(dir_: str, name: str, name_: str | None = None) -> CliConnectionInput:
-    return CliConnectionInput(name=name, type="sqlite", settings={"file": file(dir_, name_ or f"{name}.db")})
+def sqlite_in(dir_: str, name: str, name_: str | None = None) -> QdConnectionInput:
+    return QdConnectionInput(name=name, type="sqlite", settings={"file": file(dir_, name_ or f"{name}.db")})
 
 
 async def test_database_with_no_name_returns_a_runner_on_the_default_sql_connection(rig, dir_):
@@ -150,7 +150,7 @@ async def test_databases_added_in_code_are_listed_as_opaque_connections_and_data
     r = await rig()
     db = sqlite3.connect(":memory:", check_same_thread=False)
     closers.append(db.close)
-    built = CliDatabasesBuilder().add_database("app", CliMigrationDatabaseOptions(sqlite_connection(db))).build()
+    built = QdDatabasesBuilder().add_database("app", QdMigrationDatabaseOptions(sqlite_connection(db))).build()
     registered = built.databases.database("app")
 
     def never(_resolved):
@@ -162,7 +162,7 @@ async def test_databases_added_in_code_are_listed_as_opaque_connections_and_data
     assert built.databases.database("app") is registered
     later = sqlite3.connect(":memory:", check_same_thread=False)
     closers.append(later.close)
-    built.databases.add(CliMigrationRunner("later", CliMigrationDatabaseOptions(sqlite_connection(later))))
+    built.databases.add(QdMigrationRunner("later", QdMigrationDatabaseOptions(sqlite_connection(later))))
     assert r.connections.get("later").opaque is True
     assert [c.name for c in built.databases.sql_connections()] == ["app", "later"]
     assert [c.name for c in r.databases.sql_connections()] == ["app", "later"]
@@ -171,8 +171,8 @@ async def test_databases_added_in_code_are_listed_as_opaque_connections_and_data
 # --- testers ---------------------------------------------------------------------------------------------------------------------------------------
 
 
-def resolved_of(type_: str, settings: dict[str, Any], connection_string: str | None) -> CliResolvedConnection:
-    return CliResolvedConnection(name="t", type=type_, kind="sql", settings=settings, connection_string=connection_string)
+def resolved_of(type_: str, settings: dict[str, Any], connection_string: str | None) -> QdResolvedConnection:
+    return QdResolvedConnection(name="t", type=type_, kind="sql", settings=settings, connection_string=connection_string)
 
 
 async def test_the_sqlite_tester_reports_ok_and_a_version(dir_):
@@ -223,7 +223,7 @@ async def test_a_stored_postgres_connection_opens_with_its_composed_url_on_first
     fake = FakePg()
     monkeypatch.setitem(sys.modules, "asyncpg", fake.module)
     r = await rig()
-    await r.connections.create(CliConnectionInput(name="pg", type="postgres", settings={"host": "db.example.com", "database": "app", "username": "u", "password": "p@ss/w:rd"}))
+    await r.connections.create(QdConnectionInput(name="pg", type="postgres", settings={"host": "db.example.com", "database": "app", "username": "u", "password": "p@ss/w:rd"}))
     runner = r.databases.database("pg")
     assert runner.dialect == "postgres"
     assert fake.calls == []  # nothing is connected until a session is taken
@@ -252,7 +252,7 @@ async def test_a_stored_mssql_connection_in_the_ado_form_opens_with_its_parts(ri
 
     monkeypatch.setitem(sys.modules, "pymssql", types.SimpleNamespace(connect=connect))
     r = await rig()
-    await r.connections.create(CliConnectionInput(
+    await r.connections.create(QdConnectionInput(
         name="ms", type="mssql", settings={"host": "sql.example.com", "port": 1444, "database": "Shop", "username": "sa", "password": " a;b}c "},
     ))
     runner = r.databases.database("ms")
@@ -275,7 +275,7 @@ async def test_a_stored_mssql_connection_given_as_a_url_still_opens(rig, dir_, m
 
     monkeypatch.setitem(sys.modules, "pymssql", types.SimpleNamespace(connect=connect))
     r = await rig()
-    await r.connections.create(CliConnectionInput(name="ms", type="mssql", settings={"connectionString": "mssql://sa:p%40ss@h:1433/Shop"}))
+    await r.connections.create(QdConnectionInput(name="ms", type="mssql", settings={"connectionString": "mssql://sa:p%40ss@h:1433/Shop"}))
     runner = r.databases.database("ms")
     with pytest.raises(Exception):
         async with runner.options.connection.session():
@@ -292,7 +292,7 @@ async def test_a_stored_mysql_connection_opens_with_its_fields(rig, dir_, monkey
 
     monkeypatch.setitem(sys.modules, "aiomysql", types.SimpleNamespace(create_pool=create_pool))
     r = await rig()
-    await r.connections.create(CliConnectionInput(name="my", type="mysql", settings={"host": "m.example.com", "database": "shop", "username": "u", "password": "p%x"}))
+    await r.connections.create(QdConnectionInput(name="my", type="mysql", settings={"host": "m.example.com", "database": "shop", "username": "u", "password": "p%x"}))
     runner = r.databases.database("my")
     with pytest.raises(Exception):
         async with runner.options.connection.session():
@@ -321,7 +321,7 @@ async def start(dir_, servers, options, stored=None):
     if stored is not None:
         with open(os.path.join(dir_, "plugin-settings.json"), "w", encoding="utf-8") as f:
             json.dump({"databases": {"settings": {"values": stored, "version": 1}}}, f)
-    cli = create_cli_server(CliServerOptions(data_dir=dir_, configure=lambda b: b.add_plugin(entry, options)))
+    cli = create_qd_server(QdServerOptions(data_dir=dir_, configure=lambda b: b.add_plugin(entry, options)))
     servers.append(cli)
     await cli.server_plugins.ready()
     return cli, cli.builder.plugin_services.get("databases")
@@ -382,7 +382,7 @@ async def test_the_four_testers_are_registered_when_the_plugin_loads(dir_, serve
     cli, _ = await start(dir_, servers, {})
     for type_ in ("postgres", "mysql", "mssql", "sqlite"):
         settings = {"file": file(dir_, "x.db")} if type_ == "sqlite" else {"host": "127.0.0.1", "port": 1, "database": "d"}
-        created = await cli.builder.connections.create(CliConnectionInput(name=f"t-{type_}", type=type_, settings=settings))
+        created = await cli.builder.connections.create(QdConnectionInput(name=f"t-{type_}", type=type_, settings=settings))
         test = await cli.builder.connections.test(created.name)
         assert test.level is None
 
@@ -399,7 +399,7 @@ async def legacy_context(dir_, stored, options=None):
 
     async def settings(*, settings=None, **_kw):
         seen["keys"] = [s.key for s in settings or []]
-        provider = CliStoredConfigProvider(id="databases", title="Databases", sections=[CliConfigSectionDefinition(id="settings", title="Settings", settings=settings)])
+        provider = QdStoredConfigProvider(id="databases", title="Databases", sections=[QdConfigSectionDefinition(id="settings", title="Settings", settings=settings)])
         await provider.attach_store(store)
         return provider
 

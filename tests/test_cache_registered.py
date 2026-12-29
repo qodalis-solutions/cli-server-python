@@ -7,13 +7,13 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
-from qodalis_cli import create_cli_server
-from qodalis_cli_server_abstractions.cache import CliLocalCacheRegistration
+from qodalis_server import create_qd_server
+from qodalis_server_abstractions.cache import QdLocalCacheRegistration
 
 from .command_helpers import V1, add_users, protect, run_command
 
 C = f"{V1}/cache"
-OWNER = "qodalis_cli_demo"
+OWNER = "qodalis_server_demo"
 
 
 def bearer(token: str) -> dict[str, str]:
@@ -21,7 +21,7 @@ def bearer(token: str) -> dict[str, str]:
 
 
 def rig():
-    cli = create_cli_server()
+    cli = create_qd_server()
     audits: list = []
 
     class Store:
@@ -36,8 +36,8 @@ def rig():
         state["graphs"] = []
 
     view = cli.cache.namespace_for("demo", OWNER)
-    off = view.register_local(CliLocalCacheRegistration("demo.graphs", "Compiled graphs", lambda: {"entries": len(state["graphs"]), "bytes": 100, "hits": 3, "misses": 1}, clear))
-    view.register_local(CliLocalCacheRegistration("demo.readonly", "Only stats", lambda: {"entries": 5}))
+    off = view.register_local(QdLocalCacheRegistration("demo.graphs", "Compiled graphs", lambda: {"entries": len(state["graphs"]), "bytes": 100, "hits": 3, "misses": 1}, clear))
+    view.register_local(QdLocalCacheRegistration("demo.readonly", "Only stats", lambda: {"entries": 5}))
     return cli, audits, state, off
 
 
@@ -66,9 +66,9 @@ def test_a_name_is_plugin_dot_what_and_unique():
     cli, _, _, _ = rig()
     view = cli.cache.namespace_for("demo", OWNER)
     with pytest.raises(ValueError, match=r"<plugin>\.<what>"):
-        view.register_local(CliLocalCacheRegistration("nodot", "t", lambda: {"entries": 0}))
+        view.register_local(QdLocalCacheRegistration("nodot", "t", lambda: {"entries": 0}))
     with pytest.raises(ValueError, match="already registered"):
-        view.register_local(CliLocalCacheRegistration("demo.graphs", "t", lambda: {"entries": 0}))
+        view.register_local(QdLocalCacheRegistration("demo.graphs", "t", lambda: {"entries": 0}))
 
 
 def test_a_stats_that_raises_does_not_break_the_listing():
@@ -77,7 +77,7 @@ def test_a_stats_that_raises_does_not_break_the_listing():
     def boom():
         raise RuntimeError("boom")
 
-    cli.cache.namespace_for("demo", OWNER).register_local(CliLocalCacheRegistration("demo.broken", "Broken", boom))
+    cli.cache.namespace_for("demo", OWNER).register_local(QdLocalCacheRegistration("demo.broken", "Broken", boom))
     with TestClient(cli.app) as c:
         t = users(c)
         found = registered(c, t["reader"])
@@ -111,7 +111,7 @@ def test_a_clear_that_raises_is_a_500_clear_failed():
     def bad():
         raise RuntimeError("nope")
 
-    cli.cache.namespace_for("demo", OWNER).register_local(CliLocalCacheRegistration("demo.bad", "Bad", lambda: {"entries": 1}, bad))
+    cli.cache.namespace_for("demo", OWNER).register_local(QdLocalCacheRegistration("demo.bad", "Bad", lambda: {"entries": 1}, bad))
     with TestClient(cli.app) as c:
         t = users(c)
         r = c.post(f"{C}/clear", headers=bearer(t["manager"]), json={"registered": "demo.bad"})
@@ -141,19 +141,19 @@ def test_are_unregistered_by_the_returned_function_and_when_their_owner_stops():
         assert [s["id"] for s in registered(c, t["reader"])] == ["demo.readonly"]
         cli.cache.unregister_owner(OWNER)
         assert registered(c, t["reader"]) == []
-        cli.cache.namespace_for("demo", OWNER).register_local(CliLocalCacheRegistration("demo.graphs", "again", lambda: {"entries": 1}))
+        cli.cache.namespace_for("demo", OWNER).register_local(QdLocalCacheRegistration("demo.graphs", "again", lambda: {"entries": 1}))
         assert [s["id"] for s in registered(c, t["reader"])] == ["demo.graphs"]
 
 
 def test_the_plugin_service_and_the_local_view_register_too():
-    cli = create_cli_server()
+    cli = create_qd_server()
     service = cli.builder.plugin_services.get("cache")
-    off = service.register_local(CliLocalCacheRegistration("x.y", "X", lambda: {"entries": 1}))
+    off = service.register_local(QdLocalCacheRegistration("x.y", "X", lambda: {"entries": 1}))
     with TestClient(cli.app):
         ids = lambda: [s["id"] for s in cli.cache.registered_stats()]  # noqa: E731
         assert "x.y" in ids()
         off()
         assert "x.y" not in ids()
-    off2 = cli.cache.local.register_local(CliLocalCacheRegistration("x.z", "Z", lambda: {"entries": 1}))
+    off2 = cli.cache.local.register_local(QdLocalCacheRegistration("x.z", "Z", lambda: {"entries": 1}))
     assert "x.z" in [s["id"] for s in cli.cache.registered_stats()]
     off2()

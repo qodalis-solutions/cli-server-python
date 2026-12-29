@@ -1,7 +1,7 @@
-# qodalis-cli-server-plugin-messaging-smtp
+# qodalis-server-plugin-messaging-smtp
 
-SMTP email provider for the Qodalis CLI messaging plugin (`qodalis-cli-server-plugin-messaging`). Install it and the messaging plugin
-finds it through the `qodalis_cli.messaging.providers` entry point; create a provider of type `smtp` with the settings `host`, `port`
+SMTP email provider for the Qodalis CLI messaging plugin (`qodalis-server-plugin-messaging`). Install it and the messaging plugin
+finds it through the `qodalis_server.messaging.providers` entry point; create a provider of type `smtp` with the settings `host`, `port`
 (587), `security` (`none`, `starttls` (default, refuses to send without the upgrade) or `tls`), `user`, `password`, `from` and
 `rejectUnauthorized`. Built on `aiosmtplib`, so nothing blocks the event loop.
 

@@ -1,19 +1,19 @@
-# qodalis-cli-server-plugin-data-explorer-sql
+# qodalis-server-plugin-data-explorer-sql
 
-SQLite Data Explorer provider plugin for [Qodalis server for Python](https://github.com/qodalis-solutions/cli-server-python). Executes SQL queries against a SQLite database and returns structured results compatible with the Data Explorer API.
+SQLite Data Explorer provider plugin for [Qodalis server for Python](https://github.com/qodalis-solutions/server-python). Executes SQL queries against a SQLite database and returns structured results compatible with the Data Explorer API.
 
 ## Install
 
 ```bash
-pip install qodalis-cli-server-plugin-data-explorer-sql
+pip install qodalis-server-plugin-data-explorer-sql
 ```
 
 ## Quick Start
 
 ```python
-from qodalis_cli import create_cli_server
-from qodalis_cli_server_abstractions import DataExplorerProviderOptions
-from qodalis_cli_data_explorer_sql import SqlDataExplorerProvider
+from qodalis_server import create_qd_server
+from qodalis_server_abstractions import DataExplorerProviderOptions
+from qodalis_server_data_explorer_sql import SqlDataExplorerProvider
 
 def configure(builder):
     builder.add_data_explorer_provider(
@@ -24,7 +24,7 @@ def configure(builder):
         ),
     )
 
-app = create_cli_server(configure=configure)
+app = create_qd_server(configure=configure)
 ```
 
 ## Configuration
@@ -40,7 +40,7 @@ Uses Python's built-in `sqlite3` module with no external dependencies. Supports 
 As a server plugin it registers the source type `sqlite` and a connection tester for `sqlite` connections, and has no settings of its own. A source is made in the
 Console (Data explorer, Sources) or with `data sources add <name> --connection <connection>` and names a **connection** (Connections page, `connections add`), which
 holds the address and the credential; the source holds neither (read-only unless `--read-write`, `--max-rows`, `--timeout`). `data sources types|list|set|rm` manage them
-and `POST /api/qcli/data-explorer/admin/sources` is the same API (permission `data:admin`).
+and `POST /api/qd/data-explorer/admin/sources` is the same API (permission `data:admin`).
 
 The one source the older settings of this plugin described (SQLite) is converted once, at the first start, into a connection and a stored source of the same name (`data.db` of the plugin's data folder when no file was set). Options given in
 code (`builder.add_plugin(entry, {...})`) still work: they become a connection of origin `code` and a read-only source of origin `code`, with a deprecation warning; declare a
@@ -60,7 +60,7 @@ Besides `execute_async` the provider lists, describes, browses (by page, with a 
 
 ## Dependencies
 
-- `qodalis-cli-server-plugin-data-explorer`
+- `qodalis-server-plugin-data-explorer`
 
 ## Terminal commands
 
@@ -73,12 +73,12 @@ Installable at runtime from the server plugin store (the Console's Plugins → S
 `admin plugins install data-explorer-sql`; it loads at the next start), or in code through the same entry (options under the old keys still work, with a deprecation warning):
 
 ```python
-from qodalis_cli_data_explorer_sql import plugin as data_explorer_sql
+from qodalis_server_data_explorer_sql import plugin as data_explorer_sql
 
 builder.add_plugin(data_explorer_sql, {...})
 ```
 
-Entry point `data-explorer-sql = "qodalis_cli_data_explorer_sql.plugin:create_plugin"` (group `qodalis_cli.plugins`), load order 70. It has no settings: see [Source type and connections](#source-type-and-connections).
+Entry point `data-explorer-sql = "qodalis_server_data_explorer_sql.plugin:create_plugin"` (group `qodalis_server.plugins`), load order 70. It has no settings: see [Source type and connections](#source-type-and-connections).
 
 - Reports its `dialect` (`sqlite`) in the data explorer's source list.
 - Named parameters: `@name` in a query is bound from the request's `parameters` (an array expands to a list for `IN (@ids)`, an empty one to `NULL`; dates as ISO strings, booleans as 0/1; a missing name fails with `error_code == "missing_parameter"`). `:name` and `$name` keep working as before; without parameters the query runs as written.

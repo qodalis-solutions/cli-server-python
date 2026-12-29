@@ -8,10 +8,10 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli_data_explorer import plugin as data_explorer_entry
-from qodalis_cli_data_explorer_sql import SqlDataExplorerProvider
-from qodalis_cli_server_abstractions import CliServiceHealth
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server_data_explorer import plugin as data_explorer_entry
+from qodalis_server_data_explorer_sql import SqlDataExplorerProvider
+from qodalis_server_abstractions import QdServiceHealth
 
 from .command_helpers import V1, add_users, protect
 from .data_explorer_fakes import opts
@@ -29,13 +29,13 @@ def test_the_schema_cache_namespace_is_private_the_cache_api_lists_its_keys_and_
         b.add_plugin(data_explorer_entry, {"savedQueries": "memory"})
         b.add_data_explorer_provider(provider, opts(name="lite", description="SQLite", dialect="sqlite"))
 
-    cli = create_cli_server(CliServerOptions(configure=configure, data_dir=str(tmp_path / "data")))
+    cli = create_qd_server(QdServerOptions(configure=configure, data_dir=str(tmp_path / "data")))
     protect(cli)
     try:
         with TestClient(cli.app) as c:
             tokens = add_users(c, {"manager": ["cache:read", "cache:manage", "data:query", "commands:execute"]})
             h = {"Authorization": f"Bearer {tokens['manager']}"}
-            assert c.get("/api/qcli/data-explorer/schema?source=lite", headers=h).status_code == 200
+            assert c.get("/api/qd/data-explorer/schema?source=lite", headers=h).status_code == 200
             keys = c.get(f"{V1}/cache/keys?namespace=data-explorer", headers=h).json()["items"]
             assert keys and all(k["key"].startswith("data-explorer:schema:") and k["private"] is True for k in keys)
             for k in keys:
@@ -51,7 +51,7 @@ URL_ERROR = "could not connect to postgres://svc:hunter2@db.internal:5432/app (B
 
 
 def test_the_health_list_masks_connection_strings_and_tokens_in_a_last_error_and_a_description() -> None:
-    health = CliServiceHealth()
+    health = QdServiceHealth()
     health.register("db", "Main", "Server=db.internal;pwd=hunter2;Database=app")
     health.report_failure("db", RuntimeError(CONNECTION_ERROR))
     entry = health.state()[0]

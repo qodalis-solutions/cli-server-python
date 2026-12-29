@@ -1,4 +1,4 @@
-"""The parts of the tasks stores that flows use, on every store (memory, SQLite and, with ``QCLI_TEST_POSTGRES`` / ``_MYSQL`` / ``_MSSQL``, the real
+"""The parts of the tasks stores that flows use, on every store (memory, SQLite and, with ``QD_TEST_POSTGRES`` / ``_MYSQL`` / ``_MSSQL``, the real
 databases): members of kind ``flow``, their memberships and removal, the count of tasks flows made, a task and a comment made once for one source reference
 (a deleted one does not block a new one), and migration 3 (Node: the same tests with the SQL store of the plugin)."""
 
@@ -108,7 +108,7 @@ async def test_a_comment_with_the_same_source_ref_is_written_once_and_the_first_
 async def test_migration_3_adds_the_source_ref_column_and_the_indexes_on_the_sql_stores(ts):
     if ts.kind == "memory":
         pytest.skip("the memory store has no schema")
-    from qodalis_cli_tasks.sql_store import _column_exists, _index_exists
+    from qodalis_server_tasks.sql_store import _column_exists, _index_exists
 
     store = ts.store
     async with store.connection.session() as session:

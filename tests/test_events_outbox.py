@@ -8,14 +8,14 @@ import sqlite3
 
 import pytest
 
-from qodalis_cli.services.cli_event_bus import CliEventBus
-from qodalis_cli_databases import CliDatabases, CliMigrationDatabaseOptions, CliMigrationRunner, postgres_connection, sqlite_connection
-from qodalis_cli_server_abstractions import CliEventAudience, CliEventPublishOptions
+from qodalis_server.services.qd_event_bus import QdEventBus
+from qodalis_server_databases import QdDatabases, QdMigrationDatabaseOptions, QdMigrationRunner, postgres_connection, sqlite_connection
+from qodalis_server_abstractions import QdEventAudience, QdEventPublishOptions
 
 # One xdist worker runs the whole file (run the suite with ``-n N --dist loadgroup``): the PostgreSQL relay takes an advisory lock of the whole database: two workers running these tests at once make relay_once answer 0 for the one that lost it.
 pytestmark = pytest.mark.xdist_group("events-outbox")
 
-PG = os.environ.get("QCLI_TEST_POSTGRES")
+PG = os.environ.get("QD_TEST_POSTGRES")
 
 
 async def transaction(connection, fn, commit: bool = True) -> None:
@@ -40,7 +40,7 @@ async def sqlite_open():
     async def cleanup() -> None:
         db.close()
 
-    return sqlite_connection(db), "Qcli", cleanup
+    return sqlite_connection(db), "Qd", cleanup
 
 
 async def postgres_open():
@@ -66,8 +66,8 @@ class Rig:
 
     async def __aenter__(self) -> "Rig":
         self.connection, self.prefix, self.cleanup = await self.open_()
-        self.databases = CliDatabases()
-        self.databases.add(CliMigrationRunner("main", CliMigrationDatabaseOptions(self.connection, table_prefix=self.prefix)))
+        self.databases = QdDatabases()
+        self.databases.add(QdMigrationRunner("main", QdMigrationDatabaseOptions(self.connection, table_prefix=self.prefix)))
         self.databases.set_event_relay(self.relay)
         self.outbox = self.databases.outbox("main", relay_ms=3_600_000)
         await self.outbox.ready()
@@ -84,7 +84,7 @@ class Rig:
 
 @pytest.mark.parametrize("open_", OPENERS)
 async def test_the_event_is_published_when_the_transaction_commits_and_not_when_it_rolls_back_the_row_is_deleted_after(open_):
-    bus = CliEventBus()
+    bus = QdEventBus()
     bus.trust("orders", ["o:committed", "o:rolled-back"])
     seen: list = []
     bus.subscribe("o:*", lambda e: seen.append(e))
@@ -95,7 +95,7 @@ async def test_the_event_is_published_when_the_transaction_commits_and_not_when_
         ids: list[str] = []
 
         async def committed(db) -> None:
-            ids.append(await rig.outbox.enqueue(db, "o:committed", {"n": 2}, CliEventAudience(user_id="u1"), CliEventPublishOptions(source="orders", correlation_id="c1")))
+            ids.append(await rig.outbox.enqueue(db, "o:committed", {"n": 2}, QdEventAudience(user_id="u1"), QdEventPublishOptions(source="orders", correlation_id="c1")))
 
         await transaction(rig.connection, committed)
         assert await rig.rows() == 1 and seen == []
@@ -148,12 +148,12 @@ async def test_a_partial_refusal_deletes_only_the_relayed_rows(open_):
 
 
 async def test_a_row_the_bus_refuses_for_good_is_removed_and_counted_a_plugins_handle_stamps_its_own_source():
-    from qodalis_cli.events import CliEventCatalog
-    from qodalis_cli_server_abstractions import CliEventDeclaration
+    from qodalis_server.events import QdEventCatalog
+    from qodalis_server_abstractions import QdEventDeclaration
 
-    catalog = CliEventCatalog()
-    catalog.add("orders", [CliEventDeclaration("o:mine", "mine", "Orders", audience="authenticated")])
-    bus = CliEventBus(catalog=lambda: catalog)
+    catalog = QdEventCatalog()
+    catalog.add("orders", [QdEventDeclaration("o:mine", "mine", "Orders", audience="authenticated")])
+    bus = QdEventBus(catalog=lambda: catalog)
     await bus.start()
     seen: list = []
     bus.subscribe("*", lambda e: seen.append((e.type, e.source)))
@@ -161,8 +161,8 @@ async def test_a_row_the_bus_refuses_for_good_is_removed_and_counted_a_plugins_h
         handle = rig.outbox.for_source("orders")
 
         async def rows(db) -> None:
-            await handle.enqueue(db, "o:mine", {}, None, CliEventPublishOptions(source="somebody-else"))
-            await rig.outbox.enqueue(db, "o:mine", {}, None, CliEventPublishOptions(source="thief"))
+            await handle.enqueue(db, "o:mine", {}, None, QdEventPublishOptions(source="somebody-else"))
+            await rig.outbox.enqueue(db, "o:mine", {}, None, QdEventPublishOptions(source="thief"))
 
         await transaction(rig.connection, rows)
         await rig.outbox.relay_once()
@@ -171,7 +171,7 @@ async def test_a_row_the_bus_refuses_for_good_is_removed_and_counted_a_plugins_h
     await bus.stop()
 
 
-@pytest.mark.skipif(not PG, reason="QCLI_TEST_POSTGRES is not set")
+@pytest.mark.skipif(not PG, reason="QD_TEST_POSTGRES is not set")
 async def test_a_second_copy_relaying_while_the_first_holds_the_lock_publishes_nothing_each_row_is_published_once():
     import asyncpg
 
@@ -181,8 +181,8 @@ async def test_a_second_copy_relaying_while_the_first_holds_the_lock_publishes_n
     gate = asyncio.Event()
 
     def make(index: int, slow: bool):
-        databases = CliDatabases()
-        databases.add(CliMigrationRunner("main", CliMigrationDatabaseOptions(postgres_connection(pools[index]), table_prefix=prefix)))
+        databases = QdDatabases()
+        databases.add(QdMigrationRunner("main", QdMigrationDatabaseOptions(postgres_connection(pools[index]), table_prefix=prefix)))
 
         async def publish(type_, data, audience, options) -> None:
             if slow:
@@ -257,30 +257,30 @@ async def test_a_failed_schema_check_is_tried_again_and_a_failed_cycle_is_logged
 async def test_delay_seconds_is_stored_as_an_absolute_time_a_row_relayed_after_it_goes_out_at_once_one_relayed_before_it_is_scheduled(open_):
     from datetime import datetime, timedelta, timezone
 
-    bus = CliEventBus()
+    bus = QdEventBus()
     bus.trust("orders", ["o:soon", "o:late"])
     seen: list = []
     bus.subscribe("o:*", lambda e: seen.append(e))
     await bus.start()
     async with Rig(open_, Relay(lambda t, d, a, o: bus.publish_durable(t, d, a, o))) as rig:
         async def enqueue(db) -> None:
-            await rig.outbox.enqueue(db, "o:late", {"n": 1}, None, CliEventPublishOptions(source="orders"), 600)
-            await rig.outbox.enqueue(db, "o:soon", {"n": 2}, None, CliEventPublishOptions(source="orders", id="due-id", not_before=(datetime.now(timezone.utc) - timedelta(seconds=5)).strftime("%Y-%m-%dT%H:%M:%S.000Z")))
+            await rig.outbox.enqueue(db, "o:late", {"n": 1}, None, QdEventPublishOptions(source="orders"), 600)
+            await rig.outbox.enqueue(db, "o:soon", {"n": 2}, None, QdEventPublishOptions(source="orders", id="due-id", not_before=(datetime.now(timezone.utc) - timedelta(seconds=5)).strftime("%Y-%m-%dT%H:%M:%S.000Z")))
 
         await transaction(rig.connection, enqueue)
         assert await rig.outbox.relay_once() == 2 and await rig.rows() == 0
         assert [e.type for e in seen] == ["o:soon"] and seen[0].id == "due-id"
         assert await bus.scheduled_counts() == {"o:late": 1}
         # a relay that ran twice for one row is done, not failed: the same id and time stores one row
-        again = CliEventPublishOptions(source="orders", id="twice", not_before=(datetime.now(timezone.utc) + timedelta(seconds=300)).strftime("%Y-%m-%dT%H:%M:%S.000Z"))
+        again = QdEventPublishOptions(source="orders", id="twice", not_before=(datetime.now(timezone.utc) + timedelta(seconds=300)).strftime("%Y-%m-%dT%H:%M:%S.000Z"))
         await bus.publish_durable("o:late", {"n": 1}, None, again)
         await bus.publish_durable("o:late", {"n": 1}, None, again)
         assert await bus.scheduled_counts() == {"o:late": 2}
     await bus.stop()
 
 
-async def _durable_bus_without_a_store() -> CliEventBus:
-    bus = CliEventBus()
+async def _durable_bus_without_a_store() -> QdEventBus:
+    bus = QdEventBus()
     bus.trust("orders", ["o:soon", "o:late", "o:now"])
     await bus.start()
     bus._transport.durable = True  # as RabbitMQ without a database for delayed events: no store
@@ -290,7 +290,7 @@ async def _durable_bus_without_a_store() -> CliEventBus:
 class BusRelay:
     """What the server wires: publishes through the bus and says whether delays are possible."""
 
-    def __init__(self, bus: CliEventBus) -> None:
+    def __init__(self, bus: QdEventBus) -> None:
         self._bus = bus
 
     @property
@@ -306,16 +306,16 @@ async def test_a_delayed_row_is_refused_at_enqueue_when_the_transport_has_no_sto
     bus = await _durable_bus_without_a_store()
     async with Rig(open_, BusRelay(bus)) as rig:
         with pytest.raises(ValueError, match="delay_needs_database"):
-            await transaction(rig.connection, lambda db: rig.outbox.enqueue(db, "o:late", {}, None, CliEventPublishOptions(source="orders"), 60))
+            await transaction(rig.connection, lambda db: rig.outbox.enqueue(db, "o:late", {}, None, QdEventPublishOptions(source="orders"), 60))
         assert await rig.rows() == 0
-        await transaction(rig.connection, lambda db: rig.outbox.enqueue(db, "o:now", {}, None, CliEventPublishOptions(source="orders")))
+        await transaction(rig.connection, lambda db: rig.outbox.enqueue(db, "o:now", {}, None, QdEventPublishOptions(source="orders")))
         assert await rig.rows() == 1
-    memory = CliEventBus()
+    memory = QdEventBus()
     await memory.start()
     async with Rig(open_, BusRelay(memory)) as rig:
         with pytest.raises(ValueError, match="at most 16 KB"):
-            await transaction(rig.connection, lambda db: rig.outbox.enqueue(db, "o:late", {"blob": "x" * 20_000}, None, CliEventPublishOptions(source="orders"), 60))
-        await transaction(rig.connection, lambda db: rig.outbox.enqueue(db, "o:late", {"blob": "x" * 20_000}, None, CliEventPublishOptions(source="orders")))
+            await transaction(rig.connection, lambda db: rig.outbox.enqueue(db, "o:late", {"blob": "x" * 20_000}, None, QdEventPublishOptions(source="orders"), 60))
+        await transaction(rig.connection, lambda db: rig.outbox.enqueue(db, "o:late", {"blob": "x" * 20_000}, None, QdEventPublishOptions(source="orders")))
     await bus.stop()
     await memory.stop()
 
@@ -328,8 +328,8 @@ async def test_a_delayed_row_the_transport_will_refuse_for_good_does_not_block_t
     # A row written before the transport lost its store (or by an older copy): enqueue could not know
     async with Rig(open_, Relay(lambda t, d, a, o: bus.publish_durable(t, d, a, o))) as rig:
         async def rows(db) -> None:
-            await rig.outbox.enqueue(db, "o:late", {}, None, CliEventPublishOptions(source="orders"), 600)
-            await rig.outbox.enqueue(db, "o:now", {}, None, CliEventPublishOptions(source="orders"))
+            await rig.outbox.enqueue(db, "o:late", {}, None, QdEventPublishOptions(source="orders"), 600)
+            await rig.outbox.enqueue(db, "o:now", {}, None, QdEventPublishOptions(source="orders"))
 
         await transaction(rig.connection, rows)
         for _ in range(3):
@@ -340,14 +340,14 @@ async def test_a_delayed_row_the_transport_will_refuse_for_good_does_not_block_t
 
 @pytest.mark.parametrize("open_", OPENERS)
 async def test_a_delayed_row_the_full_store_cannot_take_waits_without_holding_up_the_rows_behind_it_and_goes_out_when_there_is_room(open_):
-    from qodalis_cli.services.cli_event_bus import CliEventScheduleError
+    from qodalis_server.services.qd_event_bus import QdEventScheduleError
 
     published: list = []
     state = {"full": True}
 
     async def publish(type_, data, audience, options) -> None:
         if type_ == "o:late" and state["full"]:
-            raise CliEventScheduleError(429, "too_many_scheduled", "100,000 events are scheduled already")
+            raise QdEventScheduleError(429, "too_many_scheduled", "100,000 events are scheduled already")
         published.append(type_)
 
     async with Rig(open_, Relay(publish)) as rig:

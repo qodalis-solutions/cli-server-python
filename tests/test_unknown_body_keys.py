@@ -11,8 +11,8 @@ from contextlib import contextmanager
 
 from fastapi.testclient import TestClient
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli_server_abstractions.connections import CliConnectionInput
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server_abstractions.connections import QdConnectionInput
 
 from .command_helpers import V1, add_users, protect
 from .test_data_explorer_sources_api import sqlite_type
@@ -20,10 +20,10 @@ from .test_data_explorer_sources_api import sqlite_type
 
 @contextmanager
 def rig():
-    folder = tempfile.mkdtemp(prefix="qcli-unknown-keys-")
+    folder = tempfile.mkdtemp(prefix="qd-unknown-keys-")
     file = os.path.join(folder, "app.db")
     sqlite3.connect(file).execute("create table t(a integer)").connection.close()
-    cli = create_cli_server(CliServerOptions(data_dir=folder, configure=lambda b: b.add_data_explorer_source_type(sqlite_type())))
+    cli = create_qd_server(QdServerOptions(data_dir=folder, configure=lambda b: b.add_data_explorer_source_type(sqlite_type())))
     protect(cli)
     try:
         with TestClient(cli.app) as client:
@@ -55,7 +55,7 @@ class TestConnections:
 
     def test_put_and_the_unsaved_test_refuse_them_too(self):
         with rig() as (cli, call, file, c):
-            c.portal.call(lambda: cli.builder.connections.create(CliConnectionInput(name="main", type="sqlite", settings={"file": file})))
+            c.portal.call(lambda: cli.builder.connections.create(QdConnectionInput(name="main", type="sqlite", settings={"file": file})))
             refused(call("put", f"{V1}/connections/main", {"settings": {"file": file}, "secrets": {}}), "secrets")
             refused(call("post", f"{V1}/connections/test", {"type": "sqlite", "settings": {"file": file}, "bogus": 1}), "bogus")
 
@@ -78,7 +78,7 @@ class TestMounts:
 class TestDataSources:
     def test_create_and_update_refuse_an_unknown_key(self):
         with rig() as (_cli, call, _file, _c):
-            s = "/api/qcli/data-explorer/admin/sources"
+            s = "/api/qd/data-explorer/admin/sources"
             refused(call("post", s, {"name": "s", "connection": "app", "type": "sqlite", "maskingg": "strict"}), "maskingg")
             refused(call("put", f"{s}/s", {"expectedVersion": 1, "maskingg": "strict"}), "maskingg")
             refused(call("post", f"{s}/test", {"connection": "app", "bogus": 1}), "bogus")

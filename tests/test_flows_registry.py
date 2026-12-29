@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from qodalis_cli_server_abstractions import FlowStepType
-from qodalis_cli_flows.steps.registry import FlowStepRegistry, register_built_in_steps
+from qodalis_server_abstractions import FlowStepType
+from qodalis_server_flows.steps.registry import FlowStepRegistry, register_built_in_steps
 
 registry = FlowStepRegistry()
 register_built_in_steps(registry)

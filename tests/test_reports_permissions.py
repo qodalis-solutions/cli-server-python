@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from qodalis_cli_reports import REPORTS_PERMISSION_ENTRIES
+from qodalis_server_reports import REPORTS_PERMISSION_ENTRIES
 
 from .reports_helpers import ADMIN, FILES, Harness, build_plugin, client_of, sample_report, user
 

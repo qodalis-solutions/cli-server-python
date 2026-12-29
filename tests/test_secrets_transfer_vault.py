@@ -8,9 +8,9 @@ import os
 
 import pytest
 
-from qodalis_cli.secrets.cli_secrets import CliSecrets
-from qodalis_cli.secrets.secret_access import SecretPerson
-from qodalis_cli_server_abstractions import CliSecretError, CliSecretPut, SecretFieldsError, SecretForbiddenError, SecretNotFoundError, SecretTypeChangeError
+from qodalis_server.secrets.qd_secrets import QdSecrets
+from qodalis_server.secrets.secret_access import SecretPerson
+from qodalis_server_abstractions import QdSecretError, QdSecretPut, SecretFieldsError, SecretForbiddenError, SecretNotFoundError, SecretTypeChangeError
 
 from .secrets_core_helpers import code_of, make_vault
 
@@ -27,17 +27,17 @@ class Log:
     info = warning = error = debug
 
 
-async def vault_in(directory: str, **more) -> CliSecrets:
+async def vault_in(directory: str, **more) -> QdSecrets:
     s = make_vault(directory, **more)
     await s.start()
     return s
 
 
-def text(value: str, **more) -> CliSecretPut:
-    return CliSecretPut(type="text", value=value, **more)
+def text(value: str, **more) -> QdSecretPut:
+    return QdSecretPut(type="text", value=value, **more)
 
 
-def snapshot(s: CliSecrets) -> dict:
+def snapshot(s: QdSecrets) -> dict:
     return {"records": {k: r.to_json() for k, r in s._records.items()}, "values": dict(s._values)}
 
 
@@ -56,19 +56,19 @@ class TestPreviewPut:
 
     async def test_the_fields_are_names_never_values(self, tmp_path):
         s = await vault_in(str(tmp_path))
-        p = await s.preview_put("app", CliSecretPut(type="keyvalue", fields={"HOST": "h.example.com", "PASS": "pw-123456789"}))
+        p = await s.preview_put("app", QdSecretPut(type="keyvalue", fields={"HOST": "h.example.com", "PASS": "pw-123456789"}))
         assert p == {"action": "create", "type": "keyvalue", "fields": ["HOST", "PASS"]}
         assert "pw-123456789" not in json.dumps(p) and "h.example.com" not in json.dumps(p)
 
     async def test_raises_what_the_put_would_raise(self, tmp_path):
         s = await vault_in(str(tmp_path))
-        await s.put("typed", CliSecretPut(type="login", fields={"password": "pw-12345678"}))
+        await s.put("typed", QdSecretPut(type="login", fields={"password": "pw-12345678"}))
         assert await code_of(s.preview_put("typed", text("a-text-value"))) == "type_change"
         assert await code_of(s.preview_put("a@nope", text("env-value-123"))) == "invalid"
         assert await code_of(s.preview_put("nobase@prod", text("env-value-123"))) == "no_base"
         with pytest.raises(SecretFieldsError):
-            await s.preview_put("bad-login", CliSecretPut(type="login", fields={"nonsense": "x"}))
-        await s.put("m", CliSecretPut(value="managed-value-1", managed=True))
+            await s.preview_put("bad-login", QdSecretPut(type="login", fields={"nonsense": "x"}))
+        await s.put("m", QdSecretPut(value="managed-value-1", managed=True))
         assert await code_of(s.preview_put("m", text("other-value-123"))) == "managed"
 
 
@@ -83,7 +83,7 @@ class TestPutMany:
     async def test_a_value_that_is_refused_puts_back_the_ones_before_it(self, tmp_path):
         s = await vault_in(str(tmp_path))
         await s.put("keep", text("keep-value-123"))
-        await s.put("typed", CliSecretPut(type="login", fields={"password": "pw-12345678"}))
+        await s.put("typed", QdSecretPut(type="login", fields={"password": "pw-12345678"}))
         before = snapshot(s)
         on_disk = open(os.path.join(str(tmp_path), "secrets.json"), encoding="utf-8").read()
         with pytest.raises(SecretTypeChangeError):
@@ -130,7 +130,7 @@ class TestPutMany:
     async def test_a_new_environment_value_is_deleted_again_when_a_later_write_fails(self, tmp_path):
         s = await vault_in(str(tmp_path))
         await s.put("api", text("api-base-value-1"))
-        with pytest.raises(CliSecretError, match="no secret zzz"):
+        with pytest.raises(QdSecretError, match="no secret zzz"):
             await s.put_many([("api@prod", text("api-prod-value-1")), ("zzz@prod", text("no-base-value-1"))])
         assert s.describe_sync("api@prod") is None
         assert [i.name for i in (await s.list())["items"]] == ["api"]
@@ -140,8 +140,8 @@ class TestPutMany:
 class TestExportItems:
     async def test_the_items_hold_the_values_in_the_order_of_the_node_export(self, tmp_path):
         s = await vault_in(str(tmp_path))
-        await s.put("prod/db", CliSecretPut(type="login", fields={"username": "ann", "password": "db-password-1"}, description="Main database"))
-        await s.put("prod/db", CliSecretPut(fields={"password": "db-password-2"}))
+        await s.put("prod/db", QdSecretPut(type="login", fields={"username": "ann", "password": "db-password-1"}, description="Main database"))
+        await s.put("prod/db", QdSecretPut(fields={"password": "db-password-2"}))
         await s.put("api-key", text("api-key-value-1", expires_at="2031-01-01T00:00:00.000Z", rotate_every_days=30, on_expiry="block"))
         await s.put("api-key@prod", text("api-key-prod-1"))
         out = s.export_items()
@@ -158,8 +158,8 @@ class TestExportItems:
 
     async def test_history_only_when_asked_and_paths_keep_a_secret_or_what_is_below_a_folder(self, tmp_path):
         s = await vault_in(str(tmp_path))
-        await s.put("prod/db", CliSecretPut(type="login", fields={"username": "ann", "password": "db-password-1"}, by="ann", comment="first"))
-        await s.put("prod/db", CliSecretPut(fields={"password": "db-password-2"}))
+        await s.put("prod/db", QdSecretPut(type="login", fields={"username": "ann", "password": "db-password-1"}, by="ann", comment="first"))
+        await s.put("prod/db", QdSecretPut(fields={"password": "db-password-2"}))
         await s.put("prod2/x", text("x-value-123456"))
         await s.put("api-key", text("api-key-value-1"))
         with_history = s.export_items(["prod", "/api-key/"], True)["items"]
@@ -176,7 +176,7 @@ class TestExportItems:
     async def test_managed_secrets_are_left_out_and_one_this_server_cannot_open_is_counted(self, tmp_path):
         s = await vault_in(str(tmp_path))
         await s.put("plain", text("plain-value-123"))
-        await s.put("m", CliSecretPut(value="managed-value-1", managed=True))
+        await s.put("m", QdSecretPut(value="managed-value-1", managed=True))
         s.stop()
         other = await vault_in(str(tmp_path), key=KEY2)
         out = other.export_items()

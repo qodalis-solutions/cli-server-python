@@ -18,7 +18,7 @@ from .tasks_api_helpers import TASKS, World, make_project, make_task, status_of,
 EXEC = "commands:execute"
 USERS = {"ann": [EXEC, "tasks:use"], "bob": [EXEC, "tasks:use"], "cy": [EXEC, "tasks:use"], "tad": [EXEC, "tasks:admin"]}
 TOOLS = ["tasks_my_work", "tasks_list", "tasks_get", "tasks_create", "tasks_update", "tasks_move", "tasks_comment", "tasks_projects"]
-MCP = "/api/qcli/mcp"
+MCP = "/api/qd/mcp"
 STORES = ["memory", "sql"]
 
 
@@ -197,10 +197,10 @@ class TestRound2:
             w = r.w
             make_task(w, "ann", "RB", title="One")
             assert r.call("tasks_list", {}, "ann")["isError"] is False
-            created = w.client.post("/api/v1/qcli/tokens", headers=w.headers("ann"), json={"name": "scoped", "permissions": [EXEC]})
+            created = w.client.post("/api/v1/qd/tokens", headers=w.headers("ann"), json={"name": "scoped", "permissions": [EXEC]})
             assert created.status_code == 201
             token = created.json()["token"]
-            assert re.match(r"^qcli_pat_", token)
+            assert re.match(r"^qd_pat_", token)
             args = {"tasks_my_work": {}, "tasks_list": {}, "tasks_get": {"ref": "RB-1"}, "tasks_create": {"project": "RB", "title": "x"}, "tasks_update": {"ref": "RB-1", "title": "x"},
                     "tasks_move": {"ref": "RB-1", "status": "Done"}, "tasks_comment": {"ref": "RB-1", "body": "x"}, "tasks_projects": {}}
             for name in TOOLS:
@@ -212,7 +212,7 @@ class TestRound2:
             # nothing was written
             assert w.api("get", "/tasks", "ann").json()["total"] == 1
             # a token that carries tasks:use works
-            wide = w.client.post("/api/v1/qcli/tokens", headers=w.headers("ann"), json={"name": "wide", "permissions": [EXEC, "tasks:use"]})
+            wide = w.client.post("/api/v1/qd/tokens", headers=w.headers("ann"), json={"name": "wide", "permissions": [EXEC, "tasks:use"]})
             assert wide.status_code == 201
             assert r.call_with(wide.json()["token"], "tasks_list", {})["isError"] is False
 

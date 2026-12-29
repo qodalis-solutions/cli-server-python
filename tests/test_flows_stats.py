@@ -11,12 +11,12 @@ from typing import Any
 
 import pytest
 
-from qodalis_cli_databases import sqlite_connection
-from qodalis_cli_flows.errors import FlowsError
-from qodalis_cli_flows.memory_store import MemoryFlowsStore
-from qodalis_cli_flows.service import FlowsService
-from qodalis_cli_flows.sql_store import SqlFlowsStore
-from qodalis_cli_flows.steps.registry import FlowStepRegistry, register_built_in_steps
+from qodalis_server_databases import sqlite_connection
+from qodalis_server_flows.errors import FlowsError
+from qodalis_server_flows.memory_store import MemoryFlowsStore
+from qodalis_server_flows.service import FlowsService
+from qodalis_server_flows.sql_store import SqlFlowsStore
+from qodalis_server_flows.steps.registry import FlowStepRegistry, register_built_in_steps
 
 from .flows_helpers import RecordingBus, user
 from .test_flows_store import close_db, sqlite_adapter
@@ -170,9 +170,9 @@ async def test_a_value_that_names_no_flow_is_a_flow_id_the_runs_of_a_deleted_flo
 
 async def test_the_cached_stats_run_under_a_longer_factory_timeout_than_the_default_of_the_cache():
     """Review 8, finding 3: a large runs table must not be cut at the cache's default of 30 seconds."""
-    from qodalis_cli_server_abstractions.cache import CliCacheOptions
+    from qodalis_server_abstractions.cache import QdCacheOptions
 
-    seen: list[CliCacheOptions] = []
+    seen: list[QdCacheOptions] = []
 
     class Spy:
         async def get_or_create(self, key, factory, options=None):

@@ -3,8 +3,8 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "qodalis-cli-server-plugin-config-redis"
-version = "3.0.0"
+name = "qodalis-server-plugin-config-redis"
+version = "3.1.0"
 description = "Redis config store for Qodalis CLI servers: writable settings of the config providers kept in Redis"
 readme = "README.md"
 license = "MIT"
@@ -24,26 +24,26 @@ classifiers = [
     "Programming Language :: Python :: 3.13",
 ]
 dependencies = [
-    "qodalis-cli-server-abstractions>=1.0.0b59",
+    "qodalis-server-abstractions>=3.1.0",
     "redis>=5",
 ]
 
 [project.optional-dependencies]
 test = ["pytest>=7.0", "pytest-asyncio>=0.21", "httpx>=0.24"]
 
-[project.entry-points."qodalis_cli.plugins"]
-config-redis = "qodalis_cli_config_redis.plugin:create_plugin"
+[project.entry-points."qodalis_server.plugins"]
+config-redis = "qodalis_server_config_redis.plugin:create_plugin"
 
 [project.urls]
-Homepage = "https://github.com/qodalis-solutions/cli-server-python"
-Repository = "https://github.com/qodalis-solutions/cli-server-python"
-Issues = "https://github.com/qodalis-solutions/cli-server-python/issues"
+Homepage = "https://github.com/qodalis-solutions/server-python"
+Repository = "https://github.com/qodalis-solutions/server-python"
+Issues = "https://github.com/qodalis-solutions/server-python/issues"
 
 [tool.hatch.build.targets.wheel]
-packages = ["qodalis_cli_config_redis"]
+packages = ["qodalis_server_config_redis"]
 
 [tool.hatch.build.targets.sdist]
-include = ["qodalis_cli_config_redis/**", "README.md", "LICENSE"]
+include = ["qodalis_server_config_redis/**", "README.md", "LICENSE"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

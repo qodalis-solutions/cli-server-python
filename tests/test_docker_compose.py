@@ -15,7 +15,7 @@ from typing import Any, Callable, Iterator, Optional
 
 import pytest
 
-from qodalis_cli_docker import read_docker_settings
+from qodalis_server_docker import read_docker_settings
 
 from .command_helpers import add_users, protect, run_command
 from .docker_helpers import DOCKER, FAKE_COMPOSE, start_docker, until
@@ -295,7 +295,7 @@ def test_a_new_stack_the_folder_and_compose_yaml_under_the_first_root_validated_
     config = calls_with(h, "config")[0]
     assert config.cwd == os.path.join(root, "newapp")
     assert own(config)[0] == "--project-name=newapp"
-    assert re.match(f"^--file={re.escape(os.path.join(root, 'newapp'))}/\\.qcli-newapp-", own(config)[1])
+    assert re.match(f"^--file={re.escape(os.path.join(root, 'newapp'))}/\\.qd-newapp-", own(config)[1])
     assert own(config)[2:] == ["config", "--quiet"]
     assert sorted(os.listdir(os.path.join(root, "newapp"))) == ["compose.yaml"]  # no temp file left
     assert s.get("/stacks/newapp").json()["composeFile"]["content"] == content

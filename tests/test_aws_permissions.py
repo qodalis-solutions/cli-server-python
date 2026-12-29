@@ -9,8 +9,8 @@ from typing import Any
 
 from fastapi.testclient import TestClient
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli_aws import AWS_PERMISSION_ENTRIES, AwsModule, AwsPermissions
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server_aws import AWS_PERMISSION_ENTRIES, AwsModule, AwsPermissions
 
 from .command_helpers import add_users, protect, run_command
 
@@ -21,7 +21,7 @@ WRITE = [
 
 
 def start():
-    return create_cli_server(CliServerOptions(configure=lambda b: b.add_module(AwsModule())))
+    return create_qd_server(QdServerOptions(configure=lambda b: b.add_module(AwsModule())))
 
 
 def permissions_by_path(root: Any) -> dict[str, Any]:
@@ -60,7 +60,7 @@ def test_adds_aws_read_and_aws_write_to_the_catalog_once():
 
 
 def test_a_host_entry_with_the_same_name_stays_as_the_host_registered_it():
-    result = create_cli_server()
+    result = create_qd_server()
     result.builder.add_permissions([{"name": "aws:read", "description": "Mine", "group": "Host"}])
     result.builder.add_module(AwsModule())
     mine = result.builder.permissions.find("aws:read")

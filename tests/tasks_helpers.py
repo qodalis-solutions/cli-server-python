@@ -1,5 +1,5 @@
 """Helpers of the tasks tests (Node: tasks-test-helpers.ts): the stores (memory, SQLite, PostgreSQL), a connection that records its statements and
-small builders of records.  Records are the plain dicts of ``qodalis_cli_tasks.model``."""
+small builders of records.  Records are the plain dicts of ``qodalis_server_tasks.model``."""
 
 from __future__ import annotations
 
@@ -12,15 +12,15 @@ from typing import Any, Awaitable, Callable, Optional
 
 import pytest
 
-from qodalis_cli_databases import sqlite_connection
-from qodalis_cli_tasks.memory_store import MemoryTasksStore
-from qodalis_cli_tasks.store import PageRequest
+from qodalis_server_databases import sqlite_connection
+from qodalis_server_tasks.memory_store import MemoryTasksStore
+from qodalis_server_tasks.store import PageRequest
 
 T0 = datetime(2026, 12, 26, 10, 0, 0, tzinfo=timezone.utc)
-PG = os.environ.get("QCLI_TEST_POSTGRES")
+PG = os.environ.get("QD_TEST_POSTGRES")
 #: The stores every contract test runs against; the SQL ones are skipped while ``sql_store`` cannot be imported.
-MYSQL = os.environ.get("QCLI_TEST_MYSQL")
-MSSQL = os.environ.get("QCLI_TEST_MSSQL")
+MYSQL = os.environ.get("QD_TEST_MYSQL")
+MSSQL = os.environ.get("QD_TEST_MSSQL")
 KINDS = ["memory", "sqlite"] + (["postgres"] if PG else []) + (["mysql"] if MYSQL else []) + (["mssql"] if MSSQL else [])
 _REAL = {"postgres": PG, "mysql": MYSQL, "mssql": MSSQL}
 
@@ -43,11 +43,11 @@ def ids(rows: list[dict[str, Any]]) -> list[str]:
 
 
 def sql_store_class() -> Any:
-    """``SqlTasksStore``, or skips the test while ``qodalis_cli_tasks.sql_store`` does not exist."""
+    """``SqlTasksStore``, or skips the test while ``qodalis_server_tasks.sql_store`` does not exist."""
     try:
-        from qodalis_cli_tasks.sql_store import SqlTasksStore
+        from qodalis_server_tasks.sql_store import SqlTasksStore
     except ImportError:
-        pytest.skip("qodalis_cli_tasks.sql_store is not written yet")
+        pytest.skip("qodalis_server_tasks.sql_store is not written yet")
     return SqlTasksStore
 
 
@@ -72,7 +72,7 @@ async def close_db(db: sqlite3.Connection) -> None:
 
 
 class Recording:
-    """A ``CliSqlConnection`` that records every statement a store sends."""
+    """A ``QdSqlConnection`` that records every statement a store sends."""
 
     def __init__(self, inner: Any) -> None:
         self.inner = inner
@@ -117,7 +117,7 @@ class TestStore:
 
 
 async def open_store(kind: str) -> TestStore:
-    """A ready store of the kind: ``memory``, ``sqlite`` (in memory, recording its statements) or ``postgres`` (needs ``QCLI_TEST_POSTGRES``)."""
+    """A ready store of the kind: ``memory``, ``sqlite`` (in memory, recording its statements) or ``postgres`` (needs ``QD_TEST_POSTGRES``)."""
     if kind == "memory":
         async def nothing() -> None:
             return None
@@ -134,7 +134,7 @@ async def open_store(kind: str) -> TestStore:
             await close_db(db)
 
         return TestStore(store, rec.statements, close_sqlite, db)
-    from qodalis_cli_databases.plugin import open_connection  # needs a real database (QCLI_TEST_POSTGRES / _MYSQL / _MSSQL)
+    from qodalis_server_databases.plugin import open_connection  # needs a real database (QD_TEST_POSTGRES / _MYSQL / _MSSQL)
 
     prefix = f"T{os.urandom(3).hex()}"
     connection, close = await open_connection(kind, _REAL[kind], "")

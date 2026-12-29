@@ -9,9 +9,9 @@ from typing import Any
 
 import pytest
 
-from qodalis_cli_flows import SYSTEM_CALLER
-from qodalis_cli_flows.service import FlowsCaller
-from qodalis_cli_server_abstractions import has_cli_permission
+from qodalis_server_flows import SYSTEM_CALLER
+from qodalis_server_flows.service import FlowsCaller
+from qodalis_server_abstractions import has_qd_permission
 
 from .tasks_api_helpers import expect, match
 from .tasks_flows_helpers import ORDERS, Both, both
@@ -45,7 +45,7 @@ def leaks(body: Any) -> bool:
 
 
 def caller_of(w: Both, name: str) -> FlowsCaller:
-    return FlowsCaller(can=lambda p: has_cli_permission(USERS[name], p), user_id=w.ids[name], user_name=name, permissions=USERS[name])
+    return FlowsCaller(can=lambda p: has_qd_permission(USERS[name], p), user_id=w.ids[name], user_name=name, permissions=USERS[name])
 
 
 @pytest.mark.parametrize("order", ORDERS)
@@ -172,7 +172,7 @@ def test_h2_a_person_who_sees_the_project_is_told_its_key_and_a_lower_role_is_re
 
 @pytest.mark.parametrize("order", ORDERS)
 def test_h2_the_same_hook_judges_the_service_the_system_always_may_and_a_flow_without_memberships_is_not_affected(order):
-    from qodalis_cli_flows.errors import FlowsError
+    from qodalis_server_flows.errors import FlowsError
 
     cm, w, flow_id = helper_world(order)
     try:
@@ -249,7 +249,7 @@ def test_guards_in_a_command_run_by_a_step_judge_the_person_never_the_flows_memb
     cm, w, flow_id = helper_world(order)
     try:
         perms = ["tasks:use", "flows:read", "flows:edit", "flows:publish", "flows:run"]
-        caller = SimpleNamespace(user_id="flow:helper", user_name="flow:helper", can=lambda p: has_cli_permission(perms, p), permissions=perms, flow={"id": flow_id, "name": "helper"})
+        caller = SimpleNamespace(user_id="flow:helper", user_name="flow:helper", can=lambda p: has_qd_permission(perms, p), permissions=perms, flow={"id": flow_id, "name": "helper"})
         guards = w.tasks.service.flow_guards()
         flow = {"id": flow_id, "name": "helper"}
         assert w.run(guards.can_see_run_data(caller, flow)) is False

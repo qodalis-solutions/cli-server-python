@@ -10,11 +10,11 @@ from typing import Any
 
 import pytest
 
-from qodalis_cli_flows import SYSTEM_CALLER
-from qodalis_cli_server_abstractions import FlowParkedWait, FlowStepEvents
-from qodalis_cli_server_abstractions.events.cli_event import create_cli_event
-from qodalis_cli_tasks.flow_rules import DEFAULT_FLOW_TASKS_PER_HOUR, DEFAULT_FLOW_TASKS_PER_RUN
-from qodalis_cli_tasks.service import SYSTEM_CALLER as TASKS_SYSTEM
+from qodalis_server_flows import SYSTEM_CALLER
+from qodalis_server_abstractions import FlowParkedWait, FlowStepEvents
+from qodalis_server_abstractions.events.qd_event import create_qd_event
+from qodalis_server_tasks.flow_rules import DEFAULT_FLOW_TASKS_PER_HOUR, DEFAULT_FLOW_TASKS_PER_RUN
+from qodalis_server_tasks.service import SYSTEM_CALLER as TASKS_SYSTEM
 
 from .tasks_api_helpers import expect, match
 from .tasks_flows_helpers import ORDERS, Both, both, run_step, status_id, step_context, step_fails, step_of
@@ -67,7 +67,7 @@ def test_h3_accept_itself_answers_none_for_a_flow_with_no_grant_it_does_not_rais
     with both(order=order, users=USERS) as w:
         w.new_project("ann", "RB")
         trigger = step_of(w, "trigger.task").event_trigger
-        event = create_cli_event("task:created", {"projectKey": "RB", "ref": "RB-1"})
+        event = create_qd_event("task:created", {"projectKey": "RB", "ref": "RB-1"})
         result = trigger.accept(event, {"on": ["created"], "project": "RB"}, {"id": "f1", "name": "nogrant", "permissions": []})
         if asyncio.iscoroutine(result):
             result = w.run(result)
@@ -289,7 +289,7 @@ def test_a_task_reopened_before_the_moved_event_is_judged_still_counts_the_move_
         expect(w.api("post", "/tasks/RB-1/move", "ann", {"statusId": status_id(project, "Done")}), 200)
         expect(w.api("post", "/tasks/RB-1/move", "ann", {"statusId": status_id(project, "Review")}), 200)
         task = w.api("get", "/tasks/RB-1", "ann").json()
-        event = create_cli_event("task:moved", {"taskId": task["id"], "ref": "RB-1", "projectKey": "RB", "toStatusId": status_id(project, "Done"), "toCategory": "done"})
+        event = create_qd_event("task:moved", {"taskId": task["id"], "ref": "RB-1", "projectKey": "RB", "toStatusId": status_id(project, "Done"), "toCategory": "done"})
         parked = FlowParkedWait(run_id="r", node_id="hold", visit=1, flow={"id": id_, "name": "quick"}, permissions=["tasks:use"], data={"taskId": task["id"], "ref": "RB-1", "target": {"category": "done"}})
         result = w.run(step_of(w, "tasks.wait").resolve_wait(event, parked))
         assert result is not None and result["port"] == "out"
@@ -313,7 +313,7 @@ def test_people_in_step_configs_assignees_as_ids_or_as_names_with_or_without_at(
 
 @pytest.mark.parametrize("order", ORDERS)
 def test_l1_the_list_scope_of_a_flow_sees_no_public_project_a_flow_sees_a_project_only_as_a_member(order):
-    from qodalis_cli_tasks.service import TasksCaller
+    from qodalis_server_tasks.service import TasksCaller
 
     with both(order=order, users=USERS) as w:
         w.new_project("ann", "PUB")

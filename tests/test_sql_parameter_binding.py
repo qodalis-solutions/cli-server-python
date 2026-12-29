@@ -9,7 +9,7 @@ import os
 
 import pytest
 
-from qodalis_cli_server_abstractions import (
+from qodalis_server_abstractions import (
     MissingParameterError,
     bind_named_parameters,
     has_parameters,

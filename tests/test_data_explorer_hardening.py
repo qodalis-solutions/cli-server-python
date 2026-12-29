@@ -34,9 +34,9 @@ for _plugin in (
     if _path not in sys.path:
         sys.path.insert(0, _path)
 
-from qodalis_cli import CliServerOptions, create_cli_server  # noqa: E402
-from qodalis_cli_audit.in_memory_audit_store import InMemoryAuditStore  # noqa: E402
-from qodalis_cli_data_explorer import (  # noqa: E402
+from qodalis_server import QdServerOptions, create_qd_server  # noqa: E402
+from qodalis_server_audit.in_memory_audit_store import InMemoryAuditStore  # noqa: E402
+from qodalis_server_data_explorer import (  # noqa: E402
     MASK,
     DataExplorerExecutor,
     DataExplorerRateLimiter,
@@ -53,11 +53,11 @@ from qodalis_cli_data_explorer import (  # noqa: E402
     read_only_error,
     sql_objects,
 )
-from qodalis_cli_data_explorer_mssql import mssql_provider as mssql_mod  # noqa: E402
-from qodalis_cli_data_explorer_mysql import mysql_provider as mysql_mod  # noqa: E402
-from qodalis_cli_data_explorer_postgres import postgres_provider as pg_mod  # noqa: E402
-from qodalis_cli_data_explorer_sql import SqlDataExplorerProvider  # noqa: E402
-from qodalis_cli_server_abstractions import (  # noqa: E402
+from qodalis_server_data_explorer_mssql import mssql_provider as mssql_mod  # noqa: E402
+from qodalis_server_data_explorer_mysql import mysql_provider as mysql_mod  # noqa: E402
+from qodalis_server_data_explorer_postgres import postgres_provider as pg_mod  # noqa: E402
+from qodalis_server_data_explorer_sql import SqlDataExplorerProvider  # noqa: E402
+from qodalis_server_abstractions import (  # noqa: E402
     DataExplorerCaller,
     DataExplorerExecutionContext,
     DataExplorerLanguage as L,
@@ -69,12 +69,12 @@ from qodalis_cli_server_abstractions import (  # noqa: E402
     DataExplorerSchemaTable,
     IDataExplorerProvider,
 )
-from qodalis_cli_users import CliUsersBuilder  # noqa: E402
+from qodalis_server_users import QdUsersBuilder  # noqa: E402
 
 ROOT_PASS = "rootpass1"
-V1 = "/api/v1/qcli"
-DE = "/api/qcli/data-explorer"
-MCP = "/api/qcli/mcp"
+V1 = "/api/v1/qd"
+DE = "/api/qd/data-explorer"
+MCP = "/api/qd/mcp"
 
 
 def opts(**kw: Any) -> DataExplorerProviderOptions:
@@ -769,10 +769,10 @@ def protected():
             rate_limit=DataExplorerRateLimit(max_queries=2, window_seconds=60),
         ))
 
-    result = create_cli_server(CliServerOptions(configure=configure, mcp=True))
+    result = create_qd_server(QdServerOptions(configure=configure, mcp=True))
     store = InMemoryAuditStore()
     result.mount_plugin(
-        CliUsersBuilder().set_default_admin_password(ROOT_PASS).set_rate_limit(1000).set_audit_store(store).build()
+        QdUsersBuilder().set_default_admin_password(ROOT_PASS).set_rate_limit(1000).set_audit_store(store).build()
     )
     with TestClient(result.app) as client:
         def login(name: str, password: str) -> dict[str, str]:
@@ -873,7 +873,7 @@ def test_open_server_ignores_permissions() -> None:
     def configure(b):
         b.add_data_explorer_provider(FakeProvider(), opts(name="billing", required_permissions=["data:billing"]))
 
-    result = create_cli_server(CliServerOptions(configure=configure))
+    result = create_qd_server(QdServerOptions(configure=configure))
     with TestClient(result.app) as client:
         assert [s["name"] for s in client.get(DE + "/sources").json()] == ["billing"]
         res = client.post(DE + "/execute", json={"source": "billing", "query": "SELECT 1"})

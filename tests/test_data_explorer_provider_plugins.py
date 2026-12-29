@@ -2,7 +2,7 @@
 settings becomes a connection plus a stored source of the same name (once); code options become a code connection and a code source; a host without
 the connections service serves the old settings as before.
 
-Ported from cli-server-node ``src/__tests__/data-explorer-provider-plugins.test.ts``."""
+Ported from server-node ``src/__tests__/data-explorer-provider-plugins.test.ts``."""
 
 from __future__ import annotations
 
@@ -18,15 +18,15 @@ import httpx
 import pytest
 import pytest_asyncio
 
-from qodalis_cli_data_explorer import plugin as data_explorer_entry
-from qodalis_cli_data_explorer_elasticsearch import plugin as elastic_entry
-from qodalis_cli_data_explorer_mongo import plugin as mongo_entry
-from qodalis_cli_data_explorer_mssql import plugin as mssql_entry
-from qodalis_cli_data_explorer_mysql import plugin as mysql_entry
-from qodalis_cli_data_explorer_postgres import plugin as postgres_entry
-from qodalis_cli_data_explorer_redis import plugin as redis_entry
-from qodalis_cli_data_explorer_sql import plugin as sql_entry
-from qodalis_cli_data_explorer_sql.sql_provider import SqlDataExplorerProvider
+from qodalis_server_data_explorer import plugin as data_explorer_entry
+from qodalis_server_data_explorer_elasticsearch import plugin as elastic_entry
+from qodalis_server_data_explorer_mongo import plugin as mongo_entry
+from qodalis_server_data_explorer_mssql import plugin as mssql_entry
+from qodalis_server_data_explorer_mysql import plugin as mysql_entry
+from qodalis_server_data_explorer_postgres import plugin as postgres_entry
+from qodalis_server_data_explorer_redis import plugin as redis_entry
+from qodalis_server_data_explorer_sql import plugin as sql_entry
+from qodalis_server_data_explorer_sql.sql_provider import SqlDataExplorerProvider
 
 from .data_explorer_sources_helpers import DE, Rig, boot, make_sqlite, new_folder, stop_server
 
@@ -94,10 +94,10 @@ async def test_source_types_and_what_they_open():
 
 
 def test_the_connection_each_type_opens():
-    from qodalis_cli_server_abstractions.connections import CliResolvedConnection
+    from qodalis_server_abstractions.connections import QdResolvedConnection
 
-    def resolved(type_: str, **settings: Any) -> CliResolvedConnection:
-        return CliResolvedConnection(name="c", type=type_, kind="x", settings=settings, connection_string=settings.pop("cs", None))
+    def resolved(type_: str, **settings: Any) -> QdResolvedConnection:
+        return QdResolvedConnection(name="c", type=type_, kind="x", settings=settings, connection_string=settings.pop("cs", None))
 
     assert postgres_entry.SOURCE_TYPE.create(resolved("postgres", cs="postgresql://u:p@h/db"), None)._connection_string == "postgresql://u:p@h/db"
     with pytest.raises(ValueError, match="no connection string"):

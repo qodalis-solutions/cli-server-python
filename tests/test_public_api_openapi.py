@@ -10,18 +10,18 @@ import pytest
 from fastapi import APIRouter, Depends, FastAPI
 from fastapi.testclient import TestClient
 
-from qodalis_cli_public_api import CliPublicApiBuilder
-from qodalis_cli_users import ApiTokenCreateOptions
+from qodalis_server_public_api import QdPublicApiBuilder
+from qodalis_server_users import ApiTokenCreateOptions
 
 from tests.test_users_host_tokens import _make as _make_users
 
-QCLI_TOKEN = {
+QD_TOKEN = {
     "type": "http",
     "scheme": "bearer",
-    "bearerFormat": "qcli_pat",
-    "description": "API token (qcli_pat_…), sent as Authorization: Bearer <token>",
+    "bearerFormat": "qd_pat",
+    "description": "API token (qd_pat_…), sent as Authorization: Bearer <token>",
 }
-DOC = "/qcli/api/openapi.json"
+DOC = "/qd/api/openapi.json"
 
 
 def _add_public_routes(router: APIRouter, api: Any, users: Any) -> None:
@@ -48,7 +48,7 @@ def _add_public_routes(router: APIRouter, api: Any, users: Any) -> None:
 @contextmanager
 def _host(configure: Any = None, source: str = "router") -> Iterator[tuple[TestClient, Any, Any]]:
     result, users = _make_users()
-    builder = CliPublicApiBuilder().set_users(users)
+    builder = QdPublicApiBuilder().set_users(users)
     router = APIRouter()
     if source == "router":
         builder.set_openapi(router)
@@ -86,8 +86,8 @@ def test_document_has_only_public_routes():
 def test_document_security_scheme_and_requirement():
     with _host() as (client, _, _):
         doc = _doc(client)
-        assert doc["components"]["securitySchemes"]["qcliToken"] == QCLI_TOKEN
-        assert doc["security"] == [{"qcliToken": []}]
+        assert doc["components"]["securitySchemes"]["qdToken"] == QD_TOKEN
+        assert doc["security"] == [{"qdToken": []}]
 
 
 def test_document_required_permission():
@@ -117,7 +117,7 @@ def test_document_host_values_win():
         "info": {"title": "Rates", "version": "3"},
         "servers": [{"url": "https://api.example.com"}],
         "security": [{"own": []}],
-        "components": {"securitySchemes": {"qcliToken": {"type": "apiKey", "in": "header", "name": "X-Key"}}},
+        "components": {"securitySchemes": {"qdToken": {"type": "apiKey", "in": "header", "name": "X-Key"}}},
         "paths": {"/v1/ping": {"get": {"x-required-permission": "custom", "responses": {}}}},
     }
     original = copy.deepcopy(source)
@@ -126,7 +126,7 @@ def test_document_host_values_win():
             doc = _doc(client)
             assert doc["servers"] == [{"url": "https://api.example.com"}]
             assert doc["security"] == [{"own": []}]
-            assert doc["components"]["securitySchemes"]["qcliToken"]["type"] == "apiKey"
+            assert doc["components"]["securitySchemes"]["qdToken"]["type"] == "apiKey"
             assert doc["paths"]["/v1/ping"]["get"]["x-required-permission"] == "custom"
             assert doc["info"] == {"title": "Rates", "version": "3"}
     assert source == original
@@ -136,8 +136,8 @@ def test_document_dict_gets_the_additions():
     source = {"openapi": "3.1.0", "info": {"title": "Rates", "version": "1"}, "paths": {}}
     with _host(lambda b: b.set_openapi(source), source="given") as (client, _, _):
         doc = _doc(client)
-        assert doc["components"]["securitySchemes"]["qcliToken"] == QCLI_TOKEN
-        assert doc["security"] == [{"qcliToken": []}]
+        assert doc["components"]["securitySchemes"]["qdToken"] == QD_TOKEN
+        assert doc["security"] == [{"qdToken": []}]
         assert doc["servers"] == [{"url": "http://testserver"}]
     assert "servers" not in source and "components" not in source
 
@@ -174,7 +174,7 @@ def test_document_ignores_credentials():
             return created.token
 
         token = client.portal.call(make)
-        for bearer in (token, "garbage", "qcli_pat_unknown"):
+        for bearer in (token, "garbage", "qd_pat_unknown"):
             assert client.get(DOC, headers={"Authorization": f"Bearer {bearer}"}).status_code == 200
 
 
@@ -204,23 +204,23 @@ def _urls(html: str) -> list[str]:
 
 def test_swagger_serves_ui():
     with _host() as (client, _, _):
-        for path in ("/qcli/api/swagger", "/qcli/api/swagger/"):
+        for path in ("/qd/api/swagger", "/qd/api/swagger/"):
             res = client.get(path)
             assert res.status_code == 200, path
             assert res.headers["content-type"].startswith("text/html")
             html = res.text
-            assert '"url": "/qcli/api/openapi.json"' in html
+            assert '"url": "/qd/api/openapi.json"' in html
             assert html.count("openapi.json") == 1
             assert '"persistAuthorization": false' in html
             assert '"tryItOutEnabled": true' in html
             assert "<title>API</title>" in html
-            assert "/qcli/api/swagger/swagger-ui-bundle.js" in html
-            assert "/qcli/api/swagger/swagger-ui.css" in html
+            assert "/qd/api/swagger/swagger-ui-bundle.js" in html
+            assert "/qd/api/swagger/swagger-ui.css" in html
 
 
 def test_swagger_page_loads_nothing_from_another_origin():
     with _host() as (client, _, _):
-        html = client.get("/qcli/api/swagger").text
+        html = client.get("/qd/api/swagger").text
         urls = _urls(html)
         assert len(urls) >= 4
         assert all(u.startswith("/") and not u.startswith("//") for u in urls), urls
@@ -232,42 +232,42 @@ def test_swagger_assets_are_served_from_an_allow_list():
         for name, kind in (
             ("swagger-ui-bundle.js", "javascript"), ("swagger-ui.css", "text/css"), ("favicon-32x32.png", "image/png"),
         ):
-            res = client.get(f"/qcli/api/swagger/{name}")
+            res = client.get(f"/qd/api/swagger/{name}")
             assert res.status_code == 200, name
             assert kind in res.headers["content-type"]
             assert len(res.content) > 100
-            assert client.head(f"/qcli/api/swagger/{name}").status_code == 200
+            assert client.head(f"/qd/api/swagger/{name}").status_code == 200
         for name in (
             "swagger-ui-bundle.js.map", "LICENSE", "index.html", "..%2Fopenapi.json", "a/b.js",
             "swagger-ui-es-bundle.js", "%2E%2E%2F__init__.py",
         ):
-            res = client.get(f"/qcli/api/swagger/{name}")
+            res = client.get(f"/qd/api/swagger/{name}")
             assert (res.status_code, res.json()) == (404, {"error": "not found"}), name
 
 
 def test_swagger_assets_override_must_be_root_relative():
     with _host(lambda b: b.set_swagger_assets("/static/sw.js", "/static/sw.css")) as (client, _, _):
-        html = client.get("/qcli/api/swagger").text
+        html = client.get("/qd/api/swagger").text
         assert "/static/sw.js" in html and "/static/sw.css" in html
     for js, css in (("https://cdn.example/sw.js", "/sw.css"), ("/sw.js", "//cdn.example/sw.css"), ("/a\"b", "/c")):
         with pytest.raises(ValueError, match="^public-api: Swagger UI assets must be root-relative paths$"):
-            CliPublicApiBuilder().set_swagger_assets(js, css)
+            QdPublicApiBuilder().set_swagger_assets(js, css)
 
 
 def test_root_path_cannot_inject():
     result, users = _make_users()
-    result.mount_plugin(CliPublicApiBuilder().set_users(users).build())
+    result.mount_plugin(QdPublicApiBuilder().set_users(users).build())
     root = '/a"b<c>\'x'
     with TestClient(result.app, root_path=root) as client:
-        html = client.get("/qcli/api/swagger").text
+        html = client.get("/qd/api/swagger").text
         assert '"b<c' not in html and "<c>" not in html
         assert "&quot;b&lt;c&gt;" in html or "\\u003c" in html
 
 
 def test_other_paths_under_the_base_are_not_handled():
     with _host() as (client, _, _):
-        assert client.get("/qcli/api/other").status_code == 404
-        assert client.get("/qcli/api").status_code == 404
+        assert client.get("/qd/api/other").status_code == 404
+        assert client.get("/qd/api").status_code == 404
 
 
 def test_document_answers_head():
@@ -294,43 +294,43 @@ def test_base_path_under_api_is_public_on_a_protected_server():
 def test_invalid_base_path(path: str):
     users = _make_users()[1]
     with pytest.raises(ValueError) as exc:
-        CliPublicApiBuilder().set_users(users).set_base_path(path).build()
+        QdPublicApiBuilder().set_users(users).set_base_path(path).build()
     assert str(exc.value) == f"invalid public-api base path: {path}"
 
 
 def test_plugin_routes_stay_out_of_the_app_document():
     with _host() as (client, _, _):
         paths = client.get("/openapi.json").json()["paths"]
-        assert not any(p.startswith("/qcli/api") for p in paths)
+        assert not any(p.startswith("/qd/api") for p in paths)
 
 
 def test_without_a_source_the_document_is_empty():
     with _host(source="none") as (client, _, _):
         doc = _doc(client)
         assert doc["paths"] == {}
-        assert doc["security"] == [{"qcliToken": []}]
+        assert doc["security"] == [{"qdToken": []}]
 
 
 def test_invalid_source():
     with pytest.raises(TypeError):
-        CliPublicApiBuilder().set_openapi(42)
+        QdPublicApiBuilder().set_openapi(42)
 
 
 def test_root_path():
     result, users = _make_users()
-    api = CliPublicApiBuilder().set_users(users).set_swagger_assets("/static/sw.js", "/static/sw.css").build()
+    api = QdPublicApiBuilder().set_users(users).set_swagger_assets("/static/sw.js", "/static/sw.css").build()
     result.mount_plugin(api)
     with TestClient(result.app, root_path="/svc") as client:
-        html = client.get("/qcli/api/swagger").text
-        assert '"url": "/svc/qcli/api/openapi.json"' in html
+        html = client.get("/qd/api/swagger").text
+        assert '"url": "/svc/qd/api/openapi.json"' in html
         assert "/svc/static/sw.js" in html and "/svc/static/sw.css" in html
-        assert client.get("/qcli/api/openapi.json").json()["servers"] == [{"url": "http://testserver/svc"}]
+        assert client.get("/qd/api/openapi.json").json()["servers"] == [{"url": "http://testserver/svc"}]
     result2, users2 = _make_users()
-    result2.mount_plugin(CliPublicApiBuilder().set_users(users2).build())
+    result2.mount_plugin(QdPublicApiBuilder().set_users(users2).build())
     with TestClient(result2.app, root_path="/svc") as client:
-        html = client.get("/qcli/api/swagger").text
-        assert "/svc/qcli/api/swagger/swagger-ui-bundle.js" in html
-        assert client.get("/qcli/api/swagger/swagger-ui.css").status_code == 200
+        html = client.get("/qd/api/swagger").text
+        assert "/svc/qd/api/swagger/swagger-ui-bundle.js" in html
+        assert client.get("/qd/api/swagger/swagger-ui.css").status_code == 200
 
 
 @pytest.mark.parametrize("root", [
@@ -338,9 +338,9 @@ def test_root_path():
 ])
 def test_invalid_root_path(root: str):
     result, users = _make_users()
-    result.mount_plugin(CliPublicApiBuilder().set_users(users).build())
+    result.mount_plugin(QdPublicApiBuilder().set_users(users).build())
     with TestClient(result.app, root_path=root) as client:
-        for path in ("/qcli/api/openapi.json", "/qcli/api/swagger"):
+        for path in ("/qd/api/openapi.json", "/qd/api/swagger"):
             res = client.get(path)
             assert (res.status_code, res.json()) == (400, {"error": "invalid path base"}), path
 
@@ -348,12 +348,12 @@ def test_invalid_root_path(root: str):
 @pytest.mark.parametrize("doc", [{}, {"openapi": "3.1.0", "info": {}}, {"openapi": 3, "info": {}, "paths": {}}])
 def test_invalid_document_fails_at_build(doc: dict):
     with pytest.raises(ValueError, match="^public-api: invalid OpenAPI document$"):
-        CliPublicApiBuilder().set_openapi(doc)
+        QdPublicApiBuilder().set_openapi(doc)
 
 
 def test_empty_security_and_servers_are_filled_in():
     source = {"openapi": "3.1.0", "info": {"title": "x", "version": "1"}, "paths": {}, "security": [], "servers": []}
     with _host(lambda b: b.set_openapi(source), source="given") as (client, _, _):
         doc = _doc(client)
-        assert doc["security"] == [{"qcliToken": []}]
+        assert doc["security"] == [{"qdToken": []}]
         assert doc["servers"] == [{"url": "http://testserver"}]

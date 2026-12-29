@@ -7,7 +7,7 @@ import functools
 
 import pytest
 
-from qodalis_cli_tasks.ranks import (
+from qodalis_server_tasks.ranks import (
     MAX_RANK_LENGTH,
     RANK_DIGITS,
     RankError,

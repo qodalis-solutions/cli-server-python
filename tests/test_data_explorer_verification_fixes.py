@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 
 from .data_explorer_fakes import ALICE, FullProvider, Harness, only
-from qodalis_cli_server_abstractions import (
+from qodalis_server_abstractions import (
     DataExplorerBrowseRequest,
     DataExplorerField,
     DataExplorerLanguage as L,
@@ -58,7 +58,7 @@ class TestOneColumnRule:
 
 # ── V7: a numeric of any length is bound exactly or refused, never a 500 ─
 
-from qodalis_cli_server_abstractions import InvalidParameterError, exact_numeric_parameters  # noqa: E402
+from qodalis_server_abstractions import InvalidParameterError, exact_numeric_parameters  # noqa: E402
 
 
 class TestHugeNumerics:
@@ -80,7 +80,7 @@ class TestHugeNumerics:
 
 # ── Tokens: a full used-token set evicts, it does not refuse every write ─
 
-from qodalis_cli_data_explorer import data_explorer_confirmation as confirmation  # noqa: E402
+from qodalis_server_data_explorer import data_explorer_confirmation as confirmation  # noqa: E402
 
 
 class TestFullUsedTokenSet:

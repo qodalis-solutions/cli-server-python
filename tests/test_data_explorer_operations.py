@@ -15,7 +15,7 @@ from .data_explorer_fakes import (
     ExecuteOnlyProvider, execute_confirmed, FullProvider, Harness, NoExportProvider, SchemaProvider, only, ok_result, opts, result_set,
 )
 
-from qodalis_cli_data_explorer import (
+from qodalis_server_data_explorer import (
     DataExplorerCapabilityExtras,
     DataExplorerExecutor,
     DataExplorerExplainRequest,
@@ -29,8 +29,8 @@ from qodalis_cli_data_explorer import (
     kind_of,
     terms_of,
 )
-from qodalis_cli_data_explorer import data_explorer_policy_ops as executor_module
-from qodalis_cli_server_abstractions import (
+from qodalis_server_data_explorer import data_explorer_policy_ops as executor_module
+from qodalis_server_abstractions import (
     DataExplorerBrowseRequest,
     DataExplorerBrowseResult,
     DataExplorerCaller,
@@ -212,7 +212,7 @@ class TestEveryOperation:
 
 
 def _limit(n: int) -> Any:
-    from qodalis_cli_server_abstractions import DataExplorerRateLimit
+    from qodalis_server_abstractions import DataExplorerRateLimit
 
     return DataExplorerRateLimit(max_queries=n, window_seconds=60)
 
@@ -494,7 +494,7 @@ class TestBrowseObject:
         assert third.executor.running.cancel("b2", ALICE) is False
 
 
-from qodalis_cli_data_explorer import DataExplorerBrowseCall  # noqa: E402
+from qodalis_server_data_explorer import DataExplorerBrowseCall  # noqa: E402
 
 
 # ── countObject and explain ──────────────────────────────────────────
@@ -623,7 +623,7 @@ class TestExecuteResults:
                 return ok_result(success=False, error='relation "users" does not exist', rows=[], row_count=0, columns=None)
 
             async def get_schema_async(self, options: Any) -> Any:
-                from qodalis_cli_server_abstractions import DataExplorerSchemaResult, DataExplorerSchemaTable
+                from qodalis_server_abstractions import DataExplorerSchemaResult, DataExplorerSchemaTable
 
                 return DataExplorerSchemaResult(source="db", tables=[DataExplorerSchemaTable("Users", "table", [])])
 
@@ -698,7 +698,7 @@ class TestExecuteResults:
         provider = FullProvider([])
 
         async def explain(ctx: Any) -> Any:
-            from qodalis_cli_server_abstractions import DataExplorerPlan
+            from qodalis_server_abstractions import DataExplorerPlan
 
             started.set()
             await gate.wait()
@@ -800,7 +800,7 @@ class TestStatementsAndBatches:
                 raise err
 
             async def get_schema_async(self, options: Any) -> Any:
-                from qodalis_cli_server_abstractions import DataExplorerSchemaResult, DataExplorerSchemaTable
+                from qodalis_server_abstractions import DataExplorerSchemaResult, DataExplorerSchemaTable
 
                 return DataExplorerSchemaResult(source="db", tables=[DataExplorerSchemaTable("Users", "table", [])])
 
@@ -944,7 +944,7 @@ class TestWriteConfirmation:
         assert "estimatedRows" not in second.confirmation["statements"][0]
 
     async def test_does_not_run_an_estimate_whose_count_query_fails_a_check(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        from qodalis_cli_data_explorer import DataExplorerWriteEstimate
+        from qodalis_server_data_explorer import DataExplorerWriteEstimate
 
         calls: list[dict[str, Any]] = []
         e = Harness(FullProvider(calls), read_only=False).executor

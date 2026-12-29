@@ -8,8 +8,8 @@ from typing import Any
 
 import pytest
 
-from qodalis_cli_flows import SYSTEM_CALLER
-from qodalis_cli_server_abstractions import COMMANDS_EXECUTOR_SERVICE
+from qodalis_server_flows import SYSTEM_CALLER
+from qodalis_server_abstractions import COMMANDS_EXECUTOR_SERVICE
 
 from .jobs_helpers import V1, Harness, start_jobs, wait_until
 from .jobs_helpers import SYSTEM_JOBS_CALLER
@@ -54,12 +54,12 @@ async def test_which_kinds_a_job_may_have_without_flows_command_http_flow_unavai
 
 
 async def test_with_flows_also_every_available_action_step_never_a_trigger_a_control_step_action_command_or_action_http():
-    from qodalis_cli_server_abstractions import FlowStepType
+    from qodalis_server_abstractions import FlowStepType
 
     h = await build(True)
 
     async def execute(ctx: Any) -> Any:
-        from qodalis_cli_server_abstractions import FlowStepPort
+        from qodalis_server_abstractions import FlowStepPort
 
         return FlowStepPort(port="out", output={})
 

@@ -1,7 +1,7 @@
 """The consumers of connections: the SQL consumers (``database`` is a ``connection`` setting of kind sql), cache-redis and events-rabbitmq (a new
 ``connection`` setting, then the environment variable, then the default), their upgrade from the old settings, and each plugin without the connections service.
 
-Ported from cli-server-node ``src/__tests__/plugin-connections.test.ts``.  Node's users-postgres rows are not ported: Python has no users-postgres plugin."""
+Ported from server-node ``src/__tests__/plugin-connections.test.ts``.  Node's users-postgres rows are not ported: Python has no users-postgres plugin."""
 
 from __future__ import annotations
 
@@ -12,21 +12,21 @@ from typing import Any
 
 import pytest
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli_cache_redis import plugin as cache_redis_entry
-from qodalis_cli_content import plugin as content_entry
-from qodalis_cli_data_explorer import plugin as data_explorer_entry
-from qodalis_cli_databases import plugin as databases_entry
-from qodalis_cli_events_database import plugin as events_database_entry
-from qodalis_cli_events_rabbitmq import plugin as events_rabbitmq_entry
-from qodalis_cli_flows import plugin as flows_entry
-from qodalis_cli_jobs import plugin as jobs_entry
-from qodalis_cli_messaging import plugin as messaging_entry
-from qodalis_cli_reports import plugin as reports_entry
-from qodalis_cli_server_abstractions import InMemoryConfigStore
-from qodalis_cli_server_abstractions.config import CliConfigSectionDefinition, CliStoredConfigProvider
-from qodalis_cli_tasks import plugin as tasks_entry
-from qodalis_cli_users import plugin as users_entry
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server_cache_redis import plugin as cache_redis_entry
+from qodalis_server_content import plugin as content_entry
+from qodalis_server_data_explorer import plugin as data_explorer_entry
+from qodalis_server_databases import plugin as databases_entry
+from qodalis_server_events_database import plugin as events_database_entry
+from qodalis_server_events_rabbitmq import plugin as events_rabbitmq_entry
+from qodalis_server_flows import plugin as flows_entry
+from qodalis_server_jobs import plugin as jobs_entry
+from qodalis_server_messaging import plugin as messaging_entry
+from qodalis_server_reports import plugin as reports_entry
+from qodalis_server_abstractions import InMemoryConfigStore
+from qodalis_server_abstractions.config import QdConfigSectionDefinition, QdStoredConfigProvider
+from qodalis_server_tasks import plugin as tasks_entry
+from qodalis_server_users import plugin as users_entry
 
 NOW = "2026-12-28T00:00:00.000Z"
 
@@ -40,9 +40,9 @@ class Log:
 
 @pytest.fixture
 def dir_(tmp_path, monkeypatch):
-    monkeypatch.delenv("QCLI_CACHE_REDIS_URL", raising=False)
-    monkeypatch.delenv("QCLI_RABBITMQ_URL", raising=False)
-    monkeypatch.delenv("QCLI_CACHE_BACKEND", raising=False)
+    monkeypatch.delenv("QD_CACHE_REDIS_URL", raising=False)
+    monkeypatch.delenv("QD_RABBITMQ_URL", raising=False)
+    monkeypatch.delenv("QD_CACHE_BACKEND", raising=False)
     return str(tmp_path)
 
 
@@ -96,7 +96,7 @@ def stored_settings(dir_: str, id_: str) -> dict[str, Any]:
 
 
 async def boot(dir_: str, servers: list[Any], configure: Any, **extra: Any) -> Any:
-    cli = create_cli_server(CliServerOptions(data_dir=dir_, allow_anonymous_admin=True, configure=configure, **extra))
+    cli = create_qd_server(QdServerOptions(data_dir=dir_, allow_anonymous_admin=True, configure=configure, **extra))
     servers.append(cli)
     await cli.server_plugins.ready()
     return cli
@@ -249,7 +249,7 @@ class Broker:
 
 @pytest.fixture
 def rabbit_urls(monkeypatch):
-    from qodalis_cli_events_rabbitmq import plugin as module
+    from qodalis_server_events_rabbitmq import plugin as module
 
     urls: list[str] = []
     real = module.RabbitEventTransport
@@ -277,14 +277,14 @@ async def rabbit_server(dir_, servers, connections, settings=None, options=None)
 
 
 async def test_rabbitmq_uses_the_connection_the_setting_names_before_the_environment_variable_and_the_default(dir_, servers, rabbit_urls, monkeypatch):
-    monkeypatch.setenv("QCLI_RABBITMQ_URL", "amqp://env-host:5672")
+    monkeypatch.setenv("QD_RABBITMQ_URL", "amqp://env-host:5672")
     await rabbit_server(dir_, servers, {"items": [rabbit("default-host"), {**rabbit("chosen-host"), "name": "chosen"}], "defaults": {"rabbitmq": "mq"}},
                         {"events-rabbitmq": {"connection": "chosen"}})
     assert "chosen-host" in rabbit_urls[0]
 
 
 async def test_rabbitmq_with_no_name_the_environment_variable_wins_over_the_default_connection(dir_, servers, rabbit_urls, monkeypatch):
-    monkeypatch.setenv("QCLI_RABBITMQ_URL", "amqp://env-host:5672")
+    monkeypatch.setenv("QD_RABBITMQ_URL", "amqp://env-host:5672")
     await rabbit_server(dir_, servers, {"items": [rabbit("default-host")], "defaults": {"rabbitmq": "mq"}})
     assert "env-host" in rabbit_urls[0]
 
@@ -359,8 +359,8 @@ class _Pika:
 
 @pytest.fixture
 def redis_urls(monkeypatch):
-    from qodalis_cli_server_abstractions.cache import MemoryCacheStore
-    from qodalis_cli_cache_redis import plugin as module
+    from qodalis_server_abstractions.cache import MemoryCacheStore
+    from qodalis_server_cache_redis import plugin as module
 
     urls: list[str] = []
 
@@ -369,7 +369,7 @@ def redis_urls(monkeypatch):
         return MemoryCacheStore()
 
     monkeypatch.setattr(module, "RedisCacheStore", spy)
-    monkeypatch.setenv("QCLI_CACHE_BACKEND", "redis")
+    monkeypatch.setenv("QD_CACHE_BACKEND", "redis")
     return urls
 
 
@@ -383,7 +383,7 @@ async def redis_server(dir_, servers, connections, settings=None, options=None):
 
 
 async def test_redis_a_connection_the_setting_names_wins_over_the_variable_and_the_variable_wins_over_the_default(dir_, servers, redis_urls, monkeypatch):
-    monkeypatch.setenv("QCLI_CACHE_REDIS_URL", "redis://env-host:6379")
+    monkeypatch.setenv("QD_CACHE_REDIS_URL", "redis://env-host:6379")
     await redis_server(dir_, servers, {"items": [redis_record("r1", "default-host"), redis_record("r2", "chosen-host")], "defaults": {"redis": "r1"}},
                        {"cache-redis": {"connection": "r2"}})
     assert "chosen-host" in redis_urls[0]
@@ -461,7 +461,7 @@ async def legacy_context(dir_, id_, stored, options=None, services=None):
 
     async def settings(*, settings=None, **_kw):
         seen["keys"] = [s.key for s in settings or []]
-        provider = CliStoredConfigProvider(id=id_, title=id_, sections=[CliConfigSectionDefinition(id="settings", title="Settings", settings=settings)])
+        provider = QdStoredConfigProvider(id=id_, title=id_, sections=[QdConfigSectionDefinition(id="settings", title="Settings", settings=settings)])
         await provider.attach_store(store)
         return provider
 

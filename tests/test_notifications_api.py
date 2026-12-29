@@ -1,4 +1,4 @@
-"""System notifications end to end: the API (``/api/v1/qcli/notifications``), permission filtering and per-user read
+"""System notifications end to end: the API (``/api/v1/qd/notifications``), permission filtering and per-user read
 state on a protected server, ``notification:changed`` on the events socket (with each socket's own unread count), the
 ``notifications`` command, the ``notifications_list`` MCP tool, persistence across a restart and the server's own
 sources (security warning, restart required, plugins that failed or need configuration).  Port of the Node
@@ -13,8 +13,8 @@ from typing import Any
 
 from fastapi.testclient import TestClient
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli_server_abstractions import CliNotificationKeys, CliPluginEntryInfo
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server_abstractions import QdNotificationKeys, QdPluginEntryInfo
 
 from .command_helpers import V1, add_users, protect, run_command
 from .event_helpers import declare
@@ -25,7 +25,7 @@ MARKER = "test:marker"
 
 def server(tmp_path: Any, **options: Any) -> Any:
     options.setdefault("data_dir", str(tmp_path / "data"))
-    return create_cli_server(CliServerOptions(**options))
+    return create_qd_server(QdServerOptions(**options))
 
 
 def note(key: str, **extra: Any) -> dict[str, Any]:
@@ -37,7 +37,7 @@ def bearer(token: str) -> dict[str, str]:
 
 
 def code_entry(name: str, fn: Any, package: str | None = None, version: str = "1.0.0") -> Any:
-    fn.plugin = CliPluginEntryInfo(id=name, package=package or f"acme-{name}", version=version)
+    fn.plugin = QdPluginEntryInfo(id=name, package=package or f"acme-{name}", version=version)
     return fn
 
 
@@ -204,7 +204,7 @@ _markers = itertools.count(1)
 
 def test_open_server_the_event_carries_the_action_the_item_and_the_unread_count(tmp_path):
     cli = server(tmp_path)
-    with TestClient(cli.app) as client, client.websocket_connect("/ws/v1/qcli/events") as ws:
+    with TestClient(cli.app) as client, client.websocket_connect("/ws/v1/qd/events") as ws:
         assert json.loads(ws.receive_text())["type"] == "connected"
         n = client.portal.call(cli.notifications.notify, note("ws", severity="warning"))
         [created] = notification_events(client, cli, ws)
@@ -236,8 +236,8 @@ def test_protected_server_each_socket_gets_its_own_unread_count_and_a_user_witho
             assert res.status_code == 201, res.text
             return res.json()["ticket"]
 
-        with client.websocket_connect(f"/ws/v1/qcli/events?ticket={ticket(tokens['admin'])}") as admin_ws, \
-                client.websocket_connect(f"/ws/v1/qcli/events?ticket={ticket(tokens['plain'])}") as plain_ws:
+        with client.websocket_connect(f"/ws/v1/qd/events?ticket={ticket(tokens['admin'])}") as admin_ws, \
+                client.websocket_connect(f"/ws/v1/qd/events?ticket={ticket(tokens['plain'])}") as plain_ws:
             admin_ws.receive_text()
             plain_ws.receive_text()
             client.portal.call(cli.notifications.notify, note("public"))
@@ -323,7 +323,7 @@ def test_the_mcp_tool_lists_the_callers_notifications(tmp_path):
     cli = server(tmp_path, mcp=True)
     cli.notifications.notify(note("mcp", title="From MCP"))
     with TestClient(cli.app) as client:
-        res = client.post("/api/qcli/mcp", json={
+        res = client.post("/api/qd/mcp", json={
             "jsonrpc": "2.0", "id": 1, "method": "tools/call",
             "params": {"name": "notifications_list", "arguments": {"unread": True}},
         })
@@ -332,7 +332,7 @@ def test_the_mcp_tool_lists_the_callers_notifications(tmp_path):
         assert result["isError"] is False
         assert result["structuredContent"]["unreadCount"] == 1
         assert [(i["key"], i["title"]) for i in result["structuredContent"]["items"]] == [("mcp", "From MCP")]
-        listed = client.post("/api/qcli/mcp", json={"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})
+        listed = client.post("/api/qd/mcp", json={"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})
         tool = next(t for t in listed.json()["result"]["tools"] if t["name"] == "notifications_list")
         assert tool["annotations"] == {"readOnlyHint": True}
 
@@ -348,38 +348,38 @@ def test_no_mcp_tool_without_mcp(tmp_path):
 def test_warns_while_allow_anonymous_admin_is_on_and_resolves_it_once_off(tmp_path):
     data_dir = str(tmp_path / "sec")
     opened = server(tmp_path, data_dir=data_dir, allow_anonymous_admin=True)
-    warning = opened.notifications.get(CliNotificationKeys.ANONYMOUS_ADMIN)
+    warning = opened.notifications.get(QdNotificationKeys.ANONYMOUS_ADMIN)
     assert (warning["kind"], warning["severity"], warning["requiredPermission"], warning["link"]) == (
         "security", "warning", "admin:access", "/config",
     )
     assert warning["title"] == "Anyone can administer this server"
     closed = server(tmp_path, data_dir=data_dir)
-    assert closed.notifications.get(CliNotificationKeys.ANONYMOUS_ADMIN) is None
+    assert closed.notifications.get(QdNotificationKeys.ANONYMOUS_ADMIN) is None
 
 
 def test_says_when_a_restart_is_required_and_resolves_it_when_nothing_waits(tmp_path):
     cli = server(tmp_path)
     cli.restart.mark_required("config:cors.cors.mode", "config", "CORS: Mode changed")
-    n = cli.notifications.get(CliNotificationKeys.RESTART_REQUIRED)
+    n = cli.notifications.get(QdNotificationKeys.RESTART_REQUIRED)
     assert (n["kind"], n["severity"], n["message"], n["data"], n["link"]) == (
         "restart", "warning", "CORS: Mode changed", {"pending": ["config:cors.cors.mode"]}, "/",
     )
     assert n["title"] == "Restart required: 1 change waits for a restart"
     cli.restart.mark_required("x", "test", "Another")
-    n = cli.notifications.get(CliNotificationKeys.RESTART_REQUIRED)
+    n = cli.notifications.get(QdNotificationKeys.RESTART_REQUIRED)
     assert n["title"] == "Restart required: 2 changes wait for a restart"
     assert n["message"] == "CORS: Mode changed\nAnother"
     cli.restart.clear_required("config:cors.cors.mode")
     cli.restart.clear_required("x")
-    assert cli.notifications.get(CliNotificationKeys.RESTART_REQUIRED) is None
+    assert cli.notifications.get(QdNotificationKeys.RESTART_REQUIRED) is None
 
 
 def test_a_restarted_server_nothing_pending_resolves_the_restart_notification_it_kept(tmp_path):
     data_dir = str(tmp_path / "restart")
     first = server(tmp_path, data_dir=data_dir)
     first.restart.mark_required("x", "test", "Pending")
-    assert first.notifications.get(CliNotificationKeys.RESTART_REQUIRED) is not None
-    assert server(tmp_path, data_dir=data_dir).notifications.get(CliNotificationKeys.RESTART_REQUIRED) is None
+    assert first.notifications.get(QdNotificationKeys.RESTART_REQUIRED) is not None
+    assert server(tmp_path, data_dir=data_dir).notifications.get(QdNotificationKeys.RESTART_REQUIRED) is None
 
 
 def test_reports_plugins_that_failed_or_need_configuration_and_resolves_them_once_they_load(tmp_path):

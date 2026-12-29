@@ -11,8 +11,8 @@ async def test_tasks_has_deleted_at_and_mentions_holds_id_task_id_comment_id_use
         def columns(table: str) -> list[str]:
             return [r[1] for r in ts.db.execute(f"PRAGMA table_info({table})")]
 
-        assert "DeletedAt" in columns("QcliTasksTasks")
-        assert {"Id", "TaskId", "CommentId", "UserId", "ById", "At", "ReadAt"} <= set(columns("QcliTasksMentions"))
-        assert "ActorId" not in columns("QcliTasksMentions")
+        assert "DeletedAt" in columns("QdTasksTasks")
+        assert {"Id", "TaskId", "CommentId", "UserId", "ById", "At", "ReadAt"} <= set(columns("QdTasksMentions"))
+        assert "ActorId" not in columns("QdTasksMentions")
     finally:
         await ts.close()

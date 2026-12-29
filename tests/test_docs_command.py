@@ -9,13 +9,13 @@ from typing import Callable
 
 from fastapi.testclient import TestClient
 
-from qodalis_cli import create_cli_server
-from qodalis_cli_docs import CliDocsBuilder
+from qodalis_server import create_qd_server
+from qodalis_server_docs import QdDocsBuilder
 
 from .command_helpers import add_users, protect, run_command, sub_permissions
 
 
-def with_pages(b: CliDocsBuilder) -> CliDocsBuilder:
+def with_pages(b: QdDocsBuilder) -> QdDocsBuilder:
     return (
         b.add_page("intro", "---\ntitle: Welcome to {{name}}\norder: 1\n---\nWrite to {{support}}. API at {{baseUrl}}/api.")
         .add_page("auth", "---\ntitle: Authentication\norder: 2\n---\n# Sign in\n\nUse a token.")
@@ -24,16 +24,16 @@ def with_pages(b: CliDocsBuilder) -> CliDocsBuilder:
     )
 
 
-def start(configure: Callable[[CliDocsBuilder], object] = with_pages):
-    builder = CliDocsBuilder().set_name("RateBell API").set_variable("support", "help@ratebell.app")
+def start(configure: Callable[[QdDocsBuilder], object] = with_pages):
+    builder = QdDocsBuilder().set_name("RateBell API").set_variable("support", "help@ratebell.app")
     configure(builder)
-    result = create_cli_server()
+    result = create_qd_server()
     result.mount_plugin(builder.build())
     return result
 
 
 class Cli:
-    def __init__(self, configure: Callable[[CliDocsBuilder], object] = with_pages) -> None:
+    def __init__(self, configure: Callable[[QdDocsBuilder], object] = with_pages) -> None:
         self.result = start(configure)
         self.client = TestClient(self.result.app)
 

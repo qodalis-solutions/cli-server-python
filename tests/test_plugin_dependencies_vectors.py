@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from qodalis_cli_server_abstractions import (
+from qodalis_server_abstractions import (
     blocking_plugin_dependencies,
     compare_plugin_versions,
     is_valid_plugin_version_range,
@@ -107,9 +107,9 @@ def test_normalizes_declarations_the_entry_wins_per_field_the_before_form_as_a_s
 
 
 def test_normalizes_the_python_names_of_an_entry_info():
-    from qodalis_cli_server_abstractions import CliPluginEntryInfo
+    from qodalis_server_abstractions import QdPluginEntryInfo
 
-    info = CliPluginEntryInfo(id="store", package="acme-store", requires_capability=["messaging.email"], provides=["shop"])
+    info = QdPluginEntryInfo(id="store", package="acme-store", requires_capability=["messaging.email"], provides=["shop"])
     d = normalize_plugin_dependencies({"requiresCapability": ["other"], "requires": {"a": "*"}}, info)
     assert d == {"requires": {"a": "*"}, "optional": {}, "requiresCapability": ["messaging.email"], "provides": ["shop"]}
 
@@ -147,7 +147,7 @@ def test_describes_the_problems_in_one_line():
 
 
 def test_derives_the_id_of_a_host_package():
-    assert plugin_id_of_package("@qodalis/cli-server-plugin-users") == "users"
-    assert plugin_id_of_package("qodalis-cli-server-plugin-users-postgres") == "users-postgres"
-    assert plugin_id_of_package("Qodalis.Cli.Plugin.Users.Postgres") == "users-postgres"
+    assert plugin_id_of_package("@qodalis/server-plugin-users") == "users"
+    assert plugin_id_of_package("qodalis-server-plugin-users-postgres") == "users-postgres"
+    assert plugin_id_of_package("Qodalis.Server.Plugin.Users.Postgres") == "users-postgres"
     assert plugin_id_of_package("@acme/billing") == "billing"

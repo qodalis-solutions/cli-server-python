@@ -12,14 +12,14 @@ from typing import Any
 
 import pytest
 
-from qodalis_cli.services.cli_event_bus import CliEventBus
-from qodalis_cli_reports import CliReportsBuilder, MemoryReportsStore, ReportError
-from qodalis_cli_reports.service import schedule_job_id
+from qodalis_server.services.qd_event_bus import QdEventBus
+from qodalis_server_reports import QdReportsBuilder, MemoryReportsStore, ReportError
+from qodalis_server_reports.service import schedule_job_id
 
 from .messaging_helpers import FakeProvider, build as build_messaging
 from .reports_schedule_helpers import FILES, FakeScheduler, Harness, schedule_body, sales_report, start
 
-BASE = "https://qcli.test"
+BASE = "https://qd.test"
 
 
 @pytest.fixture
@@ -126,9 +126,9 @@ class TestApi:
 
 class TestRealScheduler:
     async def test_the_jobs_of_the_jobs_plugin_follow_the_schedule(self, harnesses):
-        from qodalis_cli_jobs import CliJobsBuilder
+        from qodalis_server_jobs import QdJobsBuilder
 
-        jobs = CliJobsBuilder().build()
+        jobs = QdJobsBuilder().build()
         h = await harnesses(scheduler=False, configure=lambda b, _h: b.use_jobs(jobs.scheduler))
         await jobs.scheduler.start()
         try:
@@ -208,7 +208,7 @@ class TestRuns:
         report = sales_report(id="mix", title="Mix")
         report["datasets"].append({"id": "bad", "source": {"provider": "code", "source": "mix.bad"}})
 
-        def configure(b: CliReportsBuilder, _h: Harness) -> None:
+        def configure(b: QdReportsBuilder, _h: Harness) -> None:
             def bad(_p: Any, _c: Any) -> Any:
                 raise RuntimeError("one dataset down")
 
@@ -327,7 +327,7 @@ class TestMessagingDelivery:
         assert list(sent.attachments or []) == []
         import re
 
-        links = re.findall(rf"{re.escape(BASE)}/api/qcli/reports/files/\S+", sent.text)
+        links = re.findall(rf"{re.escape(BASE)}/api/qd/reports/files/\S+", sent.text)
         assert len(links) == 2
         assert (await h.client.get(link_path(links[0]))).status_code == 200
 
@@ -337,7 +337,7 @@ class TestMessagingDelivery:
         await h.scheduler.run(schedule_job_id(s["id"]))
         await service.tick()
         sent = p.sent[0]
-        assert list(sent.attachments or []) == [] and sent.text.count(f"{BASE}/api/qcli/reports/files/") == 2
+        assert list(sent.attachments or []) == [] and sent.text.count(f"{BASE}/api/qd/reports/files/") == 2
 
     async def test_user_recipients_go_to_the_user_one_send_each_and_addresses_in_one_send(self, harnesses):
         provider = FakeProvider("p1")
@@ -404,17 +404,17 @@ class TestMessagingDelivery:
         assert len([r for r in caplog.records if "publicBaseUrl" in r.getMessage()]) == 1
 
     async def test_the_capture_provider_keeps_the_attachments(self, harnesses):
-        from qodalis_cli_messaging import CliMessagingBuilder
+        from qodalis_server_messaging import QdMessagingBuilder
 
         from .test_messaging_store import make_store
 
-        plugin = CliMessagingBuilder().use_store(make_store("memory")).tick_seconds(0).discover_provider_packages(False).dev_provider("capture").build()
+        plugin = QdMessagingBuilder().use_store(make_store("memory")).tick_seconds(0).discover_provider_packages(False).dev_provider("capture").build()
         await plugin.start()
         h = await harnesses(messaging=plugin.service)
         s = (await h.api("post", "/sales/schedules", schedule_body(delivery={"kind": "messaging", "channel": "email", "to": ["ana@example.com"], "attach": True}))).json()
         await h.scheduler.run(schedule_job_id(s["id"]))
         await plugin.service.tick()
-        from qodalis_cli_messaging.service import SYSTEM_CALLER
+        from qodalis_server_messaging.service import SYSTEM_CALLER
 
         items = (await plugin.service.list_capture(SYSTEM_CALLER))["items"]
         assert len(items) == 1
@@ -424,10 +424,10 @@ class TestMessagingDelivery:
 class TestSplitApiAndWorker:
     async def test_only_the_process_with_background_work_registers_the_jobs_and_it_reloads_on_the_event(self, harnesses):
         store = MemoryReportsStore()
-        bus = CliEventBus()
+        bus = QdEventBus()
         h = await harnesses(configure=lambda b, _h: b.use_store(store).background(False).set_event_bus(bus))
         worker_scheduler = FakeScheduler()
-        worker = CliReportsBuilder().use_store(store).use_jobs(worker_scheduler).set_console_dir(False).set_event_bus(bus).build()
+        worker = QdReportsBuilder().use_store(store).use_jobs(worker_scheduler).set_console_dir(False).set_event_bus(bus).build()
         await worker.start()
         worker.service.attach_event_bus(bus)
         try:
@@ -454,7 +454,7 @@ class TestSplitApiAndWorker:
         h = await harnesses(configure=lambda b, _h: b.use_store(store).background(False))
         s = (await h.api("post", "/sales/schedules", schedule_body())).json()
         scheduler = FakeScheduler()
-        worker = CliReportsBuilder().use_store(store).use_jobs(scheduler).set_console_dir(False).build()
+        worker = QdReportsBuilder().use_store(store).use_jobs(scheduler).set_console_dir(False).build()
         try:
             await worker.start()
             for _ in range(50):
@@ -467,7 +467,7 @@ class TestSplitApiAndWorker:
 
     async def test_without_background_no_cleanup_runs_and_no_event_is_followed(self, harnesses):
         store = MemoryReportsStore()
-        bus = CliEventBus()
+        bus = QdEventBus()
         h = await harnesses(configure=lambda b, _h: b.use_store(store).background(False))
         h.service.attach_event_bus(bus)
         assert bus._handlers == []  # type: ignore[attr-defined]
@@ -479,7 +479,7 @@ class TestSplitApiAndWorker:
         assert (await h.api("get", "/sales/runs")).json()["total"] == 1  # nobody cleaned it up
 
     async def test_attach_event_bus_replaces_the_previous_subscription_and_dispose_drops_it(self, harnesses):
-        bus = CliEventBus()
+        bus = QdEventBus()
         h = await harnesses()
         h.service.attach_event_bus(bus)
         h.service.attach_event_bus(bus)

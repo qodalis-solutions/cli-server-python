@@ -14,9 +14,9 @@ from typing import Any, Iterator, Optional
 from fastapi import APIRouter
 from fastapi.testclient import TestClient
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli_flows import SYSTEM_CALLER, CliFlowsBuilder
-from qodalis_cli_server_abstractions import FlowEventTriggerSpec, FlowEventWaitSpec, FlowStepType, FlowStepWait
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server_flows import SYSTEM_CALLER, QdFlowsBuilder
+from qodalis_server_abstractions import FlowEventTriggerSpec, FlowEventWaitSpec, FlowStepType, FlowStepWait
 
 from .tasks_api_helpers import _memoize_distributions
 from .test_flows_plugin_extension import Plugin, World
@@ -62,9 +62,9 @@ def demo_steps(seen: dict[str, Any]) -> list[FlowStepType]:
 
 @contextmanager
 def start(settings: Optional[dict[str, Any]] = None, clock: Any = None) -> Iterator[World]:
-    cli = create_cli_server(CliServerOptions(allow_anonymous_admin=True))
+    cli = create_qd_server(QdServerOptions(allow_anonymous_admin=True))
     seen: dict[str, Any] = {"accepted": [], "resolved": 0, "boom": False}
-    builder = CliFlowsBuilder().use_memory().set_console_dir(False)
+    builder = QdFlowsBuilder().use_memory().set_console_dir(False)
     if settings:
         builder.set_settings(lambda: settings)
     if clock is not None:
@@ -137,7 +137,7 @@ def test_events_subscribers_lists_the_flows_with_a_plugin_trigger_like_the_event
     with start() as w:
         flow_id = publish(w, "watch", {"type": "trigger.demo", "config": {"project": "P"}})
         w.until(lambda: len(w.flows.triggers.index.plugin_triggers()) == 1)
-        res = w.client.get("/api/v1/qcli/events/subscribers")
+        res = w.client.get("/api/v1/qd/events/subscribers")
         assert res.status_code == 200, res.text
         body = res.json()
         items = body["items"] if isinstance(body, dict) else body
@@ -187,7 +187,7 @@ def test_fail_event_waits_ends_every_parked_wait_of_the_flow_in_pages_beyond_100
     import copy
     import uuid
 
-    from qodalis_cli_flows.store import PageRequest
+    from qodalis_server_flows.store import PageRequest
 
     with start({"maxParallelRuns": 20, "workerIntervalMs": 50}) as w:
         flow = w.run(w.flows.service.create(SYSTEM_CALLER, {"name": "many-hold", "definition": {"schema": 1, "limits": {"maxConcurrentRuns": 100, "overlap": "queue", "maxQueued": 1000}, "nodes": [
@@ -251,9 +251,9 @@ def test_it_is_shown_by_get_flows_and_get_flows_id():
         w.until(lambda: len(w.flows.triggers.index.match("demo:changed")) == 1)
         w.publish_event("demo:changed", {"project": "P"})
         read_error(w, flow_id)
-        one = w.client.get(f"/api/v1/qcli/flows/{flow_id}")
+        one = w.client.get(f"/api/v1/qd/flows/{flow_id}")
         assert one.status_code == 200 and one.json()["lastTriggerError"]["code"] == "forbidden"
-        listed = w.client.get("/api/v1/qcli/flows").json()["items"]
+        listed = w.client.get("/api/v1/qd/flows").json()["items"]
         assert next(f for f in listed if f["name"] == "shown")["lastTriggerError"]["code"] == "forbidden"
 
 

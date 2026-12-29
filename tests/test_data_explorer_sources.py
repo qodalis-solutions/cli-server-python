@@ -1,6 +1,6 @@
 """The live data explorer registry and the manager of stored sources (design 3.1 to 3.3): created, changed and deleted at run time, error states, policy, usage.
 
-Ported from cli-server-node ``src/__tests__/data-explorer-sources.test.ts``."""
+Ported from server-node ``src/__tests__/data-explorer-sources.test.ts``."""
 
 from __future__ import annotations
 
@@ -11,8 +11,8 @@ import stat
 import pytest
 import pytest_asyncio
 
-from qodalis_cli_server_abstractions import InMemoryConfigStore
-from qodalis_cli_server_abstractions.data_explorer_sources import DataExplorerSourceError, DataExplorerSourceRecord
+from qodalis_server_abstractions import InMemoryConfigStore
+from qodalis_server_abstractions.data_explorer_sources import DataExplorerSourceError, DataExplorerSourceRecord
 
 from .data_explorer_sources_helpers import DE, PASSWORD, Calls, FakeProvider, boot, cleanup, fake_type, new_folder, rig, stop_server
 
@@ -198,13 +198,13 @@ async def test_the_policy_force_read_only_max_rows_cap_applies_to_stored_sources
 
 
 async def test_usage_the_connection_lists_its_sources_in_used_by_and_a_delete_without_force_names_them(made):
-    from qodalis_cli_server_abstractions.connections import CliConnectionError
+    from qodalis_server_abstractions.connections import QdConnectionError
 
     r = await start(made)
     await r.db("c1")
     await r.manager.create({"name": "u1", "connection": "c1"})
     assert any(u.kind == "source" and u.source == "u1" for u in r.connections.used_by("c1"))
-    with pytest.raises(CliConnectionError) as caught:
+    with pytest.raises(QdConnectionError) as caught:
         await r.connections.delete("c1")
     assert caught.value.code == "in_use"
 
@@ -224,9 +224,9 @@ async def test_test_opens_a_provider_and_runs_its_check_a_failing_one_answers_ok
         raise RuntimeError(f"login failed for app with {PASSWORD} at postgres://app:{quote(PASSWORD, safe='')}@db.example.com:5432/app")
 
     bad = await start(made, types=lambda c: [fake_type(c, connection_types=["postgres"], check=failing)])
-    from qodalis_cli_server_abstractions.connections import CliConnectionInput
+    from qodalis_server_abstractions.connections import QdConnectionInput
 
-    await bad.connections.create(CliConnectionInput(name="pg", type="postgres", settings={"host": "db.example.com", "database": "app", "username": "app", "password": PASSWORD}))
+    await bad.connections.create(QdConnectionInput(name="pg", type="postgres", settings={"host": "db.example.com", "database": "app", "username": "app", "password": PASSWORD}))
     outcome = await bad.manager.test({"connection": "pg"})
     assert outcome.ok is False
     text = str(outcome.to_json())
@@ -287,7 +287,7 @@ async def test_stored_sources_are_listed_in_error_when_no_source_type_is_registe
 
 
 async def test_a_source_a_plugin_adds_from_its_own_settings_is_listed_with_origin_plugin_and_cannot_be_changed(made):
-    from qodalis_cli_server_abstractions import CliPluginEntryInfo, DataExplorerProviderOptions
+    from qodalis_server_abstractions import QdPluginEntryInfo, DataExplorerProviderOptions
 
     calls = Calls()
 
@@ -295,7 +295,7 @@ async def test_a_source_a_plugin_adds_from_its_own_settings_is_listed_with_origi
         context.builder.add_data_explorer_provider(FakeProvider(calls, "legacy"), DataExplorerProviderOptions(name="legacy", description="Old"))
         return None
 
-    create_plugin.plugin = CliPluginEntryInfo(id="old-provider", package="acme-old-provider")
+    create_plugin.plugin = QdPluginEntryInfo(id="old-provider", package="acme-old-provider")
     create_plugin.order = 70
     Entry = create_plugin
 
@@ -317,7 +317,7 @@ async def test_a_source_a_plugin_adds_from_its_own_settings_is_listed_with_origi
 async def test_the_settings_store_backed_store_keeps_records_under_item_name_and_refuses_a_stale_version():
     from datetime import datetime, timezone
 
-    from qodalis_cli_data_explorer.sources.config_store import ConfigStoreDataExplorerSourceStore
+    from qodalis_server_data_explorer.sources.config_store import ConfigStoreDataExplorerSourceStore
 
     store = ConfigStoreDataExplorerSourceStore(InMemoryConfigStore())
     now = datetime.now(timezone.utc).isoformat()
@@ -337,7 +337,7 @@ async def test_the_settings_store_backed_store_keeps_records_under_item_name_and
 async def test_the_json_file_keeps_nodes_shape_and_moves_a_corrupt_file_aside(tmp_path):
     import json
 
-    from qodalis_cli_data_explorer.sources.json_store import JsonFileDataExplorerSourceStore
+    from qodalis_server_data_explorer.sources.json_store import JsonFileDataExplorerSourceStore
 
     file = tmp_path / "data-explorer" / "sources.json"
     store = JsonFileDataExplorerSourceStore(str(file))

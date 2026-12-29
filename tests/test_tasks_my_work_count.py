@@ -12,7 +12,7 @@ from unittest.mock import ANY
 
 import pytest
 
-from qodalis_cli_tasks.service import TasksService
+from qodalis_server_tasks.service import TasksService
 
 from .tasks_api_helpers import expect, make_project, make_task, match, world
 

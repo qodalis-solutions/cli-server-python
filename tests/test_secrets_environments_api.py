@@ -1,4 +1,4 @@
-"""``?env=`` on the routes of the secrets API (spec 1b.6) and the environment of a server (the option ``environment``, ``QCLI_ENVIRONMENT``)."""
+"""``?env=`` on the routes of the secrets API (spec 1b.6) and the environment of a server (the option ``environment``, ``QD_ENVIRONMENT``)."""
 
 from __future__ import annotations
 
@@ -6,8 +6,8 @@ import json
 
 import pytest
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli_server_abstractions import CliSecretPut
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server_abstractions import QdSecretPut
 
 from .command_helpers import V1
 from .secrets_helpers import rig
@@ -25,31 +25,31 @@ class Api:
 
 
 class TestTheServer:
-    def test_its_environment_comes_from_the_option_or_qcli_environment_the_option_wins_a_wrong_name_stops_the_start(self, tmp_path, monkeypatch):
-        monkeypatch.delenv("QCLI_ENVIRONMENT", raising=False)
+    def test_its_environment_comes_from_the_option_or_qd_environment_the_option_wins_a_wrong_name_stops_the_start(self, tmp_path, monkeypatch):
+        monkeypatch.delenv("QD_ENVIRONMENT", raising=False)
         from fastapi.testclient import TestClient
 
-        a = create_cli_server(CliServerOptions(data_dir=str(tmp_path / "a2"), environment="prod"))
+        a = create_qd_server(QdServerOptions(data_dir=str(tmp_path / "a2"), environment="prod"))
         with TestClient(a.app) as client:
             client.portal.call(lambda: a.builder.secrets.set("db", "base-value-1111"))
-            client.portal.call(lambda: a.builder.secrets.put("db@prod", CliSecretPut(value="prod-value-1111")))
+            client.portal.call(lambda: a.builder.secrets.put("db@prod", QdSecretPut(value="prod-value-1111")))
             assert a.builder.secrets.get_sync("db") == "prod-value-1111"
             assert a.builder.plugin_services.get("flows.secrets").get("db") == "prod-value-1111"
             assert a.builder.secrets.environment == "prod"
-        monkeypatch.setenv("QCLI_ENVIRONMENT", "dev")
-        b = create_cli_server(CliServerOptions(data_dir=str(tmp_path / "b")))
+        monkeypatch.setenv("QD_ENVIRONMENT", "dev")
+        b = create_qd_server(QdServerOptions(data_dir=str(tmp_path / "b")))
         with TestClient(b.app) as client:
             client.portal.call(lambda: b.builder.secrets.set("db", "base-value-1111"))
-            client.portal.call(lambda: b.builder.secrets.put("db@dev", CliSecretPut(value="dev-value-11111")))
+            client.portal.call(lambda: b.builder.secrets.put("db@dev", QdSecretPut(value="dev-value-11111")))
             assert b.builder.secrets.get_sync("db") == "dev-value-11111"
-        c = create_cli_server(CliServerOptions(data_dir=str(tmp_path / "c"), environment="prod"))
+        c = create_qd_server(QdServerOptions(data_dir=str(tmp_path / "c"), environment="prod"))
         with TestClient(c.app):
             assert c.builder.secrets.environment == "prod"
-        monkeypatch.setenv("QCLI_ENVIRONMENT", "Not Valid")
-        with pytest.raises(Exception, match="QCLI_ENVIRONMENT"):
-            create_cli_server(CliServerOptions(data_dir=str(tmp_path / "d")))
+        monkeypatch.setenv("QD_ENVIRONMENT", "Not Valid")
+        with pytest.raises(Exception, match="QD_ENVIRONMENT"):
+            create_qd_server(QdServerOptions(data_dir=str(tmp_path / "d")))
         with pytest.raises(Exception, match="environment"):
-            create_cli_server(CliServerOptions(data_dir=str(tmp_path / "e"), environment="Bad Name"))
+            create_qd_server(QdServerOptions(data_dir=str(tmp_path / "e"), environment="Bad Name"))
 
     def test_env_on_the_routes_put_get_versions_reveal_restore_rotate_activity_list_delete_unknown_or_malformed_environments_are_400_a_missing_base_is_409(self, tmp_path):
         with rig(str(tmp_path), USERS) as parts:

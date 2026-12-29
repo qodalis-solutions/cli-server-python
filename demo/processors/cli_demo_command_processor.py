@@ -1,13 +1,13 @@
 """``demo output [--prompt]``: one of every output v2 block with fixed data, the same in the Node, Python and .NET
 servers, so their streams can be compared byte for byte (``tests/fixtures/output-v2.expected.jsonl`` and
-``output-v1.expected.jsonl``, copied from cli-server-node's demo). ``--prompt`` asks one confirm before the actions
+``output-v1.expected.jsonl``, copied from server-node's demo). ``--prompt`` asks one confirm before the actions
 (flag ``yes``)."""
 
 from __future__ import annotations
 
 import time
 
-from qodalis_cli import (
+from qodalis_server import (
     CliCommandExample,
     CliCommandParameterDescriptor,
     CliCommandProcessor,
@@ -108,7 +108,7 @@ class CliDemoOutputCommandProcessor(CliCommandProcessor):
 demo_event_bus: dict = {"current": None}
 
 
-class CliDemoFailEventProcessor(CliCommandProcessor):
+class QdDemoFailEventProcessor(CliCommandProcessor):
     """``demo fail-event``: publishes ``demo:fail``; the group ``demo.always-fails`` always fails on it, so after its attempts it is a dead letter."""
 
     @property
@@ -128,7 +128,7 @@ class CliDemoFailEventProcessor(CliCommandProcessor):
         return 0
 
 
-class CliDemoOrderProcessor(CliCommandProcessor):
+class QdDemoOrderProcessor(CliCommandProcessor):
     """``demo order``: publishes ``demo:order-placed``, which only holders of ``demo:read`` receive."""
 
     @property
@@ -161,7 +161,7 @@ class CliDemoCommandProcessor(CliCommandProcessor):
 
     @property
     def processors(self) -> list[ICliCommandProcessor]:
-        return [CliDemoOutputCommandProcessor(), CliDemoFailEventProcessor(), CliDemoOrderProcessor()]
+        return [CliDemoOutputCommandProcessor(), QdDemoFailEventProcessor(), QdDemoOrderProcessor()]
 
     async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int | None:
         out.text("Usage: demo output [--prompt] | demo fail-event | demo order")

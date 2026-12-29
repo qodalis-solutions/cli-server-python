@@ -12,12 +12,12 @@ from typing import Any, Callable, Optional
 
 from fastapi.testclient import TestClient
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli_docker import CliDockerBuilder, CliDockerPlugin, DockerSettings
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server_docker import QdDockerBuilder, QdDockerPlugin, DockerSettings
 
 from .docker_fake_engine import FIXTURE_NOW, FakeEngine
 
-DOCKER = "/api/v1/qcli/docker"
+DOCKER = "/api/v1/qd/docker"
 FIXTURES_DIR = os.path.join(os.path.dirname(__file__), "..", "plugins", "docker", "fixtures")
 #: The fake compose CLI of the fixtures (a shell script that records its calls).
 FAKE_COMPOSE = os.path.realpath(os.path.join(FIXTURES_DIR, "compose", "fake-compose.sh"))
@@ -37,7 +37,7 @@ class DockerHarness:
     cli: Any
     client: TestClient
     engine: FakeEngine
-    plugin: CliDockerPlugin
+    plugin: QdDockerPlugin
     settings: DockerSettings
     audit: list[dict[str, Any]] = field(default_factory=list)
     events: list[Any] = field(default_factory=list)
@@ -138,7 +138,7 @@ def start_docker(
         return f"{suffixes['n']:06x}"
 
     builder = (
-        CliDockerBuilder()
+        QdDockerBuilder()
         .set_settings(lambda: values)
         .set_console_dir(False)
         .set_testing(**{"stats_gap_seconds": 0, "now": lambda: FIXTURE_NOW, "new_id": new_id, "suffix": suffix, "progress_tick_seconds": 0, "sampler": False, **(testing or {})})
@@ -159,7 +159,7 @@ def start_docker(
 
         builder.set_audit(record)
     plugin = builder.build()
-    cli = create_cli_server(CliServerOptions(mcp=True if mcp else None))
+    cli = create_qd_server(QdServerOptions(mcp=True if mcp else None))
 
     async def collect(event: Any) -> None:
         events.append(event)

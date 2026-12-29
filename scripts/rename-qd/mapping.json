@@ -1,0 +1,23 @@
+{
+  "comment": "The rename rules of scripts/rename-qd/codemod.py (Python server). Longest match first; case preserved (QCLI->QD, Qcli->Qd, qcli->qd).",
+  "packages": {
+    "qodalis-cli-server-plugin-<x>": "qodalis-server-plugin-<x>",
+    "qodalis-cli-server-abstractions": "qodalis-server-abstractions",
+    "qodalis-cli-server": "qodalis-server",
+    "qodalis_cli_server_abstractions": "qodalis_server_abstractions",
+    "qodalis_cli_<x>": "qodalis_server_<x>",
+    "qodalis_cli": "qodalis_server",
+    "cli-server-(python|node|dotnet)": "server-\\1",
+    "@qodalis/cli-server-portal": "@qodalis/server-portal"
+  },
+  "text": {"QCLI": "QD", "Qcli": "Qd", "qcli": "qd"},
+  "identifiers": {
+    "ICli<Word>": "IQd<Word>",
+    "Cli<Word>": "Qd<Word>",
+    "cli_ / _cli_ segments": "qd_",
+    "CLI_ segments": "QD_",
+    "kept": "names holding Command, Processor, Module or Output, plus the explicit list in kept-identifiers.txt and the snake names with those segments"
+  },
+  "frozen": "frozen-strings.txt",
+  "removed": "the dashboard aliases (removed-identifiers.txt)"
+}

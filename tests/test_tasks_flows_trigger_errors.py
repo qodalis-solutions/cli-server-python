@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from qodalis_cli_flows import SYSTEM_CALLER
-from qodalis_cli_tasks.console_page import TASKS_CONSOLE_PAGE
+from qodalis_server_flows import SYSTEM_CALLER
+from qodalis_server_tasks.console_page import TASKS_CONSOLE_PAGE
 
 from .tasks_api_helpers import match
 from .tasks_flows_helpers import ORDERS, both

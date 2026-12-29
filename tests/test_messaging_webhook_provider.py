@@ -9,8 +9,8 @@ import socket
 import httpx
 import pytest
 
-from qodalis_cli_messaging import OutboundMessage, ProviderDeps, ProviderError, WEBHOOK_PROVIDER_TYPE
-from qodalis_cli_messaging.model import ProviderSettingsError, utcnow
+from qodalis_server_messaging import OutboundMessage, ProviderDeps, ProviderError, WEBHOOK_PROVIDER_TYPE
+from qodalis_server_messaging.model import ProviderSettingsError, utcnow
 
 
 def provider(handler, allow_private=False, url="https://hooks.example.com/x", secret="s3cr3t"):
@@ -31,7 +31,7 @@ async def test_posts_signed_json(monkeypatch):
     seen = {}
 
     def handler(request):
-        seen["body"], seen["sig"] = request.content, request.headers["x-qcli-signature"]
+        seen["body"], seen["sig"] = request.content, request.headers["x-qd-signature"]
         return httpx.Response(200, headers={"x-message-id": "ext-1"})
 
     result = await provider(handler).send(MSG)

@@ -10,7 +10,7 @@
     { "name": "IPv6 host", "input": "http://u:p@[::1]:2375/x?k=v", "shown": "http://[::1]:2375/x" },
     { "name": "unix socket", "input": "unix:///var/run/docker.sock", "shown": "unix:///var/run/docker.sock" },
     { "name": "ssh with user", "input": "ssh://user@host", "shown": "ssh://host" },
-    { "name": "database connection string", "input": "postgres://app:pw@db.internal:5432/qcli?sslmode=require&password=x", "shown": "postgres://db.internal:5432/qcli" },
+    { "name": "database connection string", "input": "postgres://app:pw@db.internal:5432/qd?sslmode=require&password=x", "shown": "postgres://db.internal:5432/qd" },
     { "name": "unparsable value", "input": "not a url, user:pw@host", "shown": "configured" },
     { "name": "scheme-less host with credentials", "input": "user:pw@host:5432", "shown": "configured" },
     { "name": "empty value", "input": "", "shown": "configured" }

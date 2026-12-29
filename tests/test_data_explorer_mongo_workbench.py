@@ -28,8 +28,8 @@ from bson.timestamp import Timestamp  # noqa: E402
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "plugins", "data-explorer-mongo"))
 
-import qodalis_cli_data_explorer_mongo.mongo_provider as mp  # noqa: E402
-from qodalis_cli_data_explorer_mongo.mongo_support import (  # noqa: E402
+import qodalis_server_data_explorer_mongo.mongo_provider as mp  # noqa: E402
+from qodalis_server_data_explorer_mongo.mongo_support import (  # noqa: E402
     bson_type_of,
     compact_json,
     describe_index,
@@ -38,7 +38,7 @@ from qodalis_cli_data_explorer_mongo.mongo_support import (  # noqa: E402
     to_driver_value,
     to_plain_value,
 )
-from qodalis_cli_server_abstractions import (  # noqa: E402
+from qodalis_server_abstractions import (  # noqa: E402
     DataExplorerExecutionContext,
     DataExplorerLanguage,
     DataExplorerOperationContext,
@@ -265,7 +265,7 @@ class TestExecute:
         assert ("limit", 4) in log and log.count(("pull",)) == 4
         find = next(e for e in log if e[0] == "find")
         # every call carries the time bound and a comment, so a cancel can find the operation
-        assert find[2]["max_time_ms"] == 4000 and str(find[2]["comment"]).startswith("qcli-data-explorer-")
+        assert find[2]["max_time_ms"] == 4000 and str(find[2]["comment"]).startswith("qd-data-explorer-")
         assert result.rows[0]["_id"] == "64b7f0c2a1b2c3d4e5f60718" and result.rows[0]["n"] == 0 and clients[0].closed
 
     async def test_a_count_and_an_aggregate_carry_the_bound_too(self, clients: list[FakeClient]) -> None:

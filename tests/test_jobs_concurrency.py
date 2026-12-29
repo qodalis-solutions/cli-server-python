@@ -11,30 +11,30 @@ import pytest
 from croniter import croniter
 from fastapi.testclient import TestClient
 
-from qodalis_cli import CliEvent, CliEventBus, create_cli_server
-from qodalis_cli_jobs import (
-    CliJobScheduler,
-    CliJobsBuilder,
+from qodalis_server import QdEvent, QdEventBus, create_qd_server
+from qodalis_server_jobs import (
+    QdJobScheduler,
+    QdJobsBuilder,
     InMemoryJobStorageProvider,
     InvalidOperationError,
 )
-from qodalis_cli_jobs.cli_job_scheduler import INTERRUPTED_ERROR
-from qodalis_cli_server_abstractions.jobs import (
-    CliJobOptions,
-    ICliJob,
+from qodalis_server_jobs.qd_job_scheduler import INTERRUPTED_ERROR
+from qodalis_server_abstractions.jobs import (
+    QdJobOptions,
+    IQdJob,
     JobExecution,
     JobLogEntry,
     JobState,
 )
 
-JOBS = "/api/v1/qcli/jobs"
+JOBS = "/api/v1/qd/jobs"
 
 
 def now() -> datetime.datetime:
     return datetime.datetime.now(datetime.UTC)
 
 
-class GateJob(ICliJob):
+class GateJob(IQdJob):
     """Runs until ``open()`` or until its run is cancelled; counts its runs.
     With ``fail_first``, the first attempt fails at once."""
 
@@ -63,7 +63,7 @@ class GateJob(ICliJob):
             self.running -= 1
 
 
-class IgnoringJob(ICliJob):
+class IgnoringJob(IQdJob):
     """Ignores its cancellation: run ``i`` ends only on ``release(i)``."""
 
     def __init__(self) -> None:
@@ -117,20 +117,20 @@ def storage() -> InMemoryJobStorageProvider:
 
 @pytest.fixture()
 async def scheduler(storage: InMemoryJobStorageProvider):
-    scheduler = CliJobScheduler(storage)
+    scheduler = QdJobScheduler(storage)
     yield scheduler
     await scheduler.stop()
     await settle()
 
 
-def _register(scheduler: CliJobScheduler, job: ICliJob, **options: Any) -> Any:
+def _register(scheduler: QdJobScheduler, job: IQdJob, **options: Any) -> Any:
     options.setdefault("interval", "1h")
-    job_id = scheduler.register(job, CliJobOptions(name="job", **options))
+    job_id = scheduler.register(job, QdJobOptions(name="job", **options))
     scheduler._running = True  # started, without the start-up timers
     return scheduler.jobs[job_id]
 
 
-async def _due_runs(scheduler: CliJobScheduler, reg: Any, count: int) -> None:
+async def _due_runs(scheduler: QdJobScheduler, reg: Any, count: int) -> None:
     """``count`` timer ticks and ``count`` triggers at the same moment."""
     await asyncio.gather(
         *(scheduler._timer_fire(reg, 0) for _ in range(count)),
@@ -198,7 +198,7 @@ class TestMaxConcurrentRuns:
         with pytest.raises(ValueError):
             await scheduler.update_options(reg.id, max_concurrent_runs=value)
         with pytest.raises(ValueError):
-            scheduler.register(GateJob(), CliJobOptions(name="bad", max_concurrent_runs=value))
+            scheduler.register(GateJob(), QdJobOptions(name="bad", max_concurrent_runs=value))
 
 
 # =========================================================================
@@ -224,8 +224,8 @@ class TestRetries:
         assert job.started == 1
 
     async def test_active_runs_counts_the_slot_while_waiting_for_a_retry(self, scheduler):
-        from qodalis_cli_jobs.cli_job_scheduler import job_matches_state
-        from qodalis_cli_jobs.cli_jobs_controller import _job_dto
+        from qodalis_server_jobs.qd_job_scheduler import job_matches_state
+        from qodalis_server_jobs.qd_jobs_controller import _job_dto
 
         job = GateJob(fail_first=True)
         reg = _register(scheduler, job, max_retries=1, retry_delay="1h", retry_strategy="fixed")
@@ -245,9 +245,9 @@ class TestRetries:
 def test_job_dto_active_runs_falls_back_to_the_running_ids():
     from types import SimpleNamespace
 
-    from qodalis_cli_jobs.cli_jobs_controller import _job_dto
+    from qodalis_server_jobs.qd_jobs_controller import _job_dto
 
-    options = CliJobOptions(name="x", interval="1h")
+    options = QdJobOptions(name="x", interval="1h")
     reg = SimpleNamespace(
         id="x", options=options, status="active", next_run_at=None, last_run_at=None, last_run_status=None,
         last_run_duration=None, running_execution_ids=["e1"], active_runs=0, current_execution_id="e1", queued=False,
@@ -338,7 +338,7 @@ class TestOverlapPolicies:
 # =========================================================================
 
 
-class CountingJob(ICliJob):
+class CountingJob(IQdJob):
     def __init__(self) -> None:
         self.calls = 0
 
@@ -351,9 +351,9 @@ class TestRunOnStart:
         recent, due, never = CountingJob(), CountingJob(), CountingJob()
         await storage.save_job_state("recent", JobState(last_run_at=now() - datetime.timedelta(minutes=5)))
         await storage.save_job_state("due", JobState(last_run_at=now() - datetime.timedelta(hours=2)))
-        scheduler.register(recent, CliJobOptions(name="recent", interval="1h", run_on_start=True))
-        scheduler.register(due, CliJobOptions(name="due", interval="1h", run_on_start=True))
-        scheduler.register(never, CliJobOptions(name="never", interval="1h", run_on_start=True))
+        scheduler.register(recent, QdJobOptions(name="recent", interval="1h", run_on_start=True))
+        scheduler.register(due, QdJobOptions(name="due", interval="1h", run_on_start=True))
+        scheduler.register(never, QdJobOptions(name="never", interval="1h", run_on_start=True))
         await scheduler.start()
         await until(lambda: due.calls == 1 and never.calls == 1)
         await settle()
@@ -367,7 +367,7 @@ class TestRunOnStart:
         await storage.save_job_state("recent", JobState(last_run_at=now()))
         await storage.save_job_state("missed", JobState(last_run_at=now() - datetime.timedelta(days=2)))
         for name, job in (("recent", recent), ("missed", missed), ("never", never)):
-            scheduler.register(job, CliJobOptions(name=name, schedule="0 3 * * *", run_on_start=True))
+            scheduler.register(job, QdJobOptions(name=name, schedule="0 3 * * *", run_on_start=True))
         await scheduler.start()
         await until(lambda: missed.calls == 1 and never.calls == 1)
         await settle()
@@ -376,8 +376,8 @@ class TestRunOnStart:
     async def test_job_without_schedule_runs_on_every_start(self, storage):
         job = CountingJob()
         for _ in range(2):
-            scheduler = CliJobScheduler(storage)
-            scheduler.register(job, CliJobOptions(name="manual", run_on_start=True))
+            scheduler = QdJobScheduler(storage)
+            scheduler.register(job, QdJobOptions(name="manual", run_on_start=True))
             await scheduler.start()
             await until(lambda: scheduler.jobs["manual"].last_run_status == "completed")
             await scheduler.stop()
@@ -386,9 +386,9 @@ class TestRunOnStart:
     async def test_job_registered_after_start_honours_run_on_start(self, scheduler):
         await scheduler.start()
         eager, lazy, cron = CountingJob(), CountingJob(), CountingJob()
-        scheduler.register(eager, CliJobOptions(name="eager", interval="1h", run_on_start=True))
-        scheduler.register(lazy, CliJobOptions(name="lazy", interval="1h"))
-        scheduler.register(cron, CliJobOptions(name="cron", schedule="0 3 * * *", run_on_start=True))
+        scheduler.register(eager, QdJobOptions(name="eager", interval="1h", run_on_start=True))
+        scheduler.register(lazy, QdJobOptions(name="lazy", interval="1h"))
+        scheduler.register(cron, QdJobOptions(name="cron", schedule="0 3 * * *", run_on_start=True))
         await until(lambda: eager.calls == 1 and cron.calls == 1)
         await settle()
         assert (eager.calls, lazy.calls, cron.calls) == (1, 0, 1)
@@ -397,7 +397,7 @@ class TestRunOnStart:
 
     async def test_run_on_start_takes_a_slot(self, scheduler, storage):
         job = GateJob()
-        scheduler.register(job, CliJobOptions(name="manual", run_on_start=True))
+        scheduler.register(job, QdJobOptions(name="manual", run_on_start=True))
         await scheduler.start()
         await until(lambda: job.running == 1)
         with pytest.raises(InvalidOperationError):
@@ -435,11 +435,11 @@ class TestInterruptedRuns:
         await storage.save_execution(JobExecution(id="c", job_id="job", status="completed", started_at=started))
         await storage.save_execution(JobExecution(id="other", job_id="unknown", status="running"))
 
-        bus = CliEventBus()
-        events: list[CliEvent] = []
+        bus = QdEventBus()
+        events: list[QdEvent] = []
         bus.subscribe("*", events.append)
-        scheduler = CliJobScheduler(storage, event_bus=bus)
-        scheduler.register(CountingJob(), CliJobOptions(name="job", interval="1h"))
+        scheduler = QdJobScheduler(storage, event_bus=bus)
+        scheduler.register(CountingJob(), QdJobOptions(name="job", interval="1h"))
         await scheduler.start()
         try:
             a = await storage.get_execution("a")
@@ -461,9 +461,9 @@ class TestInterruptedRuns:
 
 class TestApi:
     def test_job_info_update_and_queued(self):
-        result = create_cli_server()
+        result = create_qd_server()
         job = GateJob()
-        jobs = CliJobsBuilder().add_job(job, CliJobOptions(id="gate", overlap_policy="queue")).build()
+        jobs = QdJobsBuilder().add_job(job, QdJobOptions(id="gate", overlap_policy="queue")).build()
         result.mount_plugin(jobs)
         reg = jobs.scheduler.jobs["gate"]
         with TestClient(result.app) as c:
@@ -491,7 +491,7 @@ class TestApi:
             assert info["activeRuns"] == 1
             assert c.get(JOBS).json()[0]["maxConcurrentRuns"] == 1
 
-            events: list[CliEvent] = []
+            events: list[QdEvent] = []
             result.event_bus.subscribe("job:updated", events.append)
             assert c.put(f"{JOBS}/gate", json={"maxConcurrentRuns": 2}).status_code == 200
             assert [e.data for e in events] == [{"jobId": "gate"}]
@@ -505,13 +505,13 @@ class TestApi:
             c.portal.call(_open, job)
 
     def test_mcp_info_and_queued_trigger(self):
-        result = create_cli_server(__import__("qodalis_cli").CliServerOptions(mcp=True))
+        result = create_qd_server(__import__("qodalis_server").QdServerOptions(mcp=True))
         job = GateJob()
-        jobs = CliJobsBuilder().add_job(job, CliJobOptions(id="gate", overlap_policy="queue")).build()
+        jobs = QdJobsBuilder().add_job(job, QdJobOptions(id="gate", overlap_policy="queue")).build()
         result.mount_plugin(jobs)
 
         def call(c: TestClient, name: str) -> dict:
-            res = c.post("/api/qcli/mcp", json={
+            res = c.post("/api/qd/mcp", json={
                 "jsonrpc": "2.0", "id": 1, "method": "tools/call",
                 "params": {"name": name, "arguments": {"id": "gate"}},
             })
@@ -537,7 +537,7 @@ async def _open(job: GateJob) -> None:
 # =========================================================================
 
 
-class StubbornJob(ICliJob):
+class StubbornJob(IQdJob):
     """Ignores its cancellation: only the timeout ends it."""
 
     def __init__(self) -> None:
@@ -549,11 +549,11 @@ class StubbornJob(ICliJob):
 
 
 class TestCancelVersusTimeout:
-    def _scheduler(self, storage: InMemoryJobStorageProvider) -> tuple[CliJobScheduler, list[CliEvent]]:
-        bus = CliEventBus()
-        events: list[CliEvent] = []
+    def _scheduler(self, storage: InMemoryJobStorageProvider) -> tuple[QdJobScheduler, list[QdEvent]]:
+        bus = QdEventBus()
+        events: list[QdEvent] = []
         bus.subscribe("job:*", events.append)
-        return CliJobScheduler(storage, event_bus=bus), events
+        return QdJobScheduler(storage, event_bus=bus), events
 
     @pytest.mark.parametrize("how", ["cancel", "stop", "overlap"])
     async def test_a_manual_cancel_is_cancelled_not_timed_out(self, storage, how: str):

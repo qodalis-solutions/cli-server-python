@@ -4,9 +4,9 @@ import os
 import platform
 import time
 
-from qodalis_cli import CliCommandProcessor, CliProcessCommand
-from qodalis_cli import CliCommandExample
-from qodalis_cli_server_abstractions import CliOutput
+from qodalis_server import CliCommandProcessor, CliProcessCommand
+from qodalis_server import CliCommandExample
+from qodalis_server_abstractions import CliOutput
 
 _start_time = time.time()
 

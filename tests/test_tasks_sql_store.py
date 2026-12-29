@@ -10,8 +10,8 @@ from typing import Any
 
 import pytest
 
-from qodalis_cli_tasks.sql_store import TASKS_MIGRATION_SOURCE, TASKS_TABLES, SqlTasksStore, like_escape, table_names, tasks_migrations
-from qodalis_cli_tasks.store import StatusGoneError
+from qodalis_server_tasks.sql_store import TASKS_MIGRATION_SOURCE, TASKS_TABLES, SqlTasksStore, like_escape, table_names, tasks_migrations
+from qodalis_server_tasks.store import StatusGoneError
 
 from .tasks_helpers import at, change, close_db, new_task, open_store, paging, seed, sqlite_adapter
 
@@ -38,7 +38,7 @@ async def test_sizes_source_and_source_ref_for_the_utf16_units_of_their_code_poi
     first = (await _migrations(tasks_migrations()))[0]
     db = _Recorder("mssql")
     await first.up(db)
-    tasks = next(s for s in db.ddl if s.startswith("CREATE TABLE") and "QcliTasksTasks" in s)
+    tasks = next(s for s in db.ddl if s.startswith("CREATE TABLE") and "QdTasksTasks" in s)
     source = re.search(r"\[Source\] nvarchar\((\d+)\)", tasks)
     source_ref = re.search(r"\[SourceRef\] nvarchar\((\d+)\)", tasks)
     assert source and int(source.group(1)) >= 128
@@ -51,7 +51,7 @@ async def test_ranks_are_compared_by_code_unit_on_every_dialect():
     for dialect, collation in expect.items():
         db = _Recorder(dialect)
         await first.up(db)
-        tasks = next(s for s in db.ddl if s.startswith("CREATE TABLE") and "QcliTasksTasks" in s)
+        tasks = next(s for s in db.ddl if s.startswith("CREATE TABLE") and "QdTasksTasks" in s)
         rank = re.search(r"(?:\[|\"|`)Rank(?:\]|\"|`) ([^,]*?) NOT NULL", tasks)
         assert rank and collation in rank.group(1), dialect
 
@@ -61,8 +61,8 @@ def test_escapes_the_escape_character_percent_underscore_and_bracket():
 
 
 def test_names_the_tables_with_the_prefix_and_the_migration_source():
-    assert TASKS_MIGRATION_SOURCE == "qcli-tasks"
-    assert table_names() == {base: f"QcliTasks{base}" for base in TASKS_TABLES}
+    assert TASKS_MIGRATION_SOURCE == "qd-tasks"
+    assert table_names() == {base: f"QdTasks{base}" for base in TASKS_TABLES}
     assert table_names("X")["Projects"] == "XTasksProjects"
     assert set(TASKS_TABLES) == {"Projects", "Members", "Statuses", "Labels", "Tasks", "Assignees", "TaskLabels", "Comments", "Activity", "Watchers", "Mentions", "ReminderRuns"}
 
@@ -88,15 +88,15 @@ async def test_creates_the_indexes_that_are_missing_when_a_migration_runs_again(
     first = (await _migrations(tasks_migrations()))[0]
 
     def names() -> list[str]:
-        return sorted(r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE '%QcliTasks%'").fetchall())
+        return sorted(r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE '%QdTasks%'").fetchall())
 
     async with connection.session() as session:
         await first.up(session)
     everything = names()
-    assert "UX_QcliTasksTasks_ProjectId_Number" in everything
-    db.execute("DROP INDEX UX_QcliTasksTasks_ProjectId_Number")
-    db.execute("DROP INDEX IX_QcliTasksMentions_TaskId")
-    assert "UX_QcliTasksTasks_ProjectId_Number" not in names()
+    assert "UX_QdTasksTasks_ProjectId_Number" in everything
+    db.execute("DROP INDEX UX_QdTasksTasks_ProjectId_Number")
+    db.execute("DROP INDEX IX_QdTasksMentions_TaskId")
+    assert "UX_QdTasksTasks_ProjectId_Number" not in names()
     async with connection.session() as session:
         await first.up(session)
     assert names() == everything
@@ -108,7 +108,7 @@ async def test_migration_2_creates_the_reminder_runs_and_the_history_lists_both(
     rows = opened.store.connection.inner
     async with rows.session() as session:
         tables = {r["name"] for r in await session.query("SELECT name FROM sqlite_master WHERE type = 'table'")}
-    assert "QcliTasksReminderRuns" in tables and "QcliTasksTasks" in tables
+    assert "QdTasksReminderRuns" in tables and "QdTasksTasks" in tables
     migrations = await _migrations(tasks_migrations())
     assert [m.id for m in migrations] == ["1", "2", "3"]
     await opened.close()

@@ -6,12 +6,12 @@ import asyncio
 
 import pytest
 
-from qodalis_cli import CliEventBus
-from qodalis_cli_jobs import CliJobScheduler, InMemoryJobStorageProvider, InvalidOperationError
-from qodalis_cli_server_abstractions.jobs import CliJobOptions, ICliJob, JobExecutionQuery
+from qodalis_server import QdEventBus
+from qodalis_server_jobs import QdJobScheduler, InMemoryJobStorageProvider, InvalidOperationError
+from qodalis_server_abstractions.jobs import QdJobOptions, IQdJob, JobExecutionQuery
 
 
-class Quick(ICliJob):
+class Quick(IQdJob):
     def __init__(self, fail: bool = False) -> None:
         self.fail, self.runs = fail, 0
 
@@ -32,9 +32,9 @@ async def until(check, seconds: float = 5) -> None:
 @pytest.mark.asyncio
 @pytest.mark.parametrize("event_type,fail", [("job:completed", False), ("job:failed", True)])
 async def test_a_handler_that_triggers_the_job_again_is_never_skipped_10_times_a_chain_of_events_is_cut_at_16_hops(event_type: str, fail: bool) -> None:
-    scheduler = CliJobScheduler(InMemoryJobStorageProvider(), event_bus=(bus := CliEventBus()))
+    scheduler = QdJobScheduler(InMemoryJobStorageProvider(), event_bus=(bus := QdEventBus()))
     job = Quick(fail)
-    scheduler.register(job, CliJobOptions(id="j", name="j", max_retries=0, interval="1h"))
+    scheduler.register(job, QdJobOptions(id="j", name="j", max_retries=0, interval="1h"))
     await scheduler.start()
     state = {"again": 0, "skipped": 0}
 
@@ -58,9 +58,9 @@ async def test_a_handler_that_triggers_the_job_again_is_never_skipped_10_times_a
 
 @pytest.mark.asyncio
 async def test_a_waiter_that_sees_the_run_finished_and_triggers_again_is_never_skipped_50_times() -> None:
-    scheduler = CliJobScheduler(InMemoryJobStorageProvider())
+    scheduler = QdJobScheduler(InMemoryJobStorageProvider())
     job = Quick()
-    scheduler.register(job, CliJobOptions(id="j", name="j", max_retries=0, interval="1h"))
+    scheduler.register(job, QdJobOptions(id="j", name="j", max_retries=0, interval="1h"))
     await scheduler.start()
     skipped = 0
     try:

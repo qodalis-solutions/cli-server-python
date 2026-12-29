@@ -48,10 +48,10 @@ def until(what: str, seconds: float, log: list, done) -> Any:
 
 
 def test_the_demo_process_starts_with_every_source_loaded_without_an_error_and_runs_the_hello_flow_to_completion():
-    work = tempfile.mkdtemp(prefix="qcli-demo-proc-")
+    work = tempfile.mkdtemp(prefix="qd-demo-proc-")
     port = free_port()
-    env = {**os.environ, "PORT": str(port), "HOST": "127.0.0.1", "QCLI_DEMO_DB": os.path.join(work, "demo.sqlite"), "QCLI_DEMO_CONFIG": os.path.join(work, "config.json"),
-           "QCLI_DEMO_SQLITE": os.path.join(work, "demo.db"), "QCLI_ALLOWED_HOSTS": "localhost"}
+    env = {**os.environ, "PORT": str(port), "HOST": "127.0.0.1", "QD_DEMO_DB": os.path.join(work, "demo.sqlite"), "QD_DEMO_CONFIG": os.path.join(work, "config.json"),
+           "QD_DEMO_SQLITE": os.path.join(work, "demo.db"), "QD_ALLOWED_HOSTS": "localhost"}
     out = open(os.path.join(work, "out.log"), "w+")
     child = subprocess.Popen([sys.executable, os.path.join(ROOT, "demo", "main.py")], cwd=os.path.join(ROOT, "demo"), env=env, stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
     log: list[str] = []
@@ -62,7 +62,7 @@ def test_the_demo_process_starts_with_every_source_loaded_without_an_error_and_r
         log[:] = [out.read()]
 
     try:
-        base = f"http://localhost:{port}/api/v1/qcli"
+        base = f"http://localhost:{port}/api/v1/qd"
 
         def login() -> Optional[str]:
             status, body = call(base, "/auth/login", method="POST", body={"username": "root", "password": "root"})

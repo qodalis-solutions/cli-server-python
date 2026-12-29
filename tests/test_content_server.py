@@ -12,25 +12,25 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from qodalis_cli import CliMcpOptions, CliServerOptions, create_cli_server
-from qodalis_cli_content import CliContentBuilder
-from qodalis_cli_databases import CliDatabasesBuilder, CliMigrationDatabaseOptions, sqlite_connection
-from qodalis_cli_jobs import CliJobsBuilder
+from qodalis_server import QdMcpOptions, QdServerOptions, create_qd_server
+from qodalis_server_content import QdContentBuilder
+from qodalis_server_databases import QdDatabasesBuilder, QdMigrationDatabaseOptions, sqlite_connection
+from qodalis_server_jobs import QdJobsBuilder
 
 from .command_helpers import add_users, protect, run_command, sub_permissions
 from .content_helpers import ADMIN, PUBLIC, Clock, Feeds
 
 RSS = "https://ecb.example/feed.xml"
-MCP = "/api/qcli/mcp"
+MCP = "/api/qd/mcp"
 
 
 def server(*, jobs: bool = True, jobs_first: bool = True, protected: bool = False, mcp: Any = True, sources: bool = True, db: bool = False, clock: Clock | None = None):
-    result = create_cli_server(CliServerOptions(mcp=mcp))
+    result = create_qd_server(QdServerOptions(mcp=mcp))
     users = protect(result) if protected else None
     feeds = Feeds({RSS: "rss.xml"})
-    builder = CliContentBuilder().set_fetcher(feeds).set_clock((clock or Clock()).now)
+    builder = QdContentBuilder().set_fetcher(feeds).set_clock((clock or Clock()).now)
     if db:
-        databases = CliDatabasesBuilder().add_database("main", CliMigrationDatabaseOptions(
+        databases = QdDatabasesBuilder().add_database("main", QdMigrationDatabaseOptions(
             sqlite_connection(sqlite3.connect(":memory:", check_same_thread=False)))).build()
         result.mount_plugin(databases)
         builder.use_database(databases, "main")
@@ -38,10 +38,10 @@ def server(*, jobs: bool = True, jobs_first: bool = True, protected: bool = Fals
         builder.add_source(id="ecb", name="ECB", feed_url=RSS, interval_minutes=15, require_approval=True, terms={"currencies": ["EUR"]})
     plugin = builder.build()
     if jobs and jobs_first:
-        result.mount_plugin(CliJobsBuilder().build())
+        result.mount_plugin(QdJobsBuilder().build())
     result.mount_plugin(plugin)
     if jobs and not jobs_first:
-        result.mount_plugin(CliJobsBuilder().build())
+        result.mount_plugin(QdJobsBuilder().build())
     return result, plugin, users, feeds
 
 
@@ -50,11 +50,11 @@ def test_mounting_registers_routes_module_permissions_and_the_capabilities_filte
     with TestClient(result.app) as client:
         assert client.get(f"{ADMIN}/stats").status_code == 200
         assert client.get(f"{PUBLIC}/articles").json() == {"items": [], "total": 0}
-        assert client.get("/api/qcli/capabilities").json()["jobs"]["filters"] == ["search", "status", "tag", "group", "runStatus", "jobState"]
+        assert client.get("/api/qd/capabilities").json()["jobs"]["filters"] == ["search", "status", "tag", "group", "runStatus", "jobState"]
     assert result.registry.find_processor("content") is not None
     names = {p.name for p in result.builder.permissions.all()}
     assert {"content:read", "content:write", "content:publish", "content:sources", "comments:moderate", "content:admin"} <= names
-    assert PUBLIC in result.cli_route_prefixes and f"{PUBLIC}/*" in result.public_cli_routes
+    assert PUBLIC in result.qd_route_prefixes and f"{PUBLIC}/*" in result.public_qd_routes
     assert [p.path for p in result.route_permissions if p.path.startswith(ADMIN)][0] == ADMIN
 
 
@@ -62,19 +62,19 @@ def test_jobs_scheduled_publishing_and_one_import_job_per_source():
     clock = Clock()
     result, plugin, _, feeds = server(clock=clock)
     with TestClient(result.app) as client:
-        jobs = {j["id"]: j for j in client.get("/api/v1/qcli/jobs").json()}
+        jobs = {j["id"]: j for j in client.get("/api/v1/qd/jobs").json()}
         # The first request prepared the plugin: code sources are upserted and their jobs registered
         client.get(f"{ADMIN}/stats")
-        jobs = {j["id"]: j for j in client.get("/api/v1/qcli/jobs").json()}
+        jobs = {j["id"]: j for j in client.get("/api/v1/qd/jobs").json()}
         assert {"content-publish-scheduled", "content-import:ecb"} <= set(jobs)
         assert jobs["content-publish-scheduled"]["interval"] == "1m" and jobs["content-import:ecb"]["interval"] == "15m"
         assert jobs["content-import:ecb"]["group"] == "content" and "import" in jobs["content-import:ecb"]["tags"]
         source = client.get(f"{ADMIN}/sources/ecb").json()
         assert source["intervalMinutes"] == 15 and source["requireApproval"] is True and source["terms"] == {"currencies": ["EUR"]}
         # Triggering the job imports, with the counts as the run's properties
-        assert client.post("/api/v1/qcli/jobs/content-import:ecb/trigger").status_code == 200
+        assert client.post("/api/v1/qd/jobs/content-import:ecb/trigger").status_code == 200
         for _ in range(50):
-            runs = client.get("/api/v1/qcli/jobs/executions", params={"job": "content-import:ecb"}).json()["items"]
+            runs = client.get("/api/v1/qd/jobs/executions", params={"job": "content-import:ecb"}).json()["items"]
             if runs and runs[0]["status"] != "running":
                 break
             client.portal.call(asyncio.sleep, 0.05)
@@ -83,7 +83,7 @@ def test_jobs_scheduled_publishing_and_one_import_job_per_source():
         # Scheduled publishing is a job too
         a = client.post(f"{ADMIN}/articles", json={"kind": "article", "title": "Soon", "status": "scheduled", "publishAt": "2026-12-14T10:30:00Z"}).json()
         clock.advance(hours=1)
-        assert client.post("/api/v1/qcli/jobs/content-publish-scheduled/trigger").status_code == 200
+        assert client.post("/api/v1/qd/jobs/content-publish-scheduled/trigger").status_code == 200
         for _ in range(50):
             if client.get(f"{ADMIN}/articles/{a['id']}").json()["status"] == "published":
                 break
@@ -91,19 +91,19 @@ def test_jobs_scheduled_publishing_and_one_import_job_per_source():
         assert client.get(f"{ADMIN}/articles/{a['id']}").json()["status"] == "published"
         # A source made later gets its job, a deleted one is removed
         client.post(f"{ADMIN}/sources", json={"id": "late", "name": "Late", "feedUrl": RSS, "intervalMinutes": 30})
-        ids = {j["id"]: j for j in client.get("/api/v1/qcli/jobs").json()}
+        ids = {j["id"]: j for j in client.get("/api/v1/qd/jobs").json()}
         assert ids["content-import:late"]["interval"] == "30m"
         client.put(f"{ADMIN}/sources/late", json={"intervalMinutes": 45})
-        assert {j["id"]: j for j in client.get("/api/v1/qcli/jobs").json()}["content-import:late"]["interval"] == "45m"
+        assert {j["id"]: j for j in client.get("/api/v1/qd/jobs").json()}["content-import:late"]["interval"] == "45m"
         client.delete(f"{ADMIN}/sources/late")
-        assert "content-import:late" not in {j["id"] for j in client.get("/api/v1/qcli/jobs").json()}
+        assert "content-import:late" not in {j["id"] for j in client.get("/api/v1/qd/jobs").json()}
 
 
 def test_the_jobs_plugin_mounted_after_the_content_plugin_gets_the_jobs_too():
     result, _, _, _ = server(jobs_first=False)
     with TestClient(result.app) as client:
         client.get(f"{ADMIN}/stats")
-        ids = {j["id"] for j in client.get("/api/v1/qcli/jobs").json()}
+        ids = {j["id"] for j in client.get("/api/v1/qd/jobs").json()}
         assert {"content-publish-scheduled", "content-import:ecb"} <= ids
 
 
@@ -116,8 +116,8 @@ def test_sources_in_code_win_for_the_fields_they_set_and_keep_the_last_fetch():
         assert fetched_at
     # A new server on the same store, the host now has the source in code
     store = plugin.service.store
-    result2 = create_cli_server()
-    again = CliContentBuilder().use_store(store).set_fetcher(Feeds({RSS: "rss.xml"})).add_source(id="ecb", name="From code", feed_url=RSS, allow_images=True).build()
+    result2 = create_qd_server()
+    again = QdContentBuilder().use_store(store).set_fetcher(Feeds({RSS: "rss.xml"})).add_source(id="ecb", name="From code", feed_url=RSS, allow_images=True).build()
     result2.mount_plugin(again)
     with TestClient(result2.app) as client:
         source = client.get(f"{ADMIN}/sources/ecb").json()
@@ -136,9 +136,9 @@ def test_database_store_through_the_databases_plugin_on_a_server():
     result, plugin, _, _ = server(db=True)
     with TestClient(result.app) as client:
         assert client.post(f"{ADMIN}/sources/ecb/fetch").json()["added"] == 2
-        listing = client.get("/api/v1/qcli/databases/main/migrations").json()
+        listing = client.get("/api/v1/qd/databases/main/migrations").json()
         states = [(m["source"], m["status"]) for m in (listing if isinstance(listing, list) else listing["migrations"])]
-        assert ("qcli-content", "applied") in states
+        assert ("qd-content", "applied") in states
 
 
 # -- commands ---------------------------------------------------------------------------------------------------------
@@ -259,7 +259,7 @@ def test_mcp_tools_listed_with_read_only_hints_and_permissions():
 
 
 def test_mcp_read_only_mode_leaves_the_changing_tools_out():
-    result, _, _, _ = server(mcp=CliMcpOptions(read_only=True))
+    result, _, _, _ = server(mcp=QdMcpOptions(read_only=True))
     with TestClient(result.app) as client:
         tools = Rpc(client).tools()
         assert set(READING) <= set(tools) and not set(MUTATING) & set(tools)

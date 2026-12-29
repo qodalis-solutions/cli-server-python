@@ -4,10 +4,10 @@ import asyncio
 import inspect
 from typing import Any
 
-from qodalis_cli_server_abstractions import CliCollectingOutput, CliProcessCommand
+from qodalis_server_abstractions import CliCollectingOutput, CliProcessCommand
 
-from qodalis_cli_aws import AwsModule
-from qodalis_cli_aws.processors.sqs_processor import _SqsListProcessor
+from qodalis_server_aws import AwsModule
+from qodalis_server_aws.processors.sqs_processor import _SqsListProcessor
 
 
 def _walk(processor: Any, path: str = "") -> list[tuple[str, Any]]:

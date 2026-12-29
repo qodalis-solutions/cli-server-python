@@ -11,12 +11,12 @@ for _plugin in ("data-explorer", "data-explorer-sql"):
     if _path not in sys.path:
         sys.path.insert(0, _path)
 
-from qodalis_cli_data_explorer import (  # noqa: E402
+from qodalis_server_data_explorer import (  # noqa: E402
     DataExplorerExecutor,
     DataExplorerRateLimiter,
     DataExplorerRegistry,
 )
-from qodalis_cli_server_abstractions import (  # noqa: E402
+from qodalis_server_abstractions import (  # noqa: E402
     DataExplorerAuditEntry,
     DataExplorerBrowseResult,
     DataExplorerCaller,
@@ -97,7 +97,7 @@ class FullProvider(IDataExplorerProvider):
         return DataExplorerObjectsPage(source="", items=items, total=len(items))
 
     async def describe_object_async(self, obj: DataExplorerObject, context: Any) -> Any:
-        from qodalis_cli_server_abstractions import DataExplorerObjectDetails
+        from qodalis_server_abstractions import DataExplorerObjectDetails
 
         self.calls.append({"op": "describe", "object": obj})
         return DataExplorerObjectDetails(

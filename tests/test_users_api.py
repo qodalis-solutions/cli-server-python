@@ -14,14 +14,14 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
 
-from qodalis_cli_users import (
-    CliUsersBuilder,
-    CliUsersPlugin,
+from qodalis_server_users import (
+    QdUsersBuilder,
+    QdUsersPlugin,
     ExternalAuthResult,
     User,
 )
 
-BASE = "/api/v1/qcli"
+BASE = "/api/v1/qd"
 ROOT_PASS = "admin123"
 
 
@@ -41,7 +41,7 @@ def assert_error(res, status: int, contains: str | None = None) -> None:
 class Api:
     """Thin helper around a TestClient bound to a users plugin."""
 
-    def __init__(self, plugin: CliUsersPlugin, client: TestClient, events: list[dict]) -> None:
+    def __init__(self, plugin: QdUsersPlugin, client: TestClient, events: list[dict]) -> None:
         self.plugin = plugin
         self.client = client
         self.events = events
@@ -106,7 +106,7 @@ class Api:
 
 def _make_api(**builder_opts: Any) -> Api:
     events: list[dict] = []
-    builder = CliUsersBuilder().set_default_admin_password(ROOT_PASS)
+    builder = QdUsersBuilder().set_default_admin_password(ROOT_PASS)
     for name, value in builder_opts.items():
         getattr(builder, f"set_{name}")(value)
     plugin = builder.build(broadcast_fn=lambda msg: events.append(json.loads(msg)))
@@ -116,7 +116,7 @@ def _make_api(**builder_opts: Any) -> Api:
     return Api(plugin, TestClient(app), events)
 
 
-def _include_audit(app: FastAPI, plugin: CliUsersPlugin) -> None:
+def _include_audit(app: FastAPI, plugin: QdUsersPlugin) -> None:
     """The audit API (audit plugin), guarded by the users plugin as when it is
     mounted without server protection."""
     audit = plugin.audit_plugin
@@ -851,8 +851,8 @@ class TestAudit:
         assert api.get("/audit?offset=1&limit=1", admin).json() == entries[1:2]
 
     def test_without_a_limit_the_newest_page_and_never_more_than_the_maximum(self, api: Api, admin: str):
-        from qodalis_cli_audit import DEFAULT_AUDIT_LIMIT
-        from qodalis_cli_users.models import AuditEntry
+        from qodalis_server_audit import DEFAULT_AUDIT_LIMIT
+        from qodalis_server_users.models import AuditEntry
 
         for i in range(DEFAULT_AUDIT_LIMIT + 5):
             asyncio.run(api.plugin.audit_store.log(AuditEntry(event="note", username=f"u{i}", timestamp=i)))
@@ -972,7 +972,7 @@ class TestRouting:
         assert api.delete("/audit", admin).status_code == 204
 
     def test_validation_errors_only_mapped_for_users_routes(self):
-        plugin = CliUsersBuilder().build()
+        plugin = QdUsersBuilder().build()
         app = FastAPI()
 
         class Body(BaseModel):
@@ -1011,7 +1011,7 @@ def _ext_headers(user: str, admin: bool) -> dict[str, str]:
 
 @pytest.fixture()
 def ext() -> TestClient:
-    plugin = CliUsersBuilder().set_auth_adapter(_adapter).build()
+    plugin = QdUsersBuilder().set_auth_adapter(_adapter).build()
     app = FastAPI()
     app.include_router(plugin.router, prefix=plugin.prefix)
     return TestClient(app)
@@ -1072,7 +1072,7 @@ class TestExternalAuthAdapter:
         def adapter(request):
             return ExternalAuthResult(user=shared, is_admin=True)
 
-        plugin = CliUsersBuilder().set_auth_adapter(adapter).build()
+        plugin = QdUsersBuilder().set_auth_adapter(adapter).build()
         app = FastAPI()
         app.include_router(plugin.router, prefix=plugin.prefix)
         client = TestClient(app)
@@ -1084,7 +1084,7 @@ class TestExternalAuthAdapter:
         async def adapter(request):
             return ExternalAuthResult(user=User(id="a", name="async-user", email="a@x.io"), is_admin=True)
 
-        plugin = CliUsersBuilder().set_auth_adapter(adapter).build()
+        plugin = QdUsersBuilder().set_auth_adapter(adapter).build()
         app = FastAPI()
         app.include_router(plugin.router, prefix=plugin.prefix)
         client = TestClient(app)

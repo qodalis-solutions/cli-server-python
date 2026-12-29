@@ -10,17 +10,17 @@ from fastapi import Depends, Request
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from qodalis_cli import CliPermission, CliServerOptions, create_cli_server
+from qodalis_server import QdPermission, QdServerOptions, create_qd_server
 from .demo_processors import CliEchoCommandProcessor
-from qodalis_cli_users import (
+from qodalis_server_users import (
     ApiTokenCreateOptions,
-    CliUsersBuilder,
+    QdUsersBuilder,
     ExternalAuthResult,
     User,
 )
-from qodalis_cli_users.server_protection import is_cli_path
+from qodalis_server_users.server_protection import is_qd_path
 
-BASE = "/api/v1/qcli"
+BASE = "/api/v1/qd"
 ROOT_PASS = "rootpass1"
 HOST_TEXT = "forbidden: host tokens cannot use CLI routes"
 
@@ -41,11 +41,11 @@ CLI_ROUTES: list[tuple[str, str, Any]] = [
     ("GET", BASE + "/link/code/ABCD-EFGH", None),
     ("PUT", BASE + "/users/alice/password", {"password": "newpass123", "currentPassword": "pass1234"}),
     ("GET", BASE + "/commands", None),
-    ("POST", "/api/qcli/execute", {"command": "echo", "value": "hi"}),
+    ("POST", "/api/qd/execute", {"command": "echo", "value": "hi"}),
     ("POST", BASE + "/execute", {"command": "echo", "value": "hi"}),
-    ("GET", "/api/qcli/fs/ls?path=/", None),
+    ("GET", "/api/qd/fs/ls?path=/", None),
     ("GET", BASE + "/jobs", None),
-    ("POST", "/api/qcli/mcp", {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}),
+    ("POST", "/api/qd/mcp", {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}),
 ]
 
 
@@ -99,16 +99,16 @@ def _host_routes(result: Any, users: Any) -> None:
         return {"user": ctx.user.name, "audience": ctx.api_token.audience if ctx.api_token else None}
 
 
-def _make(builder: CliUsersBuilder | None = None, **options: Any) -> tuple[Any, Any]:
+def _make(builder: QdUsersBuilder | None = None, **options: Any) -> tuple[Any, Any]:
     def configure(b):
         b.add_processor(CliEchoCommandProcessor())
         b.add_permissions([
-            CliPermission(name="rates:read", description="Official exchange rates", group="Rates"),
-            CliPermission(name="banks:read", description="Banks and their buy and sell rates", group="Rates"),
+            QdPermission(name="rates:read", description="Official exchange rates", group="Rates"),
+            QdPermission(name="banks:read", description="Banks and their buy and sell rates", group="Rates"),
         ])
 
-    result = create_cli_server(CliServerOptions(configure=configure, mcp=True, **options))
-    users = (builder or CliUsersBuilder()).set_default_admin_password(ROOT_PASS).set_rate_limit(1000).build()
+    result = create_qd_server(QdServerOptions(configure=configure, mcp=True, **options))
+    users = (builder or QdUsersBuilder()).set_default_admin_password(ROOT_PASS).set_rate_limit(1000).build()
     result.mount_plugin(users)
     _host_routes(result, users)
     return result, users
@@ -121,12 +121,12 @@ def srv():
         yield Srv(client, users, result)
 
 
-def test_is_cli_path():
-    for path in ["/api/qcli/execute", "/api/v1/qcli/users", "/api/v2/cli/x", "/ws/qcli/shell",
-                 "/ws/v1/qcli/events", "/api/qcli", "/custom/execute"]:
-        assert is_cli_path(path, ["/custom"]), path
-    for path in ["/api/host/rates", "/api/qclix", "/host/me", "/api/v1/rates", "/customer"]:
-        assert not is_cli_path(path, ["/custom"]), path
+def test_is_qd_path():
+    for path in ["/api/qd/execute", "/api/v1/qd/users", "/api/v2/cli/x", "/ws/qd/shell",
+                 "/ws/v1/qd/events", "/api/qd", "/custom/execute"]:
+        assert is_qd_path(path, ["/custom"]), path
+    for path in ["/api/host/rates", "/api/qdx", "/host/me", "/api/v1/rates", "/customer"]:
+        assert not is_qd_path(path, ["/custom"]), path
 
 
 class TestHostRoutes:
@@ -166,7 +166,7 @@ class TestHostRoutes:
         assert srv.request("GET", "/api/host/rates", created["token"]).status_code == 401
 
 
-class TestCliRoutes:
+class TestQdRoutes:
     @pytest.mark.parametrize("method,path,body", CLI_ROUTES)
     def test_refused(self, srv: Srv, method: str, path: str, body: Any):
         token = srv.token(srv.alice())["token"]
@@ -192,7 +192,7 @@ class TestCliRoutes:
 
     def test_cli_token_still_works(self, srv: Srv):
         token = srv.token(srv.alice(), audience="cli")["token"]
-        assert srv.request("POST", "/api/qcli/execute", token, {"command": "echo", "value": "hi"}).status_code == 200
+        assert srv.request("POST", "/api/qd/execute", token, {"command": "echo", "value": "hi"}).status_code == 200
         assert srv.request("GET", BASE + "/permissions", token).status_code == 200
 
     def test_shell_socket_cannot_be_reached(self, srv: Srv):
@@ -206,13 +206,13 @@ class TestCliRoutes:
         assert ctx.is_host_token
         assert srv.call(srv.users.auth_service.is_context_active, ctx) is False
         ticket, _ = srv.users.auth_service.issue_ticket(ctx)
-        with srv.c.websocket_connect(f"/ws/qcli/events?ticket={ticket}") as ws:
+        with srv.c.websocket_connect(f"/ws/qd/events?ticket={ticket}") as ws:
             with pytest.raises(WebSocketDisconnect) as exc:
                 ws.receive_text()
         assert exc.value.code == 4401
 
     def test_shell_access_refuses_host_contexts(self, srv: Srv):
-        from qodalis_cli_users.shell_access import UsersShellAccess, UsersShellPrincipal
+        from qodalis_server_users.shell_access import UsersShellAccess, UsersShellPrincipal
 
         token = srv.token(srv.alice(["rates:read", "shell:execute"]))["token"]
         ctx = srv.call(srv.users.auth_service.authenticate_token, token)
@@ -223,7 +223,7 @@ class TestCliRoutes:
 
 class TestVariants:
     def test_external_adapter_with_api_tokens(self):
-        builder = CliUsersBuilder().set_auth_adapter(lambda req: None).set_allow_api_tokens()
+        builder = QdUsersBuilder().set_auth_adapter(lambda req: None).set_allow_api_tokens()
         result, users = _make(builder)
         with TestClient(result.app) as client:
             srv = Srv(client, users, result)
@@ -235,14 +235,14 @@ class TestVariants:
                 assert res.json() == {"error": HOST_TEXT}
 
     def test_server_not_protected(self):
-        result, users = _make(CliUsersBuilder().set_protect_server(False))
+        result, users = _make(QdUsersBuilder().set_protect_server(False))
         with TestClient(result.app) as client:
             srv = Srv(client, users, result)
             token = srv.token(srv.alice())["token"]
             # CLI routes are not authenticated, but a host token is still refused.
-            res = srv.request("POST", "/api/qcli/execute", token, {"command": "echo", "value": "hi"})
+            res = srv.request("POST", "/api/qd/execute", token, {"command": "echo", "value": "hi"})
             assert res.status_code == 403 and res.json() == {"error": HOST_TEXT}
-            assert srv.request("POST", "/api/qcli/execute", None, {"command": "echo", "value": "hi"}).status_code == 200
+            assert srv.request("POST", "/api/qd/execute", None, {"command": "echo", "value": "hi"}).status_code == 200
             # The users plugin's routes, and the audit API it guards, still refuse it.
             for path in (BASE + "/users", BASE + "/permissions", BASE + "/audit"):
                 res = srv.request("GET", path, token)
@@ -262,7 +262,7 @@ class _UpperAudienceStore:
     another spelling (a custom store that changed the case)."""
 
     def __new__(cls, audience: str):
-        from qodalis_cli_users import InMemoryApiTokenStore
+        from qodalis_server_users import InMemoryApiTokenStore
 
         class Store(InMemoryApiTokenStore):
             def _out(self, token):
@@ -284,7 +284,7 @@ class _UpperAudienceStore:
 
 @pytest.mark.parametrize("stored", ["HOST", "api", " cli"])
 def test_audience_fails_closed(stored: str):
-    result, users = _make(CliUsersBuilder().set_api_token_store(_UpperAudienceStore(stored)))
+    result, users = _make(QdUsersBuilder().set_api_token_store(_UpperAudienceStore(stored)))
     with TestClient(result.app) as client:
         srv = Srv(client, users, result)
         token = srv.token(srv.alice())["token"]
@@ -297,7 +297,7 @@ def test_audience_fails_closed(stored: str):
 
 
 def test_audience_view_reads_none_and_empty_as_cli():
-    from qodalis_cli_users import ApiToken
+    from qodalis_server_users import ApiToken
 
     for audience, expected in ((None, "cli"), ("", "cli"), ("cli", "cli"), ("host", "host"), ("HOST", "host")):
         token = ApiToken(id="t", audience=audience)
@@ -337,7 +337,7 @@ class TestSockets:
         with TestClient(result.app) as client:
             yield Srv(client, users, result)
 
-    @pytest.mark.parametrize("path", ["/ws/qcli/shell", "/ws/v1/qcli/shell", "/ws/qcli/events", "/ws/v1/qcli/logs"])
+    @pytest.mark.parametrize("path", ["/ws/qd/shell", "/ws/v1/qd/shell", "/ws/qd/events", "/ws/v1/qd/logs"])
     def test_host_token_bearer_closes_4403(self, shell_srv: Srv, path: str):
         token = shell_srv.token(shell_srv.alice(["rates:read", "shell:execute", "logs:read"]))["token"]
         exc = _closed(shell_srv.c, path, _h(token))
@@ -345,25 +345,25 @@ class TestSockets:
 
     def test_cli_token_bearer_still_needs_a_ticket(self, shell_srv: Srv):
         token = shell_srv.token(shell_srv.alice(), audience="cli")["token"]
-        assert _closed(shell_srv.c, "/ws/qcli/events", _h(token)).code == 4401
+        assert _closed(shell_srv.c, "/ws/qd/events", _h(token)).code == 4401
 
     def test_password_change_required_text(self, shell_srv: Srv):
         alice = shell_srv.alice(["shell:execute"])
         session = shell_srv.login("alice", "pass1234")
         ticket = shell_srv.c.post(BASE + "/sessions/ws-ticket", headers=_h(session)).json()["ticket"]
         shell_srv.call(lambda: shell_srv.users.user_store.update_user(alice.id, must_change_password=True))
-        exc = _closed(shell_srv.c, f"/ws/qcli/shell?ticket={ticket}")
+        exc = _closed(shell_srv.c, f"/ws/qd/shell?ticket={ticket}")
         assert (exc.code, exc.reason) == (4403, "password change required")
 
     def test_missing_shell_permission_keeps_forbidden(self, shell_srv: Srv):
         shell_srv.alice(["files:read"])
         session = shell_srv.login("alice", "pass1234")
         ticket = shell_srv.c.post(BASE + "/sessions/ws-ticket", headers=_h(session)).json()["ticket"]
-        exc = _closed(shell_srv.c, f"/ws/qcli/shell?ticket={ticket}")
+        exc = _closed(shell_srv.c, f"/ws/qd/shell?ticket={ticket}")
         assert (exc.code, exc.reason) == (4403, "forbidden")
 
     def test_long_reason_falls_back_to_forbidden(self):
-        from qodalis_cli_users.server_protection import close_reason
+        from qodalis_server_users.server_protection import close_reason
 
         assert close_reason(HOST_TEXT) == HOST_TEXT
         assert close_reason("x" * 123) == "x" * 123
@@ -377,7 +377,7 @@ class TestProtectedServerRoutes:
 
     @pytest.fixture()
     def full(self):
-        from qodalis_cli_admin import AdminBuildDeps, CliAdminBuilder
+        from qodalis_server_admin import AdminBuildDeps, QdAdminBuilder
 
         result, users = _make()
 
@@ -385,7 +385,7 @@ class TestProtectedServerRoutes:
         async def api_rates():
             return {"ok": True}
 
-        admin = CliAdminBuilder().set_users_plugin(users).build(AdminBuildDeps(
+        admin = QdAdminBuilder().set_users_plugin(users).build(AdminBuildDeps(
             registry=result.registry,
             event_socket_manager=result.event_socket_manager,
             builder=result.builder,
@@ -427,9 +427,9 @@ class TestProtectedServerRoutes:
     @pytest.mark.parametrize("method,path,body", [
         ("GET", BASE + "/commands", None),
         ("GET", BASE + "/tokens", None),
-        ("POST", "/api/qcli/mcp", {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}),
-        ("GET", "/qcli/admin/", None),
-        ("GET", "/qcli/admin/index.html", None),
+        ("POST", "/api/qd/mcp", {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}),
+        ("GET", "/qd/admin/", None),
+        ("GET", "/qd/admin/index.html", None),
         ("GET", BASE + "/status", None),
         ("GET", "/plugins/reports/list", None),
     ])
@@ -440,12 +440,12 @@ class TestProtectedServerRoutes:
         assert res.status_code == 403, (path, res.text)
         assert res.json() == {"error": HOST_TEXT}
 
-    def test_mounted_prefixes_are_cli_routes(self, full):
+    def test_mounted_prefixes_are_qd_routes(self, full):
         srv, _ = full
-        prefixes = srv.result.cli_route_prefixes
-        assert "/qcli/admin" in prefixes and "/plugins/reports" in prefixes
+        prefixes = srv.result.qd_route_prefixes
+        assert "/qd/admin" in prefixes and "/plugins/reports" in prefixes
         # Without a bearer the Console's static files stay public.
-        assert srv.request("GET", "/qcli/admin/", None).status_code != 403
+        assert srv.request("GET", "/qd/admin/", None).status_code != 403
 
 
 # =========================================================================
@@ -454,11 +454,11 @@ class TestProtectedServerRoutes:
 # =========================================================================
 
 
-def _with_admin(builder: CliUsersBuilder) -> tuple[Any, Any]:
-    from qodalis_cli_admin import AdminBuildDeps, CliAdminBuilder
+def _with_admin(builder: QdUsersBuilder) -> tuple[Any, Any]:
+    from qodalis_server_admin import AdminBuildDeps, QdAdminBuilder
 
     result, users = _make(builder)
-    admin = CliAdminBuilder().set_users_plugin(users).build(AdminBuildDeps(
+    admin = QdAdminBuilder().set_users_plugin(users).build(AdminBuildDeps(
         registry=result.registry,
         event_socket_manager=result.event_socket_manager,
         builder=result.builder,
@@ -469,8 +469,8 @@ def _with_admin(builder: CliUsersBuilder) -> tuple[Any, Any]:
 
 class TestAdminGuard:
     @pytest.mark.parametrize("builder", [
-        lambda: CliUsersBuilder().set_protect_server(False),
-        lambda: CliUsersBuilder().set_protect_server(False).set_auth_adapter(lambda req: None).set_allow_api_tokens(),
+        lambda: QdUsersBuilder().set_protect_server(False),
+        lambda: QdUsersBuilder().set_protect_server(False).set_auth_adapter(lambda req: None).set_allow_api_tokens(),
     ])
     def test_admin_api_refuses_host_tokens_without_server_protection(self, builder):
         result, users = _with_admin(builder())
@@ -489,10 +489,10 @@ class TestAdminGuard:
         host includes by hand), the admin guard refuses host tokens."""
         from fastapi import FastAPI
 
-        result, users = _make(CliUsersBuilder().set_protect_server(False))
-        from qodalis_cli_admin import AdminBuildDeps, CliAdminBuilder
+        result, users = _make(QdUsersBuilder().set_protect_server(False))
+        from qodalis_server_admin import AdminBuildDeps, QdAdminBuilder
 
-        admin = CliAdminBuilder().set_users_plugin(users).build(AdminBuildDeps(
+        admin = QdAdminBuilder().set_users_plugin(users).build(AdminBuildDeps(
             registry=result.registry,
             event_socket_manager=result.event_socket_manager,
             builder=result.builder,
@@ -508,18 +508,18 @@ class TestAdminGuard:
             assert res.json() == {"detail": HOST_TEXT}
 
     def test_admin_api_still_accepts_cli_tokens(self):
-        result, users = _with_admin(CliUsersBuilder().set_protect_server(False))
+        result, users = _with_admin(QdUsersBuilder().set_protect_server(False))
         with TestClient(result.app) as client:
             srv = Srv(client, users, result)
             token = srv.token(srv.alice(["admin:access"]), audience="cli")["token"]
             assert srv.request("GET", BASE + "/status", token).status_code == 200
 
     def test_admin_guard_against_a_users_plugin_without_cli_auth(self):
-        """A users plugin released before host tokens has no ``require_cli_auth``
+        """A users plugin released before host tokens has no ``require_qd_auth``
         and contexts without ``is_host_token``: the admin guard still works."""
         from types import SimpleNamespace
 
-        from qodalis_cli_admin.auth.auth_middleware import create_users_auth_dependency
+        from qodalis_server_admin.auth.auth_middleware import create_users_auth_dependency
 
         ctx = SimpleNamespace(must_change_password=False, can=lambda p: True,
                               user=SimpleNamespace(name="old"), session=None)
@@ -547,7 +547,7 @@ def test_plugins_checked_for_their_own_auth_without_protection():
     variant (refuses host tokens); jobs, data explorer, filesystem and the
     logs socket have no auth of their own (open, as every CLI route then);
     MCP checks its own ``mcp.token`` only, never a users token."""
-    result, users = _make(CliUsersBuilder().set_protect_server(False))
+    result, users = _make(QdUsersBuilder().set_protect_server(False))
     with TestClient(result.app) as client:
         srv = Srv(client, users, result)
         token = srv.token(srv.alice(["rates:read", "audit:read"]))["token"]
@@ -556,39 +556,39 @@ def test_plugins_checked_for_their_own_auth_without_protection():
 
 
 def test_colliding_users_permission_fails_mount():
-    result = create_cli_server(CliServerOptions(configure=lambda b: b.add_permissions(
+    result = create_qd_server(QdServerOptions(configure=lambda b: b.add_permissions(
         [{"name": "users:read", "description": "Read our users", "group": "Ours"}],
     )))
-    users = CliUsersBuilder().set_default_admin_password(ROOT_PASS).build()
+    users = QdUsersBuilder().set_default_admin_password(ROOT_PASS).build()
     with pytest.raises(ValueError, match="permission already registered: users:read"):
         result.mount_plugin(users)
 
 
 def test_colliding_cli_registration_fails_mount():
-    result = create_cli_server(CliServerOptions(configure=lambda b: b.add_permissions(
+    result = create_qd_server(QdServerOptions(configure=lambda b: b.add_permissions(
         [{"name": "users:read", "description": "See users and their permissions", "group": "Users"}], surface="cli",
     )))
-    users = CliUsersBuilder().set_default_admin_password(ROOT_PASS).build()
+    users = QdUsersBuilder().set_default_admin_password(ROOT_PASS).build()
     # Same text as the plugin's own entry, but not all twelve: a collision.
     with pytest.raises(ValueError, match="permission already registered: users:read"):
         result.mount_plugin(users)
 
 
 def test_partial_registration_with_another_description_fails_mount():
-    from qodalis_cli_users.permissions import USERS_PERMISSION_ENTRIES
+    from qodalis_server_users.permissions import USERS_PERMISSION_ENTRIES
 
     entries = [dict(e) for e in USERS_PERMISSION_ENTRIES]
     entries[-1]["description"] = "Something else"
-    result = create_cli_server(CliServerOptions(configure=lambda b: b.add_permissions(entries, surface="cli")))
-    users = CliUsersBuilder().set_default_admin_password(ROOT_PASS).build()
+    result = create_qd_server(QdServerOptions(configure=lambda b: b.add_permissions(entries, surface="cli")))
+    users = QdUsersBuilder().set_default_admin_password(ROOT_PASS).build()
     with pytest.raises(ValueError, match="permission already registered: users:read"):
         result.mount_plugin(users)
 
 
 def test_remount_with_another_users_plugin_is_skipped():
-    result = create_cli_server()
-    result.mount_plugin(CliUsersBuilder().set_default_admin_password(ROOT_PASS).build())
-    second = CliUsersBuilder().set_default_admin_password(ROOT_PASS).build()
+    result = create_qd_server()
+    result.mount_plugin(QdUsersBuilder().set_default_admin_password(ROOT_PASS).build())
+    second = QdUsersBuilder().set_default_admin_password(ROOT_PASS).build()
     second.on_mount(result)
     assert [p.name for p in result.builder.permissions.all()].count("users:read") == 1
 
@@ -596,7 +596,7 @@ def test_remount_with_another_users_plugin_is_skipped():
 class TestBearerLookupHasNoSideEffects:
     @pytest.fixture()
     def admin_srv(self):
-        result, users = _with_admin(CliUsersBuilder())
+        result, users = _with_admin(QdUsersBuilder())
         with TestClient(result.app) as client:
             yield Srv(client, users, result)
 
@@ -607,9 +607,9 @@ class TestBearerLookupHasNoSideEffects:
     def test_last_used_unchanged(self, admin_srv: Srv, audience: str):
         created = admin_srv.token(admin_srv.alice(), audience=audience)
         token, token_id = created["token"], created["apiToken"]["id"]
-        admin_srv.request("GET", "/qcli/admin/", token)
+        admin_srv.request("GET", "/qd/admin/", token)
         with pytest.raises(WebSocketDisconnect):
-            with admin_srv.c.websocket_connect("/ws/qcli/events", headers=_h(token)) as ws:
+            with admin_srv.c.websocket_connect("/ws/qd/events", headers=_h(token)) as ws:
                 ws.receive_text()
         assert self._last_used(admin_srv, token_id) is None
 
@@ -617,7 +617,7 @@ class TestBearerLookupHasNoSideEffects:
 def test_unguarded_host_route_sees_the_host_token(srv: Srv):
     """A host route under /api/ without a guard: the middleware authenticated
     the token and the route can tell it is a host token."""
-    from qodalis_cli.security import get_auth_context
+    from qodalis_server.security import get_auth_context
 
     @srv.result.app.get("/api/open")
     async def open_route(request: Request):
@@ -640,21 +640,21 @@ class TestUnprotectedServer:
     ROUTES: list[tuple[str, str, Any]] = [
         ("GET", BASE + "/commands", None),
         ("POST", BASE + "/execute", {"command": "echo", "value": "hi"}),
-        ("POST", "/api/qcli/execute", {"command": "echo", "value": "hi"}),
-        ("GET", "/api/qcli/fs/ls?path=/", None),
-        ("GET", "/api/qcli/data-explorer/sources", None),
+        ("POST", "/api/qd/execute", {"command": "echo", "value": "hi"}),
+        ("GET", "/api/qd/fs/ls?path=/", None),
+        ("GET", "/api/qd/data-explorer/sources", None),
         ("GET", BASE + "/jobs", None),
-        ("POST", "/api/qcli/mcp", {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}),
+        ("POST", "/api/qd/mcp", {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}),
     ]
 
     @pytest.fixture()
     def open_srv(self):
-        from qodalis_cli_jobs import CliJobsBuilder
-        from qodalis_cli_server_abstractions.jobs import CliJobOptions
+        from qodalis_server_jobs import QdJobsBuilder
+        from qodalis_server_abstractions.jobs import QdJobOptions
         from tests.test_jobs import DummyJob
 
-        result, users = _make(CliUsersBuilder().set_protect_server(False), enable_shell=True)
-        result.mount_plugin(CliJobsBuilder().add_job(DummyJob(), CliJobOptions(name="a")).build())
+        result, users = _make(QdUsersBuilder().set_protect_server(False), enable_shell=True)
+        result.mount_plugin(QdJobsBuilder().add_job(DummyJob(), QdJobOptions(name="a")).build())
         with TestClient(result.app) as client:
             yield Srv(client, users, result)
 
@@ -676,10 +676,10 @@ class TestUnprotectedServer:
         assert anonymous.status_code != 403 or anonymous.json() != {"error": HOST_TEXT}
 
     def test_echo_still_runs_anonymously(self, open_srv: Srv):
-        res = open_srv.request("POST", "/api/qcli/execute", None, {"command": "echo", "value": "hi"})
+        res = open_srv.request("POST", "/api/qd/execute", None, {"command": "echo", "value": "hi"})
         assert res.status_code == 200
 
-    @pytest.mark.parametrize("path", ["/ws/qcli/events", "/ws/v1/qcli/logs", "/ws/qcli/shell"])
+    @pytest.mark.parametrize("path", ["/ws/qd/events", "/ws/v1/qd/logs", "/ws/qd/shell"])
     def test_sockets_refused(self, open_srv: Srv, path: str):
         created = open_srv.token(open_srv.alice(["rates:read", "logs:read", "shell:execute"]))
         exc = _closed(open_srv.c, path, _h(created["token"]))
@@ -688,7 +688,7 @@ class TestUnprotectedServer:
         assert stored.last_used_at is None
 
     def test_events_socket_still_opens_anonymously(self, open_srv: Srv):
-        with open_srv.c.websocket_connect("/ws/qcli/events") as ws:
+        with open_srv.c.websocket_connect("/ws/qd/events") as ws:
             ws.close()
 
     def test_host_route_and_non_cli_paths(self, open_srv: Srv):
@@ -699,7 +699,7 @@ class TestUnprotectedServer:
         assert open_srv.request("GET", "/api/elsewhere", token).status_code == 404
 
     def test_fail_closed_audience(self):
-        result, users = _make(CliUsersBuilder().set_protect_server(False)
+        result, users = _make(QdUsersBuilder().set_protect_server(False)
                               .set_api_token_store(_UpperAudienceStore("HOST")))
         with TestClient(result.app) as client:
             srv = Srv(client, users, result)
@@ -715,7 +715,7 @@ class TestUnprotectedServer:
 
 class _RaisingHashStore:
     def __new__(cls):
-        from qodalis_cli_users import InMemoryApiTokenStore
+        from qodalis_server_users import InMemoryApiTokenStore
 
         class Store(InMemoryApiTokenStore):
             raising = False
@@ -730,26 +730,26 @@ class _RaisingHashStore:
 
 def test_raising_store_on_an_unprotected_server():
     store = _RaisingHashStore()
-    result, users = _make(CliUsersBuilder().set_protect_server(False).set_api_token_store(store))
+    result, users = _make(QdUsersBuilder().set_protect_server(False).set_api_token_store(store))
     with TestClient(result.app, raise_server_exceptions=False) as client:
         srv = Srv(client, users, result)
         token = srv.token(srv.alice(), audience="cli")["token"]
         store.raising = True
-        res = srv.request("POST", "/api/qcli/execute", token, {"command": "echo", "value": "hi"})
+        res = srv.request("POST", "/api/qd/execute", token, {"command": "echo", "value": "hi"})
         assert res.status_code == 200, res.text
-        with client.websocket_connect("/ws/qcli/events", headers=_h(token)) as ws:
+        with client.websocket_connect("/ws/qd/events", headers=_h(token)) as ws:
             ws.close()
 
 
 def test_raising_store_on_the_dashboard_files_of_a_protected_server():
     store = _RaisingHashStore()
-    result, users = _with_admin(CliUsersBuilder().set_api_token_store(store))
+    result, users = _with_admin(QdUsersBuilder().set_api_token_store(store))
     with TestClient(result.app, raise_server_exceptions=False) as client:
         srv = Srv(client, users, result)
         token = srv.token(srv.alice())["token"]
-        expected = client.get("/qcli/admin/").status_code
+        expected = client.get("/qd/admin/").status_code
         store.raising = True
-        res = srv.request("GET", "/qcli/admin/", token)
+        res = srv.request("GET", "/qd/admin/", token)
         assert res.status_code == expected != 500
 
 
@@ -757,7 +757,7 @@ def test_raising_store_on_the_dashboard_files_of_a_protected_server():
 def test_bearer_scheme_case(scheme: str):
     """The host-token check reads the bearer with the authenticator's own
     helper (case-insensitive scheme)."""
-    result, users = _make(CliUsersBuilder().set_protect_server(False))
+    result, users = _make(QdUsersBuilder().set_protect_server(False))
     with TestClient(result.app) as client:
         srv = Srv(client, users, result)
         token = srv.token(srv.alice())["token"]
@@ -777,11 +777,11 @@ def _public_requests(srv: Srv) -> list[tuple[str, str, Any]]:
     link = srv.request("POST", BASE + "/link", None, {"client": "term"}).json()
     return [
         ("POST", BASE + "/sessions", {"username": "nobody", "password": "wrong-pass"}),
-        ("GET", "/api/qcli/versions", None),
+        ("GET", "/api/qd/versions", None),
         ("GET", BASE + "/version", None),
         ("GET", BASE + "/capabilities", None),
         ("GET", BASE + "/auth/mode", None),
-        ("GET", "/api/qcli/health", None),
+        ("GET", "/api/qd/health", None),
         ("POST", BASE + "/link", {"client": "term"}),
         ("GET", f"{BASE}/link/{link['linkId']}", None),
         ("GET", BASE + "/link/unknown-id", None),
@@ -800,7 +800,7 @@ def _shape(res) -> Any:
 
 @pytest.mark.parametrize("protect", [True, False])
 def test_public_routes_ignore_host_bearers(protect: bool):
-    result, users = _with_admin(CliUsersBuilder().set_protect_server(protect))
+    result, users = _with_admin(QdUsersBuilder().set_protect_server(protect))
     with TestClient(result.app) as client:
         srv = Srv(client, users, result)
         token = srv.token(srv.alice())["token"]
@@ -832,7 +832,7 @@ async def test_empty_actor_is_recorded_as_given():
 def test_unguarded_host_route_does_not_touch_last_used(srv: Srv):
     @srv.result.app.get("/api/unguarded")
     async def unguarded(request: Request):
-        from qodalis_cli.security import get_auth_context
+        from qodalis_server.security import get_auth_context
 
         return {"host": get_auth_context(request).is_host_token}
 

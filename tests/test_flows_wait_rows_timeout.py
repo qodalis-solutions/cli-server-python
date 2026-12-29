@@ -10,10 +10,10 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli_databases import sqlite_connection
-from qodalis_cli_flows import SYSTEM_CALLER, CliFlowsBuilder
-from qodalis_cli_server_abstractions import FlowEventWaitSpec, FlowStepType, FlowStepWait
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server_databases import sqlite_connection
+from qodalis_server_flows import SYSTEM_CALLER, QdFlowsBuilder
+from qodalis_server_abstractions import FlowEventWaitSpec, FlowStepType, FlowStepWait
 
 from .tasks_api_helpers import _memoize_distributions
 from .test_flows_plugin_extension import Plugin, World
@@ -37,9 +37,9 @@ def hold_step() -> FlowStepType:
 @pytest.mark.parametrize("step", [{"type": "demo.hold", "config": {"key": "a", "timeout": "1s"}}, {"type": "control.waitForEvent", "config": {"event": "demo:ping", "timeout": "1s"}}],
                          ids=["plugin step", "control.waitForEvent"])
 def test_the_rows_of_the_visit_are_gone_once_it_left_by_timeout_while_the_run_goes_on_waiting(kind, step):
-    cli = create_cli_server(CliServerOptions(allow_anonymous_admin=True))
+    cli = create_qd_server(QdServerOptions(allow_anonymous_admin=True))
     db = None
-    builder = CliFlowsBuilder().set_console_dir(False)
+    builder = QdFlowsBuilder().set_console_dir(False)
     if kind == "sqlite":
         db = sqlite3.connect(":memory:", check_same_thread=False)
         builder.use_connection(sqlite_adapter(db))

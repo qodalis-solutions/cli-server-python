@@ -12,11 +12,11 @@ from typing import Any, Iterator
 import pytest
 from fastapi.testclient import TestClient
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli.models import CliConsoleExtension
-from qodalis_cli_admin import AdminBuildDeps, CliAdminBuilder
-from qodalis_cli_server_abstractions.config import InMemoryConfigStore
-from qodalis_cli_admin.services.admin_config_providers import create_console_config_provider
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server.models import QdConsoleExtension
+from qodalis_server_admin import AdminBuildDeps, QdAdminBuilder
+from qodalis_server_abstractions.config import InMemoryConfigStore
+from qodalis_server_admin.services.admin_config_providers import create_console_config_provider
 
 from .command_helpers import V1
 
@@ -48,10 +48,10 @@ class Host:
 
 @contextmanager
 def start() -> Iterator[Host]:
-    result = create_cli_server(CliServerOptions())
-    result.builder.add_console_extension(CliConsoleExtension(id="billing", title="Billing", entry="/billing/admin.js"))
-    result.builder.add_console_extension(CliConsoleExtension(id="weather", title="Weather", entry="/weather/admin.js"))
-    admin = CliAdminBuilder().set_credentials("admin", "adminpass").set_jwt_secret("console-config-test").build(
+    result = create_qd_server(QdServerOptions())
+    result.builder.add_console_extension(QdConsoleExtension(id="billing", title="Billing", entry="/billing/admin.js"))
+    result.builder.add_console_extension(QdConsoleExtension(id="weather", title="Weather", entry="/weather/admin.js"))
+    admin = QdAdminBuilder().set_credentials("admin", "adminpass").set_jwt_secret("console-config-test").build(
         AdminBuildDeps(registry=result.registry, event_socket_manager=result.event_socket_manager, builder=result.builder),
     )
     result.mount_plugin(admin)
@@ -151,7 +151,7 @@ def test_the_extensions_list_marks_hidden_pages_on_both_routes_and_leaves_the_ot
     assert all("menu" not in e for e in before)
 
     host.patch(["weather", "weather", "unknown-page"])
-    for path in ("console", "dashboard"):
+    for path in ("console",):
         after = host.extensions(path)
         assert after == [
             {"id": "billing", "title": "Billing", "entry": "/billing/admin.js"},
@@ -187,7 +187,7 @@ def test_a_trailing_line_break_gets_the_general_validators_exact_message(host):
 
 
 def test_the_shared_pattern_check_is_a_javascript_test():
-    from qodalis_cli_server_abstractions.config.config_validation import _matches
+    from qodalis_server_abstractions.config.config_validation import _matches
 
     assert _matches("^[a-z]+$", "abc") and not _matches("^[a-z]+$", "abc\n") and not _matches("^[a-z]+$", "abc\r")
     assert _matches("b", "abc")  # a search, not a full match

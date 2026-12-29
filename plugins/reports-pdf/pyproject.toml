@@ -3,8 +3,8 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "qodalis-cli-server-plugin-reports-pdf"
-version = "3.0.0"
+name = "qodalis-server-plugin-reports-pdf"
+version = "3.1.0"
 description = "PDF and PNG export for the Qodalis CLI server reports plugin, through headless Chromium (Playwright)"
 readme = "README.md"
 license = "MIT"
@@ -24,21 +24,21 @@ classifiers = [
     "Programming Language :: Python :: 3.13",
 ]
 dependencies = [
-    "qodalis-cli-server-abstractions>=1.0.0b17",
-    "qodalis-cli-server-plugin-reports>=1.0.0b50",
+    "qodalis-server-abstractions>=3.1.0",
+    "qodalis-server-plugin-reports>=3.1.0",
     "playwright>=1.40",
 ]
 
-[project.entry-points."qodalis_cli.plugins"]
-reports-pdf = "qodalis_cli_reports_pdf.plugin:create_plugin"
+[project.entry-points."qodalis_server.plugins"]
+reports-pdf = "qodalis_server_reports_pdf.plugin:create_plugin"
 
 [project.urls]
-Homepage = "https://github.com/qodalis-solutions/cli-server-python"
-Repository = "https://github.com/qodalis-solutions/cli-server-python"
-Issues = "https://github.com/qodalis-solutions/cli-server-python/issues"
+Homepage = "https://github.com/qodalis-solutions/server-python"
+Repository = "https://github.com/qodalis-solutions/server-python"
+Issues = "https://github.com/qodalis-solutions/server-python/issues"
 
 [tool.hatch.build.targets.wheel]
-packages = ["qodalis_cli_reports_pdf"]
+packages = ["qodalis_server_reports_pdf"]
 
 [tool.hatch.build.targets.sdist]
-include = ["qodalis_cli_reports_pdf/**"]
+include = ["qodalis_server_reports_pdf/**"]

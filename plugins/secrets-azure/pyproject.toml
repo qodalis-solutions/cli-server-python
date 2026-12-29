@@ -3,8 +3,8 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "qodalis-cli-server-plugin-secrets-azure"
-version = "3.0.0"
+name = "qodalis-server-plugin-secrets-azure"
+version = "3.1.0"
 description = "Azure Key Vault as an external backend of the Qodalis CLI server secrets vault: the secrets of a vault mounted at a folder, read with an app registration (client credentials)"
 readme = "README.md"
 license = "MIT"
@@ -24,20 +24,20 @@ classifiers = [
     "Programming Language :: Python :: 3.13",
 ]
 dependencies = [
-    "qodalis-cli-server-abstractions>=1.0.0b53",
+    "qodalis-server-abstractions>=3.1.0",
     "httpx>=0.24",
 ]
 
-[project.entry-points."qodalis_cli.plugins"]
-secrets-azure = "qodalis_cli_secrets_azure.plugin:create_plugin"
+[project.entry-points."qodalis_server.plugins"]
+secrets-azure = "qodalis_server_secrets_azure.plugin:create_plugin"
 
 [project.urls]
-Homepage = "https://github.com/qodalis-solutions/cli-server-python"
-Repository = "https://github.com/qodalis-solutions/cli-server-python"
-Issues = "https://github.com/qodalis-solutions/cli-server-python/issues"
+Homepage = "https://github.com/qodalis-solutions/server-python"
+Repository = "https://github.com/qodalis-solutions/server-python"
+Issues = "https://github.com/qodalis-solutions/server-python/issues"
 
 [tool.hatch.build.targets.wheel]
-packages = ["qodalis_cli_secrets_azure"]
+packages = ["qodalis_server_secrets_azure"]
 
 [tool.hatch.build.targets.sdist]
-include = ["qodalis_cli_secrets_azure/**"]
+include = ["qodalis_server_secrets_azure/**"]

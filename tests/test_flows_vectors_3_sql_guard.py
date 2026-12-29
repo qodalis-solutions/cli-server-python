@@ -7,7 +7,7 @@ import os
 
 import pytest
 
-from qodalis_cli_databases.flow_steps import not_read_only
+from qodalis_server_databases.flow_steps import not_read_only
 
 _DOC = json.load(open(os.path.join(os.path.dirname(__file__), "fixtures", "flows", "2026-12-25-flows-sql-guard-vectors-3.json"), encoding="utf-8"))
 

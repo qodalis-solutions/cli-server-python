@@ -1,18 +1,18 @@
-# qodalis-cli-server-plugin-filesystem-sqlite
+# qodalis-server-plugin-filesystem-sqlite
 
-SQLite-based storage provider for [Qodalis server for Python](https://github.com/qodalis-solutions/cli-server-python). Implements the `IFileStorageProvider` interface from the filesystem plugin, storing files and directories in a local SQLite database.
+SQLite-based storage provider for [Qodalis server for Python](https://github.com/qodalis-solutions/server-python). Implements the `IFileStorageProvider` interface from the filesystem plugin, storing files and directories in a local SQLite database.
 
 ## Install
 
 ```bash
-pip install qodalis-cli-server-plugin-filesystem-sqlite
+pip install qodalis-server-plugin-filesystem-sqlite
 ```
 
 ## Quick Start
 
 ```python
-from qodalis_cli import create_cli_server
-from qodalis_cli_filesystem_sqlite import SqliteFileStorageProvider, SqliteProviderOptions
+from qodalis_server import create_qd_server
+from qodalis_server_filesystem_sqlite import SqliteFileStorageProvider, SqliteProviderOptions
 
 provider = SqliteFileStorageProvider(
     SqliteProviderOptions(db_path="./data/files.db")
@@ -21,7 +21,7 @@ provider = SqliteFileStorageProvider(
 def configure(builder):
     builder.set_file_storage_provider(provider)
 
-app = create_cli_server(configure=configure)
+app = create_qd_server(configure=configure)
 ```
 
 ## Configuration
@@ -29,7 +29,7 @@ app = create_cli_server(configure=configure)
 | Option | Type | Default | Description |
 |---|---|---|---|
 | `db_path` | `str` | `./data/files.db` | Path to the SQLite database file |
-| `table_prefix` | `str \| None` | `Qcli` | Prefix of the table (`""` gives `Files`) |
+| `table_prefix` | `str \| None` | `Qd` | Prefix of the table (`""` gives `Files`) |
 | `tables` | `dict[str, str]` | `{}` | The table's own name: `{"Files": "MyFiles"}` |
 | `legacy_table_names` | `bool` | `False` | Keep the previous release's `files` table and columns |
 
@@ -37,10 +37,10 @@ The database and parent directories are created automatically. Uses WAL journal 
 
 ## Table and upgrades
 
-The files live in `QcliFiles` (columns `Id`, `Path`, `Name`, `Type`, `Content`, `Size`, `Permissions`,
-`CreatedAt`, `ModifiedAt`, `ParentPath`; index `IX_QcliFiles_ParentPath`), the name every server gives the
+The files live in `QdFiles` (columns `Id`, `Path`, `Name`, `Type`, `Content`, `Size`, `Permissions`,
+`CreatedAt`, `ModifiedAt`, `ParentPath`; index `IX_QdFiles_ParentPath`), the name every server gives the
 plugin's table. The schema is versioned by the [databases plugin](../databases/README.md)'s migrations (source
-`qcli-filesystem`, history in `QcliMigrations` / `QcliMigrationRuns` of the same database), applied before the
+`qd-filesystem`, history in `QdMigrations` / `QdMigrationRuns` of the same database), applied before the
 first operation: a database of a previous release has its `files` table and columns renamed, the data kept.
 `legacy_table_names=True` keeps the old names instead.
 
@@ -48,8 +48,8 @@ To see the schema in the Console and the terminal, register the provider's datab
 
 ```python
 databases = (
-    CliDatabasesBuilder()
-    .add_database("files", CliMigrationDatabaseOptions(provider.connection))
+    QdDatabasesBuilder()
+    .add_database("files", QdMigrationDatabaseOptions(provider.connection))
     .add_source("files", provider.migration_source)
     .build()
 )
@@ -58,8 +58,8 @@ result.mount_plugin(databases)
 
 ## Dependencies
 
-- `qodalis-cli-server-plugin-filesystem`
-- `qodalis-cli-server-plugin-databases`
+- `qodalis-server-plugin-filesystem`
+- `qodalis-server-plugin-databases`
 
 ## Terminal commands
 
@@ -73,18 +73,18 @@ Installable at runtime from the server plugin store (the Console's Plugins → S
 defaults of the settings below (a saved setting overrides them):
 
 ```python
-from qodalis_cli_filesystem_sqlite import plugin as filesystem_sqlite
+from qodalis_server_filesystem_sqlite import plugin as filesystem_sqlite
 
 builder.add_plugin(filesystem_sqlite, {...})
 ```
 
-Entry point `filesystem-sqlite = "qodalis_cli_filesystem_sqlite.plugin:create_plugin"` (group `qodalis_cli.plugins`), load order 50. Its settings
+Entry point `filesystem-sqlite = "qodalis_server_filesystem_sqlite.plugin:create_plugin"` (group `qodalis_server.plugins`), load order 50. Its settings
 (provider `filesystem-sqlite`, section `settings`; `config set filesystem-sqlite.settings.<key> <value>`, then a restart):
 
 | Setting | Type | Default | |
 |---|---|---|---|
 | `dbPath` | string | `"files.db"` | The SQLite file (relative paths from the plugin's data directory; :memory: for none) |
-| `tablePrefix` | string | `"Qcli"` | Prepended to the table name (default Qcli) |
+| `tablePrefix` | string | `"Qd"` | Prepended to the table name (default Qd) |
 | `readOnly` | boolean | `false` | Uploads, new folders and deletes are refused |
 
 ## License

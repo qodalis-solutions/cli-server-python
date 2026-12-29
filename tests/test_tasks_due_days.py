@@ -8,7 +8,7 @@ from datetime import date, datetime, timedelta
 
 import pytest
 
-from qodalis_cli_tasks.when import server_time_zone
+from qodalis_server_tasks.when import server_time_zone
 
 from .tasks_api_helpers import expect, make_project, make_task, match, status_of, world
 

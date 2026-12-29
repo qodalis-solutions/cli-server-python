@@ -1,0 +1,6 @@
+# Strings that keep their pre-3.1.0 bytes because stored data is bound to them (spec 2026-12-29-qd-rename-design, "Frozen strings").
+# file | string | why
+src/qodalis_server/secrets/secret_crypto.py | qcli-secret-key: | AES-GCM authenticated data of a wrapped secret key (vault written by 3.0.0 and the Node/.NET servers)
+src/qodalis_server/secrets/secret_crypto.py | qcli-secret: | AES-GCM authenticated data of a stored secret value
+plugins/messaging/qodalis_server_messaging/service.py | qcli-messaging | scrypt salt of the key that signs message links already sent
+plugins/content/qodalis_server_content/common.py | qcli-content | default value of QD_CONTENT_SALT; salts the stored hashes of content authors

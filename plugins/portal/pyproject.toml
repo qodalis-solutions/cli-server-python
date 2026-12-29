@@ -3,8 +3,8 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "qodalis-cli-server-plugin-portal"
-version = "3.0.0"
+name = "qodalis-server-plugin-portal"
+version = "3.1.0"
 description = "Portal plugin for Qodalis CLI servers — the prebuilt portal site (guides and API reference) at one mount, with portal.json"
 readme = "README.md"
 license = "MIT"
@@ -24,7 +24,7 @@ classifiers = [
     "Programming Language :: Python :: 3.13",
 ]
 dependencies = [
-    "qodalis-cli-server-abstractions>=1.0.0b17",
+    "qodalis-server-abstractions>=3.1.0",
     "fastapi>=0.100.0",
     # FastAPI 0.165.x depends on opentelemetry-api>=1.44.0 without an upper bound and calls
     # opentelemetry._logs.get_logger("fastapi", __version__, provider, ...) positionally;
@@ -34,22 +34,22 @@ dependencies = [
     "opentelemetry-api<1.46",
 ]
 
-[project.entry-points."qodalis_cli.plugins"]
-portal = "qodalis_cli_portal.plugin:create_plugin"
+[project.entry-points."qodalis_server.plugins"]
+portal = "qodalis_server_portal.plugin:create_plugin"
 
 [project.urls]
-Homepage = "https://github.com/qodalis-solutions/cli-server-python"
-Repository = "https://github.com/qodalis-solutions/cli-server-python"
-Issues = "https://github.com/qodalis-solutions/cli-server-python/issues"
+Homepage = "https://github.com/qodalis-solutions/server-python"
+Repository = "https://github.com/qodalis-solutions/server-python"
+Issues = "https://github.com/qodalis-solutions/server-python/issues"
 
 [tool.hatch.build.targets.wheel]
-packages = ["qodalis_cli_portal"]
+packages = ["qodalis_server_portal"]
 
 [tool.hatch.build.targets.sdist]
-include = ["qodalis_cli_portal/**"]
+include = ["qodalis_server_portal/**"]
 
 [tool.hatch.build]
-artifacts = ["qodalis_cli_portal/site/**"]
+artifacts = ["qodalis_server_portal/site/**"]
 
 [tool.hatch.build.hooks.custom]
 path = "hatch_build.py"

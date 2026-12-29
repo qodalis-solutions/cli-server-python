@@ -14,8 +14,8 @@ from pathlib import Path
 
 import pytest
 
-from qodalis_cli_tasks.errors import TasksError
-from qodalis_cli_tasks.model import parse_date_text
+from qodalis_server_tasks.errors import TasksError
+from qodalis_server_tasks.model import parse_date_text
 
 from .command_helpers import run_command
 from .tasks_api_helpers import expect, make_project, make_task, match, status_of, world
@@ -263,7 +263,7 @@ def test_a_year_below_1000_is_written_with_four_digits_on_every_platform():
     # strftime("%Y") is not zero-padded by glibc (CI runs on Linux): year 1 came out as "1-01-01T..."
     from datetime import datetime, timezone
 
-    from qodalis_cli_tasks import flow_steps, model, service
+    from qodalis_server_tasks import flow_steps, model, service
 
     moment = datetime(1, 1, 1, tzinfo=timezone.utc)
     for write in (service._iso, model._iso, flow_steps._iso_ms):

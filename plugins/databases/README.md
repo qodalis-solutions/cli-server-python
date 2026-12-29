@@ -1,4 +1,4 @@
-# qodalis-cli-server-plugin-databases
+# qodalis-server-plugin-databases
 
 The server's relational databases (PostgreSQL, MySQL/MariaDB, SQL Server and SQLite) for the Qodalis server:
 their stats (size, connections, load, largest tables) and their migrations. Migrations are versioned schema changes,
@@ -7,7 +7,7 @@ roll back their migrations, from the Qodalis Console, the web terminal (`databas
 .NET servers have the same plugin, with the same API, tables and commands.
 
 ```bash
-pip install qodalis-cli-server-plugin-databases[postgres]   # or [mysql], [mssql]; SQLite needs nothing
+pip install qodalis-server-plugin-databases[postgres]   # or [mysql], [mssql]; SQLite needs nothing
 ```
 
 ## Use
@@ -16,16 +16,16 @@ pip install qodalis-cli-server-plugin-databases[postgres]   # or [mysql], [mssql
 from contextlib import asynccontextmanager
 
 import asyncpg
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli_databases import CliDatabasesBuilder, CliMigrationDatabaseOptions, postgres_connection
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server_databases import QdDatabasesBuilder, QdMigrationDatabaseOptions, postgres_connection
 
 
 @asynccontextmanager
 async def lifespan(app):
     pool = await asyncpg.create_pool(DATABASE_URL)
     databases = (
-        CliDatabasesBuilder()
-        .add_database("main", CliMigrationDatabaseOptions(postgres_connection(pool), apply_on_startup=True))
+        QdDatabasesBuilder()
+        .add_database("main", QdMigrationDatabaseOptions(postgres_connection(pool), apply_on_startup=True))
         .add_sql_folder("main", "./migrations")
         .build()
     )
@@ -47,7 +47,7 @@ The plugin needs none of the drivers itself. A database with no migrations is st
 
 ## Stats
 
-`GET /api/v1/qcli/databases/{db}/stats` (terminal `databases stats <db>`, MCP `databases_stats`) returns:
+`GET /api/v1/qd/databases/{db}/stats` (terminal `databases stats <db>`, MCP `databases_stats`) returns:
 
 | Field | Content |
 |---|---|
@@ -68,8 +68,8 @@ it counts rows for the 20 largest tables.
 ## Migrations
 
 - **A folder of SQL files**: `0001_create_users.up.sql`, with an optional `0001_create_users.down.sql` to roll it
-  back. A file starting with `-- qcli:no-transaction` runs outside a transaction (e.g. `CREATE INDEX CONCURRENTLY`).
-- **Code**: `add_migrations("main", "billing", [CliMigration("1", "create invoices", "CREATE TABLE ...", "DROP TABLE ...")])`.
+  back. A file starting with `-- qd:no-transaction` runs outside a transaction (e.g. `CREATE INDEX CONCURRENTLY`).
+- **Code**: `add_migrations("main", "billing", [QdMigration("1", "create invoices", "CREATE TABLE ...", "DROP TABLE ...")])`.
   `up`/`down` can be SQL, SQL per dialect (`{"postgres": "...", "sqlite": "..."}`) or a coroutine function given
   the session (`await db.query(sql, params)`, `await db.exec(script)`). This is how plugins ship their schema.
 
@@ -79,10 +79,10 @@ commits DDL statements on its own, so a failing MySQL migration may leave a tabl
 
 ## Status, runs and safety
 
-- `QcliMigrations` holds the applied migrations: source, id, name, checksum, applied at/by and duration.
-  `QcliMigrationRuns` holds every run: direction, target, trigger, who, start/end, status, error and what it applied.
+- `QdMigrations` holds the applied migrations: source, id, name, checksum, applied at/by and duration.
+  `QdMigrationRuns` holds every run: direction, target, trigger, who, start/end, status, error and what it applied.
   The names follow the plugin table names (`table_prefix`, `schema` and per-table `tables` overrides on
-  `CliMigrationDatabaseOptions`).
+  `QdMigrationDatabaseOptions`).
 - A migration is `applied`, `pending`, `changed` (its SQL differs from what was applied), `missing` (applied, no
   longer in its source) or `failed` (the last run stopped at it). Runs are refused while one is `changed` or
   `missing`, unless `force`.
@@ -95,14 +95,14 @@ commits DDL statements on its own, so a failing MySQL migration may leave a tabl
 
 | | |
 |---|---|
-| `GET /api/v1/qcli/databases` | databases: dialect, size, applied, pending, problems, last run |
-| `GET /api/v1/qcli/databases/{db}` | one database, as in the list |
-| `GET /api/v1/qcli/databases/{db}/stats` | server, size, connections, counters, cache hit ratio, largest tables |
-| `GET /api/v1/qcli/databases/{db}/migrations` | its migrations and their status |
-| `GET /api/v1/qcli/databases/{db}/migrations/runs?page=&size=` | run history, newest first |
-| `GET /api/v1/qcli/databases/{db}/migrations/sql?direction=up\|down&to=` | the SQL a run would execute (dry run) |
-| `POST /api/v1/qcli/databases/{db}/migrations/up` `{ to?, force? }` | apply pending migrations |
-| `POST /api/v1/qcli/databases/{db}/migrations/down` `{ to }` | roll back to `to` (kept; `base` for everything) |
+| `GET /api/v1/qd/databases` | databases: dialect, size, applied, pending, problems, last run |
+| `GET /api/v1/qd/databases/{db}` | one database, as in the list |
+| `GET /api/v1/qd/databases/{db}/stats` | server, size, connections, counters, cache hit ratio, largest tables |
+| `GET /api/v1/qd/databases/{db}/migrations` | its migrations and their status |
+| `GET /api/v1/qd/databases/{db}/migrations/runs?page=&size=` | run history, newest first |
+| `GET /api/v1/qd/databases/{db}/migrations/sql?direction=up\|down&to=` | the SQL a run would execute (dry run) |
+| `POST /api/v1/qd/databases/{db}/migrations/up` `{ to?, force? }` | apply pending migrations |
+| `POST /api/v1/qd/databases/{db}/migrations/down` `{ to }` | roll back to `to` (kept; `base` for everything) |
 
 Permissions on a protected server: `databases:read` to read, `databases:migrate` to run migrations.
 
@@ -127,33 +127,33 @@ With `databases:migrate`, it adds Apply pending, Migrate to here and Roll back t
 executes.
 
 The page is `@qodalis/console-module-databases` (formerly `@qodalis/cli-dashboard-module-databases`). It is copied
-into the package at build (`console/`, `scripts/copy_console.py`), served at `/qcli/databases` and registered as a
+into the package at build (`console/`, `scripts/copy_console.py`), served at `/qd/databases` and registered as a
 Console extension when mounted, with cards on the Console's Overview (`widgets`: `overview`).
 `set_console_dir(path)` serves another build, and `set_console_dir(False)` leaves the page out.
 
 The old names still work: `set_dashboard_dir`, the result's `dashboard_pages`, the module
-`qodalis_cli_databases.dashboard_page`, `DATABASES_DASHBOARD_PAGE` and `DATABASES_DASHBOARD_PREFIX`.
+`qodalis_server_databases.dashboard_page`, `DATABASES_DASHBOARD_PAGE` and `DATABASES_DASHBOARD_PREFIX`.
 
 ## Config store
 
-`CliDatabaseConfigStore(connection, table_prefix=None, schema=None, tables=None, database=None)` keeps the server's writable
-settings (config providers) in the table `QcliConfig`: one row per provider section (`Provider`, `Section`,
+`QdDatabaseConfigStore(connection, table_prefix=None, schema=None, tables=None, database=None)` keeps the server's writable
+settings (config providers) in the table `QdConfig`: one row per provider section (`Provider`, `Section`,
 `Version`, `Data` as JSON, `UpdatedAt`), a change in a transaction with the row locked (`FOR UPDATE` on PostgreSQL and
 MySQL, `UPDLOCK, HOLDLOCK` on SQL Server, `BEGIN IMMEDIATE` on SQLite), so servers sharing the database never lose a
-change and a stale version gets 409. The table is created by the migration source `qcli-config` before the first read;
+change and a stale version gets 409. The table is created by the migration source `qd-config` before the first read;
 add `store.migration_source` to a database of this plugin to see it there.
 
 ```python
-store = CliDatabaseConfigStore(postgres_connection(pool))
-result = create_cli_server(CliServerOptions(config=CliServerConfigOptions(store=store)))
+store = QdDatabaseConfigStore(postgres_connection(pool))
+result = create_qd_server(QdServerOptions(config=QdServerConfigOptions(store=store)))
 ```
 
-`describe()` (the `store` of `GET /api/v1/qcli/config`, the Console's Config page and `config list`) names the
-dialect, the database and the table: `{"kind": "database", "title": "Database", "detail": "PostgreSQL database qcli,
-table QcliConfig", "persistent": true}`. The name comes from the driver (asyncpg's `database` or the last segment of
+`describe()` (the `store` of `GET /api/v1/qd/config`, the Console's Config page and `config list`) names the
+dialect, the database and the table: `{"kind": "database", "title": "Database", "detail": "PostgreSQL database qd,
+table QdConfig", "persistent": true}`. The name comes from the driver (asyncpg's `database` or the last segment of
 its DSN, aiomysql's `db`, a SQLite file's name; `connection.database`) or the adapters' `database` argument
-(`mssql_connection(connect, database="qcli")`, whose connect function does not tell it), and `database=` of the store;
-never the user, password, host or a connection string: a name that looks like one is left out (`cli_database_name`).
+(`mssql_connection(connect, database="qd")`, whose connect function does not tell it), and `database=` of the store;
+never the user, password, host or a connection string: a name that looks like one is left out (`qd_database_name`).
 
 ## Helpers for store authors
 
@@ -166,9 +166,9 @@ keeping the data.
 The runner and stats tests always run on SQLite. They also run on PostgreSQL, MySQL and SQL Server when these
 variables point at empty databases the tests may use:
 
-- `QCLI_TEST_POSTGRES`: a `postgres://` URL
-- `QCLI_TEST_MYSQL`: a `mysql://` URL
-- `QCLI_TEST_MSSQL`: `mssql://user:password@host:port/db`
+- `QD_TEST_POSTGRES`: a `postgres://` URL
+- `QD_TEST_MYSQL`: a `mysql://` URL
+- `QD_TEST_MSSQL`: `mssql://user:password@host:port/db`
 
 ## Terminal commands
 
@@ -199,13 +199,13 @@ Installable at runtime from the server plugin store (the Console's Plugins → S
 defaults of the settings below (a saved setting overrides them):
 
 ```python
-from qodalis_cli_databases import plugin as databases
+from qodalis_server_databases import plugin as databases
 
 builder.add_plugin(databases, {...})
 ```
 
-Entry point `databases = "qodalis_cli_databases.plugin:create_plugin"` (group `qodalis_cli.plugins`), load order 30. Every SQL connection of the
-server (Console, `connections`, `GET /api/v1/qcli/connections`) is a database of this plugin: `CliDatabases.database(name=None)` gives its migration
+Entry point `databases = "qodalis_server_databases.plugin:create_plugin"` (group `qodalis_server.plugins`), load order 30. Every SQL connection of the
+server (Console, `connections`, `GET /api/v1/qd/connections`) is a database of this plugin: `QdDatabases.database(name=None)` gives its migration
 runner, opened on first use with the driver and kept (no name: the default SQL connection); a changed or deleted connection closes it. A PostgreSQL or
 MySQL pool is created at the first session, SQL Server connects per session, a SQLite file is opened at once. Databases added in code
 (`configure(builder)`) are listed as opaque connections. Its settings (provider `databases`, section `settings`;

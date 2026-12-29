@@ -12,9 +12,9 @@ from typing import Any, Callable, Iterator, Optional
 
 import pytest
 
-from qodalis_cli_docker import DockerError, DockerService, DockerSettings
-from qodalis_cli_docker.shapes import map_stats
-from qodalis_cli_docker.stats_history import (
+from qodalis_server_docker import DockerError, DockerService, DockerSettings
+from qodalis_server_docker.shapes import map_stats
+from qodalis_server_docker.stats_history import (
     EventCounter, StatsHistory, StatsInputError, effective_interval, fold_points, parse_summary_hours,
 )
 

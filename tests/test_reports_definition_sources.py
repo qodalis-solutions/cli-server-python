@@ -14,9 +14,9 @@ from typing import Any
 
 import pytest
 
-from qodalis_cli.mcp import McpCallContext
-from qodalis_cli_reports import (
-    CliReportsBuilder,
+from qodalis_server.mcp import McpCallContext
+from qodalis_server_reports import (
+    QdReportsBuilder,
     ReportError,
     ConfigurationSource,
     FilesSource,
@@ -25,12 +25,12 @@ from qodalis_cli_reports import (
     ReportSourceError,
     UrlSource,
 )
-from qodalis_cli_reports.builder import ReportsAttentionProvider
-from qodalis_cli_reports.commands_author import fetch_url
-from qodalis_cli_reports.definition_sources import SOURCE_ERROR_EVENT, SourceContentError, definitions_of_text
-from qodalis_cli_reports.mcp_tools import ReportsMcpToolProvider
-from qodalis_cli_reports.records import ReportsCaller
-from qodalis_cli_reports.sql_store import SqlReportsStore
+from qodalis_server_reports.builder import ReportsAttentionProvider
+from qodalis_server_reports.commands_author import fetch_url
+from qodalis_server_reports.definition_sources import SOURCE_ERROR_EVENT, SourceContentError, definitions_of_text
+from qodalis_server_reports.mcp_tools import ReportsMcpToolProvider
+from qodalis_server_reports.records import ReportsCaller
+from qodalis_server_reports.sql_store import SqlReportsStore
 
 from .reports_helpers import ADMIN, EVERYTHING, build_plugin, client_of, user
 from .test_reports_commands import Terminal
@@ -64,7 +64,7 @@ class Bus:
 
 
 def harness(tmp_path: Path, *sources: Any, store: Any = None, settings: Any = None, bus: Bus | None = None, **kw: Any):
-    def configure(b: CliReportsBuilder, _explorer: Any) -> None:
+    def configure(b: QdReportsBuilder, _explorer: Any) -> None:
         b.state_dir(str(tmp_path / "state"))
         b.add_data_source("x", lambda params, ctx: [{"a": 1}])
         for s in sources:
@@ -185,13 +185,13 @@ async def test_files_source_watches_and_debounces(tmp_path: Path) -> None:
 async def test_directory_source_recursive_and_missing(tmp_path: Path) -> None:
     write(tmp_path / "reports" / "a.json", definition("a"))
     write(tmp_path / "reports" / "deep" / "b.json", definition("b"))
-    flat = CliReportsBuilder().background(False).state_dir(str(tmp_path / "s")).add_definition_directory("reports", base_dir=str(tmp_path)).build()
+    flat = QdReportsBuilder().background(False).state_dir(str(tmp_path / "s")).add_definition_directory("reports", base_dir=str(tmp_path)).build()
     await flat.service.start()
     assert await list_ids(flat.service) == ["a"]
-    r = CliReportsBuilder().background(False).state_dir(str(tmp_path / "s")).add_definition_directory("reports", recursive=True, base_dir=str(tmp_path), id="rec").build()
+    r = QdReportsBuilder().background(False).state_dir(str(tmp_path / "s")).add_definition_directory("reports", recursive=True, base_dir=str(tmp_path), id="rec").build()
     await r.service.start()
     assert sorted(await list_ids(r.service)) == ["a", "b"]
-    missing = CliReportsBuilder().background(False).add_definition_directory("nope", base_dir=str(tmp_path)).build()
+    missing = QdReportsBuilder().background(False).add_definition_directory("nope", base_dir=str(tmp_path)).build()
     with pytest.raises(ReportSourceError) as e:
         await missing.service.start()
     assert str(e.value) == "Reports: source directory: nope: directory not found"
@@ -215,7 +215,7 @@ async def test_package_source(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
     write(pkg / "reports" / "one.json", definition("pkg-one"))
     write(pkg / "reports" / "two.json", [definition("pkg-two")])
     monkeypatch.syspath_prepend(str(tmp_path / "pkgs"))
-    b = CliReportsBuilder().background(False).add_package_definitions("defpkg", "reports")
+    b = QdReportsBuilder().background(False).add_package_definitions("defpkg", "reports")
     plugin = b.build()
     await plugin.service.start()
     assert sorted(await list_ids(plugin.service)) == ["pkg-one", "pkg-two"]
@@ -273,7 +273,7 @@ async def test_url_source_unreachable_without_cache(tmp_path: Path) -> None:
 
 
 def test_url_source_address_checks(monkeypatch: pytest.MonkeyPatch) -> None:
-    import qodalis_cli_reports.commands_author as ca
+    import qodalis_server_reports.commands_author as ca
 
     def refused(url: str) -> str:
         with pytest.raises(Exception) as e:
@@ -325,7 +325,7 @@ async def test_seed_imports_once_and_never_touches_or_recreates(tmp_path: Path) 
 async def test_seed_remembers_deleted_ids_across_a_restart(tmp_path: Path) -> None:
     import sqlite3
 
-    from qodalis_cli_databases import sqlite_connection
+    from qodalis_server_databases import sqlite_connection
 
     conn = sqlite_connection(sqlite3.connect(str(tmp_path / "r.db"), check_same_thread=False))
     store = SqlReportsStore(conn)
@@ -460,8 +460,8 @@ async def test_a_host_made_source(tmp_path: Path) -> None:
     with pytest.raises(ReportSourceError, match="^Reports: source broken: store is down$"):
         await bad.service.start()
     with pytest.raises(ValueError):
-        CliReportsBuilder().add_definition_source(SimpleNamespace(id="Bad Id", load=lambda c: [])).build()
-    twice = CliReportsBuilder().add_definition_source(Mine()).add_definition_source(Mine())
+        QdReportsBuilder().add_definition_source(SimpleNamespace(id="Bad Id", load=lambda c: [])).build()
+    twice = QdReportsBuilder().add_definition_source(Mine()).add_definition_source(Mine())
     with pytest.raises(ValueError, match="already taken"):
         twice.build()
 
@@ -534,7 +534,7 @@ async def test_api_fields_routes_and_permissions(tmp_path: Path) -> None:
 
 
 def test_terminal_origins(tmp_path: Path) -> None:
-    b = (CliReportsBuilder().background(False).files_dir(str(tmp_path / "f")).link_secret("k").state_dir(str(tmp_path / "s"))
+    b = (QdReportsBuilder().background(False).files_dir(str(tmp_path / "f")).link_secret("k").state_dir(str(tmp_path / "s"))
          .definitions_from_config({"k": definition("cfg")}))
     term = Terminal(b.build())
     code, text, _ = term.run("reports origins")
@@ -566,7 +566,7 @@ async def test_mcp_reports_origins(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("kind", ["directory", "package", "url", "configuration"])
 async def test_every_built_in_source_in_seed_mode(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str) -> None:
-    b = CliReportsBuilder().background(False).state_dir(str(tmp_path / "st")).add_data_source("x", lambda p, c: [])
+    b = QdReportsBuilder().background(False).state_dir(str(tmp_path / "st")).add_data_source("x", lambda p, c: [])
     if kind == "directory":
         write(tmp_path / "d" / "one.json", definition("one"))
         b.add_definition_directory("d", base_dir=str(tmp_path), mode="seed")
@@ -587,7 +587,7 @@ async def test_every_built_in_source_in_seed_mode(tmp_path: Path, monkeypatch: p
 
 
 async def test_code_reports_say_where_they_come_from_and_the_builtin_rows(tmp_path: Path) -> None:
-    def configure(b: CliReportsBuilder, _e: Any) -> None:
+    def configure(b: QdReportsBuilder, _e: Any) -> None:
         b.add_report(definition("by-code"))
         b.on_start(lambda service: service.add(definition("by-plugin")))
 
@@ -615,9 +615,9 @@ def test_the_ids_of_sources_are_checked() -> None:
 
 def test_plugin_entry_settings_options_and_attention(tmp_path: Path) -> None:
     from fastapi.testclient import TestClient
-    from qodalis_cli import CliServerOptions, create_cli_server
+    from qodalis_server import QdServerOptions, create_qd_server
 
-    from qodalis_cli_reports import plugin as entry
+    from qodalis_server_reports import plugin as entry
 
     data = tmp_path / "data"
     write(data / "defs" / "from-settings.json", definition("from-settings"))
@@ -627,10 +627,10 @@ def test_plugin_entry_settings_options_and_attention(tmp_path: Path) -> None:
     def configure(b: Any) -> None:
         b.add_plugin(entry, {"definitionDirectory": "defs", "definition_sources": [shared], "data_sources": {"x": lambda p, c: []}})
 
-    result = create_cli_server(CliServerOptions(data_dir=str(data), configure=configure))
+    result = create_qd_server(QdServerOptions(data_dir=str(data), configure=configure))
     with TestClient(result.app) as client:
         service = result.builder.plugin_services.get("reports")
-        listed = {r["id"]: r for r in client.get("/api/v1/qcli/reports").json()["items"]}
+        listed = {r["id"]: r for r in client.get("/api/v1/qd/reports").json()["items"]}
         assert listed["from-settings"]["originSource"] == "settings.directory" and listed["from-settings"]["originDetail"] == "from-settings.json"
         assert listed["from-option"]["originSource"] == "from-option"
         assert {s.key for s in entry.settings()} >= {"definitionFiles", "definitionDirectory", "definitionUrls", "definitionUrlToken", "definitionMode"}
@@ -657,9 +657,9 @@ def test_plugin_entry_settings_options_and_attention(tmp_path: Path) -> None:
 
 def test_shared_sources_of_plugins_that_load_before_reports(tmp_path: Path) -> None:
     from fastapi.testclient import TestClient
-    from qodalis_cli import CliServerOptions, create_cli_server
+    from qodalis_server import QdServerOptions, create_qd_server
 
-    from qodalis_cli_reports import REPORTS_SOURCES_PREFIX, plugin as entry
+    from qodalis_server_reports import REPORTS_SOURCES_PREFIX, plugin as entry
     from .test_reports_entry import placeholder_entry
 
     async def create(context: Any) -> Any:
@@ -670,9 +670,9 @@ def test_shared_sources_of_plugins_that_load_before_reports(tmp_path: Path) -> N
         b.add_plugin(placeholder_entry("jobs", 10, create))
         b.add_plugin(entry, {"data_sources": {"x": lambda p, c: []}})
 
-    result = create_cli_server(CliServerOptions(data_dir=str(tmp_path / "data"), configure=configure))
+    result = create_qd_server(QdServerOptions(data_dir=str(tmp_path / "data"), configure=configure))
     with TestClient(result.app) as client:
-        assert client.get("/api/v1/qcli/reports/shared").json()["originSource"] == "shared"
+        assert client.get("/api/v1/qd/reports/shared").json()["originSource"] == "shared"
         result.builder.plugin_services.get("reports").dispose()
 
 
@@ -684,7 +684,7 @@ async def test_origin_title_reserved_id_and_the_mcp_origin_filter(tmp_path: Path
         async def load(self, ctx: Any) -> list:
             return [definition("t1")]
 
-    def configure(b: CliReportsBuilder, _e: Any) -> None:
+    def configure(b: QdReportsBuilder, _e: Any) -> None:
         b.add_report(definition("by-code"))
         b.add_definition_source(Titled())
 

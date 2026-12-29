@@ -9,10 +9,10 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli.events.stats import BUSIEST_PER_INTERVAL, CliEventStats, busiest_tiered
-from qodalis_cli.services.cli_event_bus import CliEventBus
-from qodalis_cli_server_abstractions import CliEventPublishOptions
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server.events.stats import BUSIEST_PER_INTERVAL, QdEventStats, busiest_tiered
+from qodalis_server.services.qd_event_bus import QdEventBus
+from qodalis_server_abstractions import QdEventPublishOptions
 
 from .command_helpers import V1
 
@@ -27,7 +27,7 @@ def test_busiest_tiers_vector(case):
 
 
 def test_the_50_busiest_history_keeps_declared_non_internal_types_in_preference_to_internal_ones():
-    stats = CliEventStats(lambda: T0)
+    stats = QdEventStats(lambda: T0)
     stats.declared = lambda _type: True
     stats.internal = lambda type_: type_.startswith("int:")
     for i in range(30):
@@ -42,10 +42,10 @@ def test_the_50_busiest_history_keeps_declared_non_internal_types_in_preference_
 
 
 async def test_a_local_event_is_not_published_traffic_no_counter_no_total():
-    bus = CliEventBus()
+    bus = QdEventBus()
     seen: list = []
     bus.subscribe("log:*", lambda e: seen.append(e))
-    await bus.publish("log:entry", {"level": "INFO"}, options=CliEventPublishOptions(local=True))
+    await bus.publish("log:entry", {"level": "INFO"}, options=QdEventPublishOptions(local=True))
     await bus.publish("real:event")
     assert len(seen) == 1
     assert bus.stats.type_counter("log:entry") is None
@@ -54,7 +54,7 @@ async def test_a_local_event_is_not_published_traffic_no_counter_no_total():
 
 
 def test_rows_carry_internal_for_a_declared_internal_type_and_internal_0_leaves_them_out_of_types_but_not_out_of_the_totals():
-    cli = create_cli_server(CliServerOptions(allow_anonymous_admin=True))
+    cli = create_qd_server(QdServerOptions(allow_anonymous_admin=True))
     with TestClient(cli.app) as c:
         for i in range(5):
             c.portal.call(cli.event_bus.publish, "server:heartbeat", {"n": i})

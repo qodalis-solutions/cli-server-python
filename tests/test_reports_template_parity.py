@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pytest
 
-import qodalis_cli_messaging.template as original
-import qodalis_cli_reports.template as copy
+import qodalis_server_messaging.template as original
+import qodalis_server_reports.template as copy
 
 DATA = {
     "params": {"range": {"from": "2026-12-01T00:00:00Z"}, "n": 1234.5678},

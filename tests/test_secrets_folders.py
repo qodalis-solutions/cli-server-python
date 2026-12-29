@@ -7,9 +7,9 @@ from dataclasses import replace
 
 import pytest
 
-from qodalis_cli.secrets.secret_stores import ConfigStoreSecretStore, JsonFileSecretStore
-from qodalis_cli.secrets.secret_usage import SecretUsageStore
-from qodalis_cli_server_abstractions import CliSecretPut, CliSecretSetOptions, InMemoryConfigStore
+from qodalis_server.secrets.secret_stores import ConfigStoreSecretStore, JsonFileSecretStore
+from qodalis_server.secrets.secret_usage import SecretUsageStore
+from qodalis_server_abstractions import QdSecretPut, QdSecretSetOptions, InMemoryConfigStore
 
 from .secrets_core_helpers import code_of, make_vault
 
@@ -68,9 +68,9 @@ class TestTheFoldersOfTheService:
         usage = SecretUsageStore(file=False)
         s = make_vault(str(tmp_path), usage=usage)
         await s.start()
-        await s.put("old/db", CliSecretPut(type="login", fields={"username": "ann", "password": "password-one-1"}, expires_at="2030-01-01T00:00:00Z", comment="first"))
-        await s.put("old/db", CliSecretPut(fields={"password": "password-two-2"}))
-        await s.put("old/db@prod", CliSecretPut(fields={"password": "prod-password-1"}))
+        await s.put("old/db", QdSecretPut(type="login", fields={"username": "ann", "password": "password-one-1"}, expires_at="2030-01-01T00:00:00Z", comment="first"))
+        await s.put("old/db", QdSecretPut(fields={"password": "password-two-2"}))
+        await s.put("old/db@prod", QdSecretPut(fields={"password": "prod-password-1"}))
         await s.set("old/deep/key", "deep-key-value-1")
         await s.set_rules("old/db", [{"subject": {"kind": "user", "id": "ann"}, "actions": ["read"]}])
         await s.put_folder("old", {"description": "Old things"})

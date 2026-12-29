@@ -14,20 +14,20 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from qodalis_cli import create_cli_server
-from qodalis_cli_admin import (
+from qodalis_server import create_qd_server
+from qodalis_server_admin import (
     AdminBuildDeps,
-    CliAdminBuilder,
+    QdAdminBuilder,
     format_duration,
     format_log_line,
     format_table,
     parse_since,
     summarize_status_history,
 )
-from qodalis_cli_admin.services import system_memory
-from qodalis_cli_admin.services.log_ring_buffer import LogEntry
-from qodalis_cli_admin.services.time_range import RangeError
-from qodalis_cli_server_abstractions import CliCommandProcessor, CliModule
+from qodalis_server_admin.services import system_memory
+from qodalis_server_admin.services.log_ring_buffer import LogEntry
+from qodalis_server_admin.services.time_range import RangeError
+from qodalis_server_abstractions import CliCommandProcessor, CliModule
 
 from .command_helpers import add_users, protect, run_command, sub_permissions
 
@@ -55,10 +55,10 @@ class _Weather(CliModule):
 
 class Host:
     def __init__(self, users: bool = False) -> None:
-        self.result = create_cli_server()
+        self.result = create_qd_server()
         self.result.builder.add_module(_Weather())
         self.users = protect(self.result) if users else None
-        self.admin = CliAdminBuilder().set_credentials("admin", "pass").set_jwt_secret("secret-for-admin-command-tests").build(
+        self.admin = QdAdminBuilder().set_credentials("admin", "pass").set_jwt_secret("secret-for-admin-command-tests").build(
             AdminBuildDeps(registry=self.result.registry, event_socket_manager=self.result.event_socket_manager,
                            builder=self.result.builder),
         )
@@ -112,7 +112,7 @@ def test_status_prints_version_platform_uptime_memory_cpu_connections(host: Host
     out = host.run("admin status")
     assert out.exit_code == 0
     lines = out.plain.split("\n")
-    assert re.match(r"^Server: qodalis-cli-server \S+", lines[0])
+    assert re.match(r"^Server: qodalis-server \S+", lines[0])
     assert lines[1] == f"Platform: python {platform.python_version()} ({platform.system()} {platform.release()})"
     assert re.match(r"^Uptime: \d+(\.\d)? (ms|s)$|^Uptime: \d+m \d+s$", lines[2])
     assert re.match(r"^Started: \d{4}-\d\d-\d\dT\d\d:\d\d:\d\d", lines[3])
@@ -126,7 +126,7 @@ def test_status_prints_version_platform_uptime_memory_cpu_connections(host: Host
     # admin alone is the status
     assert host.plain("admin").split("\n")[0] == lines[0]
     # Output v2: typed entries and the actions
-    v2 = host.client.post("/api/v1/qcli/execute", json={"command": "admin", "chainCommands": ["status"],
+    v2 = host.client.post("/api/v1/qd/execute", json={"command": "admin", "chainCommands": ["status"],
                                                        "outputVersion": 2}).json()["outputs"]
     assert [o["type"] for o in v2] == ["key-value", "actions"]
     types = {e["key"]: e.get("type") for e in v2[0]["entries"]}
@@ -136,7 +136,7 @@ def test_status_prints_version_platform_uptime_memory_cpu_connections(host: Host
 def test_status_json_prints_the_get_status_payload_with_the_server_package(host: Host):
     body = json.loads(host.text("admin status --json"))
     assert body["platform"] == "python"
-    assert body["server"]["id"] == "qodalis-cli-server"
+    assert body["server"]["id"] == "qodalis-server"
     assert body["cpuUsagePercent"] is None
     assert isinstance(body["memoryUsageMb"], (int, float))
     assert {"systemMemoryTotalMb", "systemMemoryUsedMb", "memoryLimited"} <= body.keys()
@@ -233,8 +233,8 @@ def test_disable_blocks_enable_brings_back_idempotent_case_insensitive(host: Hos
 
 def test_the_same_state_as_the_dashboard_toggle(host: Host):
     host.text("admin plugins disable weather -y")
-    token = host.client.post("/api/v1/qcli/auth/login", json={"username": "admin", "password": "pass"}).json()["token"]
-    res = host.client.get("/api/v1/qcli/plugins/weather", headers={"Authorization": f"Bearer {token}"})
+    token = host.client.post("/api/v1/qd/auth/login", json={"username": "admin", "password": "pass"}).json()["token"]
+    res = host.client.get("/api/v1/qd/plugins/weather", headers={"Authorization": f"Bearer {token}"})
     assert res.json()["enabled"] is False
     assert len(host.admin.module.processors) == 1
 

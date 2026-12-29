@@ -1,23 +1,23 @@
-# qodalis-cli-server-plugin-identity
+# qodalis-server-plugin-identity
 
-Sign in to the [Qodalis server for Python](https://github.com/qodalis-solutions/cli-server-python) with an external provider (GitHub first), on top of the [users plugin](../users/README.md): sign-in, sign-up and linked accounts. The plugin holds the provider contract and the flow; it ships **no provider**: each one is its own plugin ([`identity-github`](../identity-github/README.md)). Implements the same contract as the Node.js and .NET servers (spec `web-cli/docs/superpowers/specs/2026-12-23-identity-providers-design.md`).
+Sign in to the [Qodalis server for Python](https://github.com/qodalis-solutions/server-python) with an external provider (GitHub first), on top of the [users plugin](../users/README.md): sign-in, sign-up and linked accounts. The plugin holds the provider contract and the flow; it ships **no provider**: each one is its own plugin ([`identity-github`](../identity-github/README.md)). Implements the same contract as the Node.js and .NET servers (spec `web-cli/docs/superpowers/specs/2026-12-23-identity-providers-design.md`).
 
 A person presses "Continue with GitHub" on the sign-in page, signs in at GitHub, and comes back to the server signed in: with the account their GitHub account is linked to, or (when sign-up is on) with a new one.
 
 ## Install
 
 ```bash
-pip install qodalis-cli-server-plugin-identity qodalis-cli-server-plugin-identity-github
+pip install qodalis-server-plugin-identity qodalis-server-plugin-identity-github
 ```
 
 ## Usage
 
 ```python
-from qodalis_cli_identity import CliIdentityBuilder
-from qodalis_cli_identity_github import github_identity_provider
+from qodalis_server_identity import QdIdentityBuilder
+from qodalis_server_identity_github import github_identity_provider
 
 identity = (
-    CliIdentityBuilder()
+    QdIdentityBuilder()
     .set_public_url("https://plugins.qodalis.com")  # optional: the address providers redirect to (default: the request's own)
     .allow_sign_up(groups=["publishers"])             # off by default
     .add_provider(github_identity_provider(client_id, client_secret))
@@ -28,7 +28,7 @@ server.mount_plugin(users_plugin)
 server.mount_plugin(identity)
 ```
 
-Register the callback `<server>/api/v1/qcli/identity/github/callback` at GitHub (an OAuth app).
+Register the callback `<server>/api/v1/qd/identity/github/callback` at GitHub (an OAuth app).
 
 With the users plugin in **guard-only** or **external-auth** mode the host owns sign-in: the plugin starts no routes (it logs one warning) and `identity.active` is false.
 
@@ -36,7 +36,7 @@ With the users plugin in **guard-only** or **external-auth** mode the host owns 
 
 | Method | Default | Description |
 |---|---|---|
-| `add_provider(provider)` | none | An `ICliIdentityProvider` |
+| `add_provider(provider)` | none | An `IQdIdentityProvider` |
 | `set_public_url(url)` | the request's origin (`X-Forwarded-Proto`/`-Host` read with the users plugin's `trust_proxy` hop rule: the entry that many hops from the right) | The address the provider redirects to. **Set it in production** |
 | `set_secret(secret)` | 32 random bytes per process | Key material of the attempt cookie, the link intents and the link codes; **set it when several processes share one address** (without one a warning is logged at start) |
 | `allow_return_origins(*origins)` | none | Origins other than the server's own a `returnTo` may point at |
@@ -45,14 +45,14 @@ With the users plugin in **guard-only** or **external-auth** mode the host owns 
 | `link_by_email(on)` | off | See below |
 | `password_sign_in(on)` | on | Off: the password form answers 403 `password_sign_in_disabled` for everyone but members of `admin` |
 | `on_sign_up(hook)` | none | `hook(profile, provider_id)` (sync or async) returns `False` or `{"groups"?, "name"?}` before a user is created |
-| `set_store(store)` | in memory | An `ICliIdentityStore` (see Storage) |
-| `build(users_plugin)` | | `CliIdentityPlugin`: `prefix`, `router`, `public_routes`, `module`, `config_providers`, `service`, `store`, `active`, `add_provider`, `dispose` |
+| `set_store(store)` | in memory | An `IQdIdentityStore` (see Storage) |
+| `build(users_plugin)` | | `QdIdentityPlugin`: `prefix`, `router`, `public_routes`, `module`, `config_providers`, `service`, `store`, `active`, `add_provider`, `dispose` |
 
 The values given in code are the **defaults of the settings** (config provider `identity`, section `settings`): `signUp`, `signUpGroups`, `linkByEmail`, `allowedEmailDomains`, `passwordSignIn`. An administrator changes them live on the Console's Config page or with `config set identity.settings.signUp true`. `public_url`, `secret` and `allowed_return_origins` are code (or environment) only.
 
 ## The flow
 
-1. `GET /api/v1/qcli/identity/github/start?returnTo=/qcli/admin/` builds `state` and a PKCE verifier, keeps them in the cookie `qcli_identity` (HttpOnly, `SameSite=Lax`, `Secure` on https, 10 minutes, AES-256-GCM sealed with a key derived from the secret) and redirects to the provider.
+1. `GET /api/v1/qd/identity/github/start?returnTo=/qd/admin/` builds `state` and a PKCE verifier, keeps them in the cookie `qd_identity` (HttpOnly, `SameSite=Lax`, `Secure` on https, 10 minutes, AES-256-GCM sealed with a key derived from the secret) and redirects to the provider.
 2. The provider redirects to `/github/callback`. The plugin checks the cookie and the `state`, exchanges the code for the profile (the provider's access token is used for that and dropped), finds or creates the user, opens the session exactly as a password login does, and redirects to `returnTo#token=<session token>` (a fragment never reaches servers or logs). A failure redirects to `returnTo?identityError=<code>&provider=github`.
 3. **Linking** (an account that is already signed in): `POST /link-intents` gives a sealed intent, the browser goes to `/start?mode=link&intent=…`, and the callback only *proves* which provider account the browser holds: it writes nothing and redirects to `returnTo?identity=confirm&provider=github&code=<sealed>`. The signed-in Console then posts the code to `POST /links/confirm`, which adds the link. A forged callback therefore cannot link someone else's account to yours (login CSRF), and nothing is kept in memory.
 
@@ -88,7 +88,7 @@ Errors are `{ "error": "<text>", "code": "<code>" }`. On a protected server the 
 
 **Self-service routes**: when the users plugin has a `server_access_permission`, an account without it can still use the plugin's signed-in routes for its own account (`GET /links`, `POST /link-intents`, `POST /links/confirm`, `DELETE /links/{provider}`): the plugin declares them as `self_service_routes`. The admin routes (`/users/{id}/links...`) are refused to such an account.
 
-**The public routes**: `GET /providers` and, for every provider registered when the plugin is mounted, its `start` and `callback` are served without sign-in. A provider added later (`identity.add_provider(...)`, which is what a provider plugin does) has its two routes opened on the server's live `public_cli_routes` list at that moment (no change to the core). A name nobody registered is not public: on a protected server it answers the server's 401, not 404 `unknown_provider`.
+**The public routes**: `GET /providers` and, for every provider registered when the plugin is mounted, its `start` and `callback` are served without sign-in. A provider added later (`identity.add_provider(...)`, which is what a provider plugin does) has its two routes opened on the server's live `public_qd_routes` list at that moment (no change to the core). A name nobody registered is not public: on a protected server it answers the server's 401, not 404 `unknown_provider`.
 
 Intents and link codes are sealed with the key derived from the secret (nothing is kept in memory), so they work across processes that share the `secret`. **Without a `secret`** a random per-process key is used and one warning is logged at start: sign-in attempts then only survive within one process.
 
@@ -100,14 +100,14 @@ Audit events (the users plugin's log): `identity.signIn`, `identity.signUp`, `id
 
 ## Storage
 
-Links are kept in memory (`InMemoryIdentityStore`; lost on a restart). **The Python users plugin has no database store** (its users, sessions and credentials are in memory unless the host supplies its own stores), so there is no database store for the links either, and a user who signed up through a provider and has no password cannot come back after a restart: give the users plugin persistent stores and an `ICliIdentityStore` of your own for production (`set_store(store)`, or the option `store`, or the service `identity.store` a store plugin shares). The Node.js server keeps them in PostgreSQL (table `QcliIdentities`: `Id` uuid, `UserId` → users with `ON DELETE CASCADE`, `Provider`, `Subject`, `Login`, `Email`, `CreatedAt`, `LastUsedAt`; unique (`Provider`, `Subject`) and (`UserId`, `Provider`)); a store written for Python should keep the same shape.
+Links are kept in memory (`InMemoryIdentityStore`; lost on a restart). **The Python users plugin has no database store** (its users, sessions and credentials are in memory unless the host supplies its own stores), so there is no database store for the links either, and a user who signed up through a provider and has no password cannot come back after a restart: give the users plugin persistent stores and an `IQdIdentityStore` of your own for production (`set_store(store)`, or the option `store`, or the service `identity.store` a store plugin shares). The Node.js server keeps them in PostgreSQL (table `QdIdentities`: `Id` uuid, `UserId` → users with `ON DELETE CASCADE`, `Provider`, `Subject`, `Login`, `Email`, `CreatedAt`, `LastUsedAt`; unique (`Provider`, `Subject`) and (`UserId`, `Provider`)); a store written for Python should keep the same shape.
 
-An `ICliIdentityStore` has `find`, `list_for_user` (oldest first), `add` (raises `IdentityLinkConflictError` when (provider, subject) is taken or the user has a link for the provider), `touch`, `remove`, `unlink(user_id, provider, keep_one)` (**one atomic step**: `"removed"`, `"not_linked"` or `"last"`), `count_for_user` and optionally `remove_all_for_user`.
+An `IQdIdentityStore` has `find`, `list_for_user` (oldest first), `add` (raises `IdentityLinkConflictError` when (provider, subject) is taken or the user has a link for the provider), `touch`, `remove`, `unlink(user_id, provider, keep_one)` (**one atomic step**: `"removed"`, `"not_linked"` or `"last"`), `count_for_user` and optionally `remove_all_for_user`.
 
 ## Writing a provider
 
 ```python
-class AcmeProvider(ICliIdentityProvider):
+class AcmeProvider(IQdIdentityProvider):
     id = "acme"
     title = "Acme"
     icon = "key"
@@ -127,12 +127,12 @@ Raise `IdentityProviderError("not_allowed", "...")` to refuse a person; any othe
 
 ## Install from the Console
 
-An entry (`qodalis_cli.plugins`, `qodalis_cli_identity.plugin`, order 72) loads after the users plugin and shares the `identity` service the provider plugins register on (`identity-github`, order 73). Settings: provider `identity` (above). Code options: `public_url`, `secret`, `allowed_return_origins`, `on_sign_up`, `store`, `providers` (also the environment: `QCLI_IDENTITY_PUBLIC_URL`, `QCLI_IDENTITY_SECRET`, `QCLI_IDENTITY_RETURN_ORIGINS`).
+An entry (`qodalis_server.plugins`, `qodalis_server_identity.plugin`, order 72) loads after the users plugin and shares the `identity` service the provider plugins register on (`identity-github`, order 73). Settings: provider `identity` (above). Code options: `public_url`, `secret`, `allowed_return_origins`, `on_sign_up`, `store`, `providers` (also the environment: `QD_IDENTITY_PUBLIC_URL`, `QD_IDENTITY_SECRET`, `QD_IDENTITY_RETURN_ORIGINS`).
 
 ```python
-from qodalis_cli_users import plugin as users_entry
-from qodalis_cli_identity import plugin as identity_entry
-from qodalis_cli_identity_github import plugin as github_entry
+from qodalis_server_users import plugin as users_entry
+from qodalis_server_identity import plugin as identity_entry
+from qodalis_server_identity_github import plugin as github_entry
 
 builder.add_plugin(users_entry, {"defaultAdminPassword": password})
 builder.add_plugin(identity_entry, {"signUp": True, "secret": secret})

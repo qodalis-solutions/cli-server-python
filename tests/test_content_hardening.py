@@ -12,8 +12,8 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from qodalis_cli_content import ContentError, importer
-from qodalis_cli_content.importer import _blocked_address, default_fetcher, resolve_public
+from qodalis_server_content import ContentError, importer
+from qodalis_server_content.importer import _blocked_address, default_fetcher, resolve_public
 import ipaddress
 
 from .content_helpers import ADMIN, EDITOR, PUBLIC, STORE_KINDS, Clock, build_plugin, client_of, fixture_bytes
@@ -145,8 +145,8 @@ async def test_the_builder_default_refuses_private_feed_hosts_and_the_option_all
     routes = {"/feed": (200, XML, RSS_BODY)}
     with FeedServer(routes) as srv:
         for allow, expected in ((False, "not a public address"), (True, None)):
-            from qodalis_cli_content import CliContentBuilder
-            builder = CliContentBuilder().allow_private_feed_hosts(allow)
+            from qodalis_server_content import QdContentBuilder
+            builder = QdContentBuilder().allow_private_feed_hosts(allow)
             plugin = builder.build()
             async with client_of(plugin, headers=EDITOR) as c:
                 s = (await c.post(f"{ADMIN}/sources", json={"name": "L", "feedUrl": srv.url("/feed")})).json()
@@ -259,7 +259,7 @@ def test_the_import_job_of_a_disabled_source_is_paused_resumed_when_enabled_and_
         client.get(f"{ADMIN}/stats")
 
         def job(job_id: str):
-            return {j["id"]: j for j in client.get("/api/v1/qcli/jobs").json()}[job_id]
+            return {j["id"]: j for j in client.get("/api/v1/qd/jobs").json()}[job_id]
 
         client.post(f"{ADMIN}/sources", json={"id": "off", "name": "Off", "feedUrl": "https://e.com/f", "enabled": False})
         assert job("content-import:off")["status"] == "paused"
@@ -269,7 +269,7 @@ def test_the_import_job_of_a_disabled_source_is_paused_resumed_when_enabled_and_
         assert job("content-import:off")["status"] == "paused"
         client.put(f"{ADMIN}/sources/off", json={"enabled": True})
         client.delete(f"{ADMIN}/sources/off")
-        assert "content-import:off" not in {j["id"] for j in client.get("/api/v1/qcli/jobs").json()}  # removed with its source
+        assert "content-import:off" not in {j["id"] for j in client.get("/api/v1/qd/jobs").json()}  # removed with its source
 
 
 async def test_ids_are_uppercase_ulids_that_sort_by_creation(env):
@@ -287,37 +287,37 @@ class _Plugin:
         self.prefix = prefix
         self.router = APIRouter()
         self.extra_routers = [(extra_prefix or prefix + "/pub", APIRouter())]
-        self.public_cli_routes = public
+        self.public_qd_routes = public
 
 
 @pytest.mark.parametrize("extra,public", [
-    ("/api/v1/qcli/fs", ["/api/v1/qcli/fs/*"]),
-    ("/api/qcli/mcp", ["/api/qcli/mcp"]),
-    ("/api/qcli/fs/evil", ["/api/qcli/fs/evil/*"]),
-    ("/api/qcli/data-explorer/x", ["/api/qcli/data-explorer/x/*"]),
-    ("/api/v1/qcli", ["/api/v1/qcli/*"]),
-    ("/api/qcli", ["/api/qcli/*"]),
-    ("/api/qcli/content/public/inner", ["/api/qcli/content/public/inner/*"]),  # inside another plugin's mount
-    ("/api/qcli/content", ["/api/qcli/content/*"]),  # above another plugin's mount
-    ("/api/v1/qcli/content/sub", ["/api/v1/qcli/content/sub/*"]),  # under the content admin API
-    ("/api/qcli/other/public", ["/api/qcli/other/other-area/*"]),  # outside its own routes
-    ("/api/qcli/other/public", ["/api/v1/qcli/execute"]),
-    ("/api/qcli/other/public", ["/api/qcli/other/public/../../mcp"]),
+    ("/api/v1/qd/fs", ["/api/v1/qd/fs/*"]),
+    ("/api/qd/mcp", ["/api/qd/mcp"]),
+    ("/api/qd/fs/evil", ["/api/qd/fs/evil/*"]),
+    ("/api/qd/data-explorer/x", ["/api/qd/data-explorer/x/*"]),
+    ("/api/v1/qd", ["/api/v1/qd/*"]),
+    ("/api/qd", ["/api/qd/*"]),
+    ("/api/qd/content/public/inner", ["/api/qd/content/public/inner/*"]),  # inside another plugin's mount
+    ("/api/qd/content", ["/api/qd/content/*"]),  # above another plugin's mount
+    ("/api/v1/qd/content/sub", ["/api/v1/qd/content/sub/*"]),  # under the content admin API
+    ("/api/qd/other/public", ["/api/qd/other/other-area/*"]),  # outside its own routes
+    ("/api/qd/other/public", ["/api/v1/qd/execute"]),
+    ("/api/qd/other/public", ["/api/qd/other/public/../../mcp"]),
     ("/other", ["/other/*"]),  # not under /api
 ])
 def test_a_plugin_cannot_open_paths_under_the_cli_api_or_another_plugins_mount(extra, public):
-    from qodalis_cli import create_cli_server
+    from qodalis_server import create_qd_server
 
-    result = create_cli_server()
+    result = create_qd_server()
     result.mount_plugin(build_plugin("memory"))
     with pytest.raises(ValueError):
-        result.mount_plugin(_Plugin("/api/v1/qcli/other", public, extra))
+        result.mount_plugin(_Plugin("/api/v1/qd/other", public, extra))
 
 
 def test_a_plugin_may_open_its_own_extra_router_paths():
-    from qodalis_cli import create_cli_server
+    from qodalis_server import create_qd_server
 
-    result = create_cli_server()
+    result = create_qd_server()
     result.mount_plugin(build_plugin("memory"))
-    result.mount_plugin(_Plugin("/api/v1/qcli/other", ["/api/qcli/other/public/*", "/api/qcli/other/public/health"], "/api/qcli/other/public"))
-    assert "/api/qcli/other/public/*" in result.public_cli_routes
+    result.mount_plugin(_Plugin("/api/v1/qd/other", ["/api/qd/other/public/*", "/api/qd/other/public/health"], "/api/qd/other/public"))
+    assert "/api/qd/other/public/*" in result.public_qd_routes

@@ -10,31 +10,31 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from qodalis_cli import CliMcpOptions, CliServerOptions, create_cli_server
-from qodalis_cli_server_abstractions.audit import AuditQueryOptions
-from qodalis_cli_server_abstractions.config import (
-    CliConfigSectionDefinition,
-    CliConfigSettingDefinition,
-    CliConfigValidation,
-    CliStoredConfigProvider,
+from qodalis_server import QdMcpOptions, QdServerOptions, create_qd_server
+from qodalis_server_abstractions.audit import AuditQueryOptions
+from qodalis_server_abstractions.config import (
+    QdConfigSectionDefinition,
+    QdConfigSettingDefinition,
+    QdConfigValidation,
+    QdStoredConfigProvider,
 )
-from qodalis_cli_users import CliUsersBuilder
+from qodalis_server_users import QdUsersBuilder
 
-MCP = "/api/qcli/mcp"
-V1 = "/api/v1/qcli"
+MCP = "/api/qd/mcp"
+V1 = "/api/v1/qd"
 ROOT_PASS = "rootpass1"
 
 
-def app_provider() -> CliStoredConfigProvider:
-    return CliStoredConfigProvider(
+def app_provider() -> QdStoredConfigProvider:
+    return QdStoredConfigProvider(
         id="app",
         title="App",
         sections=[
-            CliConfigSectionDefinition(id="main", settings=[
-                CliConfigSettingDefinition(
-                    key="limit", type="number", default=5, validation=CliConfigValidation(min=1, max=10),
+            QdConfigSectionDefinition(id="main", settings=[
+                QdConfigSettingDefinition(
+                    key="limit", type="number", default=5, validation=QdConfigValidation(min=1, max=10),
                 ),
-                CliConfigSettingDefinition(key="apiKey", type="secret"),
+                QdConfigSettingDefinition(key="apiKey", type="secret"),
             ]),
         ],
     )
@@ -68,7 +68,7 @@ class Rpc:
 
 @pytest.fixture(scope="module")
 def cli():
-    result = create_cli_server(CliServerOptions(
+    result = create_qd_server(QdServerOptions(
         mcp=True, configure=lambda b: b.add_config_provider(app_provider()), allow_anonymous_admin=True,
     ))
     with TestClient(result.app) as client:
@@ -77,7 +77,7 @@ def cli():
 
 class TestConfigMcpOpenServerWithoutAnonymousAdmin:
     def test_config_set_is_refused_reads_stay_allowed(self):
-        result = create_cli_server(CliServerOptions(mcp=True, configure=lambda b: b.add_config_provider(app_provider())))
+        result = create_qd_server(QdServerOptions(mcp=True, configure=lambda b: b.add_config_provider(app_provider())))
         with TestClient(result.app) as client:
             cli = Rpc(client)
             refused = cli.call("config_set", {"provider": "app", "section": "main", "changes": {"limit": 8}})
@@ -181,8 +181,8 @@ class TestConfigMcpOpenServer:
         assert "argument 'changes' must be an object" in bad["error"]["message"]
 
     def test_config_set_is_refused_when_the_endpoint_is_read_only(self):
-        result = create_cli_server(CliServerOptions(
-            mcp=CliMcpOptions(read_only=True), configure=lambda b: b.add_config_provider(app_provider()),
+        result = create_qd_server(QdServerOptions(
+            mcp=QdMcpOptions(read_only=True), configure=lambda b: b.add_config_provider(app_provider()),
         ))
         with TestClient(result.app) as client:
             ro = Rpc(client)
@@ -218,14 +218,14 @@ class _Protected:
 def protected():
     def configure(b):
         b.add_config_provider(app_provider())
-        b.add_config_provider(CliStoredConfigProvider(
+        b.add_config_provider(QdStoredConfigProvider(
             id="vault", title="Vault", required_permission="vault:admin",
-            sections=[CliConfigSectionDefinition(id="s", settings=[CliConfigSettingDefinition(key="k", type="string")])],
+            sections=[QdConfigSectionDefinition(id="s", settings=[QdConfigSettingDefinition(key="k", type="string")])],
         ))
 
-    result = create_cli_server(CliServerOptions(mcp=True, configure=configure))
+    result = create_qd_server(QdServerOptions(mcp=True, configure=configure))
     users = (
-        CliUsersBuilder().set_default_admin_password(ROOT_PASS).set_rate_limit(10_000).set_min_password_length(4).build()
+        QdUsersBuilder().set_default_admin_password(ROOT_PASS).set_rate_limit(10_000).set_min_password_length(4).build()
     )
     result.mount_plugin(users)
     tokens: dict[str, str] = {}

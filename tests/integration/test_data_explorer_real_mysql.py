@@ -16,8 +16,8 @@ from urllib.parse import quote, urlparse
 import aiomysql
 import pytest
 
-from qodalis_cli_data_explorer_mysql import MysqlDataExplorerProvider
-from qodalis_cli_server_abstractions import DataExplorerLanguage
+from qodalis_server_data_explorer_mysql import MysqlDataExplorerProvider
+from qodalis_server_abstractions import DataExplorerLanguage
 
 from .dx_real_helpers import execute_confirming, RealServer, first_set, includes, matches, real_server, rid, start_server_with, text_of, wait_until
 
@@ -353,7 +353,7 @@ class TestExport:
         csv = s.download({**body, "format": "csv"})
         assert csv.status_code == 200
         assert "csv" in csv.headers["content-type"]
-        assert csv.headers["x-qcli-export-max-rows"] == "100000"
+        assert csv.headers["x-qd-export-max-rows"] == "100000"
         lines = text_of(csv).lstrip("\ufeff").strip().split("\r\n")
         assert lines[0] == "id,label"
         assert len(lines) == 3501
@@ -383,7 +383,7 @@ class TestExport:
         try:
             res = capped.download({"source": "ro", "query": "SELECT id FROM it_py_big ORDER BY id", "format": "ndjson"})
             assert res.status_code == 200
-            assert res.headers["x-qcli-export-max-rows"] == "1200"
+            assert res.headers["x-qd-export-max-rows"] == "1200"
             assert len(text_of(res).strip().split("\n")) == 1200
         finally:
             servers.close()

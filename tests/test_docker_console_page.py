@@ -7,9 +7,9 @@ import os
 
 from fastapi.testclient import TestClient
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli_docker import DOCKER_CONSOLE_PAGE, CliDockerBuilder, DockerSettings
-from qodalis_cli_server_abstractions import quote_shell_word, split_shell_words
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server_docker import DOCKER_CONSOLE_PAGE, QdDockerBuilder, DockerSettings
+from qodalis_server_abstractions import quote_shell_word, split_shell_words
 
 
 def _settings() -> DockerSettings:
@@ -20,17 +20,17 @@ def test_without_the_console_module_there_is_no_page_and_the_plugin_still_works(
     # an empty directory stands for "no build": the package's own `console/` copy exists only when a developer ran copy_console
     empty = os.path.join(str(tmp_path), "empty")
     os.makedirs(empty)
-    plugin = CliDockerBuilder().set_settings(_settings).set_console_dir(empty).build()
+    plugin = QdDockerBuilder().set_settings(_settings).set_console_dir(empty).build()
     assert plugin.console_pages == []
-    result = create_cli_server(CliServerOptions())
+    result = create_qd_server(QdServerOptions())
     result.mount_plugin(plugin)
     with TestClient(result.app) as client:
-        assert client.get("/api/v1/qcli/docker/hosts").status_code == 200
-        assert client.get("/qcli/modules/docker/extension.js").status_code == 404
+        assert client.get("/api/v1/qd/docker/hosts").status_code == 200
+        assert client.get("/qd/modules/docker/extension.js").status_code == 404
 
 
 def test_set_console_dir_false_leaves_the_page_out() -> None:
-    assert CliDockerBuilder().set_settings(_settings).set_console_dir(False).build().console_pages == []
+    assert QdDockerBuilder().set_settings(_settings).set_console_dir(False).build().console_pages == []
 
 
 def test_another_build_is_served_as_the_docker_page(tmp_path: object) -> None:
@@ -38,11 +38,11 @@ def test_another_build_is_served_as_the_docker_page(tmp_path: object) -> None:
     os.makedirs(build)
     with open(os.path.join(build, "extension.js"), "w", encoding="utf-8") as f:
         f.write("/*! @qodalis/console-module-docker 1.0.0 */\nexport default {};\n")
-    plugin = CliDockerBuilder().set_settings(_settings).set_console_dir(build).build()
+    plugin = QdDockerBuilder().set_settings(_settings).set_console_dir(build).build()
     assert len(plugin.console_pages) == 1
     page = plugin.console_pages[0]
     assert (DOCKER_CONSOLE_PAGE["id"], DOCKER_CONSOLE_PAGE["group"], DOCKER_CONSOLE_PAGE["permission"]) == ("docker", "operations", "docker:read")
-    assert page.prefix == "/qcli/modules/docker"
+    assert page.prefix == "/qd/modules/docker"
     assert page.extension["id"] == "docker" and page.extension["permission"] == "docker:read"
 
 

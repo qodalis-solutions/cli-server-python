@@ -1,6 +1,6 @@
-"""CliStoredConfigProvider (settings described in code, changes in a store) and the custom provider.
+"""QdStoredConfigProvider (settings described in code, changes in a store) and the custom provider.
 
-Ported from cli-server-node ``src/__tests__/config-stored-provider.test.ts``.  Node's
+Ported from server-node ``src/__tests__/config-stored-provider.test.ts``.  Node's
 ``attachStore()`` + ``ready()`` pair is one awaited ``attach_store()`` in Python."""
 
 from __future__ import annotations
@@ -15,62 +15,62 @@ from unittest.mock import Mock
 import pytest
 
 from .held_config_store import HeldStore, until
-from qodalis_cli_server_abstractions.config import (
-    CliConfigConflictError,
-    CliConfigEntry,
-    CliConfigSectionDefinition,
-    CliConfigSettingDefinition,
-    CliConfigStoredSection,
-    CliConfigUpdateResult,
-    CliConfigValidation,
-    CliStoredConfigProvider,
-    ICliConfigStore,
+from qodalis_server_abstractions.config import (
+    QdConfigConflictError,
+    QdConfigEntry,
+    QdConfigSectionDefinition,
+    QdConfigSettingDefinition,
+    QdConfigStoredSection,
+    QdConfigUpdateResult,
+    QdConfigValidation,
+    QdStoredConfigProvider,
+    IQdConfigStore,
     InMemoryConfigStore,
     create_custom_config_provider,
 )
 
 
-def billing(apply: Optional[dict[str, Callable[[Any], None]]] = None) -> CliStoredConfigProvider:
+def billing(apply: Optional[dict[str, Callable[[Any], None]]] = None) -> QdStoredConfigProvider:
     apply = apply or {}
-    return CliStoredConfigProvider(
+    return QdStoredConfigProvider(
         id="billing",
         title="Billing",
         description="Invoices",
         order=5,
         required_permission="billing:admin",
         sections=[
-            CliConfigSectionDefinition(
+            QdConfigSectionDefinition(
                 id="invoices",
                 title="Invoices",
                 settings=[
-                    CliConfigSettingDefinition(
+                    QdConfigSettingDefinition(
                         key="dueDays", label="Due in", type="number", default=30,
-                        validation=CliConfigValidation(min=1, max=90), apply=apply.get("dueDays"),
+                        validation=QdConfigValidation(min=1, max=90), apply=apply.get("dueDays"),
                     ),
-                    CliConfigSettingDefinition(key="apiKey", type="secret", apply=apply.get("apiKey")),
-                    CliConfigSettingDefinition(key="endpoint", type="url", default="https://pay.example", sensitive=True),
-                    CliConfigSettingDefinition(
+                    QdConfigSettingDefinition(key="apiKey", type="secret", apply=apply.get("apiKey")),
+                    QdConfigSettingDefinition(key="endpoint", type="url", default="https://pay.example", sensitive=True),
+                    QdConfigSettingDefinition(
                         key="currency", type="enum", default="EUR",
-                        validation=CliConfigValidation(options=["EUR", "USD"]), source="environment",
+                        validation=QdConfigValidation(options=["EUR", "USD"]), source="environment",
                     ),
-                    CliConfigSettingDefinition(
+                    QdConfigSettingDefinition(
                         key="region", type="string", mutable=False, value=lambda: "eu-1", requires_restart=True,
                     ),
-                    CliConfigSettingDefinition(
+                    QdConfigSettingDefinition(
                         key="even", type="number", default=2,
                         validate=lambda v: None if v % 2 == 0 else "must be even",
                     ),
                 ],
             ),
-            CliConfigSectionDefinition(
+            QdConfigSectionDefinition(
                 id="info",
-                settings=[CliConfigSettingDefinition(key="build", type="string", mutable=False, default="1.2.3")],
+                settings=[QdConfigSettingDefinition(key="build", type="string", mutable=False, default="1.2.3")],
             ),
         ],
     )
 
 
-def entry(section: Any, key: str) -> CliConfigEntry:
+def entry(section: Any, key: str) -> QdConfigEntry:
     return next(e for e in section.entries if e.key == key)
 
 
@@ -85,10 +85,10 @@ def as_json(value: Any) -> str:
 
 class TestDefinition:
     def test_refuses_invalid_or_duplicate_sections_and_keys(self):
-        def make(sections: list[CliConfigSectionDefinition]) -> None:
-            CliStoredConfigProvider(id="x", title="X", sections=sections)
+        def make(sections: list[QdConfigSectionDefinition]) -> None:
+            QdStoredConfigProvider(id="x", title="X", sections=sections)
 
-        S, K = CliConfigSectionDefinition, CliConfigSettingDefinition
+        S, K = QdConfigSectionDefinition, QdConfigSettingDefinition
         with pytest.raises(ValueError, match=re.escape("invalid or duplicate config section: a")):
             make([S(id="a", settings=[]), S(id="a", settings=[])])
         with pytest.raises(ValueError, match=re.escape("invalid or duplicate config section")):
@@ -117,7 +117,7 @@ class TestReading:
         assert invoices.id == "invoices"
         assert invoices.title == "Invoices"
         assert invoices.version == "0"
-        assert entry(invoices, "dueDays") == CliConfigEntry(
+        assert entry(invoices, "dueDays") == QdConfigEntry(
             key="dueDays",
             label="Due in",
             type="number",
@@ -128,7 +128,7 @@ class TestReading:
             mutable=True,
             requires_restart=False,
             sensitive=False,
-            validation=CliConfigValidation(min=1, max=90),
+            validation=QdConfigValidation(min=1, max=90),
         )
         assert entry(invoices, "dueDays").validation.to_dict() == {"min": 1, "max": 90}
         assert entry(invoices, "currency").source == "environment"
@@ -191,7 +191,7 @@ class TestUpdate:
         due_days = Mock()
         p = billing({"dueDays": due_days})
         result = await p.update("invoices", {"dueDays": 60}, "0")
-        assert result == CliConfigUpdateResult(applied=["dueDays"], requires_restart=False, version="1")
+        assert result == QdConfigUpdateResult(applied=["dueDays"], requires_restart=False, version="1")
         due_days.assert_called_with(60)
         invoices, _ = await p.get_sections()
         assert invoices.version == "1"
@@ -223,21 +223,21 @@ class TestUpdate:
     async def test_stale_or_malformed_version_is_conflict_with_current_version(self):
         p = billing()
         await p.update("invoices", {"dueDays": 10}, "0")
-        with pytest.raises(CliConfigConflictError) as stale:
+        with pytest.raises(QdConfigConflictError) as stale:
             await p.update("invoices", {"dueDays": 11}, "0")
         assert stale.value.current_version == "1"
-        with pytest.raises(CliConfigConflictError) as bad:
+        with pytest.raises(QdConfigConflictError) as bad:
             await p.update("invoices", {"dueDays": 11}, "abc")
         assert bad.value.current_version == "1"
         assert p.value("invoices", "dueDays") == 10
 
     async def test_requires_restart_when_changed_setting_needs_one(self):
-        p = CliStoredConfigProvider(
+        p = QdStoredConfigProvider(
             id="x",
             title="X",
-            sections=[CliConfigSectionDefinition(id="s", settings=[
-                CliConfigSettingDefinition(key="port", type="number", default=1, requires_restart=True),
-                CliConfigSettingDefinition(key="b", type="boolean", default=False),
+            sections=[QdConfigSectionDefinition(id="s", settings=[
+                QdConfigSettingDefinition(key="port", type="number", default=1, requires_restart=True),
+                QdConfigSettingDefinition(key="b", type="boolean", default=False),
             ])],
         )
         assert (await p.update("s", {"b": True}, None)).requires_restart is False
@@ -253,13 +253,13 @@ class TestUpdate:
 # ---------------------------------------------------------------------------
 
 
-class _FailingStore(ICliConfigStore):
+class _FailingStore(IQdConfigStore):
     source = "database"
 
-    async def read(self, provider: str, section: str) -> CliConfigStoredSection:
+    async def read(self, provider: str, section: str) -> QdConfigStoredSection:
         raise RuntimeError("db down")
 
-    async def write(self, provider, section, changes, expected_version=None) -> CliConfigStoredSection:
+    async def write(self, provider, section, changes, expected_version=None) -> QdConfigStoredSection:
         raise RuntimeError("db down")
 
 
@@ -283,7 +283,7 @@ class TestStore:
         a = billing()
         await a.attach_store(store)
         await a.update("invoices", {"dueDays": 7}, None)
-        assert await store.read("billing", "invoices") == CliConfigStoredSection({"dueDays": 7}, 1)
+        assert await store.read("billing", "invoices") == QdConfigStoredSection({"dueDays": 7}, 1)
         # A second instance (a restart) sees it
         b = billing()
         await b.attach_store(store)
@@ -345,12 +345,12 @@ class TestCustomProvider:
 # --- a reload never puts an older value over a newer one (contract 36) ---
 
 
-def _held_provider(applied: list[Any]) -> CliStoredConfigProvider:
-    return CliStoredConfigProvider(
+def _held_provider(applied: list[Any]) -> QdStoredConfigProvider:
+    return QdStoredConfigProvider(
         id="p",
         title="P",
-        sections=[CliConfigSectionDefinition(id="s", settings=[
-            CliConfigSettingDefinition(key="k", type="string", default="d", apply=applied.append),
+        sections=[QdConfigSectionDefinition(id="s", settings=[
+            QdConfigSettingDefinition(key="k", type="string", default="d", apply=applied.append),
         ])],
     )
 

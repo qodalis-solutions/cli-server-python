@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from qodalis_cli_server_abstractions.events import EVENT_GROUP_NAME
+from qodalis_server_abstractions.events import EVENT_GROUP_NAME
 
 
 @pytest.mark.parametrize("name", ["paused.flows", "paused.a.b", "instance.abc", "a.b.dead", "a.b.retry.x", "a.b\n"])

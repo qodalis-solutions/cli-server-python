@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import pytest
 
-from qodalis_cli.cache import CliCache
-from qodalis_cli_data_explorer import DataExplorerRegistry
-from qodalis_cli_data_explorer.data_explorer_registry import DataExplorerRegistryEntry
-from qodalis_cli_server_abstractions import DataExplorerProviderOptions
-from qodalis_cli_server_abstractions.cache import MemoryCacheStore
-from qodalis_cli_server_abstractions.data_explorer_types import DataExplorerSchemaColumn, DataExplorerSchemaResult, DataExplorerSchemaTable
+from qodalis_server.cache import QdCache
+from qodalis_server_data_explorer import DataExplorerRegistry
+from qodalis_server_data_explorer.data_explorer_registry import DataExplorerRegistryEntry
+from qodalis_server_abstractions import DataExplorerProviderOptions
+from qodalis_server_abstractions.cache import MemoryCacheStore
+from qodalis_server_abstractions.data_explorer_types import DataExplorerSchemaColumn, DataExplorerSchemaResult, DataExplorerSchemaTable
 
 pytestmark = pytest.mark.asyncio
 
@@ -26,7 +26,7 @@ class Provider:
 def registry(cached: bool = True) -> DataExplorerRegistry:
     r = DataExplorerRegistry()
     if cached:
-        r.schema_cache = CliCache(MemoryCacheStore()).namespace("data-explorer")
+        r.schema_cache = QdCache(MemoryCacheStore()).namespace("data-explorer")
     return r
 
 

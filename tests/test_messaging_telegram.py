@@ -13,8 +13,8 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "plugins" / "messaging"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "plugins" / "messaging-telegram"))
 
-from qodalis_cli_messaging.model import OutboundMessage, ProviderDeps, ProviderError, ProviderSettingsError  # noqa: E402
-from qodalis_cli_messaging_telegram import PROVIDER_TYPE  # noqa: E402
+from qodalis_server_messaging.model import OutboundMessage, ProviderDeps, ProviderError, ProviderSettingsError  # noqa: E402
+from qodalis_server_messaging_telegram import PROVIDER_TYPE  # noqa: E402
 
 FIXTURES = Path(__file__).parent / "fixtures" / "messaging"
 TOKEN = "123:SECRET-TOKEN"

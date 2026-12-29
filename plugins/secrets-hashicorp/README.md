@@ -1,14 +1,14 @@
-# qodalis-cli-server-plugin-secrets-hashicorp
+# qodalis-server-plugin-secrets-hashicorp
 
-HashiCorp Vault as an external backend of the secrets vault of the [Qodalis server for Python](https://github.com/qodalis-solutions/cli-server-python): a KV secrets engine (version 2, or 1) is attached to a folder of the vault by a **mount**. Its secrets appear there (read at start and on the mount's interval), are kept in memory only, and can be written back unless the mount is read-only.
+HashiCorp Vault as an external backend of the secrets vault of the [Qodalis server for Python](https://github.com/qodalis-solutions/server-python): a KV secrets engine (version 2, or 1) is attached to a folder of the vault by a **mount**. Its secrets appear there (read at start and on the mount's interval), are kept in memory only, and can be written back unless the mount is read-only.
 
 ## Install
 
 ```bash
-pip install qodalis-cli-server-plugin-secrets-hashicorp
+pip install qodalis-server-plugin-secrets-hashicorp
 ```
 
-The server loads the plugin through its entry point, or add it in code: `builder.add_plugin(plugin)` with `from qodalis_cli_secrets_hashicorp import plugin`.
+The server loads the plugin through its entry point, or add it in code: `builder.add_plugin(plugin)` with `from qodalis_server_secrets_hashicorp import plugin`.
 
 ## Mount
 

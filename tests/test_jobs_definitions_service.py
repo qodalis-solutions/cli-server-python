@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from qodalis_cli_flows import SYSTEM_CALLER
+from qodalis_server_flows import SYSTEM_CALLER
 
 from .jobs_helpers import SYSTEM_JOBS_CALLER, Harness, caller, start_jobs, wait_until
 
@@ -30,7 +30,7 @@ async def _cleanup():
 
 
 def tmp() -> str:
-    d = tempfile.mkdtemp(prefix="qcli-jobs-")
+    d = tempfile.mkdtemp(prefix="qd-jobs-")
     DIRS.append(d)
     return d
 
@@ -69,7 +69,7 @@ async def add_flow(h: Harness, name: str, definition: dict[str, Any]) -> None:
 
 
 async def rejects(awaitable: Any, **expected: Any) -> Any:
-    from qodalis_cli_jobs.definitions.errors import JobDefinitionError
+    from qodalis_server_jobs.definitions.errors import JobDefinitionError
 
     with pytest.raises(JobDefinitionError) as info:
         await awaitable
@@ -378,7 +378,7 @@ async def test_interval_jobs_and_manual_only_jobs_options_reach_the_scheduler():
 
 
 async def test_overlap_skip_refuses_a_second_run_queue_holds_one_cancel_replaces_the_running_one():
-    from qodalis_cli_jobs.cli_job_scheduler import InvalidOperationError
+    from qodalis_server_jobs.qd_job_scheduler import InvalidOperationError
 
     h = await start()
     for name in ("skip", "queue", "cancel"):
@@ -501,7 +501,7 @@ async def test_definitions_survive_a_restart_with_the_json_store():
 async def test_definitions_survive_a_restart_with_sqlite():
     import sqlite3
 
-    from qodalis_cli_databases import sqlite_connection
+    from qodalis_server_databases import sqlite_connection
 
     db = sqlite3.connect(":memory:", check_same_thread=False)
 
@@ -549,7 +549,7 @@ async def test_a_job_yaml_file_becomes_a_read_only_job_changing_the_file_re_regi
     errors: list[dict[str, Any]] = []
     h.cli.event_bus.subscribe("job:source-error", lambda e: errors.append({"type": e.type, "data": e.data}))
     put(directory, "jobs/a.job.yaml", 'name: filed\nschedule: "61 * * * *"\nrun:\n  type: command\n  commands: [echo]\n')
-    from qodalis_cli_server_abstractions import DefinitionReloadError
+    from qodalis_server_abstractions import DefinitionReloadError
 
     with pytest.raises(DefinitionReloadError) as info:
         await h.jobs.sources.reload("files")
@@ -580,7 +580,7 @@ async def test_a_removed_file_unregisters_the_job_and_keeps_its_history_a_file_j
     assert (await h.runs("keeper"))[1] == 1
     await h.definitions.create(SYSTEM_JOBS_CALLER, {"definition": cmd("mine", ["echo"])})
     put(directory, "c.job.yaml", JOB("mine"))
-    from qodalis_cli_server_abstractions import DefinitionReloadError
+    from qodalis_server_abstractions import DefinitionReloadError
 
     with pytest.raises(DefinitionReloadError) as info:
         await h.jobs.sources.reload("glob")
@@ -606,13 +606,13 @@ async def test_a_broken_file_at_startup_stops_the_server_unless_the_source_has_f
 # -- code jobs -----------------------------------------------------------------------------------------------------------
 
 async def test_code_jobs_are_unchanged_and_cannot_be_deleted_or_edited_through_the_definitions_api():
-    from qodalis_cli_server_abstractions.jobs import CliJobOptions, ICliJob
+    from qodalis_server_abstractions.jobs import QdJobOptions, IQdJob
 
-    class FromCode(ICliJob):
+    class FromCode(IQdJob):
         async def execute_async(self, context: Any, cancellation_event: Any) -> None:
             context.logger.info("from code")
 
-    h = await start(configure=lambda b, cli: b.add_job(FromCode(), CliJobOptions(id="code-job", name="Code job", interval="1h")))
+    h = await start(configure=lambda b, cli: b.add_job(FromCode(), QdJobOptions(id="code-job", name="Code job", interval="1h")))
     dto = h.dto("code-job")
     assert dto["id"] == "code-job" and dto["origin"] == "code" and dto["interval"] == "1h"
     assert "kind" not in dto and "definitionVersion" not in dto

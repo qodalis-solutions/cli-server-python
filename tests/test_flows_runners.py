@@ -5,11 +5,11 @@ from __future__ import annotations
 
 import pytest
 
-from qodalis_cli_flows import SYSTEM_CALLER
-from qodalis_cli_flows.errors import FlowsError
-from qodalis_cli_flows.service import FlowsCaller
-from qodalis_cli_jobs.definitions.errors import JobDefinitionError
-from qodalis_cli_jobs.definitions.service import JobsCaller
+from qodalis_server_flows import SYSTEM_CALLER
+from qodalis_server_flows.errors import FlowsError
+from qodalis_server_flows.service import FlowsCaller
+from qodalis_server_jobs.definitions.errors import JobDefinitionError
+from qodalis_server_jobs.definitions.service import JobsCaller
 
 from .flows_tasks_helpers import F, tasks_rig
 from .jobs_helpers import start_jobs, wait_until

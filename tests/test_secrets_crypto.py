@@ -13,9 +13,9 @@ from pathlib import Path
 
 import pytest
 
-from qodalis_cli.secrets.secret_crypto import open_secret, rewrap_secret, seal_secret, secret_kid
-from qodalis_cli.secrets.secret_key import CliSecretCodeKeys, load_secret_keys, parse_secret_key
-from qodalis_cli_server_abstractions import CliSecretRecord, SecretUnreadableError
+from qodalis_server.secrets.secret_crypto import open_secret, rewrap_secret, seal_secret, secret_kid
+from qodalis_server.secrets.secret_key import QdSecretCodeKeys, load_secret_keys, parse_secret_key
+from qodalis_server_abstractions import QdSecretRecord, SecretUnreadableError
 
 VECTORS = json.loads((Path(__file__).parent / "fixtures" / "2026-12-28-connections-and-secrets-vectors.json").read_text(encoding="utf-8"))
 CRYPTO = VECTORS["crypto"]
@@ -37,9 +37,9 @@ def fixed(*chunks: str):
     return random
 
 
-def record(**over) -> CliSecretRecord:
+def record(**over) -> QdSecretRecord:
     sealed = seal_secret("db:password", 3, "hunter2 hunter2", MASTER_KEY)
-    base = CliSecretRecord(
+    base = QdSecretRecord(
         name="db:password", owner=None, managed=False, version=3, created_at="a", updated_at="b", rotated_at="c",
         kid=sealed.kid, wrapped_key=sealed.wrapped_key, value=sealed.value,
     )
@@ -50,7 +50,7 @@ def test_seals_and_opens_a_value():
     sealed = seal_secret("db:password", 3, "hunter2 \u00e9\U0001F600", MASTER_KEY)
     assert sealed.kid == secret_kid(MASTER_KEY)
     assert "hunter2" not in sealed.value
-    rec = CliSecretRecord(name="db:password", owner=None, managed=False, version=3, created_at="", updated_at="", rotated_at="", kid=sealed.kid,
+    rec = QdSecretRecord(name="db:password", owner=None, managed=False, version=3, created_at="", updated_at="", rotated_at="", kid=sealed.kid,
                           wrapped_key=sealed.wrapped_key, value=sealed.value)
     assert open_secret(rec, KEYS) == "hunter2 \u00e9\U0001F600"
 
@@ -61,7 +61,7 @@ def test_the_same_input_with_an_injected_random_gives_the_vectors_bytes():
         sealed = seal_secret(r["name"], r["version"], r["plain"], bytes.fromhex(r["masterKey"]), fixed(r["dataKey"], r["wrapIv"], r["valueIv"]))
         assert (sealed.kid, sealed.wrapped_key, sealed.value) == (r["kid"], r["wrappedKey"], r["value"])
         # and the stored record opens to the plain text
-        stored = CliSecretRecord(name=r["name"], owner=None, managed=False, version=r["version"], created_at="", updated_at="", rotated_at="",
+        stored = QdSecretRecord(name=r["name"], owner=None, managed=False, version=r["version"], created_at="", updated_at="", rotated_at="",
                                  kid=r["kid"], wrapped_key=r["wrappedKey"], value=r["value"])
         assert open_secret(stored, KEYS) == r["plain"]
     assert any(r["plain"] == "" for r in CRYPTO["records"])
@@ -141,12 +141,12 @@ def _hex(b: int) -> str:
 def test_load_secret_keys_takes_the_env_key_before_the_key_file_the_code_key_and_the_generated_file(tmp_path):
     key_file = tmp_path / "k"
     key_file.write_text(_hex(2))
-    env = {"QCLI_SECRETS_KEY": _hex(1), "QCLI_SECRETS_KEY_FILE": str(key_file)}
-    assert load_secret_keys(env, str(tmp_path), CliSecretCodeKeys(key=_hex(3)), allow_generated=True).current == bytes([1]) * 32
-    second = load_secret_keys({"QCLI_SECRETS_KEY_FILE": str(key_file)}, str(tmp_path), CliSecretCodeKeys(key=_hex(3)), allow_generated=True)
+    env = {"QD_SECRETS_KEY": _hex(1), "QD_SECRETS_KEY_FILE": str(key_file)}
+    assert load_secret_keys(env, str(tmp_path), QdSecretCodeKeys(key=_hex(3)), allow_generated=True).current == bytes([1]) * 32
+    second = load_secret_keys({"QD_SECRETS_KEY_FILE": str(key_file)}, str(tmp_path), QdSecretCodeKeys(key=_hex(3)), allow_generated=True)
     assert second.source == "file"
     assert second.current == bytes([2]) * 32
-    third = load_secret_keys({}, str(tmp_path), CliSecretCodeKeys(key=bytes([3]) * 32), allow_generated=True)
+    third = load_secret_keys({}, str(tmp_path), QdSecretCodeKeys(key=bytes([3]) * 32), allow_generated=True)
     assert third.source == "code"
 
 
@@ -163,10 +163,10 @@ def test_load_secret_keys_generates_secrets_key_mode_0600_once_and_reuses_it_and
 
 
 def test_a_malformed_key_stops_the_load_and_previous_keys_are_listed_by_kid(tmp_path):
-    with pytest.raises(ValueError, match="QCLI_SECRETS_KEY"):
-        load_secret_keys({"QCLI_SECRETS_KEY": "nope"}, str(tmp_path), allow_generated=True)
+    with pytest.raises(ValueError, match="QD_SECRETS_KEY"):
+        load_secret_keys({"QD_SECRETS_KEY": "nope"}, str(tmp_path), allow_generated=True)
     keys = load_secret_keys(
-        {"QCLI_SECRETS_KEY": _hex(1), "QCLI_SECRETS_KEY_PREVIOUS": f"{_hex(2)}, {_hex(3)}"}, str(tmp_path),
-        CliSecretCodeKeys(previous_keys=[bytes([4]) * 32]), allow_generated=False,
+        {"QD_SECRETS_KEY": _hex(1), "QD_SECRETS_KEY_PREVIOUS": f"{_hex(2)}, {_hex(3)}"}, str(tmp_path),
+        QdSecretCodeKeys(previous_keys=[bytes([4]) * 32]), allow_generated=False,
     )
     assert sorted(keys.keys) == sorted(secret_kid(bytes([b]) * 32) for b in (1, 2, 3, 4))

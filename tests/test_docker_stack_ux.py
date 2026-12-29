@@ -13,7 +13,7 @@ from typing import Any, Callable, Iterator
 
 import pytest
 
-from qodalis_cli_docker import unmanaged_warning
+from qodalis_server_docker import unmanaged_warning
 
 from .docker_fake_engine import ENGINE_FIXTURES
 from .docker_helpers import DOCKER, start_docker, until
@@ -266,10 +266,10 @@ def test_a_list_of_several_files_shows_each_once_a_private_one_replaced_by_the_m
     assert a.get("/stacks/shop").json()["stack"]["configFiles"] == [f"{h.compose_root}/shop/docker-compose.yml"]
 
 
-def test_the_system_temporary_folders_qcli_docker_counts_too_a_folder_that_only_starts_with_the_same_letters_does_not(docker: Any) -> None:
+def test_the_system_temporary_folders_qd_docker_counts_too_a_folder_that_only_starts_with_the_same_letters_does_not(docker: Any) -> None:
     a = docker()
     h = a.h
-    h.engine.set_config_files_label(os.path.join(tempfile.gettempdir(), "qcli-docker-xyz", "compose.json"))
+    h.engine.set_config_files_label(os.path.join(tempfile.gettempdir(), "qd-docker-xyz", "compose.json"))
     assert a.get("/stacks/shop").json()["stack"]["configFiles"] == [f"{h.compose_root}/shop/docker-compose.yml"]
     other_file = os.path.join(plugin_data_dir(h), "tmpfoo", "compose.json")
     h.engine.set_config_files_label(other_file)
@@ -501,7 +501,7 @@ def test_the_commands_docker_networks_connect_and_disconnect_with_alias_and_forc
             else:
                 positionals.append(rest[i])
             i += 1
-        res = a.h.client.post("/api/v1/qcli/execute", json={"command": "docker", "chainCommands": [sub, rest[0]], "rawCommand": line, "positionals": positionals, "args": args, "outputVersion": 2})
+        res = a.h.client.post("/api/v1/qd/execute", json={"command": "docker", "chainCommands": [sub, rest[0]], "rawCommand": line, "positionals": positionals, "args": args, "outputVersion": 2})
         return "\n".join(o["value"] for o in res.json()["outputs"])
 
     assert run("docker networks connect backnet toolbox --alias tb") == "Connected toolbox to backnet"

@@ -9,30 +9,30 @@ from typing import Any, Optional
 import pytest
 from fastapi.testclient import TestClient
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli.config import CliConfigRegistry, CliConfigService
-from qodalis_cli.secrets.cli_secrets import CliSecrets
-from qodalis_cli.secrets.secret_key import CliSecretKeys, load_secret_keys
-from qodalis_cli.secrets.secret_settings import (
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server.config import QdConfigRegistry, QdConfigService
+from qodalis_server.secrets.qd_secrets import QdSecrets
+from qodalis_server.secrets.secret_key import QdSecretKeys, load_secret_keys
+from qodalis_server.secrets.secret_settings import (
     create_config_secret_resolver,
     find_plain_text_settings,
     migrate_plain_text_settings,
     settings_using,
 )
-from qodalis_cli.secrets.secret_stores import ConfigStoreSecretStore, JsonFileSecretStore
-from qodalis_cli_server_abstractions import CliSecretSetOptions
-from qodalis_cli_server_abstractions.config import (
-    CliConfigError,
-    CliConfigSectionDefinition,
-    CliConfigSettingDefinition,
-    CliStoredConfigProvider,
+from qodalis_server.secrets.secret_stores import ConfigStoreSecretStore, JsonFileSecretStore
+from qodalis_server_abstractions import QdSecretSetOptions
+from qodalis_server_abstractions.config import (
+    QdConfigError,
+    QdConfigSectionDefinition,
+    QdConfigSettingDefinition,
+    QdStoredConfigProvider,
     InMemoryConfigStore,
-    cli_config_context,
+    qd_config_context,
 )
 
 from .command_helpers import V1, add_users, protect
 
-CTX = cli_config_context(None, "api")
+CTX = qd_config_context(None, "api")
 LITERAL = "literal-api-key-123"
 
 
@@ -43,18 +43,18 @@ class Log:
     def error(self, *a: Any) -> None: ...
 
 
-def keys_of(byte: int, directory: str) -> CliSecretKeys:
-    return load_secret_keys({"QCLI_SECRETS_KEY": (bytes([byte]) * 32).hex()}, directory, None, allow_generated=False)
+def keys_of(byte: int, directory: str) -> QdSecretKeys:
+    return load_secret_keys({"QD_SECRETS_KEY": (bytes([byte]) * 32).hex()}, directory, None, allow_generated=False)
 
 
 def billing():
     applied: list[Any] = []
-    provider = CliStoredConfigProvider(
+    provider = QdStoredConfigProvider(
         id="billing", title="Billing",
-        sections=[CliConfigSectionDefinition(id="invoices", settings=[
-            CliConfigSettingDefinition(key="apiKey", type="secret", required=True, apply=lambda v: applied.append(v)),
-            CliConfigSettingDefinition(key="other", type="secret"),
-            CliConfigSettingDefinition(key="dueDays", type="number", default=30),
+        sections=[QdConfigSectionDefinition(id="invoices", settings=[
+            QdConfigSettingDefinition(key="apiKey", type="secret", required=True, apply=lambda v: applied.append(v)),
+            QdConfigSettingDefinition(key="other", type="secret"),
+            QdConfigSettingDefinition(key="dueDays", type="number", default=30),
         ])],
     )
     return provider, applied
@@ -64,22 +64,22 @@ class Rig:
     pass
 
 
-async def rig(directory: str, secret_store: Any = None, keys: Optional[CliSecretKeys] = None, before: Any = None) -> Rig:
+async def rig(directory: str, secret_store: Any = None, keys: Optional[QdSecretKeys] = None, before: Any = None) -> Rig:
     r = Rig()
     r.config_store = InMemoryConfigStore()
     if before is not None:
         await before(r.config_store)
-    r.registry = CliConfigRegistry()
+    r.registry = QdConfigRegistry()
     r.registry.set_store(r.config_store)
     r.provider, r.applied = billing()
     r.registry.add(r.provider)
     r.registry.start()
     await r.registry.ready()
-    r.secrets = CliSecrets(store=secret_store or JsonFileSecretStore(os.path.join(directory, "secrets.json")), keys=keys or keys_of(1, directory), logger=Log())
+    r.secrets = QdSecrets(store=secret_store or JsonFileSecretStore(os.path.join(directory, "secrets.json")), keys=keys or keys_of(1, directory), logger=Log())
     await r.secrets.start()
     r.registry.set_secret_resolver(create_config_secret_resolver(r.secrets))
     r.secrets.add_usage_provider(lambda name: settings_using(r.registry, name))
-    r.service = CliConfigService(r.registry)
+    r.service = QdConfigService(r.registry)
 
     async def entry(key: str = "apiKey") -> dict[str, Any]:
         return next(e for e in (await r.service.get("billing", CTX))["sections"][0]["entries"] if e["key"] == key)
@@ -133,13 +133,13 @@ async def test_secret_ref_stores_the_reference_value_resolves_it_and_the_entry_s
 async def test_a_secret_ref_to_a_missing_managed_or_plugin_owned_secret_is_a_400_on_that_key(tmp_path):
     r = await rig(str(tmp_path))
     await r.set({"other": LITERAL})
-    await r.secrets.set("mine", "plugin-owned-value", CliSecretSetOptions(owner="some-plugin"))
+    await r.secrets.set("mine", "plugin-owned-value", QdSecretSetOptions(owner="some-plugin"))
     for name in ("nope", "config:billing:invoices:other", "mine"):
-        with pytest.raises(CliConfigError) as caught:
+        with pytest.raises(QdConfigError) as caught:
             await r.set({"apiKey": {"secretRef": name}})
         assert caught.value.status == 400
         assert list((caught.value.errors or {}).keys()) == ["apiKey"]
-    with pytest.raises(CliConfigError) as bad:
+    with pytest.raises(QdConfigError) as bad:
         await r.set({"apiKey": {"secretRef": "no spaces allowed"}})
     assert bad.value.status == 400
     r.secrets.stop()
@@ -175,7 +175,7 @@ async def test_a_reference_to_a_deleted_or_unreadable_secret_reads_as_empty_not_
 
     # a record sealed under a key this server does not have
     file = str(tmp_path / "lost.json")
-    lost = CliSecrets(store=JsonFileSecretStore(file), keys=keys_of(7, str(tmp_path)), logger=Log())
+    lost = QdSecrets(store=JsonFileSecretStore(file), keys=keys_of(7, str(tmp_path)), logger=Log())
     await lost.start()
     await lost.set("shared-y", "sealed-under-seven")
     lost.stop()
@@ -224,7 +224,7 @@ async def test_without_a_usable_vault_shared_store_generated_key_literals_are_st
 async def test_a_stale_version_is_refused_before_the_vault_is_touched(tmp_path):
     r = await rig(str(tmp_path))
     await r.set({"dueDays": 10})
-    with pytest.raises(CliConfigError) as caught:
+    with pytest.raises(QdConfigError) as caught:
         await r.service.update("billing", "invoices", {"changes": {"apiKey": LITERAL}, "version": "0"}, CTX)
     assert caught.value.status == 409
     assert await r.secrets.describe("config:billing:invoices:apiKey") is None
@@ -233,7 +233,7 @@ async def test_a_stale_version_is_refused_before_the_vault_is_touched(tmp_path):
 
 def test_a_provider_registered_before_the_vault_gets_the_resolver_get_secrets_name_lists_the_settings_status_lists_plain_text_ones_migrate_moves_them(tmp_path):
     provider, _ = billing()
-    cli = create_cli_server(CliServerOptions(data_dir=str(tmp_path), configure=lambda b: b.add_config_provider(provider)))
+    cli = create_qd_server(QdServerOptions(data_dir=str(tmp_path), configure=lambda b: b.add_config_provider(provider)))
     protect(cli)
     with TestClient(cli.app) as c:
         tokens = add_users(c, {"admin": ["secrets:read", "secrets:write", "secrets:admin", "config:read", "config:write", "commands:execute"]})

@@ -1,7 +1,7 @@
 """Config providers: value validation (every type and rule), terminal input parsing,
 durations, type inference, permission matching and contexts.
 
-Ported from cli-server-node ``src/__tests__/config-validation.test.ts``."""
+Ported from server-node ``src/__tests__/config-validation.test.ts``."""
 
 from __future__ import annotations
 
@@ -10,34 +10,34 @@ from typing import Any
 
 import pytest
 
-from qodalis_cli_server_abstractions.config import (
-    CLI_CONFIG_ENTRY_TYPES,
-    CliConfigCaller,
-    CliConfigEntry,
-    CliConfigError,
-    cli_config_context,
-    cli_config_values_equal,
-    cli_permission_matches,
-    clone_cli_config_value,
-    format_cli_config_duration,
-    has_cli_permission,
-    infer_cli_config_entry_type,
-    is_cli_config_writer,
-    parse_cli_config_duration,
-    parse_cli_config_input,
-    validate_cli_config_value,
+from qodalis_server_abstractions.config import (
+    QD_CONFIG_ENTRY_TYPES,
+    QdConfigCaller,
+    QdConfigEntry,
+    QdConfigError,
+    qd_config_context,
+    qd_config_values_equal,
+    qd_permission_matches,
+    clone_qd_config_value,
+    format_qd_config_duration,
+    has_qd_permission,
+    infer_qd_config_entry_type,
+    is_qd_config_writer,
+    parse_qd_config_duration,
+    parse_qd_config_input,
+    validate_qd_config_value,
 )
 
 DURATION_ERROR = "must be a duration such as 500ms, 30s, 15m, 12h or 7d"
 
 
 def v(entry_type: str, value: Any, validation: Any = None, default: Any = None) -> Any:
-    entry = CliConfigEntry(key="k", type=entry_type, validation=validation, default=default)
-    return validate_cli_config_value(entry, value)
+    entry = QdConfigEntry(key="k", type=entry_type, validation=validation, default=default)
+    return validate_qd_config_value(entry, value)
 
 
 # ---------------------------------------------------------------------------
-# validate_cli_config_value: types
+# validate_qd_config_value: types
 # ---------------------------------------------------------------------------
 
 
@@ -107,13 +107,13 @@ class TestValidateTypes:
         assert v("color", "red") == "unknown type color"
 
     def test_covers_every_entry_type(self):
-        assert list(CLI_CONFIG_ENTRY_TYPES) == [
+        assert list(QD_CONFIG_ENTRY_TYPES) == [
             "string", "number", "boolean", "string[]", "enum", "secret", "json", "duration", "url", "connection",
         ]
 
 
 # ---------------------------------------------------------------------------
-# validate_cli_config_value: rules
+# validate_qd_config_value: rules
 # ---------------------------------------------------------------------------
 
 
@@ -175,49 +175,49 @@ class TestValidateRules:
 
 
 # ---------------------------------------------------------------------------
-# parse_cli_config_input (terminal values)
+# parse_qd_config_input (terminal values)
 # ---------------------------------------------------------------------------
 
 
 class TestParseInput:
     def test_number(self):
-        assert parse_cli_config_input("number", " 42 ") == 42
-        assert parse_cli_config_input("number", "-1.5") == -1.5
+        assert parse_qd_config_input("number", " 42 ") == 42
+        assert parse_qd_config_input("number", "-1.5") == -1.5
         with pytest.raises(ValueError, match="must be a number"):
-            parse_cli_config_input("number", "abc")
+            parse_qd_config_input("number", "abc")
         with pytest.raises(ValueError, match="must be a number"):
-            parse_cli_config_input("number", "")
+            parse_qd_config_input("number", "")
 
     def test_boolean(self):
         for text in ["true", "YES", "on", "1"]:
-            assert parse_cli_config_input("boolean", text) is True
+            assert parse_qd_config_input("boolean", text) is True
         for text in ["false", "No", "off", "0"]:
-            assert parse_cli_config_input("boolean", text) is False
+            assert parse_qd_config_input("boolean", text) is False
         with pytest.raises(ValueError, match="must be true or false"):
-            parse_cli_config_input("boolean", "maybe")
+            parse_qd_config_input("boolean", "maybe")
 
     def test_string_list_comma_separated_or_json_array(self):
-        assert parse_cli_config_input("string[]", "a, b ,c") == ["a", "b", "c"]
-        assert parse_cli_config_input("string[]", '["a,b", "c"]') == ["a,b", "c"]
-        assert parse_cli_config_input("string[]", "") == []
-        assert parse_cli_config_input("string[]", "a,,b") == ["a", "b"]
+        assert parse_qd_config_input("string[]", "a, b ,c") == ["a", "b", "c"]
+        assert parse_qd_config_input("string[]", '["a,b", "c"]') == ["a,b", "c"]
+        assert parse_qd_config_input("string[]", "") == []
+        assert parse_qd_config_input("string[]", "a,,b") == ["a", "b"]
         with pytest.raises(ValueError, match="must be a JSON array or a comma-separated list"):
-            parse_cli_config_input("string[]", "[oops")
+            parse_qd_config_input("string[]", "[oops")
         with pytest.raises(ValueError):
-            parse_cli_config_input("string[]", "[")
+            parse_qd_config_input("string[]", "[")
 
     def test_json(self):
-        assert parse_cli_config_input("json", '{"a":1}') == {"a": 1}
-        assert parse_cli_config_input("json", "null") is None
+        assert parse_qd_config_input("json", '{"a":1}') == {"a": 1}
+        assert parse_qd_config_input("json", "null") is None
         with pytest.raises(ValueError, match="must be JSON"):
-            parse_cli_config_input("json", "{a")
+            parse_qd_config_input("json", "{a")
 
     def test_everything_else_as_typed(self):
-        assert parse_cli_config_input("string", " spaced ") == " spaced "
-        assert parse_cli_config_input("secret", "p@ss word") == "p@ss word"
-        assert parse_cli_config_input("duration", "30m") == "30m"
-        assert parse_cli_config_input("enum", "a") == "a"
-        assert parse_cli_config_input("url", "https://x") == "https://x"
+        assert parse_qd_config_input("string", " spaced ") == " spaced "
+        assert parse_qd_config_input("secret", "p@ss word") == "p@ss word"
+        assert parse_qd_config_input("duration", "30m") == "30m"
+        assert parse_qd_config_input("enum", "a") == "a"
+        assert parse_qd_config_input("url", "https://x") == "https://x"
 
 
 # ---------------------------------------------------------------------------
@@ -227,29 +227,29 @@ class TestParseInput:
 
 class TestDurations:
     def test_parses_one_unit(self):
-        assert parse_cli_config_duration("500ms") == 500
-        assert parse_cli_config_duration("30s") == 30_000
-        assert parse_cli_config_duration("15m") == 900_000
-        assert parse_cli_config_duration("2h") == 7_200_000
-        assert parse_cli_config_duration("7d") == 604_800_000
-        assert parse_cli_config_duration(" 1h ") == 3_600_000
-        assert parse_cli_config_duration("1h30m") is None
-        assert parse_cli_config_duration(1000) is None
+        assert parse_qd_config_duration("500ms") == 500
+        assert parse_qd_config_duration("30s") == 30_000
+        assert parse_qd_config_duration("15m") == 900_000
+        assert parse_qd_config_duration("2h") == 7_200_000
+        assert parse_qd_config_duration("7d") == 604_800_000
+        assert parse_qd_config_duration(" 1h ") == 3_600_000
+        assert parse_qd_config_duration("1h30m") is None
+        assert parse_qd_config_duration(1000) is None
 
     def test_formats_in_largest_unit_that_divides(self):
-        assert format_cli_config_duration(0) == "0s"
-        assert format_cli_config_duration(1500) == "1500ms"
-        assert format_cli_config_duration(90_000) == "90s"
-        assert format_cli_config_duration(1_800_000) == "30m"
-        assert format_cli_config_duration(86_400_000) == "1d"
+        assert format_qd_config_duration(0) == "0s"
+        assert format_qd_config_duration(1500) == "1500ms"
+        assert format_qd_config_duration(90_000) == "90s"
+        assert format_qd_config_duration(1_800_000) == "30m"
+        assert format_qd_config_duration(86_400_000) == "1d"
         with pytest.raises(ValueError):
-            format_cli_config_duration(-1)
+            format_qd_config_duration(-1)
 
     def test_round_trips(self):
         for text in ["250ms", "45s", "5m", "6h", "30d"]:
-            ms = parse_cli_config_duration(text)
+            ms = parse_qd_config_duration(text)
             assert ms is not None
-            assert format_cli_config_duration(ms) == text
+            assert format_qd_config_duration(ms) == text
 
 
 # ---------------------------------------------------------------------------
@@ -259,46 +259,46 @@ class TestDurations:
 
 class TestHelpers:
     def test_infers_type_of_free_value(self):
-        assert infer_cli_config_entry_type(True) == "boolean"
-        assert infer_cli_config_entry_type(3) == "number"
-        assert infer_cli_config_entry_type(["a"]) == "string[]"
-        assert infer_cli_config_entry_type([1]) == "json"
-        assert infer_cli_config_entry_type({"a": 1}) == "json"
-        assert infer_cli_config_entry_type("x") == "string"
-        assert infer_cli_config_entry_type(None) == "string"
+        assert infer_qd_config_entry_type(True) == "boolean"
+        assert infer_qd_config_entry_type(3) == "number"
+        assert infer_qd_config_entry_type(["a"]) == "string[]"
+        assert infer_qd_config_entry_type([1]) == "json"
+        assert infer_qd_config_entry_type({"a": 1}) == "json"
+        assert infer_qd_config_entry_type("x") == "string"
+        assert infer_qd_config_entry_type(None) == "string"
 
     def test_clones_and_compares_json_values(self):
         value = {"a": [1, 2]}
-        copy = clone_cli_config_value(value)
+        copy = clone_qd_config_value(value)
         assert copy == value
         assert copy is not value
         assert copy["a"] is not value["a"]
-        assert clone_cli_config_value("x") == "x"
-        assert cli_config_values_equal(["a"], ["a"]) is True
-        assert cli_config_values_equal(["a"], ["b"]) is False
-        assert cli_config_values_equal(1, 1) is True
-        assert cli_config_values_equal(None, {}) is False
+        assert clone_qd_config_value("x") == "x"
+        assert qd_config_values_equal(["a"], ["a"]) is True
+        assert qd_config_values_equal(["a"], ["b"]) is False
+        assert qd_config_values_equal(1, 1) is True
+        assert qd_config_values_equal(None, {}) is False
         # bool is not a number
-        assert cli_config_values_equal(True, 1) is False
+        assert qd_config_values_equal(True, 1) is False
 
     def test_permission_matching_wildcards_case_insensitive(self):
-        assert cli_permission_matches("*", "config:write") is True
-        assert cli_permission_matches("config:*", "config:read") is True
-        assert cli_permission_matches("*:read", "config:read") is True
-        assert cli_permission_matches("*:read", "config:write") is False
-        assert cli_permission_matches("CONFIG:READ", "config:read") is True
-        assert cli_permission_matches("config", "config:read") is False
-        assert has_cli_permission(["files:read", "config:read"], "config:read") is True
-        assert has_cli_permission(None, "config:read") is False
+        assert qd_permission_matches("*", "config:write") is True
+        assert qd_permission_matches("config:*", "config:read") is True
+        assert qd_permission_matches("*:read", "config:read") is True
+        assert qd_permission_matches("*:read", "config:write") is False
+        assert qd_permission_matches("CONFIG:READ", "config:read") is True
+        assert qd_permission_matches("config", "config:read") is False
+        assert has_qd_permission(["files:read", "config:read"], "config:read") is True
+        assert has_qd_permission(None, "config:read") is False
 
     def test_contexts_without_caller_everything_allowed(self):
-        assert cli_config_context(None).has_permission("config:write") is True
-        ctx = cli_config_context(CliConfigCaller(user_name="ann", permissions=("config:read",)), "api")
+        assert qd_config_context(None).has_permission("config:write") is True
+        ctx = qd_config_context(QdConfigCaller(user_name="ann", permissions=("config:read",)), "api")
         assert ctx.has_permission("config:read") is True
         assert ctx.has_permission("config:write") is False
         assert ctx.via == "api"
         assert ctx.caller is not None and ctx.caller.user_name == "ann"
-        assert cli_config_context(CliConfigCaller(user_name="bob")).has_permission("config:read") is False
+        assert qd_config_context(QdConfigCaller(user_name="bob")).has_permission("config:read") is False
 
     def test_writers_and_errors_recognised_by_shape(self):
         class Writer:
@@ -312,17 +312,17 @@ class TestHelpers:
             def get_sections(self, *args):
                 return []
 
-        assert is_cli_config_writer(Writer()) is True
-        assert is_cli_config_writer(ReadOnly()) is False
-        assert is_cli_config_writer(None) is False
-        err = CliConfigError(409, "version conflict", None, "4")
-        assert isinstance(err, CliConfigError)
+        assert is_qd_config_writer(Writer()) is True
+        assert is_qd_config_writer(ReadOnly()) is False
+        assert is_qd_config_writer(None) is False
+        err = QdConfigError(409, "version conflict", None, "4")
+        assert isinstance(err, QdConfigError)
         assert err.to_dict() == {"error": "version conflict", "version": "4"}
-        assert CliConfigError(400, "validation failed", {"a": "bad"}).to_dict() == {
+        assert QdConfigError(400, "validation failed", {"a": "bad"}).to_dict() == {
             "error": "validation failed",
             "errors": {"a": "bad"},
         }
-        assert not isinstance(Exception("x"), CliConfigError)
+        assert not isinstance(Exception("x"), QdConfigError)
 
 
 

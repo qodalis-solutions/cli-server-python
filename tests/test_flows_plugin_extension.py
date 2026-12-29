@@ -14,14 +14,14 @@ import pytest
 from fastapi import APIRouter
 from fastapi.testclient import TestClient
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli_databases import sqlite_connection
-from qodalis_cli_flows import SYSTEM_CALLER, CliFlowsBuilder
-from qodalis_cli_flows.memory_store import MemoryFlowsStore
-from qodalis_cli_flows.plugin_steps import step_name_problem
-from qodalis_cli_flows.sql_store import SqlFlowsStore
-from qodalis_cli_server_abstractions import FlowEventTriggerSpec, FlowEventWaitSpec, FlowStepType, MyWorkProvider
-from qodalis_cli_server_abstractions.events import CliEventPublishOptions
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server_databases import sqlite_connection
+from qodalis_server_flows import SYSTEM_CALLER, QdFlowsBuilder
+from qodalis_server_flows.memory_store import MemoryFlowsStore
+from qodalis_server_flows.plugin_steps import step_name_problem
+from qodalis_server_flows.sql_store import SqlFlowsStore
+from qodalis_server_abstractions import FlowEventTriggerSpec, FlowEventWaitSpec, FlowStepType, MyWorkProvider
+from qodalis_server_abstractions.events import QdEventPublishOptions
 
 from .tasks_api_helpers import _memoize_distributions
 
@@ -71,7 +71,7 @@ def demo_steps(seen: dict[str, list]) -> list[FlowStepType]:
     """The step ``demo.hold`` (parks on demo:ping / demo:gone) and the trigger ``trigger.demo`` (starts on demo:started with data.ok)."""
 
     async def hold(ctx: Any) -> Any:
-        from qodalis_cli_server_abstractions import FlowStepWait
+        from qodalis_server_abstractions import FlowStepWait
 
         key = str(ctx.config["key"])
         ms = 1000 if ctx.config.get("timeout") == "1s" else 60_000
@@ -152,7 +152,7 @@ class World:
         return self.until(lambda: (lambda r: r if r["status"] in ("completed", "failed", "cancelled", "timed_out") else None)(self.get(run_id)))
 
     def publish_event(self, type_: str, data: dict[str, Any], hops: Optional[int] = None) -> None:
-        options = CliEventPublishOptions(hops=hops) if hops is not None else None
+        options = QdEventPublishOptions(hops=hops) if hops is not None else None
         self.run(self.cli.event_bus.publish(type_, data, None, options=options) if options else self.cli.event_bus.publish(type_, data))
 
 
@@ -160,17 +160,17 @@ class Plugin:
     """A fake plugin ``demo`` that shares flow steps."""
 
     def __init__(self, steps: list[FlowStepType]) -> None:
-        self.prefix = "/api/v1/qcli/demo"
+        self.prefix = "/api/v1/qd/demo"
         self.router = APIRouter()
         self.flow_steps = {"plugin": "demo", "steps": steps}
 
 
 @contextmanager
 def start(order: tuple[str, ...] = ("demo", "flows")) -> Iterator[World]:
-    cli = create_cli_server(CliServerOptions(allow_anonymous_admin=True))
+    cli = create_qd_server(QdServerOptions(allow_anonymous_admin=True))
     seen: dict[str, list] = {"accepted": []}
     demo = Plugin(demo_steps(seen))
-    flows = CliFlowsBuilder().use_memory().set_console_dir(False).build()
+    flows = QdFlowsBuilder().use_memory().set_console_dir(False).build()
     for name in order:
         cli.mount_plugin(demo if name == "demo" else flows)
     with TestClient(cli.app) as client:
@@ -248,16 +248,16 @@ class FakeTasks:
 
 class TasksPlugin:
     def __init__(self, registered: list[Any]) -> None:
-        self.prefix = "/api/v1/qcli/tasks-fake"
+        self.prefix = "/api/v1/qd/tasks-fake"
         self.router = APIRouter()
         self.shared = [("tasks", FakeTasks(registered))]
 
 
 @pytest.mark.parametrize("label,order", [("tasks first", ("tasks", "flows")), ("flows first", ("flows", "tasks"))])
 def test_my_work_provider_is_registered_once_in_either_mounting_order(label, order):
-    cli = create_cli_server(CliServerOptions(allow_anonymous_admin=True))
+    cli = create_qd_server(QdServerOptions(allow_anonymous_admin=True))
     registered: list[Any] = []
-    flows = CliFlowsBuilder().use_memory().set_console_dir(False).build()
+    flows = QdFlowsBuilder().use_memory().set_console_dir(False).build()
     for name in order:
         cli.mount_plugin(TasksPlugin(registered) if name == "tasks" else flows)
     with TestClient(cli.app) as client:
@@ -270,8 +270,8 @@ def test_my_work_provider_is_registered_once_in_either_mounting_order(label, ord
 
 
 def test_nothing_is_registered_without_a_tasks_service():
-    cli = create_cli_server(CliServerOptions(allow_anonymous_admin=True))
-    flows = CliFlowsBuilder().use_memory().set_console_dir(False).build()
+    cli = create_qd_server(QdServerOptions(allow_anonymous_admin=True))
+    flows = QdFlowsBuilder().use_memory().set_console_dir(False).build()
     cli.mount_plugin(flows)
     with TestClient(cli.app) as client:
         client.portal.call(flows.store.ready)

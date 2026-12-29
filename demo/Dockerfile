@@ -19,7 +19,7 @@ RUN cd plugins/admin && npm init -y && npm install @qodalis/console \
 RUN cd plugins/reports && (npm install --no-save --no-package-lock --ignore-scripts @qodalis/console-module-reports || true) \
     && python3 scripts/copy_console.py; rm -rf node_modules
 
-# Portal site: TEMPORARY SKIP while @qodalis/cli-server-portal is not published
+# Portal site: TEMPORARY SKIP while @qodalis/server-portal is not published
 # on npm. Once it is, embed the site and build the portal wheel instead of the
 # editable install below:
 #   RUN cd plugins/portal && npm install && python3 scripts/copy_portal.py \
@@ -60,7 +60,7 @@ RUN pip install --no-cache-dir ./plugins/filesystem \
 
 # TEMPORARY (see above): the portal plugin without its site, installed editable
 # (a wheel build refuses without the site). The demo's portal then logs
-# "[qcli] portal site not found; the portal is not served" and serves nothing.
+# "[qd] portal site not found; the portal is not served" and serves nothing.
 RUN pip install --no-cache-dir -e ./plugins/portal
 
 COPY pyproject.toml README.md LICENSE ./
@@ -71,7 +71,7 @@ COPY demo/ demo/
 
 ENV PORT=8048
 # PDF and PNG export need a Chromium (as on the Node demo, the image does not carry one): install it with
-# `playwright install --with-deps chromium`, or mount one and set QCLI_DEMO_CHROMIUM=/path/to/chromium
+# `playwright install --with-deps chromium`, or mount one and set QD_DEMO_CHROMIUM=/path/to/chromium
 ENV HOST=0.0.0.0
 EXPOSE 8048
 

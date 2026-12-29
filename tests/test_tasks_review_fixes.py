@@ -10,9 +10,9 @@ from typing import Any
 
 import pytest
 
-from qodalis_cli_tasks import when
-from qodalis_cli_tasks.builder import CliTasksBuilder
-from qodalis_cli_tasks.store import StatusGoneError
+from qodalis_server_tasks import when
+from qodalis_server_tasks.builder import QdTasksBuilder
+from qodalis_server_tasks.store import StatusGoneError
 
 from . import tasks_helpers
 from .tasks_api_helpers import expect, make_project, make_task, status_of, world
@@ -20,7 +20,7 @@ from .tasks_helpers import KINDS, at, change, new_task, open_store, paging, seed
 
 USERS = {"ann": ["tasks:use"], "boss1": ["tasks:admin"], "boss2": ["tasks:admin"], "cacher": ["tasks:use", "cache:read", "cache:manage"]}
 STORES = ["memory", "sql"]
-V1 = "/api/v1/qcli"
+V1 = "/api/v1/qd"
 
 
 def first_select(statements: list[str]) -> str:
@@ -119,9 +119,9 @@ async def test_a_status_delete_does_not_overwrite_a_task_that_moved_out_after_it
         async def query(self: Any, sql: str, params: Any = (), *args: Any, **kwargs: Any) -> list:
             rows = await original(self, sql, params, *args, **kwargs)
             # The read of the column's tasks has happened: another connection now commits a move of t1 out of it
-            if not fired and sql.lstrip().startswith('SELECT "Id" FROM "QcliTasksTasks"') and '"ProjectId" = ?' in sql:
+            if not fired and sql.lstrip().startswith('SELECT "Id" FROM "QdTasksTasks"') and '"ProjectId" = ?' in sql:
                 fired.append(1)
-                ts.db.execute('UPDATE "QcliTasksTasks" SET "StatusId" = ?, "Version" = "Version" + 1 WHERE "Id" = ?', [other, t1["id"]])
+                ts.db.execute('UPDATE "QdTasksTasks" SET "StatusId" = ?, "Version" = "Version" + 1 WHERE "Id" = ?', [other, t1["id"]])
             return rows
 
         monkeypatch.setattr(tasks_helpers._RecordingSession, "query", query)
@@ -263,10 +263,10 @@ def test_a_request_does_not_detect_the_zone_again(store, monkeypatch, fresh_zone
 def test_the_builder_logs_the_zone_of_the_server_once_and_nothing_when_one_is_set(fresh_zone):
     lines: list[str] = []
     logger = SimpleNamespace(info=lambda fmt, *a: lines.append(fmt % a), warning=lambda *a: None)
-    CliTasksBuilder().set_logger(logger).build()
+    QdTasksBuilder().set_logger(logger).build()
     assert [x for x in lines if "time zone" in x] == [f"tasks: time zone {when.server_time_zone()} (the server's)"]
     lines.clear()
-    CliTasksBuilder().set_logger(logger).set_time_zone("UTC").build()
+    QdTasksBuilder().set_logger(logger).set_time_zone("UTC").build()
     assert [x for x in lines if "time zone" in x] == []
 
 
@@ -283,9 +283,9 @@ async def test_a_watcher_inserted_by_another_connection_between_the_check_and_th
 
         async def query(self: Any, sql: str, params: Any = (), *args: Any, **kwargs: Any) -> list:
             rows = await original(self, sql, params, *args, **kwargs)
-            if not fired and sql.lstrip().startswith("SELECT") and "QcliTasksWatchers" in sql and not rows:
+            if not fired and sql.lstrip().startswith("SELECT") and "QdTasksWatchers" in sql and not rows:
                 fired.append(1)
-                ts.db.execute('INSERT INTO "QcliTasksWatchers" ("TaskId", "UserId", "CreatedAt", "UpdatedAt") VALUES (?, ?, ?, ?)', [t["id"], "u9", at(2), at(2)])
+                ts.db.execute('INSERT INTO "QdTasksWatchers" ("TaskId", "UserId", "CreatedAt", "UpdatedAt") VALUES (?, ?, ?, ?)', [t["id"], "u9", at(2), at(2)])
             return rows
 
         monkeypatch.setattr(tasks_helpers._RecordingSession, "query", query)
@@ -315,7 +315,7 @@ def test_two_concurrent_watch_requests_both_answer_200(store):
 
 
 def _caller(w: Any, name: str) -> Any:
-    from qodalis_cli_tasks.service import TasksCaller
+    from qodalis_server_tasks.service import TasksCaller
 
     return TasksCaller(user_id=w.ids[name], user_name=name, can=lambda p: p in USERS[name])
 

@@ -1,5 +1,5 @@
 {
-  "request": "GET /api/v1/qcli/weather/current?location=35.68%2C%20139.69",
+  "request": "GET /api/v1/qd/weather/current?location=35.68%2C%20139.69",
   "status": 200,
   "body": {
     "query": "35.68, 139.69",

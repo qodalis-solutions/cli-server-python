@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from qodalis_cli_content import ContentError
-from qodalis_cli_content.sql_store import SqlContentStore, _conflict_as_409
+from qodalis_server_content import ContentError
+from qodalis_server_content.sql_store import SqlContentStore, _conflict_as_409
 
 
 @pytest.mark.parametrize("text", ["UNIQUE constraint failed", "duplicate key value violates", "Violation of PRIMARY KEY constraint",
@@ -62,7 +62,7 @@ async def test_a_deadlock_is_retried_once_then_becomes_409_and_unique_violations
 async def test_transactions_retry_a_deadlock_once():
     import sqlite3
 
-    from qodalis_cli_databases import sqlite_connection
+    from qodalis_server_databases import sqlite_connection
 
     store = SqlContentStore(sqlite_connection(sqlite3.connect(":memory:", check_same_thread=False)))
     await store.ready()

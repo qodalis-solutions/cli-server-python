@@ -3,7 +3,7 @@ to is the same before the upgrade, right after it, after a restart and after an 
 lands on the server default.  A fresh server and a plugin installed later keep "empty means the default".  The upgrade run twice, and a stop after each
 single write followed by a rerun, end the same.
 
-Ported from cli-server-node ``src/__tests__/upgrade-keeps-installs.test.ts``.  Node's users-postgres rows are not ported: Python has no users-postgres
+Ported from server-node ``src/__tests__/upgrade-keeps-installs.test.ts``.  Node's users-postgres rows are not ported: Python has no users-postgres
 plugin."""
 
 from __future__ import annotations
@@ -17,30 +17,30 @@ from typing import Any
 
 import pytest
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli.connections import CliConnections, JsonFileConnectionStore
-from qodalis_cli.connections.connection_upgrade import upgrade_plugin_settings
-from qodalis_cli.secrets.cli_secrets import CliSecrets
-from qodalis_cli.secrets.secret_key import load_secret_keys
-from qodalis_cli.secrets.secret_stores import JsonFileSecretStore
-from qodalis_cli.server_plugins.cli_server_plugins import server_existed_before
-from qodalis_cli_cache_redis import plugin as cache_redis_entry
-from qodalis_cli_content import plugin as content_entry
-from qodalis_cli_data_explorer import plugin as data_explorer_entry
-from qodalis_cli_data_explorer_sql import plugin as data_explorer_sql_entry
-from qodalis_cli_databases import CliDatabasesBuilder, CliMigrationDatabaseOptions, sqlite_connection
-from qodalis_cli_databases import plugin as databases_entry
-from qodalis_cli_events_database import plugin as events_database_entry
-from qodalis_cli_events_rabbitmq import plugin as events_rabbitmq_entry
-from qodalis_cli_flows import plugin as flows_entry
-from qodalis_cli_jobs import plugin as jobs_entry
-from qodalis_cli_messaging import plugin as messaging_entry
-from qodalis_cli_reports import plugin as reports_entry
-from qodalis_cli_server_abstractions import InMemoryConfigStore
-from qodalis_cli_server_abstractions.config import CliConfigSectionDefinition, CliStoredConfigProvider, validate_cli_config_value
-from qodalis_cli_server_abstractions.connections import CliConnectionError, CliConnectionInput
-from qodalis_cli_tasks import plugin as tasks_entry
-from qodalis_cli_users import plugin as users_entry
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server.connections import QdConnections, JsonFileConnectionStore
+from qodalis_server.connections.connection_upgrade import upgrade_plugin_settings
+from qodalis_server.secrets.qd_secrets import QdSecrets
+from qodalis_server.secrets.secret_key import load_secret_keys
+from qodalis_server.secrets.secret_stores import JsonFileSecretStore
+from qodalis_server.server_plugins.qd_server_plugins import server_existed_before
+from qodalis_server_cache_redis import plugin as cache_redis_entry
+from qodalis_server_content import plugin as content_entry
+from qodalis_server_data_explorer import plugin as data_explorer_entry
+from qodalis_server_data_explorer_sql import plugin as data_explorer_sql_entry
+from qodalis_server_databases import QdDatabasesBuilder, QdMigrationDatabaseOptions, sqlite_connection
+from qodalis_server_databases import plugin as databases_entry
+from qodalis_server_events_database import plugin as events_database_entry
+from qodalis_server_events_rabbitmq import plugin as events_rabbitmq_entry
+from qodalis_server_flows import plugin as flows_entry
+from qodalis_server_jobs import plugin as jobs_entry
+from qodalis_server_messaging import plugin as messaging_entry
+from qodalis_server_reports import plugin as reports_entry
+from qodalis_server_abstractions import InMemoryConfigStore
+from qodalis_server_abstractions.config import QdConfigSectionDefinition, QdStoredConfigProvider, validate_qd_config_value
+from qodalis_server_abstractions.connections import QdConnectionError, QdConnectionInput
+from qodalis_server_tasks import plugin as tasks_entry
+from qodalis_server_users import plugin as users_entry
 
 NOW = "2026-12-29T00:00:00.000Z"
 
@@ -57,9 +57,9 @@ LOGGER = Log()
 
 @pytest.fixture
 def dir_(tmp_path, monkeypatch):
-    monkeypatch.delenv("QCLI_CACHE_REDIS_URL", raising=False)
-    monkeypatch.delenv("QCLI_RABBITMQ_URL", raising=False)
-    monkeypatch.delenv("QCLI_CACHE_BACKEND", raising=False)
+    monkeypatch.delenv("QD_CACHE_REDIS_URL", raising=False)
+    monkeypatch.delenv("QD_RABBITMQ_URL", raising=False)
+    monkeypatch.delenv("QD_CACHE_BACKEND", raising=False)
     return str(tmp_path)
 
 
@@ -112,7 +112,7 @@ def stored_settings(dir_: str, id_: str) -> dict[str, Any]:
 
 
 async def boot(dir_: str, servers: list[Any], configure: Any, **extra: Any) -> Any:
-    cli = create_cli_server(CliServerOptions(data_dir=dir_, allow_anonymous_admin=True, configure=configure, **extra))
+    cli = create_qd_server(QdServerOptions(data_dir=dir_, allow_anonymous_admin=True, configure=configure, **extra))
     servers.append(cli)
     await cli.server_plugins.ready()
     return cli
@@ -133,13 +133,13 @@ async def admin_creates(cli: Any, dir_: str, step: int) -> None:
     """What an administrator creating connections later does: the first of each kind (it becomes that kind's default)."""
     c = cli.builder.connections
     if step == 0:
-        await c.create(CliConnectionInput(name="later-sql", type="sqlite", settings={"file": file(dir_, "later-sql.db")}))
+        await c.create(QdConnectionInput(name="later-sql", type="sqlite", settings={"file": file(dir_, "later-sql.db")}))
     if step == 1:
-        await c.create(CliConnectionInput(name="later-redis", type="redis", settings={"host": "later-redis-host"}))
+        await c.create(QdConnectionInput(name="later-redis", type="redis", settings={"host": "later-redis-host"}))
     if step == 2:
-        await c.create(CliConnectionInput(name="later-mq", type="rabbitmq", settings={"host": "later-mq-host"}))
+        await c.create(QdConnectionInput(name="later-mq", type="rabbitmq", settings={"host": "later-mq-host"}))
     if step == 3:
-        await c.create(CliConnectionInput(name="later-pg", type="postgres", settings={"host": "later-pg-host", "database": "d", "username": "u"}))
+        await c.create(QdConnectionInput(name="later-pg", type="postgres", settings={"host": "later-pg-host", "database": "d", "username": "u"}))
 
 
 STEPS = [0, 1, 2, 3]
@@ -180,7 +180,7 @@ def options_of(row: tuple, extra: dict[str, Any]) -> dict[str, Any]:
 async def start_sql(dir_, servers, row, options, monkeypatch) -> Any:
     id_, _provider, _key, entry, before, _old = row
     if id_ == "events-rabbitmq":
-        monkeypatch.setenv("QCLI_RABBITMQ_URL", "amqp://env-host:5672")
+        monkeypatch.setenv("QD_RABBITMQ_URL", "amqp://env-host:5672")
 
     def configure(b):
         for e in before:
@@ -258,8 +258,8 @@ async def test_a_consumer_keeps_its_storage_across_the_upgrade(row, state_name, 
 
 @pytest.fixture
 def redis_urls(monkeypatch):
-    from qodalis_cli_server_abstractions.cache import MemoryCacheStore
-    from qodalis_cli_cache_redis import plugin as module
+    from qodalis_server_abstractions.cache import MemoryCacheStore
+    from qodalis_server_cache_redis import plugin as module
 
     urls: list[str] = []
 
@@ -268,13 +268,13 @@ def redis_urls(monkeypatch):
         return MemoryCacheStore()
 
     monkeypatch.setattr(module, "RedisCacheStore", spy)
-    monkeypatch.setenv("QCLI_CACHE_BACKEND", "redis")
+    monkeypatch.setenv("QD_CACHE_BACKEND", "redis")
     return urls
 
 
 @pytest.fixture
 def rabbit_urls(monkeypatch):
-    from qodalis_cli_events_rabbitmq import plugin as module
+    from qodalis_server_events_rabbitmq import plugin as module
 
     urls: list[str] = []
     real = module.RabbitEventTransport
@@ -352,7 +352,7 @@ async def test_the_old_option_given_in_code_keeps_opening_the_same_server(row, d
 
 
 async def test_cache_redis_and_events_rabbitmq_keep_the_environment_variable_when_a_default_connection_appears(dir_, servers, redis_urls, rabbit_urls, monkeypatch):
-    monkeypatch.setenv("QCLI_CACHE_REDIS_URL", "redis://env-host:6379")
+    monkeypatch.setenv("QD_CACHE_REDIS_URL", "redis://env-host:6379")
     seed(dir_, existing=["cache-redis", "databases"])
     cli = await start_conn(dir_, servers, "cache-redis", cache_redis_entry)
     assert "env-host" in redis_urls[0]
@@ -360,7 +360,7 @@ async def test_cache_redis_and_events_rabbitmq_keep_the_environment_variable_whe
     redis_urls.clear()
     await restart(servers, lambda: start_conn(dir_, servers, "cache-redis", cache_redis_entry))
     assert "env-host" in redis_urls[0]
-    monkeypatch.setenv("QCLI_RABBITMQ_URL", "amqp://env-host:5672")
+    monkeypatch.setenv("QD_RABBITMQ_URL", "amqp://env-host:5672")
     seed(dir_, existing=["events-rabbitmq"])
     rabbit_urls.clear()
     mq = await restart(servers, lambda: start_conn(dir_, servers, "events-rabbitmq", events_rabbitmq_entry))
@@ -462,7 +462,7 @@ async def test_a_plugin_that_resolved_to_a_database_added_in_code_never_moves_wh
 
     def start():
         def configure(b):
-            b.add_plugin(databases_entry, {"configure": lambda d: d.add_database("app", CliMigrationDatabaseOptions(sqlite_connection(db)))})
+            b.add_plugin(databases_entry, {"configure": lambda d: d.add_database("app", QdMigrationDatabaseOptions(sqlite_connection(db)))})
             b.add_plugin(messaging_entry, {})
 
         return boot(dir_, servers, configure)
@@ -470,8 +470,8 @@ async def test_a_plugin_that_resolved_to_a_database_added_in_code_never_moves_wh
     cli = await start()
     connections = cli.builder.connections
     assert connections.get("app").origin == "code"
-    with pytest.raises(CliConnectionError) as err:
-        await connections.create(CliConnectionInput(name="app", type="sqlite", settings={"file": file(dir_, "other.db")}))
+    with pytest.raises(QdConnectionError) as err:
+        await connections.create(QdConnectionInput(name="app", type="sqlite", settings={"file": file(dir_, "other.db")}))
     assert err.value.code == "exists"
     again = await restart(servers, start)
     assert again.builder.connections.get("app").origin == "code"
@@ -481,14 +481,14 @@ async def test_a_plugin_that_resolved_to_a_database_added_in_code_never_moves_wh
 
 async def test_a_database_added_in_code_is_a_connection_also_when_it_is_mounted_from_code_before_any_plugin_of_the_server(dir_, servers):
     db = sqlite3.connect(":memory:", check_same_thread=False)
-    cli = create_cli_server(CliServerOptions(data_dir=dir_, allow_anonymous_admin=True))
+    cli = create_qd_server(QdServerOptions(data_dir=dir_, allow_anonymous_admin=True))
     servers.append(cli)
-    cli.mount_plugin(CliDatabasesBuilder().add_database("app", CliMigrationDatabaseOptions(sqlite_connection(db))).set_console_dir(False).build())
+    cli.mount_plugin(QdDatabasesBuilder().add_database("app", QdMigrationDatabaseOptions(sqlite_connection(db))).set_console_dir(False).build())
     await cli.server_plugins.ready()
     connections = cli.builder.connections
     assert connections.get("app").origin == "code"
-    with pytest.raises(CliConnectionError) as err:
-        await connections.create(CliConnectionInput(name="app", type="sqlite", settings={"file": file(dir_, "other.db")}))
+    with pytest.raises(QdConnectionError) as err:
+        await connections.create(QdConnectionInput(name="app", type="sqlite", settings={"file": file(dir_, "other.db")}))
     assert err.value.code == "exists"
     db.close()
 
@@ -499,28 +499,28 @@ async def test_a_database_added_in_code_is_a_connection_also_when_it_is_mounted_
 
 
 def test_none_is_accepted_by_every_connection_setting_optional_or_not():
-    from qodalis_cli_server_abstractions.config import CliConfigConnectionDeclaration, CliConfigSettingDefinition
+    from qodalis_server_abstractions.config import QdConfigConnectionDeclaration, QdConfigSettingDefinition
 
     for optional in (True, False, None):
-        decl = CliConfigConnectionDeclaration(kind="sql", **({} if optional is None else {"optional": optional}))
-        assert validate_cli_config_value(CliConfigSettingDefinition(key="x", type="connection", connection=decl), "none") is None
-    assert validate_cli_config_value(CliConfigSettingDefinition(key="x", type="connection", connection=CliConfigConnectionDeclaration(kind="sql")), "default") is not None
+        decl = QdConfigConnectionDeclaration(kind="sql", **({} if optional is None else {"optional": optional}))
+        assert validate_qd_config_value(QdConfigSettingDefinition(key="x", type="connection", connection=decl), "none") is None
+    assert validate_qd_config_value(QdConfigSettingDefinition(key="x", type="connection", connection=QdConfigConnectionDeclaration(kind="sql")), "default") is not None
 
 
 async def test_the_connections_choice_provider_offers_none_with_the_label_of_the_setting_first(dir_, servers):
-    from qodalis_cli_server_abstractions.config import CliConfigChoiceRequest
+    from qodalis_server_abstractions.config import QdConfigChoiceRequest
 
-    cli = create_cli_server(CliServerOptions(data_dir=dir_, allow_anonymous_admin=True))
+    cli = create_qd_server(QdServerOptions(data_dir=dir_, allow_anonymous_admin=True))
     servers.append(cli)
     await cli.server_plugins.ready()
-    await cli.builder.connections.create(CliConnectionInput(name="a", type="sqlite", settings={"file": file(dir_, "a.db")}))
+    await cli.builder.connections.create(QdConnectionInput(name="a", type="sqlite", settings={"file": file(dir_, "a.db")}))
 
     class Caller:
         def has_permission(self, _p):
             return True
 
     async def ask(params):
-        items, _total = await cli.builder.choices.list("connections", CliConfigChoiceRequest(params=params, caller=Caller()))
+        items, _total = await cli.builder.choices.list("connections", QdConfigChoiceRequest(params=params, caller=Caller()))
         return items
 
     plain = await ask({"kind": "sql"})
@@ -544,10 +544,10 @@ def test_every_plugin_that_takes_a_connection_offers_none_with_its_own_wording()
 # ---------------------------------------------------------------------------------------------------------------------------------------------------
 
 
-def make_secrets(root: str) -> CliSecrets:
-    return CliSecrets(
+def make_secrets(root: str) -> QdSecrets:
+    return QdSecrets(
         store=JsonFileSecretStore(os.path.join(root, "secrets.json")),
-        keys=load_secret_keys({"QCLI_SECRETS_KEY": (bytes([7]) * 32).hex()}, root, allow_generated=False), logger=LOGGER,
+        keys=load_secret_keys({"QD_SECRETS_KEY": (bytes([7]) * 32).hex()}, root, allow_generated=False), logger=LOGGER,
     )
 
 
@@ -570,7 +570,7 @@ async def rig(root: str, stored: dict[str, dict[str, Any]]) -> Rig:
     os.makedirs(root, exist_ok=True)
     secrets = make_secrets(root)
     await secrets.start()
-    connections = CliConnections(store=JsonFileConnectionStore(os.path.join(root, "connections.json")), secrets=secrets, logger=LOGGER, data_dir=root)
+    connections = QdConnections(store=JsonFileConnectionStore(os.path.join(root, "connections.json")), secrets=secrets, logger=LOGGER, data_dir=root)
     await connections.start()
     store = InMemoryConfigStore()
     for id_, values in stored.items():
@@ -599,12 +599,12 @@ async def test_a_record_of_the_first_format_is_read_as_empty_a_development_insta
 
 async def test_the_defaults_are_chosen_once_after_the_upgrade_a_later_connection_is_a_default_only_when_it_is_the_first_of_its_kind(dir_):
     r = await rig(dir_, {})
-    await r.connections.create(CliConnectionInput(name="one", type="sqlite", settings={"file": file(dir_, "one.db")}), promote=False)
+    await r.connections.create(QdConnectionInput(name="one", type="sqlite", settings={"file": file(dir_, "one.db")}), promote=False)
     assert r.connections.default_of("sql") is None
     await r.connections.settle_upgrade()
     assert r.connections.default_of("sql").name == "one"
     assert r.connections.upgrade_settled() is True
-    await r.connections.create(CliConnectionInput(name="two", type="sqlite", settings={"file": file(dir_, "two.db")}), promote=False)
+    await r.connections.create(QdConnectionInput(name="two", type="sqlite", settings={"file": file(dir_, "two.db")}), promote=False)
     # settled: the same call now promotes like any create (a plugin installed later converting its old settings)
     assert r.connections.default_of("sql").name == "one"
 
@@ -678,20 +678,20 @@ async def test_a_plugin_first_seen_after_the_marker_is_new_empty_recorded(dir_, 
 async def test_a_stop_before_the_marker_repeats_the_decision_and_a_fresh_server_stays_fresh(dir_):
     # existing server: the start wrote the upgrade record of one plugin and stopped before the settle step
     seed(dir_, settings={"unrelated": {"x": 1}})
-    first = CliConnections(store=JsonFileConnectionStore(file(dir_, "connections.json")), secrets=None, logger=LOGGER, data_dir=dir_)
+    first = QdConnections(store=JsonFileConnectionStore(file(dir_, "connections.json")), secrets=None, logger=LOGGER, data_dir=dir_)
     await first.start()
     assert first.decide_era(server_existed_before(dir_)) is True
     await first.mark_upgraded("messaging")
     first.stop()
     assert server_existed_before(dir_) is True
-    second = CliConnections(store=JsonFileConnectionStore(file(dir_, "connections.json")), secrets=None, logger=LOGGER, data_dir=dir_)
+    second = QdConnections(store=JsonFileConnectionStore(file(dir_, "connections.json")), secrets=None, logger=LOGGER, data_dir=dir_)
     await second.start()
     assert second.decide_era(server_existed_before(dir_)) is True
     second.stop()
     # fresh server: the first write carries the marker; what the stopped start wrote of the feature does not matter
     fresh = file(dir_, "fresh-dir")
     os.mkdir(fresh)
-    f1 = CliConnections(store=JsonFileConnectionStore(os.path.join(fresh, "connections.json")), secrets=None, logger=LOGGER, data_dir=fresh)
+    f1 = QdConnections(store=JsonFileConnectionStore(os.path.join(fresh, "connections.json")), secrets=None, logger=LOGGER, data_dir=fresh)
     await f1.start()
     assert f1.decide_era(server_existed_before(fresh)) is False
     await f1.mark_upgraded("messaging")
@@ -699,7 +699,7 @@ async def test_a_stop_before_the_marker_repeats_the_decision_and_a_fresh_server_
     with open(os.path.join(fresh, "secrets.key"), "w", encoding="utf-8") as fh:
         fh.write("k")
     assert server_existed_before(fresh) is False
-    f2 = CliConnections(store=JsonFileConnectionStore(os.path.join(fresh, "connections.json")), secrets=None, logger=LOGGER, data_dir=fresh)
+    f2 = QdConnections(store=JsonFileConnectionStore(os.path.join(fresh, "connections.json")), secrets=None, logger=LOGGER, data_dir=fresh)
     await f2.start()
     assert f2.decide_era(server_existed_before(fresh)) is False
     f2.stop()
@@ -710,8 +710,8 @@ async def test_a_stop_before_the_marker_repeats_the_decision_and_a_fresh_server_
 # ---------------------------------------------------------------------------------------------------------------------------------------------------
 
 
-def sections_for(entry: Any) -> list[CliConfigSectionDefinition]:
-    return [CliConfigSectionDefinition(id="settings", title="s", settings=entry.settings())]
+def sections_for(entry: Any) -> list[QdConfigSectionDefinition]:
+    return [QdConfigSectionDefinition(id="settings", title="s", settings=entry.settings())]
 
 
 # id, entry, the old stored settings
@@ -727,7 +727,7 @@ DECLS = [
 async def run_all(r: Rig, root: str, wrap: Any = None) -> None:
     for id_, entry, _stored in DECLS:
         sections = sections_for(entry)
-        provider = CliStoredConfigProvider(id=id_, title=id_, sections=copy.deepcopy(sections))
+        provider = QdStoredConfigProvider(id=id_, title=id_, sections=copy.deepcopy(sections))
         await provider.attach_store(r.store)
         connections = r.connections
         originals = {"create": connections.create, "mark_upgraded": connections.mark_upgraded}
@@ -791,8 +791,8 @@ async def test_the_step_run_twice_changes_nothing(dir_):
 async def test_two_plugins_that_shared_one_old_value_share_one_connection_and_both_keep_it_when_another_one_appears(dir_):
     # Python has no users-postgres plugin: two declarations of the same shape (a connection string moved into one postgres connection) stand for it
     shared = "postgres://u:pw@h:5432/app"
-    pg_sections = [CliConfigSectionDefinition(id="settings", title="s", settings=[
-        __import__("qodalis_cli_server_abstractions.config", fromlist=["CliConfigSettingDefinition"]).CliConfigSettingDefinition.of({
+    pg_sections = [QdConfigSectionDefinition(id="settings", title="s", settings=[
+        __import__("qodalis_server_abstractions.config", fromlist=["QdConfigSettingDefinition"]).QdConfigSettingDefinition.of({
             "key": "connection", "type": "connection", "connection": {"types": ["postgres"], "optional": True, "legacy": {"from": "connectionString", "type": "postgres"}}})])]
     two = [
         ("databases", sections_for(databases_entry), {"dialect": "postgres", "connectionString": shared, "name": "main"}),
@@ -800,7 +800,7 @@ async def test_two_plugins_that_shared_one_old_value_share_one_connection_and_bo
     ]
     r = await rig(dir_, {id_: s for id_, _sec, s in two})
     for id_, sections, _s in two:
-        provider = CliStoredConfigProvider(id=id_, title=id_, sections=copy.deepcopy(sections))
+        provider = QdStoredConfigProvider(id=id_, title=id_, sections=copy.deepcopy(sections))
         await provider.attach_store(r.store)
         await upgrade_plugin_settings(plugin_id=id_, provider=provider, sections=sections, code_options={}, connections=r.connections, secrets=r.secrets,
                                       data_dir=dir_, logger=LOGGER)
@@ -812,7 +812,7 @@ async def test_two_plugins_that_shared_one_old_value_share_one_connection_and_bo
     assert await target("databases") == "main"
     assert await target("users-postgres") == "main"
     assert r.connections.resolve("main").connection_string == shared
-    await r.connections.create(CliConnectionInput(name="later-pg", type="postgres", settings={"host": "later", "database": "d", "username": "u"}))
+    await r.connections.create(QdConnectionInput(name="later-pg", type="postgres", settings={"host": "later", "database": "d", "username": "u"}))
     assert await target("databases") == "main"
     assert await target("users-postgres") == "main"
 

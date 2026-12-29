@@ -4,15 +4,15 @@ from __future__ import annotations
 
 import pytest
 
-from qodalis_cli.cache import CliCache
-from qodalis_cli_admin.services.store_list_cache import STORE_LIST_CACHE_SECONDS, StoreListCache
-from qodalis_cli_server_abstractions.cache import MemoryCacheStore
+from qodalis_server.cache import QdCache
+from qodalis_server_admin.services.store_list_cache import STORE_LIST_CACHE_SECONDS, StoreListCache
+from qodalis_server_abstractions.cache import MemoryCacheStore
 
 pytestmark = pytest.mark.asyncio
 
 
 async def test_a_list_is_read_once_per_300_seconds_and_a_refresh_forgets_it_at_most_once_every_10_seconds():
-    cache = CliCache(MemoryCacheStore())
+    cache = QdCache(MemoryCacheStore())
     lists = StoreListCache("console")
     lists.cache = cache.namespace("admin")
     calls = {"n": 0}
@@ -43,5 +43,5 @@ async def test_an_answer_of_none_is_kept_and_without_a_cache_every_call_asks():
         return None
 
     assert await lists.read("details:x", load) is None and await lists.read("details:x", load) is None and n["v"] == 2
-    lists.cache = CliCache(MemoryCacheStore()).namespace("admin")
+    lists.cache = QdCache(MemoryCacheStore()).namespace("admin")
     assert await lists.read("details:x", load) is None and await lists.read("details:x", load) is None and n["v"] == 3

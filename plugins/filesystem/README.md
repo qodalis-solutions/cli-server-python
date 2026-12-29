@@ -1,18 +1,18 @@
-# qodalis-cli-server-plugin-filesystem
+# qodalis-server-plugin-filesystem
 
-Filesystem abstraction layer for [Qodalis server for Python](https://github.com/qodalis-solutions/cli-server-python). Defines the `IFileStorageProvider` interface, shared models and errors, and ships two built-in providers: in-memory and OS filesystem.
+Filesystem abstraction layer for [Qodalis server for Python](https://github.com/qodalis-solutions/server-python). Defines the `IFileStorageProvider` interface, shared models and errors, and ships two built-in providers: in-memory and OS filesystem.
 
 ## Install
 
 ```bash
-pip install qodalis-cli-server-plugin-filesystem
+pip install qodalis-server-plugin-filesystem
 ```
 
 ## Quick Start
 
 ```python
-from qodalis_cli import create_cli_server
-from qodalis_cli_filesystem.providers import InMemoryFileStorageProvider, OsFileStorageProvider, OsProviderOptions
+from qodalis_server import create_qd_server
+from qodalis_server_filesystem.providers import InMemoryFileStorageProvider, OsFileStorageProvider, OsProviderOptions
 
 # In-memory provider (files lost on restart)
 provider = InMemoryFileStorageProvider()
@@ -25,7 +25,7 @@ provider = OsFileStorageProvider(
 def configure(builder):
     builder.set_file_storage_provider(provider)
 
-app = create_cli_server(configure=configure)
+app = create_qd_server(configure=configure)
 ```
 
 ## Built-in Providers
@@ -64,15 +64,15 @@ Requests to paths outside the whitelist raise `FileStoragePermissionError`. An a
 ## Console page
 
 The Qodalis Console's Filesystem page (`@qodalis/console-module-filesystem`, formerly
-`@qodalis/cli-dashboard-module-filesystem`) is embedded in this package (`qodalis_cli_filesystem/console`, copied at
+`@qodalis/cli-dashboard-module-filesystem`) is embedded in this package (`qodalis_server_filesystem/console`, copied at
 build by `scripts/copy_console.py`). The server serves it at
-`/qcli/modules/filesystem` and lists it (permission `files:read`) when the filesystem API is on;
-`CliServerOptions(console_pages={"filesystem": path})` serves another build, `False` leaves it out
+`/qd/modules/filesystem` and lists it (permission `files:read`) when the filesystem API is on;
+`QdServerOptions(console_pages={"filesystem": path})` serves another build, `False` leaves it out
 (`dashboard_pages`, the option's old name, still works).
 
 ## Terminal commands
 
-No server-side command: the web CLI drives `/api/qcli/fs/*` (`files:read` for reading, `files:write` for changes on a
+No server-side command: the web CLI drives `/api/qd/fs/*` (`files:read` for reading, `files:write` for changes on a
 protected server) through [`@qodalis/cli-scp`](https://www.npmjs.com/package/@qodalis/cli-scp):
 
 | Command | Permission | Does |
@@ -92,12 +92,12 @@ Installable at runtime from the server plugin store (the Console's Plugins → S
 defaults of the settings below (a saved setting overrides them):
 
 ```python
-from qodalis_cli_filesystem import plugin as filesystem
+from qodalis_server_filesystem import plugin as filesystem
 
 builder.add_plugin(filesystem, {...})
 ```
 
-Entry point `filesystem = "qodalis_cli_filesystem.plugin:create_plugin"` (group `qodalis_cli.plugins`), load order 50. Its settings
+Entry point `filesystem = "qodalis_server_filesystem.plugin:create_plugin"` (group `qodalis_server.plugins`), load order 50. Its settings
 (provider `filesystem-os`, section `settings`; `config set filesystem-os.settings.<key> <value>`, then a restart):
 
 | Setting | Type | Default | |

@@ -4,7 +4,7 @@ import re
 
 import pytest
 
-from qodalis_cli_reports import PALETTE, compute_chart_data, render_chart_svg
+from qodalis_server_reports import PALETTE, compute_chart_data, render_chart_svg
 
 O = {"width": 600, "height": 300}
 

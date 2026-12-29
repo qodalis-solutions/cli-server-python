@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from qodalis_cli_users.validation import validate_email
+from qodalis_server_users.validation import validate_email
 
 VALID = [
     "a@x.io",

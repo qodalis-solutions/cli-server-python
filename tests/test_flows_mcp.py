@@ -7,9 +7,9 @@ import json
 from types import SimpleNamespace
 from typing import Any
 
-from qodalis_cli.mcp import McpCallContext
-from qodalis_cli_flows import SYSTEM_CALLER
-from qodalis_cli_flows.mcp_tools import FlowsMcpToolProvider
+from qodalis_server.mcp import McpCallContext
+from qodalis_server_flows import SYSTEM_CALLER
+from qodalis_server_flows.mcp_tools import FlowsMcpToolProvider
 
 from .flows_api_helpers import BOOM, HELLO, rig
 
@@ -32,7 +32,7 @@ class Mcp:
         headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
         if token:
             headers["Authorization"] = f"Bearer {token}"
-        return self.r.client.post("/api/qcli/mcp", headers=headers, json={"jsonrpc": "2.0", "id": self.n, "method": method, "params": params})
+        return self.r.client.post("/api/qd/mcp", headers=headers, json={"jsonrpc": "2.0", "id": self.n, "method": method, "params": params})
 
     def call(self, name: str, args: dict, who: str) -> Any:
         return self.rpc("tools/call", {"name": name, "arguments": args}, self.r.tokens[who]).json().get("result")

@@ -13,28 +13,28 @@ from typing import Any, Callable, Optional
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
-from qodalis_cli_databases import sqlite_connection
-from qodalis_cli_reports import (
+from qodalis_server_databases import sqlite_connection
+from qodalis_server_reports import (
     REPORTS_FILES_PREFIX,
     REPORTS_PREFIX,
-    CliReportsBuilder,
-    CliReportsPlugin,
+    QdReportsBuilder,
+    QdReportsPlugin,
     MemoryReportsStore,
     ReportsSettings,
 )
-from qodalis_cli_reports.sql_store import SqlReportsStore
-from qodalis_cli_server_abstractions import (
-    CliDataExplorerRequest,
-    CliDataExplorerSource,
+from qodalis_server_reports.sql_store import SqlReportsStore
+from qodalis_server_abstractions import (
+    QdDataExplorerRequest,
+    QdDataExplorerSource,
     DataExplorerResult,
     DataExplorerSchemaColumn,
     DataExplorerSchemaResult,
     DataExplorerSchemaTable,
-    ICliDataExplorerService,
+    IQdDataExplorerService,
 )
-from qodalis_cli_server_abstractions.data_explorer_types import DataExplorerLanguage, DataExplorerOutputFormat
-from qodalis_cli_users.server_protection import declared_permission
-from qodalis_cli_users.services.auth_service import has_permission
+from qodalis_server_abstractions.data_explorer_types import DataExplorerLanguage, DataExplorerOutputFormat
+from qodalis_server_users.server_protection import declared_permission
+from qodalis_server_users.services.auth_service import has_permission
 
 ADMIN = REPORTS_PREFIX
 FILES = REPORTS_FILES_PREFIX
@@ -57,22 +57,22 @@ class Clock:
         self.value += timedelta(**kwargs)
 
 
-class FakeExplorer(ICliDataExplorerService):
+class FakeExplorer(IQdDataExplorerService):
     """Three sources: ``main`` (SQLite), ``secret`` (PostgreSQL, needs ``data:secret``) and ``cache`` (Redis, no builder).  Every
     request is recorded in ``calls``.  ``answer(request)`` may return a dict of ``DataExplorerResult`` fields to override; with
     ``db`` (a sqlite3 connection) the SQL of ``main`` really runs there (``@name`` bound as ``:name``)."""
 
     def __init__(self) -> None:
-        self.calls: list[CliDataExplorerRequest] = []
+        self.calls: list[QdDataExplorerRequest] = []
         self.db: Optional[sqlite3.Connection] = None
-        self.answer: Callable[[CliDataExplorerRequest], dict] = lambda request: {}
+        self.answer: Callable[[QdDataExplorerRequest], dict] = lambda request: {}
         self.removed: set[str] = set()
 
-    def sources(self) -> list[CliDataExplorerSource]:
+    def sources(self) -> list[QdDataExplorerSource]:
         all_ = [
-            CliDataExplorerSource(name="main", language=DataExplorerLanguage.SQL, dialect="sqlite"),
-            CliDataExplorerSource(name="secret", language=DataExplorerLanguage.SQL, dialect="postgres"),
-            CliDataExplorerSource(name="cache", language=DataExplorerLanguage.REDIS),
+            QdDataExplorerSource(name="main", language=DataExplorerLanguage.SQL, dialect="sqlite"),
+            QdDataExplorerSource(name="secret", language=DataExplorerLanguage.SQL, dialect="postgres"),
+            QdDataExplorerSource(name="cache", language=DataExplorerLanguage.REDIS),
         ]
         return [s for s in all_ if s.name not in self.removed]
 
@@ -83,7 +83,7 @@ class FakeExplorer(ICliDataExplorerService):
                 DataExplorerSchemaColumn("created_at", "timestamp with time zone", False, False)]
         return DataExplorerSchemaResult(source=name, tables=[DataExplorerSchemaTable(name="orders", type="table", columns=cols)])
 
-    async def execute(self, request: CliDataExplorerRequest) -> DataExplorerResult:
+    async def execute(self, request: QdDataExplorerRequest) -> DataExplorerResult:
         self.calls.append(request)
         columns: Optional[list[str]] = ["day", "amount"]
         rows: list[Any] = [["2026-12-14T10:00:00Z", 10], ["2026-12-15T10:00:00Z", 5]]
@@ -106,7 +106,7 @@ class FakeExplorer(ICliDataExplorerService):
 
 
 class Harness:
-    def __init__(self, plugin: CliReportsPlugin, explorer: FakeExplorer, clock: Clock, audit: list, directory: str) -> None:
+    def __init__(self, plugin: QdReportsPlugin, explorer: FakeExplorer, clock: Clock, audit: list, directory: str) -> None:
         self.plugin = plugin
         self.service = plugin.service
         self.explorer = explorer
@@ -132,7 +132,7 @@ def sample_report(**over: Any) -> dict:
 
 def build_plugin(
     directory: str, kind: str = "memory", clock: Optional[Clock] = None, explorer: Optional[FakeExplorer] = None, *,
-    configure: Optional[Callable[[CliReportsBuilder, FakeExplorer], None]] = None, no_explorer: bool = False, scheduler: Any = None,
+    configure: Optional[Callable[[QdReportsBuilder, FakeExplorer], None]] = None, no_explorer: bool = False, scheduler: Any = None,
     public_base_url: Optional[str] = None, settings: Optional[dict] = None, secret: str = "test-secret",
 ) -> Harness:
     clock = clock or Clock()
@@ -143,7 +143,7 @@ def build_plugin(
         audit.append(entry)
 
     config = ReportsSettings(**{"max_rows": 50_000, "timeout_seconds": 60, "run_retention_days": 30, **(settings or {})})
-    builder = (CliReportsBuilder().set_clock(clock.now).set_audit(record).files_dir(f"{directory}/files").link_secret(secret)
+    builder = (QdReportsBuilder().set_clock(clock.now).set_audit(record).files_dir(f"{directory}/files").link_secret(secret)
                .set_console_dir(False).use_settings(lambda: config).background(False))
     if kind == "sqlite":
         builder.use_store(SqlReportsStore(sqlite_connection(sqlite3.connect(":memory:", check_same_thread=False))))
@@ -165,7 +165,7 @@ class FakeAuth:
     (comma-separated) make the caller; the admin routes enforce the plugin's declared route permissions (401/403).
     ``open`` stands for a server without sign-in: no caller, every request passes."""
 
-    def __init__(self, app: Any, plugin: CliReportsPlugin, open: bool = False) -> None:  # noqa: A002
+    def __init__(self, app: Any, plugin: QdReportsPlugin, open: bool = False) -> None:  # noqa: A002
         self.app, self.plugin, self.open = app, plugin, open
 
     async def __call__(self, scope: dict, receive: Any, send: Any) -> None:
@@ -177,7 +177,7 @@ class FakeAuth:
         ctx = None
         if user:
             ctx = SimpleNamespace(user=SimpleNamespace(name=user, id=f"id-{user}"), permissions=perms, can=lambda p, _perms=perms: has_permission(_perms, p))
-            scope.setdefault("state", {})["qcli_auth"] = ctx
+            scope.setdefault("state", {})["qd_auth"] = ctx
         if scope["path"].startswith(ADMIN):
             needed = declared_permission(scope["path"], scope["method"], self.plugin.route_permissions)
             if ctx is None:
@@ -192,7 +192,7 @@ async def _reply(send: Any, status: int, body: bytes) -> None:
     await send({"type": "http.response.body", "body": body})
 
 
-def make_app(plugin: CliReportsPlugin, open: bool = False) -> FastAPI:  # noqa: A002
+def make_app(plugin: QdReportsPlugin, open: bool = False) -> FastAPI:  # noqa: A002
     app = FastAPI()
     app.include_router(plugin.router, prefix=plugin.prefix)
     for prefix, router in plugin.extra_routers:
@@ -201,7 +201,7 @@ def make_app(plugin: CliReportsPlugin, open: bool = False) -> FastAPI:  # noqa: 
     return app
 
 
-def client_of(plugin: CliReportsPlugin, *, open: bool = False, headers: Optional[dict] = None, **kwargs: Any) -> AsyncClient:  # noqa: A002
+def client_of(plugin: QdReportsPlugin, *, open: bool = False, headers: Optional[dict] = None, **kwargs: Any) -> AsyncClient:  # noqa: A002
     return AsyncClient(transport=ASGITransport(app=make_app(plugin, open)), base_url="http://test", headers=headers, **kwargs)
 
 

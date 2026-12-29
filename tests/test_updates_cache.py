@@ -1,5 +1,5 @@
 """The update check on the cache service (contract 35.5): one copy checks, the others read; the file stays as the cold start.
-Ported from cli-server-node ``updates-cache.test.ts``."""
+Ported from server-node ``updates-cache.test.ts``."""
 
 from __future__ import annotations
 
@@ -8,15 +8,15 @@ import json
 from datetime import datetime, timezone
 from typing import Any
 
-from qodalis_cli.cache import CliCache
-from qodalis_cli_admin import MarketplaceResponse, UpdateChecker, UpdateCheckerDeps, UpdateCheckOptions
-from qodalis_cli_admin.services.update_checker import UPDATES_FILE
-from qodalis_cli_server_abstractions.cache import MemoryCacheStore
+from qodalis_server.cache import QdCache
+from qodalis_server_admin import MarketplaceResponse, UpdateChecker, UpdateCheckerDeps, UpdateCheckOptions
+from qodalis_server_admin.services.update_checker import UPDATES_FILE
+from qodalis_server_abstractions.cache import MemoryCacheStore
 
 from .cache_copies_helpers import until  # noqa: E402
 
 PYPI = "https://pypi.test"
-CORE = "qodalis-cli-server"
+CORE = "qodalis-server"
 HOUR = 3600.0
 
 
@@ -71,7 +71,7 @@ class Copy:
                 return MarketplaceResponse(200, json.dumps({"info": {"version": "1.0.0b99"}}).encode())
             return MarketplaceResponse(404, b"{}")
 
-        self.cache = CliCache(store, now=clock.ms)
+        self.cache = QdCache(store, now=clock.ms)
         view = self.cache.namespace("admin")
         self.checker = UpdateChecker(
             UpdateCheckerDeps(server_version=lambda: "1.0.0b33", fetch=fetch, pypi_url=PYPI, now=clock.date, file=file, cache=(lambda: view) if cached else None),

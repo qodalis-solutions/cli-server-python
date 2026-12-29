@@ -1,6 +1,6 @@
 """Writes the files of ``tests/fixtures/python-written/`` with the Python server (this repository): the Node and .NET servers must read them.
 
-Layout and manifest: ``cli-server-node/src/__tests__/fixtures/README-parity.md`` (same names for all three servers).
+Layout and manifest: ``server-node/src/__tests__/fixtures/README-parity.md`` (same names for all three servers).
 
     python scripts/generate_python_written.py [output folder]      # default: tests/fixtures/python-written
 
@@ -32,14 +32,14 @@ from cryptography.hazmat.primitives import hashes, serialization  # noqa: E402
 from cryptography.hazmat.primitives.asymmetric import ec  # noqa: E402
 from cryptography.x509.oid import NameOID  # noqa: E402
 
-from qodalis_cli.connections import CliConnections, JsonFileConnectionStore  # noqa: E402
-from qodalis_cli.secrets.cli_secrets import CliSecrets  # noqa: E402
-from qodalis_cli.secrets.secret_key import load_secret_keys  # noqa: E402
-from qodalis_cli.secrets.secret_mount_stores import JsonFileSecretMountStore  # noqa: E402
-from qodalis_cli.secrets.secret_stores import JsonFileSecretStore  # noqa: E402
-from qodalis_cli.secrets.secret_transfer import seal_export_file  # noqa: E402
-from qodalis_cli.secrets.secret_usage import SecretUsageStore  # noqa: E402
-from qodalis_cli_server_abstractions import CliConnectionInput, CliSecretPut, CliSecretSetOptions, ICliSecretStore  # noqa: E402
+from qodalis_server.connections import QdConnections, JsonFileConnectionStore  # noqa: E402
+from qodalis_server.secrets.qd_secrets import QdSecrets  # noqa: E402
+from qodalis_server.secrets.secret_key import load_secret_keys  # noqa: E402
+from qodalis_server.secrets.secret_mount_stores import JsonFileSecretMountStore  # noqa: E402
+from qodalis_server.secrets.secret_stores import JsonFileSecretStore  # noqa: E402
+from qodalis_server.secrets.secret_transfer import seal_export_file  # noqa: E402
+from qodalis_server.secrets.secret_usage import SecretUsageStore  # noqa: E402
+from qodalis_server_abstractions import QdConnectionInput, QdSecretPut, QdSecretSetOptions, IQdSecretStore  # noqa: E402
 
 OUT = Path(sys.argv[1] if len(sys.argv) > 1 else ROOT / "tests" / "fixtures" / "python-written").resolve()
 KEY_HEX = (bytes([7]) * 32).hex()
@@ -60,7 +60,7 @@ class Admin:
 
 
 def keys() -> Any:
-    return load_secret_keys({"QCLI_SECRETS_KEY": KEY_HEX}, str(OUT), allow_generated=False)
+    return load_secret_keys({"QD_SECRETS_KEY": KEY_HEX}, str(OUT), allow_generated=False)
 
 
 def sub(name: str) -> Path:
@@ -69,12 +69,12 @@ def sub(name: str) -> Path:
     return folder
 
 
-def vault(file: Path, store: Optional[ICliSecretStore] = None, instance: Optional[str] = None) -> CliSecrets:
+def vault(file: Path, store: Optional[IQdSecretStore] = None, instance: Optional[str] = None) -> QdSecrets:
     kwargs: dict[str, Any] = {"instance_id": instance} if instance else {}
-    return CliSecrets(store=store or JsonFileSecretStore(str(file)), keys=keys(), logger=Log(), now=lambda: NOW_MS, **kwargs)
+    return QdSecrets(store=store or JsonFileSecretStore(str(file)), keys=keys(), logger=Log(), now=lambda: NOW_MS, **kwargs)
 
 
-class Dying(ICliSecretStore):
+class Dying(IQdSecretStore):
     """Works like the file store until it has done ``die_after`` writes, then every write raises, as when the process is gone."""
 
     shared = False
@@ -121,21 +121,21 @@ def commit() -> str:
 async def main() -> None:
     shutil.rmtree(OUT, ignore_errors=True)
     OUT.mkdir(parents=True)
-    manifest: dict[str, Any] = {"python": os.environ.get("QCLI_FIXTURE_COMMIT") or commit(), "masterKeyHex": KEY_HEX, "passphrase": PASSPHRASE}
+    manifest: dict[str, Any] = {"python": os.environ.get("QD_FIXTURE_COMMIT") or commit(), "masterKeyHex": KEY_HEX, "passphrase": PASSPHRASE}
 
     # 1. A store: every type of secret, a login with two versions, an environment record, a folder with rules
     folder = sub("store")
     s = vault(folder / "secrets.json")
     await s.start()
-    await s.set("demo/api-key", "api-demo-1", CliSecretSetOptions(description="The demo API key"))
-    await s.put("demo/db", CliSecretPut(type="login", fields={"username": "app-demo", "password": "pw-demo-1"}, description="The demo database", by="demo"))
-    await s.put("demo/db", CliSecretPut(fields={"password": "pw-demo-2"}, by="demo"))
-    await s.put("demo/db@prod", CliSecretPut(fields={"username": "app-prod", "password": "pw-prod-1"}, by="demo"))
-    await s.put("demo/settings", CliSecretPut(type="json", fields={"$": {"region": "eu", "retries": 3}}, by="demo"))
-    await s.put("demo/flags", CliSecretPut(type="keyvalue", fields={"MODE": "demo", "LEVEL": "1"}, by="demo"))
+    await s.set("demo/api-key", "api-demo-1", QdSecretSetOptions(description="The demo API key"))
+    await s.put("demo/db", QdSecretPut(type="login", fields={"username": "app-demo", "password": "pw-demo-1"}, description="The demo database", by="demo"))
+    await s.put("demo/db", QdSecretPut(fields={"password": "pw-demo-2"}, by="demo"))
+    await s.put("demo/db@prod", QdSecretPut(fields={"username": "app-prod", "password": "pw-prod-1"}, by="demo"))
+    await s.put("demo/settings", QdSecretPut(type="json", fields={"$": {"region": "eu", "retries": 3}}, by="demo"))
+    await s.put("demo/flags", QdSecretPut(type="keyvalue", fields={"MODE": "demo", "LEVEL": "1"}, by="demo"))
     pem, private = demo_certificate()
-    await s.put("demo/tls", CliSecretPut(type="certificate", fields={"certificate": pem, "privateKey": private}, by="demo"))
-    await s.put("demo/attachment", CliSecretPut(type="file", fields={"content": base64.b64encode(b"demo file").decode("ascii"), "fileName": "demo.txt", "contentType": "text/plain"}, by="demo"))
+    await s.put("demo/tls", QdSecretPut(type="certificate", fields={"certificate": pem, "privateKey": private}, by="demo"))
+    await s.put("demo/attachment", QdSecretPut(type="file", fields={"content": base64.b64encode(b"demo file").decode("ascii"), "fileName": "demo.txt", "contentType": "text/plain"}, by="demo"))
     await s.put_folder("demo", {"description": "The demo folder", "rules": [{"subject": {"kind": "group", "id": "readers"}, "actions": ["read"]}], "inherit": True})
     infos = (await s.list())["items"]
     manifest["store"] = {
@@ -156,7 +156,7 @@ async def main() -> None:
     exported = s.export_items(history=True)
     plain = json.dumps({"format": 1, "exportedAt": NOW_ISO, "items": exported["items"]})
     sub("export")
-    (OUT / "export" / "secrets-export.qcli").write_text(await seal_export_file(plain, PASSPHRASE), encoding="utf-8")
+    (OUT / "export" / "secrets-export.qd").write_text(await seal_export_file(plain, PASSPHRASE), encoding="utf-8")
     manifest["export"] = {"names": sorted(f"{i['name']}@{i['environment']}" if i.get("environment") else i["name"] for i in exported["items"]), "count": len(exported["items"])}
     s.stop()
 
@@ -208,9 +208,9 @@ async def main() -> None:
     folder = sub("connections")
     s = vault(folder / "secrets.json")
     await s.start()
-    connections = CliConnections(store=JsonFileConnectionStore(str(folder / "connections.json")), secrets=s, logger=Log(), data_dir=str(folder))
+    connections = QdConnections(store=JsonFileConnectionStore(str(folder / "connections.json")), secrets=s, logger=Log(), data_dir=str(folder))
     await connections.start()
-    await connections.create(CliConnectionInput(
+    await connections.create(QdConnectionInput(
         name="main-db", type="postgres", description="The demo database",
         settings={"host": "db.demo.local", "port": 5432, "database": "app", "username": "app_user", "password": "pw-demo-conn-1"},
     ))

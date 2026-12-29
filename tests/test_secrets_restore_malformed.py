@@ -8,7 +8,7 @@ import json
 import re
 from contextlib import contextmanager
 
-from qodalis_cli.secrets.secret_transfer import seal_export_file
+from qodalis_server.secrets.secret_transfer import seal_export_file
 
 from .command_helpers import V1
 from .secrets_helpers import rig

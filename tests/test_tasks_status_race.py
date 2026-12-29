@@ -8,8 +8,8 @@ from typing import Any
 
 import pytest
 
-from qodalis_cli_tasks.errors import TasksError
-from qodalis_cli_tasks.service import SYSTEM_CALLER, TasksService
+from qodalis_server_tasks.errors import TasksError
+from qodalis_server_tasks.service import SYSTEM_CALLER, TasksService
 
 from .tasks_helpers import open_store
 

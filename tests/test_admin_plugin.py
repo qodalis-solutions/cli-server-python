@@ -11,16 +11,16 @@ import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
-from qodalis_cli_admin import (
+from qodalis_server_admin import (
     AdminBuildDeps,
-    CliAdminBuilder,
-    CliAdminPlugin,
+    QdAdminBuilder,
+    QdAdminPlugin,
 )
-from qodalis_cli_admin.auth.jwt_service import JwtService
-from qodalis_cli_admin.services.admin_config import AdminConfig
-from qodalis_cli_admin.services.log_ring_buffer import LogEntry, LogRingBuffer, redact
-from qodalis_cli_admin.services.module_registry import ModuleRegistry
-from qodalis_cli_server_abstractions.events import CliEventAudience
+from qodalis_server_admin.auth.jwt_service import JwtService
+from qodalis_server_admin.services.admin_config import AdminConfig
+from qodalis_server_admin.services.log_ring_buffer import LogEntry, LogRingBuffer, redact
+from qodalis_server_admin.services.module_registry import ModuleRegistry
+from qodalis_server_abstractions.events import QdEventAudience
 
 
 # ---------------------------------------------------------------------------
@@ -30,7 +30,7 @@ from qodalis_cli_server_abstractions.events import CliEventAudience
 TEST_USERNAME = "testadmin"
 TEST_PASSWORD = "testpass"
 TEST_JWT_SECRET = "super-secret-key-for-tests"
-PREFIX = "/api/v1/qcli"
+PREFIX = "/api/v1/qd"
 
 
 class _StubProcessor:
@@ -65,7 +65,7 @@ class _StubModule:
 
 
 class _StubBuilder:
-    """Minimal CliBuilder stub — only needs a ``modules`` property."""
+    """Minimal QdBuilder stub — only needs a ``modules`` property."""
 
     def __init__(self, modules: list | None = None) -> None:
         self._modules = modules or []
@@ -113,14 +113,14 @@ def stub_esm() -> _StubEventSocketManager:
 
 
 @pytest.fixture()
-def admin_plugin(stub_builder, stub_esm) -> CliAdminPlugin:
+def admin_plugin(stub_builder, stub_esm) -> QdAdminPlugin:
     deps = AdminBuildDeps(
         registry=_StubRegistry(),
         event_socket_manager=stub_esm,
         builder=stub_builder,
     )
     return (
-        CliAdminBuilder()
+        QdAdminBuilder()
         .set_credentials(TEST_USERNAME, TEST_PASSWORD)
         .set_jwt_secret(TEST_JWT_SECRET)
         .build(deps)
@@ -128,7 +128,7 @@ def admin_plugin(stub_builder, stub_esm) -> CliAdminPlugin:
 
 
 @pytest.fixture()
-def app(admin_plugin: CliAdminPlugin) -> FastAPI:
+def app(admin_plugin: QdAdminPlugin) -> FastAPI:
     app = FastAPI()
     app.include_router(admin_plugin.router, prefix=PREFIX)
     return app
@@ -356,7 +356,7 @@ class TestLogs:
         assert isinstance(data["entries"], list)
 
     async def test_query_with_entries(
-        self, client: AsyncClient, admin_plugin: CliAdminPlugin
+        self, client: AsyncClient, admin_plugin: QdAdminPlugin
     ) -> None:
         # Seed some log entries
         for i in range(5):
@@ -375,7 +375,7 @@ class TestLogs:
         assert data["total"] >= 5
 
     async def test_filter_by_level(
-        self, client: AsyncClient, admin_plugin: CliAdminPlugin
+        self, client: AsyncClient, admin_plugin: QdAdminPlugin
     ) -> None:
         admin_plugin.log_buffer.add(
             LogEntry(timestamp="t1", level="INFO", message="info msg")
@@ -396,7 +396,7 @@ class TestLogs:
         assert data["entries"][0]["level"] == "ERROR"
 
     async def test_search_filter(
-        self, client: AsyncClient, admin_plugin: CliAdminPlugin
+        self, client: AsyncClient, admin_plugin: QdAdminPlugin
     ) -> None:
         admin_plugin.log_buffer.add(
             LogEntry(timestamp="t1", level="INFO", message="database connection ok")
@@ -416,7 +416,7 @@ class TestLogs:
         assert "database" in data["entries"][0]["message"]
 
     async def test_pagination(
-        self, client: AsyncClient, admin_plugin: CliAdminPlugin
+        self, client: AsyncClient, admin_plugin: QdAdminPlugin
     ) -> None:
         for i in range(10):
             admin_plugin.log_buffer.add(
@@ -515,7 +515,7 @@ class TestJwtService:
 
 class TestLogRingBuffer:
     def test_redact_url_encoded_bearer_token(self) -> None:
-        out = redact("GET /ws/qcli/shell?_header_Authorization=Bearer%20abc.def%3D&x=1")
+        out = redact("GET /ws/qd/shell?_header_Authorization=Bearer%20abc.def%3D&x=1")
         assert "abc" not in out and "def" not in out
         assert "Bearer%20[redacted]&x=1" in out
 
@@ -668,8 +668,8 @@ class TestModuleRegistryCommandGroups:
         assert registry.is_allowed(loose) is True
 
     def test_the_admin_plugin_groups_the_hosts_commands(self) -> None:
-        from qodalis_cli import CliServerOptions, create_cli_server
-        from qodalis_cli_server_abstractions import CliModule, ICliCommandProcessor
+        from qodalis_server import QdServerOptions, create_qd_server
+        from qodalis_server_abstractions import CliModule, ICliCommandProcessor
 
         class Stats(ICliCommandProcessor):
             command = "stats"
@@ -686,7 +686,7 @@ class TestModuleRegistryCommandGroups:
             processors: list = []
             icon = "🛒"
 
-        result = create_cli_server(CliServerOptions())
+        result = create_qd_server(QdServerOptions())
         registry = ModuleRegistry(result.builder)
         # Added after the registry was made: still listed
         result.builder.add_module(Shop()).add_processor(Stats())
@@ -811,7 +811,7 @@ class TestLogRingBufferLiveEntries:
         assert bus.published == [(
             "log:entry",
             {"timestamp": "2026-11-10T10:00:00.250Z", "level": "WARN", "message": "disk low", "source": "demo"},
-            CliEventAudience(permission="logs:read"),
+            QdEventAudience(permission="logs:read"),
         )]
 
     @pytest.mark.asyncio
@@ -832,7 +832,7 @@ class TestLogRingBufferLiveEntries:
     async def test_a_line_logged_while_publishing_is_kept_but_not_published(self) -> None:
         # The bus or a socket may log while delivering an entry: that line must not start a publish loop
         bus = _RecordingBus()
-        logger = logging.getLogger("qodalis_cli_admin.tests.reentrant")
+        logger = logging.getLogger("qodalis_server_admin.tests.reentrant")
 
         async def publish(type, data=None, audience=None):  # noqa: A002
             bus.published.append((type, dict(data or {}), audience))

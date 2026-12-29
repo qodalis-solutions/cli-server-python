@@ -10,12 +10,12 @@ from typing import Any, Callable, Iterator, Optional
 
 from fastapi.testclient import TestClient
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli_flows import SYSTEM_CALLER, CliFlowsBuilder
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server_flows import SYSTEM_CALLER, QdFlowsBuilder
 
 from .command_helpers import add_users, protect
 
-F = "/api/v1/qcli/flows"
+F = "/api/v1/qd/flows"
 PERMS = {
     "ann": ["flows:read", "flows:tasks", "commands:execute"],
     "bob": ["flows:tasks"],
@@ -98,9 +98,9 @@ class Clock:
 
 @contextmanager
 def tasks_rig(configure: Any = None) -> Iterator[TasksRig]:
-    cli = create_cli_server(CliServerOptions(allow_anonymous_admin=True, mcp=True))
+    cli = create_qd_server(QdServerOptions(allow_anonymous_admin=True, mcp=True))
     clock = Clock()
-    builder = CliFlowsBuilder().use_memory().set_console_dir(False).set_task_sweep(0).set_notifications(lambda: cli.builder.notifications).set_clock(clock.now)
+    builder = QdFlowsBuilder().use_memory().set_console_dir(False).set_task_sweep(0).set_notifications(lambda: cli.builder.notifications).set_clock(clock.now)
     if configure:
         configure(builder, clock)
     flows = builder.build()

@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from qodalis_cli_tasks.when import (
+from qodalis_server_tasks.when import (
     OVERDUE_DAYS,
     SOON_DAYS,
     add_days,

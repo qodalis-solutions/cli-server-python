@@ -6,12 +6,12 @@ import asyncio
 import copy as _copy
 from typing import Any, Callable, Optional
 
-from qodalis_cli.events import CliEventCatalog
-from qodalis_cli.events.copies import CopiesService, CopiesSource
-from qodalis_cli.events.core_declarations import CORE_EVENT_DECLARATIONS
-from qodalis_cli.services.cli_event_bus import CliEventBus
-from qodalis_cli_admin.events import ADMIN_EVENTS
-from qodalis_cli_server_abstractions.events import CliEvent, CliEventGroup, CliEventGroupStats, CliEventTransportHost, CliEventTransportStats
+from qodalis_server.events import QdEventCatalog
+from qodalis_server.events.copies import CopiesService, CopiesSource
+from qodalis_server.events.core_declarations import CORE_EVENT_DECLARATIONS
+from qodalis_server.services.qd_event_bus import QdEventBus
+from qodalis_server_admin.events import ADMIN_EVENTS
+from qodalis_server_abstractions.events import QdEvent, QdEventGroup, QdEventGroupStats, QdEventTransportHost, QdEventTransportStats
 
 
 class Clock:
@@ -42,13 +42,13 @@ class HubTransport:
 
     def __init__(self, hub: Hub) -> None:
         self.hub = hub
-        self.host: Optional[CliEventTransportHost] = None
-        self.groups: list[CliEventGroup] = []
+        self.host: Optional[QdEventTransportHost] = None
+        self.groups: list[QdEventGroup] = []
         self.refuse = False
         self.stats_fail = False
         hub.transports.append(self)
 
-    async def start(self, host: CliEventTransportHost) -> None:
+    async def start(self, host: QdEventTransportHost) -> None:
         self.host = host
 
     async def stop(self) -> None:
@@ -62,21 +62,21 @@ class HubTransport:
                 for event in events:
                     await other.host.deliver_broadcast(_copy.deepcopy(event))
 
-    async def add_group(self, group: CliEventGroup) -> None:
+    async def add_group(self, group: QdEventGroup) -> None:
         self.groups.append(group)
 
     async def remove_group(self, name: str) -> None:
         self.groups = [g for g in self.groups if g.name != name]
 
-    async def stats(self) -> CliEventTransportStats:
+    async def stats(self) -> QdEventTransportStats:
         if self.stats_fail:
             raise RuntimeError("transport does not answer")
         names = sorted({g.name for t in self.hub.transports for g in t.groups} | set(self.hub.pending))
         rows = []
         for name in names:
             known = next((g for t in self.hub.transports for g in t.groups if g.name == name), None)
-            rows.append(CliEventGroupStats(group=name, pattern=known.pattern if known else "*", source=known.source if known else "core", pending=self.hub.pending.get(name, 0)))
-        return CliEventTransportStats(name=self.name, durable=False, groups=rows, instances=len(self.hub.transports))
+            rows.append(QdEventGroupStats(group=name, pattern=known.pattern if known else "*", source=known.source if known else "core", pending=self.hub.pending.get(name, 0)))
+        return QdEventTransportStats(name=self.name, durable=False, groups=rows, instances=len(self.hub.transports))
 
     async def dead_letters(self, group: str, page: int, size: int) -> tuple:
         return [], 0
@@ -104,11 +104,11 @@ class Gate:
         self._event.set()
 
 
-def make_bus(hub: Hub, instance_id: str) -> CliEventBus:
-    catalog = CliEventCatalog()
+def make_bus(hub: Hub, instance_id: str) -> QdEventBus:
+    catalog = QdEventCatalog()
     catalog.add("core", CORE_EVENT_DECLARATIONS)
-    catalog.add("qodalis-cli-server-plugin-admin", ADMIN_EVENTS)  # log:entry is local, log:remote internal
-    return CliEventBus(catalog=lambda: catalog, instance_id=instance_id, transport=HubTransport(hub))
+    catalog.add("qodalis-server-plugin-admin", ADMIN_EVENTS)  # log:entry is local, log:remote internal
+    return QdEventBus(catalog=lambda: catalog, instance_id=instance_id, transport=HubTransport(hub))
 
 
 def make_copy(hub: Hub, instance_id: str, clock: Clock, *, plugins: Optional[list] = None, runs: Optional[dict] = None, version: str = "1.0.0", failing: Optional[Callable[[], list]] = None,

@@ -11,11 +11,11 @@ from typing import Any
 
 import pytest
 
-from qodalis_cli_databases import sqlite_connection
-from qodalis_cli_messaging.memory_store import MemoryMessagingStore
-from qodalis_cli_messaging.model import new_id
-from qodalis_cli_messaging.sql_store import SqlMessagingStore
-from qodalis_cli_messaging.store import MessageQuery
+from qodalis_server_databases import sqlite_connection
+from qodalis_server_messaging.memory_store import MemoryMessagingStore
+from qodalis_server_messaging.model import new_id
+from qodalis_server_messaging.sql_store import SqlMessagingStore
+from qodalis_server_messaging.store import MessageQuery
 
 REAL_DIALECTS = {"postgres": "MESSAGING_TEST_PG", "mysql": "MESSAGING_TEST_MYSQL", "mssql": "MESSAGING_TEST_MSSQL"}
 KINDS = ["memory", "sqlite"] + [k for k, var in REAL_DIALECTS.items() if os.environ.get(var)]
@@ -24,7 +24,7 @@ T0 = datetime(2026, 12, 14, 10, 0, 0, tzinfo=timezone.utc)
 
 
 class LazyConnection:
-    """A ``CliSqlConnection`` that opens its pool in the running loop (a test's own) on first use."""
+    """A ``QdSqlConnection`` that opens its pool in the running loop (a test's own) on first use."""
 
     def __init__(self, dialect: str, url: str) -> None:
         self.dialect = dialect
@@ -38,7 +38,7 @@ class LazyConnection:
         @asynccontextmanager
         async def run():
             if self.opened is None:
-                from qodalis_cli_databases.plugin import open_connection
+                from qodalis_server_databases.plugin import open_connection
 
                 self.opened, self.close = await open_connection(self.dialect, self.url, "")
             async with self.opened.session() as db:
@@ -150,7 +150,7 @@ async def test_list_filters_and_paging(store):
 
 
 async def test_idempotency_key_is_unique_and_a_key_older_than_the_window_is_released(store):
-    from qodalis_cli_messaging.store import DuplicateIdempotencyKey
+    from qodalis_server_messaging.store import DuplicateIdempotencyKey
 
     old = await add(store, 0, idempotencyKey="k1", createdAt=T0 - timedelta(days=2))
     old2 = await add(store, 6, idempotencyKey="k1#2", createdAt=T0 - timedelta(days=2))

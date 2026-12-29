@@ -1,12 +1,12 @@
 """Security review: the reveal and export commands take the limits and the audit of their routes; the options they read are declared (findings 4, 10f,
-10g).  Ported from cli-server-node ``src/__tests__/secrets-review-commands.test.ts``."""
+10g).  Ported from server-node ``src/__tests__/secrets-review-commands.test.ts``."""
 
 from __future__ import annotations
 
 import os
 from contextlib import contextmanager
 
-from qodalis_cli import CliServerOptions
+from qodalis_server import QdServerOptions
 
 from .command_helpers import run_command, sub_permissions
 from .secrets_helpers import rig
@@ -15,7 +15,7 @@ from .secrets_helpers import rig
 @contextmanager
 def server(tmp_path):
     data_dir = str(tmp_path)
-    opts = CliServerOptions(data_dir=data_dir, secrets={"reveal_rate_limit": {"max": 2, "window_ms": 60_000}})
+    opts = QdServerOptions(data_dir=data_dir, secrets={"reveal_rate_limit": {"max": 2, "window_ms": 60_000}})
     with rig(data_dir, {"admin": ["secrets:read", "secrets:write", "secrets:reveal", "secrets:admin", "commands:execute"]}, opts) as (cli, client, tokens, audit):
         client.portal.call(lambda: cli.builder.secrets.set("app/key", "the-secret-value-12"))
         os.makedirs(os.path.join(data_dir, "secrets-input"), exist_ok=True)
@@ -50,7 +50,7 @@ class TestTheExportCommand:
             res = run_command(client, cli, "secrets export --passphrase-file pass.txt", tokens["admin"])
             assert res.exit_code == 1
             assert "could not be audited" in res.text
-            assert [f for f in os.listdir(os.path.join(data_dir, "secrets-input")) if f.endswith(".qcli")] == []
+            assert [f for f in os.listdir(os.path.join(data_dir, "secrets-input")) if f.endswith(".qd")] == []
 
 
 class TestDeclaredOptions:

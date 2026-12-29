@@ -7,7 +7,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from plugins.filesystem.providers import InMemoryFileStorageProvider
-from qodalis_cli.controllers.filesystem_controller import create_filesystem_router
+from qodalis_server.controllers.filesystem_controller import create_filesystem_router
 
 
 @pytest.fixture()
@@ -19,13 +19,13 @@ def provider() -> InMemoryFileStorageProvider:
 def client(provider: InMemoryFileStorageProvider) -> TestClient:
     app = FastAPI()
     router = create_filesystem_router(provider)
-    app.include_router(router, prefix="/api/qcli/fs")
+    app.include_router(router, prefix="/api/qd/fs")
     return TestClient(app)
 
 
 class TestListEndpoint:
     def test_list_empty_root(self, client: TestClient) -> None:
-        resp = client.get("/api/qcli/fs/ls", params={"path": "/"})
+        resp = client.get("/api/qd/fs/ls", params={"path": "/"})
         assert resp.status_code == 200
         assert resp.json() == {"entries": []}
 
@@ -37,7 +37,7 @@ class TestListEndpoint:
         loop.run_until_complete(provider.mkdir("/subdir"))
         loop.close()
 
-        resp = client.get("/api/qcli/fs/ls", params={"path": "/"})
+        resp = client.get("/api/qd/fs/ls", params={"path": "/"})
         assert resp.status_code == 200
         entries = resp.json()["entries"]
         names = [e["name"] for e in entries]
@@ -45,7 +45,7 @@ class TestListEndpoint:
         assert "subdir" in names
 
     def test_list_nonexistent_returns_404(self, client: TestClient) -> None:
-        resp = client.get("/api/qcli/fs/ls", params={"path": "/nope"})
+        resp = client.get("/api/qd/fs/ls", params={"path": "/nope"})
         assert resp.status_code == 404
 
     def test_list_file_returns_400(self, client: TestClient, provider: InMemoryFileStorageProvider) -> None:
@@ -55,7 +55,7 @@ class TestListEndpoint:
         loop.run_until_complete(provider.write_file("/f.txt", "data"))
         loop.close()
 
-        resp = client.get("/api/qcli/fs/ls", params={"path": "/f.txt"})
+        resp = client.get("/api/qd/fs/ls", params={"path": "/f.txt"})
         assert resp.status_code == 400
 
 
@@ -67,12 +67,12 @@ class TestCatEndpoint:
         loop.run_until_complete(provider.write_file("/hello.txt", "Hello!"))
         loop.close()
 
-        resp = client.get("/api/qcli/fs/cat", params={"path": "/hello.txt"})
+        resp = client.get("/api/qd/fs/cat", params={"path": "/hello.txt"})
         assert resp.status_code == 200
         assert resp.json()["content"] == "Hello!"
 
     def test_read_nonexistent_returns_404(self, client: TestClient) -> None:
-        resp = client.get("/api/qcli/fs/cat", params={"path": "/nope.txt"})
+        resp = client.get("/api/qd/fs/cat", params={"path": "/nope.txt"})
         assert resp.status_code == 404
 
     def test_read_directory_returns_400(self, client: TestClient, provider: InMemoryFileStorageProvider) -> None:
@@ -82,7 +82,7 @@ class TestCatEndpoint:
         loop.run_until_complete(provider.mkdir("/dir"))
         loop.close()
 
-        resp = client.get("/api/qcli/fs/cat", params={"path": "/dir"})
+        resp = client.get("/api/qd/fs/cat", params={"path": "/dir"})
         assert resp.status_code == 400
 
 
@@ -94,7 +94,7 @@ class TestStatEndpoint:
         loop.run_until_complete(provider.write_file("/f.txt", "data"))
         loop.close()
 
-        resp = client.get("/api/qcli/fs/stat", params={"path": "/f.txt"})
+        resp = client.get("/api/qd/fs/stat", params={"path": "/f.txt"})
         assert resp.status_code == 200
         body = resp.json()
         assert body["name"] == "f.txt"
@@ -102,23 +102,23 @@ class TestStatEndpoint:
         assert body["size"] == 4
 
     def test_stat_nonexistent_returns_404(self, client: TestClient) -> None:
-        resp = client.get("/api/qcli/fs/stat", params={"path": "/nope"})
+        resp = client.get("/api/qd/fs/stat", params={"path": "/nope"})
         assert resp.status_code == 404
 
 
 class TestMkdirEndpoint:
     def test_mkdir(self, client: TestClient) -> None:
-        resp = client.post("/api/qcli/fs/mkdir", json={"path": "/newdir"})
+        resp = client.post("/api/qd/fs/mkdir", json={"path": "/newdir"})
         assert resp.status_code == 200
         assert resp.json()["status"] == "created"
 
         # Verify it exists
-        resp = client.get("/api/qcli/fs/stat", params={"path": "/newdir"})
+        resp = client.get("/api/qd/fs/stat", params={"path": "/newdir"})
         assert resp.status_code == 200
         assert resp.json()["type"] == "directory"
 
     def test_mkdir_missing_path_returns_400(self, client: TestClient) -> None:
-        resp = client.post("/api/qcli/fs/mkdir", json={})
+        resp = client.post("/api/qd/fs/mkdir", json={})
         assert resp.status_code == 400
 
 
@@ -130,23 +130,23 @@ class TestRmEndpoint:
         loop.run_until_complete(provider.write_file("/f.txt", "data"))
         loop.close()
 
-        resp = client.delete("/api/qcli/fs/rm", params={"path": "/f.txt"})
+        resp = client.delete("/api/qd/fs/rm", params={"path": "/f.txt"})
         assert resp.status_code == 200
         assert resp.json()["status"] == "deleted"
 
         # Verify it's gone
-        resp = client.get("/api/qcli/fs/stat", params={"path": "/f.txt"})
+        resp = client.get("/api/qd/fs/stat", params={"path": "/f.txt"})
         assert resp.status_code == 404
 
     def test_rm_nonexistent_returns_404(self, client: TestClient) -> None:
-        resp = client.delete("/api/qcli/fs/rm", params={"path": "/nope"})
+        resp = client.delete("/api/qd/fs/rm", params={"path": "/nope"})
         assert resp.status_code == 404
 
 
 class TestUploadEndpoint:
     def test_upload_file(self, client: TestClient) -> None:
         resp = client.post(
-            "/api/qcli/fs/upload",
+            "/api/qd/fs/upload",
             data={"path": "/uploaded.txt"},
             files={"file": ("uploaded.txt", b"file content", "text/plain")},
         )
@@ -154,7 +154,7 @@ class TestUploadEndpoint:
         assert resp.json()["status"] == "uploaded"
 
         # Verify content
-        resp = client.get("/api/qcli/fs/cat", params={"path": "/uploaded.txt"})
+        resp = client.get("/api/qd/fs/cat", params={"path": "/uploaded.txt"})
         assert resp.status_code == 200
         assert resp.json()["content"] == "file content"
 
@@ -168,20 +168,20 @@ class TestUploadLimit:
         app = FastAPI()
         app.include_router(
             create_filesystem_router(provider_or_validator, max_upload_bytes=max_upload_bytes),
-            prefix="/api/qcli/fs",
+            prefix="/api/qd/fs",
         )
         return TestClient(app)
 
     @staticmethod
     def _upload(client: TestClient, content: bytes, path: str = "/big.bin"):
         return client.post(
-            "/api/qcli/fs/upload",
+            "/api/qd/fs/upload",
             data={"path": path},
             files={"file": ("big.bin", content, "application/octet-stream")},
         )
 
     def test_default_limit_is_100_mib(self) -> None:
-        from qodalis_cli.filesystem import FileSystemOptions
+        from qodalis_server.filesystem import FileSystemOptions
 
         assert FileSystemOptions().max_upload_bytes == 104857600
 
@@ -189,7 +189,7 @@ class TestUploadLimit:
         client = self._client(provider, 10)
         resp = self._upload(client, b"0123456789")
         assert resp.status_code == 200
-        assert client.get("/api/qcli/fs/cat", params={"path": "/big.bin"}).json()["content"] == "0123456789"
+        assert client.get("/api/qd/fs/cat", params={"path": "/big.bin"}).json()["content"] == "0123456789"
 
     def test_file_over_limit_is_413(self, provider: InMemoryFileStorageProvider) -> None:
         client = self._client(provider, 10)
@@ -197,7 +197,7 @@ class TestUploadLimit:
         assert resp.status_code == 413
         assert resp.headers["content-type"] == "application/json"
         assert resp.json() == {"detail": "File exceeds the maximum upload size of 10 bytes"}
-        assert client.get("/api/qcli/fs/stat", params={"path": "/big.bin"}).status_code == 404
+        assert client.get("/api/qd/fs/stat", params={"path": "/big.bin"}).status_code == 404
 
     def test_large_body_rejected_by_content_length(self, provider: InMemoryFileStorageProvider) -> None:
         client = self._client(provider, 10)
@@ -207,7 +207,7 @@ class TestUploadLimit:
     def test_chunked_body_stops_at_cap(self, provider: InMemoryFileStorageProvider) -> None:
         """Without Content-Length the body is cut off once it passes the cap
         (plus multipart overhead): the rest is never read."""
-        boundary = "qcliboundary"
+        boundary = "qdboundary"
         head = (
             f"--{boundary}\r\nContent-Disposition: form-data; name=\"path\"\r\n\r\n/big.bin\r\n"
             f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"big.bin\"\r\n"
@@ -222,17 +222,17 @@ class TestUploadLimit:
 
         client = self._client(provider, 10)
         resp = client.post(
-            "/api/qcli/fs/upload",
+            "/api/qd/fs/upload",
             content=body(),
             headers={"content-type": f"multipart/form-data; boundary={boundary}"},
         )
         assert resp.status_code == 413
-        assert client.get("/api/qcli/fs/stat", params={"path": "/big.bin"}).status_code == 404
+        assert client.get("/api/qd/fs/stat", params={"path": "/big.bin"}).status_code == 404
 
     def test_body_reader_stops_after_limit(self) -> None:
         import asyncio
 
-        from qodalis_cli.controllers.filesystem_controller import _limited_receive, _UploadTooLarge
+        from qodalis_server.controllers.filesystem_controller import _limited_receive, _UploadTooLarge
 
         pulled = 0
 
@@ -252,7 +252,7 @@ class TestUploadLimit:
         assert pulled == 3  # nothing read past the message that crossed the cap
 
     def test_legacy_router_limit(self, tmp_path) -> None:
-        from qodalis_cli.filesystem import FileSystemPathValidator
+        from qodalis_server.filesystem import FileSystemPathValidator
 
         validator = FileSystemPathValidator([str(tmp_path)])
         client = self._client(validator, 10)
@@ -263,10 +263,10 @@ class TestUploadLimit:
         assert (tmp_path / "big.bin").read_bytes() == b"0123456789"
 
     def test_server_option(self, tmp_path) -> None:
-        from qodalis_cli import CliServerOptions, create_cli_server
-        from qodalis_cli.filesystem import FileSystemOptions
+        from qodalis_server import QdServerOptions, create_qd_server
+        from qodalis_server.filesystem import FileSystemOptions
 
-        result = create_cli_server(CliServerOptions(configure=lambda b: b.add_filesystem(
+        result = create_qd_server(QdServerOptions(configure=lambda b: b.add_filesystem(
             FileSystemOptions(allowed_paths=[str(tmp_path)], max_upload_bytes=10),
         )))
         client = TestClient(result.app)
@@ -275,7 +275,7 @@ class TestUploadLimit:
 
     def test_missing_fields_is_422(self, provider: InMemoryFileStorageProvider) -> None:
         client = self._client(provider, 10)
-        resp = client.post("/api/qcli/fs/upload", data={"path": "/x"})
+        resp = client.post("/api/qd/fs/upload", data={"path": "/x"})
         assert resp.status_code == 422
 
 
@@ -287,10 +287,10 @@ class TestDownloadEndpoint:
         loop.run_until_complete(provider.write_file("/dl.txt", "download me"))
         loop.close()
 
-        resp = client.get("/api/qcli/fs/download", params={"path": "/dl.txt"})
+        resp = client.get("/api/qd/fs/download", params={"path": "/dl.txt"})
         assert resp.status_code == 200
         assert resp.content == b"download me"
 
     def test_download_nonexistent_returns_404(self, client: TestClient) -> None:
-        resp = client.get("/api/qcli/fs/download", params={"path": "/nope"})
+        resp = client.get("/api/qd/fs/download", params={"path": "/nope"})
         assert resp.status_code == 404

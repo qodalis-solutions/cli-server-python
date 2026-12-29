@@ -12,9 +12,9 @@ from typing import Any, Callable
 
 import pytest
 
-from qodalis_cli_databases import sqlite_connection
-from qodalis_cli_jobs.definitions.sql_store import SqlJobDefinitionStore
-from qodalis_cli_jobs.definitions.store import JsonJobDefinitionStore, MemoryJobDefinitionStore
+from qodalis_server_databases import sqlite_connection
+from qodalis_server_jobs.definitions.sql_store import SqlJobDefinitionStore
+from qodalis_server_jobs.definitions.store import JsonJobDefinitionStore, MemoryJobDefinitionStore
 
 DIRS: list[str] = []
 CLOSERS: list[Callable[[], None]] = []
@@ -32,7 +32,7 @@ def _cleanup():
 
 
 def tmp() -> str:
-    d = tempfile.mkdtemp(prefix="qcli-jobdefs-")
+    d = tempfile.mkdtemp(prefix="qd-jobdefs-")
     DIRS.append(d)
     return d
 
@@ -174,14 +174,14 @@ async def test_a_json_file_that_is_not_json_fails_ready_with_its_path():
     assert os.path.exists(os.path.join(directory, "jobs", "definitions.json"))
 
 
-async def test_the_sql_store_creates_its_tables_with_the_migration_source_qcli_jobs_and_survives_a_restart():
+async def test_the_sql_store_creates_its_tables_with_the_migration_source_qd_jobs_and_survives_a_restart():
     db = sqlite3.connect(":memory:", check_same_thread=False)
     CLOSERS.append(db.close)
     first = SqlJobDefinitionStore(sqlite_connection(db))
     await first.ready()
     tables = [t[0] for t in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall()]
-    assert {"QcliJobDefinitions", "QcliJobDefinitionVersions"} <= set(tables)
-    assert first.migration_source.name == "qcli-jobs"
+    assert {"QdJobDefinitions", "QdJobDefinitionVersions"} <= set(tables)
+    assert first.migration_source.name == "qd-jobs"
     await first.insert(*record("j"))
     second = SqlJobDefinitionStore(sqlite_connection(db))
     await second.ready()

@@ -7,18 +7,18 @@ import datetime
 
 import pytest
 
-from qodalis_cli_server_abstractions.jobs import (
-    CliJobOptions,
-    ICliJob,
-    ICliJobExecutionContext,
+from qodalis_server_abstractions.jobs import (
+    QdJobOptions,
+    IQdJob,
+    IQdJobExecutionContext,
     JobExecution,
     JobState,
 )
 
-from qodalis_cli_jobs import (
-    CliJobExecutionContext,
-    CliJobLogger,
-    CliJobScheduler,
+from qodalis_server_jobs import (
+    QdJobExecutionContext,
+    QdJobLogger,
+    QdJobScheduler,
     InMemoryJobStorageProvider,
     InvalidOperationError,
     parse_interval,
@@ -29,14 +29,14 @@ from qodalis_cli_jobs import (
 # Helpers
 # ---------------------------------------------------------------------------
 
-class DummyJob(ICliJob):
+class DummyJob(IQdJob):
     def __init__(self, sleep: float = 0.0, fail: bool = False) -> None:
         self._sleep = sleep
         self._fail = fail
         self.call_count = 0
 
     async def execute_async(
-        self, context: ICliJobExecutionContext, cancellation_event: asyncio.Event
+        self, context: IQdJobExecutionContext, cancellation_event: asyncio.Event
     ) -> None:
         self.call_count += 1
         context.logger.info("started")
@@ -50,9 +50,9 @@ class DummyJob(ICliJob):
         context.logger.info("done")
 
 
-class SlowCancellableJob(ICliJob):
+class SlowCancellableJob(IQdJob):
     async def execute_async(
-        self, context: ICliJobExecutionContext, cancellation_event: asyncio.Event
+        self, context: IQdJobExecutionContext, cancellation_event: asyncio.Event
     ) -> None:
         context.logger.info("starting slow job")
         for _ in range(50):
@@ -93,9 +93,9 @@ class TestIntervalParser:
 # Logger
 # ---------------------------------------------------------------------------
 
-class TestCliJobLogger:
+class TestQdJobLogger:
     def test_captures_entries(self) -> None:
-        log = CliJobLogger()
+        log = QdJobLogger()
         log.debug("d")
         log.info("i")
         log.warning("w")
@@ -112,9 +112,9 @@ class TestCliJobLogger:
 # Execution context
 # ---------------------------------------------------------------------------
 
-class TestCliJobExecutionContext:
+class TestQdJobExecutionContext:
     def test_logger_captures(self) -> None:
-        ctx = CliJobExecutionContext()
+        ctx = QdJobExecutionContext()
         ctx.logger.info("hello")
         assert len(ctx.log_entries) == 1
         assert ctx.log_entries[0].message == "hello"
@@ -193,35 +193,35 @@ class TestInMemoryJobStorageProvider:
 # Scheduler
 # ---------------------------------------------------------------------------
 
-class TestCliJobScheduler:
+class TestQdJobScheduler:
     @pytest.fixture()
     def storage(self) -> InMemoryJobStorageProvider:
         return InMemoryJobStorageProvider()
 
     @pytest.fixture()
-    def scheduler(self, storage: InMemoryJobStorageProvider) -> CliJobScheduler:
-        return CliJobScheduler(storage)
+    def scheduler(self, storage: InMemoryJobStorageProvider) -> QdJobScheduler:
+        return QdJobScheduler(storage)
 
-    def test_register_returns_id(self, scheduler: CliJobScheduler) -> None:
-        job_id = scheduler.register(DummyJob(), CliJobOptions(name="test", interval="10s"))
+    def test_register_returns_id(self, scheduler: QdJobScheduler) -> None:
+        job_id = scheduler.register(DummyJob(), QdJobOptions(name="test", interval="10s"))
         assert job_id in scheduler.registrations
 
-    def test_register_defaults_name_to_class(self, scheduler: CliJobScheduler) -> None:
-        job_id = scheduler.register(DummyJob(), CliJobOptions(interval="10s"))
+    def test_register_defaults_name_to_class(self, scheduler: QdJobScheduler) -> None:
+        job_id = scheduler.register(DummyJob(), QdJobOptions(interval="10s"))
         reg = scheduler.registrations[job_id]
         assert reg.options.name == "DummyJob"
 
-    def test_register_disabled_sets_stopped(self, scheduler: CliJobScheduler) -> None:
+    def test_register_disabled_sets_stopped(self, scheduler: QdJobScheduler) -> None:
         job_id = scheduler.register(
-            DummyJob(), CliJobOptions(name="t", interval="10s", enabled=False)
+            DummyJob(), QdJobOptions(name="t", interval="10s", enabled=False)
         )
         assert scheduler.registrations[job_id].status == "stopped"
 
     async def test_trigger_executes_job(
-        self, scheduler: CliJobScheduler, storage: InMemoryJobStorageProvider
+        self, scheduler: QdJobScheduler, storage: InMemoryJobStorageProvider
     ) -> None:
         job = DummyJob()
-        job_id = scheduler.register(job, CliJobOptions(name="t", interval="999s"))
+        job_id = scheduler.register(job, QdJobOptions(name="t", interval="999s"))
         scheduler._running = True  # simulate started
         await scheduler.trigger(job_id)
         await asyncio.sleep(0.1)  # let the task run
@@ -230,17 +230,17 @@ class TestCliJobScheduler:
         assert total == 1
         assert items[0].status == "completed"
 
-    async def test_trigger_not_found_raises(self, scheduler: CliJobScheduler) -> None:
+    async def test_trigger_not_found_raises(self, scheduler: QdJobScheduler) -> None:
         scheduler._running = True
         with pytest.raises(KeyError):
             await scheduler.trigger("nonexistent")
 
     async def test_trigger_overlap_skip_raises(
-        self, scheduler: CliJobScheduler
+        self, scheduler: QdJobScheduler
     ) -> None:
         job = DummyJob(sleep=1.0)
         job_id = scheduler.register(
-            job, CliJobOptions(name="t", interval="999s", overlap_policy="skip")
+            job, QdJobOptions(name="t", interval="999s", overlap_policy="skip")
         )
         scheduler._running = True
         await scheduler.trigger(job_id)
@@ -249,9 +249,9 @@ class TestCliJobScheduler:
             await scheduler.trigger(job_id)
 
     async def test_pause_and_resume(
-        self, scheduler: CliJobScheduler, storage: InMemoryJobStorageProvider
+        self, scheduler: QdJobScheduler, storage: InMemoryJobStorageProvider
     ) -> None:
-        job_id = scheduler.register(DummyJob(), CliJobOptions(name="t", interval="10s"))
+        job_id = scheduler.register(DummyJob(), QdJobOptions(name="t", interval="10s"))
         scheduler._running = True
         await scheduler.pause(job_id)
         assert scheduler.registrations[job_id].status == "paused"
@@ -262,34 +262,34 @@ class TestCliJobScheduler:
         await scheduler.resume(job_id)
         assert scheduler.registrations[job_id].status == "active"
 
-    async def test_pause_already_paused_raises(self, scheduler: CliJobScheduler) -> None:
-        job_id = scheduler.register(DummyJob(), CliJobOptions(name="t", interval="10s"))
+    async def test_pause_already_paused_raises(self, scheduler: QdJobScheduler) -> None:
+        job_id = scheduler.register(DummyJob(), QdJobOptions(name="t", interval="10s"))
         scheduler._running = True
         await scheduler.pause(job_id)
         with pytest.raises(InvalidOperationError):
             await scheduler.pause(job_id)
 
-    async def test_resume_not_paused_raises(self, scheduler: CliJobScheduler) -> None:
-        job_id = scheduler.register(DummyJob(), CliJobOptions(name="t", interval="10s"))
+    async def test_resume_not_paused_raises(self, scheduler: QdJobScheduler) -> None:
+        job_id = scheduler.register(DummyJob(), QdJobOptions(name="t", interval="10s"))
         scheduler._running = True
         with pytest.raises(InvalidOperationError):
             await scheduler.resume(job_id)
 
-    async def test_stop_job(self, scheduler: CliJobScheduler) -> None:
-        job_id = scheduler.register(DummyJob(), CliJobOptions(name="t", interval="10s"))
+    async def test_stop_job(self, scheduler: QdJobScheduler) -> None:
+        job_id = scheduler.register(DummyJob(), QdJobOptions(name="t", interval="10s"))
         scheduler._running = True
         await scheduler.stop_job(job_id)
         assert scheduler.registrations[job_id].status == "stopped"
 
-    async def test_cancel_current_no_execution_raises(self, scheduler: CliJobScheduler) -> None:
-        job_id = scheduler.register(DummyJob(), CliJobOptions(name="t", interval="10s"))
+    async def test_cancel_current_no_execution_raises(self, scheduler: QdJobScheduler) -> None:
+        job_id = scheduler.register(DummyJob(), QdJobOptions(name="t", interval="10s"))
         scheduler._running = True
         with pytest.raises(InvalidOperationError):
             await scheduler.cancel_current(job_id)
 
-    async def test_cancel_current_sets_event(self, scheduler: CliJobScheduler) -> None:
+    async def test_cancel_current_sets_event(self, scheduler: QdJobScheduler) -> None:
         job = SlowCancellableJob()
-        job_id = scheduler.register(job, CliJobOptions(name="t", interval="999s"))
+        job_id = scheduler.register(job, QdJobOptions(name="t", interval="999s"))
         scheduler._running = True
         await scheduler.trigger(job_id)
         await asyncio.sleep(0.05)
@@ -300,11 +300,11 @@ class TestCliJobScheduler:
         assert items[0].status == "cancelled"
 
     async def test_failed_job_with_retry(
-        self, scheduler: CliJobScheduler, storage: InMemoryJobStorageProvider
+        self, scheduler: QdJobScheduler, storage: InMemoryJobStorageProvider
     ) -> None:
         job = DummyJob(fail=True)
         job_id = scheduler.register(
-            job, CliJobOptions(name="t", interval="999s", max_retries=2, retry_delay="1s", retry_strategy="fixed")
+            job, QdJobOptions(name="t", interval="999s", max_retries=2, retry_delay="1s", retry_strategy="fixed")
         )
         scheduler._running = True
         await scheduler.trigger(job_id)
@@ -315,11 +315,11 @@ class TestCliJobScheduler:
         assert all(e.status == "failed" for e in items)
 
     async def test_timeout_cancels_job(
-        self, scheduler: CliJobScheduler, storage: InMemoryJobStorageProvider
+        self, scheduler: QdJobScheduler, storage: InMemoryJobStorageProvider
     ) -> None:
         job = DummyJob(sleep=5.0)
         job_id = scheduler.register(
-            job, CliJobOptions(name="t", interval="999s", timeout="1s")
+            job, QdJobOptions(name="t", interval="999s", timeout="1s")
         )
         scheduler._running = True
         await scheduler.trigger(job_id)
@@ -328,8 +328,8 @@ class TestCliJobScheduler:
         assert len(items) == 1
         assert items[0].status == "timed_out"
 
-    async def test_update_options(self, scheduler: CliJobScheduler) -> None:
-        job_id = scheduler.register(DummyJob(), CliJobOptions(name="t", interval="10s"))
+    async def test_update_options(self, scheduler: QdJobScheduler) -> None:
+        job_id = scheduler.register(DummyJob(), QdJobOptions(name="t", interval="10s"))
         scheduler._running = True
         await scheduler.update_options(
             job_id, description="updated", max_retries=3, overlap_policy="queue"
@@ -339,24 +339,24 @@ class TestCliJobScheduler:
         assert opts.max_retries == 3
         assert opts.overlap_policy == "queue"
 
-    async def test_update_options_invalid_cron_raises(self, scheduler: CliJobScheduler) -> None:
-        job_id = scheduler.register(DummyJob(), CliJobOptions(name="t", interval="10s"))
+    async def test_update_options_invalid_cron_raises(self, scheduler: QdJobScheduler) -> None:
+        job_id = scheduler.register(DummyJob(), QdJobOptions(name="t", interval="10s"))
         scheduler._running = True
         with pytest.raises(ValueError):
             await scheduler.update_options(job_id, schedule="not-a-cron")
 
     async def test_update_options_both_schedule_and_interval_raises(
-        self, scheduler: CliJobScheduler
+        self, scheduler: QdJobScheduler
     ) -> None:
-        job_id = scheduler.register(DummyJob(), CliJobOptions(name="t", interval="10s"))
+        job_id = scheduler.register(DummyJob(), QdJobOptions(name="t", interval="10s"))
         scheduler._running = True
         with pytest.raises(ValueError):
             await scheduler.update_options(job_id, schedule="* * * * *", interval="10s")
 
     async def test_start_and_stop_lifecycle(
-        self, scheduler: CliJobScheduler, storage: InMemoryJobStorageProvider
+        self, scheduler: QdJobScheduler, storage: InMemoryJobStorageProvider
     ) -> None:
-        job_id = scheduler.register(DummyJob(), CliJobOptions(name="t", interval="999s"))
+        job_id = scheduler.register(DummyJob(), QdJobOptions(name="t", interval="999s"))
         await scheduler.start()
         assert scheduler.registrations[job_id].status == "active"
         assert scheduler.registrations[job_id].next_run_at is not None
@@ -365,9 +365,9 @@ class TestCliJobScheduler:
         assert state is not None
 
     async def test_start_restores_paused_state(
-        self, scheduler: CliJobScheduler, storage: InMemoryJobStorageProvider
+        self, scheduler: QdJobScheduler, storage: InMemoryJobStorageProvider
     ) -> None:
-        job_id = scheduler.register(DummyJob(), CliJobOptions(name="t", interval="10s"))
+        job_id = scheduler.register(DummyJob(), QdJobOptions(name="t", interval="10s"))
         await storage.save_job_state(job_id, JobState(status="paused"))
         await scheduler.start()
         assert scheduler.registrations[job_id].status == "paused"

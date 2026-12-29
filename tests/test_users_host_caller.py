@@ -1,4 +1,4 @@
-"""Guarded host routes: the caller (``request.state.qcli_caller``), the
+"""Guarded host routes: the caller (``request.state.qd_caller``), the
 host-token-only guard (``require_host_token``) and the guard tags read by the
 public OpenAPI document."""
 
@@ -10,8 +10,8 @@ import pytest
 from fastapi import Depends, Request
 from fastapi.testclient import TestClient
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli_users import CliUsersBuilder, QcliCaller
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server_users import QdUsersBuilder, QdCaller
 
 from tests.test_users_host_tokens import Srv, _make
 
@@ -21,12 +21,12 @@ HOST_TOKEN_REQUIRED = "forbidden: a host token is required"
 def _caller_routes(result: Any, users: Any) -> None:
     @result.app.get("/host/caller")
     async def caller(request: Request, ctx=Depends(users.require_permission("rates:read"))):
-        assert ctx.caller == request.state.qcli_caller
-        return request.state.qcli_caller.to_dict()
+        assert ctx.caller == request.state.qd_caller
+        return request.state.qd_caller.to_dict()
 
     @result.app.get("/host/auth")
     async def auth(request: Request, ctx=Depends(users.require_auth)):
-        return request.state.qcli_caller.to_dict()
+        return request.state.qd_caller.to_dict()
 
     @result.app.get("/host/only")
     async def only(caller=Depends(users.require_host_token("rates:read"))):
@@ -90,7 +90,7 @@ def test_require_auth_sets_the_caller(srv: Srv):
 
 
 def test_caller_is_frozen():
-    caller = QcliCaller(user_id="u", user_name="n", token_id=None, audience=None, permissions=("a",))
+    caller = QdCaller(user_id="u", user_name="n", token_id=None, audience=None, permissions=("a",))
     with pytest.raises(Exception):
         caller.user_id = "x"  # type: ignore[misc]
 
@@ -127,7 +127,7 @@ def test_host_token_only_checks_the_audience_first(srv: Srv):
 def test_host_token_only_authentication_texts(srv: Srv):
     res = _get(srv, "/host/only", None)
     assert (res.status_code, res.json()) == (401, {"error": "unauthorized"})
-    res = _get(srv, "/host/only", "qcli_pat_unknown")
+    res = _get(srv, "/host/only", "qd_pat_unknown")
     assert (res.status_code, res.json()) == (401, {"error": "invalid or expired token"})
 
 
@@ -156,34 +156,34 @@ def test_require_permission_unchanged_for_cli_tokens_and_sessions(srv: Srv):
 
 
 def test_require_permission_is_tagged():
-    users = CliUsersBuilder().build()
+    users = QdUsersBuilder().build()
     guard = users.require_permission("rates:read")
-    assert guard.qcli_permission == "rates:read"
-    assert guard.qcli_host_token_only is False
+    assert guard.qd_permission == "rates:read"
+    assert guard.qd_host_token_only is False
     host = users.require_host_token("rates:read")
-    assert host.qcli_permission == "rates:read"
-    assert host.qcli_host_token_only is True
-    assert users.require_host_token().qcli_permission is None
-    assert users.require_auth.qcli_permission is None
-    assert users.require_auth.qcli_host_token_only is False
+    assert host.qd_permission == "rates:read"
+    assert host.qd_host_token_only is True
+    assert users.require_host_token().qd_permission is None
+    assert users.require_auth.qd_permission is None
+    assert users.require_auth.qd_host_token_only is False
 
 
 def test_app_docs_off():
-    result = create_cli_server(CliServerOptions(app_docs=False))
+    result = create_qd_server(QdServerOptions(app_docs=False))
     with TestClient(result.app) as client:
         for path in ("/docs", "/redoc", "/openapi.json"):
             assert client.get(path).status_code == 404, path
 
 
 def test_app_docs_default_on():
-    result = create_cli_server()
+    result = create_qd_server()
     with TestClient(result.app) as client:
         for path in ("/docs", "/redoc", "/openapi.json"):
             assert client.get(path).status_code == 200, path
 
 
 class _StateRecorder:
-    """Records whether a request ended with ``request.state.qcli_caller``."""
+    """Records whether a request ended with ``request.state.qd_caller``."""
 
     def __init__(self, app: Any) -> None:
         self.app = app
@@ -195,7 +195,7 @@ class _StateRecorder:
             return
         state = scope.setdefault("state", {})
         await self.app(scope, receive, send)
-        self.seen.append("qcli_caller" in state)
+        self.seen.append("qd_caller" in state)
 
 
 def test_refused_requests_leave_no_caller():

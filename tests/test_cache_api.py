@@ -8,8 +8,8 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli_server_abstractions.cache import CACHE_SERVICE, CliCacheOptions, MemoryCacheStore
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server_abstractions.cache import CACHE_SERVICE, QdCacheOptions, MemoryCacheStore
 
 from .command_helpers import V1, add_users, protect, run_command
 
@@ -21,16 +21,16 @@ def bearer(token: str) -> dict[str, str]:
 
 
 async def fill(cli) -> None:
-    await cli.cache.set("demo:a", {"n": 1}, CliCacheOptions(tags=["t1"]))
+    await cli.cache.set("demo:a", {"n": 1}, QdCacheOptions(tags=["t1"]))
     await cli.cache.set("demo:b", "x" * 5000)
-    await cli.cache.set("other:c", [1, 2, 3], CliCacheOptions(tags=["t1", "t2"]))
+    await cli.cache.set("other:c", [1, 2, 3], QdCacheOptions(tags=["t1", "t2"]))
     await cli.cache.set("plain", True)
     await cli.cache.get("demo:a")
     await cli.cache.get("demo:missing")
 
 
 def rig():
-    cli = create_cli_server()
+    cli = create_qd_server()
     audits: list = []
 
     class Store:
@@ -81,7 +81,7 @@ def test_an_answer_kept_for_one_token_is_private_the_entry_route_and_the_command
     key = "http:GET:h:/v1/rates?|token:tok-1"
 
     async def put():
-        await cli.cache.set(key, {"status": 200, "body": "SECRET-OF-TOKEN-1"}, CliCacheOptions(tags=["rates"]))
+        await cli.cache.set(key, {"status": 200, "body": "SECRET-OF-TOKEN-1"}, QdCacheOptions(tags=["rates"]))
 
     with TestClient(cli.app) as c:
         tokens = add_users(c, {"manager": ["cache:read", "cache:manage", "commands:execute"]})
@@ -98,7 +98,7 @@ def test_a_private_namespace_shows_key_size_expiry_and_tags_never_the_value_the_
 
     async def put():
         secrets = cli.cache.namespace("vault", private=True)
-        await secrets.set("k1", {"token": "SECRET-IN-VAULT"}, CliCacheOptions(tags=["t"]))
+        await secrets.set("k1", {"token": "SECRET-IN-VAULT"}, QdCacheOptions(tags=["t"]))
         # a nested namespace of a private one is private too, and the step results of the flows plugin are
         await cli.cache.namespace("flows.steps").set("f:1", {"auth": "SECRET-STEP"})
         await secrets.namespace("inner").set("x", "SECRET-INNER")
@@ -141,7 +141,7 @@ def test_clear_takes_exactly_one_of_key_tag_namespace_and_all_needs_cache_manage
 
 
 def test_clearing_a_namespace_of_main_leaves_the_local_cache_alone_and_the_local_store_clears_its_own():
-    cli = create_cli_server()
+    cli = create_qd_server()
     with TestClient(cli.app) as c:
         async def fill_both():
             await cli.cache.namespace("users").set("a", 1)
@@ -169,19 +169,19 @@ def test_the_cache_command_stats_keys_get_and_clear_with_their_permissions_clear
 
 
 def test_the_cache_is_the_service_cache_and_the_result_option_and_environment_set_the_limits(monkeypatch):
-    cli = create_cli_server(CliServerOptions(cache={"max_entries": 5, "default_ttl": 12}))
+    cli = create_qd_server(QdServerOptions(cache={"max_entries": 5, "default_ttl": 12}))
     assert cli.builder.plugin_services.get(CACHE_SERVICE)._root is cli.cache
     assert cli.cache.store.limits[0] == 5 and cli.cache.default_ttl == 12
-    monkeypatch.setenv("QCLI_CACHE_MAX_ENTRIES", "77")
-    monkeypatch.setenv("QCLI_CACHE_MAX_BYTES", "1000")
-    monkeypatch.setenv("QCLI_CACHE_DEFAULT_TTL", "9")
-    cli = create_cli_server()
+    monkeypatch.setenv("QD_CACHE_MAX_ENTRIES", "77")
+    monkeypatch.setenv("QD_CACHE_MAX_BYTES", "1000")
+    monkeypatch.setenv("QD_CACHE_DEFAULT_TTL", "9")
+    cli = create_qd_server()
     assert cli.cache.store.limits == (77, 1000) and cli.cache.default_ttl == 9
 
 
 class _Plugin:
     prefix = "/fake-store"
-    cli_routes = False
+    qd_routes = False
 
     def __init__(self, store) -> None:
         from fastapi import APIRouter
@@ -193,23 +193,23 @@ class _Plugin:
 def test_a_store_plugin_replaces_the_store_two_do_not_memory_ignores_them_and_redis_or_hybrid_without_the_plugin_fail_the_start():
     store = MemoryCacheStore()
     store.name = "fake"  # type: ignore[misc]
-    cli = create_cli_server()
+    cli = create_qd_server()
     cli.mount_plugin(_Plugin(store))
     assert cli.cache.store is store
     with pytest.raises(ValueError, match="already set"):
         cli.mount_plugin(_Plugin(MemoryCacheStore()))
-    kept = create_cli_server(CliServerOptions(cache={"backend": "memory"}))
+    kept = create_qd_server(QdServerOptions(cache={"backend": "memory"}))
     original = kept.cache.store
     kept.mount_plugin(_Plugin(MemoryCacheStore()))
     assert kept.cache.store is original
-    wants = create_cli_server(CliServerOptions(cache={"backend": "redis"}))
+    wants = create_qd_server(QdServerOptions(cache={"backend": "redis"}))
     with pytest.raises(RuntimeError, match="mount the cache-redis plugin"):
         with TestClient(wants.app):
             pass
 
 
 def test_a_failing_store_reports_the_service_cache_failing():
-    cli = create_cli_server()
+    cli = create_qd_server()
     with TestClient(cli.app) as c:
         async def boom(*_a, **_k):
             raise RuntimeError("down")

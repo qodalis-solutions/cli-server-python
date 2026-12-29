@@ -1,12 +1,12 @@
 """The ``connections`` command: each sub-command needs its route's permission, secret fields are never printed, --set/--ask, audit.
 
-Ported from cli-server-node ``src/__tests__/connections-command.test.ts``."""
+Ported from server-node ``src/__tests__/connections-command.test.ts``."""
 
 from __future__ import annotations
 
 import time
 
-from qodalis_cli_server_abstractions.connections import CliConnectionTesterResult, CliConnectionUse
+from qodalis_server_abstractions.connections import QdConnectionTesterResult, QdConnectionUse
 
 from .command_helpers import run_command, sub_permissions
 from .interactive_helpers import run_interactive
@@ -105,12 +105,12 @@ def test_default_test_and_rm_rm_refuses_a_used_connection_unless_force(tmp_path)
         assert cli.builder.connections.default_of("sql").name == "b"
 
         async def ok(connection):
-            return CliConnectionTesterResult(ok=True, server_version="3.45")
+            return QdConnectionTesterResult(ok=True, server_version="3.45")
 
         cli.builder.add_connection_tester("sqlite", ok)
         tested = run_command(c, cli, "connections test a", t["writer"])
         assert "a works" in tested.text and "3.45" in tested.text
-        cli.builder.connections.add_usage_provider(lambda n: [CliConnectionUse(kind="source", source="orders")] if n == "a" else [])
+        cli.builder.connections.add_usage_provider(lambda n: [QdConnectionUse(kind="source", source="orders")] if n == "a" else [])
         assert "--force" in run_command(c, cli, "connections rm a", t["writer"]).text
         assert cli.builder.connections.get("a") is not None
         assert "Deleted a" in run_command(c, cli, "connections rm a --force", t["writer"]).text
@@ -124,7 +124,7 @@ def test_test_of_a_failing_connection_exits_1_with_the_scrubbed_message(tmp_path
         run_command(c, cli, f"connections add main --type postgres --set host=h database=d password={PASSWORD}", t["writer"])
 
         async def failing(conn):
-            return CliConnectionTesterResult(ok=False, message=f"refused for {conn.connection_string}")
+            return QdConnectionTesterResult(ok=False, message=f"refused for {conn.connection_string}")
 
         cli.builder.add_connection_tester("postgres", failing)
         failed = run_command(c, cli, "connections test main", t["writer"])

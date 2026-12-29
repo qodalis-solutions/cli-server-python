@@ -3,8 +3,8 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "qodalis-cli-server-plugin-data-explorer-elasticsearch"
-version = "3.0.0"
+name = "qodalis-server-plugin-data-explorer-elasticsearch"
+version = "3.1.0"
 description = "Elasticsearch Data Explorer provider plugin for Qodalis CLI servers"
 readme = "README.md"
 license = "MIT"
@@ -24,20 +24,20 @@ classifiers = [
     "Programming Language :: Python :: 3.13",
 ]
 dependencies = [
-    "qodalis-cli-server-abstractions>=1.0.0b58",
+    "qodalis-server-abstractions>=3.1.0",
     "elasticsearch[async]>=8.16.0",
 ]
 
-[project.entry-points."qodalis_cli.plugins"]
-data-explorer-elasticsearch = "qodalis_cli_data_explorer_elasticsearch.plugin:create_plugin"
+[project.entry-points."qodalis_server.plugins"]
+data-explorer-elasticsearch = "qodalis_server_data_explorer_elasticsearch.plugin:create_plugin"
 
 [project.urls]
-Homepage = "https://github.com/qodalis-solutions/cli-server-python"
-Repository = "https://github.com/qodalis-solutions/cli-server-python"
-Issues = "https://github.com/qodalis-solutions/cli-server-python/issues"
+Homepage = "https://github.com/qodalis-solutions/server-python"
+Repository = "https://github.com/qodalis-solutions/server-python"
+Issues = "https://github.com/qodalis-solutions/server-python/issues"
 
 [tool.hatch.build.targets.wheel]
-packages = ["qodalis_cli_data_explorer_elasticsearch"]
+packages = ["qodalis_server_data_explorer_elasticsearch"]
 
 [tool.hatch.build.targets.sdist]
-include = ["qodalis_cli_data_explorer_elasticsearch/**"]
+include = ["qodalis_server_data_explorer_elasticsearch/**"]

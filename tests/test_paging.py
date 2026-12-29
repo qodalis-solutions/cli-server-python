@@ -2,7 +2,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from qodalis_cli.paging import PagingError, install_paging_error_handler, matches, parse_page, parse_page_required, slice_page
+from qodalis_server.paging import PagingError, install_paging_error_handler, matches, parse_page, parse_page_required, slice_page
 
 
 def test_parse_page_rules():

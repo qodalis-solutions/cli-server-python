@@ -10,8 +10,8 @@ import pytest
 from aiosmtpd.controller import Controller
 from aiosmtpd.smtp import AuthResult, LoginPassword
 
-from qodalis_cli_messaging.model import OutboundMessage, ProviderDeps, ProviderError
-from qodalis_cli_messaging_smtp import PROVIDER_TYPE
+from qodalis_server_messaging.model import OutboundMessage, ProviderDeps, ProviderError
+from qodalis_server_messaging_smtp import PROVIDER_TYPE
 
 
 def free_port() -> int:
@@ -259,7 +259,7 @@ async def test_message_id_uses_the_from_domain(fake_smtp):
 
 async def test_long_list_unsubscribe_goes_out_plain_and_whole(fake_smtp):
     port, received = fake_smtp()
-    url = "https://api.example.com/api/qcli/messaging/unsubscribe?t=" + "a1B2c3D4e5" * 30
+    url = "https://api.example.com/api/qd/messaging/unsubscribe?t=" + "a1B2c3D4e5" * 30
     assert len(url) > 300
     await make(port).send(msg(html="<p>x</p>", headers={"List-Unsubscribe": f"<{url}>", "List-Unsubscribe-Post": "List-Unsubscribe=One-Click"}))
     raw = received[0]["data"]

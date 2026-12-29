@@ -1,4 +1,4 @@
-"""Shared fixtures for the qodalis-cli test suite."""
+"""Shared fixtures for the qodalis-server test suite."""
 
 from __future__ import annotations
 
@@ -15,11 +15,11 @@ import tempfile
 import pytest
 
 # The demo app opens its SQLite database in the working directory: tests that import it use a temp file instead (no demo.db in the checkout)
-os.environ.setdefault("QCLI_DEMO_SQLITE", os.path.join(tempfile.mkdtemp(prefix="qcli-test-demo-"), "demo.db"))
+os.environ.setdefault("QD_DEMO_SQLITE", os.path.join(tempfile.mkdtemp(prefix="qd-test-demo-"), "demo.db"))
 
 # Starlette's TestClient calls the server as ``testserver``, a domain name: a server without sign-in refuses names it does not know (contract 21.2),
 # so the suite lists it; the tests of that rule clear this variable and name their own hosts.
-os.environ.setdefault("QCLI_ALLOWED_HOSTS", "testserver,test")
+os.environ.setdefault("QD_ALLOWED_HOSTS", "testserver,test")
 
 # The secrets backend plugins are not installed in every environment (CI installs them with ``pip install -e``): their folders stand in
 for _plugin in ("secrets-hashicorp", "secrets-aws", "secrets-azure"):
@@ -27,22 +27,22 @@ for _plugin in ("secrets-hashicorp", "secrets-aws", "secrets-azure"):
     if os.path.isdir(_folder) and _folder not in sys.path:
         sys.path.append(_folder)
 
-from qodalis_cli.abstractions import CliProcessCommand, ICliCommandProcessor
-from qodalis_cli.services import CliCommandRegistry, CliCommandExecutorService
-from qodalis_cli_server_abstractions import ICliStreamCommandProcessor
+from qodalis_server.abstractions import CliProcessCommand, ICliCommandProcessor
+from qodalis_server.services import CliCommandRegistry, CliCommandExecutorService
+from qodalis_server_abstractions import ICliStreamCommandProcessor
 
 
 @pytest.fixture(autouse=True, scope="session")
 def _session_data_dir(tmp_path_factory):
     """Servers made by module or class fixtures (set up before the per-test folder below) keep their data in a
     temporary folder too."""
-    previous = os.environ.get("QCLI_DATA_DIR")
-    os.environ["QCLI_DATA_DIR"] = str(tmp_path_factory.mktemp("qcli-data-session"))
+    previous = os.environ.get("QD_DATA_DIR")
+    os.environ["QD_DATA_DIR"] = str(tmp_path_factory.mktemp("qd-data-session"))
     yield
     if previous is None:
-        os.environ.pop("QCLI_DATA_DIR", None)
+        os.environ.pop("QD_DATA_DIR", None)
     else:
-        os.environ["QCLI_DATA_DIR"] = previous
+        os.environ["QD_DATA_DIR"] = previous
 
 
 @pytest.fixture(autouse=True, scope="session")
@@ -83,7 +83,7 @@ def _cheap_password_hashing(request, monkeypatch):
     users hashes dozens).  The format and the stored round count are the product's own: a hash made with any count still
     verifies.  A test that checks the production count is marked ``real_hashing``."""
     if request.node.get_closest_marker("real_hashing") is None:
-        from qodalis_cli_users.services import password_hasher
+        from qodalis_server_users.services import password_hasher
 
         monkeypatch.setattr(password_hasher, "ITERATIONS", 1_000)
 
@@ -91,8 +91,8 @@ def _cheap_password_hashing(request, monkeypatch):
 @pytest.fixture(autouse=True)
 def _isolated_data_dir(tmp_path_factory, monkeypatch):
     """Every test's server keeps its data (notifications.json, updates.json, plugin data) in a folder of its own,
-    never in ``./qcli-data`` of the working directory, unless the test sets ``QCLI_DATA_DIR`` or ``data_dir``."""
-    monkeypatch.setenv("QCLI_DATA_DIR", str(tmp_path_factory.mktemp("qcli-data")))
+    never in ``./qd-data`` of the working directory, unless the test sets ``QD_DATA_DIR`` or ``data_dir``."""
+    monkeypatch.setenv("QD_DATA_DIR", str(tmp_path_factory.mktemp("qd-data")))
 
 
 # ---------------------------------------------------------------------------
@@ -300,7 +300,7 @@ def _idle_executor_worker(frame) -> bool:
 # A database the run was told to use needs its driver: without it the data explorer tests' stand-ins (``dx_driver_stubs``,
 # ``test_data_explorer_providers``) take the driver's place in ``sys.modules`` and every real-database test fails later with
 # "MagicMock can't be used in 'await' expression" instead of saying what is missing.
-_DRIVER_OF_TEST_DATABASE = {"QCLI_TEST_POSTGRES": "asyncpg", "QCLI_TEST_MYSQL": "aiomysql", "QCLI_TEST_MSSQL": "pymssql"}
+_DRIVER_OF_TEST_DATABASE = {"QD_TEST_POSTGRES": "asyncpg", "QD_TEST_MYSQL": "aiomysql", "QD_TEST_MSSQL": "pymssql"}
 
 
 def pytest_configure(config: pytest.Config) -> None:
@@ -332,7 +332,7 @@ def pytest_unconfigure(config: pytest.Config) -> None:
         busy.append((thread, frame))
     if busy:
         out = sys.__stderr__
-        out.write(f"\n[qcli tests] {len(busy)} non-daemon thread(s) still running after the session:\n")
+        out.write(f"\n[qd tests] {len(busy)} non-daemon thread(s) still running after the session:\n")
         for thread, frame in busy:
             out.write(f"--- {thread.name} (ident {thread.ident})\n")
             if frame is not None:

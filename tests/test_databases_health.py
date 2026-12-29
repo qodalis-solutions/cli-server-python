@@ -7,8 +7,8 @@ from contextlib import asynccontextmanager
 
 import pytest
 
-from qodalis_cli import create_cli_server
-from qodalis_cli_databases import CliDatabasesBuilder, CliMigrationDatabaseOptions, sqlite_connection
+from qodalis_server import create_qd_server
+from qodalis_server_databases import QdDatabasesBuilder, QdMigrationDatabaseOptions, sqlite_connection
 
 
 def _entry(cli, name: str = "main"):
@@ -16,8 +16,8 @@ def _entry(cli, name: str = "main"):
 
 
 def _mount(connection):
-    cli = create_cli_server()
-    plugin = CliDatabasesBuilder().add_database("main", CliMigrationDatabaseOptions(connection)).build()
+    cli = create_qd_server()
+    plugin = QdDatabasesBuilder().add_database("main", QdMigrationDatabaseOptions(connection)).build()
     cli.mount_plugin(plugin)
     return cli, plugin
 

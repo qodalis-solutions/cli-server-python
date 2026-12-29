@@ -1,6 +1,6 @@
 """Re-review finding 5: the fields that say how a connection is trusted (ssl, tls, encrypt, trustServerCertificate, a CA, skipping the check) count as the
 address: changing one on a saved connection asks for the credentials again.  A name with ``@`` is never resolved by a reference (the fixture's list).
-Ported from cli-server-node ``src/__tests__/secrets-rereview-trust.test.ts``."""
+Ported from server-node ``src/__tests__/secrets-rereview-trust.test.ts``."""
 
 from __future__ import annotations
 
@@ -9,12 +9,12 @@ import os
 from typing import Any
 
 import pytest
-from qodalis_cli.config import CliConfigRegistry
-from qodalis_cli.secrets.cli_secrets import CliSecrets
-from qodalis_cli.secrets.secret_settings import create_config_secret_resolver
-from qodalis_cli.secrets.secret_stores import JsonFileSecretStore
-from qodalis_cli_server_abstractions import cli_config_context
-from qodalis_cli_server_abstractions.config import CliConfigCaller
+from qodalis_server.config import QdConfigRegistry
+from qodalis_server.secrets.qd_secrets import QdSecrets
+from qodalis_server.secrets.secret_settings import create_config_secret_resolver
+from qodalis_server.secrets.secret_stores import JsonFileSecretStore
+from qodalis_server_abstractions import qd_config_context
+from qodalis_server_abstractions.config import QdConfigCaller
 
 from .command_helpers import V1
 from .secrets_helpers import rig
@@ -52,7 +52,7 @@ def test_changing_how_a_connection_is_trusted_asks_for_the_credentials_again(tmp
 
 
 async def test_a_name_with_at_is_never_resolved_by_a_reference_it_is_refused_like_a_missing_secret_and_an_administrator_hears_why(tmp_path):
-    vault = CliSecrets(store=JsonFileSecretStore(os.path.join(str(tmp_path), "s.json")), keys=keys_of(1, str(tmp_path)), logger=Log())
+    vault = QdSecrets(store=JsonFileSecretStore(os.path.join(str(tmp_path), "s.json")), keys=keys_of(1, str(tmp_path)), logger=Log())
     await vault.start()
     try:
         await vault.set("db", "a-base-value-12345")
@@ -60,7 +60,7 @@ async def test_a_name_with_at_is_never_resolved_by_a_reference_it_is_refused_lik
         resolver = create_config_secret_resolver(vault)
 
         def person(admin: bool):
-            return cli_config_context(CliConfigCaller(user_name="ann", groups=(), permissions=("secrets:admin",) if admin else ()), "api")
+            return qd_config_context(QdConfigCaller(user_name="ann", groups=(), permissions=("secrets:admin",) if admin else ()), "api")
 
         for name in REF["atIsUnresolved"]:
             assert resolver.check(name, person(False)) == REF["refusal"], name

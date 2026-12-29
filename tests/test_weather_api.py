@@ -1,4 +1,4 @@
-"""The weather plugin's API (``/api/v1/qcli/weather``) and Console page: the mapping of Open-Meteo's JSON (commands and
+"""The weather plugin's API (``/api/v1/qd/weather``) and Console page: the mapping of Open-Meteo's JSON (commands and
 routes), the geocoding lookup, the routes (default place, validation, 404, 502, the cache), their protection on a
 protected server, and the page (absent without a build, served from one).  No network: Open-Meteo is a fake fetch.  The
 fixtures' scenarios are replayed in ``test_weather_expected.py``."""
@@ -18,24 +18,24 @@ from fastapi.testclient import TestClient
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from qodalis_cli import CliServerOptions, create_cli_server  # noqa: E402
-from qodalis_cli_weather import (  # noqa: E402
+from qodalis_server import QdServerOptions, create_qd_server  # noqa: E402
+from qodalis_server_weather import (  # noqa: E402
     WEATHER_CONSOLE_PAGE,
-    CliWeatherBuilder,
+    QdWeatherBuilder,
     PlaceNotFoundError,
     WeatherCache,
     fetch_weather_answer,
     map_current_weather,
     map_weather_forecast,
 )
-from qodalis_cli_weather.weather_data import (  # noqa: E402
+from qodalis_server_weather.weather_data import (  # noqa: E402
     WeatherAnswer,
     js_number_string,
     parse_coordinates,
 )
 from tests.command_helpers import add_users, protect, run_command  # noqa: E402
 
-API = "/api/v1/qcli/weather"
+API = "/api/v1/qd/weather"
 
 GEO: dict[str, Any] = {"results": [{
     "name": "Paris", "country": "France", "country_code": "FR", "admin1": "\u00cele-de-France Region",
@@ -95,8 +95,8 @@ def geocoding_url(name: str) -> str:
 
 
 def _server(fetch: FakeMeteo, default: Any = "London", **kwargs: Any) -> Any:
-    result = create_cli_server(CliServerOptions())
-    builder = CliWeatherBuilder().set_fetch(fetch).set_default_location(default).set_console_dir(kwargs.pop("console", False))
+    result = create_qd_server(QdServerOptions())
+    builder = QdWeatherBuilder().set_fetch(fetch).set_default_location(default).set_console_dir(kwargs.pop("console", False))
     if "cache" in kwargs:
         builder.set_cache(kwargs.pop("cache"))
     if kwargs.pop("protected", False):
@@ -399,7 +399,7 @@ async def test_concurrent_requests_for_a_place_share_one_lookup():
         gate.wait(5)
         return fetch(url)
 
-    plugin = CliWeatherBuilder().set_fetch(slow).set_console_dir(False).build()
+    plugin = QdWeatherBuilder().set_fetch(slow).set_console_dir(False).build()
     app = FastAPI()
     app.include_router(plugin.router, prefix=API)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
@@ -446,9 +446,9 @@ def test_on_a_protected_server_the_routes_need_a_signed_in_caller_and_no_permiss
 def test_the_page_is_absent_without_a_build(tmp_path):
     result = _server(FakeMeteo(), console=str(tmp_path / "missing"))
     assert [e.id for e in result.builder.console_extensions] == []
-    assert CliWeatherBuilder().set_console_dir(False).build().console_pages == []
+    assert QdWeatherBuilder().set_console_dir(False).build().console_pages == []
     with TestClient(result.app) as c:
-        assert c.get("/qcli/modules/weather/extension.js").status_code == 404
+        assert c.get("/qd/modules/weather/extension.js").status_code == 404
 
 
 def test_the_page_is_registered_and_served_from_a_build(tmp_path):
@@ -460,10 +460,10 @@ def test_the_page_is_registered_and_served_from_a_build(tmp_path):
         "Weather", "🌤️", "data", 30, None, ("overview",),
     )
     assert ext.titles == WEATHER_CONSOLE_PAGE["titles"] and len(ext.titles) == 10 and ext.titles["ro"] == "Vremea"
-    assert re.fullmatch(r"/qcli/modules/weather/extension\.js\?v=[0-9a-f]{12}", ext.entry)
-    assert re.fullmatch(r"/qcli/modules/weather/extension\.css\?v=[0-9a-f]{12}", ext.styles[0])
+    assert re.fullmatch(r"/qd/modules/weather/extension\.js\?v=[0-9a-f]{12}", ext.entry)
+    assert re.fullmatch(r"/qd/modules/weather/extension\.css\?v=[0-9a-f]{12}", ext.styles[0])
     with TestClient(result.app) as c:
-        res = c.get("/qcli/modules/weather/extension.js")
+        res = c.get("/qd/modules/weather/extension.js")
         assert (res.status_code, res.text) == (200, "export default {};")
         assert c.get(f"{API}/current").status_code == 401
 
@@ -472,18 +472,18 @@ def test_the_page_is_registered_and_served_from_a_build(tmp_path):
 
 
 def test_the_entry_mounts_the_routes_with_the_default_location_setting(tmp_path, monkeypatch):
-    from qodalis_cli_weather import plugin as weather
-    from qodalis_cli_weather import weather_builder
+    from qodalis_server_weather import plugin as weather
+    from qodalis_server_weather import weather_builder
 
     fetch = FakeMeteo()
     monkeypatch.setattr(weather_builder, "fetch_json", fetch)
-    result = create_cli_server(CliServerOptions(
+    result = create_qd_server(QdServerOptions(
         data_dir=str(tmp_path / "data"), configure=lambda b: b.add_plugin(weather, {"defaultLocation": "Paris"}),
     ))
     with TestClient(result.app) as c:
         assert c.get(f"{API}/current").json()["query"] == "Paris"
         copied = os.path.isfile(os.path.join(os.path.dirname(weather_builder.__file__), "console", "extension.js"))
-        assert c.get("/qcli/modules/weather/extension.js").status_code == (200 if copied else 404)
+        assert c.get("/qd/modules/weather/extension.js").status_code == (200 if copied else 404)
     assert fetch.places() == ["Paris"]
 
 
@@ -499,8 +499,8 @@ def test_a_repeated_location_counts_as_none_on_both_routes_like_node():
 
 
 async def _text_command(fetch: Any, line: str) -> tuple[Any, str]:
-    result = create_cli_server(CliServerOptions())
-    result.mount_plugin(CliWeatherBuilder().set_fetch(fetch).set_console_dir(False).build())
+    result = create_qd_server(QdServerOptions())
+    result.mount_plugin(QdWeatherBuilder().set_fetch(fetch).set_console_dir(False).build())
     with TestClient(result.app) as c:
         res = run_command(c, result, line)
         return res.exit_code, res.plain
@@ -544,7 +544,7 @@ def test_location_length_counts_utf16_code_units_like_javascript():
 
 
 def test_a_mapping_failure_is_502_like_a_fetch_failure(monkeypatch):
-    from qodalis_cli_weather import weather_api
+    from qodalis_server_weather import weather_api
 
     def boom(*_a: Any, **_k: Any) -> Any:
         raise OverflowError("date value out of range")

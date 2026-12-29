@@ -1,4 +1,4 @@
-# qodalis-cli-server-plugin-events-database
+# qodalis-server-plugin-events-database
 
 The server's events over a database: every copy of the server sees the others' events (broadcast), and a **group** of copies acts once
 on each event, with retries and dead letters that survive a restart. Storage is the [databases plugin](../databases/README.md)'s
@@ -7,7 +7,7 @@ and the server stays on the memory transport.
 
 ```python
 builder.add_plugin(databases_plugin_entry, {"configure": lambda b: b.add_database("main", connection=connection)})
-builder.add_plugin(events_database_plugin_entry, {"database": "main"})   # QCLI_EVENTS_TRANSPORT=database makes the server fail the start without it
+builder.add_plugin(events_database_plugin_entry, {"database": "main"})   # QD_EVENTS_TRANSPORT=database makes the server fail the start without it
 ```
 
 | Setting | Default | |
@@ -16,10 +16,10 @@ builder.add_plugin(events_database_plugin_entry, {"database": "main"})   # QCLI_
 | `pollMs` | 1000 | how often a copy looks for events to deliver (a publish in the same process is delivered at once) |
 | `retentionHours` | 72 | events older than this that no group still has to deliver are deleted hourly |
 
-## Tables (migration source `qcli-events`)
+## Tables (migration source `qd-events`)
 
-`QcliEvents` (the event), `QcliEventGroups` (`Name`, `Pattern`, `Source`, `Kind` = `group` or `instance`, `MaxAttempts`, `SeenAt`,
-`DeliveredAt`), `QcliEventDeliveries` (one per event and group: `Status` `pending` or `dead`, `Attempts`, `AvailableAt`, `ClaimToken`,
+`QdEvents` (the event), `QdEventGroups` (`Name`, `Pattern`, `Source`, `Kind` = `group` or `instance`, `MaxAttempts`, `SeenAt`,
+`DeliveredAt`), `QdEventDeliveries` (one per event and group: `Status` `pending` or `dead`, `Attempts`, `AvailableAt`, `ClaimToken`,
 `LeaseUntil`, `Error`, `FailedAt`). The prefix and schema are the databases plugin's.
 
 - **Publish**: one transaction inserts the event and a delivery for every group whose pattern matches (and for every other live copy);

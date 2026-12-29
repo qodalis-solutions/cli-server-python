@@ -1,7 +1,7 @@
 """Choices for flow step inputs, parameters and page filters (spec 3c): the step catalog's ``choices`` and ``secrets``, the jobs kinds, ``databases.query`` on the
 default connection, and the providers of flows, jobs, reports, messaging and tasks.
 
-Ported from cli-server-node ``src/__tests__/choices-in-flows.test.ts``."""
+Ported from server-node ``src/__tests__/choices-in-flows.test.ts``."""
 
 from __future__ import annotations
 
@@ -9,14 +9,14 @@ import sqlite3
 from types import SimpleNamespace as NS
 from typing import Any, Optional
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli_databases import CliDatabasesBuilder, CliMigrationDatabaseOptions, sqlite_connection
-from qodalis_cli_flows import SYSTEM_CALLER, CliFlowsBuilder
-from qodalis_cli_flows.plugin_steps import plugin_steps_from_services
-from qodalis_cli_messaging import TemplateDefault
-from qodalis_cli_server_abstractions import parameters_to_schema, validate_parameters
-from qodalis_cli_server_abstractions.config import CliConfigChoiceRequest, cli_config_context
-from qodalis_cli_server_abstractions.config.config_types import CliConfigCaller
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server_databases import QdDatabasesBuilder, QdMigrationDatabaseOptions, sqlite_connection
+from qodalis_server_flows import SYSTEM_CALLER, QdFlowsBuilder
+from qodalis_server_flows.plugin_steps import plugin_steps_from_services
+from qodalis_server_messaging import TemplateDefault
+from qodalis_server_abstractions import parameters_to_schema, validate_parameters
+from qodalis_server_abstractions.config import QdConfigChoiceRequest, qd_config_context
+from qodalis_server_abstractions.config.config_types import QdConfigCaller
 
 from .jobs_helpers import start_jobs
 from .messaging_helpers import FakeProvider, build as build_messaging
@@ -27,11 +27,11 @@ EMPTY = ([], 0)
 
 
 def as_(permissions: list[str], **who: Any) -> Any:
-    return cli_config_context(CliConfigCaller(user_name=who.pop("user_name", "tester"), permissions=tuple(permissions), **who), "api")
+    return qd_config_context(QdConfigCaller(user_name=who.pop("user_name", "tester"), permissions=tuple(permissions), **who), "api")
 
 
 async def ask(cli: Any, id_: str, permissions: list[str], params: Optional[dict] = None, q: Optional[str] = None, **who: Any) -> tuple[list[dict], int]:
-    items, total = await cli.builder.choices.list(id_, CliConfigChoiceRequest(q=q, params=params or {}, caller=as_(permissions, **who)))
+    items, total = await cli.builder.choices.list(id_, QdConfigChoiceRequest(q=q, params=params or {}, caller=as_(permissions, **who)))
     return [i.to_dict() for i in items], total
 
 
@@ -100,9 +100,9 @@ class TestDatabasesQueryOnTheDefaultConnection:
     async def test_an_empty_connection_runs_on_the_default_sql_connection_none_is_unknown_database_the_input_declares_the_connections_provider(self):
         db = sqlite3.connect(":memory:", check_same_thread=False)
         db.executescript("CREATE TABLE t (id INTEGER); INSERT INTO t VALUES (1), (2);")
-        cli = create_cli_server(CliServerOptions(allow_anonymous_admin=True))
-        cli.mount_plugin(CliDatabasesBuilder().add_database("main", CliMigrationDatabaseOptions(sqlite_connection(db))).set_console_dir(False).build())
-        flows = CliFlowsBuilder().use_memory().set_console_dir(False).set_plugin_steps(plugin_steps_from_services(cli.builder.plugin_services)).build()
+        cli = create_qd_server(QdServerOptions(allow_anonymous_admin=True))
+        cli.mount_plugin(QdDatabasesBuilder().add_database("main", QdMigrationDatabaseOptions(sqlite_connection(db))).set_console_dir(False).build())
+        flows = QdFlowsBuilder().use_memory().set_console_dir(False).set_plugin_steps(plugin_steps_from_services(cli.builder.plugin_services)).build()
         cli.mount_plugin(flows)
         try:
             entry = next(e for e in flows.service.step_catalog(SYSTEM_CALLER) if e["type"] == "databases.query")
@@ -128,9 +128,9 @@ class TestDatabasesQueryOnTheDefaultConnection:
             db.close()
 
     async def test_no_default_sql_connection_says_so(self):
-        cli = create_cli_server(CliServerOptions(allow_anonymous_admin=True))
-        cli.mount_plugin(CliDatabasesBuilder().set_console_dir(False).build())
-        flows = CliFlowsBuilder().use_memory().set_console_dir(False).set_plugin_steps(plugin_steps_from_services(cli.builder.plugin_services)).build()
+        cli = create_qd_server(QdServerOptions(allow_anonymous_admin=True))
+        cli.mount_plugin(QdDatabasesBuilder().set_console_dir(False).build())
+        flows = QdFlowsBuilder().use_memory().set_console_dir(False).set_plugin_steps(plugin_steps_from_services(cli.builder.plugin_services)).build()
         cli.mount_plugin(flows)
         try:
             step = flows.registry.get("databases.query")
@@ -167,13 +167,13 @@ class TestFlowsJobsReportsMessagingProviders:
         try:
             items, _ = await ask(h.cli, "jobs", ["jobs:read"])
             assert items == [] or all("value" in i for i in items)
-            from qodalis_cli_server_abstractions.jobs import CliJobOptions, ICliJob
+            from qodalis_server_abstractions.jobs import QdJobOptions, IQdJob
 
-            class Nightly(ICliJob):
+            class Nightly(IQdJob):
                 async def execute_async(self, context: Any) -> None:
                     return None
 
-            job_id = h.scheduler.register(Nightly(), CliJobOptions(name="Nightly sync", interval="1h"))
+            job_id = h.scheduler.register(Nightly(), QdJobOptions(name="Nightly sync", interval="1h"))
             items, _ = await ask(h.cli, "jobs", ["jobs:read"])
             mine = next(i for i in items if i["value"] == job_id)
             assert mine["label"] == "Nightly sync" and mine["description"] == job_id
@@ -183,7 +183,7 @@ class TestFlowsJobsReportsMessagingProviders:
 
     async def test_reports_by_id_with_the_title_reports_formats_lists_csv(self, tmp_path):
         built = build_plugin(str(tmp_path))
-        cli = create_cli_server(CliServerOptions(allow_anonymous_admin=True))
+        cli = create_qd_server(QdServerOptions(allow_anonymous_admin=True))
         cli.mount_plugin(built.plugin)
         client = client_of(built.plugin, headers=EVERYTHING)
         await client.__aenter__()
@@ -201,7 +201,7 @@ class TestFlowsJobsReportsMessagingProviders:
         plugin = build_messaging("memory", None, FakeProvider("fake", ("email",)))
         plugin.service.register_template(TemplateDefault(key="welcome", channel="email", text="Hello", subject="Hi"))
         plugin.service.register_template(TemplateDefault(key="alert", channel="sms", text="Alert"))
-        cli = create_cli_server(CliServerOptions(allow_anonymous_admin=True))
+        cli = create_qd_server(QdServerOptions(allow_anonymous_admin=True))
         cli.mount_plugin(plugin)
         try:
             templates, _ = await ask(cli, "messaging.templates", ["messaging:send"])

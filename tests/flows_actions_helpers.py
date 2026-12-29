@@ -11,11 +11,11 @@ from typing import Any, Callable, Iterator, Optional
 
 from fastapi.testclient import TestClient
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli_flows import SYSTEM_CALLER, CliFlowsBuilder
-from qodalis_cli_server_abstractions import COMMANDS_EXECUTOR_SERVICE, guarded_fetch
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server_flows import SYSTEM_CALLER, QdFlowsBuilder
+from qodalis_server_abstractions import COMMANDS_EXECUTOR_SERVICE, guarded_fetch
 
-F = "/api/v1/qcli/flows"
+F = "/api/v1/qd/flows"
 SECRET = "desk-token-4711"
 MANUAL = {"id": "trigger", "type": "trigger.manual", "config": {}}
 
@@ -63,7 +63,7 @@ class ActionsRig:
 
 
 @contextmanager
-def actions_rig(configure: Optional[Callable[[CliFlowsBuilder], None]] = None, refresh: float = 0) -> Iterator[ActionsRig]:
+def actions_rig(configure: Optional[Callable[[QdFlowsBuilder], None]] = None, refresh: float = 0) -> Iterator[ActionsRig]:
     holder: dict[str, ActionsRig] = {}
 
     class Handler(BaseHTTPRequestHandler):
@@ -88,7 +88,7 @@ def actions_rig(configure: Optional[Callable[[CliFlowsBuilder], None]] = None, r
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     ran: list[str] = []
-    from qodalis_cli_server_abstractions import CliCommandProcessor
+    from qodalis_server_abstractions import CliCommandProcessor
 
     class Echo(CliCommandProcessor):
         command = "echo"
@@ -107,8 +107,8 @@ def actions_rig(configure: Optional[Callable[[CliFlowsBuilder], None]] = None, r
         async def handle_async(self, command: Any, cancellation_event: Any = None) -> str:
             raise RuntimeError("it broke")
 
-    cli = create_cli_server(CliServerOptions(allow_anonymous_admin=True, configure=lambda b: (b.add_processor(Echo()), b.add_processor(Boom()))))
-    builder = (CliFlowsBuilder().use_memory().set_console_dir(False).set_http_client(functools.partial(guarded_fetch, allow_private=True)).set_secrets({"desk": SECRET})
+    cli = create_qd_server(QdServerOptions(allow_anonymous_admin=True, configure=lambda b: (b.add_processor(Echo()), b.add_processor(Boom()))))
+    builder = (QdFlowsBuilder().use_memory().set_console_dir(False).set_http_client(functools.partial(guarded_fetch, allow_private=True)).set_secrets({"desk": SECRET})
                .set_action_refresh(refresh).set_executor(lambda: cli.builder.plugin_services.get(COMMANDS_EXECUTOR_SERVICE)))
     if configure:
         configure(builder)

@@ -13,34 +13,34 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli_server_abstractions import render_plain_text
-from qodalis_cli_audit import InMemoryAuditStore
-from qodalis_cli_databases import (
-    CliMigration,
-    CliMigrationDatabaseOptions,
-    CliDatabasesBuilder,
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server_abstractions import render_plain_text
+from qodalis_server_audit import InMemoryAuditStore
+from qodalis_server_databases import (
+    QdMigration,
+    QdMigrationDatabaseOptions,
+    QdDatabasesBuilder,
     sqlite_connection,
 )
-from qodalis_cli_users import CliUsersBuilder
+from qodalis_server_users import QdUsersBuilder
 
-API = "/api/v1/qcli/databases"
-MCP = "/api/qcli/mcp"
+API = "/api/v1/qd/databases"
+MCP = "/api/qd/mcp"
 ROOT_PASS = "rootpass1"
 
 MIGRATIONS = [
-    CliMigration("1", "create notes", 'CREATE TABLE "Notes" ("Id" INTEGER PRIMARY KEY)', 'DROP TABLE "Notes"'),
-    CliMigration("2", "create tags", 'CREATE TABLE "Tags" ("Id" INTEGER PRIMARY KEY)', 'DROP TABLE "Tags"'),
+    QdMigration("1", "create notes", 'CREATE TABLE "Notes" ("Id" INTEGER PRIMARY KEY)', 'DROP TABLE "Notes"'),
+    QdMigration("2", "create tags", 'CREATE TABLE "Tags" ("Id" INTEGER PRIMARY KEY)', 'DROP TABLE "Tags"'),
 ]
 
 
-def _server(apply_on_startup: bool = False, migrations: list[CliMigration] | None = None, mcp: bool = False):
+def _server(apply_on_startup: bool = False, migrations: list[QdMigration] | None = None, mcp: bool = False):
     db = sqlite3.connect(":memory:", check_same_thread=False)
-    result = create_cli_server(CliServerOptions(mcp=True if mcp else None))
+    result = create_qd_server(QdServerOptions(mcp=True if mcp else None))
     audit = InMemoryAuditStore()
     plugin = (
-        CliDatabasesBuilder()
-        .add_database("main", CliMigrationDatabaseOptions(sqlite_connection(db), apply_on_startup=apply_on_startup))
+        QdDatabasesBuilder()
+        .add_database("main", QdMigrationDatabaseOptions(sqlite_connection(db), apply_on_startup=apply_on_startup))
         .add_migrations("main", "app", migrations if migrations is not None else MIGRATIONS)
         .set_audit_store(audit)
         .build()
@@ -69,7 +69,7 @@ def _execute(client: TestClient, line: str, headers: dict[str, str] | None = Non
         else:
             positionals.append(w)
         i += 1
-    res = client.post("/api/v1/qcli/execute", headers=headers or {}, json={
+    res = client.post("/api/v1/qd/execute", headers=headers or {}, json={
         "command": line.split()[0], "chainCommands": chain, "value": " ".join(positionals) or None,
         "positionals": positionals, "args": args, "rawCommand": line,
     })
@@ -123,7 +123,7 @@ def test_brings_its_commands_permissions_and_installed_plugin_entry():
     result.mount_plugin(plugin)
     names = [p.name for p in result.builder.permissions.all()]
     assert "databases:read" in names and "databases:migrate" in names
-    assert "qodalis-cli-server-plugin-databases" in [p.id for p in result.builder.installed_plugins]
+    assert "qodalis-server-plugin-databases" in [p.id for p in result.builder.installed_plugins]
     with TestClient(result.app) as c:
         assert _execute(c, "databases") == "\n".join([
             "Name | Dialect | Size | Applied | Pending | Problems | Error",
@@ -145,18 +145,18 @@ def test_brings_its_commands_permissions_and_installed_plugin_entry():
 
 def test_on_a_protected_server_reading_needs_read_and_migrating_needs_migrate():
     result, plugin, _ = _server()
-    users = CliUsersBuilder().set_default_admin_password(ROOT_PASS).set_rate_limit(1000).build()
+    users = QdUsersBuilder().set_default_admin_password(ROOT_PASS).set_rate_limit(1000).build()
     result.mount_plugin(users)
     result.mount_plugin(plugin)
     with TestClient(result.app) as c:
         def login(name: str, password: str) -> dict[str, str]:
-            res = c.post("/api/v1/qcli/sessions", json={"username": name, "password": password})
+            res = c.post("/api/v1/qd/sessions", json={"username": name, "password": password})
             assert res.status_code == 201, res.text
             return {"Authorization": f"Bearer {res.json()['token']}"}
 
         root = login("root", ROOT_PASS)
-        assert c.post("/api/v1/qcli/groups", headers=root, json={"name": "viewers", "permissions": ["databases:read"]}).status_code == 201
-        assert c.post("/api/v1/qcli/users", headers=root, json={
+        assert c.post("/api/v1/qd/groups", headers=root, json={"name": "viewers", "permissions": ["databases:read"]}).status_code == 201
+        assert c.post("/api/v1/qd/users", headers=root, json={
             "name": "viewer", "email": "v@example.com", "password": "viewer-pass-123", "groups": ["viewers", "users"],
         }).status_code == 201
         viewer = login("viewer", "viewer-pass-123")
@@ -218,17 +218,17 @@ async def test_applies_on_startup_and_stops_with_the_failing_migration():
     runs = await ok.apply_on_startup()
     assert [(r.trigger, len(r.applied)) for r in runs] == [("startup", 2)]
 
-    _, bad, _ = _server(apply_on_startup=True, migrations=[CliMigration("1", "broken", "CREATE TABLE")])
+    _, bad, _ = _server(apply_on_startup=True, migrations=[QdMigration("1", "broken", "CREATE TABLE")])
     with pytest.raises(RuntimeError, match=r"migrations of main failed: app:1 broken: "):
         await bad.apply_on_startup()
 
 
 def test_route_permissions_must_be_under_the_plugin_prefix():
     result, plugin, _ = _server()
-    from qodalis_cli_server_abstractions import CliRoutePermission
+    from qodalis_server_abstractions import QdRoutePermission
 
-    plugin.route_permissions = [CliRoutePermission("/api/v1/qcli/users", "databases:read")]
-    with pytest.raises(ValueError, match="invalid route permission: /api/v1/qcli/users"):
+    plugin.route_permissions = [QdRoutePermission("/api/v1/qd/users", "databases:read")]
+    with pytest.raises(ValueError, match="invalid route permission: /api/v1/qd/users"):
         result.mount_plugin(plugin)
 
 
@@ -236,12 +236,12 @@ def test_serves_the_dashboards_databases_page_to_anyone_and_registers_it(tmp_pat
     (tmp_path / "extension.js").write_text("export default {};")
     (tmp_path / "extension.css").write_text(".x{}")
     db = sqlite3.connect(":memory:", check_same_thread=False)
-    result = create_cli_server(CliServerOptions())
-    users = CliUsersBuilder().set_default_admin_password(ROOT_PASS).set_rate_limit(1000).build()
+    result = create_qd_server(QdServerOptions())
+    users = QdUsersBuilder().set_default_admin_password(ROOT_PASS).set_rate_limit(1000).build()
     result.mount_plugin(users)
     plugin = (
-        CliDatabasesBuilder()
-        .add_database("main", CliMigrationDatabaseOptions(sqlite_connection(db)))
+        QdDatabasesBuilder()
+        .add_database("main", QdMigrationDatabaseOptions(sqlite_connection(db)))
         .set_console_dir(str(tmp_path))
         .build()
     )
@@ -250,16 +250,16 @@ def test_serves_the_dashboards_databases_page_to_anyone_and_registers_it(tmp_pat
     extension = next(e for e in result.builder.console_extensions if e.id == "databases")
     assert (extension.title, extension.group, extension.permission, extension.icon) == ("Databases", "data", "databases:read", "🗄️")
     assert extension.titles["ro"] == "Baze de date"
-    assert re.fullmatch(r"/qcli/databases/extension\.js\?v=[0-9a-f]{12}", extension.entry)
+    assert re.fullmatch(r"/qd/databases/extension\.js\?v=[0-9a-f]{12}", extension.entry)
     with TestClient(result.app) as c:
-        js = c.get("/qcli/databases/extension.js")
+        js = c.get("/qd/databases/extension.js")
         assert js.status_code == 200
         assert js.text == "export default {};"
         assert js.headers["cache-control"] == "no-cache"
         assert c.get(API).status_code == 401
 
     assert extension.widgets == ("overview",)
-    assert CliDatabasesBuilder().set_console_dir(False).build().console_pages == []
+    assert QdDatabasesBuilder().set_console_dir(False).build().console_pages == []
 
 
 async def test_drain_waits_for_a_statement_on_the_sqlite_thread_before_the_connection_may_be_closed():

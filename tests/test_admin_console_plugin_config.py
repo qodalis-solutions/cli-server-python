@@ -18,14 +18,14 @@ from urllib.parse import quote
 
 import pytest
 
-from qodalis_cli import CliServerConfigOptions
-from qodalis_cli_admin.services.console_plugin_config import ConsolePluginsConfigProvider
-from qodalis_cli_admin import (
+from qodalis_server import QdServerConfigOptions
+from qodalis_server_admin.services.console_plugin_config import ConsolePluginsConfigProvider
+from qodalis_server_admin import (
     CONSOLE_PLUGIN_CONFIG_MAX_ENTRIES,
     parse_console_plugin_config,
     validate_console_plugin_config_values,
 )
-from qodalis_cli_server_abstractions.config import InMemoryConfigStore, JsonFileConfigStore
+from qodalis_server_abstractions.config import InMemoryConfigStore, JsonFileConfigStore
 
 from .command_helpers import V1
 from .held_config_store import HeldStore, until
@@ -237,7 +237,7 @@ def test_a_plugin_without_settings_gets_no_section_and_its_config_is_empty(start
     assert values_of(h) == {"values": {}, "version": None}
     assert "config" not in saved_plugins(h)[0]
     # the settings were looked up in the version record: the details had none
-    assert f"{MARKET}/api/v1/qcli/marketplace/plugins/{quote(TICKETS, safe='')}/versions/1.0.0?kind=dashboard" in net.calls
+    assert f"{MARKET}/api/v1/qd/marketplace/plugins/{quote(TICKETS, safe='')}/versions/1.0.0?kind=dashboard" in net.calls
 
 
 def test_get_installed_config_404_not_installed_400_invalid_name_401_signed_out(start):
@@ -285,7 +285,7 @@ def test_applies_valid_values_given_with_the_install_stored_audited_config_chang
 def test_refuses_invalid_values_with_400_per_key_before_anything_is_downloaded_or_stored(start):
     net = FakeNet()
     publish_tickets(net)
-    net.publish("@acme/cli-dashboard-plain", [{"version": "1.0.0"}])
+    net.publish("@acme/console-plugin-plain", [{"version": "1.0.0"}])
     h = start(net=net)
     events = config_events(h)
     res = h.post({"name": TICKETS, "config": {"refreshSeconds": 1, "columns": "name", "mode": "huge", "nope": True}})
@@ -302,7 +302,7 @@ def test_refuses_invalid_values_with_400_per_key_before_anything_is_downloaded_o
         assert bad.status_code == 400
         assert bad.json() == {"error": "config must be an object"}
     # values for a plugin without settings
-    plain = h.post({"name": "@acme/cli-dashboard-plain", "config": {"a": 1}})
+    plain = h.post({"name": "@acme/console-plugin-plain", "config": {"a": 1}})
     assert plain.status_code == 400
     assert plain.json()["errors"] == {"a": "unknown setting"}
 
@@ -315,39 +315,39 @@ def test_refuses_invalid_values_with_400_per_key_before_anything_is_downloaded_o
 
 def test_a_secret_entry_or_a_malformed_config_from_the_marketplace_installs_without_settings_with_a_warning(start):
     net = FakeNet()
-    net.publish("@acme/cli-dashboard-secret", [{
+    net.publish("@acme/console-plugin-secret", [{
         "version": "1.0.0",
         "config": {"entries": [{"key": "token", "type": "secret"}, {"key": "ok", "type": "string", "default": "x"}]},
     }])
-    net.publish("@acme/cli-dashboard-broken", [{
+    net.publish("@acme/console-plugin-broken", [{
         "version": "2.0.0", "config": {"entries": [{"key": "n", "type": "number", "default": 1, "validation": {"min": 5}}]},
     }])
-    net.publish("@acme/cli-dashboard-junk", [{"version": "3.0.0", "config": "junk"}])
+    net.publish("@acme/console-plugin-junk", [{"version": "3.0.0", "config": "junk"}])
     h = start(net=net)
 
-    secret = h.post({"name": "@acme/cli-dashboard-secret"})
+    secret = h.post({"name": "@acme/console-plugin-secret"})
     assert secret.status_code == 201
     assert secret.json()["hasConfig"] is False
     assert secret.json()["warnings"] == [
-        "the settings of @acme/cli-dashboard-secret@1.0.0 are invalid and were ignored: "
+        "the settings of @acme/console-plugin-secret@1.0.0 are invalid and were ignored: "
         "token: secret settings are not allowed (a Console plugin runs in the browser)",
     ]
-    assert h.post({"name": "@acme/cli-dashboard-broken"}).json()["warnings"] == [
-        "the settings of @acme/cli-dashboard-broken@2.0.0 are invalid and were ignored: n: the default must be at least 5",
+    assert h.post({"name": "@acme/console-plugin-broken"}).json()["warnings"] == [
+        "the settings of @acme/console-plugin-broken@2.0.0 are invalid and were ignored: n: the default must be at least 5",
     ]
-    assert h.post({"name": "@acme/cli-dashboard-junk"}).json()["warnings"] == [
-        "the settings of @acme/cli-dashboard-junk@3.0.0 are invalid and were ignored: config must be an object",
+    assert h.post({"name": "@acme/console-plugin-junk"}).json()["warnings"] == [
+        "the settings of @acme/console-plugin-junk@3.0.0 are invalid and were ignored: config must be an object",
     ]
     assert sections(h) == []
     assert all("config" not in p for p in saved_plugins(h))
-    assert h.get(f"{BASE}/installed/@acme/cli-dashboard-secret/config").json() == {"values": {}, "version": None}
+    assert h.get(f"{BASE}/installed/@acme/console-plugin-secret/config").json() == {"values": {}, "version": None}
 
 
 def test_values_given_for_a_refused_config_are_unknown_settings(start):
     net = FakeNet()
-    net.publish("@acme/cli-dashboard-secret", [{"version": "1.0.0", "config": {"entries": [{"key": "token", "type": "secret"}]}}])
+    net.publish("@acme/console-plugin-secret", [{"version": "1.0.0", "config": {"entries": [{"key": "token", "type": "secret"}]}}])
     h = start(net=net)
-    res = h.post({"name": "@acme/cli-dashboard-secret", "config": {"token": "abc"}})
+    res = h.post({"name": "@acme/console-plugin-secret", "config": {"token": "abc"}})
     assert res.status_code == 400
     assert res.json() == {"error": "validation failed", "errors": {"token": "unknown setting"}}
     assert cdn_calls(net) == []
@@ -450,7 +450,7 @@ def test_removing_a_plugin_deletes_its_section_and_stored_values_installed_again
     net = FakeNet()
     publish_tickets(net)
     store = InMemoryConfigStore()
-    h = start(net=net, config=CliServerConfigOptions(stores={"console-plugins": store}))
+    h = start(net=net, config=QdServerConfigOptions(stores={"console-plugins": store}))
     assert h.post({"name": TICKETS, "config": {"refreshSeconds": 60, "mode": "full"}}).status_code == 201
     assert asyncio.run(store.read("console-plugins", "tickets")).values == {"refreshSeconds": 60, "mode": "full"}
     events = config_events(h)
@@ -475,7 +475,7 @@ def test_values_left_in_the_store_from_an_earlier_install_of_the_page_are_cleare
     publish_tickets(net)
     store = InMemoryConfigStore()
     asyncio.run(store.write("console-plugins", "tickets", {"mode": "full", "stale": 1}))
-    h = start(net=net, config=CliServerConfigOptions(stores={"console-plugins": store}))
+    h = start(net=net, config=QdServerConfigOptions(stores={"console-plugins": store}))
     assert h.post({"name": TICKETS, "config": {"refreshSeconds": 10}}).status_code == 201
     assert asyncio.run(store.read("console-plugins", "tickets")).values == {"refreshSeconds": 10}
 
@@ -487,15 +487,15 @@ def test_re_creates_the_sections_from_installed_json_after_a_restart_offline_wit
     net = FakeNet()
     publish_tickets(net)
     directory = str(tmp_path / "plugins")
-    file = str(tmp_path / "qcli-config.json")
-    h1 = start(net=net, dir=directory, config=CliServerConfigOptions(stores={"console-plugins": JsonFileConfigStore(file)}))
+    file = str(tmp_path / "qd-config.json")
+    h1 = start(net=net, dir=directory, config=QdServerConfigOptions(stores={"console-plugins": JsonFileConfigStore(file)}))
     assert h1.post({"name": TICKETS, "config": {"refreshSeconds": 120}}).status_code == 201
     with open(file, encoding="utf-8") as f:
         assert json.load(f)["console-plugins"]["tickets"] == {"values": {"refreshSeconds": 120}, "version": 1}
 
     offline = FakeNet()
     offline.marketplace_down = True
-    h2 = start(net=offline, dir=directory, config=CliServerConfigOptions(stores={"console-plugins": JsonFileConfigStore(file)}))
+    h2 = start(net=offline, dir=directory, config=QdServerConfigOptions(stores={"console-plugins": JsonFileConfigStore(file)}))
     provider = h2.get(f"{CONFIG}/console-plugins").json()
     assert (provider["store"]["kind"], provider["store"]["persistent"]) == ("file", True)
     assert [(s["id"], s["title"], s["version"]) for s in provider["sections"]] == [("tickets", "Tickets", "1")]
@@ -528,14 +528,14 @@ def test_the_providers_store_the_hosts_store_for_dashboard_plugins_else_the_defa
     publish_tickets(net)
     own = InMemoryConfigStore()
     fallback = InMemoryConfigStore()
-    with_own = start(net=net, config=CliServerConfigOptions(store=fallback, stores={"console-plugins": own}))
+    with_own = start(net=net, config=QdServerConfigOptions(store=fallback, stores={"console-plugins": own}))
     assert with_own.result.builder.config_registry.store_of("console-plugins") is own
     assert with_own.post({"name": TICKETS, "config": {"mode": "full"}}).status_code == 201
     assert asyncio.run(own.read("console-plugins", "tickets")).values == {"mode": "full"}
     assert asyncio.run(fallback.read("console-plugins", "tickets")).version == 0
 
     default_store = InMemoryConfigStore()
-    with_default = start(net=net, config=CliServerConfigOptions(store=default_store))
+    with_default = start(net=net, config=QdServerConfigOptions(store=default_store))
     assert with_default.result.builder.config_registry.store_of("console-plugins") is default_store
     assert with_default.post({"name": TICKETS, "config": {"mode": "full"}}).status_code == 201
     assert asyncio.run(default_store.read("console-plugins", "tickets")).values == {"mode": "full"}
@@ -618,7 +618,7 @@ def test_patch_config_dashboard_plugins_400_per_key_409_on_a_stale_version(start
 # --------------------------------------------------------------------------- permissions on a protected server
 
 
-def test_values_need_admin_access_changes_config_write_install_time_values_dashboard_install(start):
+def test_values_need_admin_access_changes_config_write_install_time_values_console_install(start):
     h = start(users={
         "viewer": ["admin:access"],
         "reader": ["admin:access", "config:read"],
@@ -656,7 +656,7 @@ def test_values_need_admin_access_changes_config_write_install_time_values_dashb
     assert h.put(TICKETS, {"config": {"mode": "compact"}}, "installer").status_code == 200
 
 
-def test_the_command_install_and_update_config_need_dashboard_install_info_admin_access(start):
+def test_the_command_install_and_update_config_need_console_install_info_admin_access(start):
     h = start(users={
         "viewer": ["admin:access", "commands:execute"],
         "installer": ["admin:access", "commands:execute", "console:install"],
@@ -676,7 +676,7 @@ def test_the_command_install_and_update_config_need_dashboard_install_info_admin
 def test_install_config_applied_per_key_errors_listed_a_bad_config_refused(start):
     net = FakeNet()
     publish_tickets(net)
-    net.publish("@acme/cli-dashboard-secret", [{"version": "1.0.0", "config": {"entries": [{"key": "token", "type": "secret"}]}}])
+    net.publish("@acme/console-plugin-secret", [{"version": "1.0.0", "config": {"entries": [{"key": "token", "type": "secret"}]}}])
     h = start(net=net, anonymous_admin=True)
 
     def run(line: str) -> str:
@@ -700,25 +700,25 @@ def test_install_config_applied_per_key_errors_listed_a_bad_config_refused(start
     ])
     assert values_of(h)["values"] == {"refreshSeconds": 60, "columns": ["id"], "mode": "compact"}
 
-    assert run("admin console install @acme/cli-dashboard-secret") == "\n".join([
-        'Installed @acme/cli-dashboard-secret@1.0.0: the Console page "cli-dashboard-secret" (/x/secret).',
-        "Warning: the settings of @acme/cli-dashboard-secret@1.0.0 are invalid and were ignored: "
+    assert run("admin console install @acme/console-plugin-secret") == "\n".join([
+        'Installed @acme/console-plugin-secret@1.0.0: the Console page "console-plugin-secret" (/x/secret).',
+        "Warning: the settings of @acme/console-plugin-secret@1.0.0 are invalid and were ignored: "
         "token: secret settings are not allowed (a Console plugin runs in the browser)",
-        "Info: admin console info @acme/cli-dashboard-secret",
+        "Info: admin console info @acme/console-plugin-secret",
     ])
 
 
 def test_info_the_page_files_and_settings_with_their_values_defaults_and_rules(start):
     net = FakeNet()
     publish_tickets(net)
-    net.publish("@acme/cli-dashboard-plain", [{"version": "1.0.0", "css": None}])
+    net.publish("@acme/console-plugin-plain", [{"version": "1.0.0", "css": None}])
     h = start(net=net, anonymous_admin=True)
 
     def run(line: str) -> str:
         return h.run(line).plain
 
     run(f"admin console install {TICKETS} --config '{{\"refreshSeconds\":60}}'")
-    run("admin console install @acme/cli-dashboard-plain")
+    run("admin console install @acme/console-plugin-plain")
 
     info = run(f"admin console info {TICKETS}").split("\n")
     assert info[0] == f"{TICKETS}@1.0.0"
@@ -737,7 +737,7 @@ def test_info_the_page_files_and_settings_with_their_values_defaults_and_rules(s
         f"Update: admin console update {TICKETS}",
         f"Remove: admin console remove {TICKETS}",
     ]
-    plain = run("admin console info @acme/cli-dashboard-plain").split("\n")
+    plain = run("admin console info @acme/console-plugin-plain").split("\n")
     assert re.fullmatch(r"Files: extension\.js \(\d+ bytes\)", plain[4])
     assert plain[5] == "Settings: none"
 

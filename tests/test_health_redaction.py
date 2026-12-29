@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from qodalis_cli_server_abstractions import CliServiceHealth, redact_url, redact_urls_in_text
+from qodalis_server_abstractions import QdServiceHealth, redact_url, redact_urls_in_text
 
 VECTORS = json.loads((Path(__file__).parent / "fixtures" / "2026-12-26-health-redaction-vectors.json").read_text(encoding="utf-8"))
 
@@ -38,7 +38,7 @@ def leaks(text) -> bool:
 
 
 def test_the_health_list_shows_no_credentials_in_a_description_or_a_last_error_whoever_registered_or_reported_them():
-    health = CliServiceHealth()
+    health = QdServiceHealth()
     health.register("x", "X", f"reads {SECRET_URL}")
     health.report_failure("x", RuntimeError(f"GET {SECRET_URL} failed with 500"))
     entry = health.state()[0]
@@ -51,20 +51,20 @@ def test_the_health_list_shows_no_credentials_in_a_description_or_a_last_error_w
 
 
 def test_a_description_that_is_not_a_url_is_untouched():
-    health = CliServiceHealth()
+    health = QdServiceHealth()
     health.register("w", "Weather", "Open-Meteo")
     assert health.state()[0]["description"] == "Open-Meteo"
 
 
 def test_the_admin_plugin_lists_the_plugin_store_and_the_pypi_registry_without_the_credentials_of_the_configured_urls(tmp_path):
-    from qodalis_cli import create_cli_server
-    from qodalis_cli_admin import AdminBuildDeps, CliAdminBuilder
+    from qodalis_server import create_qd_server
+    from qodalis_server_admin import AdminBuildDeps, QdAdminBuilder
 
     async def fetch(*_a, **_k):
         raise RuntimeError("not reached")
 
-    result = create_cli_server()
-    admin = CliAdminBuilder().set_credentials("admin", "pass").set_jwt_secret("secret-for-redaction-tests-xxxxxxxx").set_marketplace(
+    result = create_qd_server()
+    admin = QdAdminBuilder().set_credentials("admin", "pass").set_jwt_secret("secret-for-redaction-tests-xxxxxxxx").set_marketplace(
         {"url": SECRET_URL, "dir": str(tmp_path), "fetch": fetch, "pypi_url": "https://u:hunter2@pypi.test/simple?token=s3cr3t"},
     ).build(AdminBuildDeps(registry=result.registry, event_socket_manager=result.event_socket_manager, builder=result.builder))
     admin.log_buffer.uninstall_handler()

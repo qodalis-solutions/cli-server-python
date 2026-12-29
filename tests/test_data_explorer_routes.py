@@ -1,5 +1,5 @@
 """The data explorer workbench routes (objects, describe, browse, count, execute, explain, cancel, export) and MCP
-tools, over ``create_cli_server`` with the users plugin: a fake provider that implements every optional method and the
+tools, over ``create_qd_server`` with the users plugin: a fake provider that implements every optional method and the
 real SQLite provider on a temp file (spec: web-cli docs/superpowers/specs/2026-12-26-data-explorer-workbench-design.md).
 A port of the Node reference's data-explorer-routes tests."""
 
@@ -20,10 +20,10 @@ from fastapi.testclient import TestClient
 
 from .data_explorer_fakes import opts as base_opts
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli_data_explorer.data_explorer_export import DataExplorerExportWriter
-from qodalis_cli_data_explorer_sql import SqlDataExplorerProvider
-from qodalis_cli_server_abstractions import (
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server_data_explorer.data_explorer_export import DataExplorerExportWriter
+from qodalis_server_data_explorer_sql import SqlDataExplorerProvider
+from qodalis_server_abstractions import (
     DataExplorerBrowseResult,
     DataExplorerField,
     DataExplorerIndex,
@@ -40,12 +40,12 @@ from qodalis_cli_server_abstractions import (
     DataExplorerSchemaTable,
     IDataExplorerProvider,
 )
-from qodalis_cli_server_abstractions import DataExplorerLanguage as L
-from qodalis_cli_users import CliUsersBuilder
+from qodalis_server_abstractions import DataExplorerLanguage as L
+from qodalis_server_users import QdUsersBuilder
 
-V1 = "/api/v1/qcli"
-DE = "/api/qcli/data-explorer"
-MCP = "/api/qcli/mcp"
+V1 = "/api/v1/qd"
+DE = "/api/qd/data-explorer"
+MCP = "/api/qd/mcp"
 ROOT_PASS = "rootpass1"
 
 
@@ -313,7 +313,7 @@ async def until(condition: Callable[[], bool], seconds: float = 5) -> None:
 
 @pytest.fixture(scope="module")
 def server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Server]:
-    directory = tmp_path_factory.mktemp("qcli-dx-routes")
+    directory = tmp_path_factory.mktemp("qd-dx-routes")
     file = str(directory / "data.db")
     db = sqlite3.connect(file)
     db.executescript(
@@ -334,8 +334,8 @@ def server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Server]:
         b.add_data_explorer_provider(FakeProvider(), opts(name="limited", rate_limit=DataExplorerRateLimit(max_queries=2, window_seconds=60)))
         b.add_data_explorer_provider(lite, opts(name="lite", description="SQLite"))
 
-    result = create_cli_server(CliServerOptions(configure=configure, mcp=True, data_dir=str(directory / "data")))
-    result.mount_plugin(CliUsersBuilder().set_default_admin_password(ROOT_PASS).set_rate_limit(10_000).set_protect_server(True).build())
+    result = create_qd_server(QdServerOptions(configure=configure, mcp=True, data_dir=str(directory / "data")))
+    result.mount_plugin(QdUsersBuilder().set_default_admin_password(ROOT_PASS).set_rate_limit(10_000).set_protect_server(True).build())
     with TestClient(result.app) as client:
         def login(name: str, password: str) -> str:
             res = client.post(V1 + "/sessions", json={"username": name, "password": password})
@@ -800,7 +800,7 @@ class TestExport:
         assert csv.status_code == 200
         assert csv.headers["content-type"] == "text/csv; charset=utf-8"
         assert re.fullmatch(r'attachment; filename="full-\d{8}-\d{6}\.csv"', csv.headers["content-disposition"])
-        assert csv.headers["x-qcli-export-max-rows"] == "100000"
+        assert csv.headers["x-qd-export-max-rows"] == "100000"
         assert csv.headers["cache-control"] == "no-store"
         as_json = server.download({"source": "full", "query": "SELECT 1", "format": "json"})
         assert as_json.status_code == 200
@@ -811,7 +811,7 @@ class TestExport:
         assert nd.headers["content-type"] == "application/x-ndjson"
         assert nd.headers["content-disposition"].endswith('.ndjson"')
         capped = server.download({"source": "capped", "query": "SELECT 1", "format": "csv"})
-        assert capped.status_code == 200 and capped.headers["x-qcli-export-max-rows"] == "5"
+        assert capped.status_code == 200 and capped.headers["x-qd-export-max-rows"] == "5"
         odd = server.download({"source": "we ird;x", "query": "SELECT 1", "format": "csv"})
         assert odd.status_code == 200
         assert re.fullmatch(r'attachment; filename="weirdx-\d{8}-\d{6}\.csv"', odd.headers["content-disposition"])

@@ -1,5 +1,5 @@
 """Deletes on a store that is not shared are announced (contract 35.3): with a memory store and an event transport shared between copies, an explicit
-delete, tag invalidation or clear publishes ``cache:invalidated`` and the other copies apply it.  Ported from cli-server-node ``cache-announce.test.ts``."""
+delete, tag invalidation or clear publishes ``cache:invalidated`` and the other copies apply it.  Ported from server-node ``cache-announce.test.ts``."""
 
 from __future__ import annotations
 
@@ -14,19 +14,19 @@ from types import SimpleNamespace
 
 import pytest
 
-from qodalis_cli.cache import CliCache
-from qodalis_cli.events import CliEventCatalog
-from qodalis_cli.events.core_declarations import CORE_EVENT_DECLARATIONS
-from qodalis_cli.services.cli_event_bus import CliEventBus
-from qodalis_cli_admin.services.store_list_cache import StoreListCache
-from qodalis_cli_cache_redis import HybridCacheStore
-from qodalis_cli_data_explorer import DataExplorerRegistry
-from qodalis_cli_data_explorer.data_explorer_registry import DataExplorerRegistryEntry
-from qodalis_cli_databases import sqlite_connection
-from qodalis_cli_events_database import DatabaseEventTransport
-from qodalis_cli_server_abstractions import DataExplorerProviderOptions
-from qodalis_cli_server_abstractions.cache import CACHE_MISS, CliCacheOptions, MemoryCacheStore
-from qodalis_cli_server_abstractions.data_explorer_types import DataExplorerSchemaResult, DataExplorerSchemaTable
+from qodalis_server.cache import QdCache
+from qodalis_server.events import QdEventCatalog
+from qodalis_server.events.core_declarations import CORE_EVENT_DECLARATIONS
+from qodalis_server.services.qd_event_bus import QdEventBus
+from qodalis_server_admin.services.store_list_cache import StoreListCache
+from qodalis_server_cache_redis import HybridCacheStore
+from qodalis_server_data_explorer import DataExplorerRegistry
+from qodalis_server_data_explorer.data_explorer_registry import DataExplorerRegistryEntry
+from qodalis_server_databases import sqlite_connection
+from qodalis_server_events_database import DatabaseEventTransport
+from qodalis_server_abstractions import DataExplorerProviderOptions
+from qodalis_server_abstractions.cache import CACHE_MISS, QdCacheOptions, MemoryCacheStore
+from qodalis_server_abstractions.data_explorer_types import DataExplorerSchemaResult, DataExplorerSchemaTable
 
 from .cache_copies_helpers import open_copy, until
 from .events_copies_helpers import Hub, HubTransport
@@ -34,7 +34,7 @@ from .test_events_database import FAST
 
 
 class Copy:
-    def __init__(self, cache: CliCache, bus: CliEventBus) -> None:
+    def __init__(self, cache: QdCache, bus: QdEventBus) -> None:
         self.cache, self.bus = cache, bus
         self.published: list[dict] = []
         bus.subscribe("cache:invalidated", lambda e: self.published.append(e.data))
@@ -62,7 +62,7 @@ async def stack():
 
 async def rig(stack: contextlib.AsyncExitStack, shared: bool = True):
     """Two copies of the cache over the database transport (two SQLite handles on one file), each with its own memory store."""
-    directory = tempfile.mkdtemp(prefix="qcli-cache-announce-")
+    directory = tempfile.mkdtemp(prefix="qd-cache-announce-")
     path = os.path.join(directory, "events.db")
     first = sqlite3.connect(path, check_same_thread=False, timeout=10)
     first.execute("PRAGMA journal_mode = WAL")
@@ -82,13 +82,13 @@ async def rig(stack: contextlib.AsyncExitStack, shared: bool = True):
     copies = []
     for connection, name in ((first, "copy-a"), (second, "copy-b")):
         adapters[name] = sqlite_connection(connection)
-        transport = DatabaseEventTransport(adapters[name], table_prefix="Qcli", **FAST)
+        transport = DatabaseEventTransport(adapters[name], table_prefix="Qd", **FAST)
         await transport.ready()
-        catalog = CliEventCatalog()
+        catalog = QdEventCatalog()
         catalog.add("core", CORE_EVENT_DECLARATIONS)
-        bus = CliEventBus(catalog=lambda c=catalog: c, instance_id=name, transport=transport)
+        bus = QdEventBus(catalog=lambda c=catalog: c, instance_id=name, transport=transport)
         await bus.start()
-        cache = CliCache(MemoryCacheStore())
+        cache = QdCache(MemoryCacheStore())
         await cache.start(name, bus.system_view("cache"), transport_shared=lambda: shared)
         copy = Copy(cache, bus)
         stack.push_async_callback(bus.stop)
@@ -116,7 +116,7 @@ async def test_a_delete_on_a_removes_the_key_on_b_a_published_one_event_and_did_
 
 async def test_a_tag_invalidation_and_a_namespace_clear_reach_the_other_copy(stack):
     a, b = await rig(stack)
-    await b.cache.set("x:1", 1, CliCacheOptions(tags=["x:t"]))
+    await b.cache.set("x:1", 1, QdCacheOptions(tags=["x:t"]))
     await b.cache.set("x:2", 2)
     await b.cache.set("y:1", 3)
     await a.cache.delete_by_tag("x:t")
@@ -132,8 +132,8 @@ async def test_a_follow_up_delete_of_invalidate_on_is_not_announced_again_every_
     a, b = await rig(stack)
     a.cache.invalidate_on("config:changed", lambda e: ["t"])
     b.cache.invalidate_on("config:changed", lambda e: ["t"])
-    await a.cache.set("t", 1, CliCacheOptions(tags=["t"]))
-    await b.cache.set("t", 1, CliCacheOptions(tags=["t"]))
+    await a.cache.set("t", 1, QdCacheOptions(tags=["t"]))
+    await b.cache.set("t", 1, QdCacheOptions(tags=["t"]))
     await a.bus.publish("config:changed", {"provider": "p", "section": "s", "keys": []})
     await until(lambda: _both_gone(a, b))
     await settle([a, b])
@@ -219,9 +219,9 @@ async def test_one_delete_on_a_hybrid_store_publishes_one_cache_invalidated_the_
     hub, redis = Hub(), FakeRedis()
     copies = []
     for name in ("a", "b"):
-        bus = CliEventBus(instance_id=name, transport=HubTransport(hub))
+        bus = QdEventBus(instance_id=name, transport=HubTransport(hub))
         await bus.start()
-        cache = CliCache(HybridCacheStore(redis, MemoryCacheStore(max_entries=100)))
+        cache = QdCache(HybridCacheStore(redis, MemoryCacheStore(max_entries=100)))
         await cache.start(name, bus.system_view("cache"), transport_shared=lambda: True)
         stack.push_async_callback(bus.stop)
         stack.push_async_callback(cache.stop)
@@ -262,10 +262,10 @@ async def broken_cache(stack, shared: bool = True):
     clock = {"now": 1_000_000.0}
     warnings: list[str] = []
     transport = HubTransport(Hub())
-    bus = CliEventBus(instance_id="copy-a", transport=transport)
+    bus = QdEventBus(instance_id="copy-a", transport=transport)
     await bus.start()
     stack.push_async_callback(bus.stop)
-    cache = CliCache(MemoryCacheStore(), now=lambda: clock["now"], warn=warnings.append)
+    cache = QdCache(MemoryCacheStore(), now=lambda: clock["now"], warn=warnings.append)
     await cache.start("copy-a", bus.system_view("cache"), transport_shared=lambda: shared)
     stack.push_async_callback(cache.stop)
     return cache, warnings, clock, transport, bus
@@ -347,7 +347,7 @@ class SharedAnnouncingStore(MemoryCacheStore):
 
 async def test_a_store_swapped_to_a_shared_one_while_the_copies_run_stops_listening_so_one_delete_is_not_echoed_forever():
     bus = SwapBus()
-    a, b = CliCache(MemoryCacheStore()), CliCache(MemoryCacheStore())
+    a, b = QdCache(MemoryCacheStore()), QdCache(MemoryCacheStore())
     await a.start("A", bus, transport_shared=lambda: True)
     await b.start("B", bus, transport_shared=lambda: True)
     assert len(bus.subs) == 2
@@ -364,7 +364,7 @@ async def test_a_store_swapped_to_a_shared_one_while_the_copies_run_stops_listen
 
 async def test_a_store_swap_that_keeps_announcing_subscribes_once():
     bus = SwapBus()
-    a = CliCache(MemoryCacheStore())
+    a = QdCache(MemoryCacheStore())
     await a.start("A", bus, transport_shared=lambda: True)
     a.use_store(MemoryCacheStore())
     a.use_store(MemoryCacheStore())
@@ -374,7 +374,7 @@ async def test_a_store_swap_that_keeps_announcing_subscribes_once():
 
 def test_the_second_positional_argument_of_namespace_is_private_as_the_documented_protocol_says():
     """Review 8, finding 6: it was ``owner``, so ``cache.namespace("secrets", True)`` silently made a namespace that is not private."""
-    cache = CliCache(MemoryCacheStore())
+    cache = QdCache(MemoryCacheStore())
     cache.namespace("secrets", True)
     assert cache.is_private("secrets:k")
     cache.namespace("plain")

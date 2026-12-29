@@ -6,17 +6,17 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.testclient import WebSocketDenialResponse
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli.hosts import hostname_of, is_loopback_or_ip_host, parse_allowed_hosts
-from qodalis_cli_users import CliUsersBuilder
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server.hosts import hostname_of, is_loopback_or_ip_host, parse_allowed_hosts
+from qodalis_server_users import QdUsersBuilder
 
-V1 = "/api/v1/qcli"
+V1 = "/api/v1/qd"
 
 
 @pytest.fixture(autouse=True)
 def no_listed_hosts(monkeypatch):
     # The suite lists ``testserver`` for every server (tests/conftest.py); these tests name their own hosts
-    monkeypatch.delenv("QCLI_ALLOWED_HOSTS", raising=False)
+    monkeypatch.delenv("QD_ALLOWED_HOSTS", raising=False)
 
 
 def status_of(client: TestClient, host: str) -> int:
@@ -45,7 +45,7 @@ def test_host_names_parse_and_classify():
 
 class TestAServerWithoutSignIn:
     def test_refuses_a_domain_host_with_403_host_not_allowed_and_loopback_names_and_ip_literals_pass(self):
-        cli = create_cli_server(CliServerOptions(allow_anonymous_admin=True))
+        cli = create_qd_server(QdServerOptions(allow_anonymous_admin=True))
         with TestClient(cli.app) as client:
             refused = client.get(f"{V1}/version", headers={"host": "evil.example:8047"})
             assert refused.status_code == 403 and refused.json()["code"] == "host_not_allowed"
@@ -53,8 +53,8 @@ class TestAServerWithoutSignIn:
                 assert status_of(client, host) == 200, host
 
     def test_the_option_the_environment_and_the_host_of_an_allowed_origin_admit_a_name(self, monkeypatch):
-        monkeypatch.setenv("QCLI_ALLOWED_HOSTS", "env.example, *.wild.example")
-        cli = create_cli_server(CliServerOptions(allow_anonymous_admin=True, allowed_hosts=["opt.example"], allowed_origins=["https://origin.example"]))
+        monkeypatch.setenv("QD_ALLOWED_HOSTS", "env.example, *.wild.example")
+        cli = create_qd_server(QdServerOptions(allow_anonymous_admin=True, allowed_hosts=["opt.example"], allowed_origins=["https://origin.example"]))
         with TestClient(cli.app) as client:
             for host in ["opt.example", "env.example:80", "a.wild.example", "ORIGIN.example"]:
                 assert status_of(client, host) == 200, host
@@ -62,37 +62,37 @@ class TestAServerWithoutSignIn:
                 assert status_of(client, host) == 403, host
 
     def test_a_star_accepts_every_name(self):
-        cli = create_cli_server(CliServerOptions(allow_anonymous_admin=True, allowed_hosts=["*"]))
+        cli = create_qd_server(QdServerOptions(allow_anonymous_admin=True, allowed_hosts=["*"]))
         with TestClient(cli.app) as client:
             assert status_of(client, "anything.example") == 200
 
     def test_a_dns_rebinding_page_is_not_same_origin(self):
-        cli = create_cli_server(CliServerOptions(allow_anonymous_admin=True))
+        cli = create_qd_server(QdServerOptions(allow_anonymous_admin=True))
         with TestClient(cli.app) as client:
-            assert upgrade(client, "/ws/v2/qcli/events", {"host": "evil.example:80", "origin": "http://evil.example:80"}) == 403
-            assert upgrade(client, "/ws/v2/qcli/events", {"host": "evil.example:80"}) == 403
-            assert upgrade(client, "/ws/v2/qcli/events", {"host": "127.0.0.1:80"}) == 101
-            assert upgrade(client, "/ws/v2/qcli/events", {"host": "127.0.0.1:80", "origin": "http://127.0.0.1:80"}) == 101
-            assert upgrade(client, "/ws/v2/qcli/events", {"host": "localhost:80", "origin": "http://localhost:80"}) == 101
+            assert upgrade(client, "/ws/v2/qd/events", {"host": "evil.example:80", "origin": "http://evil.example:80"}) == 403
+            assert upgrade(client, "/ws/v2/qd/events", {"host": "evil.example:80"}) == 403
+            assert upgrade(client, "/ws/v2/qd/events", {"host": "127.0.0.1:80"}) == 101
+            assert upgrade(client, "/ws/v2/qd/events", {"host": "127.0.0.1:80", "origin": "http://127.0.0.1:80"}) == 101
+            assert upgrade(client, "/ws/v2/qd/events", {"host": "localhost:80", "origin": "http://localhost:80"}) == 101
 
     def test_the_origin_of_a_listed_host_is_own_origin_and_an_unlisted_one_that_matches_the_host_header_is_not(self):
-        cli = create_cli_server(CliServerOptions(allow_anonymous_admin=True, allowed_hosts=["console.example"]))
+        cli = create_qd_server(QdServerOptions(allow_anonymous_admin=True, allowed_hosts=["console.example"]))
         with TestClient(cli.app) as client:
-            assert upgrade(client, "/ws/v2/qcli/events", {"host": "console.example:80", "origin": "http://console.example:80"}) == 101
-            assert upgrade(client, "/ws/v2/qcli/events", {"host": "other.example:80", "origin": "http://other.example:80"}) == 403
+            assert upgrade(client, "/ws/v2/qd/events", {"host": "console.example:80", "origin": "http://console.example:80"}) == 101
+            assert upgrade(client, "/ws/v2/qd/events", {"host": "other.example:80", "origin": "http://other.example:80"}) == 403
 
 
 def test_a_server_with_sign_in_is_not_affected():
-    cli = create_cli_server()
-    cli.mount_plugin(CliUsersBuilder().set_default_admin_password("rootpass1").set_rate_limit(10_000).build())
+    cli = create_qd_server()
+    cli.mount_plugin(QdUsersBuilder().set_default_admin_password("rootpass1").set_rate_limit(10_000).build())
     with TestClient(cli.app) as client:
         assert status_of(client, "evil.example") != 403
 
 
 def test_with_trust_proxy_both_the_host_and_the_forwarded_host_must_be_allowed_a_page_cannot_name_an_allowed_host_in_a_header_contract_23():
-    from qodalis_cli.services.cli_shell_session_manager import CliShellOptions
+    from qodalis_server.services.qd_shell_session_manager import QdShellOptions
 
-    cli = create_cli_server(CliServerOptions(allowed_hosts=["app.example"], shell=CliShellOptions(trust_proxy=True)))
+    cli = create_qd_server(QdServerOptions(allowed_hosts=["app.example"], shell=QdShellOptions(trust_proxy=True)))
     with TestClient(cli.app) as c:
         def get(host: str, forwarded: str | None = None) -> int:
             headers = {"host": host, **({"x-forwarded-host": forwarded} if forwarded else {})}

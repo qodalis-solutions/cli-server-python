@@ -38,18 +38,18 @@ async def test_rows_started_before_a_time_are_removed_the_others_stay_claimed(ts
     assert await ts.store.claim_reminder_run("2026-12-20", at(0)) is False
 
 
-async def test_the_reminder_runs_table_is_qcli_tasks_reminder_runs_with_day_and_started_at_made_by_its_own_migration_and_a_database_of_the_first_migration_gets_it():
+async def test_the_reminder_runs_table_is_qd_tasks_reminder_runs_with_day_and_started_at_made_by_its_own_migration_and_a_database_of_the_first_migration_gets_it():
     cls = sql_store_class()
     db = sqlite3.connect(":memory:", check_same_thread=False)
     try:
         store = cls(Recording(sqlite_adapter(db)))
         await store.ready()
-        columns = list(db.execute("PRAGMA table_info(QcliTasksReminderRuns)"))
+        columns = list(db.execute("PRAGMA table_info(QdTasksReminderRuns)"))
         assert {"Day", "StartedAt"} <= {c[1] for c in columns}
         assert next(c for c in columns if c[1] == "Day")[5] == 1
         # A database made by the first migration only (before this table existed) is completed on start
-        db.execute("DROP TABLE QcliTasksReminderRuns")
-        db.execute("DELETE FROM QcliMigrations WHERE Id = '2'")
+        db.execute("DROP TABLE QdTasksReminderRuns")
+        db.execute("DELETE FROM QdMigrations WHERE Id = '2'")
         db.commit()
         again = cls(Recording(sqlite_adapter(db)))
         await again.ready()

@@ -6,7 +6,7 @@ from decimal import Decimal
 
 import pytest
 
-from qodalis_cli_reports import (
+from qodalis_server_reports import (
     ReportError,
     bind_params,
     infer_column_type,
@@ -44,7 +44,7 @@ def definition():
 
 def rows_for(frm):
     t = parse_instant(frm, "UTC")
-    from qodalis_cli_reports import iso
+    from qodalis_server_reports import iso
 
     return [[iso(t + 3_600_000), 10], [iso(t + 86_400_000 + 3_600_000), 5]]
 

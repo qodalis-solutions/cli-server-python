@@ -11,10 +11,10 @@ from typing import Any, Iterator
 
 import pytest
 
-from qodalis_cli_data_explorer import DataExplorerExecutor, DataExplorerRegistry
-from qodalis_cli_data_explorer.data_explorer_operations import DataExplorerExplainRequest, DataExplorerExportRequest
-from qodalis_cli_data_explorer.data_explorer_run import DataExplorerRunOptions
-from qodalis_cli_server_abstractions import DataExplorerCaller, DataExplorerLanguage, DataExplorerProviderOptions
+from qodalis_server_data_explorer import DataExplorerExecutor, DataExplorerRegistry
+from qodalis_server_data_explorer.data_explorer_operations import DataExplorerExplainRequest, DataExplorerExportRequest
+from qodalis_server_data_explorer.data_explorer_run import DataExplorerRunOptions
+from qodalis_server_abstractions import DataExplorerCaller, DataExplorerLanguage, DataExplorerProviderOptions
 
 from .dx_it_worlds import DbWorld, make_worlds
 

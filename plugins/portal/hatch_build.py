@@ -15,9 +15,9 @@ class PortalSiteHook(BuildHookInterface):
     def initialize(self, version: str, build_data: dict) -> None:
         if version == "editable":
             return
-        index = os.path.join(self.root, "qodalis_cli_portal", "site", "index.html")
+        index = os.path.join(self.root, "qodalis_server_portal", "site", "index.html")
         if not os.path.isfile(index):
             raise RuntimeError(
                 "portal site not found: run `python scripts/copy_portal.py` (after `npm install`) "
-                "before building qodalis-cli-server-plugin-portal"
+                "before building qodalis-server-plugin-portal"
             )

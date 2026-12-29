@@ -3,8 +3,8 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "qodalis-cli-server-plugin-reports"
-version = "3.0.0"
+name = "qodalis-server-plugin-reports"
+version = "3.1.0"
 description = "Reports for Qodalis CLI servers: define a report once (datasets, parameters, charts, tables), view it in the Console, export it as CSV, JSON, HTML or SVG and send it on a schedule"
 readme = "README.md"
 license = "MIT"
@@ -24,7 +24,7 @@ classifiers = [
     "Programming Language :: Python :: 3.13",
 ]
 dependencies = [
-    "qodalis-cli-server-abstractions>=1.0.0b59",
+    "qodalis-server-abstractions>=3.1.0",
     "fastapi>=0.100.0",
     # See the databases plugin: FastAPI 0.165.x with opentelemetry-api>=1.46 raises TypeError on every request.
     "opentelemetry-api<1.46",
@@ -36,21 +36,21 @@ dependencies = [
 
 [project.optional-dependencies]
 # The database store runs on the databases plugin (its drivers: asyncpg, aiomysql, pymssql; sqlite3 comes with Python)
-database = ["qodalis-cli-server-plugin-databases>=1.0.0b29"]
+database = ["qodalis-server-plugin-databases>=3.1.0"]
 
-[project.entry-points."qodalis_cli.plugins"]
-reports = "qodalis_cli_reports.plugin:create_plugin"
+[project.entry-points."qodalis_server.plugins"]
+reports = "qodalis_server_reports.plugin:create_plugin"
 
 [project.urls]
-Homepage = "https://github.com/qodalis-solutions/cli-server-python"
-Repository = "https://github.com/qodalis-solutions/cli-server-python"
-Issues = "https://github.com/qodalis-solutions/cli-server-python/issues"
+Homepage = "https://github.com/qodalis-solutions/server-python"
+Repository = "https://github.com/qodalis-solutions/server-python"
+Issues = "https://github.com/qodalis-solutions/server-python/issues"
 
 [tool.hatch.build.targets.wheel]
-packages = ["qodalis_cli_reports"]
+packages = ["qodalis_server_reports"]
 
 [tool.hatch.build.targets.sdist]
-include = ["qodalis_cli_reports/**"]
+include = ["qodalis_server_reports/**"]
 
 [tool.hatch.build]
-artifacts = ["qodalis_cli_reports/console/**"]
+artifacts = ["qodalis_server_reports/console/**"]

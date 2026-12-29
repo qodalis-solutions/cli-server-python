@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from qodalis_cli.services import CliCommandRegistry
+from qodalis_server.services import CliCommandRegistry
 
 from .conftest import (
     EchoProcessor,

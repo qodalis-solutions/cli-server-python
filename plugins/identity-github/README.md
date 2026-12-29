@@ -1,22 +1,22 @@
-# qodalis-cli-server-plugin-identity-github
+# qodalis-server-plugin-identity-github
 
-"Continue with GitHub" for the [identity plugin](../identity/README.md) of the [Qodalis server for Python](https://github.com/qodalis-solutions/cli-server-python): OAuth authorization code with PKCE (S256), the profile and primary verified email, an optional organization allow-list.
+"Continue with GitHub" for the [identity plugin](../identity/README.md) of the [Qodalis server for Python](https://github.com/qodalis-solutions/server-python): OAuth authorization code with PKCE (S256), the profile and primary verified email, an optional organization allow-list.
 
 ## Install
 
 ```bash
-pip install qodalis-cli-server-plugin-identity qodalis-cli-server-plugin-identity-github
+pip install qodalis-server-plugin-identity qodalis-server-plugin-identity-github
 ```
 
-Create an OAuth app at GitHub (Settings → Developer settings) with the callback `<server>/api/v1/qcli/identity/github/callback`.
+Create an OAuth app at GitHub (Settings → Developer settings) with the callback `<server>/api/v1/qd/identity/github/callback`.
 
 ## Usage
 
 ```python
-from qodalis_cli_identity import CliIdentityBuilder
-from qodalis_cli_identity_github import github_identity_provider
+from qodalis_server_identity import QdIdentityBuilder
+from qodalis_server_identity_github import github_identity_provider
 
-CliIdentityBuilder().add_provider(github_identity_provider(client_id, client_secret)).build(users_plugin)
+QdIdentityBuilder().add_provider(github_identity_provider(client_id, client_secret)).build(users_plugin)
 ```
 
 | Option | Default | Description |
@@ -37,10 +37,10 @@ Config provider `identity-github` (section `settings`), edited on the Console's 
 
 ## Install from the Console
 
-The entry (`qodalis_cli.plugins`, `qodalis_cli_identity_github.plugin`, order 73) requires the identity plugin and registers the provider on it. Options: `base_url`, `api_url`, `scopes`, `timeout_ms`, `http_client`; the settings above are also options (their defaults).
+The entry (`qodalis_server.plugins`, `qodalis_server_identity_github.plugin`, order 73) requires the identity plugin and registers the provider on it. Options: `base_url`, `api_url`, `scopes`, `timeout_ms`, `http_client`; the settings above are also options (their defaults).
 
 ```python
-from qodalis_cli_identity_github import plugin as github_entry
+from qodalis_server_identity_github import plugin as github_entry
 
 builder.add_plugin(github_entry, {"clientId": client_id, "clientSecret": client_secret})
 ```

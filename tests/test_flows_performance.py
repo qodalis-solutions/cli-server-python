@@ -11,12 +11,12 @@ import sqlite3
 
 import pytest
 
-from qodalis_cli_flows.service import SYSTEM_CALLER
-from qodalis_cli_flows.sql_store import SqlFlowsStore
-from qodalis_cli_flows.store import PageRequest
-from qodalis_cli_flows.triggers import INSERT_BATCH_SIZE, MAX_PENDING_STARTS
-from qodalis_cli_server_abstractions import FlowStepPort, FlowStepType
-from qodalis_cli_server_abstractions.events import CliEventPublishOptions
+from qodalis_server_flows.service import SYSTEM_CALLER
+from qodalis_server_flows.sql_store import SqlFlowsStore
+from qodalis_server_flows.store import PageRequest
+from qodalis_server_flows.triggers import INSERT_BATCH_SIZE, MAX_PENDING_STARTS
+from qodalis_server_abstractions import FlowStepPort, FlowStepType
+from qodalis_server_abstractions.events import QdEventPublishOptions
 
 from .flows_helpers import Env, chain, flush, iso
 from .test_flows_steps import e2e
@@ -99,13 +99,13 @@ async def test_statements_per_run_50_inline_steps_are_one_checkpoint_transaction
     own = [x for x in pure_statements if not x.lstrip().startswith('SELECT * FROM (SELECT "Id", "FlowId", "Status", "CancelRequested"')
            and not (x.lstrip().startswith('SELECT "FlowId", COUNT(*)') and '"Status" IN (?, ?)' in x)
            # (nor the polling client's own reads of the run row, one every 10 ms in run_once: their number is the time the run took)
-           and x.strip() != 'SELECT * FROM "QcliFlowRuns" WHERE "Id" = ?']
+           and x.strip() != 'SELECT * FROM "QdFlowRuns" WHERE "Id" = ?']
     assert len(own) <= 30
-    assert len([s for s in pure_statements if s.lstrip().startswith("INSERT INTO") and "QcliFlowRunSteps" in s]) == 1
+    assert len([s for s in pure_statements if s.lstrip().startswith("INSERT INTO") and "QdFlowRunSteps" in s]) == 1
     # A step with side effects: a checkpoint before it (its running row) and one when it finishes, the last two merge with the end
     # A version row is read once (by the start); the claim, the checkpoint and the run view use the shared cache, and a second run reads none
-    assert len([x for x in pure_statements if "QcliFlowVersions" in x]) == 1
-    assert len([x for x in await run_once(e, pure["id"]) if "QcliFlowVersions" in x]) == 0
+    assert len([x for x in pure_statements if "QdFlowVersions" in x]) == 1
+    assert len([x for x in await run_once(e, pure["id"]) if "QdFlowVersions" in x]) == 0
     assert len(own) <= 24
     assert 10 <= begins(slow_statements) <= 2 * 10 + 3
     assert begins(slow_statements) > begins(pure_statements) + 8
@@ -155,14 +155,14 @@ async def test_the_trigger_path_reads_no_document_matching_events_cost_one_dedup
     # the counter read of the last batch follows its insert inside the same delivery: let that delivery end before counting
     await until(lambda: _counted_every_batch(e))
     # (without the test's own polling of the run count)
-    statements = [s for s in e.rec.statements if not re.match(r'^SELECT COUNT\(\*\) AS "N" FROM "QcliFlowRuns"', s.strip()) and 'ORDER BY "CreatedAt" DESC, "Id" DESC LIMIT' not in s]
+    statements = [s for s in e.rec.statements if not re.match(r'^SELECT COUNT\(\*\) AS "N" FROM "QdFlowRuns"', s.strip()) and 'ORDER BY "CreatedAt" DESC, "Id" DESC LIMIT' not in s]
     # Reads: the dedup keys of a batch, and the grouped counters of the flows it touched; never a flow, version or run row
     # (the waits group reads its own table once per call of its batch handler: not the trigger path)
-    reads = [s for s in statements if kind(s) == "SELECT" and "QcliFlowEventWaits" not in s]
+    reads = [s for s in statements if kind(s) == "SELECT" and "QdFlowEventWaits" not in s]
     for sql in reads:
-        assert re.match(r'^SELECT ("DedupKey" FROM "QcliFlowRuns"|"FlowId", "Status", COUNT)', sql.strip()), sql
+        assert re.match(r'^SELECT ("DedupKey" FROM "QdFlowRuns"|"FlowId", "Status", COUNT)', sql.strip()), sql
     # Each delivered batch costs one dedup read, one insert and one counter read; the memory transport hands the events over in batches, not one by one
-    inserts = len([s for s in statements if s.strip().startswith('INSERT INTO "QcliFlowRuns"')])
+    inserts = len([s for s in statements if s.strip().startswith('INSERT INTO "QdFlowRuns"')])
     dedup_reads = len([s for s in reads if s.strip().startswith('SELECT "DedupKey"')])
     counter_reads = len(reads) - dedup_reads
     batches = dedup_reads
@@ -170,7 +170,7 @@ async def test_the_trigger_path_reads_no_document_matching_events_cost_one_dedup
     # a batch of runs is one multi-row insert, or two when the driver's parameter limit splits it
     assert batches <= inserts <= batches * 2
     assert counter_reads == batches
-    assert "QcliFlowVersions" not in "\n".join(statements)
+    assert "QdFlowVersions" not in "\n".join(statements)
     # one transaction per delivered batch
     assert len([s for s in statements if kind(s) == "BEGIN"]) <= batches + 2
     await e.stop()

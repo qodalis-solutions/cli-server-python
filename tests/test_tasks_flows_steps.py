@@ -9,10 +9,10 @@ from typing import Any
 
 import pytest
 
-from qodalis_cli_flows import SYSTEM_CALLER
-from qodalis_cli_flows.wait_for_event import EventWaiters
-from qodalis_cli_server_abstractions.events.cli_event import create_cli_event
-from qodalis_cli_tasks.errors import TasksError
+from qodalis_server_flows import SYSTEM_CALLER
+from qodalis_server_flows.wait_for_event import EventWaiters
+from qodalis_server_abstractions.events.qd_event import create_qd_event
+from qodalis_server_tasks.errors import TasksError
 
 from .tasks_api_helpers import expect, match
 from .tasks_flows_helpers import ORDERS, both, run_step, status_id, step_fails
@@ -227,7 +227,7 @@ def test_a_wait_is_rows_of_the_store_a_copy_of_the_server_that_never_saw_the_ste
         fresh = EventWaiters(service=lambda: w.flows.service, store=w.flows.store, event_bus=w.cli.event_bus, clock=lambda: __import__("datetime").datetime.now(__import__("datetime").timezone.utc), registry=w.flows.registry)
         expect(w.api("post", "/tasks/RB-1/move", "ann", {"statusId": status_id(b, "Review")}), 200)
         task_id = w.api("get", "/tasks/RB-1", "ann").json()["id"]
-        w.run(fresh._process([create_cli_event("task:moved", {"taskId": task_id})]))
+        w.run(fresh._process([create_qd_event("task:moved", {"taskId": task_id})]))
         assert w.finished_run(run_id)["status"] == "completed"
 
 

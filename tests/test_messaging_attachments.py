@@ -20,14 +20,14 @@ from fastapi.testclient import TestClient
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "plugins" / "messaging"))
 
-from qodalis_cli import CliServerOptions, create_cli_server  # noqa: E402
-from qodalis_cli_messaging import CliMessagingBuilder  # noqa: E402
-from qodalis_cli_messaging.builtin_providers import CAPTURE_PROVIDER_TYPE, CONSOLE_PROVIDER_TYPE, WEBHOOK_PROVIDER_TYPE  # noqa: E402
-from qodalis_cli_messaging.model import MessageAttachment, OutboundMessage, ProviderDeps, ProviderError  # noqa: E402
-from qodalis_cli_messaging_fcm import PROVIDER_TYPE as FCM_TYPE  # noqa: E402
-from qodalis_cli_messaging_resend import PROVIDER_TYPE as RESEND_TYPE  # noqa: E402
-from qodalis_cli_messaging_smtp import PROVIDER_TYPE as SMTP_TYPE  # noqa: E402
-from qodalis_cli_messaging_telegram import PROVIDER_TYPE as TELEGRAM_TYPE  # noqa: E402
+from qodalis_server import QdServerOptions, create_qd_server  # noqa: E402
+from qodalis_server_messaging import QdMessagingBuilder  # noqa: E402
+from qodalis_server_messaging.builtin_providers import CAPTURE_PROVIDER_TYPE, CONSOLE_PROVIDER_TYPE, WEBHOOK_PROVIDER_TYPE  # noqa: E402
+from qodalis_server_messaging.model import MessageAttachment, OutboundMessage, ProviderDeps, ProviderError  # noqa: E402
+from qodalis_server_messaging_fcm import PROVIDER_TYPE as FCM_TYPE  # noqa: E402
+from qodalis_server_messaging_resend import PROVIDER_TYPE as RESEND_TYPE  # noqa: E402
+from qodalis_server_messaging_smtp import PROVIDER_TYPE as SMTP_TYPE  # noqa: E402
+from qodalis_server_messaging_telegram import PROVIDER_TYPE as TELEGRAM_TYPE  # noqa: E402
 
 from .command_helpers import add_users, protect  # noqa: E402
 from .messaging_helpers import ADMIN, ADMINISTRATOR, KINDS, Clock, FakeProvider, build, client_of, started  # noqa: E402
@@ -118,7 +118,7 @@ class TestService:
         assert over.json()["code"] == "attachments_too_large" and over.json()["field"] == "attachments"
         huge = await e.post(mail(attachments=[att("a", bytes(5000))]))
         assert huge.json()["code"] == "attachments_too_large"
-        from qodalis_cli_messaging.model import MessagingError
+        from qodalis_server_messaging.model import MessagingError
 
         with pytest.raises(MessagingError) as raised:
             await e.service.send({"channel": "email", "to": ["ana@example.com"], "subject": "S", "text": "T", "attachments": [{"name": "a", "content": bytes(101)}]})
@@ -169,7 +169,7 @@ class TestService:
         assert e.service.supports_attachments("email") is False
         res = await e.post(mail(attachments=[att()]))
         assert res.status_code == 400 and res.json()["code"] == "attachments_unsupported"
-        from qodalis_cli_messaging.model import MessagingError
+        from qodalis_server_messaging.model import MessagingError
 
         with pytest.raises(MessagingError) as raised:
             await e.service.send({"channel": "email", "to": ["ana@example.com"], "subject": "S", "text": "T", "attachments": [{"name": "a", "content": b"x"}]})
@@ -200,7 +200,7 @@ class TestService:
 
     async def test_a_retry_sends_the_content_again(self, kind):
         e = await start(kind)
-        from qodalis_cli_messaging import ProviderSendResult
+        from qodalis_server_messaging import ProviderSendResult
 
         e.provider.script = [ProviderError("try later", False), ProviderSendResult("ok", "sent")]
         result = await e.service.send({"channel": "email", "to": ["ana@example.com"], "subject": "S", "text": "T",
@@ -215,7 +215,7 @@ class TestService:
 
     async def test_a_manual_retry_of_a_failed_message_still_has_the_content(self, kind):
         e = await start(kind)
-        from qodalis_cli_messaging import ProviderSendResult
+        from qodalis_server_messaging import ProviderSendResult
 
         e.provider.script = [ProviderError("bad", True), ProviderSendResult("ok", "sent")]
         result = await e.service.send({"channel": "email", "to": ["ana@example.com"], "subject": "S", "text": "T", "attachments": [{"name": "a.pdf", "content": PDF}]})
@@ -283,7 +283,7 @@ class TestCaptureAndConsole:
             def emit(self, record: logging.LogRecord) -> None:
                 logs.append(record.getMessage())  # type: ignore[union-attr]
 
-        logger = logging.getLogger(f"qcli-test-{type_name}-{kind}")
+        logger = logging.getLogger(f"qd-test-{type_name}-{kind}")
         logger.setLevel(logging.INFO)
         if logs is not None:
             logger.addHandler(Capture())
@@ -391,9 +391,9 @@ class TestWebhook:
         body = json.loads(calls[0].content)
         assert body["attachments"] == [{"name": a.name, "contentType": a.content_type, "size": a.size, "content": a.content} for a in A]
         assert base64.b64decode(body["attachments"][0]["content"]) == PDF
-        assert calls[0].headers["x-qcli-signature"] == "sha256=" + hmac.new(b"s3cret", calls[0].content, hashlib.sha256).hexdigest()
+        assert calls[0].headers["x-qd-signature"] == "sha256=" + hmac.new(b"s3cret", calls[0].content, hashlib.sha256).hexdigest()
         tampered = calls[0].content.replace(A[1].content.encode(), b64(b"zzzz").encode())
-        assert "sha256=" + hmac.new(b"s3cret", tampered, hashlib.sha256).hexdigest() != calls[0].headers["x-qcli-signature"]
+        assert "sha256=" + hmac.new(b"s3cret", tampered, hashlib.sha256).hexdigest() != calls[0].headers["x-qd-signature"]
 
     async def test_without_attachments_the_body_has_no_attachments_key(self):
         calls: list[httpx.Request] = []
@@ -494,11 +494,11 @@ class TestSmtp:
 
 class TestProtectedServer:
     def test_a_5_mb_send_is_refused_with_401_before_its_body_is_read_and_accepted_with_a_token(self):
-        result = create_cli_server(CliServerOptions())
+        result = create_qd_server(QdServerOptions())
         protect(result)
         provider = FakeProvider()
         provider.attachments = True  # type: ignore[attr-defined]
-        plugin = CliMessagingBuilder().set_clock(Clock().now).tick_seconds(0).discover_provider_packages(False).add_provider(provider).build()
+        plugin = QdMessagingBuilder().set_clock(Clock().now).tick_seconds(0).discover_provider_packages(False).add_provider(provider).build()
         result.mount_plugin(plugin)
         body = mail(attachments=[att("big.bin", bytes([7]) * 5_000_000)])
         with TestClient(result.app) as client:
@@ -513,9 +513,9 @@ class TestProtectedServer:
 
     async def test_an_anonymous_send_is_answered_without_reading_the_body_at_all(self):
         """The server's sign-in check runs before the route: the body stream is never pulled for an unauthenticated request."""
-        result = create_cli_server(CliServerOptions())
+        result = create_qd_server(QdServerOptions())
         protect(result)
-        plugin = CliMessagingBuilder().set_clock(Clock().now).tick_seconds(0).discover_provider_packages(False).add_provider(FakeProvider()).build()
+        plugin = QdMessagingBuilder().set_clock(Clock().now).tick_seconds(0).discover_provider_packages(False).add_provider(FakeProvider()).build()
         result.mount_plugin(plugin)
         pulled = {"calls": 0}
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from qodalis_cli_tasks.model import added_mention_names
+from qodalis_server_tasks.model import added_mention_names
 
 from .tasks_api_helpers import expect, make_project, make_task, match, world
 

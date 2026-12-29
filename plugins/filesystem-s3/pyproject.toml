@@ -3,8 +3,8 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "qodalis-cli-server-plugin-filesystem-s3"
-version = "3.0.0"
+name = "qodalis-server-plugin-filesystem-s3"
+version = "3.1.0"
 description = "AWS S3-based storage provider for the Qodalis CLI filesystem plugin"
 readme = "README.md"
 license = "MIT"
@@ -24,20 +24,20 @@ classifiers = [
     "Programming Language :: Python :: 3.13",
 ]
 dependencies = [
-    "qodalis-cli-server-plugin-filesystem",
+    "qodalis-server-plugin-filesystem",
     "boto3>=1.26.0",
 ]
 
-[project.entry-points."qodalis_cli.plugins"]
-filesystem-s3 = "qodalis_cli_filesystem_s3.plugin:create_plugin"
+[project.entry-points."qodalis_server.plugins"]
+filesystem-s3 = "qodalis_server_filesystem_s3.plugin:create_plugin"
 
 [project.urls]
-Homepage = "https://github.com/qodalis-solutions/cli-server-python"
-Repository = "https://github.com/qodalis-solutions/cli-server-python"
-Issues = "https://github.com/qodalis-solutions/cli-server-python/issues"
+Homepage = "https://github.com/qodalis-solutions/server-python"
+Repository = "https://github.com/qodalis-solutions/server-python"
+Issues = "https://github.com/qodalis-solutions/server-python/issues"
 
 [tool.hatch.build.targets.wheel]
-packages = ["qodalis_cli_filesystem_s3"]
+packages = ["qodalis_server_filesystem_s3"]
 
 [tool.hatch.build.targets.sdist]
-include = ["qodalis_cli_filesystem_s3/**"]
+include = ["qodalis_server_filesystem_s3/**"]

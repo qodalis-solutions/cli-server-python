@@ -5,8 +5,8 @@ from pathlib import Path
 
 import pytest
 
-from qodalis_cli_messaging.model import MessagingError
-from qodalis_cli_messaging.template import (
+from qodalis_server_messaging.model import MessagingError
+from qodalis_server_messaging.template import (
     TemplateLimitError,
     TemplateSyntaxError,
     check_template,

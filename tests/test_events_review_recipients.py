@@ -8,11 +8,11 @@ from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli.events import EVENTS_CATALOG_SERVICE
-from qodalis_cli.services.cli_command_executor_service import executing_as
-from qodalis_cli_server_abstractions import CliEventAudience, CliEventDeclaration, CliEventPrincipal, CliProcessCommand, audience_allows, event_fields
-from qodalis_cli_server_abstractions.events import resolve_event_audience
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server.events import EVENTS_CATALOG_SERVICE
+from qodalis_server.services.cli_command_executor_service import executing_as
+from qodalis_server_abstractions import QdEventAudience, QdEventDeclaration, QdEventPrincipal, CliProcessCommand, audience_allows, event_fields
+from qodalis_server_abstractions.events import resolve_event_audience
 
 from .command_helpers import V1, add_users, protect, run_command
 
@@ -20,13 +20,13 @@ E = f"{V1}/events"
 
 
 def server():
-    cli = create_cli_server(CliServerOptions(allow_anonymous_admin=True))
+    cli = create_qd_server(QdServerOptions(allow_anonymous_admin=True))
     cli.event_catalog.add("test", [
-        CliEventDeclaration("demo:open", "open", "Demo", audience="authenticated", schema=event_fields("n")),
-        CliEventDeclaration("demo:secret", "secret", "Demo", audience={"permission": "demo:read"}, schema=event_fields("n")),
-        CliEventDeclaration("demo:inner", "inner", "Demo", audience="internal"),
-        CliEventDeclaration("demo:local", "local", "Demo", audience="authenticated", local=True, schema=event_fields("n")),
-        CliEventDeclaration("demo:nohistory", "no history", "Demo", audience="authenticated", history=False, schema=event_fields("n")),
+        QdEventDeclaration("demo:open", "open", "Demo", audience="authenticated", schema=event_fields("n")),
+        QdEventDeclaration("demo:secret", "secret", "Demo", audience={"permission": "demo:read"}, schema=event_fields("n")),
+        QdEventDeclaration("demo:inner", "inner", "Demo", audience="internal"),
+        QdEventDeclaration("demo:local", "local", "Demo", audience="authenticated", local=True, schema=event_fields("n")),
+        QdEventDeclaration("demo:nohistory", "no history", "Demo", audience="authenticated", history=False, schema=event_fields("n")),
     ])
     return cli
 
@@ -86,25 +86,25 @@ async def test_an_administrator_tailing_sees_everything_also_when_another_user_p
 
 
 def test_user_ids_empty_and_user_id_empty_admit_no_one_for_an_authenticated_type_and_a_permission_type():
-    anyone = CliEventPrincipal(can=lambda p: True, user_id="u1")
+    anyone = QdEventPrincipal(can=lambda p: True, user_id="u1")
     for spec in ("authenticated", {"permission": "x:y"}):
-        assert audience_allows(resolve_event_audience(spec, CliEventAudience(user_ids=[])), anyone) is False
-        assert audience_allows(resolve_event_audience(spec, CliEventAudience(user_id="")), anyone) is False
-        assert audience_allows(resolve_event_audience(spec, CliEventAudience(user_ids=["u1"])), anyone) is True
+        assert audience_allows(resolve_event_audience(spec, QdEventAudience(user_ids=[])), anyone) is False
+        assert audience_allows(resolve_event_audience(spec, QdEventAudience(user_id="")), anyone) is False
+        assert audience_allows(resolve_event_audience(spec, QdEventAudience(user_ids=["u1"])), anyone) is True
     # a user type with an empty user admits nobody either
-    assert audience_allows(resolve_event_audience({"user": True}, CliEventAudience(user_id="")), anyone) is False
+    assert audience_allows(resolve_event_audience({"user": True}, QdEventAudience(user_id="")), anyone) is False
 
 
 async def test_events_list_json_has_no_audience_local_flag_or_other_users_ids():
     cli = server()
     with TestClient(cli.app) as client:
-        client.portal.call(lambda: cli.event_bus.publish("demo:open", {"n": 1}, CliEventAudience(user_ids=["u1", "u2"])))
+        client.portal.call(lambda: cli.event_bus.publish("demo:open", {"n": 1}, QdEventAudience(user_ids=["u1", "u2"])))
         out = run_command(client, cli, "events list --type demo:open --json").plain
     assert "demo:open" in out and "audience" not in out and "u2" not in out and '"local"' not in out
 
 
 def test_the_types_route_hides_schema_and_sample_of_a_custom_type_whose_audience_the_caller_is_not_in_the_catalog_does_too_and_events_types():
-    cli = create_cli_server()
+    cli = create_qd_server()
     protect(cli)
     with TestClient(cli.app) as client:
         tokens = add_users(client, {"reader": ["events:read", "commands:execute"], "boss": ["events:read", "events:admin", "orders:read"]})

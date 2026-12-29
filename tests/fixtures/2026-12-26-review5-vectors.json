@@ -1,5 +1,5 @@
 {
-  "about": "Rules added by the third round of reviews (contract 32) that every server copies. Node's plugin id is the part of the package name after `@qodalis/cli-server-plugin-`; the Python and .NET servers use their own package and assembly names for the same ids.",
+  "about": "Rules added by the third round of reviews (contract 32) that every server copies. Node's plugin id is the part of the package name after `@qodalis/server-plugin-`; the Python and .NET servers use their own package and assembly names for the same ids.",
   "officialPlugins": {
     "about": "`system: true` is honoured for the core and for these plugin ids only, never for a name prefix, a scope or an assembly-name pattern.",
     "ids": [
@@ -54,11 +54,11 @@
         "official": true
       },
       {
-        "source": "@qodalis/cli-server-plugin-flows",
+        "source": "@qodalis/server-plugin-flows",
         "official": true
       },
       {
-        "source": "@qodalis/cli-server-plugin-events-rabbitmq",
+        "source": "@qodalis/server-plugin-events-rabbitmq",
         "official": true
       },
       {
@@ -66,15 +66,15 @@
         "official": false
       },
       {
-        "source": "@qodalis/cli-server-plugin-evil",
+        "source": "@qodalis/server-plugin-evil",
         "official": false
       },
       {
-        "source": "@qodalis/cli-server-plugin-flows-extra",
+        "source": "@qodalis/server-plugin-flows-extra",
         "official": false
       },
       {
-        "source": "@evil/cli-server-plugin-flows",
+        "source": "@evil/server-plugin-flows",
         "official": false
       },
       {

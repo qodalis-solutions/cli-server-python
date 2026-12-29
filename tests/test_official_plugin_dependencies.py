@@ -13,9 +13,9 @@ from typing import Any
 
 import pytest
 
-from qodalis_cli_server_abstractions import (
-    CLI_PLUGIN_LOAD_ORDER,
-    CliPluginEntryInfo,
+from qodalis_server_abstractions import (
+    QD_PLUGIN_LOAD_ORDER,
+    QdPluginEntryInfo,
     resolve_plugin_dependencies,
     satisfies_plugin_version_range,
 )
@@ -32,15 +32,15 @@ def official_set() -> list[dict[str, Any]]:
             continue
         with open(pyproject, "rb") as f:
             project = tomllib.load(f)["project"]
-        entries = project.get("entry-points", {}).get("qodalis_cli.plugins")
+        entries = project.get("entry-points", {}).get("qodalis_server.plugins")
         if not entries:
             continue
         target = next(iter(entries.values()))
         module = import_entry(name, target.split(":")[0])
         info = getattr(module, "plugin", None)
-        if not isinstance(info, CliPluginEntryInfo):
+        if not isinstance(info, QdPluginEntryInfo):
             continue
-        order = getattr(module, "order", CLI_PLUGIN_LOAD_ORDER.DEFAULT)
+        order = getattr(module, "order", QD_PLUGIN_LOAD_ORDER.DEFAULT)
         nodes.append({
             "id": info.id, "version": project["version"], "order": order, "source": "code",
             "requires": info.requires, "optional": info.optional, "requiresCapability": info.requires_capability,
@@ -134,7 +134,7 @@ def test_at_the_repository_version_every_declared_range_accepts_every_official_p
     nodes = official_set()
     with open(os.path.join(os.path.dirname(PLUGINS), "pyproject.toml"), "rb") as f:
         root_version = tomllib.load(f)["project"]["version"]
-    assert root_version == "3.0.0"
+    assert root_version == "3.1.0"
     for n in nodes:
         assert n["version"] == root_version, n["id"]
 

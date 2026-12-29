@@ -1,6 +1,6 @@
 """The relations (diagram) and access (the connection's permissions) operations of the data explorer: the executor's rules
 over a fake provider (allowed objects, masked and dropped columns, limits, cache, who sees grants), the two routes over
-``create_cli_server`` with the users plugin, and the real SQLite provider on a temp file.  The catalog queries of each engine
+``create_qd_server`` with the users plugin, and the real SQLite provider on a temp file.  The catalog queries of each engine
 are tested in ``test_data_explorer_relations_catalogs.py``.  A port of the Node reference's
 ``data-explorer-relations-access.test.ts``."""
 
@@ -18,16 +18,16 @@ from fastapi.testclient import TestClient
 from .data_explorer_fakes import opts as base_opts
 from .test_data_explorer_routes import Server, includes
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli_data_explorer import (
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server_data_explorer import (
     ACCESS_CACHE_SECONDS,
     DataExplorerExecutor,
     DataExplorerRegistry,
     DataExplorerRunOptions,
 )
-from qodalis_cli_data_explorer import data_explorer_operations as operations_module
-from qodalis_cli_data_explorer_sql import SqlDataExplorerProvider
-from qodalis_cli_server_abstractions import (
+from qodalis_server_data_explorer import data_explorer_operations as operations_module
+from qodalis_server_data_explorer_sql import SqlDataExplorerProvider
+from qodalis_server_abstractions import (
     DataExplorerAccessAccount,
     DataExplorerAccessObject,
     DataExplorerAccessRequest,
@@ -48,10 +48,10 @@ from qodalis_cli_server_abstractions import (
     DataExplorerResult,
     IDataExplorerProvider,
 )
-from qodalis_cli_server_abstractions import DataExplorerLanguage as L
-from qodalis_cli_users import CliUsersBuilder
+from qodalis_server_abstractions import DataExplorerLanguage as L
+from qodalis_server_users import QdUsersBuilder
 
-V1 = "/api/v1/qcli"
+V1 = "/api/v1/qd"
 ROOT_PASS = "rootpass1"
 
 
@@ -173,7 +173,7 @@ MANAGER = DataExplorerCaller(user_id="mary", user_name="Mary", has_permission=la
 
 
 def failure_of(result: Any) -> Any:
-    from qodalis_cli_data_explorer import is_failure
+    from qodalis_server_data_explorer import is_failure
 
     assert is_failure(result), result
     return result
@@ -303,13 +303,13 @@ class TestRelationsThroughTheExecutor:
 
 
 def _call(**values: Any) -> Any:
-    from qodalis_cli_data_explorer import DataExplorerRelationsCall
+    from qodalis_server_data_explorer import DataExplorerRelationsCall
 
     return DataExplorerRelationsCall(**values)
 
 
 def _access_call(**values: Any) -> Any:
-    from qodalis_cli_data_explorer import DataExplorerAccessCall
+    from qodalis_server_data_explorer import DataExplorerAccessCall
 
     return DataExplorerAccessCall(**values)
 
@@ -463,8 +463,8 @@ def server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Server]:
         b.add_data_explorer_provider(FakeProvider(log), opts(name="limited", rate_limit=DataExplorerRateLimit(max_queries=2, window_seconds=60)))
         b.add_data_explorer_provider(SqlDataExplorerProvider(file), opts(name="lite", dialect="sqlite", read_only=True))
 
-    result = create_cli_server(CliServerOptions(configure=configure, mcp=True, data_dir=str(directory / "data")))
-    result.mount_plugin(CliUsersBuilder().set_default_admin_password(ROOT_PASS).set_rate_limit(10_000).set_protect_server(True).build())
+    result = create_qd_server(QdServerOptions(configure=configure, mcp=True, data_dir=str(directory / "data")))
+    result.mount_plugin(QdUsersBuilder().set_default_admin_password(ROOT_PASS).set_rate_limit(10_000).set_protect_server(True).build())
     with TestClient(result.app) as client:
         def login(name: str, password: str) -> str:
             res = client.post(V1 + "/sessions", json={"username": name, "password": password})
@@ -507,7 +507,7 @@ class TestRelationsRoute:
         assert unsupported.status_code == 400 and includes(unsupported.json(), {"errorCode": "not_supported"})
         assert server.get("/relations?source=billing").status_code == 403
         assert server.get("/relations?source=fake", "nodata").status_code == 403
-        assert server.client.get("/api/qcli/data-explorer/relations?source=fake").status_code == 401
+        assert server.client.get("/api/qd/data-explorer/relations?source=fake").status_code == 401
 
     def test_is_rate_limited_like_the_neighbouring_read_routes(self, server: Server) -> None:
         assert server.get("/relations?source=limited").status_code == 200
@@ -611,13 +611,13 @@ class TestSqliteAccess:
 
 class TestWhatEachEngineOffers:
     def test_lists_the_relations_of_the_sql_engines_only_and_describes_the_account_of_every_engine(self) -> None:
-        import qodalis_cli_data_explorer_elasticsearch as es
-        import qodalis_cli_data_explorer_mongo as mongo
-        import qodalis_cli_data_explorer_mssql as mssql
-        import qodalis_cli_data_explorer_mysql as mysql
-        import qodalis_cli_data_explorer_postgres as pg
-        import qodalis_cli_data_explorer_redis as redis
-        from qodalis_cli_server_abstractions import provider_implements
+        import qodalis_server_data_explorer_elasticsearch as es
+        import qodalis_server_data_explorer_mongo as mongo
+        import qodalis_server_data_explorer_mssql as mssql
+        import qodalis_server_data_explorer_mysql as mysql
+        import qodalis_server_data_explorer_postgres as pg
+        import qodalis_server_data_explorer_redis as redis
+        from qodalis_server_abstractions import provider_implements
 
         sql = [
             SqlDataExplorerProvider(),
@@ -639,7 +639,7 @@ class TestWhatEachEngineOffers:
 
 
 def test_a_relation_travels_with_from_and_to_and_leaves_out_what_is_absent() -> None:
-    from qodalis_cli_server_abstractions import to_wire
+    from qodalis_server_abstractions import to_wire
 
     wire = to_wire(replace(fk("a", ["x"], "b", ["y"]), name=None))
     assert wire == {"from": {"object": "a", "fields": ["x"]}, "to": {"object": "b", "fields": ["y"]}}

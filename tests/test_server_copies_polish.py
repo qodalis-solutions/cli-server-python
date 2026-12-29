@@ -7,14 +7,14 @@ import logging
 
 from fastapi.testclient import TestClient
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli.process_metrics import CpuMeter, cpu_cores, memory_usage_mb
-from qodalis_cli.version import server_version
-from qodalis_cli_admin import AdminBuildDeps, CliAdminBuilder
-from qodalis_cli_admin.controllers.status_controller import status_snapshot
-from qodalis_cli_flows import CliFlowsBuilder
-from qodalis_cli_jobs import CliJobsBuilder
-from qodalis_cli_server_abstractions.events import CliEventPublishOptions, create_cli_event
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server.process_metrics import CpuMeter, cpu_cores, memory_usage_mb
+from qodalis_server.version import server_version
+from qodalis_server_admin import AdminBuildDeps, QdAdminBuilder
+from qodalis_server_admin.controllers.status_controller import status_snapshot
+from qodalis_server_flows import QdFlowsBuilder
+from qodalis_server_jobs import QdJobsBuilder
+from qodalis_server_abstractions.events import QdEventPublishOptions, create_qd_event
 
 from .command_helpers import V1
 
@@ -22,21 +22,21 @@ LOCAL = "http://localhost"
 
 
 def test_version_routes_report_the_package_version_not_a_constant():
-    cli = create_cli_server(CliServerOptions(allow_anonymous_admin=True))
+    cli = create_qd_server(QdServerOptions(allow_anonymous_admin=True))
     version = server_version()
     assert version and version != "1.0.0" and version != "2.0.0"
     with TestClient(cli.app, base_url=LOCAL) as c:
         assert c.get(f"{V1}/version").json() == {"version": version}
         assert c.get(f"{V1}/capabilities").json()["version"] == version
-        versions = c.get("/api/qcli/versions").json()
+        versions = c.get("/api/qd/versions").json()
         assert versions["serverVersion"] == version
         # what they mean did not change: the API versions the server speaks
         assert versions["supportedVersions"] == [1] and versions["preferredVersion"] == 1
 
 
 def server_with_admin():
-    cli = create_cli_server(CliServerOptions(allow_anonymous_admin=True))
-    admin = CliAdminBuilder().set_credentials("root", "rootpass1").set_jwt_secret("a-secret-that-is-long-enough-for-the-hmac-tests").build(
+    cli = create_qd_server(QdServerOptions(allow_anonymous_admin=True))
+    admin = QdAdminBuilder().set_credentials("root", "rootpass1").set_jwt_secret("a-secret-that-is-long-enough-for-the-hmac-tests").build(
         AdminBuildDeps(registry=cli.registry, event_socket_manager=cli.event_socket_manager, builder=cli.builder),
     )
     cli.mount_plugin(admin)
@@ -72,10 +72,10 @@ def test_status_has_the_core_count_next_to_a_cpu_that_is_one_cores_percentage():
 
 
 def test_the_plugins_say_what_this_copy_runs_in_the_copies_list():
-    cli = create_cli_server(CliServerOptions(allow_anonymous_admin=True))
-    jobs = CliJobsBuilder().build(event_bus=cli.event_bus)
+    cli = create_qd_server(QdServerOptions(allow_anonymous_admin=True))
+    jobs = QdJobsBuilder().build(event_bus=cli.event_bus)
     cli.mount_plugin(jobs)
-    cli.mount_plugin(CliFlowsBuilder().use_memory().set_console_dir(False).set_task_sweep(0).build())
+    cli.mount_plugin(QdFlowsBuilder().use_memory().set_console_dir(False).set_task_sweep(0).build())
     with TestClient(cli.app, base_url=LOCAL) as c:
         # the host starts the scheduler: until then the plugin is mounted and this copy does not run it
         assert c.get(f"{V1}/status/copies").json()["items"][0]["runs"]["jobs"] is False
@@ -84,7 +84,7 @@ def test_the_plugins_say_what_this_copy_runs_in_the_copies_list():
         assert runs["jobs"] is True and runs["flows"] is True and runs["outbox"] is None
         assert {"flows.triggers", "flows.waits", "jobs.events"} <= set(runs["groups"])
         plugins = c.get(f"{V1}/status/copies").json()["items"][0]["plugins"]
-        assert any(p.startswith("qodalis-cli-server-plugin-jobs@") for p in plugins)
+        assert any(p.startswith("qodalis-server-plugin-jobs@") for p in plugins)
         c.portal.call(jobs.scheduler.stop)
 
 
@@ -93,7 +93,7 @@ async def test_a_line_another_copy_forwarded_joins_the_admin_buffer_with_the_cop
     sent: list = []
     cli.event_bus.subscribe("log:remote", lambda e: sent.append(e))
     with TestClient(cli.app, base_url=LOCAL) as c:
-        event = create_cli_event("log:remote", {"instanceId": "other-copy", "host": "web-2", "level": "ERROR", "message": "disk\x1b[2J full: token=abc123", "source": "app"}, None, CliEventPublishOptions(source="core"))
+        event = create_qd_event("log:remote", {"instanceId": "other-copy", "host": "web-2", "level": "ERROR", "message": "disk\x1b[2J full: token=abc123", "source": "app"}, None, QdEventPublishOptions(source="core"))
         c.portal.call(cli.event_bus._deliver_from_other_copy, event)
         entries, _ = admin.log_buffer.query(search="disk")
     assert len(entries) == 1

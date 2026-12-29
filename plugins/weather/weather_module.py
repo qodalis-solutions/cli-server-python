@@ -1,5 +1,5 @@
-"""Backward-compatible re-export from ``qodalis_cli_weather``."""
+"""Backward-compatible re-export from ``qodalis_server_weather``."""
 
 from __future__ import annotations
 
-from qodalis_cli_weather.weather_module import WeatherModule  # noqa: F401
+from qodalis_server_weather.weather_module import WeatherModule  # noqa: F401

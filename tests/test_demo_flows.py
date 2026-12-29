@@ -12,12 +12,12 @@ from contextlib import contextmanager
 
 from fastapi.testclient import TestClient
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli_flows import CliFlowsBuilder
-from qodalis_cli_jobs import CliJobsBuilder
-from qodalis_cli_messaging import CliMessagingBuilder
-from qodalis_cli_server_abstractions import COMMANDS_EXECUTOR_SERVICE, CliCommandProcessor
-from qodalis_cli_tasks import CliTasksBuilder
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server_flows import QdFlowsBuilder
+from qodalis_server_jobs import QdJobsBuilder
+from qodalis_server_messaging import QdMessagingBuilder
+from qodalis_server_abstractions import COMMANDS_EXECUTOR_SERVICE, CliCommandProcessor
+from qodalis_server_tasks import QdTasksBuilder
 
 from .flows_actions_helpers import F
 
@@ -27,8 +27,8 @@ DEMO = os.path.join(os.path.dirname(__file__), "..", "demo")
 sys.path.insert(0, os.path.abspath(DEMO))
 
 from demo_flows import CREATE_ACCOUNT_ACTION, GREET_ACTION, HELLO_FROM_CODE_FLOW, ROLL_DICE_STEP, seed_demo_people  # noqa: E402
-from qodalis_cli_flows import SYSTEM_CALLER  # noqa: E402
-from qodalis_cli_jobs.definitions.files import job_directory  # noqa: E402
+from qodalis_server_flows import SYSTEM_CALLER  # noqa: E402
+from qodalis_server_jobs.definitions.files import job_directory  # noqa: E402
 
 
 class Rig:
@@ -58,18 +58,18 @@ def demo_rig():
         async def handle_async(self, command, cancellation_event=None):
             return str(command.value or "")
 
-    cli = create_cli_server(CliServerOptions(allow_anonymous_admin=True, configure=lambda b: b.add_processor(Echo())))
+    cli = create_qd_server(QdServerOptions(allow_anonymous_admin=True, configure=lambda b: b.add_processor(Echo())))
     abs_demo = os.path.abspath(DEMO)
-    jobs = (CliJobsBuilder().add_job_directory(os.path.join(abs_demo, "jobs"), base_dir=abs_demo, id="demo-jobs", title="demo/jobs")
+    jobs = (QdJobsBuilder().add_job_directory(os.path.join(abs_demo, "jobs"), base_dir=abs_demo, id="demo-jobs", title="demo/jobs")
             .set_http_allowed_hosts(lambda: HOSTS).set_notifications(lambda: cli.builder.notifications).build())
     # The permissions the users plugin registers in the demo (the example flows name them)
     cli.builder.add_permissions([{"name": "users:read", "description": "Read users", "group": "Users"}], surface="cli")
     cli.mount_plugin(jobs)
-    cli.mount_plugin(CliMessagingBuilder().dev_provider("capture").secret("demo-secret").build())
+    cli.mount_plugin(QdMessagingBuilder().dev_provider("capture").secret("demo-secret").build())
     # The tasks plugin is mounted before the flows: the example flow task-follow-up uses trigger.task and the tasks.* steps
-    tasks = CliTasksBuilder().background(False).set_console_dir(False).use_memory().build()
+    tasks = QdTasksBuilder().background(False).set_console_dir(False).use_memory().build()
     cli.mount_plugin(tasks)
-    flows = (CliFlowsBuilder().use_memory().set_console_dir(False).add_step(ROLL_DICE_STEP).add_flow(HELLO_FROM_CODE_FLOW).add_action(GREET_ACTION).add_action(CREATE_ACCOUNT_ACTION)
+    flows = (QdFlowsBuilder().use_memory().set_console_dir(False).add_step(ROLL_DICE_STEP).add_flow(HELLO_FROM_CODE_FLOW).add_action(GREET_ACTION).add_action(CREATE_ACCOUNT_ACTION)
              .add_flow_directory(os.path.join(abs_demo, "flows"), base_dir=abs_demo, id="demo-flows", title="demo/flows").set_settings(lambda: {"httpAllowedHosts": HOSTS})
              .set_scheduler(jobs.scheduler).set_executor(lambda: cli.builder.plugin_services.get(COMMANDS_EXECUTOR_SERVICE))
              .set_notifications(lambda: cli.builder.notifications).build())
@@ -127,9 +127,9 @@ def test_every_example_job_file_loads() -> None:
 
 @pytest.mark.asyncio
 async def test_the_demo_seeds_finance_it_ann_and_bob() -> None:
-    from qodalis_cli_users import CliUsersBuilder
+    from qodalis_server_users import QdUsersBuilder
 
-    users = CliUsersBuilder().set_default_admin_password("admin").build()
+    users = QdUsersBuilder().set_default_admin_password("admin").build()
     await users.startup()
     try:
         await seed_demo_people(users)

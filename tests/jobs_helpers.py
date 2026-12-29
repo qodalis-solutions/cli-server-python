@@ -11,17 +11,17 @@ from typing import Any, Callable, Iterator, Optional
 
 from fastapi.testclient import TestClient
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli.services import get_cli_caller
-from qodalis_cli_flows import CliFlowsBuilder
-from qodalis_cli_flows.plugin_steps import plugin_steps_from_services
-from qodalis_cli_jobs import CliJobsBuilder
-from qodalis_cli_jobs.definitions.service import SYSTEM_JOBS_CALLER, JobsCaller
-from qodalis_cli_server_abstractions import CliCommandProcessor, CliProcessCommand, GuardedResponse
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server.services import get_qd_caller
+from qodalis_server_flows import QdFlowsBuilder
+from qodalis_server_flows.plugin_steps import plugin_steps_from_services
+from qodalis_server_jobs import QdJobsBuilder
+from qodalis_server_jobs.definitions.service import SYSTEM_JOBS_CALLER, JobsCaller
+from qodalis_server_abstractions import CliCommandProcessor, CliProcessCommand, GuardedResponse
 
 from .command_helpers import add_users, protect
 
-V1 = "/api/v1/qcli"
+V1 = "/api/v1/qd"
 D = f"{V1}/jobs/definitions"
 
 __all__ = ["D", "Harness", "JobsRig", "SYSTEM_JOBS_CALLER", "V1", "caller", "jobs_rig", "start_jobs", "wait_until"]
@@ -60,13 +60,13 @@ class FakeNotifications:
 def processors(ran: list[str], callers: list[Optional[str]], extra: Optional[Callable[[Any], None]] = None) -> Callable[[Any], None]:
     def echo(c: CliProcessCommand) -> str:
         ran.append(f"echo {c.value or ''}")
-        caller_ = get_cli_caller()
+        caller_ = get_qd_caller()
         callers.append(caller_.user_id if caller_ else None)
         return str(c.value or "")
 
     def who(c: CliProcessCommand) -> str:
         ran.append("who")
-        caller_ = get_cli_caller()
+        caller_ = get_qd_caller()
         callers.append(caller_.user_id if caller_ else None)
         return caller_.user_id if caller_ else "nobody"
 
@@ -119,13 +119,13 @@ class Harness:
         return self.jobs.scheduler
 
     def dto(self, job_id: str) -> Optional[dict[str, Any]]:
-        from qodalis_cli_jobs.cli_jobs_controller import _job_dto
+        from qodalis_server_jobs.qd_jobs_controller import _job_dto
 
         reg = self.scheduler.registrations.get(job_id)
         return _job_dto(reg, self.scheduler.history_retention) if reg else None
 
     async def runs(self, name: str) -> Any:
-        from qodalis_cli_server_abstractions.jobs import JobExecutionQuery
+        from qodalis_server_abstractions.jobs import JobExecutionQuery
 
         items, total = await self.scheduler.query_executions(JobExecutionQuery(job_ids=[f"def:{name}"], limit=50))
         return list(items), total
@@ -160,9 +160,9 @@ async def start_jobs(flows: bool = False, messaging: bool = False, data_dir: Opt
                      processors_extra: Optional[Callable[[Any], None]] = None) -> Harness:
     ran: list[str] = []
     callers: list[Optional[str]] = []
-    cli = create_cli_server(CliServerOptions(allow_anonymous_admin=True, configure=processors(ran, callers, processors_extra)))
+    cli = create_qd_server(QdServerOptions(allow_anonymous_admin=True, configure=processors(ran, callers, processors_extra)))
     h = Harness(cli=cli, jobs=None, ran=ran, callers=callers)
-    b = CliJobsBuilder().set_source_debounce(40).set_notifications(lambda: h.notes)
+    b = QdJobsBuilder().set_source_debounce(40).set_notifications(lambda: h.notes)
     if not real_http:
         b.set_http_client(fake_fetch(h.requests, http_status))
     if data_dir:
@@ -177,11 +177,11 @@ async def start_jobs(flows: bool = False, messaging: bool = False, data_dir: Opt
 
         h.provider = FakeProvider("fake", ("email",))
         h.messaging = await started("memory", None, h.provider)
-        from qodalis_cli_messaging.flow_steps import create_messaging_flow_steps
+        from qodalis_server_messaging.flow_steps import create_messaging_flow_steps
 
         cli.builder.plugin_services.set("flows.steps:messaging", create_messaging_flow_steps(h.messaging.service))
     if flows:
-        fb = CliFlowsBuilder().use_memory().set_console_dir(False).set_plugin_steps(plugin_steps_from_services(cli.builder.plugin_services))
+        fb = QdFlowsBuilder().use_memory().set_console_dir(False).set_plugin_steps(plugin_steps_from_services(cli.builder.plugin_services))
         if flows_configure:
             flows_configure(fb, h)
         h.flows = fb.build()
@@ -230,16 +230,16 @@ class JobsRig:
 def jobs_rig(users: Optional[dict[str, list[str]]] = None, flows: bool = False, mcp: bool = False, configure: Optional[Callable[[Any], None]] = None) -> Iterator[JobsRig]:
     ran: list[str] = []
     callers: list[Optional[str]] = []
-    cli = create_cli_server(CliServerOptions(allow_anonymous_admin=True, mcp=mcp, configure=processors(ran, callers)))
+    cli = create_qd_server(QdServerOptions(allow_anonymous_admin=True, mcp=mcp, configure=processors(ran, callers)))
     h = Harness(cli=cli, jobs=None, ran=ran, callers=callers)
-    b = CliJobsBuilder().set_source_debounce(40).set_notifications(lambda: h.notes).set_http_client(fake_fetch(h.requests, 200))
+    b = QdJobsBuilder().set_source_debounce(40).set_notifications(lambda: h.notes).set_http_client(fake_fetch(h.requests, 200))
     if configure:
         configure(b)
     jobs = b.build()
     h.jobs = jobs
     cli.mount_plugin(jobs)
     if flows:
-        fb = CliFlowsBuilder().use_memory().set_console_dir(False).set_plugin_steps(plugin_steps_from_services(cli.builder.plugin_services))
+        fb = QdFlowsBuilder().use_memory().set_console_dir(False).set_plugin_steps(plugin_steps_from_services(cli.builder.plugin_services))
         h.flows = fb.build()
         cli.mount_plugin(h.flows)
     if users is not None:

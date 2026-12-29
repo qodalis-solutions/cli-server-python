@@ -1,5 +1,5 @@
 """The Azure Key Vault backend (spec 1b.8) against a fake Entra sign-in and a fake vault: client credentials with a cached and renewed token, pages,
-versions, writes and every way the services fail.  Ported from cli-server-node ``src/__tests__/secrets-azure.test.ts``."""
+versions, writes and every way the services fail.  Ported from server-node ``src/__tests__/secrets-azure.test.ts``."""
 
 from __future__ import annotations
 
@@ -10,9 +10,9 @@ from datetime import datetime, timezone
 from urllib.parse import parse_qs, unquote
 
 import pytest
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli_secrets_azure import AZURE_BACKEND_ID, azure_key_vault_backend, azure_setting_definitions
-from qodalis_cli_server_abstractions import CliSecretBackendContext
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server_secrets_azure import AZURE_BACKEND_ID, azure_key_vault_backend, azure_setting_definitions
+from qodalis_server_abstractions import QdSecretBackendContext
 
 from .fake_http import FakeHttp
 
@@ -118,8 +118,8 @@ def fake():
         f.close()
 
 
-def context(**over) -> CliSecretBackendContext:
-    return CliSecretBackendContext(**{"mount": "az", "read_only": False, "timeout_ms": 2000, **over})
+def context(**over) -> QdSecretBackendContext:
+    return QdSecretBackendContext(**{"mount": "az", "read_only": False, "timeout_ms": 2000, **over})
 
 
 def connect(f: Fake, settings: dict | None = None, ctx: dict | None = None):
@@ -250,9 +250,9 @@ class TestTheAzureKeyVaultBackend:
 class TestThePluginEntry:
     async def test_registers_the_backend_on_the_server(self, tmp_path):
         from fastapi.testclient import TestClient
-        from qodalis_cli_secrets_azure import plugin as entry
+        from qodalis_server_secrets_azure import plugin as entry
 
-        cli = create_cli_server(CliServerOptions(data_dir=str(tmp_path)))
+        cli = create_qd_server(QdServerOptions(data_dir=str(tmp_path)))
         cli.builder.add_plugin(entry)
         with TestClient(cli.app):
             assert cli.builder.secret_backends["azure-key-vault"].title

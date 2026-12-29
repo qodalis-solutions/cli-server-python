@@ -1,6 +1,6 @@
 """The expected answers of the weather plugin for its fixtures (``plugins/weather/fixtures``): the URLs requested, the REST
 answers and the ``/execute`` answers of the commands (output version 2 and 1).  The scenarios and the expected files are
-the Node plugin's (``cli-server-node/src/__tests__/weather/transcripts.ts``); this server must produce the same files:
+the Node plugin's (``server-node/src/__tests__/weather/transcripts.ts``); this server must produce the same files:
 the commands byte for byte, the REST answers as parsed JSON."""
 
 from __future__ import annotations
@@ -12,13 +12,13 @@ from urllib.parse import quote, urlparse
 
 from fastapi.testclient import TestClient
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli_weather import CliWeatherBuilder
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server_weather import QdWeatherBuilder
 from tests.command_helpers import run_command
 
 FIXTURES_DIR = os.path.join(os.path.dirname(__file__), "..", "plugins", "weather", "fixtures")
 EXPECTED_DIR = os.path.join(FIXTURES_DIR, "expected")
-API = "/api/v1/qcli/weather"
+API = "/api/v1/qd/weather"
 
 with open(os.path.join(FIXTURES_DIR, "scenarios.json"), encoding="utf-8") as _f:
     SCENARIOS: list[dict[str, Any]] = json.load(_f)
@@ -44,8 +44,8 @@ def scenario_fetch(scenario: dict[str, Any]) -> tuple[Callable[[str], Any], list
 
 def with_server(scenario: dict[str, Any], run: Callable[[TestClient, Any, list[str]], Any]) -> Any:
     fetch, urls = scenario_fetch(scenario)
-    result = create_cli_server(CliServerOptions())
-    result.mount_plugin(CliWeatherBuilder().set_fetch(fetch).set_console_dir(False).build())
+    result = create_qd_server(QdServerOptions())
+    result.mount_plugin(QdWeatherBuilder().set_fetch(fetch).set_console_dir(False).build())
     with TestClient(result.app) as client:
         return run(client, result, urls)
 

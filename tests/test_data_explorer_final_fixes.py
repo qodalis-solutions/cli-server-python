@@ -15,12 +15,12 @@ from .data_explorer_fakes import ALICE, BOB, FullProvider, Harness, only, ok_res
 from .data_explorer_timing import assert_loop_free, skip_timing
 from .data_explorer_vector_helpers import load_vectors  # noqa: F401  (puts the plugin sources on the path)
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli.extensions.cli_builder import DATA_EXPLORER_SAVED_QUERIES_SERVICE
-from qodalis_cli_data_explorer.saved_queries.memory_store import MemorySavedQueryStore
-from qodalis_cli_data_explorer import DataExplorerExecutor, DataExplorerRegistry, DataExplorerRunOptions
-from qodalis_cli_data_explorer.data_explorer_confirmation import canonical_json, confirmation_caller_of
-from qodalis_cli_server_abstractions import (
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server.extensions.qd_builder import DATA_EXPLORER_SAVED_QUERIES_SERVICE
+from qodalis_server_data_explorer.saved_queries.memory_store import MemorySavedQueryStore
+from qodalis_server_data_explorer import DataExplorerExecutor, DataExplorerRegistry, DataExplorerRunOptions
+from qodalis_server_data_explorer.data_explorer_confirmation import canonical_json, confirmation_caller_of
+from qodalis_server_abstractions import (
     DataExplorerCaller,
     InvalidParameterError,
     exact_numeric_parameters,
@@ -28,7 +28,7 @@ from qodalis_cli_server_abstractions import (
     scrub_secrets,
 )
 
-DE = "/api/qcli/data-explorer"
+DE = "/api/qd/data-explorer"
 DELETE = "DELETE FROM users WHERE id = 1"
 VECTORS = load_vectors()
 
@@ -92,14 +92,14 @@ class Leaky(FullProvider):
 
 
 async def test_every_operation_scrubs_a_credential_a_driver_error_carries() -> None:
-    from qodalis_cli_data_explorer import DataExplorerExplainRequest, DataExplorerExportRequest
+    from qodalis_server_data_explorer import DataExplorerExplainRequest, DataExplorerExportRequest
 
     h = Harness(Leaky([]))
     e = h.executor
     answers = [
         (await e.execute_async({"source": "db", "query": "SELECT 1"})).error,
         (await e.execute_async({"source": "db", "query": "SELECT 1; SELECT 2"})).error,
-        (await e.browse_object("db", __import__("qodalis_cli_data_explorer").DataExplorerBrowseCall(object="users"))).error,
+        (await e.browse_object("db", __import__("qodalis_server_data_explorer").DataExplorerBrowseCall(object="users"))).error,
         (await e.describe_object("db", "users")).error,
         (await e.count_object("db", "users")).error,
         (await e.explain(DataExplorerExplainRequest("db", "SELECT 1"))).error,
@@ -236,7 +236,7 @@ class TestWriteConfirmationIsEnforced:
         takes_text = {"execute_async", "explain", "export_rows"}
         assert takes_text <= set(public)
         h, calls, _ = writable()
-        from qodalis_cli_data_explorer import DataExplorerExplainRequest, DataExplorerExportRequest
+        from qodalis_server_data_explorer import DataExplorerExplainRequest, DataExplorerExportRequest
 
         await h.executor.execute_async({"source": "db", "query": DELETE}, ALICE)
         await h.executor.explain(DataExplorerExplainRequest("db", DELETE), ALICE)
@@ -310,7 +310,7 @@ def client(tmp_path_factory: pytest.TempPathFactory) -> Any:
         b.add_data_explorer_provider(FullProvider(calls), opts(name="ro"))
         b.plugin_services.set(DATA_EXPLORER_SAVED_QUERIES_SERVICE, MemorySavedQueryStore())
 
-    result = create_cli_server(CliServerOptions(configure=configure, data_dir=str(tmp_path_factory.mktemp("final"))))
+    result = create_qd_server(QdServerOptions(configure=configure, data_dir=str(tmp_path_factory.mktemp("final"))))
     with TestClient(result.app) as c:
         c.calls = calls  # type: ignore[attr-defined]
         yield c
@@ -430,7 +430,7 @@ class TestTheEventLoopStaysFree:
 
     @skip_timing
     async def test_the_detector_trips_when_the_checks_run_on_the_loop(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        import qodalis_cli_data_explorer.data_explorer_policy_ops as ops
+        import qodalis_server_data_explorer.data_explorer_policy_ops as ops
 
         async def inline(fn: Any, *a: Any, **k: Any) -> Any:
             return fn(*a, **k)
@@ -448,7 +448,7 @@ class TestTheEventLoopStaysFree:
         assert_loop_free(lag, limit)
 
     async def test_a_short_request_is_checked_inline(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        import qodalis_cli_data_explorer.data_explorer_policy_ops as ops
+        import qodalis_server_data_explorer.data_explorer_policy_ops as ops
 
         threads: list[Any] = []
         real = asyncio.to_thread
@@ -466,7 +466,7 @@ class TestTheEventLoopStaysFree:
         assert [t.__name__ for t in threads] == ["check_script_sync", "_finish_one"]
 
     def test_the_threshold_is_two_thousand_characters_of_the_whole_request(self) -> None:
-        from qodalis_cli_data_explorer.data_explorer_policy_ops import OFF_LOOP_LENGTH, is_heavy
+        from qodalis_server_data_explorer.data_explorer_policy_ops import OFF_LOOP_LENGTH, is_heavy
 
         assert OFF_LOOP_LENGTH == 2000
         assert not is_heavy("x" * 2000) and is_heavy("x" * 2001)
@@ -509,7 +509,7 @@ class TestTrustedCallersAreNotCapped:
         return lambda ctx: ok_result(rows=[[i] for i in range(min(n, (ctx.max_rows or n + 1)))], row_count=min(n, ctx.max_rows or n))
 
     async def test_a_trusted_run_with_no_max_rows_gets_every_row_while_a_limit_of_the_run_or_the_source_still_cuts(self) -> None:
-        from qodalis_cli_data_explorer.data_explorer_executor import DataExplorerExecutor  # noqa: F401
+        from qodalis_server_data_explorer.data_explorer_executor import DataExplorerExecutor  # noqa: F401
 
         h = Harness(FullProvider([], self.rows(2500)))
         trusted = DataExplorerRunOptions(trusted=True, read_only=True)
@@ -523,20 +523,20 @@ class TestTrustedCallersAreNotCapped:
         assert (await sourced.executor.execute_async({"source": "db", "query": "SELECT x"}, None, trusted)).row_count == 300
 
     async def test_the_service_the_reports_plugin_uses_runs_trusted(self) -> None:
-        from qodalis_cli_data_explorer import DataExplorerService
-        from qodalis_cli_server_abstractions import CliDataExplorerRequest
+        from qodalis_server_data_explorer import DataExplorerService
+        from qodalis_server_abstractions import QdDataExplorerRequest
 
         h = Harness(FullProvider([], self.rows(2500)))
         service = DataExplorerService(lambda: (h.registry, h.executor))
-        assert (await service.execute(CliDataExplorerRequest(source="db", query="SELECT x"))).row_count == 2500
-        assert (await service.execute(CliDataExplorerRequest(source="db", query="SELECT x", max_rows=100))).row_count == 100
+        assert (await service.execute(QdDataExplorerRequest(source="db", query="SELECT x"))).row_count == 2500
+        assert (await service.execute(QdDataExplorerRequest(source="db", query="SELECT x", max_rows=100))).row_count == 100
 
     def test_the_only_call_of_the_service_in_the_reports_plugin_passes_no_caller(self) -> None:
         import pathlib
         import re
 
         root = pathlib.Path(__file__).resolve().parents[1] / "plugins" / "reports"
-        hits = [(p.name, m.group(0)) for p in root.rglob("*.py") for m in re.finditer(r"CliDataExplorerRequest\([^)]*\)", p.read_text(encoding="utf-8"), re.S)]
+        hits = [(p.name, m.group(0)) for p in root.rglob("*.py") for m in re.finditer(r"QdDataExplorerRequest\([^)]*\)", p.read_text(encoding="utf-8"), re.S)]
         assert len(hits) == 1 and "caller" not in hits[0][1]
 
 
@@ -547,9 +547,9 @@ import sys  # noqa: E402
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "plugins", "data-explorer-redis"))
 
-from qodalis_cli_data_explorer.policy.redis_policy import REDIS_READ, REDIS_WRITE, redis_read_only_error  # noqa: E402
-from qodalis_cli_data_explorer_redis.redis_bounded import MAX_SCAN_COUNT, VALUE_MAX_BYTES, bounded_call  # noqa: E402
-from qodalis_cli_data_explorer_redis.redis_support import (  # noqa: E402
+from qodalis_server_data_explorer.policy.redis_policy import REDIS_READ, REDIS_WRITE, redis_read_only_error  # noqa: E402
+from qodalis_server_data_explorer_redis.redis_bounded import MAX_SCAN_COUNT, VALUE_MAX_BYTES, bounded_call  # noqa: E402
+from qodalis_server_data_explorer_redis.redis_support import (  # noqa: E402
     ALLOWED_COMMANDS_ORDER,
     REFUSED_COMMANDS,
     command_refusal,
@@ -696,8 +696,8 @@ class TestRedisBoundedReplies:
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "plugins", "data-explorer-elasticsearch"))
 
-from qodalis_cli_data_explorer_elasticsearch import elasticsearch_provider as es_provider  # noqa: E402
-from qodalis_cli_data_explorer_elasticsearch.elasticsearch_support import parse_request as es_parse  # noqa: E402
+from qodalis_server_data_explorer_elasticsearch import elasticsearch_provider as es_provider  # noqa: E402
+from qodalis_server_data_explorer_elasticsearch.elasticsearch_support import parse_request as es_parse  # noqa: E402
 
 
 class TestElasticsearchRules:
@@ -724,7 +724,7 @@ class TestElasticsearchRules:
             return None
 
         monkeypatch.setattr(es_provider.Cluster, "close", close)
-        from qodalis_cli_server_abstractions import DataExplorerExecutionContext, DataExplorerLanguage, DataExplorerProviderOptions
+        from qodalis_server_abstractions import DataExplorerExecutionContext, DataExplorerLanguage, DataExplorerProviderOptions
 
         options = DataExplorerProviderOptions(name="es", description="d", language=DataExplorerLanguage.ELASTICSEARCH, read_only=True)
         provider = es_provider.ElasticsearchDataExplorerProvider("http://x")
@@ -743,13 +743,13 @@ class TestElasticsearchRules:
 class TestCsvGuard:
     @pytest.mark.parametrize("text", ["=1+1", "  =1+1", "\t=1", " \n+cmd", "-2+3", "@SUM(A1)", "＝1", "＋1", "－1", "＠x", "   ＝A1", "\r=1"])
     def test_a_formula_start_is_quoted_also_after_blanks_and_in_full_width(self, text: str) -> None:
-        from qodalis_cli_data_explorer.data_explorer_export import guard_csv_text
+        from qodalis_server_data_explorer.data_explorer_export import guard_csv_text
 
         assert guard_csv_text(text) == "'" + text
 
     @pytest.mark.parametrize("text", ["", "12", "-12", "+1.5e3", "plain", "a=b", "x -1", "１"])
     def test_other_text_and_plain_numbers_stay(self, text: str) -> None:
-        from qodalis_cli_data_explorer.data_explorer_export import guard_csv_text
+        from qodalis_server_data_explorer.data_explorer_export import guard_csv_text
 
         assert guard_csv_text(text) == text
 
@@ -757,7 +757,7 @@ class TestCsvGuard:
 # ── Masked sort, describe properties, counted totals, the confirmation secret ──
 
 
-from qodalis_cli_server_abstractions import (  # noqa: E402
+from qodalis_server_abstractions import (  # noqa: E402
     DataExplorerBrowseRequest,
     DataExplorerObject,
     DataExplorerObjectDetails,

@@ -1,23 +1,23 @@
-# qodalis-cli-server-plugin-aws (Python)
+# qodalis-server-plugin-aws (Python)
 
-AWS cloud resource management plugin for [Qodalis server for Python](https://github.com/qodalis-solutions/cli-server-python). Provides commands for managing S3, EC2, Lambda, CloudWatch, SNS, SQS, IAM, DynamoDB, and ECS resources directly from the CLI.
+AWS cloud resource management plugin for [Qodalis server for Python](https://github.com/qodalis-solutions/server-python). Provides commands for managing S3, EC2, Lambda, CloudWatch, SNS, SQS, IAM, DynamoDB, and ECS resources directly from the CLI.
 
 ## Install
 
 ```bash
-pip install qodalis-cli-server-plugin-aws
+pip install qodalis-server-plugin-aws
 ```
 
 ## Quick Start
 
 ```python
-from qodalis_cli import create_cli_server
-from qodalis_cli_aws import AwsModule
+from qodalis_server import create_qd_server
+from qodalis_server_aws import AwsModule
 
 def configure(builder):
     builder.add_module(AwsModule())
 
-app = create_cli_server(configure=configure)
+app = create_qd_server(configure=configure)
 ```
 
 ## Authentication
@@ -189,12 +189,12 @@ Installable at runtime from the server plugin store (the Console's Plugins → S
 defaults of the settings below (a saved setting overrides them):
 
 ```python
-from qodalis_cli_aws import plugin as aws
+from qodalis_server_aws import plugin as aws
 
 builder.add_plugin(aws, {...})
 ```
 
-Entry point `aws = "qodalis_cli_aws.plugin:create_plugin"` (group `qodalis_cli.plugins`), load order 50. Its settings
+Entry point `aws = "qodalis_server_aws.plugin:create_plugin"` (group `qodalis_server.plugins`), load order 50. Its settings
 (provider `aws`, section `settings`; `config set aws.settings.<key> <value>`, then a restart):
 
 | Setting | Type | Default | |

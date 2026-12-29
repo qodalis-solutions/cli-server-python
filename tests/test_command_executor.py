@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from qodalis_cli.abstractions import CliProcessCommand
-from qodalis_cli.services import CliCommandExecutorService
+from qodalis_server.abstractions import CliProcessCommand
+from qodalis_server.services import CliCommandExecutorService
 
 
 class TestExecuteAsync:

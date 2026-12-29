@@ -16,8 +16,8 @@ from urllib.parse import unquote, urlparse
 import pymssql
 import pytest
 
-from qodalis_cli_data_explorer_mssql import MssqlDataExplorerProvider
-from qodalis_cli_server_abstractions import DataExplorerLanguage
+from qodalis_server_data_explorer_mssql import MssqlDataExplorerProvider
+from qodalis_server_abstractions import DataExplorerLanguage
 
 from .dx_real_helpers import (
     RealServer,
@@ -531,7 +531,7 @@ class TestExport:
         try:
             res = capped.download({"source": "ro", "query": "SELECT id FROM it_py5_big ORDER BY id", "format": "ndjson"})
             assert res.status_code == 200
-            assert res.headers["x-qcli-export-max-rows"] == "1200"
+            assert res.headers["x-qd-export-max-rows"] == "1200"
             assert len(text_of(res).strip().split("\n")) == 1200
         finally:
             servers.close()

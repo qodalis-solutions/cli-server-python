@@ -10,11 +10,11 @@ from typing import Any, Awaitable, Callable, Optional
 
 import pytest
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli.mcp import McpCallContext
-from qodalis_cli_flows import CliFlowsBuilder, FlowsCaller, MemoryFlowsStore, SYSTEM_CALLER
-from qodalis_cli_flows.errors import FlowsError
-from qodalis_cli_flows.sources import plugin_sources_from_services
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server.mcp import McpCallContext
+from qodalis_server_flows import QdFlowsBuilder, FlowsCaller, MemoryFlowsStore, SYSTEM_CALLER
+from qodalis_server_flows.errors import FlowsError
+from qodalis_server_flows.sources import plugin_sources_from_services
 
 from .flows_api_helpers import F, rig
 from .test_definition_sources import FakeTimer
@@ -104,12 +104,12 @@ async def _cleanup():
     _started.clear()
 
 
-async def start(tmp_path: Any, configure: Optional[Callable[[CliFlowsBuilder, str], None]] = None, expect_failure: bool = False, state_dir: Optional[str] = None,
+async def start(tmp_path: Any, configure: Optional[Callable[[QdFlowsBuilder, str], None]] = None, expect_failure: bool = False, state_dir: Optional[str] = None,
                 store: Any = None, background: bool = False, debounce: float = 40) -> T:
     directory = str(tmp_path / "work")
     os.makedirs(directory, exist_ok=True)
     notifications, bus = FakeNotifications(), Bus()
-    b = CliFlowsBuilder().use_memory().set_console_dir(False).set_notifications(lambda: notifications).set_event_bus(bus).set_source_debounce(debounce).background(background)
+    b = QdFlowsBuilder().use_memory().set_console_dir(False).set_notifications(lambda: notifications).set_event_bus(bus).set_source_debounce(debounce).background(background)
     if store is not None:
         b.use_store(store)
     if state_dir:
@@ -147,7 +147,7 @@ async def wait_for(fn: Callable[[], Awaitable[None]], timeout: float = 4.0) -> N
 # -- files and directories -------------------------------------------------------------------------------------------------------
 
 async def test_a_flow_yaml_in_the_directory_becomes_an_enabled_code_flow_with_its_origin(tmp_path):
-    def configure(b: CliFlowsBuilder, d: str) -> None:
+    def configure(b: QdFlowsBuilder, d: str) -> None:
         put(d, "flows/hello.flow.yaml", doc("hello"))
         b.add_flow_directory("flows", base_dir=d, id="mine", title="My flows")
 
@@ -163,7 +163,7 @@ async def test_a_flow_yaml_in_the_directory_becomes_an_enabled_code_flow_with_it
 
 
 async def test_several_flows_in_one_file_a_flow_json_file_and_flow_yml_other_files_are_ignored(tmp_path):
-    def configure(b: CliFlowsBuilder, d: str) -> None:
+    def configure(b: QdFlowsBuilder, d: str) -> None:
         put(d, "f/two.flow.yaml", f"{doc('one')}---\n{doc('two')}")
         put(d, "f/json.flow.json", json.dumps({"name": "jsoned", "trigger": {"type": "manual"}, "steps": [{"id": "s", "type": "set", "values": {"v": "1"}}]}))
         put(d, "f/yml.flow.yml", doc("ymled"))
@@ -177,7 +177,7 @@ async def test_several_flows_in_one_file_a_flow_json_file_and_flow_yml_other_fil
 
 
 async def test_changing_the_file_publishes_a_new_version_and_a_run_in_flight_keeps_the_old_one(tmp_path):
-    def configure(b: CliFlowsBuilder, d: str) -> None:
+    def configure(b: QdFlowsBuilder, d: str) -> None:
         put(d, "w.flow.yaml", doc("w", "old"))
         b.add_flow_files(["w.flow.yaml"], base_dir=d, id="f")
 
@@ -194,7 +194,7 @@ async def test_changing_the_file_publishes_a_new_version_and_a_run_in_flight_kee
 
 
 async def test_saving_the_same_content_makes_no_version_a_change_of_the_title_alone_does(tmp_path):
-    def configure(b: CliFlowsBuilder, d: str) -> None:
+    def configure(b: QdFlowsBuilder, d: str) -> None:
         put(d, "a.flow.yaml", doc("a"))
         b.add_flow_files(["a.flow.yaml"], base_dir=d, id="f")
 
@@ -209,7 +209,7 @@ async def test_saving_the_same_content_makes_no_version_a_change_of_the_title_al
 
 
 async def test_an_invalid_file_keeps_the_last_good_version_and_raises_one_notification_and_one_event_that_resolves_when_the_file_is_fixed(tmp_path):
-    def configure(b: CliFlowsBuilder, d: str) -> None:
+    def configure(b: QdFlowsBuilder, d: str) -> None:
         put(d, "a.flow.yaml", doc("a"))
         b.add_flow_files(["a.flow.yaml"], base_dir=d, id="files")
 
@@ -242,7 +242,7 @@ async def _expect(condition: bool) -> None:
 
 
 async def test_removing_the_file_disables_the_flow_and_marks_it_missing_its_runs_stay_it_comes_back_with_the_file(tmp_path):
-    def configure(b: CliFlowsBuilder, d: str) -> None:
+    def configure(b: QdFlowsBuilder, d: str) -> None:
         put(d, "a.flow.yaml", doc("a"))
         put(d, "b.flow.yaml", doc("b"))
         b.add_flow_files(["*.flow.yaml"], base_dir=d, id="g")
@@ -265,7 +265,7 @@ async def test_removing_the_file_disables_the_flow_and_marks_it_missing_its_runs
 
 
 async def test_a_path_without_a_wildcard_must_exist_the_reload_fails_and_nothing_changes(tmp_path):
-    def configure(b: CliFlowsBuilder, d: str) -> None:
+    def configure(b: QdFlowsBuilder, d: str) -> None:
         put(d, "a.flow.yaml", doc("a"))
         put(d, "b.flow.yaml", doc("b"))
         b.add_flow_files(["a.flow.yaml", "b.flow.yaml"], base_dir=d, id="f")
@@ -328,7 +328,7 @@ async def _expect_async(awaitable: Awaitable[Any], expected: Any) -> None:
 
 
 async def test_watching_real_files_an_edit_is_picked_up_without_a_reload_call(tmp_path):
-    def configure(b: CliFlowsBuilder, d: str) -> None:
+    def configure(b: QdFlowsBuilder, d: str) -> None:
         put(d, "w/a.flow.yaml", doc("a"))
         b.add_flow_directory("w", base_dir=d, id="dir", poll_ms=30)
 
@@ -390,7 +390,7 @@ def test_enable_and_disable_work_from_the_console_unless_the_document_has_an_ena
 
 
 async def test_a_console_disable_survives_a_reload_of_an_unchanged_flow_and_a_changed_one_keeps_it(tmp_path):
-    def configure(b: CliFlowsBuilder, d: str) -> None:
+    def configure(b: QdFlowsBuilder, d: str) -> None:
         put(d, "a.flow.yaml", doc("a"))
         b.add_flow_files(["a.flow.yaml"], base_dir=d, id="f")
 
@@ -407,7 +407,7 @@ async def test_a_console_disable_survives_a_reload_of_an_unchanged_flow_and_a_ch
 # -- conflicts and errors --------------------------------------------------------------------------------------------------------
 
 async def test_two_sources_with_one_flow_name_the_second_is_a_source_error_naming_both_code_and_a_source_too(tmp_path):
-    def configure(b: CliFlowsBuilder, d: str) -> None:
+    def configure(b: QdFlowsBuilder, d: str) -> None:
         put(d, "one/a.flow.yaml", doc("same"))
         put(d, "two/b.flow.yaml", doc("same", "2"))
         put(d, "three/c.flow.yaml", doc("coded"))
@@ -427,7 +427,7 @@ async def test_two_sources_with_one_flow_name_the_second_is_a_source_error_namin
 
 
 async def test_a_code_source_vs_a_flow_of_the_console_with_the_same_name_is_a_source_error(tmp_path):
-    def configure(b: CliFlowsBuilder, d: str) -> None:
+    def configure(b: QdFlowsBuilder, d: str) -> None:
         put(d, "a.flow.yaml", doc("mine"))
         b.add_flow_files(["a.flow.yaml"], base_dir=d, id="f", fail_on_error=False)
 
@@ -444,14 +444,14 @@ async def test_a_code_source_vs_a_flow_of_the_console_with_the_same_name_is_a_so
 async def test_fail_on_error_at_startup_true_fails_the_start_with_the_message_false_goes_on_without_that_source(tmp_path):
     import re
 
-    def strict_conf(b: CliFlowsBuilder, d: str) -> None:
+    def strict_conf(b: QdFlowsBuilder, d: str) -> None:
         put(d, "bad.flow.yaml", "name: Bad Name!\n")
         b.add_flow_files(["bad.flow.yaml"], base_dir=d, id="strict")
 
     strict = await start(tmp_path / "s", strict_conf)
     assert re.match(r"^Flows: source strict: bad\.flow\.yaml: line 1, column \d+: ", next(r for r in strict.sources.list() if r["id"] == "strict")["error"])
 
-    def lax_conf(b: CliFlowsBuilder, d: str) -> None:
+    def lax_conf(b: QdFlowsBuilder, d: str) -> None:
         put(d, "bad.flow.yaml", "name: Bad Name!\n")
         put(d, "good.flow.yaml", doc("good"))
         b.add_flow_files(["bad.flow.yaml"], base_dir=d, id="lax", fail_on_error=False).add_flow_files(["good.flow.yaml"], base_dir=d, id="ok")
@@ -467,7 +467,7 @@ async def test_fail_on_error_at_startup_true_fails_the_start_with_the_message_fa
 async def test_the_error_message_has_the_line_and_column_of_the_fault(tmp_path):
     import re
 
-    def configure(b: CliFlowsBuilder, d: str) -> None:
+    def configure(b: QdFlowsBuilder, d: str) -> None:
         put(d, "x/deep.flow.yaml", "name: ok\ntrigger:\n  type: manual\nsteps:\n  - id: a\n    type: set\n    values: 5\n")
         b.add_flow_directory("x", base_dir=d, id="dir")
 
@@ -478,7 +478,7 @@ async def test_the_error_message_has_the_line_and_column_of_the_fault(tmp_path):
 async def test_one_invalid_file_does_not_stop_the_plugin_the_valid_files_load_and_run_the_fault_is_reported_for_that_file(tmp_path):
     import re
 
-    def configure(b: CliFlowsBuilder, d: str) -> None:
+    def configure(b: QdFlowsBuilder, d: str) -> None:
         put(d, "flows/a.flow.yaml", doc("a"))
         put(d, "flows/broken.flow.yaml", "name: Bad Name!\n")
         put(d, "flows/b.flow.yaml", doc("b"))
@@ -504,7 +504,7 @@ async def test_one_invalid_file_does_not_stop_the_plugin_the_valid_files_load_an
 async def test_a_reload_that_brings_a_bad_file_in_keeps_the_other_flows_and_the_good_version_of_the_file_that_went_bad(tmp_path):
     import re
 
-    def configure(b: CliFlowsBuilder, d: str) -> None:
+    def configure(b: QdFlowsBuilder, d: str) -> None:
         put(d, "flows/a.flow.yaml", doc("a"))
         put(d, "flows/b.flow.yaml", doc("b"))
         b.add_flow_directory("flows", base_dir=d, id="mine")
@@ -524,7 +524,7 @@ async def test_a_reload_that_brings_a_bad_file_in_keeps_the_other_flows_and_the_
 
 
 async def test_several_bad_files_the_first_is_told_with_the_count_of_the_others_a_name_used_twice_drops_the_second_file_only(tmp_path):
-    def configure(b: CliFlowsBuilder, d: str) -> None:
+    def configure(b: QdFlowsBuilder, d: str) -> None:
         put(d, "flows/1.flow.yaml", "name: Bad One!\n")
         put(d, "flows/2.flow.yaml", "name: Bad Two!\n")
         put(d, "flows/3.flow.yaml", doc("same"))
@@ -546,8 +546,8 @@ def test_a_source_whose_id_is_reserved_or_taken_is_refused_at_once() -> None:
             return []
 
     with pytest.raises(ValueError, match="reserved"):
-        CliFlowsBuilder().add_definition_source(Empty("code"))
-    b = CliFlowsBuilder().use_memory().set_console_dir(False).add_definition_source(Empty("x")).add_definition_source(Empty("x"))
+        QdFlowsBuilder().add_definition_source(Empty("code"))
+    b = QdFlowsBuilder().use_memory().set_console_dir(False).add_definition_source(Empty("x")).add_definition_source(Empty("x"))
     with pytest.raises(ValueError, match="already taken"):
         b.build()
 
@@ -555,7 +555,7 @@ def test_a_source_whose_id_is_reserved_or_taken_is_refused_at_once() -> None:
 # -- seed sources ----------------------------------------------------------------------------------------------------------------
 
 async def test_a_seed_source_imports_a_flow_once_and_leaves_later_edits_alone_a_deleted_seed_is_not_recreated(tmp_path):
-    def configure(b: CliFlowsBuilder, d: str) -> None:
+    def configure(b: QdFlowsBuilder, d: str) -> None:
         put(d, "s.flow.yaml", doc("seeded"))
         b.add_flow_files(["s.flow.yaml"], base_dir=d, id="seed", title="Seeds", mode="seed")
 
@@ -575,7 +575,7 @@ async def test_a_seed_source_imports_a_flow_once_and_leaves_later_edits_alone_a_
 
 
 async def test_a_seeded_flow_the_document_marks_enabled_is_published_and_enabled_once_a_seed_name_owned_by_code_is_skipped(tmp_path):
-    def configure(b: CliFlowsBuilder, d: str) -> None:
+    def configure(b: QdFlowsBuilder, d: str) -> None:
         put(d, "s.flow.yaml", f"{doc('on', '1', 'enabled: true\n')}---\n{doc('taken')}")
         b.add_flow(doc("taken", "9"))
         b.add_flow_files(["s.flow.yaml"], base_dir=d, id="seed", mode="seed")
@@ -596,7 +596,7 @@ async def test_the_seeded_names_are_kept_in_the_state_directory_with_a_database_
     d = str(tmp_path / "defs")
     put(d, "s.flow.yaml", doc("once"))
 
-    def configure(b: CliFlowsBuilder, _d: str) -> None:
+    def configure(b: QdFlowsBuilder, _d: str) -> None:
         b.add_flow_files(["s.flow.yaml"], base_dir=d, id="seed", mode="seed")
 
     first = await start(tmp_path / "one", configure, state_dir=state, store=store)
@@ -667,7 +667,7 @@ async def _not_missing(t: T, name: str) -> None:
 
 
 async def test_a_packages_flows_folder_is_loaded_by_add_package_flows(tmp_path):
-    def configure(b: CliFlowsBuilder, d: str) -> None:
+    def configure(b: QdFlowsBuilder, d: str) -> None:
         put(d, "pkg/flows/p.flow.yaml", doc("from-pkg"))
         put(d, "pkg/README.md", "x")
         put(d, "plain/q.flow.yaml", doc("from-plain"))
@@ -731,7 +731,7 @@ async def test_the_reload_is_audited_as_flows_source_reload(tmp_path):
     async def audit(entry: Any) -> None:
         entries.append(entry)
 
-    def configure(b: CliFlowsBuilder, d: str) -> None:
+    def configure(b: QdFlowsBuilder, d: str) -> None:
         put(d, "a.flow.yaml", doc("a"))
         b.add_flow_files(["a.flow.yaml"], base_dir=d, id="f").set_audit(audit)
 
@@ -764,9 +764,9 @@ def test_flows_sources_and_flows_sources_reload_id_terminal_flows_sources_mcp(tm
 # -- settings (plugin entry) -----------------------------------------------------------------------------------------------------
 
 def _entry_server(tmp_path: Any, **options: Any) -> Any:
-    from qodalis_cli_flows import plugin as flows_entry
+    from qodalis_server_flows import plugin as flows_entry
 
-    return create_cli_server(CliServerOptions(data_dir=str(tmp_path / "data"), allow_anonymous_admin=True, configure=lambda b: b.add_plugin(flows_entry, options)))
+    return create_qd_server(QdServerOptions(data_dir=str(tmp_path / "data"), allow_anonymous_admin=True, configure=lambda b: b.add_plugin(flows_entry, options)))
 
 
 def test_definition_files_and_directory_relative_to_the_data_directory_mode_rebuilt_live_when_a_setting_changes(tmp_path) -> None:

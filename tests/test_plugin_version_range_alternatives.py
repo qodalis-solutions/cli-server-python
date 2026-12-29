@@ -2,7 +2,7 @@
 
 import pytest
 
-from qodalis_cli_server_abstractions import is_valid_plugin_version_range, satisfies_plugin_version_range
+from qodalis_server_abstractions import is_valid_plugin_version_range, satisfies_plugin_version_range
 
 RANGE = "^1.0.0-beta.30 || ^3.0.0"
 

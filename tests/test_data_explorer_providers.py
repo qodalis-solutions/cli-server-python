@@ -74,25 +74,25 @@ for _plugin in (
 # Now it is safe to import the providers and helpers.
 # ---------------------------------------------------------------------------
 
-from qodalis_cli_data_explorer_redis import RedisDataExplorerProvider  # noqa: E402
-from qodalis_cli_data_explorer_redis.redis_provider import (  # noqa: E402
+from qodalis_server_data_explorer_redis import RedisDataExplorerProvider  # noqa: E402
+from qodalis_server_data_explorer_redis.redis_provider import (  # noqa: E402
     _close,
     _ALLOWED_COMMANDS,
     _decode,
     _normalise_result,
     _parse_command_args,
 )
-from qodalis_cli_data_explorer_elasticsearch import (  # noqa: E402
+from qodalis_server_data_explorer_elasticsearch import (  # noqa: E402
     ElasticsearchDataExplorerProvider,
 )
-from qodalis_cli_data_explorer_mssql import MssqlDataExplorerProvider  # noqa: E402
-from qodalis_cli_data_explorer_mssql.mssql_provider import (  # noqa: E402
+from qodalis_server_data_explorer_mssql import MssqlDataExplorerProvider  # noqa: E402
+from qodalis_server_data_explorer_mssql.mssql_provider import (  # noqa: E402
     _parse_connection_string,
 )
-from qodalis_cli_data_explorer_postgres import PostgresDataExplorerProvider  # noqa: E402
-from qodalis_cli_data_explorer_mysql import MysqlDataExplorerProvider  # noqa: E402
+from qodalis_server_data_explorer_postgres import PostgresDataExplorerProvider  # noqa: E402
+from qodalis_server_data_explorer_mysql import MysqlDataExplorerProvider  # noqa: E402
 
-from qodalis_cli_server_abstractions import (  # noqa: E402
+from qodalis_server_abstractions import (  # noqa: E402
     DataExplorerLanguage,
     DataExplorerProviderOptions,
 )

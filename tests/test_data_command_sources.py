@@ -1,6 +1,6 @@
 """``data sources list|types|add|set|rm`` through the real execute route, on a protected server: the sources admin API as commands (``data:admin`` is checked).
 
-Ported from cli-server-node ``src/__tests__/data-command-sources.test.ts``."""
+Ported from server-node ``src/__tests__/data-command-sources.test.ts``."""
 
 from __future__ import annotations
 
@@ -10,8 +10,8 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli_data_explorer import plugin as data_explorer_entry
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server_data_explorer import plugin as data_explorer_entry
 
 from .command_helpers import V1, add_users, protect, run_command
 from .data_explorer_sources_helpers import make_sqlite, stop_server
@@ -27,7 +27,7 @@ def rig(tmp_path):
         b.add_plugin(data_explorer_entry, {})
         b.add_data_explorer_source_type(sqlite_type())
 
-    cli = create_cli_server(CliServerOptions(data_dir=folder, configure=configure))
+    cli = create_qd_server(QdServerOptions(data_dir=folder, configure=configure))
     protect(cli)
     with TestClient(cli.app) as client:
         tokens = add_users(client, {"querier": ["commands:execute", "data:query"], "admin": ["commands:execute", "data:query", "data:admin"]})

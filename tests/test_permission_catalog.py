@@ -9,15 +9,15 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from qodalis_cli import (  # noqa: E402
+from qodalis_server import (  # noqa: E402
     CORE_PERMISSIONS,
-    CliPermission,
-    CliPermissionCatalog,
-    CliServerOptions,
-    create_cli_server,
+    QdPermission,
+    QdPermissionCatalog,
+    QdServerOptions,
+    create_qd_server,
 )
-from qodalis_cli.extensions import CliBuilder  # noqa: E402
-from qodalis_cli.services import CliCommandRegistry  # noqa: E402
+from qodalis_server.extensions import QdBuilder  # noqa: E402
+from qodalis_server.services import CliCommandRegistry  # noqa: E402
 
 CORE_NAMES = [
     "commands:execute",
@@ -56,11 +56,11 @@ CORE_NAMES = [
     "data:admin",
 ]
 
-RATES = CliPermission(name="rates:read", description="Official exchange rates", group="Rates")
+RATES = QdPermission(name="rates:read", description="Official exchange rates", group="Rates")
 
 
-def _builder() -> CliBuilder:
-    return CliBuilder(CliCommandRegistry())
+def _builder() -> QdBuilder:
+    return QdBuilder(CliCommandRegistry())
 
 
 def test_core_permissions_seed_the_catalog_in_order():
@@ -110,13 +110,13 @@ def test_to_dict_shape():
     assert list(CORE_PERMISSIONS[3].to_dict()) == ["name", "description", "group", "surface"]
 
 
-def test_host_entries_through_create_cli_server():
-    result = create_cli_server(
-        CliServerOptions(configure=lambda b: b.add_permissions([RATES]))
+def test_host_entries_through_create_qd_server():
+    result = create_qd_server(
+        QdServerOptions(configure=lambda b: b.add_permissions([RATES]))
     )
     entries = result.builder.permissions.all()
     assert [p.name for p in entries] == [*CORE_NAMES, "rates:read"]
-    assert entries[-1] == CliPermission(
+    assert entries[-1] == QdPermission(
         name="rates:read",
         description="Official exchange rates",
         group="Rates",
@@ -149,7 +149,7 @@ def test_surface_cli():
 def test_surface_argument_overrides_the_entry():
     builder = _builder()
     builder.add_permissions(
-        [CliPermission(name="rates:read", description="Rates", group="Rates", surface="cli")]
+        [QdPermission(name="rates:read", description="Rates", group="Rates", surface="cli")]
     )
     assert builder.permissions.find("rates:read").surface == "host"
 
@@ -250,8 +250,8 @@ def test_duplicate_inside_one_call_registers_nothing():
 
 def test_duplicate_fails_startup():
     with pytest.raises(ValueError, match="permission already registered: files:read"):
-        create_cli_server(
-            CliServerOptions(
+        create_qd_server(
+            QdServerOptions(
                 configure=lambda b: b.add_permissions(
                     [{"name": "files:read", "description": "Files", "group": "Files"}]
                 )
@@ -260,7 +260,7 @@ def test_duplicate_fails_startup():
 
 
 def test_catalog_is_standalone():
-    catalog = CliPermissionCatalog()
+    catalog = QdPermissionCatalog()
     assert catalog.all() == []
     catalog.add([RATES], "host")
     assert catalog.all() == [RATES]

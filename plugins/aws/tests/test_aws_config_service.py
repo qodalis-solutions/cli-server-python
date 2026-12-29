@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from qodalis_cli_aws.services.aws_config_service import AwsConfigService
+from qodalis_server_aws.services.aws_config_service import AwsConfigService
 
 
 class TestAwsConfigService:

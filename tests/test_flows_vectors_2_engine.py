@@ -13,14 +13,14 @@ from urllib.parse import urlparse
 
 import pytest
 
-from qodalis_cli_flows.errors import FlowsError
+from qodalis_server_flows.errors import FlowsError
 
 from .json_text import same_json
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli_flows import SYSTEM_CALLER, CliFlowsBuilder
-from qodalis_cli_server_abstractions import COMMANDS_EXECUTOR_SERVICE, CliCommandProcessor, FlowStepType, FlowStepWait
-from qodalis_cli_server_abstractions.guarded_http import GuardedResponse
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server_flows import SYSTEM_CALLER, QdFlowsBuilder
+from qodalis_server_abstractions import COMMANDS_EXECUTOR_SERVICE, CliCommandProcessor, FlowStepType, FlowStepWait
+from qodalis_server_abstractions.guarded_http import GuardedResponse
 
 FILE = json.load(open(os.path.join(os.path.dirname(__file__), "fixtures", "flows", "2026-12-24-flows-engine-vectors-2.json")))
 _UNITS = {"s": 1000, "m": 60_000, "h": 3_600_000, "d": 86_400_000}
@@ -75,15 +75,15 @@ async def run_case(c: dict[str, Any]) -> dict[str, Any]:
         values = {k.lower(): v for k, v in {"content-type": kind, **(answer.get("headers") or {})}.items()}
         return GuardedResponse(status=answer.get("status", 200), headers=values, text=text)
 
-    cli = create_cli_server(CliServerOptions(allow_anonymous_admin=True, configure=lambda b: b.add_processor(Echo())))
+    cli = create_qd_server(QdServerOptions(allow_anonymous_admin=True, configure=lambda b: b.add_processor(Echo())))
     people = c.get("people") or {}
 
     async def groups_of(user_id: str) -> list[str]:
         return list(people.get(user_id, []))
 
-    from qodalis_cli_flows.tasks.service import TaskDirectory
+    from qodalis_server_flows.tasks.service import TaskDirectory
 
-    builder = (CliFlowsBuilder().use_memory().set_console_dir(False).set_task_sweep(0).set_secrets(c.get("secrets") or {}).set_http_client(fetch).set_clock(now)
+    builder = (QdFlowsBuilder().use_memory().set_console_dir(False).set_task_sweep(0).set_secrets(c.get("secrets") or {}).set_http_client(fetch).set_clock(now)
                .set_settings(lambda: {"httpAllowedHosts": ["stub.test"], "maxRunSeconds": 86_400, "maxRunDays": 30, "maxRunSteps": 10_000, **(c.get("settings") or {})})
                .set_task_directory(lambda: TaskDirectory(groups_of)).set_executor(lambda: cli.builder.plugin_services.get(COMMANDS_EXECUTOR_SERVICE)).add_step(PARK).add_step(PARK_EARLY)
                .set_event_catalog(lambda: cli.builder.plugin_services.get("events.catalog")))
@@ -105,7 +105,7 @@ async def run_case(c: dict[str, Any]) -> dict[str, Any]:
         perms = c.get("permissions")
         caller = SYSTEM_CALLER
         if perms is not None:
-            from qodalis_cli_flows.service import FlowsCaller
+            from qodalis_server_flows.service import FlowsCaller
 
             caller = FlowsCaller(can=lambda p: p in perms or p in ("flows:run", "flows:edit"), user_id="runner", user_name="runner", permissions=list(perms))
         started = await service.start_run(flow_name, {"input": (c.get("trigger") or {}).get("input") or {}, **({"version": "draft"} if c.get("draft") else {}),
@@ -156,7 +156,7 @@ async def run_case(c: dict[str, Any]) -> dict[str, Any]:
             elif "completeTask" in step:
                 t = await task_of(step["completeTask"]["nodeId"])
                 by = step["completeTask"].get("by") or "ann"
-                from qodalis_cli_flows.service import FlowsCaller
+                from qodalis_server_flows.service import FlowsCaller
 
                 try:
                     await flows.tasks.complete(FlowsCaller(can=lambda p: True, user_id=by, user_name=by, permissions=["flows:tasks"]), t["id"],

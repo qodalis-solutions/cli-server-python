@@ -2,8 +2,8 @@ import platform
 import sys
 import time
 
-from qodalis_cli import CliCommandExample, CliCommandProcessor, CliProcessCommand
-from qodalis_cli_server_abstractions import CliOutput
+from qodalis_server import CliCommandExample, CliCommandProcessor, CliProcessCommand
+from qodalis_server_abstractions import CliOutput
 
 #: When the processor module loaded: the uptime counts from here.
 _START = time.monotonic()

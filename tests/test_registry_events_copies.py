@@ -1,6 +1,6 @@
 """Polls become events (contract 35.7): a custom action (flows) or a stored provider (messaging) changed on one copy is seen by the others at once, by
 ``flows:actions-changed`` and ``messaging:providers-changed``; the 30 and 60 second polls stay as the safety net (here switched off so only the event can do
-it).  Ported from cli-server-node ``registry-events-copies.test.ts``."""
+it).  Ported from server-node ``registry-events-copies.test.ts``."""
 
 from __future__ import annotations
 
@@ -13,9 +13,9 @@ from typing import Any
 
 import pytest
 
-from qodalis_cli_flows import SYSTEM_CALLER, CliFlowsBuilder
-from qodalis_cli_messaging import CliMessagingBuilder
-from qodalis_cli_messaging.service import MessagingCaller
+from qodalis_server_flows import SYSTEM_CALLER, QdFlowsBuilder
+from qodalis_server_messaging import QdMessagingBuilder
+from qodalis_server_messaging.service import MessagingCaller
 
 from .cache_copies_helpers import open_copy, until
 from .events_copies_helpers import Hub
@@ -32,7 +32,7 @@ async def stack():
 
 
 async def shared_db(stack: contextlib.AsyncExitStack) -> list[Any]:
-    directory = tempfile.mkdtemp(prefix="qcli-registry-events-")
+    directory = tempfile.mkdtemp(prefix="qd-registry-events-")
     path = os.path.join(directory, "x.db")
     handles = [sqlite3.connect(path, check_same_thread=False, timeout=10), sqlite3.connect(path, check_same_thread=False, timeout=10)]
     handles[0].execute("PRAGMA journal_mode = WAL")
@@ -54,7 +54,7 @@ async def test_an_action_created_changed_and_deleted_on_a_reaches_b_at_once_with
     plugins = []
     for cli, db in ((cli_a, db_a), (cli_b, db_b)):
         # refresh 0: no poll
-        plugin = CliFlowsBuilder().use_connection(db).set_console_dir(False).set_action_refresh(0).build()
+        plugin = QdFlowsBuilder().use_connection(db).set_console_dir(False).set_action_refresh(0).build()
         cli.mount_plugin(plugin)
         await plugin.start()
         stack.push_async_callback(plugin.dispose)
@@ -84,7 +84,7 @@ async def test_a_provider_created_changed_and_deleted_on_a_reaches_b_at_once_wit
     made = []
     for db in (db_a, db_b):
         cli = await open_copy(stack, hub)
-        plugin = CliMessagingBuilder().tick_seconds(0).discover_provider_packages(False).set_console_dir(False).use_connection(db).build()
+        plugin = QdMessagingBuilder().tick_seconds(0).discover_provider_packages(False).set_console_dir(False).use_connection(db).build()
         cli.mount_plugin(plugin)
         await plugin.ready()
         stack.push_async_callback(plugin.dispose)

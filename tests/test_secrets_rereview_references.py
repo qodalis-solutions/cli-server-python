@@ -1,6 +1,6 @@
 """Re-review findings 1 and 3: a read of a secret is "unchanged" only when its node (or a job's run) is untouched; a copy or a move is a new read; a name
 that is not in the vault is judged by the folders above it, so no answer tells a missing name from a hidden one and a name planted before the secret exists
-is judged like the secret.  Everything runs through HTTP as a person who is not an administrator.  Ported from cli-server-node
+is judged like the secret.  Everything runs through HTTP as a person who is not an administrator.  Ported from server-node
 ``src/__tests__/secrets-rereview-references.test.ts``."""
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from typing import Any, Iterator
 
 from fastapi.testclient import TestClient
-from qodalis_cli import CliServerOptions, create_cli_server
+from qodalis_server import QdServerOptions, create_qd_server
 
 from .command_helpers import V1, add_users, protect
 from .jobs_helpers import D, jobs_rig
@@ -53,10 +53,10 @@ class FlowsRig:
 
 @contextmanager
 def flows_rig(tmp_path: Any) -> Iterator[FlowsRig]:
-    from qodalis_cli_flows import CliFlowsBuilder
+    from qodalis_server_flows import QdFlowsBuilder
 
-    cli = create_cli_server(CliServerOptions(data_dir=str(tmp_path)))
-    flows = CliFlowsBuilder().use_memory().set_console_dir(False).set_secret_use(lambda: cli.builder.plugin_services.get("flows.secretUse")).build()
+    cli = create_qd_server(QdServerOptions(data_dir=str(tmp_path)))
+    flows = QdFlowsBuilder().use_memory().set_console_dir(False).set_secret_use(lambda: cli.builder.plugin_services.get("flows.secretUse")).build()
     cli.mount_plugin(flows)
     protect(cli)
     with TestClient(cli.app) as c:

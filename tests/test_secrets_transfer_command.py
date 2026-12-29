@@ -10,7 +10,7 @@ import stat
 from contextlib import contextmanager
 from pathlib import Path
 
-from qodalis_cli.secrets.secret_transfer import open_export_file
+from qodalis_server.secrets.secret_transfer import open_export_file
 
 from .command_helpers import run_command
 from .interactive_helpers import CANCEL, run_interactive
@@ -119,7 +119,7 @@ class TestExportAndRestoreFileCommands:
             assert run_admin(a, "secrets export --passphrase-file pass.txt", "other").status == 403
             exported = run_admin(a, "secrets export --passphrase-file pass.txt --paths api-key --json")
             info = json.loads(exported.text)
-            assert info["count"] == 2 and info["skipped"] == 0 and re.match(r"^secrets-\d{4}-\d{2}-\d{2}\.qcli$", info["file"])
+            assert info["count"] == 2 and info["skipped"] == 0 and re.match(r"^secrets-\d{4}-\d{2}-\d{2}\.qd$", info["file"])
             assert PASS not in exported.plain and "api-key-value-1" not in exported.plain
             stored = Path(a.data_dir) / "secrets-input" / info["file"]
             assert stat.S_IMODE(os.stat(stored).st_mode) == 0o600
@@ -128,23 +128,23 @@ class TestExportAndRestoreFileCommands:
             with server(tmp_path, "b") as b:
                 folder = Path(b.data_dir) / "secrets-input"
                 folder.mkdir(parents=True, exist_ok=True)
-                (folder / "in.qcli").write_bytes(stored.read_bytes())
+                (folder / "in.qd").write_bytes(stored.read_bytes())
                 put_input(b.data_dir, "pass.txt", PASS)
-                preview = json.loads(run_admin(b, "secrets restore-file --file in.qcli --passphrase-file pass.txt --json").text)
+                preview = json.loads(run_admin(b, "secrets restore-file --file in.qd --passphrase-file pass.txt --json").text)
                 assert len(preview["items"]) == 2 and preview["historyRestored"] is False and preview["total"] == 2
                 assert b.vault.describe_sync("api-key") is None
-                done = json.loads(run_admin(b, "secrets restore-file --file in.qcli --passphrase-file pass.txt --apply --json").text)
+                done = json.loads(run_admin(b, "secrets restore-file --file in.qd --passphrase-file pass.txt --apply --json").text)
                 assert done["created"] == 2 and done["historyRestored"] is False
                 assert b.vault.get_sync("api-key@prod", None, True) == "api-key-prod-1"
                 put_input(b.data_dir, "bad.txt", "wrong passphrase 123")
-                assert re.search(r"passphrase is wrong or the file is damaged", run_admin(b, "secrets restore-file --file in.qcli --passphrase-file bad.txt").plain)
+                assert re.search(r"passphrase is wrong or the file is damaged", run_admin(b, "secrets restore-file --file in.qd --passphrase-file bad.txt").plain)
 
     async def test_the_second_export_of_a_day_gets_a_number_and_the_audit_names_the_count_not_a_value(self, tmp_path):
         with seeded(tmp_path) as a:
             put_input(a.data_dir, "pass.txt", PASS)
             first = json.loads(run_admin(a, "secrets export --passphrase-file pass.txt --paths prod --history --json").text)
             second = json.loads(run_admin(a, "secrets export --passphrase-file pass.txt --paths prod --json").text)
-            assert re.match(r"^secrets-\d{4}-\d{2}-\d{2}-2\.qcli$", second["file"]) and first["file"] != second["file"]
+            assert re.match(r"^secrets-\d{4}-\d{2}-\d{2}-2\.qd$", second["file"]) and first["file"] != second["file"]
             entries = [e for e in a.audit.entries if e.event == "secrets.export"]
             assert entries[0].details == "1 secret(s), paths prod, with history" and entries[1].details == "1 secret(s), paths prod"
             dump = repr([vars(e) for e in a.audit.entries])
@@ -165,7 +165,7 @@ class TestExportAndRestoreFileCommands:
             asked = run_interactive(a.cli, "secrets export --paths api-key --json", [PASS])
             assert [p["kind"] for p in asked.prompts] == ["password"]
             assert asked.exit_code == 0 and PASS not in asked.plain
-            file = re.search(r"secrets-[\d-]+\.qcli", asked.plain).group(0)
+            file = re.search(r"secrets-[\d-]+\.qd", asked.plain).group(0)
             assert (Path(a.data_dir) / "secrets-input" / file).exists()
             cancelled = run_interactive(a.cli, "secrets export --paths api-key", [CANCEL])
             assert cancelled.exit_code == 1
@@ -185,10 +185,10 @@ class TestExportAndRestoreFileCommands:
     async def test_tries_at_opening_a_file_are_limited_to_20_an_hour_shared_with_the_route(self, tmp_path):
         with seeded(tmp_path) as a:
             put_input(a.data_dir, "pass.txt", PASS)
-            put_input(a.data_dir, "junk.qcli", "not a file")
+            put_input(a.data_dir, "junk.qd", "not a file")
             for _ in range(20):
-                run_admin(a, "secrets restore-file --file junk.qcli --passphrase-file pass.txt")
-            limited = run_admin(a, "secrets restore-file --file junk.qcli --passphrase-file pass.txt")
+                run_admin(a, "secrets restore-file --file junk.qd --passphrase-file pass.txt")
+            limited = run_admin(a, "secrets restore-file --file junk.qd --passphrase-file pass.txt")
             assert re.search(r"too many tries at opening a file: try again in \d+ minute\(s\)", limited.plain)
 
     async def test_restore_file_overwrites_say_so_apply_chooses_names_and_the_audit_is_there(self, tmp_path):
@@ -212,6 +212,6 @@ class TestExportAndRestoreFileCommands:
             assert "usage: secrets restore-file --file" in run_admin(a, "secrets restore-file").plain
             put_input(a.data_dir, "pass.txt", PASS)
             assert "inside the secrets-input" in run_admin(a, "secrets restore-file --file /etc/passwd --passphrase-file pass.txt").plain
-            put_input(a.data_dir, "a.qcli", "junk")
-            assert "inside the secrets-input" in run_admin(a, "secrets restore-file --file a.qcli --passphrase-file ../pass.txt").plain
-            assert "does not hold" in run_admin(a, "secrets restore-file --file a.qcli --passphrase-file pass.txt").plain or "damaged" in run_admin(a, "secrets restore-file --file a.qcli --passphrase-file pass.txt").plain
+            put_input(a.data_dir, "a.qd", "junk")
+            assert "inside the secrets-input" in run_admin(a, "secrets restore-file --file a.qd --passphrase-file ../pass.txt").plain
+            assert "does not hold" in run_admin(a, "secrets restore-file --file a.qd --passphrase-file pass.txt").plain or "damaged" in run_admin(a, "secrets restore-file --file a.qd --passphrase-file pass.txt").plain

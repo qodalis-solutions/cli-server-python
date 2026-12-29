@@ -1,4 +1,4 @@
-"""The tasks stores: one suite against the memory store and the SQL store (SQLite, PostgreSQL with ``QCLI_TEST_POSTGRES``), then the counted tests
+"""The tasks stores: one suite against the memory store and the SQL store (SQLite, PostgreSQL with ``QD_TEST_POSTGRES``), then the counted tests
 (a list costs a fixed number of statements, whatever its size) and the numbers of tasks under concurrent creates."""
 
 from __future__ import annotations
@@ -8,8 +8,8 @@ from typing import Any
 
 import pytest
 
-from qodalis_cli_tasks.ranks import is_rank
-from qodalis_cli_tasks.store import KeyTakenError
+from qodalis_server_tasks.ranks import is_rank
+from qodalis_server_tasks.store import KeyTakenError
 
 from .tasks_helpers import KINDS, activity, at, change, ids, mention, new_task, open_store, paging, project, seed, statuses, uuid
 
@@ -546,7 +546,7 @@ async def test_my_work_assigned_due_watching_and_mentioned_most_urgent_first_wit
 
 
 async def test_a_task_written_into_a_status_that_is_gone_is_refused_and_takes_no_number(ts):
-    from qodalis_cli_tasks.store import StatusGoneError
+    from qodalis_server_tasks.store import StatusGoneError
 
     store = ts.store
     s = await seed(store)

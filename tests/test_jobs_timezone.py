@@ -10,9 +10,9 @@ import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
-from qodalis_cli_jobs import CliJobScheduler, CliJobsBuilder, InMemoryJobStorageProvider, InvalidTimeZoneError
-from qodalis_cli_jobs.cli_job_scheduler import _next_occurrence, is_valid_time_zone
-from qodalis_cli_server_abstractions.jobs import CliJobOptions, ICliJob
+from qodalis_server_jobs import QdJobScheduler, QdJobsBuilder, InMemoryJobStorageProvider, InvalidTimeZoneError
+from qodalis_server_jobs.qd_job_scheduler import _next_occurrence, is_valid_time_zone
+from qodalis_server_abstractions.jobs import QdJobOptions, IQdJob
 
 UTC = datetime.UTC
 
@@ -25,7 +25,7 @@ def occurrence(schedule: str, after: str, zone: str | None) -> str:
     return _next_occurrence(schedule, at(after), zone).astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-class Nothing(ICliJob):
+class Nothing(IQdJob):
     async def execute_async(self, context, cancellation_event: asyncio.Event) -> None:
         return None
 
@@ -67,18 +67,18 @@ class TestNextOccurrenceWithATimeZone:
         assert is_valid_time_zone("../etc/passwd") is False
 
 
-def make() -> CliJobScheduler:
-    return CliJobScheduler(InMemoryJobStorageProvider())
+def make() -> QdJobScheduler:
+    return QdJobScheduler(InMemoryJobStorageProvider())
 
 
 class TestJobTimeZoneInTheScheduler:
     async def test_register_validates_it_job_info_shows_it_for_a_cron_job_and_the_next_run_uses_it(self):
         s = make()
         with pytest.raises(ValueError, match="time_zone"):
-            s.register(Nothing(), CliJobOptions(id="bad", schedule="0 9 * * *", time_zone="Mars/Phobos"))
-        s.register(Nothing(), CliJobOptions(id="ny", schedule="0 9 * * *", time_zone="America/New_York"))
-        s.register(Nothing(), CliJobOptions(id="plain", schedule="0 9 * * *"))
-        s.register(Nothing(), CliJobOptions(id="every", interval="1h", time_zone="America/New_York"))
+            s.register(Nothing(), QdJobOptions(id="bad", schedule="0 9 * * *", time_zone="Mars/Phobos"))
+        s.register(Nothing(), QdJobOptions(id="ny", schedule="0 9 * * *", time_zone="America/New_York"))
+        s.register(Nothing(), QdJobOptions(id="plain", schedule="0 9 * * *"))
+        s.register(Nothing(), QdJobOptions(id="every", interval="1h", time_zone="America/New_York"))
         await s.start()
         try:
             ny = s.registrations["ny"]
@@ -90,7 +90,7 @@ class TestJobTimeZoneInTheScheduler:
 
     async def test_update_options_changes_the_zone_and_an_unknown_zone_is_refused(self):
         s = make()
-        s.register(Nothing(), CliJobOptions(id="j", schedule="0 9 * * *"))
+        s.register(Nothing(), QdJobOptions(id="j", schedule="0 9 * * *"))
         await s.start()
         try:
             await s.update_options("j", time_zone="Asia/Tokyo")
@@ -108,7 +108,7 @@ class TestJobTimeZoneInTheScheduler:
 
     async def test_the_missed_run_check_at_start_reads_the_cron_in_the_zone(self):
         s = make()
-        s.register(Nothing(), CliJobOptions(id="j", schedule="0 9 * * *", time_zone="Europe/Chisinau"))
+        s.register(Nothing(), QdJobOptions(id="j", schedule="0 9 * * *", time_zone="Europe/Chisinau"))
         reg = s.registrations["j"]
         reg.last_run_at = at("2026-01-10T06:00:00Z")  # 08:00 in Chisinau: 09:00 local (07:00 UTC) is next
         assert s._due_on_start(reg, at("2026-01-10T06:59:00Z")) is False
@@ -120,7 +120,7 @@ class TestJobTimeZoneInTheScheduler:
 
 class TestJobTimeZoneOverHttp:
     async def test_put_sets_the_zone_like_schedule_and_an_invalid_one_is_400_invalid_time_zone(self):
-        built = CliJobsBuilder().add_job(Nothing(), CliJobOptions(id="j", name="j", schedule="0 9 * * *")).build()
+        built = QdJobsBuilder().add_job(Nothing(), QdJobOptions(id="j", name="j", schedule="0 9 * * *")).build()
         app = FastAPI()
         app.include_router(built.router, prefix=built.prefix)
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
@@ -138,7 +138,7 @@ class TestJobTimeZoneOverHttp:
             assert (await c.get(f"{base}/j")).json()["timeZone"] is None
 
     async def test_job_info_has_no_zone_for_an_interval_job(self):
-        built = CliJobsBuilder().add_job(Nothing(), CliJobOptions(id="e", name="e", interval="1h", time_zone="Asia/Tokyo")).build()
+        built = QdJobsBuilder().add_job(Nothing(), QdJobOptions(id="e", name="e", interval="1h", time_zone="Asia/Tokyo")).build()
         app = FastAPI()
         app.include_router(built.router, prefix=built.prefix)
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:

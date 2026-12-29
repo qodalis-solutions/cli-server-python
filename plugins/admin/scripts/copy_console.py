@@ -5,7 +5,7 @@ import shutil
 import sys
 
 here = os.path.dirname(os.path.abspath(__file__))
-dest = os.path.join(here, '..', 'qodalis_cli_admin', 'console')
+dest = os.path.join(here, '..', 'qodalis_server_admin', 'console')
 
 
 def copy(src: str, origin: str) -> None:
@@ -16,14 +16,14 @@ def copy(src: str, origin: str) -> None:
     sys.exit(0)
 
 
-# Source 1: sibling repo (development): qodalis-console, else its old name cli-server-dashboard
-for repo in ('qodalis-console', 'cli-server-dashboard'):
+# Source 1: sibling repo (development): qodalis-console
+for repo in ('qodalis-console',):
     dev_src = os.path.join(here, '..', '..', '..', '..', repo, 'dist')
     if os.path.isdir(dev_src):
         copy(dev_src, f'the {repo} repo')
 
-# Source 2: npm package, the new name first (search upward for node_modules)
-for package in ('console', 'cli-server-dashboard'):
+# Source 2: npm package (search upward for node_modules)
+for package in ('console',):
     current = here
     while current != os.path.dirname(current):
         candidate = os.path.join(current, 'node_modules', '@qodalis', package, 'dist')

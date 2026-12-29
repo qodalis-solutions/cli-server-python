@@ -1,7 +1,7 @@
 """The error bodies of the flows API."""
 
-from qodalis_cli_flows.errors import FlowsError
-from qodalis_cli_flows.model import RESERVED_FLOW_NAMES
+from qodalis_server_flows.errors import FlowsError
+from qodalis_server_flows.model import RESERVED_FLOW_NAMES
 
 
 def test_the_body_is_error_message_field_and_the_details():

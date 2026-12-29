@@ -9,13 +9,13 @@ from typing import Any, Callable, Iterator, Optional
 
 from fastapi.testclient import TestClient
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli_tasks import CliTasksBuilder
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server_tasks import QdTasksBuilder
 
 from .command_helpers import add_users, protect
 from .tasks_helpers import Recording, close_db, sqlite_adapter
 
-TASKS = "/api/v1/qcli/tasks"
+TASKS = "/api/v1/qd/tasks"
 
 
 def _memoize_distributions() -> None:
@@ -77,8 +77,8 @@ async def _sleep() -> None:
 def world(store: str = "memory", users: Optional[dict[str, list[str]]] = None, configure: Optional[Callable[[Any], None]] = None, anonymous: bool = False, **server: Any) -> Iterator[World]:
     """``store``: ``memory`` or ``sql`` (in-memory SQLite, recording its statements); ``users``: by name with their permissions (a group of their own holds
     them; the account ``root`` always exists); ``anonymous``: the server without the users plugin, everyone is the system."""
-    cli = create_cli_server(CliServerOptions(allow_anonymous_admin=True, notifications={"file": False}, **server))
-    builder = CliTasksBuilder().background(False).set_console_dir(False)
+    cli = create_qd_server(QdServerOptions(allow_anonymous_admin=True, notifications={"file": False}, **server))
+    builder = QdTasksBuilder().background(False).set_console_dir(False)
     db: Optional[sqlite3.Connection] = None
     statements: list[str] = []
     if store == "sql":

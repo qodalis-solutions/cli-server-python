@@ -81,9 +81,9 @@ jobs:
       # (@qodalis/console-module-*; copy_console.py also takes the old names).
       - name: Embed the Console pages
         run: |
-          for pair in jobs:jobs:qodalis_cli_jobs audit:audit:qodalis_cli_audit weather:weather:qodalis_cli_weather \
-                      docker:docker:qodalis_cli_docker filesystem:filesystem:qodalis_cli_filesystem data-explorer:data-explorer:qodalis_cli_data_explorer \
-                      flows:flows:qodalis_cli_flows tasks:tasks:qodalis_cli_tasks; do
+          for pair in jobs:jobs:qodalis_server_jobs audit:audit:qodalis_server_audit weather:weather:qodalis_server_weather \
+                      docker:docker:qodalis_server_docker filesystem:filesystem:qodalis_server_filesystem data-explorer:data-explorer:qodalis_server_data_explorer \
+                      flows:flows:qodalis_server_flows tasks:tasks:qodalis_server_tasks; do
             IFS=: read -r plugin module package <<< "$pair"
             npm install --no-save --no-package-lock --ignore-scripts --prefix plugins/$plugin @qodalis/console-module-$module
             python plugins/$plugin/scripts/copy_console.py
@@ -92,13 +92,13 @@ jobs:
           # The users plugin: API tokens, and Users + Account (one build, @qodalis/console-module-users)
           npm install --no-save --no-package-lock --ignore-scripts --prefix plugins/users @qodalis/console-module-tokens @qodalis/console-module-users
           python plugins/users/scripts/copy_console.py
-          test -f plugins/users/qodalis_cli_users/console/extension.js
-          test -f plugins/users/qodalis_cli_users/console_users/extension.js
+          test -f plugins/users/qodalis_server_users/console/extension.js
+          test -f plugins/users/qodalis_server_users/console_users/extension.js
 
       - name: Build filesystem plugin
         run: |
           python -m build plugins/filesystem/ --outdir dist-plugin-filesystem/
-          python -m zipfile -l dist-plugin-filesystem/*.whl | grep -q "qodalis_cli_filesystem/console/extension.js"
+          python -m zipfile -l dist-plugin-filesystem/*.whl | grep -q "qodalis_server_filesystem/console/extension.js"
 
       - name: Publish filesystem plugin to PyPI
         uses: pypa/gh-action-pypi-publish@release/v1
@@ -126,9 +126,9 @@ jobs:
         run: |
           npm install --no-save --no-package-lock --ignore-scripts --prefix plugins/databases @qodalis/console-module-databases
           python plugins/databases/scripts/copy_console.py
-          test -f plugins/databases/qodalis_cli_databases/console/extension.js
+          test -f plugins/databases/qodalis_server_databases/console/extension.js
           python -m build plugins/databases/ --outdir dist-plugin-databases/
-          python -m zipfile -l dist-plugin-databases/*.whl | grep -q "qodalis_cli_databases/console/extension.js"
+          python -m zipfile -l dist-plugin-databases/*.whl | grep -q "qodalis_server_databases/console/extension.js"
 
       - name: Publish databases plugin to PyPI
         uses: pypa/gh-action-pypi-publish@release/v1
@@ -144,9 +144,9 @@ jobs:
         run: |
           npm install --no-save --no-package-lock --ignore-scripts --prefix plugins/content @qodalis/console-module-content
           python plugins/content/scripts/copy_console.py
-          test -f plugins/content/qodalis_cli_content/console/extension.js
+          test -f plugins/content/qodalis_server_content/console/extension.js
           python -m build plugins/content/ --outdir dist-plugin-content/
-          python -m zipfile -l dist-plugin-content/*.whl | grep -q "qodalis_cli_content/console/extension.js"
+          python -m zipfile -l dist-plugin-content/*.whl | grep -q "qodalis_server_content/console/extension.js"
 
       - name: Publish content plugin to PyPI
         uses: pypa/gh-action-pypi-publish@release/v1
@@ -162,9 +162,9 @@ jobs:
         run: |
           npm install --no-save --no-package-lock --ignore-scripts --prefix plugins/reports @qodalis/console-module-reports
           python plugins/reports/scripts/copy_console.py
-          test -f plugins/reports/qodalis_cli_reports/console/extension.js
+          test -f plugins/reports/qodalis_server_reports/console/extension.js
           python -m build plugins/reports/ --outdir dist-plugin-reports/
-          python -m zipfile -l dist-plugin-reports/*.whl | grep -q "qodalis_cli_reports/console/extension.js"
+          python -m zipfile -l dist-plugin-reports/*.whl | grep -q "qodalis_server_reports/console/extension.js"
 
       - name: Publish reports plugin to PyPI
         uses: pypa/gh-action-pypi-publish@release/v1
@@ -204,9 +204,9 @@ jobs:
         run: |
           npm install --no-save --no-package-lock --ignore-scripts --prefix plugins/messaging @qodalis/console-module-messaging
           python plugins/messaging/scripts/copy_console.py
-          test -f plugins/messaging/qodalis_cli_messaging/console/extension.js
+          test -f plugins/messaging/qodalis_server_messaging/console/extension.js
           python -m build plugins/messaging/ --outdir dist-plugin-messaging/
-          python -m zipfile -l dist-plugin-messaging/*.whl | grep -q "qodalis_cli_messaging/console/extension.js"
+          python -m zipfile -l dist-plugin-messaging/*.whl | grep -q "qodalis_server_messaging/console/extension.js"
 
       - name: Publish messaging plugin to PyPI
         uses: pypa/gh-action-pypi-publish@release/v1
@@ -300,7 +300,7 @@ jobs:
       - name: Build weather plugin
         run: |
           python -m build plugins/weather/ --outdir dist-plugin-weather/
-          python -m zipfile -l dist-plugin-weather/*.whl | grep -q "qodalis_cli_weather/console/extension.js"
+          python -m zipfile -l dist-plugin-weather/*.whl | grep -q "qodalis_server_weather/console/extension.js"
 
       - name: Publish weather plugin to PyPI
         uses: pypa/gh-action-pypi-publish@release/v1
@@ -314,7 +314,7 @@ jobs:
       - name: Build docker plugin
         run: |
           python -m build plugins/docker/ --outdir dist-plugin-docker/
-          python -m zipfile -l dist-plugin-docker/*.whl | grep -q "qodalis_cli_docker/console/extension.js"
+          python -m zipfile -l dist-plugin-docker/*.whl | grep -q "qodalis_server_docker/console/extension.js"
 
       - name: Publish docker plugin to PyPI
         uses: pypa/gh-action-pypi-publish@release/v1
@@ -328,7 +328,7 @@ jobs:
       - name: Build jobs plugin
         run: |
           python -m build plugins/jobs/ --outdir dist-plugin-jobs/
-          python -m zipfile -l dist-plugin-jobs/*.whl | grep -q "qodalis_cli_jobs/console/extension.js"
+          python -m zipfile -l dist-plugin-jobs/*.whl | grep -q "qodalis_server_jobs/console/extension.js"
 
       - name: Publish jobs plugin to PyPI
         uses: pypa/gh-action-pypi-publish@release/v1
@@ -343,7 +343,7 @@ jobs:
       - name: Build audit plugin
         run: |
           python -m build plugins/audit/ --outdir dist-plugin-audit/
-          python -m zipfile -l dist-plugin-audit/*.whl | grep -q "qodalis_cli_audit/console/extension.js"
+          python -m zipfile -l dist-plugin-audit/*.whl | grep -q "qodalis_server_audit/console/extension.js"
 
       - name: Publish audit plugin to PyPI
         uses: pypa/gh-action-pypi-publish@release/v1
@@ -357,8 +357,8 @@ jobs:
       - name: Build users plugin
         run: |
           python -m build plugins/users/ --outdir dist-plugin-users/
-          python -m zipfile -l dist-plugin-users/*.whl | grep -q "qodalis_cli_users/console/extension.js"
-          python -m zipfile -l dist-plugin-users/*.whl | grep -q "qodalis_cli_users/console_users/extension.js"
+          python -m zipfile -l dist-plugin-users/*.whl | grep -q "qodalis_server_users/console/extension.js"
+          python -m zipfile -l dist-plugin-users/*.whl | grep -q "qodalis_server_users/console_users/extension.js"
 
       - name: Publish users plugin to PyPI
         uses: pypa/gh-action-pypi-publish@release/v1
@@ -432,7 +432,7 @@ jobs:
       - name: Build flows plugin
         run: |
           python -m build plugins/flows/ --outdir dist-plugin-flows/
-          python -m zipfile -l dist-plugin-flows/*.whl | grep -q "qodalis_cli_flows/console/extension.js"
+          python -m zipfile -l dist-plugin-flows/*.whl | grep -q "qodalis_server_flows/console/extension.js"
 
       # PyPI limits how many new projects an account creates a day: a refusal must not
       # stop the packages that already exist (the last step fails the run instead)
@@ -450,7 +450,7 @@ jobs:
       - name: Build tasks plugin
         run: |
           python -m build plugins/tasks/ --outdir dist-plugin-tasks/
-          python -m zipfile -l dist-plugin-tasks/*.whl | grep -q "qodalis_cli_tasks/console/extension.js"
+          python -m zipfile -l dist-plugin-tasks/*.whl | grep -q "qodalis_server_tasks/console/extension.js"
 
       # PyPI limits how many new projects an account creates a day: a refusal must not
       # stop the packages that already exist (the last step fails the run instead)
@@ -475,7 +475,7 @@ jobs:
           for plugin in events-database events-rabbitmq cache-redis; do
             python -m build plugins/$plugin/ --outdir dist-plugins-new/
           done
-          python -m zipfile -l dist-plugins/qodalis_cli_server_plugin_data_explorer-*.whl | grep -q "qodalis_cli_data_explorer/console/extension.js"
+          python -m zipfile -l dist-plugins/qodalis_server_plugin_data_explorer-*.whl | grep -q "qodalis_server_data_explorer/console/extension.js"
 
       - name: Publish aws, public API, docs, config-redis and data explorer plugins to PyPI
         uses: pypa/gh-action-pypi-publish@release/v1
@@ -509,12 +509,12 @@ jobs:
         run: |
           npm ci --ignore-scripts --prefix plugins/admin
           python plugins/admin/scripts/copy_console.py
-          test -f plugins/admin/qodalis_cli_admin/console/index.html
+          test -f plugins/admin/qodalis_server_admin/console/index.html
 
       - name: Build admin plugin
         run: |
           python -m build plugins/admin/ --outdir dist-plugin-admin/
-          python -m zipfile -l dist-plugin-admin/*.whl | grep -q "qodalis_cli_admin/console/index.html"
+          python -m zipfile -l dist-plugin-admin/*.whl | grep -q "qodalis_server_admin/console/index.html"
 
       - name: Publish admin plugin to PyPI
         uses: pypa/gh-action-pypi-publish@release/v1
@@ -525,17 +525,17 @@ jobs:
           verbose: true
           attestations: false
 
-      # The wheel embeds the portal site from the npm package @qodalis/cli-server-portal
+      # The wheel embeds the portal site from the npm package @qodalis/server-portal
       - name: Bundle the portal site into the portal plugin
         run: |
           npm ci --ignore-scripts --prefix plugins/portal
           python plugins/portal/scripts/copy_portal.py
-          test -f plugins/portal/qodalis_cli_portal/site/index.html
+          test -f plugins/portal/qodalis_server_portal/site/index.html
 
       - name: Build portal plugin
         run: |
           python -m build plugins/portal/ --outdir dist-plugin-portal/
-          python -m zipfile -l dist-plugin-portal/*.whl | grep -q "qodalis_cli_portal/site/index.html"
+          python -m zipfile -l dist-plugin-portal/*.whl | grep -q "qodalis_server_portal/site/index.html"
 
       - name: Publish portal plugin to PyPI
         uses: pypa/gh-action-pypi-publish@release/v1

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from qodalis_cli_content import canonical_source_url
+from qodalis_server_content import canonical_source_url
 
 from .content_helpers import ADMIN, EDITOR, STORE_KINDS, Clock, Feeds, build_plugin, client_of
 

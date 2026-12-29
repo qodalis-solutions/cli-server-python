@@ -1,29 +1,29 @@
 """Review findings 1, 2 and 9 of the connections and secrets feature: a reference in a connection, a setting, a mount or a flow is resolved only for someone
 who may use the secret (their own view, people's rules included); a changed address asks for the credentials again; the field definitions the mount form
-reads carry their ``visible_when`` and ``group``.  Ported from cli-server-node ``src/__tests__/secrets-review-references.test.ts``."""
+reads carry their ``visible_when`` and ``group``.  Ported from server-node ``src/__tests__/secrets-review-references.test.ts``."""
 
 from __future__ import annotations
 
-from qodalis_cli_server_abstractions import CliSecretSetOptions
+from qodalis_server_abstractions import QdSecretSetOptions
 import json
 import os
 from typing import Any
 
 import pytest
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli.config import CliConfigRegistry, CliConfigService
-from qodalis_cli.secrets.cli_secrets import CliSecrets
-from qodalis_cli.secrets.secret_settings import create_config_secret_resolver
-from qodalis_cli.secrets.secret_stores import JsonFileSecretStore
-from qodalis_cli_server_abstractions import (
-    CliSecretBackendCapabilities,
-    CliSecretBackendHealth,
-    CliStoredConfigProvider,
-    ICliSecretBackend,
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server.config import QdConfigRegistry, QdConfigService
+from qodalis_server.secrets.qd_secrets import QdSecrets
+from qodalis_server.secrets.secret_settings import create_config_secret_resolver
+from qodalis_server.secrets.secret_stores import JsonFileSecretStore
+from qodalis_server_abstractions import (
+    QdSecretBackendCapabilities,
+    QdSecretBackendHealth,
+    QdStoredConfigProvider,
+    IQdSecretBackend,
     InMemoryConfigStore,
-    cli_config_context,
+    qd_config_context,
 )
-from qodalis_cli_server_abstractions.config import CliConfigCaller, CliConfigError, CliConfigSectionDefinition, CliConfigSettingDefinition
+from qodalis_server_abstractions.config import QdConfigCaller, QdConfigError, QdConfigSectionDefinition, QdConfigSettingDefinition
 
 from .command_helpers import V1
 from .secrets_helpers import rig
@@ -44,14 +44,14 @@ def bearer(t: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {t}"}
 
 
-class FakeBackend(ICliSecretBackend):
+class FakeBackend(IQdSecretBackend):
     id = "fake"
     title = "Fake vault"
-    capabilities = CliSecretBackendCapabilities(write=False, versions=False, list=True)
+    capabilities = QdSecretBackendCapabilities(write=False, versions=False, list=True)
 
     def __init__(self, connects: list[dict[str, Any]]) -> None:
         self.connects = connects
-        D = CliConfigSettingDefinition
+        D = QdConfigSettingDefinition
         self.settings = [
             D(key="address", label="Address", type="string", default="", endpoint=True, validation={"required": True}),
             D(key="auth", label="Authentication", type="enum", default="token", validation={"options": ["token", "approle"]}),
@@ -63,7 +63,7 @@ class FakeBackend(ICliSecretBackend):
 
         class Client:
             async def health(self):
-                return CliSecretBackendHealth(ok=True)
+                return QdSecretBackendHealth(ok=True)
 
             async def list(self, prefix):
                 return []
@@ -97,10 +97,10 @@ def r(tmp_path):
         cli.builder.add_secret_backend(FakeBackend(connects))
 
         async def tester(resolved):
-            from qodalis_cli_server_abstractions.connections import CliConnectionTesterResult
+            from qodalis_server_abstractions.connections import QdConnectionTesterResult
 
             seen.append(dict(resolved.settings))
-            return CliConnectionTesterResult(ok=True)
+            return QdConnectionTesterResult(ok=True)
 
         cli.builder.add_connection_tester("postgres", tester)
         rg = Rig(cli, client, tokens, seen, connects)
@@ -109,7 +109,7 @@ def r(tmp_path):
         assert rg.sec("put", "/ro/viewonly", "adm", {"value": "view-only-password-3"}).status_code == 201
         assert rg.sec("put", "/-/folders/prod", "adm", {"rules": [{"subject": {"kind": "group", "id": "readers"}, "actions": ["read"]}]}).status_code == 200
         assert rg.sec("put", "/-/folders/ro", "adm", {"rules": [{"subject": {"kind": "group", "id": "cws"}, "actions": ["read"]}]}).status_code == 200
-        client.portal.call(lambda: cli.builder.secrets.set("plugin-owned", "owned-by-weather-4", CliSecretSetOptions(owner="weather")))
+        client.portal.call(lambda: cli.builder.secrets.set("plugin-owned", "owned-by-weather-4", QdSecretSetOptions(owner="weather")))
         yield rg
 
 
@@ -189,14 +189,14 @@ class TestAChangedAddressAsksForTheCredentialsAgain:
 
 class TestTheEndpointFieldsOfTheFixture:
     def test_are_the_ones_the_types_and_backends_mark(self):
-        from qodalis_cli.connections.connection_types import builtin_connection_types
+        from qodalis_server.connections.connection_types import builtin_connection_types
 
         assert {t.id: [f.key for f in t.fields if f.endpoint] for t in builtin_connection_types()} == REF["connectionEndpointFields"]
 
     def test_are_the_ones_the_secret_backends_mark(self):
-        from qodalis_cli_secrets_aws import AWS_BACKEND_ID, aws_setting_definitions
-        from qodalis_cli_secrets_azure import AZURE_BACKEND_ID, azure_setting_definitions
-        from qodalis_cli_secrets_hashicorp import HASHICORP_BACKEND_ID, hashicorp_setting_definitions
+        from qodalis_server_secrets_aws import AWS_BACKEND_ID, aws_setting_definitions
+        from qodalis_server_secrets_azure import AZURE_BACKEND_ID, azure_setting_definitions
+        from qodalis_server_secrets_hashicorp import HASHICORP_BACKEND_ID, hashicorp_setting_definitions
 
         keys = lambda defs: [f.key for f in defs if f.endpoint]  # noqa: E731
         assert {HASHICORP_BACKEND_ID: keys(hashicorp_setting_definitions()), AWS_BACKEND_ID: keys(aws_setting_definitions()), AZURE_BACKEND_ID: keys(azure_setting_definitions())} == REF["backendEndpointFields"]
@@ -204,33 +204,33 @@ class TestTheEndpointFieldsOfTheFixture:
 
 class TestASettingThatSavesAReferenceNeedsTheRightToUseTheSecret:
     async def test_refuses_a_hidden_a_missing_and_an_environment_reference_alike_for_a_person_tells_an_administrator_why_and_lets_a_permitted_one_through(self, tmp_path):
-        registry = CliConfigRegistry()
+        registry = QdConfigRegistry()
         registry.set_store(InMemoryConfigStore())
-        registry.add(CliStoredConfigProvider(id="billing", title="Billing", sections=[CliConfigSectionDefinition(id="invoices", settings=[CliConfigSettingDefinition(key="apiKey", type="secret")])]))
+        registry.add(QdStoredConfigProvider(id="billing", title="Billing", sections=[QdConfigSectionDefinition(id="invoices", settings=[QdConfigSettingDefinition(key="apiKey", type="secret")])]))
         registry.start()
         await registry.ready()
-        secrets = CliSecrets(store=JsonFileSecretStore(os.path.join(str(tmp_path), "secrets.json")), keys=keys_of(1, str(tmp_path)), logger=Log())
+        secrets = QdSecrets(store=JsonFileSecretStore(os.path.join(str(tmp_path), "secrets.json")), keys=keys_of(1, str(tmp_path)), logger=Log())
         await secrets.start()
         registry.set_secret_resolver(create_config_secret_resolver(secrets))
         await secrets.set("prod/db", HIDDEN)
         await secrets.set("prod/db@prod", "env-record-value-1")
         await secrets.set("open/shared", OPEN)
         await secrets.put_folder("prod", {"rules": [{"subject": {"kind": "group", "id": "readers"}, "actions": ["read"]}]})
-        service = CliConfigService(registry)
-        ann = cli_config_context(CliConfigCaller(user_name="ann", groups=("cws",), permissions=("config:write",)), "api")
-        root = cli_config_context(CliConfigCaller(user_name="root", permissions=("config:write", "secrets:admin")), "api")
+        service = QdConfigService(registry)
+        ann = qd_config_context(QdConfigCaller(user_name="ann", groups=("cws",), permissions=("config:write",)), "api")
+        root = qd_config_context(QdConfigCaller(user_name="root", permissions=("config:write", "secrets:admin")), "api")
 
         async def set_(name: str, context: Any):
             try:
                 await service.update("billing", "invoices", {"changes": {"apiKey": {"secretRef": name}}}, context)
-            except CliConfigError as err:
+            except QdConfigError as err:
                 return err
             return None
 
         refusals = set()
         for name in ["prod/db", "prod/nope", "prod/db@prod"]:
             err = await set_(name, ann)
-            assert isinstance(err, CliConfigError), name
+            assert isinstance(err, QdConfigError), name
             refusals.add(str(err.errors.get("apiKey")))
         assert refusals == {REF["refusal"]}
         assert (await set_("prod/nope", root)).errors["apiKey"] == "there is no secret prod/nope"
@@ -242,12 +242,12 @@ class TestASettingThatSavesAReferenceNeedsTheRightToUseTheSecret:
 class TestAFlowThatNewlyReadsASecretNeedsTheRightToUseIt:
     def test_refuses_a_person_a_hidden_secret_keeps_existing_references_working_and_lets_an_administrator_and_a_permitted_secret_through(self, tmp_path):
         from fastapi.testclient import TestClient
-        from qodalis_cli_flows import CliFlowsBuilder
+        from qodalis_server_flows import QdFlowsBuilder
 
         from .command_helpers import add_users, protect
 
-        cli = create_cli_server(CliServerOptions(data_dir=str(tmp_path)))
-        flows = CliFlowsBuilder().use_memory().set_console_dir(False).set_secret_use(lambda: cli.builder.plugin_services.get("flows.secretUse")).build()
+        cli = create_qd_server(QdServerOptions(data_dir=str(tmp_path)))
+        flows = QdFlowsBuilder().use_memory().set_console_dir(False).set_secret_use(lambda: cli.builder.plugin_services.get("flows.secretUse")).build()
         cli.mount_plugin(flows)
         protect(cli)
         with TestClient(cli.app) as c:
@@ -282,14 +282,14 @@ class TestAFlowThatNewlyReadsASecretNeedsTheRightToUseIt:
 
 class TestAJobThatNewlyReadsASecretNeedsTheRightToUseIt:
     async def test_refuses_a_person_a_hidden_secret_in_the_templates_of_the_run_and_lets_a_permitted_one_and_an_unchanged_reference_through(self, tmp_path):
-        from qodalis_cli_jobs import CliJobsBuilder
-        from qodalis_cli_jobs.definitions.service import JobsCaller
+        from qodalis_server_jobs import QdJobsBuilder
+        from qodalis_server_jobs.definitions.service import JobsCaller
 
-        cli = create_cli_server(CliServerOptions(data_dir=str(tmp_path), allow_anonymous_admin=True))
-        from qodalis_cli_flows import CliFlowsBuilder
+        cli = create_qd_server(QdServerOptions(data_dir=str(tmp_path), allow_anonymous_admin=True))
+        from qodalis_server_flows import QdFlowsBuilder
 
-        cli.mount_plugin(CliFlowsBuilder().use_memory().set_console_dir(False).build())
-        jobs = CliJobsBuilder().build()
+        cli.mount_plugin(QdFlowsBuilder().use_memory().set_console_dir(False).build())
+        jobs = QdJobsBuilder().build()
         cli.mount_plugin(jobs)
         await jobs.scheduler.start()
         await jobs.start()
@@ -350,9 +350,9 @@ class TestTheFieldDataSaysWhichFieldsCountAsTheAddress:
                 assert f.get("endpoint", True) is True, (t["id"], f["key"])
 
     def test_the_backends_route_emits_the_fixtures_endpoint_fields(self, tmp_path):
-        from qodalis_cli_secrets_aws import aws_secrets_backend
-        from qodalis_cli_secrets_azure import azure_key_vault_backend
-        from qodalis_cli_secrets_hashicorp import hashicorp_vault_backend
+        from qodalis_server_secrets_aws import aws_secrets_backend
+        from qodalis_server_secrets_azure import azure_key_vault_backend
+        from qodalis_server_secrets_hashicorp import hashicorp_vault_backend
 
         with rig(str(tmp_path), USERS) as (cli, client, tokens, _audit):
             for backend in (hashicorp_vault_backend(), aws_secrets_backend(), azure_key_vault_backend()):
@@ -366,15 +366,15 @@ class TestTheFieldDataSaysWhichFieldsCountAsTheAddress:
                     assert f.get("endpoint", True) is True, (b["id"], f["key"])
 
     def test_the_key_comes_after_group_and_visible_when(self):
-        from qodalis_cli.connections.connections_controller import field_data
-        from qodalis_cli_server_abstractions.config import CliConfigSettingDefinition
+        from qodalis_server.connections.connections_controller import field_data
+        from qodalis_server_abstractions.config import QdConfigSettingDefinition
 
-        f = CliConfigSettingDefinition(key="host", type="string", group="g", endpoint=True)
+        f = QdConfigSettingDefinition(key="host", type="string", group="g", endpoint=True)
         assert list(field_data(f))[-2:] == ["group", "endpoint"]
 
     def test_a_setting_definition_carries_it_the_same_way_for_the_source_types(self):
-        from qodalis_cli_server_abstractions.config import CliConfigSettingDefinition
-        from qodalis_cli_server_abstractions.config.stored_config_provider import cli_config_setting_data
+        from qodalis_server_abstractions.config import QdConfigSettingDefinition
+        from qodalis_server_abstractions.config.stored_config_provider import qd_config_setting_data
 
-        assert cli_config_setting_data(CliConfigSettingDefinition(key="host", type="string", endpoint=True))["endpoint"] is True
-        assert "endpoint" not in cli_config_setting_data(CliConfigSettingDefinition(key="host", type="string"))
+        assert qd_config_setting_data(QdConfigSettingDefinition(key="host", type="string", endpoint=True))["endpoint"] is True
+        assert "endpoint" not in qd_config_setting_data(QdConfigSettingDefinition(key="host", type="string"))

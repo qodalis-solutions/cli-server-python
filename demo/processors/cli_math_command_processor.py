@@ -1,14 +1,14 @@
 from __future__ import annotations
 
-from qodalis_cli import (
+from qodalis_server import (
     CliCommandParameterDescriptor,
     CliCommandProcessor,
     CliProcessCommand,
     ICliCommandParameterDescriptor,
     ICliCommandProcessor,
 )
-from qodalis_cli_server_abstractions import CliOutput
-from qodalis_cli_server_abstractions.cli_output import json_number
+from qodalis_server_abstractions import CliOutput
+from qodalis_server_abstractions.cli_output import json_number
 
 
 def _operands(command: CliProcessCommand) -> tuple[float, float] | None:

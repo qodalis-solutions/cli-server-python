@@ -9,7 +9,7 @@ from typing import Any, Optional
 
 import pytest
 
-from qodalis_cli_tasks import CliTasksBuilder
+from qodalis_server_tasks import QdTasksBuilder
 
 from .tasks_helpers import seed
 
@@ -56,7 +56,7 @@ async def plugin_with(members: list[tuple[str, str]], flows: Any, keys: tuple[st
     logger.setLevel(logging.DEBUG)
     logs = Logs()
     logger.addHandler(logs)
-    builder = CliTasksBuilder().use_memory().background(False).set_console_dir(False)
+    builder = QdTasksBuilder().use_memory().background(False).set_console_dir(False)
     plugin = builder.build()
     plugin.service.logger = logger
     plugin._impl.flows = lambda: flows

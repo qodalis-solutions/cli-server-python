@@ -1,6 +1,6 @@
 """The scenarios of section 14 (registries, stack containers, the Console's lists) for the expected files: ``docker_transcripts``
 adds them to ``COMMAND_SCENARIOS`` and ``REST_SCENARIOS``.  They are those of the Node plugin
-(``cli-server-node/src/__tests__/docker/registry-scenarios.ts``).  The fixture logins are the ones of
+(``server-node/src/__tests__/docker/registry-scenarios.ts``).  The fixture logins are the ones of
 ``plugins/docker/fixtures/engine/registries.json``; a request body's ``password`` is written as ``***`` in the expected files
 (see ``docker_transcripts.rest_answer``), and nothing the plugin answers may contain a password: ``test_docker_registries`` greps for them."""
 
@@ -98,7 +98,7 @@ def _leak_setup(h: Any) -> None:
 
 
 NEW_FILE = "services:\n  web:\n    image: nginx:1.27\n"
-PRIVATE_LABEL = os.path.join(tempfile.gettempdir(), "qcli-docker-fixture", "compose.json")
+PRIVATE_LABEL = os.path.join(tempfile.gettempdir(), "qd-docker-fixture", "compose.json")
 
 
 def cmd(line: str, settings: Optional[dict[str, Any]] = None, setup: Optional[Callable[[Any], None]] = None) -> dict[str, Any]:
@@ -237,7 +237,7 @@ REGISTRY_REST_SCENARIOS: list[dict[str, Any]] = [
     rest("stack-logs-bad-since", "GET", "/stacks/shop/logs?since=yesterday"),
     rest("stack-logs-hidden-member", "GET", "/stacks/shop/logs", settings={"hide": ["cache"]}),
     rest("stack-logs-unknown-host", "GET", "/stacks/shop/logs?host=nope"),
-    # a label that points into the plugin's private folder (here ``<system tmp>/qcli-docker-fixture/compose.json``, where an ``up`` without a data folder ran)
+    # a label that points into the plugin's private folder (here ``<system tmp>/qd-docker-fixture/compose.json``, where an ``up`` without a data folder ran)
     rest("stack-shop-private-label", "GET", "/stacks/shop", engine={"configFilesLabel": PRIVATE_LABEL}),
     rest("stack-jobs-private-label", "GET", "/stacks/jobs", engine={"configFilesLabel": PRIVATE_LABEL}),
     rest("container-web-private-label", "GET", "/containers/web", engine={"configFilesLabel": PRIVATE_LABEL}),

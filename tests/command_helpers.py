@@ -1,4 +1,4 @@
-"""Shared helpers for terminal-command tests: run a command line through POST /api/v1/qcli/execute the way the web
+"""Shared helpers for terminal-command tests: run a command line through POST /api/v1/qd/execute the way the web
 terminal sends it, and protect a server with users holding chosen permissions."""
 
 from __future__ import annotations
@@ -10,9 +10,9 @@ from typing import Any
 
 from fastapi.testclient import TestClient
 
-from qodalis_cli_server_abstractions import command_matches, render_plain_text, split_shell_words
+from qodalis_server_abstractions import command_matches, render_plain_text, split_shell_words
 
-V1 = "/api/v1/qcli"
+V1 = "/api/v1/qd"
 ROOT_PASS = "rootpass1"
 _FLAG = re.compile(r"^--?([A-Za-z][\w-]*)$")
 
@@ -93,9 +93,9 @@ def sub_permissions(result: Any, command: str) -> dict[str, Any]:
 def protect(result: Any) -> Any:
     """Mounts the users plugin (root's password :data:`ROOT_PASS`); returns it.  Create users with :func:`add_users`
     once a ``TestClient`` runs the app."""
-    from qodalis_cli_users import CliUsersBuilder
+    from qodalis_server_users import QdUsersBuilder
 
-    users = CliUsersBuilder().set_default_admin_password(ROOT_PASS).set_rate_limit(10_000).set_min_password_length(4).build()
+    users = QdUsersBuilder().set_default_admin_password(ROOT_PASS).set_rate_limit(10_000).set_min_password_length(4).build()
     result.mount_plugin(users)
     return users
 

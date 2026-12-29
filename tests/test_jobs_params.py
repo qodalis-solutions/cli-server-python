@@ -6,9 +6,9 @@ import json
 import time
 from typing import Any
 
-from qodalis_cli.mcp import McpCallContext
-from qodalis_cli_jobs.definitions.mcp import JobDefinitionsMcpToolProvider
-from qodalis_cli_jobs.definitions.model import canonicalize_job, validate_job
+from qodalis_server.mcp import McpCallContext
+from qodalis_server_jobs.definitions.mcp import JobDefinitionsMcpToolProvider
+from qodalis_server_jobs.definitions.model import canonicalize_job, validate_job
 
 from .command_helpers import run_command
 from .jobs_helpers import SYSTEM_JOBS_CALLER, V1, jobs_rig
@@ -21,7 +21,7 @@ def call(r: Any, fn: Any, *args: Any, **kwargs: Any) -> Any:
 
 
 def runs(r: Any, job_id: str, limit: int = 10) -> list[Any]:
-    from qodalis_cli_server_abstractions.jobs import JobExecutionQuery
+    from qodalis_server_abstractions.jobs import JobExecutionQuery
 
     items, _ = call(r, r.jobs.scheduler.query_executions, JobExecutionQuery(job_ids=[job_id], limit=limit))
     return list(items)
@@ -72,7 +72,7 @@ def test_the_test_route_and_the_terminal_take_params_the_log_shows_the_rendered_
         call(r, r.jobs.definitions.create, SYSTEM_JOBS_CALLER, {"definition": GREET})
         tested = call(r, r.jobs.definitions.test, SYSTEM_JOBS_CALLER, "greet", {"params": {"name": "Test"}})
         assert tested["status"] == "completed" and "$ echo Hello, Test" in [x["message"] for x in tested["logs"]]
-        from qodalis_cli_jobs.definitions.errors import JobDefinitionError
+        from qodalis_server_jobs.definitions.errors import JobDefinitionError
 
         try:
             call(r, r.jobs.definitions.test, SYSTEM_JOBS_CALLER, "greet", {"params": {"nope": 1}})
@@ -87,7 +87,7 @@ def test_the_test_route_and_the_terminal_take_params_the_log_shows_the_rendered_
 
 
 def test_mcp_jobs_trigger_and_jobs_definitions_test_take_params() -> None:
-    from qodalis_cli_jobs.mcp_tools import JobsMcpToolProvider
+    from qodalis_server_jobs.mcp_tools import JobsMcpToolProvider
 
     with jobs_rig(mcp=True) as r:
         call(r, r.jobs.definitions.create, SYSTEM_JOBS_CALLER, {"definition": GREET})
@@ -105,11 +105,11 @@ def test_mcp_jobs_trigger_and_jobs_definitions_test_take_params() -> None:
 
 
 def test_a_code_job_declares_params_and_gets_the_checked_values_in_its_context() -> None:
-    from qodalis_cli_server_abstractions.jobs import CliJobOptions, ICliJob
+    from qodalis_server_abstractions.jobs import QdJobOptions, IQdJob
 
     seen: list[dict[str, Any]] = []
 
-    class WithParams(ICliJob):
+    class WithParams(IQdJob):
         @property
         def params(self) -> list[dict]:
             return [{"name": "n", "type": "number", "default": 2}]
@@ -118,7 +118,7 @@ def test_a_code_job_declares_params_and_gets_the_checked_values_in_its_context()
             seen.append(context.params)
 
     with jobs_rig() as r:
-        r.jobs.scheduler.register(WithParams(), CliJobOptions(id="code-job", name="code-job", description="x", max_retries=0))
+        r.jobs.scheduler.register(WithParams(), QdJobOptions(id="code-job", name="code-job", description="x", max_retries=0))
         assert r.client.get(f"{V1}/jobs/code-job").json()["params"] == [{"name": "n", "type": "number", "default": 2}]
         call(r, r.jobs.scheduler.trigger, "code-job")
         wait_run(r, "code-job")

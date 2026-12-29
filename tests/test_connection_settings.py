@@ -1,19 +1,19 @@
 """The ``connection`` setting type with the service: resolution of ``''`` and ``none``, the config API's existence and kind checks, ``resolved``,
 ``context.connections.for_setting``, the ``connections`` choice provider and the usage a setting reports.
 
-Ported from cli-server-node ``src/__tests__/connection-settings.test.ts``."""
+Ported from server-node ``src/__tests__/connection-settings.test.ts``."""
 
 from __future__ import annotations
 
 import pytest
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli.connections import CliConnections  # noqa: F401
-from qodalis_cli_server_abstractions import CliPluginEntryInfo
-from qodalis_cli_server_abstractions.config import CliConfigError, CliConfigSectionDefinition, CliConfigSettingDefinition, cli_config_context
-from qodalis_cli_server_abstractions.connections import CliConnectionInput
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server.connections import QdConnections  # noqa: F401
+from qodalis_server_abstractions import QdPluginEntryInfo
+from qodalis_server_abstractions.config import QdConfigError, QdConfigSectionDefinition, QdConfigSettingDefinition, qd_config_context
+from qodalis_server_abstractions.connections import QdConnectionInput
 
-ADMIN = cli_config_context(None, "api")
+ADMIN = qd_config_context(None, "api")
 
 
 @pytest.fixture
@@ -26,15 +26,15 @@ async def rig(tmp_path):
             seen["connections"] = context.connections
             await context.settings(
                 id="probe", title="Probe",
-                sections=[CliConfigSectionDefinition(id="main", title="Main", settings=[
-                    CliConfigSettingDefinition.of({"key": "db", "type": "connection", "connection": {"kind": "sql"}, "requires_restart": True}),
-                    CliConfigSettingDefinition.of({"key": "cache", "type": "connection", "connection": {"types": ["redis"], "optional": True}}),
-                    CliConfigSettingDefinition.of({"key": "plain", "type": "string"}),
+                sections=[QdConfigSectionDefinition(id="main", title="Main", settings=[
+                    QdConfigSettingDefinition.of({"key": "db", "type": "connection", "connection": {"kind": "sql"}, "requires_restart": True}),
+                    QdConfigSettingDefinition.of({"key": "cache", "type": "connection", "connection": {"types": ["redis"], "optional": True}}),
+                    QdConfigSettingDefinition.of({"key": "plain", "type": "string"}),
                 ])],
             )
 
-        create_plugin.plugin = CliPluginEntryInfo(id="probe", package="acme-probe")
-        cli = create_cli_server(CliServerOptions(data_dir=str(tmp_path), configure=lambda b: b.add_plugin(create_plugin, {})))
+        create_plugin.plugin = QdPluginEntryInfo(id="probe", package="acme-probe")
+        cli = create_qd_server(QdServerOptions(data_dir=str(tmp_path), configure=lambda b: b.add_plugin(create_plugin, {})))
         servers.append(cli)
         await cli.server_plugins.ready()
         return cli, seen, cli.builder.connections
@@ -57,7 +57,7 @@ async def set_(cli, changes):
 
 
 def make(name, type_, settings):
-    return CliConnectionInput(name=name, type=type_, settings=settings)
+    return QdConnectionInput(name=name, type=type_, settings=settings)
 
 
 async def test_empty_resolves_to_the_default_of_the_declared_kind_and_none_to_nothing(rig):
@@ -90,13 +90,13 @@ async def test_the_config_api_refuses_an_unknown_name_and_a_connection_of_anothe
     cli, _, connections = await rig()
     await connections.create(make("cache", "redis", {"host": "r"}))
     await connections.create(make("main", "postgres", {"host": "h", "database": "d"}))
-    with pytest.raises(CliConfigError) as unknown:
+    with pytest.raises(QdConfigError) as unknown:
         await set_(cli, {"db": "ghost"})
     assert unknown.value.status == 400 and "ghost" in unknown.value.errors["db"]
-    with pytest.raises(CliConfigError) as wrong_kind:
+    with pytest.raises(QdConfigError) as wrong_kind:
         await set_(cli, {"db": "cache"})
     assert wrong_kind.value.status == 400 and ("redis" in wrong_kind.value.errors["db"] or "sql" in wrong_kind.value.errors["db"])
-    with pytest.raises(CliConfigError) as wrong_type:
+    with pytest.raises(QdConfigError) as wrong_type:
         await set_(cli, {"cache": "main"})
     assert "redis" in wrong_type.value.errors["cache"]
     assert (await set_(cli, {"db": "main"}))["applied"] == ["db"]

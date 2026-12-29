@@ -11,15 +11,15 @@ from typing import Any
 
 import pytest
 
-from qodalis_cli_audit.reports_definitions import register_audit_reports
-from qodalis_cli_audit.in_memory_audit_store import InMemoryAuditStore
-from qodalis_cli_jobs.in_memory_job_storage_provider import InMemoryJobStorageProvider
-from qodalis_cli_jobs.reports_definitions import register_jobs_reports
-from qodalis_cli_reports import CliReportsBuilder, ReportsCaller
-from qodalis_cli_server_abstractions import AuditEntry
-from qodalis_cli_server_abstractions.jobs import JobExecution
-from qodalis_cli_users.reports_definitions import register_users_reports
-from qodalis_cli_users.stores.in_memory_user_store import InMemoryUserStore
+from qodalis_server_audit.reports_definitions import register_audit_reports
+from qodalis_server_audit.in_memory_audit_store import InMemoryAuditStore
+from qodalis_server_jobs.in_memory_job_storage_provider import InMemoryJobStorageProvider
+from qodalis_server_jobs.reports_definitions import register_jobs_reports
+from qodalis_server_reports import QdReportsBuilder, ReportsCaller
+from qodalis_server_abstractions import AuditEntry
+from qodalis_server_abstractions.jobs import JobExecution
+from qodalis_server_users.reports_definitions import register_users_reports
+from qodalis_server_users.stores.in_memory_user_store import InMemoryUserStore
 
 UTC = datetime.timezone.utc
 NOW = datetime.datetime(2026, 12, 19, 12, 0, tzinfo=UTC)
@@ -31,7 +31,7 @@ def at(day: int, hour: int = 10) -> datetime.datetime:
 
 
 def service(tmp_path: Any, register: Any) -> Any:
-    builder = CliReportsBuilder().files_dir(str(tmp_path)).link_secret("k").set_clock(lambda: NOW)
+    builder = QdReportsBuilder().files_dir(str(tmp_path)).link_secret("k").set_clock(lambda: NOW)
     plugin = builder.build()
     register(plugin.service)
     return plugin.service
@@ -125,7 +125,7 @@ class Services:
 
 @pytest.mark.asyncio
 async def test_the_plugins_share_their_reports_for_reports_that_loads_later(tmp_path: Any) -> None:
-    from qodalis_cli_audit.plugin import create_plugin
+    from qodalis_server_audit.plugin import create_plugin
 
     services = Services()
 
@@ -136,7 +136,7 @@ async def test_the_plugins_share_their_reports_for_reports_that_loads_later(tmp_
     await create_plugin(ctx)
     register = services.get("reports.definitions:audit")
     assert callable(register)
-    reports = CliReportsBuilder().files_dir(str(tmp_path)).on_start(register).build()
+    reports = QdReportsBuilder().files_dir(str(tmp_path)).on_start(register).build()
     assert "audit.actions-per-user" in reports.service.code_reports
     # with reports already loaded the plugin adds its reports directly
     services2 = Services()
@@ -150,6 +150,6 @@ async def test_the_plugins_share_their_reports_for_reports_that_loads_later(tmp_
 
 
 def test_the_plugins_load_without_importing_the_reports_package() -> None:
-    code = ("import sys, qodalis_cli_jobs.plugin, qodalis_cli_audit.plugin, qodalis_cli_users.plugin; "
-            "sys.exit(1 if any(m.startswith('qodalis_cli_reports') for m in sys.modules) else 0)")
+    code = ("import sys, qodalis_server_jobs.plugin, qodalis_server_audit.plugin, qodalis_server_users.plugin; "
+            "sys.exit(1 if any(m.startswith('qodalis_server_reports') for m in sys.modules) else 0)")
     assert subprocess.run([sys.executable, "-c", code]).returncode == 0

@@ -1,4 +1,4 @@
-"""The exec WebSocket (``/ws/v1/qcli/docker/exec``): the shell socket's message protocol over a fake exec stream, both
+"""The exec WebSocket (``/ws/v1/qd/docker/exec``): the shell socket's message protocol over a fake exec stream, both
 paths, the parameters, the refusals (the text of the REST error), tickets and ``docker:exec`` on a protected server, and
 the audit entry (the Python port of ``docker-exec-socket.test.ts``)."""
 
@@ -11,13 +11,13 @@ from urllib.parse import quote
 import pytest
 from starlette.testclient import WebSocketDisconnect
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli_docker import CliDockerBuilder
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server_docker import QdDockerBuilder
 
 from .command_helpers import add_users, protect
 from .docker_helpers import DOCKER, start_docker, until
 
-PATH = "/ws/v1/qcli/docker/exec"
+PATH = "/ws/v1/qd/docker/exec"
 SHELL = ["/bin/sh", "-c", "command -v bash >/dev/null 2>&1 && exec bash || exec sh"]
 
 
@@ -51,7 +51,7 @@ def _refused(h: Any, query: str, path: str = PATH) -> tuple[list[dict[str, Any]]
 
 
 def _ticket(h: Any, token: str) -> str:
-    res = h.client.post("/api/v1/qcli/sessions/ws-ticket", headers={"Authorization": f"Bearer {token}"})
+    res = h.client.post("/api/v1/qd/sessions/ws-ticket", headers={"Authorization": f"Bearer {token}"})
     assert res.status_code == 201, res.text
     return res.json()["ticket"]
 
@@ -79,7 +79,7 @@ def test_speaks_the_shell_protocol_ready_stdout_stdin_echoed_exit_and_closes_wit
 def test_serves_the_unversioned_path_too_cmd_user_cols_rows_and_resize_messages(start: Any) -> None:
     h = start()
     query = "container=web&cmd=" + quote("bash -l") + "&user=app&cols=100&rows=30"
-    with h.client.websocket_connect(f"/ws/qcli/docker/exec?{query}") as ws:
+    with h.client.websocket_connect(f"/ws/qd/docker/exec?{query}") as ws:
         ready = ws.receive_json()
         assert ready["type"] == "ready" and ready["shell"] == "bash"
         ws.receive_json()
@@ -132,8 +132,8 @@ def test_a_refusal_is_one_error_message_with_the_rest_error_text_then_a_normal_c
 
 def test_a_foreign_origin_is_refused_before_the_session_like_the_shell_socket(start: Any) -> None:
     h = start()
-    guarded = create_cli_server(CliServerOptions(allowed_origins=["https://console.example"]))
-    plugin = CliDockerBuilder().set_settings(lambda: h.settings).set_console_dir(False).build()
+    guarded = create_qd_server(QdServerOptions(allowed_origins=["https://console.example"]))
+    plugin = QdDockerBuilder().set_settings(lambda: h.settings).set_console_dir(False).build()
     guarded.mount_plugin(plugin)
     from fastapi.testclient import TestClient
 
@@ -197,7 +197,7 @@ def test_the_sign_in_rule_an_unprotected_server_without_allow_unprotected_closes
 def test_a_ticket_without_docker_exec_is_refused_on_the_unversioned_path_too(start: Any) -> None:
     h = start(settings={"allow_unprotected": False}, protect=protect)
     tokens = add_users(h.client, {"reader": ["commands:execute", "docker:read"], "exec": ["commands:execute", "docker:exec"]})
-    path = "/ws/qcli/docker/exec"
+    path = "/ws/qd/docker/exec"
     assert _refused(h, f"container=web&ticket={_ticket(h, tokens['reader'])}", path) == ([], 4403, "forbidden")
     assert _refused(h, "container=web", path) == ([], 4401, "unauthorized")
     ws = h.client.websocket_connect(f"{path}?container=web&ticket={_ticket(h, tokens['exec'])}")
@@ -235,7 +235,7 @@ def test_an_open_session_ends_with_4401_permission_removed_when_the_user_loses_d
     root = {"Authorization": f"Bearer {tokens['root']}"}
     ws = _open_exec(h, tokens, "exec")
     try:
-        res = h.client.put("/api/v1/qcli/groups/execs", headers=root, json={"permissions": ["commands:execute"]})
+        res = h.client.put("/api/v1/qd/groups/execs", headers=root, json={"permissions": ["commands:execute"]})
         assert res.status_code == 200, res.text
         messages, code, reason = _drain(ws)
     finally:
@@ -250,7 +250,7 @@ def test_an_open_session_ends_with_4401_session_ended_after_the_logout(start: An
     tokens = add_users(h.client, {"exec": ["commands:execute", "docker:exec"]})
     ws = _open_exec(h, tokens, "exec")
     try:
-        res = h.client.delete("/api/v1/qcli/sessions/current", headers={"Authorization": f"Bearer {tokens['exec']}"})
+        res = h.client.delete("/api/v1/qd/sessions/current", headers={"Authorization": f"Bearer {tokens['exec']}"})
         assert res.status_code in (200, 204), res.text
         _, code, reason = _drain(ws)
     finally:
@@ -267,7 +267,7 @@ def test_the_periodic_check_alone_ends_the_session_too(start: Any) -> None:
         # no change event reaches the socket: the user's stored permissions are changed behind the plugin's back
         h.cli.builder.plugin_services.get("users").auth_service._change_listeners.clear()
         root = {"Authorization": f"Bearer {tokens['root']}"}
-        assert h.client.put("/api/v1/qcli/groups/execs", headers=root, json={"permissions": ["commands:execute"]}).status_code == 200
+        assert h.client.put("/api/v1/qd/groups/execs", headers=root, json={"permissions": ["commands:execute"]}).status_code == 200
         _, code, reason = _drain(ws)
     finally:
         h.leave(ws)

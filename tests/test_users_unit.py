@@ -10,12 +10,12 @@ import json
 
 import pytest
 
-from qodalis_cli_users import (
+from qodalis_server_users import (
     AuditEntry,
     AuditQueryOptions,
     AuthService,
     AuthServiceOptions,
-    CliUsersBuilder,
+    QdUsersBuilder,
     InMemoryAuditStore,
     InMemoryCredentialStore,
     InMemoryGroupStore,
@@ -27,8 +27,8 @@ from qodalis_cli_users import (
     merge_permissions,
     permission_matches,
 )
-from qodalis_cli_users.services import password_hasher
-from qodalis_cli_users.services.auth_service import hash_token
+from qodalis_server_users.services import password_hasher
+from qodalis_server_users.services.auth_service import hash_token
 
 
 # ---------------------------------------------------------------------------
@@ -70,7 +70,7 @@ def test_permission_matches(granted, required, expected):
     ("admin:*:x", "admin:access", False),
 ])
 def test_admin_permission_matches(granted, required, expected):
-    from qodalis_cli_admin.auth.auth_controller import _matches
+    from qodalis_server_admin.auth.auth_controller import _matches
 
     assert _matches(granted, required) is expected
 
@@ -319,7 +319,7 @@ async def test_broadcast_failure_does_not_break_revoke():
 
 async def test_startup_seeds_and_runs_cleanup_on_running_loop():
     plugin = (
-        CliUsersBuilder()
+        QdUsersBuilder()
         .set_default_admin_password("pw12")
         .set_session_timeout(50)
         .set_cleanup_interval(20)
@@ -339,7 +339,7 @@ async def test_startup_seeds_and_runs_cleanup_on_running_loop():
 
 
 async def test_startup_is_idempotent_and_shutdown_safe():
-    plugin = CliUsersBuilder().build()
+    plugin = QdUsersBuilder().build()
     await plugin.shutdown()  # before startup: no-op
     await plugin.startup()
     task = plugin._cleanup_task
@@ -352,7 +352,7 @@ async def test_startup_is_idempotent_and_shutdown_safe():
 
 async def test_custom_stores_are_used():
     users = InMemoryUserStore()
-    plugin = CliUsersBuilder().set_user_store(users).build()
+    plugin = QdUsersBuilder().set_user_store(users).build()
     await plugin.startup()
     try:
         assert plugin.user_store is users

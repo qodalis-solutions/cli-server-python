@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from qodalis_cli_data_explorer_mssql.mssql_provider import _parse_connection_string
-from qodalis_cli.connections import builtin_connection_types, compose_connection_string, with_field_defaults
+from qodalis_server_data_explorer_mssql.mssql_provider import _parse_connection_string
+from qodalis_server.connections import builtin_connection_types, compose_connection_string, with_field_defaults
 
 
 def test_plain_values_are_trimmed_and_keys_lower_cased():

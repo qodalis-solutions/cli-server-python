@@ -13,22 +13,22 @@ from typing import Any
 
 from fastapi.testclient import TestClient
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli_databases import plugin as databases_entry
-from qodalis_cli_jobs import plugin as jobs_entry
-from qodalis_cli_tasks import CliTasksBuilder, TasksService
-from qodalis_cli_tasks import plugin as tasks_entry
-from qodalis_cli_tasks.when import server_time_zone
-from qodalis_cli_users import plugin as users_entry
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server_databases import plugin as databases_entry
+from qodalis_server_jobs import plugin as jobs_entry
+from qodalis_server_tasks import QdTasksBuilder, TasksService
+from qodalis_server_tasks import plugin as tasks_entry
+from qodalis_server_tasks.when import server_time_zone
+from qodalis_server_users import plugin as users_entry
 
-V1 = "/api/v1/qcli"
+V1 = "/api/v1/qd"
 T = f"{V1}/tasks"
 PASS = "rootpass1"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def server(tmp_path: Any, configure: Any) -> Any:
-    return create_cli_server(CliServerOptions(data_dir=str(tmp_path / "data"), allow_anonymous_admin=True, configure=configure))
+    return create_qd_server(QdServerOptions(data_dir=str(tmp_path / "data"), allow_anonymous_admin=True, configure=configure))
 
 
 def states(result: Any) -> dict[str, dict[str, Any]]:
@@ -119,7 +119,7 @@ def test_with_a_database_setting_it_uses_sqlite_and_the_jobs_run_in_the_jobs_plu
         st = states(result)
         assert [(n, st[n]["status"]) for n in ("users", "databases", "jobs", "tasks")] == [("users", "loaded"), ("databases", "loaded"), ("jobs", "loaded"), ("tasks", "loaded")]
         auth = login(client)
-        assert "qcli-tasks" in client.get(f"{V1}/databases/local/migrations", headers=auth).json()["sources"]
+        assert "qd-tasks" in client.get(f"{V1}/databases/local/migrations", headers=auth).json()["sources"]
         assert client.post(f"{T}/projects", headers=auth, json={"key": "RB", "name": "RateBell"}).status_code == 201
         task = client.post(f"{T}/tasks", headers=auth, json={"project": "RB", "title": "In the database"})
         assert task.json()["ref"] == "RB-1"
@@ -136,8 +136,8 @@ def test_with_a_database_setting_it_uses_sqlite_and_the_jobs_run_in_the_jobs_plu
         db = sqlite3.connect(path)
         tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
         db.close()
-        for t in ["QcliTasksProjects", "QcliTasksMembers", "QcliTasksStatuses", "QcliTasksLabels", "QcliTasksTasks", "QcliTasksAssignees", "QcliTasksTaskLabels", "QcliTasksComments",
-                  "QcliTasksActivity", "QcliTasksWatchers", "QcliTasksMentions", "QcliTasksReminderRuns"]:
+        for t in ["QdTasksProjects", "QdTasksMembers", "QdTasksStatuses", "QdTasksLabels", "QdTasksTasks", "QdTasksAssignees", "QdTasksTaskLabels", "QdTasksComments",
+                  "QdTasksActivity", "QdTasksWatchers", "QdTasksMentions", "QdTasksReminderRuns"]:
             assert t in tables, t
 
 
@@ -181,7 +181,7 @@ def test_settings_are_read_live(tmp_path):
 def test_the_entry_point_is_declared_in_the_package():
     with open(os.path.join(ROOT, "plugins", "tasks", "pyproject.toml"), "rb") as f:
         project = tomllib.load(f)
-    assert project["project"]["entry-points"]["qodalis_cli.plugins"] == {"tasks": "qodalis_cli_tasks.plugin:create_plugin"}
+    assert project["project"]["entry-points"]["qodalis_server.plugins"] == {"tasks": "qodalis_server_tasks.plugin:create_plugin"}
     info = tasks_entry.plugin
     assert info.id == "tasks" and info.provides == ["tasks"] and info.requires == {"users": "*", "databases": "*"} and info.optional == {"jobs": "*"}
     assert tasks_entry.order == 65
@@ -206,7 +206,7 @@ class FakeScheduler:
 
 async def test_registers_the_cleanup_and_the_reminders_with_the_scheduler():
     scheduler = FakeScheduler()
-    plugin = CliTasksBuilder().use_memory().set_scheduler(scheduler).set_console_dir(False).build()
+    plugin = QdTasksBuilder().use_memory().set_scheduler(scheduler).set_console_dir(False).build()
     await plugin.start()
     assert [(o.id, o.schedule) for _, o in scheduler.registered] == [("tasks.cleanup", "30 3 * * *"), ("tasks.reminders", "0 8 * * *")]
     ctx = SimpleNamespace(properties={}, logger=SimpleNamespace(info=lambda m: None))
@@ -221,7 +221,7 @@ async def test_registers_the_cleanup_and_the_reminders_with_the_scheduler():
 
 async def test_background_false_registers_nothing():
     scheduler = FakeScheduler()
-    plugin = CliTasksBuilder().use_memory().background(False).set_scheduler(scheduler).set_console_dir(False).build()
+    plugin = QdTasksBuilder().use_memory().background(False).set_scheduler(scheduler).set_console_dir(False).build()
     await plugin.start()
     assert scheduler.registered == []
     await plugin.dispose()

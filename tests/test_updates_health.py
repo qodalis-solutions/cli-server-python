@@ -4,14 +4,14 @@ from __future__ import annotations
 
 from typing import Any
 
-from qodalis_cli_admin import UpdateChecker, UpdateCheckerDeps
-from qodalis_cli_server_abstractions import CliServiceHealth
+from qodalis_server_admin import UpdateChecker, UpdateCheckerDeps
+from qodalis_server_abstractions import QdServiceHealth
 
 from .test_updates import CORE, PYPI, FakePypi, FakeServerMarketplace
 
 
 def _rig(store_error: Exception | None = None, pypi_down: bool = False):
-    health = CliServiceHealth()
+    health = QdServiceHealth()
     health.register("plugin-store", "Plugin store", "https://plugins.test")
     health.register("pypi-registry", "PyPI registry", PYPI)
     pypi = FakePypi({CORE: "1.0.0b33"})
@@ -24,7 +24,7 @@ def _rig(store_error: Exception | None = None, pypi_down: bool = False):
     return health, checker, server
 
 
-def _state(health: CliServiceHealth, service_id: str) -> dict[str, Any]:
+def _state(health: QdServiceHealth, service_id: str) -> dict[str, Any]:
     return next(s for s in health.state() if s["id"] == service_id)
 
 
@@ -55,11 +55,11 @@ async def test_an_unreachable_registry_fails_pypi_registry_only():
 
 
 def test_the_admin_plugin_lists_the_plugin_store_and_the_pypi_registry_from_the_start():
-    from qodalis_cli import create_cli_server
-    from qodalis_cli_admin import AdminBuildDeps, CliAdminBuilder
+    from qodalis_server import create_qd_server
+    from qodalis_server_admin import AdminBuildDeps, QdAdminBuilder
 
-    result = create_cli_server()
-    admin = CliAdminBuilder().set_credentials("admin", "pass").set_jwt_secret("secret-for-server-health-tests-xx").build(
+    result = create_qd_server()
+    admin = QdAdminBuilder().set_credentials("admin", "pass").set_jwt_secret("secret-for-server-health-tests-xx").build(
         AdminBuildDeps(registry=result.registry, event_socket_manager=result.event_socket_manager, builder=result.builder),
     )
     admin.log_buffer.uninstall_handler()
@@ -71,11 +71,11 @@ def test_the_admin_plugin_lists_the_plugin_store_and_the_pypi_registry_from_the_
 
 def test_the_plugin_store_and_the_pypi_registry_leave_the_health_list_when_the_admin_plugin_stops_and_late_reports_do_not_bring_them_back():
     """Contract 38: an entry does not outlive what it describes."""
-    from qodalis_cli import create_cli_server
-    from qodalis_cli_admin import AdminBuildDeps, CliAdminBuilder
+    from qodalis_server import create_qd_server
+    from qodalis_server_admin import AdminBuildDeps, QdAdminBuilder
 
-    result = create_cli_server()
-    admin = CliAdminBuilder().set_credentials("admin", "pass").set_jwt_secret("secret-for-server-health-tests-xx").build(
+    result = create_qd_server()
+    admin = QdAdminBuilder().set_credentials("admin", "pass").set_jwt_secret("secret-for-server-health-tests-xx").build(
         AdminBuildDeps(registry=result.registry, event_socket_manager=result.event_socket_manager, builder=result.builder),
     )
     admin.log_buffer.uninstall_handler()

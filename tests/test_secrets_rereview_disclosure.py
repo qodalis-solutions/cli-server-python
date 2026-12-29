@@ -1,6 +1,6 @@
 """Re-review findings 2 and 6: every secrets command tells a person who is not an administrator what its route tells them and nothing more.  One table: each
 command and its route run as the same person for a hidden secret, a name that is not there (under a hidden folder and under an open one) and a visible
-secret; the answers are compared with each other and with the route's.  Ported from cli-server-node ``src/__tests__/secrets-rereview-disclosure.test.ts``."""
+secret; the answers are compared with each other and with the route's.  Ported from server-node ``src/__tests__/secrets-rereview-disclosure.test.ts``."""
 
 from __future__ import annotations
 

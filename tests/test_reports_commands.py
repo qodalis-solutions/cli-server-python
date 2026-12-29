@@ -11,8 +11,8 @@ from typing import Any
 
 import pytest
 
-from qodalis_cli_reports import CliReportsBuilder
-from qodalis_cli_server_abstractions import (
+from qodalis_server_reports import QdReportsBuilder
+from qodalis_server_abstractions import (
     CliCollectingOutput,
     CliProcessCommand,
     command_matches,
@@ -74,7 +74,7 @@ def build(tmp_path: Any, explorer: Any = None, scheduler: Any = None, base_url: 
     def sales(params: Any, context: Any) -> Any:
         return {"columns": SALES_COLUMNS, "rows": SALES_ROWS}
 
-    b = (CliReportsBuilder().add_data_source("sales", sales, {"title": "Sales"}).files_dir(str(tmp_path / "files")).link_secret("k")
+    b = (QdReportsBuilder().add_data_source("sales", sales, {"title": "Sales"}).files_dir(str(tmp_path / "files")).link_secret("k")
          .add_report({"id": "code.sales", "title": "Code sales", "category": "Code", "parameters": [],
                       "datasets": [{"id": "sales", "source": {"provider": "code", "source": "sales"}}],
                       "blocks": [{"id": "t", "type": "table", "dataset": "sales"},
@@ -137,7 +137,7 @@ class Terminal:
         cmd = CliProcessCommand(command=command, raw_command=line, value=" ".join(positionals) or None, args=args, chain_commands=chain, positionals=positionals)
 
         async def go() -> int:
-            from qodalis_cli_server_abstractions import CliPromptUnavailableError
+            from qodalis_server_abstractions import CliPromptUnavailableError
 
             try:
                 code = await processor.handle_output(cmd, out)
@@ -203,7 +203,7 @@ def test_runs_and_export_link(tmp_path: Any) -> None:
     code, plain, blocks = t.run("reports export code.sales --format csv")
     assert code == 0 and "Exported" in plain
     link = next(b for b in blocks if b["type"] == "link")
-    assert link["url"].startswith("https://example.com/api/qcli/reports/files/")
+    assert link["url"].startswith("https://example.com/api/qd/reports/files/")
     code, plain, _ = t.run("reports export code.sales")
     assert code == 1 and "--format" in plain
     code, plain, _ = t.run("reports export code.sales --format nope")
@@ -324,7 +324,7 @@ def test_query_dataset_from_flag_and_file_through_the_file_storage(tmp_path: Any
 
 
 def test_file_storage_from_the_plugin_services(tmp_path: Any) -> None:
-    from qodalis_cli_reports.commands_common import file_storage_of
+    from qodalis_server_reports.commands_common import file_storage_of
 
     t = Terminal(build(tmp_path))
     assert file_storage_of(t.service) is None
@@ -334,7 +334,7 @@ def test_file_storage_from_the_plugin_services(tmp_path: Any) -> None:
 
 
 def two_sources(tmp_path: Any) -> Terminal:
-    b = (CliReportsBuilder().add_data_source("app.sales", lambda p, c: {"columns": SALES_COLUMNS, "rows": SALES_ROWS}, {"title": "Sales"})
+    b = (QdReportsBuilder().add_data_source("app.sales", lambda p, c: {"columns": SALES_COLUMNS, "rows": SALES_ROWS}, {"title": "Sales"})
          .add_data_source("app.users", lambda p, c: {"columns": [{"key": "name", "type": "string"}, {"key": "n", "type": "number"}], "rows": [["a", 1], ["b", 2]]}, {"title": "Users"})
          .files_dir(str(tmp_path / "files")).link_secret("k"))
     return Terminal(b.build())
@@ -479,7 +479,7 @@ def test_import_duplicate_rm_preview(term: Terminal, monkeypatch: Any) -> None:
     code, plain, _ = term.run("reports import")
     assert code == 1 and "--json" in plain
 
-    from qodalis_cli_reports import commands_author
+    from qodalis_server_reports import commands_author
 
     monkeypatch.setattr(commands_author, "fetch_url", lambda url: json.dumps({**DEF, "id": "viaurl"}))
     assert term.run("reports import --url https://example.com/r.json")[0] == 0
@@ -495,7 +495,7 @@ def test_import_duplicate_rm_preview(term: Terminal, monkeypatch: Any) -> None:
 
     code, plain, _ = term.run("reports preview imp")
     assert code == 0 and "Again" in plain
-    assert asyncio.run(term.service.list_runs("imp", {}, __import__("qodalis_cli_reports").SYSTEM_CALLER))["total"] == 0  # not stored
+    assert asyncio.run(term.service.list_runs("imp", {}, __import__("qodalis_server_reports").SYSTEM_CALLER))["total"] == 0  # not stored
 
     code, plain, _ = term.run("reports rm imp")
     assert code == 1 and "--yes" in plain
@@ -511,7 +511,7 @@ def test_import_duplicate_rm_preview(term: Terminal, monkeypatch: Any) -> None:
 
 
 def test_param_options_one_syntax_as_the_node_plugin(term: Terminal) -> None:
-    from qodalis_cli_reports.commands_author import parse_options
+    from qodalis_server_reports.commands_author import parse_options
 
     # `key=a,b=Label`: comma separated values, each optionally value=Label
     assert parse_options("a,b=Label B, c = Label C ") == [{"value": "a", "label": "a"}, {"value": "b", "label": "Label B"}, {"value": "c", "label": "Label C"}]
@@ -630,7 +630,7 @@ def test_schedules_without_the_jobs_plugin(term: Terminal) -> None:
 
 
 def test_permissions_are_declared() -> None:
-    from qodalis_cli_reports.commands import CliReportsCommandProcessor
+    from qodalis_server_reports.commands import CliReportsCommandProcessor
 
     p = CliReportsCommandProcessor(SimpleNamespace())
     needs = {c.command: c.required_permissions for c in p.processors}
@@ -647,7 +647,7 @@ DEFINITION = {"id": "imp", "title": "Imported", "parameters": [], "blocks": [{"i
 
 
 def test_import_url_refusals(term: Terminal, monkeypatch: Any) -> None:
-    from qodalis_cli_reports import commands_author as ca
+    from qodalis_server_reports import commands_author as ca
 
     seen: list[str] = []
     monkeypatch.setattr(ca, "_http_get", lambda url, *a, **k: seen.append(url) or json.dumps(DEFINITION).encode())
@@ -669,7 +669,7 @@ def test_import_url_redirect_and_size_limits(term: Terminal, monkeypatch: Any) -
     import threading
     import urllib.request
 
-    from qodalis_cli_reports import commands_author as ca
+    from qodalis_server_reports import commands_author as ca
 
     monkeypatch.setattr(ca, "_resolve", lambda host, port: ["93.184.216.34"])
     # the real fetcher: a redirect is refused, a body over 1 MB is cut off (a local server, https is not checked below the resolver)
@@ -714,7 +714,7 @@ def test_edit_without_a_terminal_points_to_the_scriptable_commands(term: Termina
 # --- the permission select --------------------------------------------------------------------------------------------
 
 def test_required_permission_is_fed_by_the_catalog_and_a_free_value_only_by_the_flag(tmp_path: Any) -> None:
-    from qodalis_cli_reports.commands_common import permission_options
+    from qodalis_server_reports.commands_common import permission_options
 
     t = Terminal(build(tmp_path))
     t.service.permission_catalog = lambda: [{"name": "jobs:read", "description": "Read jobs", "group": "Jobs"}, {"name": "audit:read", "description": "", "group": "Audit"}]  # type: ignore[attr-defined]

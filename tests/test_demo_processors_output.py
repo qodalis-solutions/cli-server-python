@@ -10,12 +10,12 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from qodalis_cli import create_cli_server
-from qodalis_cli.abstractions import CliProcessCommand
-from qodalis_cli.processors.cli_http_command_processor import CliHttpCommandProcessor
-from qodalis_cli_server_abstractions import CliCollectingOutput, render_plain_text
-from qodalis_cli_weather import weather_module
-from qodalis_cli_weather.weather_module import WeatherModule
+from qodalis_server import create_qd_server
+from qodalis_server.abstractions import CliProcessCommand
+from qodalis_server.processors.cli_http_command_processor import CliHttpCommandProcessor
+from qodalis_server_abstractions import CliCollectingOutput, render_plain_text
+from qodalis_server_weather import weather_module
+from qodalis_server_weather.weather_module import WeatherModule
 
 from .demo_processors import (
     CliBase64CommandProcessor,
@@ -242,17 +242,17 @@ async def test_http_alone_is_a_usage_error():
 
 
 def test_http_get_still_streams_through_handle_stream_async():
-    result = create_cli_server()
+    result = create_qd_server()
     result.builder.add_processor(CliHttpCommandProcessor())
     with TestClient(result.app) as client:
-        res = client.post("/api/v1/qcli/execute/stream", json={
+        res = client.post("/api/v1/qd/execute/stream", json={
             "command": "http", "chainCommands": ["get"], "outputVersion": 2,
         })
         events = [json.loads(line[6:]) for line in res.text.split("\n") if line.startswith("data: ")]
         assert {"type": "text", "value": "Usage: http get <url>"} in events
-        execute = client.post("/api/v1/qcli/execute", json={"command": "http", "chainCommands": ["get"]}).json()
+        execute = client.post("/api/v1/qd/execute", json={"command": "http", "chainCommands": ["get"]}).json()
         assert execute["outputs"][0]["value"] == "Usage: http get <url>"
-        parent = client.post("/api/v1/qcli/execute", json={"command": "http"}).json()
+        parent = client.post("/api/v1/qd/execute", json={"command": "http"}).json()
         assert parent["exitCode"] == 1
         assert parent["outputs"] == [
             {"type": "text", "value": "Error: usage: http get|post <url> [--body <json>] [--headers]", "style": "error"},

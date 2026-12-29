@@ -9,10 +9,10 @@ from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from typing import Any, Iterator
 
-from qodalis_cli_flows.controller import FLOWS_PERMISSION_ENTRIES
-from qodalis_cli_flows.plugin import settings as flows_settings
-from qodalis_cli_server_abstractions import guarded_fetch
-from qodalis_cli_server_abstractions.cache import CACHE_MISS
+from qodalis_server_flows.controller import FLOWS_PERMISSION_ENTRIES
+from qodalis_server_flows.plugin import settings as flows_settings
+from qodalis_server_abstractions import guarded_fetch
+from qodalis_server_abstractions.cache import CACHE_MISS
 
 from .flows_api_helpers import V1, Rig, rig
 
@@ -132,12 +132,12 @@ def invalidate_flow(config: dict, permissions: list | None = None) -> dict:
 
 
 def test_cache_invalidate_deletes_entries_by_tag_in_a_namespace_of_the_option_and_refuses_another_at_validation():
-    from qodalis_cli_server_abstractions.cache import CliCacheOptions
+    from qodalis_server_abstractions.cache import QdCacheOptions
 
     with target(["content"]) as t:
         r = t.r
         content = r.cli.cache.namespace("content")
-        r.client.portal.call(content.set, "a", 1, CliCacheOptions(tags=["articles"]))
+        r.client.portal.call(content.set, "a", 1, QdCacheOptions(tags=["articles"]))
         r.client.portal.call(content.set, "b", 2)
         assert r.api("post", "", body={"name": "drop", "definition": invalidate_flow({"namespace": "content", "tags": ["articles"]})}).status_code == 201
         published = r.api("post", "/drop/publish", body={})

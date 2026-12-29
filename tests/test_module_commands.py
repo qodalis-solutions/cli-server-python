@@ -8,11 +8,11 @@ from typing import Sequence
 
 from fastapi.testclient import TestClient
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli.processors import CliHttpCommandProcessor
-from qodalis_cli.services.cli_command_registry import CliCommandRegistry
-from qodalis_cli_aws import AwsModule
-from qodalis_cli_server_abstractions import CliCommandProcessor, CliModule, ICliCommandProcessor
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server.processors import CliHttpCommandProcessor
+from qodalis_server.services.cli_command_registry import CliCommandRegistry
+from qodalis_server_aws import AwsModule
+from qodalis_server_abstractions import CliCommandProcessor, CliModule, ICliCommandProcessor
 
 from .test_demo_public_api import _load_demo
 
@@ -60,9 +60,9 @@ class _Shop(CliModule):
 
 
 def _modules(configure) -> dict[str, str | None]:  # noqa: ANN001
-    result = create_cli_server(CliServerOptions(configure=configure))
+    result = create_qd_server(QdServerOptions(configure=configure))
     with TestClient(result.app) as client:
-        res = client.get("/api/v1/qcli/commands")
+        res = client.get("/api/v1/qd/commands")
         assert res.status_code == 200
         return {c["command"]: c.get("module") for c in res.json()}
 

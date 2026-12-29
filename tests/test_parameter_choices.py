@@ -1,10 +1,10 @@
 """A ``select`` parameter takes ``choices`` (a provider of the server) instead of ``options``.
 
-Ported from the parameter part of cli-server-node ``8d084657`` (``definitions/parameters.ts``)."""
+Ported from the parameter part of server-node ``8d084657`` (``definitions/parameters.ts``)."""
 
 from __future__ import annotations
 
-from qodalis_cli_server_abstractions.definitions.parameters import check_parameter_values, parameters_to_schema, validate_parameters
+from qodalis_server_abstractions.definitions.parameters import check_parameter_values, parameters_to_schema, validate_parameters
 
 
 def test_a_select_with_choices_validates_canonicalizes_and_passes_through_to_the_schema():

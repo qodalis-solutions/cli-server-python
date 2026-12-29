@@ -1,9 +1,9 @@
 services:
-  cli-server-python:
+  server-python:
     build:
       context: .
       dockerfile: demo/Dockerfile
-    container_name: cli-server-python
+    container_name: server-python
     ports:
       - "8048:8048"
     environment:

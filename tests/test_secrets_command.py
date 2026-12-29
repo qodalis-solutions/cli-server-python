@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from qodalis_cli_server_abstractions import CliSecretSetOptions
+from qodalis_server_abstractions import QdSecretSetOptions
 
 from .command_helpers import run_command, sub_permissions
 from .interactive_helpers import CANCEL, run_interactive
@@ -93,7 +93,7 @@ def test_reveal_needs_reason_and_prints_the_value_rm_deletes(tmp_path):
 
 def test_managed_secrets_cannot_be_set_or_removed_rekey_and_migrate_run_for_root(tmp_path):
     with rig(str(tmp_path), USERS) as (cli, c, t, audit):
-        c.portal.call(lambda: cli.builder.secrets.set("config:p:s:k", VALUE, CliSecretSetOptions(managed=True)))
+        c.portal.call(lambda: cli.builder.secrets.set("config:p:s:k", VALUE, QdSecretSetOptions(managed=True)))
         assert "managed" in run_command(c, cli, "secrets rm config:p:s:k", t["writer"]).text
         assert "managed" in run_command(c, cli, "secrets set config:p:s:k --value x", t["writer"]).text
         assert cli.builder.secrets.get_sync("config:p:s:k") == VALUE

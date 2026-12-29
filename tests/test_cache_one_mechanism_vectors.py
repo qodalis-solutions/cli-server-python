@@ -10,9 +10,9 @@ from typing import Any
 
 import pytest
 
-from qodalis_cli.cache import CliCache
-from qodalis_cli_server_abstractions.cache import CACHE_MISS, CacheChange, CliCacheOptions, MemoryCacheStore, cache_invalidation_events
-from qodalis_cli_server_abstractions.events import CliEvent
+from qodalis_server.cache import QdCache
+from qodalis_server_abstractions.cache import CACHE_MISS, CacheChange, QdCacheOptions, MemoryCacheStore, cache_invalidation_events
+from qodalis_server_abstractions.events import QdEvent
 
 PART = json.loads((Path(__file__).parent / "fixtures" / "2026-12-26-cache-one-mechanism-vectors.json").read_text(encoding="utf-8"))["cacheInvalidated"]
 
@@ -41,7 +41,7 @@ async def test_what_is_published(case):
         return
     # The same through the cache service
     bus = FakeBus()
-    cache = CliCache(MemoryCacheStore())
+    cache = QdCache(MemoryCacheStore())
     await cache.start(PART["origin"], bus, transport_shared=lambda: True)
     if op["op"] == "delete":
         await cache.delete(op["key"])
@@ -52,8 +52,8 @@ async def test_what_is_published(case):
     elif op["op"] == "invalidateOnFollowUp":
         # the follow-up of an event every copy received: the handler of invalidate_on deletes without announcing
         cache.invalidate_on("thing:changed", lambda e: [op["tag"]])
-        await cache.set("x:a", 1, CliCacheOptions(tags=[op["tag"]]))
-        bus.handlers[-1](CliEvent(type="thing:changed", timestamp="", data={}))
+        await cache.set("x:a", 1, QdCacheOptions(tags=[op["tag"]]))
+        bus.handlers[-1](QdEvent(type="thing:changed", timestamp="", data={}))
         await asyncio.sleep(0.02)
         assert await cache.get("x:a") is CACHE_MISS
     assert bus.published == case["expected"]
@@ -63,12 +63,12 @@ async def test_what_is_published(case):
 @pytest.mark.parametrize("case", PART["received"], ids=lambda c: c["name"])
 async def test_what_a_receiving_copy_removes(case):
     bus = FakeBus()
-    cache = CliCache(MemoryCacheStore())
+    cache = QdCache(MemoryCacheStore())
     await cache.start(case.get("receiver", "copy-z"), bus, transport_shared=lambda: True)
     for e in case["entries"]:
-        await cache.set(e["key"], 1, CliCacheOptions(tags=e.get("tags")))
+        await cache.set(e["key"], 1, QdCacheOptions(tags=e.get("tags")))
     assert len(bus.handlers) == 1
-    await bus.handlers[0](CliEvent(type="cache:invalidated", timestamp="", data=case["event"]))
+    await bus.handlers[0](QdEvent(type="cache:invalidated", timestamp="", data=case["event"]))
     items, _total = await cache.keys(None, "", 1, 100)
     assert sorted(k.key for k in items) == sorted(case["remaining"])
     await cache.stop()

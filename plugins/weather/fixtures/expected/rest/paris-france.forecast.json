@@ -1,5 +1,5 @@
 {
-  "request": "GET /api/v1/qcli/weather/forecast?location=Paris%2C%20France",
+  "request": "GET /api/v1/qd/weather/forecast?location=Paris%2C%20France",
   "status": 200,
   "body": {
     "query": "Paris, France",

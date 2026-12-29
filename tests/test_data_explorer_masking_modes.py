@@ -13,11 +13,11 @@ from typing import Any, Iterator
 
 import pytest
 
-from qodalis_cli_data_explorer import DataExplorerExecutor, DataExplorerRegistry, DataExplorerRunOptions
-from qodalis_cli_data_explorer.data_explorer_controller import source_to_wire
-from qodalis_cli_data_explorer.data_explorer_operations import DataExplorerExportRequest, is_failure
-from qodalis_cli_data_explorer_sql import SqlDataExplorerProvider
-from qodalis_cli_server_abstractions import DataExplorerBrowseRequest, DataExplorerLanguage as L, DataExplorerProviderOptions
+from qodalis_server_data_explorer import DataExplorerExecutor, DataExplorerRegistry, DataExplorerRunOptions
+from qodalis_server_data_explorer.data_explorer_controller import source_to_wire
+from qodalis_server_data_explorer.data_explorer_operations import DataExplorerExportRequest, is_failure
+from qodalis_server_data_explorer_sql import SqlDataExplorerProvider
+from qodalis_server_abstractions import DataExplorerBrowseRequest, DataExplorerLanguage as L, DataExplorerProviderOptions
 
 REAL = "alice@x.io"
 

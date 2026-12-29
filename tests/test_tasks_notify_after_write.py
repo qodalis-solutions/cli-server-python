@@ -10,7 +10,7 @@ from contextlib import contextmanager
 
 import pytest
 
-from qodalis_cli.notifications import CliNotificationViewer
+from qodalis_server.notifications import QdNotificationViewer
 
 from .tasks_api_helpers import World, make_project, make_task, status_of, world
 
@@ -20,7 +20,7 @@ STORES = ["memory", "sql"]
 
 
 def inbox(w: World, who: str):
-    items = w.cli.notifications.list(CliNotificationViewer(w.ids[who], lambda p: True))["items"]
+    items = w.cli.notifications.list(QdNotificationViewer(w.ids[who], lambda p: True))["items"]
     return [n for n in reversed(items) if n["kind"].startswith("tasks.")]
 
 
@@ -98,7 +98,7 @@ class TestNotifyAfterWrite:
 
             notifier._users = slow
             started = time.monotonic()
-            res = w.client.post(f"/api/v1/qcli/tasks/tasks/{t['ref']}/comments", headers=w.headers("ann"), json={"body": "any news?"})
+            res = w.client.post(f"/api/v1/qd/tasks/tasks/{t['ref']}/comments", headers=w.headers("ann"), json={"body": "any news?"})
             took = time.monotonic() - started
             assert res.status_code == 201
             assert took < 0.7

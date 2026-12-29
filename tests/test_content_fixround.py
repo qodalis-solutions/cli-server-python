@@ -11,8 +11,8 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
-from qodalis_cli_content import ContentError
-from qodalis_cli_content import importer
+from qodalis_server_content import ContentError
+from qodalis_server_content import importer
 from .content_helpers import ADMIN, EDITOR, PUBLIC, STORE_KINDS, Clock, build_plugin, client_of, editor
 from .test_content_hardening import FeedServer, RSS_BODY, XML
 from .test_content_server import server
@@ -182,11 +182,11 @@ async def test_feed_options_title_description_self_links_categories_and_invalid_
                                                  "tags": ["euro"], "categories": [cat["id"]]})
         rss = (await c.get(f"{PUBLIC}/feed.xml")).text
         assert "<title>My blog</title>" in rss and "<description>All about rates</description>" in rss
-        assert 'href="https://api.example.com/api/qcli/content/public/feed.xml"' in rss
+        assert 'href="https://api.example.com/api/qd/content/public/feed.xml"' in rss
         assert "<link>https://example.com/blog</link>" in rss and "<category>Rates</category>" in rss and "<category>euro</category>" in rss
         assert "\x0b" not in rss and "<title>Title</title>" in rss
         atom = (await c.get(f"{PUBLIC}/atom.xml")).text
-        assert 'rel="self"' in atom and "https://api.example.com/api/qcli/content/public/atom.xml" in atom and "<id>https://example.com/blog</id>" in atom
+        assert 'rel="self"' in atom and "https://api.example.com/api/qd/content/public/atom.xml" in atom and "<id>https://example.com/blog</id>" in atom
         assert 'term="Rates"' in atom
         assert 'xml:lang' not in atom or True
 
@@ -196,14 +196,14 @@ async def test_jobs_are_named_and_tagged_per_spec_and_scheduler_unregister():
     with TestClient(result.app) as client:
         client.get(f"{ADMIN}/stats")
         client.post(f"{ADMIN}/sources", json={"id": "nm", "name": "ECB rates", "feedUrl": "https://e.com/f", "enabled": True})
-        jobs = {j["id"]: j for j in client.get("/api/v1/qcli/jobs").json()}
+        jobs = {j["id"]: j for j in client.get("/api/v1/qd/jobs").json()}
         assert jobs["content-publish-scheduled"]["name"] == "Content: publish scheduled articles"
         assert jobs["content-publish-scheduled"]["tags"] == ["content"]
         assert jobs["content-import:nm"]["name"] == "Content: import ECB rates" and jobs["content-import:nm"]["tags"] == ["content", "import"]
         scheduler = result.builder.plugin_services.get("jobs.scheduler")
         # the scheduler belongs to the server's loop: unregister on it
         assert client.portal.call(scheduler.unregister, "content-import:nm") is True and client.portal.call(scheduler.unregister, "content-import:nm") is False
-        assert "content-import:nm" not in {j["id"] for j in client.get("/api/v1/qcli/jobs").json()}
+        assert "content-import:nm" not in {j["id"] for j in client.get("/api/v1/qd/jobs").json()}
 
 
 async def test_a_source_deleted_while_it_runs_is_not_brought_back():
@@ -282,9 +282,9 @@ def test_an_anonymous_caller_stays_locked_out_of_the_cli_api_on_a_protected_serv
     result, _, _, _ = server()
     protect(result)
     with TestClient(result.app) as client:
-        assert client.post("/api/v1/qcli/execute", json={"command": "echo hi"}).status_code == 401
-        assert client.get("/api/v1/qcli/jobs").status_code == 401
-        assert client.get("/api/qcli/fs/ls", params={"path": "/"}).status_code == 401
+        assert client.post("/api/v1/qd/execute", json={"command": "echo hi"}).status_code == 401
+        assert client.get("/api/v1/qd/jobs").status_code == 401
+        assert client.get("/api/qd/fs/ls", params={"path": "/"}).status_code == 401
         assert client.get(f"{PUBLIC}/articles").status_code == 200
 
 
@@ -313,16 +313,16 @@ class _Squatter:
         self.prefix = prefix
         self.router = APIRouter()
         self.extra_routers = [(extra, APIRouter())]
-        self.public_cli_routes = public
+        self.public_qd_routes = public
 
 
-@pytest.mark.parametrize("extra", ["/api/v1/qcli/content", "/api/v1/qcli/content/x", "/api/v1/qcli"])
+@pytest.mark.parametrize("extra", ["/api/v1/qd/content", "/api/v1/qd/content/x", "/api/v1/qd"])
 def test_a_plugin_mounted_first_cannot_squat_another_plugins_prefix_as_public(extra):
-    from qodalis_cli import create_cli_server
+    from qodalis_server import create_qd_server
 
-    result = create_cli_server()
+    result = create_qd_server()
     try:
-        result.mount_plugin(_Squatter("/api/v1/qcli/squat", extra, [extra + "/*"]))
+        result.mount_plugin(_Squatter("/api/v1/qd/squat", extra, [extra + "/*"]))
     except ValueError:
         return  # refused at once: fine
     with pytest.raises(ValueError):  # or when the real plugin comes
@@ -330,15 +330,15 @@ def test_a_plugin_mounted_first_cannot_squat_another_plugins_prefix_as_public(ex
 
 
 def test_the_check_does_not_depend_on_the_mount_order():
-    from qodalis_cli import create_cli_server
+    from qodalis_server import create_qd_server
 
-    result = create_cli_server()
-    result.mount_plugin(_Squatter("/api/v1/qcli/mine", "/api/qcli/mine/public", ["/api/qcli/mine/public/*"]))
+    result = create_qd_server()
+    result.mount_plugin(_Squatter("/api/v1/qd/mine", "/api/qd/mine/public", ["/api/qd/mine/public/*"]))
     result.mount_plugin(build_plugin("memory"))  # unrelated prefixes: fine
     with pytest.raises(ValueError):
-        result.mount_plugin(_Squatter("/api/qcli/mine/public/inner", "/api/qcli/other", ["/api/qcli/other/*"]))
+        result.mount_plugin(_Squatter("/api/qd/mine/public/inner", "/api/qd/other", ["/api/qd/other/*"]))
     with pytest.raises(ValueError):
-        result.mount_plugin(_Squatter("/api/v1/qcli/x", "/api/qcli/mine", ["/api/qcli/mine/*"]))
+        result.mount_plugin(_Squatter("/api/v1/qd/x", "/api/qd/mine", ["/api/qd/mine/*"]))
 
 
 async def test_the_feed_deadline_covers_the_headers():

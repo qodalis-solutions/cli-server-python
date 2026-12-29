@@ -7,9 +7,9 @@ from typing import Any
 
 import pytest
 
-from qodalis_cli_flows import SYSTEM_CALLER, CliFlowsBuilder
-from qodalis_cli_flows.errors import FlowsError
-from qodalis_cli_flows.actions.model import validate_action
+from qodalis_server_flows import SYSTEM_CALLER, QdFlowsBuilder
+from qodalis_server_flows.errors import FlowsError
+from qodalis_server_flows.actions.model import validate_action
 
 from .flows_actions_helpers import F, SECRET, actions_rig, flow_with
 
@@ -89,7 +89,7 @@ def test_an_http_action_renders_sends_the_secret_answers_by_the_output_expressio
         req = r.requests[0]
         assert req["method"] == "POST" and req["url"] == "/api/tickets" and req["headers"]["authorization"] == f"Bearer {SECRET}"
         assert json.loads(req["body"]) == {"subject": "Printer on fire", "priority": "normal"}
-        stored = json.dumps([r.call(r.flows.store.get_run(done["id"])), r.call(r.flows.store.list_steps(done["id"], __import__("qodalis_cli_flows.store", fromlist=["PageRequest"]).PageRequest.of(1, 50)))["items"]])
+        stored = json.dumps([r.call(r.flows.store.get_run(done["id"])), r.call(r.flows.store.list_steps(done["id"], __import__("qodalis_server_flows.store", fromlist=["PageRequest"]).PageRequest.of(1, 50)))["items"]])
         assert SECRET not in stored
 
 
@@ -223,7 +223,7 @@ def test_code_actions_are_listed_usable_read_only_and_a_name_stored_actions_cann
 
 def test_a_wrong_code_action_fails_the_build_with_its_first_problem() -> None:
     with pytest.raises(ValueError, match=r"the action Bad Name is not valid: name:"):
-        CliFlowsBuilder().use_memory().add_action({"name": "Bad Name", "run": {"type": "command", "commands": ["echo"]}}).build()
+        QdFlowsBuilder().use_memory().add_action({"name": "Bad Name", "run": {"type": "command", "commands": ["echo"]}}).build()
 
 
 OK = {"name": "a", "run": {"type": "command", "commands": ["echo"]}}
@@ -303,13 +303,13 @@ def test_the_actions_api_creates_lists_updates_tests_and_deletes() -> None:
 def test_several_instances_the_refresh_finds_another_instances_change() -> None:
     import asyncio
 
-    from qodalis_cli_flows.memory_store import MemoryFlowsStore
+    from qodalis_server_flows.memory_store import MemoryFlowsStore
 
     async def go() -> None:
         store = MemoryFlowsStore()
 
         def build() -> Any:
-            builder = CliFlowsBuilder().set_console_dir(False).set_action_refresh(0).background(False)
+            builder = QdFlowsBuilder().set_console_dir(False).set_action_refresh(0).background(False)
             builder._store = store
             return builder.build()
 
@@ -334,7 +334,7 @@ def test_several_instances_the_refresh_finds_another_instances_change() -> None:
 def test_a_timestamp_is_built_from_one_clock_read() -> None:
     from datetime import datetime, timezone
 
-    from qodalis_cli_flows.actions.service import FlowActionsService
+    from qodalis_server_flows.actions.service import FlowActionsService
 
     reads = iter([datetime(2026, 12, 25, 10, 0, 0, 999_000, tzinfo=timezone.utc), datetime(2026, 12, 25, 10, 0, 1, 0, tzinfo=timezone.utc)])
     service = object.__new__(FlowActionsService)
@@ -362,7 +362,7 @@ def test_inside_an_action_a_permission_is_held_only_when_the_flow_and_the_action
 
 
 def test_a_wildcard_on_one_side_is_cut_by_the_other_side() -> None:
-    from qodalis_cli_flows.actions.step import effective_permissions
+    from qodalis_server_flows.actions.step import effective_permissions
 
     assert effective_permissions(["*"], ["http:request"]) == ["http:request"]
     assert effective_permissions(["users:*", "http:request"], ["users:read", "flows:run"]) == ["users:read"]
@@ -371,7 +371,7 @@ def test_a_wildcard_on_one_side_is_cut_by_the_other_side() -> None:
 
 
 def test_saving_an_action_needs_every_permission_it_lists_and_get_and_the_step_catalog_return_the_list() -> None:
-    from qodalis_cli_flows.service import FlowsCaller
+    from qodalis_server_flows.service import FlowsCaller
 
     with actions_rig() as r:
         held = ["flows:edit", "flows:read", "http:request"]

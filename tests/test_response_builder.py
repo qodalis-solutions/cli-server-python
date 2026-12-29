@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from qodalis_cli.services import CliResponseBuilder
+from qodalis_server.services import CliResponseBuilder
 
 
 class TestCliResponseBuilder:

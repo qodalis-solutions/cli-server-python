@@ -1,7 +1,7 @@
 """The update checker: Console and server plugins installed from the marketplace with a newer version (Update),
 plugins added in code (Update in code, with the install commands), the server package (PyPI), the notifications it
 publishes and resolves, its schedule (a job of the jobs plugin, else a task), its persisted result,
-``/api/v1/qcli/updates`` with its permissions, the ``updates_list`` MCP tool, and the jobs scheduler scheduling a job
+``/api/v1/qd/updates`` with its permissions, the ``updates_list`` MCP tool, and the jobs scheduler scheduling a job
 registered after it started.  Port of the Node ``updates.test.ts``."""
 
 from __future__ import annotations
@@ -14,8 +14,8 @@ from urllib.parse import quote
 import pytest
 from fastapi.testclient import TestClient
 
-from qodalis_cli.notifications import CliNotificationService, CliNotificationViewer
-from qodalis_cli_admin import (
+from qodalis_server.notifications import QdNotificationService, QdNotificationViewer
+from qodalis_server_admin import (
     MarketplaceResponse,
     UpdateChecker,
     UpdateCheckerDeps,
@@ -23,18 +23,18 @@ from qodalis_cli_admin import (
     install_commands,
     update_notification_key,
 )
-from qodalis_cli_jobs import CliJobScheduler, InMemoryJobStorageProvider
-from qodalis_cli_server_abstractions import CliJobOptions, ICliJob
+from qodalis_server_jobs import QdJobScheduler, InMemoryJobStorageProvider
+from qodalis_server_abstractions import QdJobOptions, IQdJob
 
 from .console_marketplace_helpers import BASE, JOBS, TICKETS, FakeNet, start  # noqa: F401 (fixture)
 
-V1 = "/api/v1/qcli"
+V1 = "/api/v1/qd"
 UPDATES = f"{V1}/updates"
-CONSOLE_MARKETPLACE = f"{V1}/dashboard/marketplace"
+CONSOLE_MARKETPLACE = f"{V1}/console/marketplace"
 SERVER_MARKETPLACE = f"{V1}/server/marketplace"
 PYPI = "https://pypi.test"
-CORE = "qodalis-cli-server"
-EVERYONE = CliNotificationViewer("u", lambda _p: True)
+CORE = "qodalis-server"
+EVERYONE = QdNotificationViewer("u", lambda _p: True)
 
 
 def response(status: int, body: Any) -> MarketplaceResponse:
@@ -83,9 +83,9 @@ class FakePypi:
 
 
 def checker(
-    notifications: Optional[CliNotificationService] = None, options: Optional[UpdateCheckOptions] = None, **deps: Any,
-) -> tuple[UpdateChecker, CliNotificationService]:
-    notifications = notifications or CliNotificationService()
+    notifications: Optional[QdNotificationService] = None, options: Optional[UpdateCheckOptions] = None, **deps: Any,
+) -> tuple[UpdateChecker, QdNotificationService]:
+    notifications = notifications or QdNotificationService()
     deps.setdefault("server_version", lambda: "1.0.0b33")
     deps.setdefault("fetch", FakePypi({CORE: "1.0.0b33"}).fetch)
     deps.setdefault("pypi_url", PYPI)
@@ -98,15 +98,15 @@ def weather_item(installed: Optional[dict[str, str]], latest: str = "1.2.0", **e
         "title": "Weather",
         "icon": "🌤️",
         "platforms": {
-            "python": {"package": "qodalis-cli-server-plugin-weather", "latest": latest},
-            "node": {"package": "@qodalis/cli-server-plugin-weather", "latest": "1.2.0"},
+            "python": {"package": "qodalis-server-plugin-weather", "latest": latest},
+            "node": {"package": "@qodalis/server-plugin-weather", "latest": "1.2.0"},
             "dotnet": {
-                "package": "Qodalis.Cli.Plugin.Weather", "latest": "1.2.0",
-                "install": "dotnet add package Qodalis.Cli.Plugin.Weather --version 1.2.0",
+                "package": "Qodalis.Server.Plugin.Weather", "latest": "1.2.0",
+                "install": "dotnet add package Qodalis.Server.Plugin.Weather --version 1.2.0",
             },
         },
         "platform": {
-            "package": "qodalis-cli-server-plugin-weather", "latest": latest,
+            "package": "qodalis-server-plugin-weather", "latest": latest,
             "installed": installed["version"] if installed else None, "compatible": True,
         },
         "installed": installed,
@@ -124,10 +124,10 @@ async def test_server_plugins_marketplace_installs_update_here_code_added_ones_i
         weather_item({"version": "1.0.0", "source": "marketplace"}),
         {
             **weather_item({"version": "0.9.0", "source": "code"}), "name": "jobs", "title": "Jobs", "icon": None,
-            "platform": {"package": "qodalis-cli-server-plugin-jobs", "latest": "1.2.0", "installed": None, "compatible": True},
+            "platform": {"package": "qodalis-server-plugin-jobs", "latest": "1.2.0", "installed": None, "compatible": True},
             "platforms": {
-                "python": {"package": "qodalis-cli-server-plugin-jobs"},
-                "node": {"package": "@qodalis/cli-server-plugin-jobs", "latest": "1.2.0"},
+                "python": {"package": "qodalis-server-plugin-jobs"},
+                "node": {"package": "@qodalis/server-plugin-jobs", "latest": "1.2.0"},
             },
         },
         {**weather_item(None), "name": "other"},
@@ -137,7 +137,7 @@ async def test_server_plugins_marketplace_installs_update_here_code_added_ones_i
     result = await c.check()
     assert server.calls == [{"page": 1, "page_size": 100, "platform": "this"}]
     assert result["serverPlugins"][0] == {
-        "kind": "server", "name": "weather", "package": "qodalis-cli-server-plugin-weather", "title": "Weather", "icon": "🌤️",
+        "kind": "server", "name": "weather", "package": "qodalis-server-plugin-weather", "title": "Weather", "icon": "🌤️",
         "current": "1.0.0", "latest": "1.2.0", "source": "marketplace", "updateAvailable": True, "canUpdate": True,
     }
     shady = result["serverPlugins"][1]
@@ -147,8 +147,8 @@ async def test_server_plugins_marketplace_installs_update_here_code_added_ones_i
         "kind": "server", "name": "jobs", "source": "code", "current": "0.9.0", "latest": "1.2.0", "canUpdate": False,
         "reason": "update in code",
         "install": {
-            "python": "pip install --upgrade qodalis-cli-server-plugin-jobs==1.2.0",
-            "node": "npm install @qodalis/cli-server-plugin-jobs@1.2.0",
+            "python": "pip install --upgrade qodalis-server-plugin-jobs==1.2.0",
+            "node": "npm install @qodalis/server-plugin-jobs@1.2.0",
         },
     }
     assert result["count"] == 3
@@ -158,22 +158,22 @@ async def test_server_plugins_marketplace_installs_update_here_code_added_ones_i
     assert result["checkedAt"].endswith("Z") and result["checking"] is False and "error" not in result
 
     keys = sorted(n["key"] for n in notifications.list(EVERYONE)["items"])
-    assert keys == ["update:code:server:qodalis-cli-server-plugin-jobs", "update:server:shady", "update:server:weather"]
+    assert keys == ["update:code:server:qodalis-server-plugin-jobs", "update:server:shady", "update:server:weather"]
     weather = notifications.get("update:server:weather")
     assert (weather["kind"], weather["severity"], weather["title"], weather["link"], weather["requiredPermission"]) == (
         "update", "info", "Update available: Weather 1.2.0", "/plugins?tab=updates", "updates:read",
     )
-    assert weather["message"] == "qodalis-cli-server-plugin-weather 1.0.0 → 1.2.0."
+    assert weather["message"] == "qodalis-server-plugin-weather 1.0.0 → 1.2.0."
     assert weather["data"] == {
-        "kind": "server", "name": "weather", "package": "qodalis-cli-server-plugin-weather", "current": "1.0.0",
+        "kind": "server", "name": "weather", "package": "qodalis-server-plugin-weather", "current": "1.0.0",
         "latest": "1.2.0", "source": "marketplace", "canUpdate": True,
     }
-    assert notifications.get("update:server:shady")["message"] == "qodalis-cli-server-plugin-weather 1.0.0 → 1.1.0. unverified publisher"
-    code = notifications.get("update:code:server:qodalis-cli-server-plugin-jobs")
+    assert notifications.get("update:server:shady")["message"] == "qodalis-server-plugin-weather 1.0.0 → 1.1.0. unverified publisher"
+    code = notifications.get("update:code:server:qodalis-server-plugin-jobs")
     assert code["title"] == "Update in code: Jobs 1.2.0"
     assert code["message"] == (
-        "qodalis-cli-server-plugin-jobs 0.9.0 → 1.2.0. The host adds it in code: "
-        "pip install --upgrade qodalis-cli-server-plugin-jobs==1.2.0, then restart."
+        "qodalis-server-plugin-jobs 0.9.0 → 1.2.0. The host adds it in code: "
+        "pip install --upgrade qodalis-server-plugin-jobs==1.2.0, then restart."
     )
 
 
@@ -196,13 +196,13 @@ async def test_the_server_package_newer_on_pypi_is_an_update_and_a_notification(
     result = await c.check()
     assert {k: result["server"][k] for k in ("current", "latest", "updateAvailable", "canUpdate", "install", "reason")} == {
         "current": "1.0.0b33", "latest": "1.0.0b40", "updateAvailable": True, "canUpdate": False,
-        "install": {"python": "pip install --upgrade qodalis-cli-server==1.0.0b40"},
-        "reason": "update the server packages in code (every qodalis-cli-server* package shares the version)",
+        "install": {"python": "pip install --upgrade qodalis-server==1.0.0b40"},
+        "reason": "update the server packages in code (every qodalis-server* package shares the version)",
     }
     assert result["count"] == 1
     n = notifications.get(f"update:core:{CORE}")
     assert n["title"] == "Server update available: 1.0.0b40"
-    assert n["message"] == "qodalis-cli-server 1.0.0b33 → 1.0.0b40. Update the server packages in code and restart."
+    assert n["message"] == "qodalis-server 1.0.0b33 → 1.0.0b40. Update the server packages in code and restart."
 
 
 async def test_prereleases_compare_as_pep_440():
@@ -286,7 +286,7 @@ async def test_keeps_the_last_result_across_a_restart(tmp_path):
 def test_before_the_first_check():
     c, _ = checker()
     assert c.result() == {
-        "checkedAt": None, "checking": False, "server": None, "consolePlugins": [], "dashboardPlugins": [],
+        "checkedAt": None, "checking": False, "server": None, "consolePlugins": [],
         "serverPlugins": [], "codePlugins": [], "count": 0,
     }
 
@@ -308,9 +308,9 @@ async def test_refresh_installed_drops_updated_or_removed_marketplace_plugins_wi
 class FakeScheduler:
     def __init__(self) -> None:
         self.jobs: dict[str, Any] = {}
-        self.registered: list[tuple[ICliJob, CliJobOptions]] = []
+        self.registered: list[tuple[IQdJob, QdJobOptions]] = []
 
-    def register(self, job: ICliJob, options: CliJobOptions) -> str:
+    def register(self, job: IQdJob, options: QdJobOptions) -> str:
         self.registered.append((job, options))
         self.jobs[options.id] = job
         return options.id
@@ -417,7 +417,7 @@ def test_finds_a_newer_installed_dashboard_plugin_and_a_page_added_in_code_updat
     net.publish(TICKETS, [{"version": "1.0.0"}], title="Tickets")
     net.publish(JOBS, [{"version": "1.0.0"}, {"version": "1.3.0"}], title="Jobs")
     h = start(net=net, configure=lambda r: r.builder.add_console_extension(
-        {"id": "jobs", "title": "Jobs", "entry": "/qcli/modules/jobs/extension.js", "package": JOBS, "version": "1.0.0"},
+        {"id": "jobs", "title": "Jobs", "entry": "/qd/modules/jobs/extension.js", "package": JOBS, "version": "1.0.0"},
     ))
     assert h.post({"name": TICKETS}).status_code == 201
 
@@ -505,11 +505,11 @@ def test_protected_server_updates_read_or_plugins_install(start):  # noqa: F811
 
 
 def test_no_updates_without_the_marketplace(tmp_path):
-    from qodalis_cli import CliServerOptions, create_cli_server
-    from qodalis_cli_admin import AdminBuildDeps, CliAdminBuilder
+    from qodalis_server import QdServerOptions, create_qd_server
+    from qodalis_server_admin import AdminBuildDeps, QdAdminBuilder
 
-    result = create_cli_server(CliServerOptions(data_dir=str(tmp_path)))
-    admin = CliAdminBuilder().set_credentials("admin", "pass").set_marketplace(False).build(AdminBuildDeps(
+    result = create_qd_server(QdServerOptions(data_dir=str(tmp_path)))
+    admin = QdAdminBuilder().set_credentials("admin", "pass").set_marketplace(False).build(AdminBuildDeps(
         registry=result.registry, event_socket_manager=result.event_socket_manager, builder=result.builder,
     ))
     admin.log_buffer.uninstall_handler()
@@ -517,13 +517,13 @@ def test_no_updates_without_the_marketplace(tmp_path):
 
 
 def test_the_updates_list_mcp_tool(tmp_path):
-    from qodalis_cli import CliServerOptions, create_cli_server
-    from qodalis_cli_admin import AdminBuildDeps, CliAdminBuilder, ConsoleMarketplaceOptions
+    from qodalis_server import QdServerOptions, create_qd_server
+    from qodalis_server_admin import AdminBuildDeps, QdAdminBuilder, ConsoleMarketplaceOptions
 
     net = FakeNet()
-    result = create_cli_server(CliServerOptions(data_dir=str(tmp_path), mcp=True))
+    result = create_qd_server(QdServerOptions(data_dir=str(tmp_path), mcp=True))
     admin = (
-        CliAdminBuilder().set_credentials("admin", "pass")
+        QdAdminBuilder().set_credentials("admin", "pass")
         .set_marketplace(ConsoleMarketplaceOptions(url="https://market.test", fetch=net.fetch))
         .set_update_checks(False)
         .build(AdminBuildDeps(registry=result.registry, event_socket_manager=result.event_socket_manager, builder=result.builder))
@@ -532,7 +532,7 @@ def test_the_updates_list_mcp_tool(tmp_path):
     result.mount_plugin(admin)
     with TestClient(result.app) as client:
         def call(args: dict[str, Any]) -> dict[str, Any]:
-            res = client.post("/api/qcli/mcp", json={
+            res = client.post("/api/qd/mcp", json={
                 "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "updates_list", "arguments": args},
             })
             assert res.status_code == 200, res.text
@@ -550,17 +550,17 @@ def test_the_updates_list_mcp_tool(tmp_path):
 
 
 def test_the_check_starts_with_the_app_through_the_jobs_plugin_and_stops_with_it(tmp_path):
-    from qodalis_cli import CliServerOptions, create_cli_server
-    from qodalis_cli_admin import AdminBuildDeps, CliAdminBuilder, ConsoleMarketplaceOptions
-    from qodalis_cli_jobs import CliJobsBuilder
+    from qodalis_server import QdServerOptions, create_qd_server
+    from qodalis_server_admin import AdminBuildDeps, QdAdminBuilder, ConsoleMarketplaceOptions
+    from qodalis_server_jobs import QdJobsBuilder
 
     net = FakeNet()
-    result = create_cli_server(CliServerOptions(data_dir=str(tmp_path)))
-    jobs = CliJobsBuilder().build()
+    result = create_qd_server(QdServerOptions(data_dir=str(tmp_path)))
+    jobs = QdJobsBuilder().build()
     result.mount_plugin(jobs)
     assert result.builder.plugin_services.get("jobs.scheduler") is jobs.scheduler
     admin = (
-        CliAdminBuilder().set_credentials("admin", "pass")
+        QdAdminBuilder().set_credentials("admin", "pass")
         .set_marketplace(ConsoleMarketplaceOptions(url="https://market.test", fetch=net.fetch))
         .set_update_checks({"initial_delay": 3600})
         .build(AdminBuildDeps(registry=result.registry, event_socket_manager=result.event_socket_manager, builder=result.builder))
@@ -578,16 +578,16 @@ def test_the_check_starts_with_the_app_through_the_jobs_plugin_and_stops_with_it
 
 
 async def test_a_job_registered_after_the_scheduler_started_is_scheduled_at_once():
-    scheduler = CliJobScheduler(InMemoryJobStorageProvider())
+    scheduler = QdJobScheduler(InMemoryJobStorageProvider())
     await scheduler.start()
     runs: list[int] = []
 
-    class Late(ICliJob):
+    class Late(IQdJob):
         async def execute_async(self, context: Any, cancellation_event: asyncio.Event) -> None:
             runs.append(1)
 
     try:
-        scheduler.register(Late(), CliJobOptions(id="late", name="late", interval="1s"))
+        scheduler.register(Late(), QdJobOptions(id="late", name="late", interval="1s"))
         assert scheduler.jobs["late"].next_run_at is not None
         await asyncio.sleep(1.5)
         assert len(runs) == 1

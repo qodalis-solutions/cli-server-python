@@ -6,9 +6,9 @@ import json
 import re
 from typing import Any
 
-from qodalis_cli.mcp import McpCallContext
-from qodalis_cli_jobs.definitions.mcp import JobDefinitionsMcpToolProvider
-from qodalis_cli_jobs.events import JOBS_EVENTS, JOB_DEFINITION_EVENTS
+from qodalis_server.mcp import McpCallContext
+from qodalis_server_jobs.definitions.mcp import JobDefinitionsMcpToolProvider
+from qodalis_server_jobs.events import JOBS_EVENTS, JOB_DEFINITION_EVENTS
 
 from .command_helpers import run_command
 from .jobs_helpers import D, SYSTEM_JOBS_CALLER, V1, jobs_rig
@@ -198,14 +198,14 @@ def test_yaml_check_answers_jobs_and_errors_export_answers_yaml_import_answers_d
 
 
 def test_the_jobs_list_and_detail_answers_carry_origin_kind_and_definition_version() -> None:
-    from qodalis_cli_server_abstractions.jobs import ICliJob, CliJobOptions
+    from qodalis_server_abstractions.jobs import IQdJob, QdJobOptions
 
-    class Code(ICliJob):
+    class Code(IQdJob):
         async def execute_async(self, context: Any, cancellation_event: Any) -> None:
             return None
 
     with jobs_rig(USERS) as r:
-        r.jobs.scheduler.register(Code(), CliJobOptions(id="code-job", name="Code job", interval="1h"))
+        r.jobs.scheduler.register(Code(), QdJobOptions(id="code-job", name="Code job", interval="1h"))
         r.api("post", "", "editor", {"definition": definition("rt")})
         listing = r.client.get(f"{V1}/jobs", headers=r.headers("reader")).json()
         rt = next(j for j in listing if j["id"] == "def:rt")

@@ -17,7 +17,7 @@ from typing import Any, Iterator
 
 import pytest
 
-from qodalis_cli_docker import (
+from qodalis_server_docker import (
     MAX_REGISTRIES,
     RegistryStore,
     DockerError,
@@ -27,7 +27,7 @@ from qodalis_cli_docker import (
     registry_of_image,
     scrub,
 )
-from qodalis_cli_docker.registries import RegistryEntry
+from qodalis_server_docker.registries import RegistryEntry
 
 from .docker_helpers import DOCKER, start_docker, until
 from .docker_registry_scenarios import ALL_PASSWORDS, FIXTURE_LOGINS, plugin_data_dir, write_store
@@ -664,7 +664,7 @@ def test_the_password_is_in_no_answer_error_operation_event_log_audit_entry_or_c
     ]:
         r = run_interactive(h.cli, line, answers)
         seen.append(f"{line} {r.exit_code} {json.dumps(r.blocks)} {r.plain}")
-    cmd = h.client.post("/api/v1/qcli/execute", json={"command": "docker", "chainCommands": ["registries"], "rawCommand": "docker registries --json", "positionals": [], "args": {"json": True}, "outputVersion": 2})
+    cmd = h.client.post("/api/v1/qd/execute", json={"command": "docker", "chainCommands": ["registries"], "rawCommand": "docker registries --json", "positionals": [], "args": {"json": True}, "outputVersion": 2})
     seen.append(json.dumps(cmd.json()))
     call("delete", "/admin/registries/ghcr.io")
     call("delete", "/admin/registries/ghcr.io")
@@ -714,7 +714,7 @@ def test_a_literal_slash_in_the_server_segment_is_a_route_that_does_not_exist_an
 def test_a_password_in_a_line_longer_than_the_line_cap_is_blanked_before_the_line_is_cut() -> None:
     import asyncio
 
-    from qodalis_cli_docker import compose as cmp
+    from qodalis_server_docker import compose as cmp
 
     secret = "Zk3x-fixture-secret-91"
     script = f"import sys; sys.stdout.write('x' * ({cmp.MAX_LINE} - 5) + '{secret}' + 'y' * 50)"
@@ -753,7 +753,7 @@ def test_a_failed_write_leaves_no_temporary_file(monkeypatch: Any) -> None:
 def test_a_password_split_across_two_reads_with_the_cut_inside_it_leaves_no_prefix() -> None:
     import asyncio
 
-    from qodalis_cli_docker import compose as cmp
+    from qodalis_server_docker import compose as cmp
 
     secret = "Zk3x-fixture-secret-91"
     script = (
@@ -771,7 +771,7 @@ def test_a_password_split_across_two_reads_with_the_cut_inside_it_leaves_no_pref
 def test_a_never_ending_line_cut_inside_a_password_leaves_no_prefix_of_3_or_more() -> None:
     import asyncio
 
-    from qodalis_cli_docker import compose as cmp
+    from qodalis_server_docker import compose as cmp
 
     secret = "Zk3x-fixture-secret-91"
     script = (

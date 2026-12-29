@@ -22,34 +22,34 @@ from fastapi.testclient import TestClient
 
 from .data_explorer_fakes import ok_result
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli_audit import InMemoryAuditStore
-from qodalis_cli_data_explorer import plugin as data_explorer_entry
-from qodalis_cli_data_explorer.saved_queries.json_store import JsonSavedQueryStore
-from qodalis_cli_data_explorer.saved_queries.memory_store import MemorySavedQueryStore
-from qodalis_cli_data_explorer.saved_queries.service import (
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server_audit import InMemoryAuditStore
+from qodalis_server_data_explorer import plugin as data_explorer_entry
+from qodalis_server_data_explorer.saved_queries.json_store import JsonSavedQueryStore
+from qodalis_server_data_explorer.saved_queries.memory_store import MemorySavedQueryStore
+from qodalis_server_data_explorer.saved_queries.service import (
     SAVED_QUERY_LIMITS,
     SavedQueryAuditEntry,
     SavedQueryListRequest,
     SavedQueryService,
     SavedQuerySourceView,
 )
-from qodalis_cli_data_explorer.saved_queries.sql_store import SqlSavedQueryStore
-from qodalis_cli_data_explorer.saved_queries.store import (
+from qodalis_server_data_explorer.saved_queries.sql_store import SqlSavedQueryStore
+from qodalis_server_data_explorer.saved_queries.store import (
     DataExplorerSavedQueryStore,
     SavedQuery,
     SavedQueryFilter,
     SavedQueryInput,
     SavedQueryOwner,
 )
-from qodalis_cli_databases import plugin as databases_entry
-from qodalis_cli_databases import sqlite_connection
-from qodalis_cli_server_abstractions import DataExplorerCaller, DataExplorerProviderOptions, IDataExplorerProvider
-from qodalis_cli_server_abstractions import DataExplorerLanguage as L
-from qodalis_cli_users import CliUsersBuilder
+from qodalis_server_databases import plugin as databases_entry
+from qodalis_server_databases import sqlite_connection
+from qodalis_server_abstractions import DataExplorerCaller, DataExplorerProviderOptions, IDataExplorerProvider
+from qodalis_server_abstractions import DataExplorerLanguage as L
+from qodalis_server_users import QdUsersBuilder
 
-V1 = "/api/v1/qcli"
-DE = "/api/qcli/data-explorer"
+V1 = "/api/v1/qd"
+DE = "/api/qd/data-explorer"
 SQ = f"{DE}/saved-queries"
 ROOT_PASS = "rootpass1"
 SERVICE = "data-explorer.saved-queries"
@@ -432,10 +432,10 @@ def protected(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Api]:
         add_sources(b)
         b.plugin_services.set(SERVICE, store)
 
-    result = create_cli_server(CliServerOptions(configure=configure, data_dir=str(tmp_path_factory.mktemp("qcli-sq-routes"))))
+    result = create_qd_server(QdServerOptions(configure=configure, data_dir=str(tmp_path_factory.mktemp("qd-sq-routes"))))
     audit = InMemoryAuditStore()
     result.mount_plugin(
-        CliUsersBuilder().set_default_admin_password(ROOT_PASS).set_rate_limit(10_000).set_protect_server(True).set_audit_store(audit).build()
+        QdUsersBuilder().set_default_admin_password(ROOT_PASS).set_rate_limit(10_000).set_protect_server(True).set_audit_store(audit).build()
     )
     with TestClient(result.app) as client:
         def login(name: str, password: str) -> str:
@@ -842,7 +842,7 @@ class TestAnOpenServer:
             add_sources(b)
             b.plugin_services.set(SERVICE, MemorySavedQueryStore())
 
-        result = create_cli_server(CliServerOptions(configure=configure, data_dir=str(tmp_path)))
+        result = create_qd_server(QdServerOptions(configure=configure, data_dir=str(tmp_path)))
         with TestClient(result.app) as client:
             assert capabilities(client) == [["main", True, True], ["secret", True, True], ["docs", True, True]]
             made = client.post(SQ, json={"name": "open one", "source": "secret", "query": "SELECT 1", "shared": True})
@@ -858,7 +858,7 @@ class TestAnOpenServer:
 
 class TestWithoutAStore:
     def test_the_engine_without_the_plugin_entry_capability_false_and_every_saved_query_route_404(self, tmp_path: Path) -> None:
-        result = create_cli_server(CliServerOptions(configure=add_sources, data_dir=str(tmp_path)))
+        result = create_qd_server(QdServerOptions(configure=add_sources, data_dir=str(tmp_path)))
         with TestClient(result.app) as client:
             assert all(row[1] is False and row[2] is False for row in capabilities(client))
             answers = [
@@ -876,7 +876,7 @@ class TestWithoutAStore:
 class TestThePluginEntryChoosesTheStore:
     @staticmethod
     def start(directory: Path, configure: Callable[[Any], None]) -> Any:
-        return create_cli_server(CliServerOptions(data_dir=str(directory), allow_anonymous_admin=True, configure=configure))
+        return create_qd_server(QdServerOptions(data_dir=str(directory), allow_anonymous_admin=True, configure=configure))
 
     @staticmethod
     def make(client: TestClient, name: str = "kept") -> Any:
@@ -929,7 +929,7 @@ class TestThePluginEntryChoosesTheStore:
     def test_database_a_table_of_the_databases_plugin_made_by_its_migrations_rows_kept_across_a_restart(self, tmp_path: Path) -> None:
         def configure(b: Any) -> None:
             add_sources(b)
-            b.add_plugin(databases_entry, {"dialect": "sqlite", "connectionString": "qcli-sq.db", "name": "local"})
+            b.add_plugin(databases_entry, {"dialect": "sqlite", "connectionString": "qd-sq.db", "name": "local"})
             b.add_plugin(data_explorer_entry, {"database": "local"})
 
         first = self.start(tmp_path, configure)
@@ -938,10 +938,10 @@ class TestThePluginEntryChoosesTheStore:
             made = self.make(client, "in the database")
             assert made.status_code == 201, made.text
             migrations = client.get(f"{V1}/databases/local/migrations").json()
-            assert "qcli-data-explorer" in migrations["sources"]
-            applied = next(m for m in migrations["migrations"] if m["source"] == "qcli-data-explorer")
+            assert "qd-data-explorer" in migrations["sources"]
+            applied = next(m for m in migrations["migrations"] if m["source"] == "qd-data-explorer")
             assert (applied["id"], applied["status"]) == ("1", "applied")
-        found = [p for p in tmp_path.rglob("qcli-sq.db")]
+        found = [p for p in tmp_path.rglob("qd-sq.db")]
         assert len(found) == 1
         second = self.start(tmp_path, configure)
         with TestClient(second.app) as client:
@@ -949,7 +949,7 @@ class TestThePluginEntryChoosesTheStore:
             assert again.status_code == 200 and again.json()["name"] == "in the database"
         # the data is in the table, as rows
         db = sqlite3.connect(found[0].as_uri() + "?mode=ro", uri=True)
-        rows = db.execute("SELECT Name, OwnerId, Shared, Version FROM QcliDataExplorerSavedQueries").fetchall()
+        rows = db.execute("SELECT Name, OwnerId, Shared, Version FROM QdDataExplorerSavedQueries").fetchall()
         db.close()
         assert rows == [("in the database", "anonymous", 0, 1)]
 

@@ -1,4 +1,4 @@
-"""Qodalis Console color scheme: validation and GET /qcli/admin/theme.json."""
+"""Qodalis Console color scheme: validation and GET /qd/admin/theme.json."""
 
 from __future__ import annotations
 
@@ -8,10 +8,10 @@ import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
-from qodalis_cli_admin import (
+from qodalis_server_admin import (
     ADMIN_THEME_TOKENS,
     AdminBuildDeps,
-    CliAdminBuilder,
+    QdAdminBuilder,
     admin_theme_json,
     is_theme_color,
     validate_admin_theme,
@@ -82,7 +82,7 @@ def test_rejects_invalid_themes(theme, message):
 
 def test_set_theme_fails_fast():
     with pytest.raises(ValueError):
-        CliAdminBuilder().set_theme({"dark": {"error": "url(x)"}})
+        QdAdminBuilder().set_theme({"dark": {"error": "url(x)"}})
 
 
 class _Stub:
@@ -93,7 +93,7 @@ class _Stub:
         return []
 
 
-def _console_app(tmp_path, builder: CliAdminBuilder) -> FastAPI:
+def _console_app(tmp_path, builder: QdAdminBuilder) -> FastAPI:
     (tmp_path / "index.html").write_text("<!doctype html><div id=root></div>")
     plugin = (
         builder.set_credentials("admin", "secret")
@@ -112,9 +112,9 @@ async def _get(app: FastAPI, path: str):
 
 async def test_serves_configured_theme_without_auth(tmp_path):
     app = _console_app(
-        tmp_path, CliAdminBuilder().set_theme({"mode": "light", "light": {"primary": "#2a6bba"}})
+        tmp_path, QdAdminBuilder().set_theme({"mode": "light", "light": {"primary": "#2a6bba"}})
     )
-    res = await _get(app, "/qcli/admin/theme.json")
+    res = await _get(app, "/qd/admin/theme.json")
     assert res.status_code == 200
     assert res.headers["content-type"].startswith("application/json")
     assert res.headers["cache-control"] == "no-cache"
@@ -122,10 +122,10 @@ async def test_serves_configured_theme_without_auth(tmp_path):
 
 
 async def test_serves_defaults_and_keeps_spa_fallback(tmp_path):
-    app = _console_app(tmp_path, CliAdminBuilder())
-    res = await _get(app, "/qcli/admin/theme.json")
+    app = _console_app(tmp_path, QdAdminBuilder())
+    res = await _get(app, "/qd/admin/theme.json")
     assert json.loads(res.content) == {"mode": "dark", "dark": {}, "light": {}}
-    spa = await _get(app, "/qcli/admin/jobs")
+    spa = await _get(app, "/qd/admin/jobs")
     assert spa.status_code == 200
     assert "id=root" in spa.text
 
@@ -133,8 +133,8 @@ async def test_serves_defaults_and_keeps_spa_fallback(tmp_path):
 async def test_serves_field_tokens(tmp_path):
     app = _console_app(
         tmp_path,
-        CliAdminBuilder().set_theme({"light": {"field": "#ffffff", "fieldBorder": "#7f8794"}}),
+        QdAdminBuilder().set_theme({"light": {"field": "#ffffff", "fieldBorder": "#7f8794"}}),
     )
-    res = await _get(app, "/qcli/admin/theme.json")
+    res = await _get(app, "/qd/admin/theme.json")
     assert res.status_code == 200
     assert res.json()["light"] == {"field": "#ffffff", "fieldBorder": "#7f8794"}

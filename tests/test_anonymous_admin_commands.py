@@ -12,15 +12,15 @@ from typing import Any, Iterator
 import pytest
 from fastapi.testclient import TestClient
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli_data_explorer import plugin as data_explorer_entry
-from qodalis_cli_server_abstractions.connections import CliConnectionInput
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server_data_explorer import plugin as data_explorer_entry
+from qodalis_server_abstractions.connections import QdConnectionInput
 
 from .command_helpers import V1, run_command
 from .data_explorer_sources_helpers import make_sqlite, stop_server
 from .test_data_explorer_sources_api import sqlite_type
 
-DE = "/api/qcli/data-explorer"
+DE = "/api/qd/data-explorer"
 
 
 @contextmanager
@@ -33,10 +33,10 @@ def anonymous_server(tmp_path: Any, allowed: bool) -> Iterator[tuple[Any, TestCl
         b.add_plugin(data_explorer_entry, {})
         b.add_data_explorer_source_type(sqlite_type())
 
-    cli = create_cli_server(CliServerOptions(data_dir=folder, allow_anonymous_admin=allowed, configure=configure, secrets={"key": bytes([9]) * 32}))
+    cli = create_qd_server(QdServerOptions(data_dir=folder, allow_anonymous_admin=allowed, configure=configure, secrets={"key": bytes([9]) * 32}))
     with TestClient(cli.app) as client:
         # what the commands manage exists already (made through the services, which have no caller)
-        client.portal.call(cli.builder.connections.create, CliConnectionInput(name="app", type="sqlite", settings={"file": file}))
+        client.portal.call(cli.builder.connections.create, QdConnectionInput(name="app", type="sqlite", settings={"file": file}))
         client.portal.call(cli.builder.secrets.set, "api-key", "value-1")
         try:
             yield cli, client, lambda line: run_command(client, cli, line)

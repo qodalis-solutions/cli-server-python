@@ -11,12 +11,12 @@ from typing import Any, Iterator
 import pytest
 from fastapi.testclient import TestClient
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli_flows import SYSTEM_CALLER, CliFlowsBuilder
-from qodalis_cli_flows.memory_store import MemoryFlowsStore
-from qodalis_cli_flows.sql_store import SqlFlowsStore
-from qodalis_cli_flows.store import PageRequest
-from qodalis_cli_server_abstractions import FlowEventTriggerSpec, FlowStepType
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server_flows import SYSTEM_CALLER, QdFlowsBuilder
+from qodalis_server_flows.memory_store import MemoryFlowsStore
+from qodalis_server_flows.sql_store import SqlFlowsStore
+from qodalis_server_flows.store import PageRequest
+from qodalis_server_abstractions import FlowEventTriggerSpec, FlowStepType
 
 from .tasks_api_helpers import _memoize_distributions
 from .tasks_helpers import close_db, sqlite_adapter
@@ -44,13 +44,13 @@ class Rig:
 @contextmanager
 def started(store: Any) -> Iterator[Rig]:
     """A server with the flows plugin on ``store``; a second one on the same store is "another copy" or "after a restart"."""
-    cli = create_cli_server(CliServerOptions(allow_anonymous_admin=True))
+    cli = create_qd_server(QdServerOptions(allow_anonymous_admin=True))
     audit: list[str] = []
 
     async def record(entry: dict[str, Any]) -> None:
         audit.append(str(entry.get("event") or entry.get("action") or entry))
 
-    flows = CliFlowsBuilder().use_store(store).set_console_dir(False).set_audit(record).build()
+    flows = QdFlowsBuilder().use_store(store).set_console_dir(False).set_audit(record).build()
     cli.mount_plugin(Plugin([trigger_step()]))
     cli.mount_plugin(flows)
     with TestClient(cli.app) as client:

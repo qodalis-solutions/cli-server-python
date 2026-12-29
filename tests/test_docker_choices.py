@@ -1,13 +1,13 @@
 """The choice providers of the Docker plugin: ``docker.hosts`` and ``docker.containers`` (param ``host``), for docker:read.
 
-Ported from cli-server-node ``src/__tests__/docker-choices.test.ts``."""
+Ported from server-node ``src/__tests__/docker-choices.test.ts``."""
 
 from __future__ import annotations
 
 import pytest
 
-from qodalis_cli_server_abstractions.config import CliConfigChoiceRequest, cli_config_context
-from qodalis_cli_server_abstractions.config.config_types import CliConfigCaller
+from qodalis_server_abstractions.config import QdConfigChoiceRequest, qd_config_context
+from qodalis_server_abstractions.config.config_types import QdConfigCaller
 
 from .docker_helpers import start_docker
 
@@ -27,11 +27,11 @@ def harness():
 
 
 def as_(permissions):
-    return cli_config_context(CliConfigCaller(user_name="u", permissions=tuple(permissions)), "api")
+    return qd_config_context(QdConfigCaller(user_name="u", permissions=tuple(permissions)), "api")
 
 
 async def lst(h, id_, permissions, params=None, q=None):
-    items, total = await h.cli.builder.choices.list(id_, CliConfigChoiceRequest(q=q, params=params or {}, caller=as_(permissions)))
+    items, total = await h.cli.builder.choices.list(id_, QdConfigChoiceRequest(q=q, params=params or {}, caller=as_(permissions)))
     return [i.to_dict() for i in items], total
 
 

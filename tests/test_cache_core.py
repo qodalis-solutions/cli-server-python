@@ -8,9 +8,9 @@ import datetime as dt
 
 import pytest
 
-from qodalis_cli import CliEventBus
-from qodalis_cli.cache import CliCache
-from qodalis_cli_server_abstractions.cache import CACHE_MISS, CliCacheOptions, MemoryCacheStore
+from qodalis_server import QdEventBus
+from qodalis_server.cache import QdCache
+from qodalis_server_abstractions.cache import CACHE_MISS, QdCacheOptions, MemoryCacheStore
 
 pytestmark = pytest.mark.asyncio
 
@@ -20,7 +20,7 @@ class Rig:
         self.now = 1_000_000.0
         self.store = MemoryCacheStore(max_entries=options.pop("max_entries", 10_000), max_bytes=options.pop("max_bytes", 67_108_864), now=lambda: self.now)
         self.health: list[str] = []
-        self.cache = CliCache(self.store, now=lambda: self.now, health_ok=lambda: self.health.append("ok"), health_failing=lambda m: self.health.append(f"failing: {m}"), **options)
+        self.cache = QdCache(self.store, now=lambda: self.now, health_ok=lambda: self.health.append("ok"), health_failing=lambda m: self.health.append(f"failing: {m}"), **options)
 
     def tick(self, seconds: float) -> None:
         self.now += seconds * 1000
@@ -49,10 +49,10 @@ async def test_keys_are_1_to_512_characters_without_control_characters_at_most_1
         with pytest.raises(ValueError, match="cache key"):
             await r.cache.set(key, 1)
     with pytest.raises(ValueError, match="at most 16 tags"):
-        await r.cache.set("a", 1, CliCacheOptions(tags=[f"t{i}" for i in range(17)]))
+        await r.cache.set("a", 1, QdCacheOptions(tags=[f"t{i}" for i in range(17)]))
     with pytest.raises(ValueError, match="tag:"):
-        await r.cache.set("a", 1, CliCacheOptions(tags=["bad\ttag"]))
-    await r.cache.set("a", 1, CliCacheOptions(tags=[f"t{i}" for i in range(16)]))
+        await r.cache.set("a", 1, QdCacheOptions(tags=["bad\ttag"]))
+    await r.cache.set("a", 1, QdCacheOptions(tags=[f"t{i}" for i in range(16)]))
 
 
 async def test_ttl_default_300_s_an_entry_expires_ttl_0_or_less_is_not_stored():
@@ -62,23 +62,23 @@ async def test_ttl_default_300_s_an_entry_expires_ttl_0_or_less_is_not_stored():
     assert await r.cache.get("a") == 1
     r.tick(2)
     assert await r.cache.get("a") is CACHE_MISS
-    await r.cache.set("b", 1, CliCacheOptions(ttl=0))
-    await r.cache.set("c", 1, CliCacheOptions(ttl=-5))
+    await r.cache.set("b", 1, QdCacheOptions(ttl=0))
+    await r.cache.set("c", 1, QdCacheOptions(ttl=-5))
     assert await r.cache.get("b") is CACHE_MISS and await r.cache.get("c") is CACHE_MISS
-    await r.cache.set("d", 1, CliCacheOptions(ttl=10))
+    await r.cache.set("d", 1, QdCacheOptions(ttl=10))
     r.tick(11)
     assert await r.cache.get("d") is CACHE_MISS
 
 
 async def test_sliding_expiry_every_read_moves_the_expiry_never_beyond_ttl_from_the_write():
     r = Rig()
-    await r.cache.set("a", 1, CliCacheOptions(ttl=100, sliding_ttl=30))
+    await r.cache.set("a", 1, QdCacheOptions(ttl=100, sliding_ttl=30))
     for _ in range(3):
         r.tick(20)
         assert await r.cache.get("a") == 1
     r.tick(31)
     assert await r.cache.get("a") is CACHE_MISS
-    await r.cache.set("b", 1, CliCacheOptions(ttl=50, sliding_ttl=30))
+    await r.cache.set("b", 1, QdCacheOptions(ttl=50, sliding_ttl=30))
     r.tick(25)
     assert await r.cache.get("b") == 1
     r.tick(20)  # 45 s from the write: still inside the sliding window of the last read
@@ -114,7 +114,7 @@ async def test_bounded_by_bytes_of_values_too_and_an_entry_over_max_entry_bytes_
 
 async def test_the_sweep_removes_expired_entries():
     r = Rig()
-    await r.cache.set("a", 1, CliCacheOptions(ttl=5))
+    await r.cache.set("a", 1, QdCacheOptions(ttl=5))
     r.tick(6)
     assert r.store.sweep() == 1
     assert (await r.cache.statistics()).entries == 0
@@ -130,10 +130,10 @@ async def test_single_flight_50_concurrent_callers_run_the_factory_once():
         await asyncio.sleep(0.05)
         return {"n": runs}
 
-    results = await asyncio.gather(*[r.cache.get_or_create("a:k", factory, CliCacheOptions(ttl=30)) for _ in range(50)])
+    results = await asyncio.gather(*[r.cache.get_or_create("a:k", factory, QdCacheOptions(ttl=30)) for _ in range(50)])
     assert runs == 1 and all(x == {"n": 1} for x in results)
     assert len({id(x) for x in results}) == 50  # every caller its own copy
-    assert await r.cache.get_or_create("a:k", factory, CliCacheOptions(ttl=30)) == {"n": 1} and runs == 1
+    assert await r.cache.get_or_create("a:k", factory, QdCacheOptions(ttl=30)) == {"n": 1} and runs == 1
     row = {n.name: n for n in (await r.cache.statistics()).namespaces}["a"]
     assert (row.factory_count, row.hits) == (1, 1)
 
@@ -166,7 +166,7 @@ async def test_stale_while_revalidate_the_old_value_comes_at_once_and_one_refres
             raise RuntimeError("down")
         return f"v{state['n']}"
 
-    options = CliCacheOptions(ttl=10, stale_while_revalidate=60)
+    options = QdCacheOptions(ttl=10, stale_while_revalidate=60)
     assert await r.cache.get_or_create("a", factory, options) == "v1"
     r.tick(11)
     assert await asyncio.gather(*[r.cache.get_or_create("a", factory, options) for _ in range(5)]) == ["v1"] * 5
@@ -193,12 +193,12 @@ async def test_stale_while_revalidate_the_old_value_comes_at_once_and_one_refres
 
 async def test_delete_by_tag_and_delete_by_prefix_and_namespace_views():
     r = Rig()
-    await r.cache.set("a:1", 1, CliCacheOptions(tags=["a:t"]))
-    await r.cache.set("a:2", 2, CliCacheOptions(tags=["a:t"]))
-    await r.cache.set("b:1", 3, CliCacheOptions(tags=["a:t"]))
+    await r.cache.set("a:1", 1, QdCacheOptions(tags=["a:t"]))
+    await r.cache.set("a:2", 2, QdCacheOptions(tags=["a:t"]))
+    await r.cache.set("b:1", 3, QdCacheOptions(tags=["a:t"]))
     assert await r.cache.delete_by_tag("a:t") == 3
     ns = r.cache.namespace("users")
-    await ns.set("1", "x", CliCacheOptions(tags=["g"]))
+    await ns.set("1", "x", QdCacheOptions(tags=["g"]))
     await ns.set("2", "y")
     await r.cache.set("plain", "z")
     assert await r.cache.get("users:1") == "x" and await r.cache.get("plain") == "z"
@@ -216,7 +216,7 @@ async def test_delete_by_tag_and_delete_by_prefix_and_namespace_views():
 async def test_keys_are_listed_per_namespace_sorted_filtered_and_paged_entry_shows_the_value():
     r = Rig()
     for i in range(5):
-        await r.cache.set(f"a:k{i}", {"i": i}, CliCacheOptions(tags=["t"]))
+        await r.cache.set(f"a:k{i}", {"i": i}, QdCacheOptions(tags=["t"]))
     await r.cache.set("b:other", 1)
     await r.cache.set("loose", 1)
     items, total = await r.cache.keys("a", "", 1, 3)
@@ -231,15 +231,15 @@ async def test_keys_are_listed_per_namespace_sorted_filtered_and_paged_entry_sho
 
 async def test_invalidate_on_deletes_tags_when_an_event_arrives_the_view_prefixes_them_unsubscribe_stops_it():
     r = Rig()
-    bus = CliEventBus()
+    bus = QdEventBus()
     r.cache.attach_bus(bus)
     view = r.cache.namespace("users")
-    await view.set("1", "x", CliCacheOptions(tags=["user:1"]))
+    await view.set("1", "x", QdCacheOptions(tags=["user:1"]))
     off = view.invalidate_on("user:*", lambda e: [f"user:{e.data['id']}"])
     await bus.publish("user:changed", {"id": 1})
     await asyncio.sleep(0.05)
     assert await view.get("1") is CACHE_MISS
-    await view.set("1", "x", CliCacheOptions(tags=["user:1"]))
+    await view.set("1", "x", QdCacheOptions(tags=["user:1"]))
     off()
     await bus.publish("user:changed", {"id": 1})
     await asyncio.sleep(0.05)
@@ -290,7 +290,7 @@ class FlakyStore:
 async def test_a_failing_store_behaves_as_empty_nothing_raises_health_fails_then_recovers():
     store = FlakyStore()
     health: list[str] = []
-    cache = CliCache(store, health_ok=lambda: health.append("ok"), health_failing=lambda m: health.append(m))
+    cache = QdCache(store, health_ok=lambda: health.append("ok"), health_failing=lambda m: health.append(m))
     assert await cache.get("a") is CACHE_MISS
     await cache.set("a", 1)
     assert await cache.delete("a") is False and await cache.delete_by_tag("t") == 0
@@ -322,9 +322,9 @@ class CountingStore(MemoryCacheStore):
 
 async def test_local_is_process_memory_whatever_the_store_not_listed_by_main_a_store_of_its_own_in_the_api():
     store = CountingStore()
-    cache = CliCache(store)
-    await cache.local.set("users:p", {"a": 1}, CliCacheOptions(ttl=30))
-    await cache.namespace("users").local.set("q", 2, CliCacheOptions(ttl=30))
+    cache = QdCache(store)
+    await cache.local.set("users:p", {"a": 1}, QdCacheOptions(ttl=30))
+    await cache.namespace("users").local.set("q", 2, QdCacheOptions(ttl=30))
     assert await cache.local.get("users:p") == {"a": 1}
     assert await cache.get("users:p") is CACHE_MISS and await cache.entry("users:p") is None
     assert (await cache.keys(None, "", 1, 10))[1] == 0 and store.sets == []
@@ -334,15 +334,15 @@ async def test_local_is_process_memory_whatever_the_store_not_listed_by_main_a_s
     assert {n.name: n for n in (await local.statistics()).namespaces}["users"].entries == 2
     assert await local.clear_namespace("users") == 2
     assert await cache.local.get("users:p") is CACHE_MISS
-    await cache.local.set("users:p", {"a": 1}, CliCacheOptions(ttl=30))
-    await cache.namespace("users").local.set("q", 2, CliCacheOptions(ttl=30))
+    await cache.local.set("users:p", {"a": 1}, QdCacheOptions(ttl=30))
+    await cache.namespace("users").local.set("q", 2, QdCacheOptions(ttl=30))
     assert await cache.for_store("local").clear_namespace("users") == 2
     await cache.local.set("users:p", 1)
     assert await cache.for_store("local").clear_all() == 1
 
 
 async def test_a_get_or_create_in_flight_during_a_delete_tag_delete_or_prefix_delete_returns_its_value_but_does_not_keep_it():
-    cache = CliCache(MemoryCacheStore())
+    cache = QdCache(MemoryCacheStore())
     for invalidate in (lambda: cache.delete("a:k"), lambda: cache.delete_by_tag("a:t"), lambda: cache.delete_by_prefix("a:")):
         gate = asyncio.Event()
 
@@ -350,7 +350,7 @@ async def test_a_get_or_create_in_flight_during_a_delete_tag_delete_or_prefix_de
             await gate.wait()
             return "old"
 
-        pending = asyncio.ensure_future(cache.get_or_create("a:k", factory, CliCacheOptions(ttl=30, tags=["a:t"])))
+        pending = asyncio.ensure_future(cache.get_or_create("a:k", factory, QdCacheOptions(ttl=30, tags=["a:t"])))
         await asyncio.sleep(0.01)
         await invalidate()
         gate.set()
@@ -363,7 +363,7 @@ async def test_a_get_or_create_in_flight_during_a_delete_tag_delete_or_prefix_de
         await gate.wait()
         return "kept"
 
-    pending = asyncio.ensure_future(cache.get_or_create("a:k", kept, CliCacheOptions(ttl=30)))
+    pending = asyncio.ensure_future(cache.get_or_create("a:k", kept, QdCacheOptions(ttl=30)))
     await asyncio.sleep(0.01)
     await cache.delete("b:other")
     gate.set()
@@ -372,10 +372,10 @@ async def test_a_get_or_create_in_flight_during_a_delete_tag_delete_or_prefix_de
 
 
 async def test_tags_from_adds_tags_from_the_value_and_invalidate_prefix_on_deletes_by_prefix_when_an_event_arrives():
-    cache = CliCache(MemoryCacheStore())
-    bus = CliEventBus()
+    cache = QdCache(MemoryCacheStore())
+    bus = QdEventBus()
     cache.attach_bus(bus)
-    await cache.get_or_create("a:k", _const({"id": 7}), CliCacheOptions(ttl=30, tags_from=lambda v: [f"a:id:{v['id']}"]))
+    await cache.get_or_create("a:k", _const({"id": 7}), QdCacheOptions(ttl=30, tags_from=lambda v: [f"a:id:{v['id']}"]))
     assert await cache.delete_by_tag("a:id:7") == 1
     await cache.set("p:x:1", 1)
     await cache.set("p:x:2", 2)
@@ -417,7 +417,7 @@ async def test_a_factory_that_never_settles_fails_its_callers_with_a_timeout_and
     async def never():
         await asyncio.sleep(60)
 
-    results = await asyncio.gather(*[r.cache.get_or_create("a", never, CliCacheOptions(factory_timeout=0.05)) for _ in range(3)], return_exceptions=True)
+    results = await asyncio.gather(*[r.cache.get_or_create("a", never, QdCacheOptions(factory_timeout=0.05)) for _ in range(3)], return_exceptions=True)
     assert all(isinstance(x, TimeoutError) and "did not finish" in str(x) for x in results)
     assert await r.cache.get_or_create("a", _const(1)) == 1
 
@@ -437,7 +437,7 @@ async def test_every_caller_of_one_flight_gets_its_own_copy_a_date_is_not_json()
 
 
 async def test_one_owner_per_plugin_cache_namespace_a_second_owner_is_an_error_naming_both():
-    cache = CliCache(MemoryCacheStore())
+    cache = QdCache(MemoryCacheStore())
     cache.namespace_for("reports", "pkg-a")
     cache.namespace_for("reports", "pkg-a")
     with pytest.raises(ValueError, match="pkg-a and pkg-b"):
@@ -453,7 +453,7 @@ async def test_a_store_set_after_the_cache_started_is_started():
         async def start(self, host):
             started.append(host.instance_id)
 
-    cache = CliCache(MemoryCacheStore())
+    cache = QdCache(MemoryCacheStore())
     await cache.start("copy-1", None)
     cache.use_store(Late())
     await asyncio.sleep(0.05)
@@ -461,10 +461,10 @@ async def test_a_store_set_after_the_cache_started_is_started():
 
 
 async def test_reading_a_sliding_entry_that_was_deleted_meanwhile_does_not_bring_it_back():
-    from qodalis_cli_server_abstractions.cache import CliCacheOptions
+    from qodalis_server_abstractions.cache import QdCacheOptions
 
-    cache = CliCache(MemoryCacheStore())
-    await cache.set("app:k", 1, CliCacheOptions(ttl=60, sliding_ttl=30))
+    cache = QdCache(MemoryCacheStore())
+    await cache.set("app:k", 1, QdCacheOptions(ttl=60, sliding_ttl=30))
     stored = await cache._read("app:k")
     await cache.delete("app:k")
     await cache._fresh("app:k", stored)

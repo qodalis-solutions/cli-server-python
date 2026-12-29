@@ -1,7 +1,7 @@
 """Shared pieces of the data explorer tests that run against real databases (``test_data_explorer_real_<kind>.py``).
 
 Each file runs only when its environment variable holds the database's connection string, so the normal suite skips
-them.  A file builds the server in process (``create_cli_server`` and a ``TestClient``, no port) with the real provider and
+them.  A file builds the server in process (``create_qd_server`` and a ``TestClient``, no port) with the real provider and
 four sources over the same database: ``ro`` (read-only), ``rw`` (writable), ``restricted`` (read-only, allowed objects
 and a masked column) and ``short`` (writable, a 500 ms timeout).  A port of the Node reference's ``dx-real-helpers.ts``.
 """
@@ -19,10 +19,10 @@ from typing import Any, Callable, Iterator
 
 from fastapi.testclient import TestClient
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli_server_abstractions import DataExplorerLanguage, DataExplorerProviderOptions
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server_abstractions import DataExplorerLanguage, DataExplorerProviderOptions
 
-DE = "/api/qcli/data-explorer"
+DE = "/api/qd/data-explorer"
 
 _counter = itertools.count(1)
 
@@ -126,7 +126,7 @@ def real_server(
         b.add_data_explorer_provider(make(), base("restricted", **restricted))
         b.add_data_explorer_provider(make(), base("short", read_only=False, timeout=500))
 
-    result = create_cli_server(CliServerOptions(configure=configure, data_dir=data_dir, mcp=mcp))
+    result = create_qd_server(QdServerOptions(configure=configure, data_dir=data_dir, mcp=mcp))
     with TestClient(result.app) as client:
         server = RealServer(client)
         try:
@@ -165,7 +165,7 @@ def start_server_with(sources: list[tuple[Any, dict[str, Any]]], data_dir: str) 
             values.update(options)
             b.add_data_explorer_provider(provider, DataExplorerProviderOptions(**values))
 
-    result = create_cli_server(CliServerOptions(configure=configure, data_dir=data_dir))
+    result = create_qd_server(QdServerOptions(configure=configure, data_dir=data_dir))
     with TestClient(result.app) as client:
         server = RealServer(client)
         try:

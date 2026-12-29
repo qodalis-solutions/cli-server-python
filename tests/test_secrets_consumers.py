@@ -9,15 +9,15 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli.secrets.cli_secrets import CliSecrets
-from qodalis_cli.secrets.secret_expiry_monitor import SecretExpiryMonitor
-from qodalis_cli.secrets.secret_key import load_secret_keys
-from qodalis_cli.secrets.secret_settings import create_config_secret_resolver
-from qodalis_cli.secrets.secret_stores import JsonFileSecretStore
-from qodalis_cli.secrets.secret_usage import SecretUsageStore
-from qodalis_cli_server_abstractions import CliSecretPut
-from qodalis_cli_server_abstractions.config import CliConfigSecretContext
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server.secrets.qd_secrets import QdSecrets
+from qodalis_server.secrets.secret_expiry_monitor import SecretExpiryMonitor
+from qodalis_server.secrets.secret_key import load_secret_keys
+from qodalis_server.secrets.secret_settings import create_config_secret_resolver
+from qodalis_server.secrets.secret_stores import JsonFileSecretStore
+from qodalis_server.secrets.secret_usage import SecretUsageStore
+from qodalis_server_abstractions import QdSecretPut
+from qodalis_server_abstractions.config import QdConfigSecretContext
 
 from .command_helpers import V1, add_users, protect
 
@@ -34,9 +34,9 @@ def bearer(t: str) -> dict[str, str]:
 
 def make(tmp_path, **more):
     usage = SecretUsageStore(file=False)
-    secrets = CliSecrets(
+    secrets = QdSecrets(
         store=JsonFileSecretStore(str(tmp_path / "secrets.json")),
-        keys=load_secret_keys({"QCLI_SECRETS_KEY": (bytes([1]) * 32).hex()}, str(tmp_path), allow_generated=False),
+        keys=load_secret_keys({"QD_SECRETS_KEY": (bytes([1]) * 32).hex()}, str(tmp_path), allow_generated=False),
         logger=Log(), usage=usage, **more,
     )
     return secrets, usage
@@ -49,9 +49,9 @@ class TestAUseIsCountedWithItsConsumer:
             await secrets.start()
             await secrets.set("shared-key", "shared-value-1")
             resolver = create_config_secret_resolver(secrets)
-            assert resolver.resolve("secret://shared-key", CliConfigSecretContext(provider="weather", section="api", key="apiKey")) == "shared-value-1"
+            assert resolver.resolve("secret://shared-key", QdConfigSecretContext(provider="weather", section="api", key="apiKey")) == "shared-value-1"
             assert [r["consumer"] for r in usage.consumers("shared-key")] == ["setting:weather/api/apiKey"]
-            assert resolver.resolve("secret://shared-key", CliConfigSecretContext(provider="weather", section="api", key="apiKey", probe=True)) == "shared-value-1"
+            assert resolver.resolve("secret://shared-key", QdConfigSecretContext(provider="weather", section="api", key="apiKey", probe=True)) == "shared-value-1"
             assert usage.consumers("shared-key")[0]["count"] == 1
             assert resolver.resolve("secret://shared-key") == "shared-value-1"
             assert sorted(r["consumer"] for r in usage.consumers("shared-key")) == ["setting", "setting:weather/api/apiKey"]
@@ -60,7 +60,7 @@ class TestAUseIsCountedWithItsConsumer:
         asyncio.run(go())
 
     def test_the_flows_secrets_service_counts_flow_id_for_a_flow_and_plain_flow_for_the_old_call_without_one(self, tmp_path):
-        cli = create_cli_server(CliServerOptions(data_dir=str(tmp_path)))
+        cli = create_qd_server(QdServerOptions(data_dir=str(tmp_path)))
         with TestClient(cli.app) as c:
             c.portal.call(lambda: cli.builder.secrets.set("api-key", "flow-key-value-1"))
             service = cli.builder.plugin_services.get("flows.secrets")
@@ -69,7 +69,7 @@ class TestAUseIsCountedWithItsConsumer:
             assert sorted(r["consumer"] for r in cli.builder.secrets.usage_of("api-key")) == ["flow", "flow:f-1"]
 
     def test_a_flow_run_reads_a_secret_with_the_id_and_name_of_its_flow(self):
-        from qodalis_cli_flows.secrets import SecretMasker, create_secret_resolver
+        from qodalis_server_flows.secrets import SecretMasker, create_secret_resolver
 
         seen: list = []
 
@@ -96,8 +96,8 @@ class TestTheExpiryNotification:
             clock = calendar.timegm((2026, 12, 28, 12, 0, 0)) * 1000
             secrets, _ = make(tmp_path, now=lambda: clock)
             await secrets.start()
-            await secrets.put("old", CliSecretPut(value="old-value-111", expires_at="2026-12-01T00:00:00Z"))
-            await secrets.put("soon", CliSecretPut(value="soon-value-11", expires_at="2026-12-30T00:00:00Z"))
+            await secrets.put("old", QdSecretPut(value="old-value-111", expires_at="2026-12-01T00:00:00Z"))
+            await secrets.put("soon", QdSecretPut(value="soon-value-11", expires_at="2026-12-30T00:00:00Z"))
             notes: list = []
 
             class Notes:
@@ -119,7 +119,7 @@ class TestTheExpiryNotification:
 
 class TestTheActivityReadsTheUsersPluginAudit:
     def rig(self, tmp_path, with_store: bool):
-        cli = create_cli_server(CliServerOptions(data_dir=str(tmp_path)))
+        cli = create_qd_server(QdServerOptions(data_dir=str(tmp_path)))
         queries: list = []
         if with_store:
             audit: list = []

@@ -1,4 +1,4 @@
-"""MCP endpoint (``POST /api/qcli/mcp``)."""
+"""MCP endpoint (``POST /api/qd/mcp``)."""
 
 from __future__ import annotations
 
@@ -8,19 +8,19 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from qodalis_cli import (
+from qodalis_server import (
     CliCommandParameterDescriptor,
-    CliMcpOptions,
-    CliServerOptions,
+    QdMcpOptions,
+    QdServerOptions,
     InMemoryFileStorageProvider,
     McpTool,
     McpToolResult,
-    create_cli_server,
+    create_qd_server,
 )
-from qodalis_cli.abstractions import CliCommandProcessor
-from qodalis_cli.mcp import SUPPORTED_PROTOCOL_VERSIONS, command_tool_name, object_schema
-from qodalis_cli.models import CliServerResponse
-from qodalis_cli.models.cli_server_output import (
+from qodalis_server.abstractions import CliCommandProcessor
+from qodalis_server.mcp import SUPPORTED_PROTOCOL_VERSIONS, command_tool_name, object_schema
+from qodalis_server.models import CliServerResponse
+from qodalis_server.models.cli_server_output import (
     CliServerJsonOutput,
     CliServerKeyValueEntry,
     CliServerKeyValueOutput,
@@ -28,12 +28,12 @@ from qodalis_cli.models.cli_server_output import (
     CliServerTableOutput,
     CliServerTextOutput,
 )
-from qodalis_cli_jobs import CliJobsBuilder
-from qodalis_cli_server_abstractions.jobs import CliJobOptions, ICliJob
-from qodalis_cli_users import CliUsersBuilder
+from qodalis_server_jobs import QdJobsBuilder
+from qodalis_server_abstractions.jobs import QdJobOptions, IQdJob
+from qodalis_server_users import QdUsersBuilder
 
-MCP = "/api/qcli/mcp"
-BASE = "/api/v1/qcli"
+MCP = "/api/qd/mcp"
+BASE = "/api/v1/qd"
 ROOT_PASS = "rootpass1"
 ALLOWED = "http://allowed.test"
 
@@ -148,21 +148,21 @@ def _server(mcp: Any = True, users: bool = False, fs: bool = False, jobs: bool =
         if fs:
             builder.set_file_storage_provider(InMemoryFileStorageProvider())
 
-    result = create_cli_server(CliServerOptions(configure=configure, mcp=mcp, **opts))
+    result = create_qd_server(QdServerOptions(configure=configure, mcp=mcp, **opts))
     jobs_plugin = None
     if jobs:
-        jobs_plugin = CliJobsBuilder().add_job(NoopJob(), CliJobOptions(
+        jobs_plugin = QdJobsBuilder().add_job(NoopJob(), QdJobOptions(
             name="noop", description="Does nothing", interval="1h", tags=["Clock"],
         )).build()
         result.mount_plugin(jobs_plugin)
     users_plugin = None
     if users:
-        users_plugin = CliUsersBuilder().set_default_admin_password(ROOT_PASS).set_rate_limit(1000).build()
+        users_plugin = QdUsersBuilder().set_default_admin_password(ROOT_PASS).set_rate_limit(1000).build()
         result.mount_plugin(users_plugin)
     return result, procs, users_plugin, jobs_plugin
 
 
-class NoopJob(ICliJob):
+class NoopJob(IQdJob):
     async def execute_async(self, context) -> None:
         return None
 
@@ -218,10 +218,10 @@ def open_srv():
 
 class TestTransport:
     def test_disabled_by_default(self):
-        result = create_cli_server(CliServerOptions())
+        result = create_qd_server(QdServerOptions())
         with TestClient(result.app) as client:
             assert client.post(MCP, json={}).status_code == 404
-        result = create_cli_server(CliServerOptions(mcp=CliMcpOptions(enabled=False)))
+        result = create_qd_server(QdServerOptions(mcp=QdMcpOptions(enabled=False)))
         with TestClient(result.app) as client:
             assert client.post(MCP, json={}).status_code == 404
 
@@ -241,7 +241,7 @@ class TestTransport:
         result = res.json()["result"]
         assert result["protocolVersion"] == expected
         assert result["capabilities"] == {"tools": {"listChanged": False}}
-        assert result["serverInfo"]["name"] == "qodalis-cli-server"
+        assert result["serverInfo"]["name"] == "qodalis-server"
         assert isinstance(result["serverInfo"]["version"], str)
         assert "instructions" not in result
 
@@ -258,10 +258,10 @@ class TestTransport:
 
         c, _, _ = open_srv
         info = c.rpc("initialize", {"protocolVersion": "2025-06-18"})["result"]["serverInfo"]
-        assert info["version"] == version("qodalis-cli-server")
+        assert info["version"] == version("qodalis-server")
 
     def test_instructions(self):
-        result, *_ = _server(mcp=CliMcpOptions(instructions="Use the tools wisely"))
+        result, *_ = _server(mcp=QdMcpOptions(instructions="Use the tools wisely"))
         with TestClient(result.app) as client:
             init = Client(client).rpc("initialize", {"protocolVersion": "2025-06-18"})
             assert init["result"]["instructions"] == "Use the tools wisely"
@@ -351,7 +351,7 @@ class TestTransport:
 
 class TestStaticToken:
     def test_static_token_required(self):
-        result, *_ = _server(mcp=CliMcpOptions(token="s3cret-token"))
+        result, *_ = _server(mcp=QdMcpOptions(token="s3cret-token"))
         with TestClient(result.app) as client:
             anon = Client(client)
             res = anon.post({"jsonrpc": "2.0", "id": 1, "method": "ping"})
@@ -392,7 +392,7 @@ class TestToolsList:
         assert command_tool_name(["y" * 100]) == "y" * 64
 
     def test_collision_first_wins(self):
-        result = create_cli_server(CliServerOptions(mcp=True, configure=lambda b: (
+        result = create_qd_server(QdServerOptions(mcp=True, configure=lambda b: (
             b.add_processor(Proc("a-b", description="first")),
             b.add_processor(Proc("a.b", description="second")),
         )))
@@ -431,12 +431,12 @@ class TestToolsList:
         }
 
     def test_allow_and_deny_lists(self):
-        result, *_ = _server(mcp=CliMcpOptions(tools=["weather_*", "echo", "say"], exclude=["weather_alerts", "say"]))
+        result, *_ = _server(mcp=QdMcpOptions(tools=["weather_*", "echo", "say"], exclude=["weather_alerts", "say"]))
         with TestClient(result.app) as client:
             assert set(Client(client).tools()) == {"weather_current", "echo"}
 
     def test_lists_apply_to_feature_tools(self):
-        result, *_ = _server(mcp=CliMcpOptions(exclude=["fs_*", "server_info"]), fs=True)
+        result, *_ = _server(mcp=QdMcpOptions(exclude=["fs_*", "server_info"]), fs=True)
         with TestClient(result.app) as client:
             tools = Client(client).tools()
             assert not any(n.startswith("fs_") for n in tools) and "server_info" not in tools
@@ -559,7 +559,7 @@ class TestServerInfo:
         assert tools["server_info"]["annotations"] == {"readOnlyHint": True}
         result = c.call("server_info")["result"]
         info = result["structuredContent"]
-        assert info["name"] == "qodalis-cli-server"
+        assert info["name"] == "qodalis-server"
         assert "filesystem" in info["features"] and "commands" in info["features"] and "mcp" in info["features"]
         assert "echo" in info["commands"]
         assert set(info["capabilities"]) >= {"os", "shell", "streaming"}
@@ -608,13 +608,13 @@ class TestFilesystemTools:
         assert bad == {"content": [{"type": "text", "text": "maxBytes must be at least 1"}], "isError": True}
 
     def test_path_validator_rejection(self, tmp_path):
-        from qodalis_cli import FileSystemOptions
+        from qodalis_server import FileSystemOptions
 
         allowed = tmp_path / "allowed"
         allowed.mkdir()
         (allowed / "a.txt").write_text("inside")
         (tmp_path / "secret.txt").write_text("outside")
-        result = create_cli_server(CliServerOptions(mcp=True, configure=lambda b: b.add_filesystem(
+        result = create_qd_server(QdServerOptions(mcp=True, configure=lambda b: b.add_filesystem(
             FileSystemOptions(allowed_paths=[str(allowed)]))))
         with TestClient(result.app) as client:
             c = Client(client)
@@ -673,7 +673,7 @@ class TestJobsTools:
     def test_jobs_delete_runs_tool(self):
         import asyncio
 
-        from qodalis_cli_server_abstractions.jobs import JobExecution
+        from qodalis_server_abstractions.jobs import JobExecution
 
         result, *_, jobs = _server(jobs=True)
         storage = jobs.scheduler.storage
@@ -705,9 +705,9 @@ class TestJobsTools:
 
 class TestDataExplorerTools:
     def test_data_tools(self):
-        pytest.importorskip("qodalis_cli_data_explorer")
-        sql = pytest.importorskip("qodalis_cli_data_explorer_sql")
-        from qodalis_cli_server_abstractions import DataExplorerProviderOptions
+        pytest.importorskip("qodalis_server_data_explorer")
+        sql = pytest.importorskip("qodalis_server_data_explorer_sql")
+        from qodalis_server_abstractions import DataExplorerProviderOptions
 
         def configure(b):
             b.add_data_explorer_provider(
@@ -715,7 +715,7 @@ class TestDataExplorerTools:
                 DataExplorerProviderOptions(name="mem", description="memory db"),
             )
 
-        result = create_cli_server(CliServerOptions(configure=configure, mcp=True))
+        result = create_qd_server(QdServerOptions(configure=configure, mcp=True))
         with TestClient(result.app) as client:
             c = Client(client)
             tools = c.tools()
@@ -763,7 +763,7 @@ class TestProviders:
             "Invalid arguments for tool custom_tool: argument 'n' must be an integer")
 
     def test_collisions(self):
-        result = create_cli_server(CliServerOptions(mcp=True, configure=lambda b: (
+        result = create_qd_server(QdServerOptions(mcp=True, configure=lambda b: (
             b.add_processor(Proc("server_info", description="command")),
             b.add_processor(Proc("dup", description="command dup")),
         )))
@@ -830,7 +830,7 @@ class Protected:
 
 @pytest.fixture()
 def prot():
-    result, procs, users, _ = _server(users=True, fs=True, jobs=True, mcp=CliMcpOptions(token="ignored-static"))
+    result, procs, users, _ = _server(users=True, fs=True, jobs=True, mcp=QdMcpOptions(token="ignored-static"))
     with TestClient(result.app) as client:
         yield Protected(client), result
 
@@ -903,10 +903,10 @@ class TestWithUsersPlugin:
             assert res.status_code == 405 and res.headers["allow"] == "POST"
 
     def test_unprotected_users_plugin_uses_static_token(self):
-        result = create_cli_server(CliServerOptions(mcp=CliMcpOptions(token="static"), configure=lambda b: (
+        result = create_qd_server(QdServerOptions(mcp=QdMcpOptions(token="static"), configure=lambda b: (
             b.add_processor(Proc("deploy", description="d", perms=["deploy:run"])),
         )))
-        result.mount_plugin(CliUsersBuilder().set_default_admin_password(ROOT_PASS).set_protect_server(False).build())
+        result.mount_plugin(QdUsersBuilder().set_default_admin_password(ROOT_PASS).set_protect_server(False).build())
         with TestClient(result.app) as client:
             assert Client(client).post({"jsonrpc": "2.0", "id": 1, "method": "ping"}).status_code == 401
             # Not protected: no permission filtering.
@@ -922,7 +922,7 @@ class TestBuiltInProcessors:
     def test_builtin_value_and_parameters(self):
         from .demo_processors import CliBase64CommandProcessor, CliEchoCommandProcessor, CliHashCommandProcessor
 
-        result = create_cli_server(CliServerOptions(mcp=True, configure=lambda b: (
+        result = create_qd_server(QdServerOptions(mcp=True, configure=lambda b: (
             b.add_processor(CliEchoCommandProcessor()),
             b.add_processor(CliHashCommandProcessor()),
             b.add_processor(CliBase64CommandProcessor()),
@@ -941,16 +941,16 @@ class TestBuiltInProcessors:
 
 class TestDataExplorerPermissions:
     def test_data_tools_need_data_query(self):
-        pytest.importorskip("qodalis_cli_data_explorer")
-        sql = pytest.importorskip("qodalis_cli_data_explorer_sql")
-        from qodalis_cli_server_abstractions import DataExplorerProviderOptions
+        pytest.importorskip("qodalis_server_data_explorer")
+        sql = pytest.importorskip("qodalis_server_data_explorer_sql")
+        from qodalis_server_abstractions import DataExplorerProviderOptions
 
         def configure(b):
             b.add_data_explorer_provider(sql.SqlDataExplorerProvider(":memory:"),
                                          DataExplorerProviderOptions(name="mem", description="memory db"))
 
-        result = create_cli_server(CliServerOptions(configure=configure, mcp=True))
-        result.mount_plugin(CliUsersBuilder().set_default_admin_password(ROOT_PASS).set_rate_limit(1000).build())
+        result = create_qd_server(QdServerOptions(configure=configure, mcp=True))
+        result.mount_plugin(QdUsersBuilder().set_default_admin_password(ROOT_PASS).set_rate_limit(1000).build())
         with TestClient(result.app) as client:
             p = Protected(client)
             plain = Client(client, p.user("plain", ["logs:read"]))

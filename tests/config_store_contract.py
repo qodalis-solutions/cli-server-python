@@ -3,7 +3,7 @@ section, database, Redis): subclass :class:`ConfigStoreContract` in a
 ``Test*`` class with a ``store`` fixture.  Used by ``test_config_stores.py``
 and the config-redis plugin's tests.
 
-Ported from cli-server-node ``src/__tests__/config-store-contract.ts``."""
+Ported from server-node ``src/__tests__/config-store-contract.ts``."""
 
 from __future__ import annotations
 
@@ -11,11 +11,11 @@ import asyncio
 
 import pytest
 
-from qodalis_cli_server_abstractions.config import CliConfigConflictError, CliConfigStoredSection
+from qodalis_server_abstractions.config import QdConfigConflictError, QdConfigStoredSection
 
 
-def section(values: dict | None = None, version: int = 0) -> CliConfigStoredSection:
-    return CliConfigStoredSection(values or {}, version)
+def section(values: dict | None = None, version: int = 0) -> QdConfigStoredSection:
+    return QdConfigStoredSection(values or {}, version)
 
 
 class ConfigStoreContract:
@@ -49,13 +49,13 @@ class ConfigStoreContract:
     async def test_stale_expected_version_is_conflict_with_current_version(self, store):
         await store.write("p", "s", {"a": 1}, 0)
         await store.write("p", "s", {"a": 2}, 1)
-        with pytest.raises(CliConfigConflictError) as info:
+        with pytest.raises(QdConfigConflictError) as info:
             await store.write("p", "s", {"a": 3}, 1)
         assert info.value.current_version == "2"
         assert (await store.read("p", "s")).values == {"a": 2}
 
     async def test_first_write_with_expected_version_other_than_0_is_conflict(self, store):
-        with pytest.raises(CliConfigConflictError):
+        with pytest.raises(QdConfigConflictError):
             await store.write("p", "new", {"a": 1}, 3)
         assert await store.read("p", "new") == section({}, 0)
 
@@ -78,7 +78,7 @@ class ConfigStoreContract:
         await store.write("users", "history", {"maxAge": "1d"})
         assert await store.read("jobs", "history") == section({"maxAge": "30d", "maxRunsPerJob": 10}, 2)
         assert await store.read("users", "history") == section({"maxAge": "1d"}, 1)
-        with pytest.raises(CliConfigConflictError):
+        with pytest.raises(QdConfigConflictError):
             await store.write("users", "history", {"maxAge": "2d"}, 2)
         assert (await store.write("jobs", "history", {"maxAge": "7d"}, 2)).version == 3
 

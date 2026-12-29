@@ -1,5 +1,5 @@
 """The expected answers of the Docker plugin for the fixtures: the ``/execute`` answers of the commands (output version 2 and
-1) and the REST answers.  The scenarios are those of the Node plugin (``cli-server-node/src/__tests__/docker/transcripts.ts``);
+1) and the REST answers.  The scenarios are those of the Node plugin (``server-node/src/__tests__/docker/transcripts.ts``);
 ``plugins/docker/fixtures/expected`` holds what Node produces and this server must produce the same, byte for byte for the
 commands, as parsed JSON for the REST answers."""
 
@@ -10,7 +10,7 @@ import os
 import re
 from typing import Any, Callable, Optional
 
-from qodalis_cli_server_abstractions import command_matches, split_shell_words
+from qodalis_server_abstractions import command_matches, split_shell_words
 
 from .docker_helpers import DOCKER, normalize_endpoint, start_docker, until
 from .docker_registry_scenarios import REGISTRY_COMMAND_SCENARIOS, REGISTRY_REST_SCENARIOS
@@ -552,7 +552,7 @@ def execute(h: Any, line: str, output_version: int, sessions: bool = False) -> d
         body["value"] = " ".join(positionals)
     if sessions:
         body["sessions"] = True
-    res = h.client.post("/api/v1/qcli/execute", json=body)
+    res = h.client.post("/api/v1/qd/execute", json=body)
     data = res.json()
     return {"exitCode": data.get("exitCode", 0) if isinstance(data, dict) else 0, "outputs": data.get("outputs", data) if isinstance(data, dict) else data}
 

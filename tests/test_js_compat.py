@@ -1,4 +1,4 @@
-"""JavaScript's number printing, key order and UTF-16 semantics (``qodalis_cli_server_abstractions.js_compat``)."""
+"""JavaScript's number printing, key order and UTF-16 semantics (``qodalis_server_abstractions.js_compat``)."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import math
 
 import pytest
 
-from qodalis_cli_server_abstractions import (
+from qodalis_server_abstractions import (
     is_number,
     js_number_to_string,
     ordered_keys,

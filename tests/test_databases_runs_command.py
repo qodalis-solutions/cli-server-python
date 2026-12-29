@@ -11,27 +11,27 @@ from datetime import datetime, timezone
 import pytest
 from fastapi.testclient import TestClient
 
-from qodalis_cli import create_cli_server
-from qodalis_cli_databases import CliDatabasesBuilder, CliMigration, CliMigrationDatabaseOptions, sqlite_connection
-from qodalis_cli_databases import runner as runner_module
-from qodalis_cli_databases.commands import format_run_line
-from qodalis_cli_databases.runner import CliMigrationRun, CliMigrationRunOptions
+from qodalis_server import create_qd_server
+from qodalis_server_databases import QdDatabasesBuilder, QdMigration, QdMigrationDatabaseOptions, sqlite_connection
+from qodalis_server_databases import runner as runner_module
+from qodalis_server_databases.commands import format_run_line
+from qodalis_server_databases.runner import QdMigrationRun, QdMigrationRunOptions
 
 from .command_helpers import add_users, protect, run_command, sub_permissions
 
 MIGRATIONS = [
-    CliMigration("1", "create notes", 'CREATE TABLE "Notes" ("Id" INTEGER PRIMARY KEY)', 'DROP TABLE "Notes"'),
-    CliMigration("2", "create tags", 'CREATE TABLE "Tags" ("Id" INTEGER PRIMARY KEY)', 'DROP TABLE "Tags"'),
-    CliMigration("3", "broken", 'CREATE TABLE "Tags" ("Id" INTEGER PRIMARY KEY)', "SELECT 1"),
+    QdMigration("1", "create notes", 'CREATE TABLE "Notes" ("Id" INTEGER PRIMARY KEY)', 'DROP TABLE "Notes"'),
+    QdMigration("2", "create tags", 'CREATE TABLE "Tags" ("Id" INTEGER PRIMARY KEY)', 'DROP TABLE "Tags"'),
+    QdMigration("3", "broken", 'CREATE TABLE "Tags" ("Id" INTEGER PRIMARY KEY)', "SELECT 1"),
 ]
 
 
 def server(names: list[str] | None = None):
-    result = create_cli_server()
-    builder = CliDatabasesBuilder()
+    result = create_qd_server()
+    builder = QdDatabasesBuilder()
     for name in names or ["main"]:
         conn = sqlite3.connect(":memory:", check_same_thread=False)
-        builder.add_database(name, CliMigrationDatabaseOptions(sqlite_connection(conn))).add_migrations(name, "app", MIGRATIONS)
+        builder.add_database(name, QdMigrationDatabaseOptions(sqlite_connection(conn))).add_migrations(name, "app", MIGRATIONS)
     plugin = builder.build()
     result.mount_plugin(plugin)
     return result, plugin
@@ -50,7 +50,7 @@ def clock(monkeypatch: pytest.MonkeyPatch):
 
 
 def run(client: TestClient, plugin, name: str, direction: str, **options) -> None:
-    client.portal.call(plugin.databases.run, name, direction, CliMigrationRunOptions(**options))
+    client.portal.call(plugin.databases.run, name, direction, QdMigrationRunOptions(**options))
 
 
 def test_is_a_sub_command_of_databases_needing_databases_read():
@@ -118,7 +118,7 @@ def test_needs_the_database_when_there_are_several_and_refuses_an_unknown_one():
 
 
 def test_formats_a_run_without_an_actor_target_or_error():
-    line = format_run_line(CliMigrationRun(
+    line = format_run_line(QdMigrationRun(
         id="1", direction="down", trigger="startup", started_at="2026-11-25T10:04:05.123Z", status="running", applied=[],
     ))
     assert line == "2026-11-25 10:04:05 down running       0 startup"

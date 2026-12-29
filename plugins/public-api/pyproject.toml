@@ -3,8 +3,8 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "qodalis-cli-server-plugin-public-api"
-version = "3.0.0"
+name = "qodalis-server-plugin-public-api"
+version = "3.1.0"
 description = "Public API plugin for Qodalis CLI servers — routes guarded by host API tokens with per-account quotas, token usage, the public OpenAPI document and Swagger UI"
 readme = "README.md"
 license = "MIT"
@@ -24,8 +24,8 @@ classifiers = [
     "Programming Language :: Python :: 3.13",
 ]
 dependencies = [
-    "qodalis-cli-server-abstractions>=1.0.0b59",
-    "qodalis-cli-server-plugin-users>=1.0.0b29",
+    "qodalis-server-abstractions>=3.1.0",
+    "qodalis-server-plugin-users>=3.1.0",
     "fastapi>=0.100.0",
     # FastAPI 0.165.x depends on opentelemetry-api>=1.44.0 without an upper bound and calls
     # opentelemetry._logs.get_logger("fastapi", __version__, provider, ...) positionally;
@@ -35,16 +35,16 @@ dependencies = [
     "opentelemetry-api<1.46",
 ]
 
-[project.entry-points."qodalis_cli.plugins"]
-public-api = "qodalis_cli_public_api.plugin:create_plugin"
+[project.entry-points."qodalis_server.plugins"]
+public-api = "qodalis_server_public_api.plugin:create_plugin"
 
 [project.urls]
-Homepage = "https://github.com/qodalis-solutions/cli-server-python"
-Repository = "https://github.com/qodalis-solutions/cli-server-python"
-Issues = "https://github.com/qodalis-solutions/cli-server-python/issues"
+Homepage = "https://github.com/qodalis-solutions/server-python"
+Repository = "https://github.com/qodalis-solutions/server-python"
+Issues = "https://github.com/qodalis-solutions/server-python/issues"
 
 [tool.hatch.build.targets.wheel]
-packages = ["qodalis_cli_public_api"]
+packages = ["qodalis_server_public_api"]
 
 [tool.hatch.build.targets.sdist]
-include = ["qodalis_cli_public_api/**"]
+include = ["qodalis_server_public_api/**"]

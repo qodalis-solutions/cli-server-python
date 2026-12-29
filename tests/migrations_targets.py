@@ -1,5 +1,5 @@
 """Databases the migrations tests run on: SQLite always; PostgreSQL, MySQL and SQL Server when
-``QCLI_TEST_POSTGRES`` (``postgres://`` URL), ``QCLI_TEST_MYSQL`` (``mysql://`` URL) and ``QCLI_TEST_MSSQL``
+``QD_TEST_POSTGRES`` (``postgres://`` URL), ``QD_TEST_MYSQL`` (``mysql://`` URL) and ``QD_TEST_MSSQL``
 (``mssql://user:password@host:port/database``) are set."""
 
 from __future__ import annotations
@@ -10,15 +10,15 @@ import sqlite3
 from typing import Any, Awaitable, Callable
 from urllib.parse import unquote, urlsplit
 
-from qodalis_cli_databases import (
-    CliSqlConnection,
+from qodalis_server_databases import (
+    QdSqlConnection,
     mssql_connection,
     mysql_connection,
     postgres_connection,
     sqlite_connection,
 )
 
-Opened = tuple[CliSqlConnection, Callable[[], Awaitable[None]]]
+Opened = tuple[QdSqlConnection, Callable[[], Awaitable[None]]]
 
 
 async def _sqlite() -> Opened:
@@ -33,7 +33,7 @@ async def _sqlite() -> Opened:
 async def _postgres() -> Opened:
     import asyncpg
 
-    pool = await asyncpg.create_pool(os.environ["QCLI_TEST_POSTGRES"], min_size=1, max_size=4)
+    pool = await asyncpg.create_pool(os.environ["QD_TEST_POSTGRES"], min_size=1, max_size=4)
     return postgres_connection(pool), pool.close
 
 
@@ -52,7 +52,7 @@ async def _mysql() -> Opened:
     import aiomysql
     from pymysql.constants import CLIENT
 
-    u = _url("QCLI_TEST_MYSQL")
+    u = _url("QD_TEST_MYSQL")
     pool = await aiomysql.create_pool(
         host=u["host"], port=u["port"] or 3306, user=u["user"], password=u["password"], db=u["database"],
         client_flag=CLIENT.MULTI_STATEMENTS, minsize=1, maxsize=4,
@@ -68,7 +68,7 @@ async def _mysql() -> Opened:
 async def _mssql() -> Opened:
     import pymssql
 
-    u = _url("QCLI_TEST_MSSQL")
+    u = _url("QD_TEST_MSSQL")
 
     async def close() -> None:
         return None
@@ -79,11 +79,11 @@ async def _mssql() -> Opened:
 
 
 TARGETS: list[tuple[str, Callable[[], Awaitable[Opened]]]] = [("sqlite", _sqlite)]
-if os.environ.get("QCLI_TEST_POSTGRES"):
+if os.environ.get("QD_TEST_POSTGRES"):
     TARGETS.append(("postgres", _postgres))
-if os.environ.get("QCLI_TEST_MYSQL"):
+if os.environ.get("QD_TEST_MYSQL"):
     TARGETS.append(("mysql", _mysql))
-if os.environ.get("QCLI_TEST_MSSQL"):
+if os.environ.get("QD_TEST_MSSQL"):
     TARGETS.append(("mssql", _mssql))
 
 _counter = itertools.count()
@@ -116,7 +116,7 @@ def drop_table(t: str) -> dict[str, str]:
     return {d: f"DROP TABLE {q(d, t)}" for d in ("postgres", "sqlite", "mysql", "mssql")}
 
 
-async def drop_prefixed(connection: CliSqlConnection, prefix: str) -> None:
+async def drop_prefixed(connection: QdSqlConnection, prefix: str) -> None:
     """Drops every table whose name starts with ``prefix``."""
     sql = {
         "postgres": "SELECT table_name AS t FROM information_schema.tables WHERE table_schema = current_schema() AND table_name LIKE ?",

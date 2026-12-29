@@ -8,11 +8,11 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli.controllers.filesystem_controller import create_filesystem_router
-from qodalis_cli.filesystem import FileSystemOptions, FileSystemPathValidator
-from qodalis_cli_filesystem import FileStoragePermissionError
-from qodalis_cli_filesystem.providers.os_provider import OsFileStorageProvider, OsProviderOptions
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server.controllers.filesystem_controller import create_filesystem_router
+from qodalis_server.filesystem import FileSystemOptions, FileSystemPathValidator
+from qodalis_server_filesystem import FileStoragePermissionError
+from qodalis_server_filesystem.providers.os_provider import OsFileStorageProvider, OsProviderOptions
 
 
 @pytest.fixture()
@@ -70,24 +70,24 @@ async def test_children_can_still_be_removed_and_moved(provider, root) -> None:
 
 
 def test_rm_root_over_http_is_403(root) -> None:
-    result = create_cli_server(CliServerOptions(
+    result = create_qd_server(QdServerOptions(
         configure=lambda b: b.add_filesystem(FileSystemOptions(allowed_paths=[str(root)])),
     ))
     client = TestClient(result.app)
-    resp = client.delete("/api/qcli/fs/rm", params={"path": str(root)})
+    resp = client.delete("/api/qd/fs/rm", params={"path": str(root)})
     assert resp.status_code == 403
     assert (root / "a.txt").exists()
-    assert client.delete("/api/qcli/fs/rm", params={"path": str(root / "a.txt")}).status_code == 200
+    assert client.delete("/api/qd/fs/rm", params={"path": str(root / "a.txt")}).status_code == 200
 
 
 def test_legacy_router_rm_root_is_403(root) -> None:
     app = FastAPI()
-    app.include_router(create_filesystem_router(FileSystemPathValidator([str(root)])), prefix="/api/qcli/fs")
+    app.include_router(create_filesystem_router(FileSystemPathValidator([str(root)])), prefix="/api/qd/fs")
     client = TestClient(app)
-    resp = client.delete("/api/qcli/fs/rm", params={"path": f"{root}/"})
+    resp = client.delete("/api/qd/fs/rm", params={"path": f"{root}/"})
     assert resp.status_code == 403
     assert (root / "a.txt").exists()
-    assert client.delete("/api/qcli/fs/rm", params={"path": str(root / "sub")}).status_code == 200
+    assert client.delete("/api/qd/fs/rm", params={"path": str(root / "sub")}).status_code == 200
 
 
 # --------------------------------------------------------------------------- folders above the roots

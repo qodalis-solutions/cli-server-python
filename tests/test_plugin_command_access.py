@@ -6,23 +6,23 @@ import asyncio
 import json
 from typing import Any
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli.services.cli_plugin_command_executor import parse_raw_command
-from qodalis_cli_server_abstractions import (
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server.services.cli_plugin_command_executor import parse_raw_command
+from qodalis_server_abstractions import (
     COMMANDS_EXECUTOR_SERVICE,
-    CliCaller,
+    QdCaller,
     CliCommandParameterDescriptor,
     CliCommandProcessor,
-    CliEvent,
+    QdEvent,
     CliProcessCommand,
     missing_permissions,
 )
-from qodalis_cli.services import get_cli_caller
-from qodalis_cli_server_abstractions.plugin_entry import CliPluginEntryInfo
+from qodalis_server.services import get_qd_caller
+from qodalis_server_abstractions.plugin_entry import QdPluginEntryInfo
 
 
-def caller(permissions: list[str], **extra: Any) -> CliCaller:
-    return CliCaller(user_id="u1", user_name="ann", permissions=permissions, **extra)
+def caller(permissions: list[str], **extra: Any) -> QdCaller:
+    return QdCaller(user_id="u1", user_name="ann", permissions=permissions, **extra)
 
 
 def Proc(command: str, handler=None, **attrs: Any) -> CliCommandProcessor:  # noqa: N802 - reads as a class in the tests
@@ -41,7 +41,7 @@ def setup(extra=None):
 
     def who(command, event):
         ran.append("who")
-        c = get_cli_caller()
+        c = get_qd_caller()
         return c.user_id if c else "nobody"
 
     def secret(command, event):
@@ -72,7 +72,7 @@ def setup(extra=None):
         if extra:
             extra(b)
 
-    cli = create_cli_server(CliServerOptions(configure=configure))
+    cli = create_qd_server(QdServerOptions(configure=configure))
     return cli, cli.builder.plugin_services.get(COMMANDS_EXECUTOR_SERVICE), ran
 
 
@@ -88,13 +88,13 @@ async def test_runs_a_command_as_the_given_caller():
     assert executor.text(res) == "u1"
 
 
-async def test_the_command_sees_the_caller_through_get_cli_caller():
+async def test_the_command_sees_the_caller_through_get_qd_caller():
     seen: list[Any] = []
-    cli, executor, _ran = setup(lambda b: b.add_processor(Proc("peek", lambda c, e: (seen.append(get_cli_caller()), "ok")[1])))
+    cli, executor, _ran = setup(lambda b: b.add_processor(Proc("peek", lambda c, e: (seen.append(get_qd_caller()), "ok")[1])))
     c = caller(["commands:execute"], session_id="s1")
     await executor.execute("peek", c)
     assert seen == [c]
-    assert get_cli_caller() is None
+    assert get_qd_caller() is None
 
 
 async def test_refuses_a_command_whose_permission_the_caller_lacks_and_does_not_run_it():
@@ -138,7 +138,7 @@ async def test_unknown_command_answers_exit_code_1():
 
 
 async def test_a_blocked_processor_is_refused_as_for_a_request():
-    from qodalis_cli_server_abstractions import ICliProcessorFilter
+    from qodalis_server_abstractions import ICliProcessorFilter
 
     class Block(ICliProcessorFilter):
         def is_allowed(self, processor):
@@ -154,7 +154,7 @@ async def test_a_blocked_processor_is_refused_as_for_a_request():
 
 async def test_command_executed_is_published():
     cli, executor, _ran = setup()
-    events: list[CliEvent] = []
+    events: list[QdEvent] = []
     cli.event_bus.subscribe("command:executed", lambda e: events.append(e))
     await executor.execute("who", caller(["*"]))
     await executor.execute("secret", caller(["commands:execute"]))
@@ -181,8 +181,8 @@ async def test_is_in_the_services_a_plugin_gets_at_create_plugin_time():
         got.append(context.services.get(COMMANDS_EXECUTOR_SERVICE))
         return None
 
-    entry.plugin = CliPluginEntryInfo(id="probe-entry", package="qcli-probe-entry", version="1.0.0")
-    cli = create_cli_server(CliServerOptions(configure=lambda b: b.add_plugin(entry, {})))
+    entry.plugin = QdPluginEntryInfo(id="probe-entry", package="qd-probe-entry", version="1.0.0")
+    cli = create_qd_server(QdServerOptions(configure=lambda b: b.add_plugin(entry, {})))
     from fastapi.testclient import TestClient
 
     with TestClient(cli.app):
@@ -198,8 +198,8 @@ async def test_is_in_the_services_a_plugin_gets_at_create_plugin_time():
 async def test_messaging_still_blocks_a_private_address_through_the_moved_guarded_fetch():
     import pytest
 
-    from qodalis_cli_messaging import builtin_providers
-    from qodalis_cli_server_abstractions import GuardedBlockedError, guarded_fetch
+    from qodalis_server_messaging import builtin_providers
+    from qodalis_server_abstractions import GuardedBlockedError, guarded_fetch
 
     assert builtin_providers.guarded_fetch is guarded_fetch
     with pytest.raises(GuardedBlockedError, match="private or special address"):
@@ -286,10 +286,10 @@ def test_the_execute_routes_do_not_cancel_a_signal_aware_command_while_the_reque
         return await slow(cmd, cancellation_event)
 
     waiter = type("Waiter", (CliCommandProcessor,), {"command": "waiter", "description": "w", "handle_async": handle_async})()
-    cli = create_cli_server(CliServerOptions(configure=lambda b: b.add_processor(waiter)))
+    cli = create_qd_server(QdServerOptions(configure=lambda b: b.add_processor(waiter)))
     body = {"command": "waiter", "rawCommand": "waiter", "chainCommands": [], "args": {}, "positionals": []}
     with TestClient(cli.app) as client:
-        res = client.post("/api/v1/qcli/execute", json=body)
+        res = client.post("/api/v1/qd/execute", json=body)
         assert res.json()["outputs"][0]["value"] == "done"
-        stream = client.post("/api/v1/qcli/execute/stream", json=body)
+        stream = client.post("/api/v1/qd/execute/stream", json=body)
         assert '"done"' in stream.text and "cancelled" not in stream.text

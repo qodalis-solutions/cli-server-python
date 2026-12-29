@@ -4,7 +4,7 @@ import copy
 
 import pytest
 
-from qodalis_cli_reports import ReportError, parse_instant, resolve_params, validate_definition
+from qodalis_server_reports import ReportError, parse_instant, resolve_params, validate_definition
 
 NOW = parse_instant("2026-12-19T10:30:00Z", "UTC")
 

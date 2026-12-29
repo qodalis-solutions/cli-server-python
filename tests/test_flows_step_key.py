@@ -9,9 +9,9 @@ from typing import Any
 
 import pytest
 
-from qodalis_cli.cache import CliCache, CliCachePluginService
-from qodalis_cli_flows.steps.step_cache_key import STEP_KEY_ENTRY, STEP_KEY_NAMESPACE, StepCacheKey, invalidation_covers_step_key
-from qodalis_cli_server_abstractions.cache import CACHE_MISS, CliCacheOptions, MemoryCacheStore
+from qodalis_server.cache import QdCache, QdCachePluginService
+from qodalis_server_flows.steps.step_cache_key import STEP_KEY_ENTRY, STEP_KEY_NAMESPACE, StepCacheKey, invalidation_covers_step_key
+from qodalis_server_abstractions.cache import CACHE_MISS, QdCacheOptions, MemoryCacheStore
 
 FULL = f"{STEP_KEY_NAMESPACE}:{STEP_KEY_ENTRY}"
 
@@ -36,14 +36,14 @@ class SharedStore(MemoryCacheStore):
         return release
 
 
-def holder_on(cache: CliCache) -> StepCacheKey:
-    service = CliCachePluginService(cache)
+def holder_on(cache: QdCache) -> StepCacheKey:
+    service = QdCachePluginService(cache)
     return StepCacheKey(lambda: service.namespace(STEP_KEY_NAMESPACE, private=True))
 
 
 async def test_32_random_bytes_as_base64_under_the_private_key_with_no_expiry_in_practice_read_once_per_process():
     store = MemoryCacheStore()
-    cache = CliCache(store)
+    cache = QdCache(store)
     holder = holder_on(cache)
     key = await holder.get()
     assert isinstance(key, bytes) and len(key) == 32
@@ -59,9 +59,9 @@ async def test_32_random_bytes_as_base64_under_the_private_key_with_no_expiry_in
 
 
 async def test_two_keys_are_never_the_same_and_concurrent_first_uses_make_one_key():
-    one, other = holder_on(CliCache(MemoryCacheStore())), holder_on(CliCache(MemoryCacheStore()))
+    one, other = holder_on(QdCache(MemoryCacheStore())), holder_on(QdCache(MemoryCacheStore()))
     assert await one.get() != await other.get()
-    holder = holder_on(CliCache(MemoryCacheStore()))
+    holder = holder_on(QdCache(MemoryCacheStore()))
     a, b, c = await asyncio.gather(holder.get(), holder.get(), holder.get())
     assert a == b == c
 
@@ -72,17 +72,17 @@ async def test_without_a_cache_service_there_is_no_key():
 
 async def test_two_flows_services_on_one_shared_store_get_the_same_key_on_stores_that_are_not_shared_each_has_its_own():
     shared = SharedStore()
-    a, b = holder_on(CliCache(shared)), holder_on(CliCache(shared))
+    a, b = holder_on(QdCache(shared)), holder_on(QdCache(shared))
     ka, kb = await asyncio.gather(a.get(), b.get())
     assert ka == kb
-    assert await holder_on(CliCache(shared)).get() == ka
-    assert await holder_on(CliCache(MemoryCacheStore())).get() != await holder_on(CliCache(MemoryCacheStore())).get()
+    assert await holder_on(QdCache(shared)).get() == ka
+    assert await holder_on(QdCache(MemoryCacheStore())).get() != await holder_on(QdCache(MemoryCacheStore())).get()
 
 
 @pytest.mark.parametrize("stored", ["short", "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8", 12, "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8==", "not base64 !!"])
 async def test_an_entry_that_is_not_32_bytes_of_base64_is_replaced_not_used(stored):
-    cache = CliCache(MemoryCacheStore())
-    await cache.set(FULL, stored, CliCacheOptions(ttl=60))
+    cache = QdCache(MemoryCacheStore())
+    await cache.set(FULL, stored, QdCacheOptions(ttl=60))
     key = await holder_on(cache).get()
     assert len(key) == 32
     assert await cache.get(FULL) == base64.b64encode(key).decode()
@@ -110,7 +110,7 @@ OTHER = [
 @pytest.mark.parametrize("name,data", COVERING, ids=[n for n, _ in COVERING])
 async def test_a_covering_cache_invalidated_drops_the_kept_copy_the_next_use_reads_the_store_again(name, data):
     assert invalidation_covers_step_key(data) is True
-    cache = CliCache(MemoryCacheStore())
+    cache = QdCache(MemoryCacheStore())
     holder = holder_on(cache)
     first = await holder.get()
     await cache.delete(FULL)
@@ -123,7 +123,7 @@ async def test_a_covering_cache_invalidated_drops_the_kept_copy_the_next_use_rea
 @pytest.mark.parametrize("name,data", OTHER, ids=[n for n, _ in OTHER])
 async def test_another_cache_invalidated_leaves_the_kept_copy(name, data):
     assert invalidation_covers_step_key(data) is False
-    cache = CliCache(MemoryCacheStore())
+    cache = QdCache(MemoryCacheStore())
     holder = holder_on(cache)
     first = await holder.get()
     await cache.delete(FULL)
@@ -133,7 +133,7 @@ async def test_another_cache_invalidated_leaves_the_kept_copy(name, data):
 
 async def test_a_copy_that_picks_up_the_key_another_copy_made_reads_it_from_the_shared_store():
     shared = SharedStore()
-    a, b = holder_on(CliCache(shared)), holder_on(CliCache(shared))
+    a, b = holder_on(QdCache(shared)), holder_on(QdCache(shared))
     first = await a.get()
     assert await b.get() == first
     # the key is lost and made again by b; a drops its copy on the event and reads b's
@@ -146,7 +146,7 @@ async def test_a_copy_that_picks_up_the_key_another_copy_made_reads_it_from_the_
 
 
 async def test_a_drop_while_the_key_is_being_read_is_not_undone_by_the_late_answer():
-    cache = CliCache(MemoryCacheStore())
+    cache = QdCache(MemoryCacheStore())
     holder = holder_on(cache)
     pending = asyncio.ensure_future(holder.get())
     await asyncio.sleep(0)

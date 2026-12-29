@@ -8,14 +8,14 @@ import json
 
 import pytest
 
-from qodalis_cli_flows.clock import parse_iso
-from qodalis_cli_flows.engine import retry_delay_ms
-from qodalis_cli_flows.memory_store import MemoryFlowsStore
-from qodalis_cli_flows.secrets import SecretMasker, create_secret_resolver
-from qodalis_cli_flows.service import SYSTEM_CALLER, FlowsService
-from qodalis_cli_flows.store import PageRequest
-from qodalis_cli_flows.worker import FlowWorker
-from qodalis_cli_server_abstractions import FlowStepError, FlowStepPort, FlowStepType
+from qodalis_server_flows.clock import parse_iso
+from qodalis_server_flows.engine import retry_delay_ms
+from qodalis_server_flows.memory_store import MemoryFlowsStore
+from qodalis_server_flows.secrets import SecretMasker, create_secret_resolver
+from qodalis_server_flows.service import SYSTEM_CALLER, FlowsService
+from qodalis_server_flows.store import PageRequest
+from qodalis_server_flows.worker import FlowWorker
+from qodalis_server_abstractions import FlowStepError, FlowStepPort, FlowStepType
 
 from .flows_helpers import Env, RecordingBus, chain, cmd, flush, hang, iso
 
@@ -676,7 +676,7 @@ async def test_a_state_over_4_mb_fails_the_run_with_state_too_large():
 
 
 async def test_control_if_cannot_read_secrets_validation_says_secret_not_allowed_and_the_root_is_absent_when_the_condition_is_rendered():
-    from qodalis_cli_flows.validate import FlowValidationContext, validate_definition
+    from qodalis_server_flows.validate import FlowValidationContext, validate_definition
 
     e = Env(secrets={"TOKEN": "xyz12"})
     definition = {
@@ -875,7 +875,7 @@ def test_secrets_resolve_from_the_host_then_the_environment_then_the_service_a_m
         def get(self, name):
             return "from-service" if name == "C" else None
 
-    resolve = create_secret_resolver(host={"A": "from-host"}, env={"QCLI_FLOW_SECRET_B": "from-env", "QCLI_FLOW_SECRET_A": "env-a"}, service=Service())
+    resolve = create_secret_resolver(host={"A": "from-host"}, env={"QD_FLOW_SECRET_B": "from-env", "QD_FLOW_SECRET_A": "env-a"}, service=Service())
     assert [resolve("A"), resolve("B"), resolve("C"), resolve("D")] == ["from-host", "from-env", "from-service", None]
     assert create_secret_resolver(host=lambda n: "fn" if n == "X" else None, env={})("X") == "fn"
     assert create_secret_resolver(env={}, service=lambda n: f"svc-{n}")("Q") == "svc-Q"
@@ -916,7 +916,7 @@ async def test_a_claim_that_completes_during_shutdown_starts_nothing_and_is_rele
 
 
 async def test_a_dispose_that_overlaps_the_start_leaves_no_sweep_or_refresh_loop():
-    from qodalis_cli_flows import CliFlowsBuilder
+    from qodalis_server_flows import QdFlowsBuilder
 
     class SlowStore(MemoryFlowsStore):
         gate = asyncio.Event()
@@ -924,7 +924,7 @@ async def test_a_dispose_that_overlaps_the_start_leaves_no_sweep_or_refresh_loop
         async def ready(self) -> None:
             await self.gate.wait()
 
-    plugin = CliFlowsBuilder().use_store(SlowStore()).build()
+    plugin = QdFlowsBuilder().use_store(SlowStore()).build()
     before = {t for t in asyncio.all_tasks()}
     starting = asyncio.ensure_future(plugin.start())
     await flush()
@@ -957,7 +957,7 @@ async def test_a_step_that_finishes_in_the_moment_its_timeout_fires_keeps_its_re
 
 
 async def test_max_run_days_bounds_a_signal_wait_with_no_deadline():
-    from qodalis_cli_server_abstractions import FlowStepWait
+    from qodalis_server_abstractions import FlowStepWait
 
     async def ask(ctx):
         return FlowStepWait(signal=True)
@@ -1104,7 +1104,7 @@ async def test_max_run_seconds_counts_the_active_time_across_claims():
 # -- why a run waits (contract 23.1) ---------------------------------------------------------------------------------------
 
 def _stub_types(registry) -> None:
-    from qodalis_cli_server_abstractions import FlowStepType
+    from qodalis_server_abstractions import FlowStepType
 
     registry.register(FlowStepType(type="human.task", title="Task", group="People", ports=["approve", "reject", "timeout"], config_schema={"type": "object", "properties": {}}, execute=None))
 
@@ -1118,8 +1118,8 @@ async def _parked(e: Env, steps: list, **extra) -> dict:
 
 
 async def test_a_parked_run_says_what_it_waits_for_by_kind_and_the_claim_clears_it():
-    from qodalis_cli_flows.waiting import waiting_for
-    from qodalis_cli_server_abstractions import FlowStepWait
+    from qodalis_server_flows.waiting import waiting_for
+    from qodalis_server_abstractions import FlowStepWait
 
     e = Env(register=_stub_types)
 
@@ -1157,7 +1157,7 @@ async def test_a_parked_run_says_what_it_waits_for_by_kind_and_the_claim_clears_
 
 
 async def test_a_failed_step_waiting_for_its_next_attempt_is_a_retry_wait_with_the_error():
-    from qodalis_cli_flows.waiting import waiting_for
+    from qodalis_server_flows.waiting import waiting_for
 
     e = Env()
 
@@ -1182,7 +1182,7 @@ async def test_a_failed_step_waiting_for_its_next_attempt_is_a_retry_wait_with_t
 
 
 async def test_a_queued_run_waits_for_a_slot_or_for_a_worker_and_other_runs_say_nothing():
-    from qodalis_cli_flows.waiting import waiting_for
+    from qodalis_server_flows.waiting import waiting_for
 
     e = Env()
     flow = await e.add_flow(chain([("a", "control.wait", {"duration": "1h"})]))
@@ -1199,7 +1199,7 @@ async def test_a_queued_run_waits_for_a_slot_or_for_a_worker_and_other_runs_say_
 
 
 def test_wait_data_is_at_most_2_kb_a_long_match_or_actors_are_replaced_and_the_error_is_cut_never_dropped():
-    from qodalis_cli_flows.waiting import MAX_WAIT_DATA_BYTES, seal_wait_data
+    from qodalis_server_flows.waiting import MAX_WAIT_DATA_BYTES, seal_wait_data
 
     big_match = {f"data.field{i}": "v" * 50 for i in range(80)}
     sealed = seal_wait_data({"type": "order:paid", "match": big_match})

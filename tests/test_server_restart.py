@@ -20,21 +20,21 @@ from fastapi import APIRouter
 from fastapi.testclient import TestClient
 from httpx import ASGITransport, AsyncClient
 
-from qodalis_cli import (
+from qodalis_server import (
     RESTART_NOT_SUPPORTED,
-    CliServerOptions,
-    CliServerRestart,
-    CliServerRestartOptions,
-    create_cli_server,
+    QdServerOptions,
+    QdServerRestart,
+    QdServerRestartOptions,
+    create_qd_server,
     detect_supervisor,
 )
-from qodalis_cli.permissions import CORE_PERMISSIONS
-from qodalis_cli_admin import AdminBuildDeps, CliAdminBuilder
-from qodalis_cli_server_abstractions.config import (
-    CliConfigSectionDefinition,
-    CliConfigSettingDefinition,
-    CliStoredConfigProvider,
-    cli_config_context,
+from qodalis_server.permissions import CORE_PERMISSIONS
+from qodalis_server_admin import AdminBuildDeps, QdAdminBuilder
+from qodalis_server_abstractions.config import (
+    QdConfigSectionDefinition,
+    QdConfigSettingDefinition,
+    QdStoredConfigProvider,
+    qd_config_context,
 )
 
 from .command_helpers import V1, add_users, protect, run_command
@@ -76,7 +76,7 @@ class FakeRuntime:
 
 
 def start(fake: FakeRuntime, **restart: Any) -> Any:
-    cli = create_cli_server(CliServerOptions(restart=CliServerRestartOptions(runtime=fake.runtime(), **restart)))
+    cli = create_qd_server(QdServerOptions(restart=QdServerRestartOptions(runtime=fake.runtime(), **restart)))
     return cli
 
 
@@ -126,13 +126,13 @@ async def test_marks_once_per_id_clears_publishes_restart_required_and_is_empty_
 
 async def test_marks_a_changed_requires_restart_setting_and_clears_it_when_set_back_to_the_value_at_start():
     cli = start(FakeRuntime(), mode="exit")
-    cli.builder.add_config_provider(CliStoredConfigProvider(id="app", title="App", sections=[
-        CliConfigSectionDefinition(id="main", title="Main", settings=[
-            CliConfigSettingDefinition(key="port", label="Listen port", type="number", default=80, requires_restart=True),
-            CliConfigSettingDefinition(key="name", type="string", default="x"),
+    cli.builder.add_config_provider(QdStoredConfigProvider(id="app", title="App", sections=[
+        QdConfigSectionDefinition(id="main", title="Main", settings=[
+            QdConfigSettingDefinition(key="port", label="Listen port", type="number", default=80, requires_restart=True),
+            QdConfigSettingDefinition(key="name", type="string", default="x"),
         ]),
     ]))
-    ctx = cli_config_context(None, "api")
+    ctx = qd_config_context(None, "api")
     await cli.config.update("app", "main", {"changes": {"name": "y"}}, ctx)
     assert cli.restart.pending() == []
     await cli.config.update("app", "main", {"changes": {"port": 81}}, ctx)
@@ -209,7 +209,7 @@ async def test_exit_with_a_custom_exit_code_the_supervisor_reported_with_an_expl
 
 
 async def test_self_runs_the_same_command_again_executable_arguments_cwd_and_env():
-    env = {"PORT": "8048", "QCLI_DEMO_CONFIG": "/tmp/c.json"}
+    env = {"PORT": "8048", "QD_DEMO_CONFIG": "/tmp/c.json"}
     fake = FakeRuntime(env)
     cli = start(fake, mode="self", allow_anonymous=True)
     status = cli.restart.status()
@@ -249,9 +249,9 @@ async def test_handler_the_hosts_function_after_the_shutdown_with_the_reason_pen
 
 def test_refuses_a_handler_mode_without_a_handler_and_an_unknown_mode():
     with pytest.raises(ValueError, match="restart.mode 'handler' needs restart.handler"):
-        create_cli_server(CliServerOptions(restart={"mode": "handler"}))
+        create_qd_server(QdServerOptions(restart={"mode": "handler"}))
     with pytest.raises(ValueError, match="invalid restart.mode: nope"):
-        create_cli_server(CliServerOptions(restart={"mode": "nope"}))
+        create_qd_server(QdServerOptions(restart={"mode": "nope"}))
 
 
 async def test_validates_the_reason_and_refuses_a_second_restart():
@@ -281,8 +281,8 @@ async def test_refuses_with_403_on_a_server_without_sign_in_unless_allow_anonymo
 
 async def test_allow_anonymous_admin_lets_an_anonymous_caller_restart_too():
     fake = FakeRuntime()
-    cli = create_cli_server(CliServerOptions(
-        restart=CliServerRestartOptions(runtime=fake.runtime(), mode="exit"), allow_anonymous_admin=True,
+    cli = create_qd_server(QdServerOptions(
+        restart=QdServerRestartOptions(runtime=fake.runtime(), mode="exit"), allow_anonymous_admin=True,
     ))
     async with client(cli) as c:
         assert (await c.post(URL)).status_code == 202
@@ -366,7 +366,7 @@ def test_on_a_real_uvicorn_server_finishes_in_flight_requests_closes_sockets_wit
             order.append("scheduler stopped")
 
     class _Plugin:
-        prefix = "/api/v1/qcli/fake"
+        prefix = "/api/v1/qd/fake"
         router = APIRouter()
         scheduler = _Scheduler()
 
@@ -387,7 +387,7 @@ def test_on_a_real_uvicorn_server_finishes_in_flight_requests_closes_sockets_wit
         port = server.servers[0].sockets[0].getsockname()[1]
         base = f"http://127.0.0.1:{port}"
 
-        ws = connect(f"ws://127.0.0.1:{port}/ws/v1/qcli/events")
+        ws = connect(f"ws://127.0.0.1:{port}/ws/v1/qd/events")
         slow: dict[str, Any] = {}
         slow_thread = threading.Thread(target=lambda: slow.update(res=httpx.get(f"{base}/slow", timeout=10)))
         slow_thread.start()
@@ -405,7 +405,7 @@ def test_on_a_real_uvicorn_server_finishes_in_flight_requests_closes_sockets_wit
         # the hooks in registration order (the host's was added before the plugin was mounted), then the exit
         assert order == ["slow done", "hook", "scheduler stopped", "plugin disposed", "exit 75"]
         with pytest.raises(httpx.HTTPError):
-            httpx.get(f"{base}/api/qcli/versions", timeout=2)
+            httpx.get(f"{base}/api/qd/versions", timeout=2)
     finally:
         server.should_exit = True
         thread.join(10)
@@ -442,7 +442,7 @@ async def test_on_its_own_waits_for_in_flight_requests_closes_sockets_and_stops_
 
 
 async def test_the_service_on_its_own_runs_the_hooks_in_order_errors_logged():
-    restart = CliServerRestart().configure({"mode": "exit", "runtime": FakeRuntime().runtime()})
+    restart = QdServerRestart().configure({"mode": "exit", "runtime": FakeRuntime().runtime()})
     ran: list[str] = []
 
     async def c() -> None:
@@ -476,7 +476,7 @@ class _AdminHost:
         self.audit = _Audit()
         self.cli.builder.set_config_audit_store(self.audit)
         self.users = protect(self.cli)
-        admin = CliAdminBuilder().set_users_plugin(self.users).set_jwt_secret("restart-test-secret-0123456789abcdef")
+        admin = QdAdminBuilder().set_users_plugin(self.users).set_jwt_secret("restart-test-secret-0123456789abcdef")
         admin.set_marketplace(False)
         self.admin = admin.build(AdminBuildDeps(
             registry=self.cli.registry, event_socket_manager=self.cli.event_socket_manager, builder=self.cli.builder,

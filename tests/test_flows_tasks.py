@@ -9,15 +9,15 @@ from typing import Any
 
 import pytest
 
-from qodalis_cli.notifications.cli_notification_service import CliNotificationViewer
-from qodalis_cli_flows import SYSTEM_CALLER
+from qodalis_server.notifications.qd_notification_service import QdNotificationViewer
+from qodalis_server_flows import SYSTEM_CALLER
 
 from .flows_tasks_helpers import flow_of, tasks_rig
 
 
-def viewer(r: Any, name: str, perms: list[str] | None = None) -> CliNotificationViewer:
+def viewer(r: Any, name: str, perms: list[str] | None = None) -> QdNotificationViewer:
     granted = perms if perms is not None else ["flows:tasks"]
-    return CliNotificationViewer(user_id=r.user_id(name), can=lambda p: p in granted)
+    return QdNotificationViewer(user_id=r.user_id(name), can=lambda p: p in granted)
 
 
 def titles(r: Any, name: str, title: str, perms: list[str] | None = None) -> list[str]:
@@ -333,7 +333,7 @@ def test_every_task_route_answers_403_without_flows_tasks_and_a_person_with_only
 
 @pytest.mark.parametrize("name", ["actions", "hooks", "import", "runs", "schema", "sources", "stats", "steps", "tasks", "validate", "yaml"])
 def test_every_reserved_flow_name_is_refused(name: str) -> None:
-    from qodalis_cli_flows.model import RESERVED_FLOW_NAMES
+    from qodalis_server_flows.model import RESERVED_FLOW_NAMES
 
     assert sorted(RESERVED_FLOW_NAMES) == ["actions", "hooks", "import", "runs", "schema", "sources", "stats", "steps", "tasks", "validate", "yaml"]
     with tasks_rig() as r:
@@ -359,7 +359,7 @@ def test_error_bodies_match_the_reference_key_for_key() -> None:
 
 def test_whole_numbers_leave_the_server_without_a_fraction_in_outputs_vars_steps_and_templates() -> None:
     from .flows_actions_helpers import F, actions_rig
-    from qodalis_cli_flows import SYSTEM_CALLER
+    from qodalis_server_flows import SYSTEM_CALLER
 
     definition = {"schema": 1, "nodes": [
         {"id": "trigger", "type": "trigger.manual", "config": {"params": [{"name": "items", "type": "json"}]}},

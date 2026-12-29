@@ -9,16 +9,16 @@ import re
 
 from fastapi.testclient import TestClient
 
-from qodalis_cli import create_cli_server
-from qodalis_cli_events_database import DatabaseEventTransport
-from qodalis_cli_events_database import plugin as events_database_plugin
-from qodalis_cli_server_abstractions.events import CliEventTransportHost
+from qodalis_server import create_qd_server
+from qodalis_server_events_database import DatabaseEventTransport
+from qodalis_server_events_database import plugin as events_database_plugin
+from qodalis_server_abstractions.events import QdEventTransportHost
 
 from .docker_helpers import start_docker
 from .flows_api_helpers import HELLO, rig
 from .test_events_database import FAST, SqliteBackend
 
-V1 = "/api/v1/qcli"
+V1 = "/api/v1/qd"
 
 
 def registered_ids(cli) -> list[str]:
@@ -51,11 +51,11 @@ def test_the_events_database_transport_registers_its_group_rows_stats_only_the_p
         backend = SqliteBackend()
         connections, prefix, cleanup = await backend.open()
         transport = DatabaseEventTransport(connections[0], table_prefix=prefix, **{**FAST, "group_cache_ms": 5000})
-        cli = create_cli_server()
+        cli = create_qd_server()
         plugin = events_database_plugin._TransportPlugin(transport)
-        plugin.set_cache(cli.cache.namespace_for("events-database", "qodalis_cli_events_database"))
+        plugin.set_cache(cli.cache.namespace_for("events-database", "qodalis_server_events_database"))
         try:
-            host = CliEventTransportHost(instance_id="c1", deliver_broadcast=lambda e: asyncio.sleep(0), log_warn=lambda *a: None, log_error=lambda *a: None, health_ok=lambda: None,
+            host = QdEventTransportHost(instance_id="c1", deliver_broadcast=lambda e: asyncio.sleep(0), log_warn=lambda *a: None, log_error=lambda *a: None, health_ok=lambda: None,
                                          health_failing=lambda m: None, observe=lambda *a, **k: None)
             await transport.ready()
             await transport.start(host)
@@ -68,9 +68,9 @@ def test_the_events_database_transport_registers_its_group_rows_stats_only_the_p
             await transport.stop()
             await cleanup()
         # the transport's own file does not call the cache
-        import qodalis_cli_events_database.transport as t
+        import qodalis_server_events_database.transport as t
 
-        assert not re.search(r"register_local|\.cache\.(get|set|local)|ICliCache", inspect.getsource(t))
+        assert not re.search(r"register_local|\.cache\.(get|set|local)|IQdCache", inspect.getsource(t))
 
     asyncio.run(go())
 
@@ -85,6 +85,6 @@ def test_docker_registers_its_folder_checks_listed_clearable_gone_when_the_plugi
         assert row["entries"] == 1 and row["hits"] == 1 and row["misses"] == 1
         h.cli.cache.registered("docker.folder-checks").clear()
         assert info(h.cli, "docker.folder-checks")["entries"] == 0
-        h.cli.cache.unregister_owner("qodalis_cli_docker")
+        h.cli.cache.unregister_owner("qodalis_server_docker")
     finally:
         h.close()

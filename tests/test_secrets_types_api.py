@@ -6,7 +6,7 @@ from __future__ import annotations
 import json
 import re
 
-from qodalis_cli_server_abstractions import CliSecretSetOptions
+from qodalis_server_abstractions import QdSecretSetOptions
 
 from .command_helpers import V1
 from .secrets_helpers import rig
@@ -33,7 +33,7 @@ class Api:
         return self.c.request(method.upper(), f"{S}{url}", headers=bearer(self.t[who]), **({} if body is None else {"json": body}))
 
     def managed(self, name, value):
-        self.c.portal.call(lambda: self.cli.builder.secrets.set(name, value, CliSecretSetOptions(managed=True)))
+        self.c.portal.call(lambda: self.cli.builder.secrets.set(name, value, QdSecretSetOptions(managed=True)))
 
     def shared(self, name, value):
         self.c.portal.call(lambda: self.cli.builder.secrets.set(name, value))

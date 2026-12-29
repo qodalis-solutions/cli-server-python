@@ -3,8 +3,8 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "qodalis-cli-server-plugin-data-explorer-mysql"
-version = "3.0.0"
+name = "qodalis-server-plugin-data-explorer-mysql"
+version = "3.1.0"
 description = "MySQL Data Explorer provider plugin for Qodalis CLI servers"
 readme = "README.md"
 license = "MIT"
@@ -24,22 +24,22 @@ classifiers = [
     "Programming Language :: Python :: 3.13",
 ]
 dependencies = [
-    "qodalis-cli-server-abstractions>=1.0.0b58",
+    "qodalis-server-abstractions>=3.1.0",
     "aiomysql>=0.2.0",
     # PyMySQL needs it for MySQL 8's default caching_sha2_password sign-in
     "cryptography>=42",
 ]
 
-[project.entry-points."qodalis_cli.plugins"]
-data-explorer-mysql = "qodalis_cli_data_explorer_mysql.plugin:create_plugin"
+[project.entry-points."qodalis_server.plugins"]
+data-explorer-mysql = "qodalis_server_data_explorer_mysql.plugin:create_plugin"
 
 [project.urls]
-Homepage = "https://github.com/qodalis-solutions/cli-server-python"
-Repository = "https://github.com/qodalis-solutions/cli-server-python"
-Issues = "https://github.com/qodalis-solutions/cli-server-python/issues"
+Homepage = "https://github.com/qodalis-solutions/server-python"
+Repository = "https://github.com/qodalis-solutions/server-python"
+Issues = "https://github.com/qodalis-solutions/server-python/issues"
 
 [tool.hatch.build.targets.wheel]
-packages = ["qodalis_cli_data_explorer_mysql"]
+packages = ["qodalis_server_data_explorer_mysql"]
 
 [tool.hatch.build.targets.sdist]
-include = ["qodalis_cli_data_explorer_mysql/**"]
+include = ["qodalis_server_data_explorer_mysql/**"]

@@ -6,7 +6,7 @@ from __future__ import annotations
 import re
 
 import pytest
-from qodalis_cli_users import InMemoryUserStore
+from qodalis_server_users import InMemoryUserStore
 
 
 def id_of(name: str) -> str:

@@ -8,12 +8,12 @@ from pathlib import Path
 
 import pytest
 
-from qodalis_cli_server_abstractions.config.config_types import has_cli_permission
-from qodalis_cli_server_abstractions.events import (
+from qodalis_server_abstractions.config.config_types import has_qd_permission
+from qodalis_server_abstractions.events import (
     EVENT_GROUP_NAME,
-    CliEvent,
-    CliEventAudience,
-    CliEventPrincipal,
+    QdEvent,
+    QdEventAudience,
+    QdEventPrincipal,
     audience_allows,
     cloud_event_to_event,
     event_binding_key,
@@ -56,14 +56,14 @@ def test_retry_delay(case):
 
 @pytest.mark.parametrize("case", FILE["cloudEvents"]["toDocument"], ids=lambda c: c["event"]["id"])
 def test_event_to_document(case):
-    assert event_to_cloud_event(CliEvent.from_dict(case["event"])) == case["document"]
+    assert event_to_cloud_event(QdEvent.from_dict(case["event"])) == case["document"]
 
 
 @pytest.mark.parametrize("case", FILE["cloudEvents"]["toEvent"], ids=lambda c: c["document"]["id"])
 def test_document_to_event(case):
     event, error = cloud_event_to_event(case["document"])
     assert error is None
-    assert event.to_dict() == CliEvent.from_dict(case["event"]).to_dict()
+    assert event.to_dict() == QdEvent.from_dict(case["event"]).to_dict()
 
 
 @pytest.mark.parametrize("document", FILE["cloudEvents"]["refused"], ids=lambda d: json.dumps(d)[:60])
@@ -73,7 +73,7 @@ def test_document_refused(document):
 
 def test_event_survives_the_round_trip():
     for case in FILE["cloudEvents"]["toDocument"]:
-        event = CliEvent.from_dict(case["event"])
+        event = QdEvent.from_dict(case["event"])
         back, error = cloud_event_to_event(event_to_cloud_event(event))
         assert error is None and back.to_dict() == event.to_dict()
 
@@ -95,12 +95,12 @@ def test_audience(index):
     audience_in = None
     if published is not None:
         ids = published.get("userIds")
-        audience_in = CliEventAudience(
+        audience_in = QdEventAudience(
             permission=published.get("permission"), user_id=published.get("userId"), user_ids=tuple(ids) if ids is not None else None,
         )
     audience = resolve_event_audience(c["declaration"], audience_in)
     p = c["principal"]
-    principal = CliEventPrincipal(user_id=p["userId"], can=lambda perm, p=p: has_cli_permission(p["permissions"], perm)) if p else None
+    principal = QdEventPrincipal(user_id=p["userId"], can=lambda perm, p=p: has_qd_permission(p["permissions"], perm)) if p else None
     assert audience_allows(audience, principal, c["signInRequired"]) is c["delivered"]
 
 
@@ -117,7 +117,7 @@ def test_wire_data(index):
 
 @pytest.mark.parametrize("index", range(len(FILE["socketFrames"])), ids=lambda i: f"{i}: {FILE['socketFrames'][i]['name']}")
 def test_socket_frames(index):
-    from qodalis_cli.services.event_socket_protocol import EventSocketProtocol
+    from qodalis_server.services.event_socket_protocol import EventSocketProtocol
 
     protocol = EventSocketProtocol()
     for step in FILE["socketFrames"][index]["steps"]:
@@ -130,7 +130,7 @@ def test_socket_frames(index):
 
 @pytest.mark.parametrize("index", range(len(FILE["customTypes"])), ids=lambda i: f"{i}: {FILE['customTypes'][i]['name']}")
 def test_custom_types(index):
-    from qodalis_cli.events.custom_types import custom_type_declaration
+    from qodalis_server.events.custom_types import custom_type_declaration
 
     c = FILE["customTypes"][index]
     issues: list = []

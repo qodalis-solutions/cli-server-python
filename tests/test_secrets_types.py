@@ -10,9 +10,9 @@ import re
 
 import pytest
 
-from qodalis_cli.secrets.secret_types import build_secret_content, canonical_json, read_secret_field, secret_sealed_limit
-from qodalis_cli_server_abstractions import (
-    CLI_SECRET_RESERVED_NAMES,
+from qodalis_server.secrets.secret_types import build_secret_content, canonical_json, read_secret_field, secret_sealed_limit
+from qodalis_server_abstractions import (
+    QD_SECRET_RESERVED_NAMES,
     SecretFieldsError,
     SecretTooLargeError,
     is_valid_secret_name,
@@ -66,7 +66,7 @@ def test_folder_and_leaf_of_a_name():
 
 
 def test_lists_the_names_that_are_routes_of_the_api():
-    assert list(CLI_SECRET_RESERVED_NAMES) == PATHS["reservedNames"]
+    assert list(QD_SECRET_RESERVED_NAMES) == PATHS["reservedNames"]
 
 
 @pytest.mark.parametrize("i", range(len(FIELDS["canonicalJson"]["cases"])))

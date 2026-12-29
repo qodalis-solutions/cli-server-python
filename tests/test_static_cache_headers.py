@@ -8,8 +8,8 @@ from starlette.applications import Starlette
 from starlette.routing import Mount
 from starlette.testclient import TestClient
 
-from qodalis_cli_admin.spa_static_files import SPAStaticFiles
-from qodalis_cli_server_abstractions.console_modules import console_module_page
+from qodalis_server_admin.spa_static_files import SPAStaticFiles
+from qodalis_server_abstractions.console_modules import console_module_page
 
 
 def test_the_console_serves_hashed_assets_immutable_and_the_page_that_names_them_no_cache(tmp_path):
@@ -25,7 +25,7 @@ def test_the_console_serves_hashed_assets_immutable_and_the_page_that_names_them
 
 def test_a_module_file_is_immutable_only_when_v_is_the_hash_of_the_file_this_copy_serves(tmp_path):
     (tmp_path / "extension.js").write_text("console.log(1)")
-    page = console_module_page(str(tmp_path), "/qcli/modules/x", {"id": "x", "title": "X"})
+    page = console_module_page(str(tmp_path), "/qd/modules/x", {"id": "x", "title": "X"})
     version = page.extension["entry"].split("?v=")[1]
     c = TestClient(page.app)
     assert c.get(f"/extension.js?v={version}").headers["cache-control"] == "public, max-age=31536000, immutable"

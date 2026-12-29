@@ -8,10 +8,10 @@ import time
 
 import pytest
 
-from qodalis_cli.utils.duplicate_keys import DuplicateKeyMiddleware, find_duplicate_key
+from qodalis_server.utils.duplicate_keys import DuplicateKeyMiddleware, find_duplicate_key
 
 CAP = 1024 * 1024
-URL = "/api/v1/qcli/secrets/x"
+URL = "/api/v1/qd/secrets/x"
 
 
 class Probe:
@@ -104,14 +104,14 @@ def test_a_json_body_with_a_key_twice_is_still_refused_and_an_ordinary_one_passe
     assert status == 204
 
 
-@pytest.mark.parametrize("path", ["/api/v1/qcli/secretsX", "/api/v1/qcli/secrets-other", "/api/v1/qcli/connectionsX/a", "/api/v1/qcli/other", "/x/api/v1/qcli/secrets"])
+@pytest.mark.parametrize("path", ["/api/v1/qd/secretsX", "/api/v1/qd/secrets-other", "/api/v1/qd/connectionsX/a", "/api/v1/qd/other", "/x/api/v1/qd/secrets"])
 def test_other_paths_are_never_looked_at(path):
     data = b'{"a":1,"a":2}' + b" " * (2 * CAP)
     status, _b, probe, _p = asyncio.run(call(pieces(data), path=path))
     assert status == 204 and probe.body == data
 
 
-@pytest.mark.parametrize("path", ["/api/v1/qcli/secrets", "/api/v1/qcli/secrets/", "/api/qcli/connections/a", "/api/v2/qcli/data-explorer/admin/sources/s"])
+@pytest.mark.parametrize("path", ["/api/v1/qd/secrets", "/api/v1/qd/secrets/", "/api/qd/connections/a", "/api/v2/qd/data-explorer/admin/sources/s"])
 def test_the_feature_paths_match_with_or_without_a_trailing_slash_or_version(path):
     status, _b, _probe, _p = asyncio.run(call([b'{"a":1,"a":2}'], path=path))
     assert status == 400

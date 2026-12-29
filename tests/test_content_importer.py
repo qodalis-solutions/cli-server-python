@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from qodalis_cli_content import ContentError, parse_feed
+from qodalis_server_content import ContentError, parse_feed
 
 from .content_helpers import ADMIN, EDITOR, PUBLIC, STORE_KINDS, Clock, Feeds, build_plugin, client_of, fixture_bytes
 

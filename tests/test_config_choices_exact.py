@@ -1,20 +1,20 @@
 """A choice value is checked against the whole list of its provider, not against the first 50 of an answer filtered by the value.
 
-Ported from cli-server-node ``src/__tests__/config-choices-exact.test.ts``."""
+Ported from server-node ``src/__tests__/config-choices-exact.test.ts``."""
 
 from __future__ import annotations
 
 import pytest
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli_server_abstractions.config import (
-    CliConfigChoice, CliConfigError, CliConfigSectionDefinition, CliConfigSettingDefinition, CliStoredConfigProvider, cli_config_context,
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server_abstractions.config import (
+    QdConfigChoice, QdConfigError, QdConfigSectionDefinition, QdConfigSettingDefinition, QdStoredConfigProvider, qd_config_context,
 )
-from qodalis_cli_server_abstractions.config.config_types import CliConfigCaller
+from qodalis_server_abstractions.config.config_types import QdConfigCaller
 
 # 120 values; the 100th is `item`, which every other value contains, so q=item matches all 120 and a cap of 50 would hide it
-ITEMS = [CliConfigChoice(value="item" if i == 99 else f"item-{i}") for i in range(120)]
-API = cli_config_context(None, "api")
+ITEMS = [QdConfigChoice(value="item" if i == 99 else f"item-{i}") for i in range(120)]
+API = qd_config_context(None, "api")
 
 
 def rig(with_has: bool, permission: str | None = None):
@@ -36,15 +36,15 @@ def rig(with_has: bool, permission: str | None = None):
         if permission:
             options["permission"] = permission
         b.add_choice_provider("many", provider, options)
-        b.add_config_provider(CliStoredConfigProvider(
+        b.add_config_provider(QdStoredConfigProvider(
             id="pick", title="Pick",
-            sections=[CliConfigSectionDefinition(id="main", settings=[
-                CliConfigSettingDefinition(key="one", type="string", choices={"provider": "many"}),
-                CliConfigSettingDefinition(key="some", type="string[]", choices={"provider": "many"}),
+            sections=[QdConfigSectionDefinition(id="main", settings=[
+                QdConfigSettingDefinition(key="one", type="string", choices={"provider": "many"}),
+                QdConfigSettingDefinition(key="some", type="string[]", choices={"provider": "many"}),
             ])],
         ))
 
-    cli = create_cli_server(CliServerOptions(configure=configure))
+    cli = create_qd_server(QdServerOptions(configure=configure))
 
     async def update(changes, ctx=API):
         return await cli.builder.config.update("pick", "main", {"changes": changes}, ctx)
@@ -53,7 +53,7 @@ def rig(with_has: bool, permission: str | None = None):
 
 
 async def _err(coro):
-    with pytest.raises(CliConfigError) as e:
+    with pytest.raises(QdConfigError) as e:
         await coro
     return e.value
 
@@ -79,7 +79,7 @@ async def test_a_provider_with_has_is_asked_for_the_exact_value_and_nothing_else
 @pytest.mark.parametrize("with_has", [False, True])
 async def test_a_caller_without_the_providers_permission_is_refused(with_has):
     update, _, _ = rig(with_has, "choices:read")
-    lacking = cli_config_context(CliConfigCaller(user_name="u", permissions=("config:write",)), "api")
+    lacking = qd_config_context(QdConfigCaller(user_name="u", permissions=("config:write",)), "api")
     assert (await _err(update({"one": "item"}, lacking))).status == 400
-    holder = cli_config_context(CliConfigCaller(user_name="u", permissions=("config:write", "choices:read")), "api")
+    holder = qd_config_context(QdConfigCaller(user_name="u", permissions=("config:write", "choices:read")), "api")
     assert (await update({"one": "item"}, holder))["applied"] == ["one"]

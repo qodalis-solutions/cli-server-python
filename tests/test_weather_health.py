@@ -45,11 +45,11 @@ def test_a_refusal_about_the_request_and_an_unknown_place_are_not_a_failure():
 
 
 def test_the_entry_leaves_the_list_when_the_plugin_stops():
-    from qodalis_cli import create_cli_server
-    from qodalis_cli_weather import CliWeatherBuilder
+    from qodalis_server import create_qd_server
+    from qodalis_server_weather import QdWeatherBuilder
 
-    result = create_cli_server()
-    plugin = CliWeatherBuilder().set_fetch(FakeMeteo()).set_console_dir(False).build()
+    result = create_qd_server()
+    plugin = QdWeatherBuilder().set_fetch(FakeMeteo()).set_console_dir(False).build()
     result.mount_plugin(plugin)
     assert _entry(result) is not None
     plugin.dispose()

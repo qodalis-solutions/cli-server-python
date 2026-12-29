@@ -1,6 +1,6 @@
 """Re-review finding 4: several copies of the server on one store.  A copy recovers a rename journal only when it is its own or nobody refreshed it for a
 while; the copy that renames refreshes its journal between writes and gives up when the journal was taken from it.  Two services on one store, a stop at
-each write of the rename.  Ported from cli-server-node ``src/__tests__/secrets-rename-instances.test.ts``."""
+each write of the rename.  Ported from server-node ``src/__tests__/secrets-rename-instances.test.ts``."""
 
 from __future__ import annotations
 
@@ -11,8 +11,8 @@ from typing import Any, Optional
 
 import pytest
 
-from qodalis_cli.secrets.cli_secrets import CliSecrets
-from qodalis_cli_server_abstractions import secret_key
+from qodalis_server.secrets.qd_secrets import QdSecrets
+from qodalis_server_abstractions import secret_key
 
 from .test_connections_core import Log, keys_of
 
@@ -92,8 +92,8 @@ class Connection:
         return self.data.folders.pop(p, None) is not None
 
 
-def copy_of(instance_id: str, store: Any, tmp: str) -> CliSecrets:
-    return CliSecrets(store=store, keys=keys_of(7, tmp), logger=Log(), instance_id=instance_id, now=lambda: CLOCK["t"], refresh_ms=3_600_000)
+def copy_of(instance_id: str, store: Any, tmp: str) -> QdSecrets:
+    return QdSecrets(store=store, keys=keys_of(7, tmp), logger=Log(), instance_id=instance_id, now=lambda: CLOCK["t"], refresh_ms=3_600_000)
 
 
 async def seeded(tmp: str):

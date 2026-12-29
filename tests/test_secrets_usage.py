@@ -8,11 +8,11 @@ from datetime import datetime, timezone
 
 import pytest
 
-from qodalis_cli.secrets.cli_secrets import CliSecrets
-from qodalis_cli.secrets.secret_key import load_secret_keys
-from qodalis_cli.secrets.secret_stores import JsonFileSecretStore
-from qodalis_cli.secrets.secret_usage import SecretUsageStore
-from qodalis_cli_server_abstractions import CliSecretFilter, CliSecretPut
+from qodalis_server.secrets.qd_secrets import QdSecrets
+from qodalis_server.secrets.secret_key import load_secret_keys
+from qodalis_server.secrets.secret_stores import JsonFileSecretStore
+from qodalis_server.secrets.secret_usage import SecretUsageStore
+from qodalis_server_abstractions import QdSecretFilter, QdSecretPut
 
 DAY = 86_400_000
 
@@ -109,13 +109,13 @@ class TestTheUsageStore:
 class TestTheVaultCountsUse:
     @pytest.fixture
     def make(self, tmp_path, clock):
-        made: list[CliSecrets] = []
+        made: list[QdSecrets] = []
 
         def build():
             usage = SecretUsageStore(file=False, now=clock)
-            s = CliSecrets(
+            s = QdSecrets(
                 store=JsonFileSecretStore(str(tmp_path / "secrets.json")),
-                keys=load_secret_keys({"QCLI_SECRETS_KEY": (bytes([1]) * 32).hex()}, str(tmp_path), allow_generated=False),
+                keys=load_secret_keys({"QD_SECRETS_KEY": (bytes([1]) * 32).hex()}, str(tmp_path), allow_generated=False),
                 logger=Log(), now=clock, usage=usage,
             )
             made.append(s)
@@ -129,7 +129,7 @@ class TestTheVaultCountsUse:
         s, usage = make()
         await s.start()
         await s.set("shared", "shared-value-1")
-        await s.put("p", CliSecretPut(type="login", fields={"password": "pw-value-1111", "username": "ann"}))
+        await s.put("p", QdSecretPut(type="login", fields={"password": "pw-value-1111", "username": "ann"}))
         s.get_sync("shared")
         assert usage.consumers("shared") == []
         flow = s.use("flow:nightly")
@@ -155,10 +155,10 @@ class TestTheVaultCountsUse:
         assert (await s.describe("a")).last_used_at == "2026-12-29T12:00:00.000Z"
         assert (await s.describe("c")).last_used_at is None
         names = lambda r: [i.name for i in r["items"]]  # noqa: E731
-        assert names(await s.list(CliSecretFilter(never_used=True))) == ["c"]
-        assert names(await s.list(CliSecretFilter(sort="lastUsedAt", dir="desc"))) == ["a", "b", "c"]
-        assert names(await s.list(CliSecretFilter(sort="lastUsedAt"))) == ["b", "a", "c"]
+        assert names(await s.list(QdSecretFilter(never_used=True))) == ["c"]
+        assert names(await s.list(QdSecretFilter(sort="lastUsedAt", dir="desc"))) == ["a", "b", "c"]
+        assert names(await s.list(QdSecretFilter(sort="lastUsedAt"))) == ["b", "a", "c"]
         clock.ms += 100 * DAY
-        assert names(await s.list(CliSecretFilter(never_used=True))) == ["a", "b", "c"]
+        assert names(await s.list(QdSecretFilter(never_used=True))) == ["a", "b", "c"]
         await s.delete("a")
         assert usage.consumers("a") == []

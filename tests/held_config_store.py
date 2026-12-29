@@ -5,10 +5,10 @@ from __future__ import annotations
 import asyncio
 from typing import Any, Callable, Optional
 
-from qodalis_cli_server_abstractions.config import CliConfigStoredSection, ICliConfigStore
+from qodalis_server_abstractions.config import QdConfigStoredSection, IQdConfigStore
 
 
-class HeldStore(ICliConfigStore):
+class HeldStore(IQdConfigStore):
     """A store whose reads can be held back, to put a save in the middle of a reload."""
 
     source = "runtime"
@@ -19,22 +19,22 @@ class HeldStore(ICliConfigStore):
         self.gates: list[asyncio.Event] = []
         self.hold = False
 
-    async def read(self, provider: str, section: str) -> CliConfigStoredSection:
-        snapshot = CliConfigStoredSection(values=dict(self.values), version=self.version)
+    async def read(self, provider: str, section: str) -> QdConfigStoredSection:
+        snapshot = QdConfigStoredSection(values=dict(self.values), version=self.version)
         if self.hold:
             gate = asyncio.Event()
             self.gates.append(gate)
             await gate.wait()
         return snapshot
 
-    async def write(self, provider: str, section: str, changes: dict, expected_version: Optional[int] = None) -> CliConfigStoredSection:
+    async def write(self, provider: str, section: str, changes: dict, expected_version: Optional[int] = None) -> QdConfigStoredSection:
         for key, value in changes.items():
             if value is None:
                 self.values.pop(key, None)
             else:
                 self.values[key] = value
         self.version += 1
-        return CliConfigStoredSection(values=dict(self.values), version=self.version)
+        return QdConfigStoredSection(values=dict(self.values), version=self.version)
 
 
 async def until(condition: Callable[[], bool]) -> None:

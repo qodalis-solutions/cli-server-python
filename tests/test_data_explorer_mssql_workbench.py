@@ -16,8 +16,8 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "plugins", "data-explorer-mssql"))
 
-import qodalis_cli_data_explorer_mssql.mssql_provider as ms  # noqa: E402
-from qodalis_cli_data_explorer_mssql.mssql_catalog import (  # noqa: E402
+import qodalis_server_data_explorer_mssql.mssql_provider as ms  # noqa: E402
+from qodalis_server_data_explorer_mssql.mssql_catalog import (  # noqa: E402
     describe_parts,
     object_name_of,
     object_ref_of,
@@ -26,8 +26,8 @@ from qodalis_cli_data_explorer_mssql.mssql_catalog import (  # noqa: E402
     schema_tables_of,
     type_text,
 )
-from qodalis_cli_data_explorer_mssql.mssql_plan import plan_tree_of  # noqa: E402
-from qodalis_cli_server_abstractions import (  # noqa: E402
+from qodalis_server_data_explorer_mssql.mssql_plan import plan_tree_of  # noqa: E402
+from qodalis_server_abstractions import (  # noqa: E402
     DataExplorerBrowseRequest,
     DataExplorerExecutionContext,
     DataExplorerLanguage,
@@ -535,7 +535,7 @@ class TestDecimalsStayExact:
     def test_a_decimal_of_38_digits_and_a_money_value_keep_every_digit_and_their_scale(self) -> None:
         import decimal
 
-        from qodalis_cli_server_abstractions import normalize_value
+        from qodalis_server_abstractions import normalize_value
 
         row = ms._row_values([decimal.Decimal("12345678901234567890123456789012345.678"), decimal.Decimal("19.9900"), decimal.Decimal("-0.10")])
         assert [normalize_value(v).value for v in row] == ["12345678901234567890123456789012345.678", "19.9900", "-0.10"]

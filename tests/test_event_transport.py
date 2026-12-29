@@ -9,12 +9,12 @@ from typing import Any
 
 import pytest
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli.events import CliEventCatalog
-from qodalis_cli.events.memory_transport import MAX_HELD_EVENTS as MEMORY_HELD, MemoryEventTransport
-from qodalis_cli.services.cli_event_bus import EVENT_HISTORY_SIZE, MAX_HELD_EVENTS, CliEventBus
-from qodalis_cli_server_abstractions import CliEvent, CliEventAudience, CliEventDeclaration, CliEventPublishOptions, CliEventSubscribeOptions
-from qodalis_cli_server_abstractions.events import CliEventGroup, CliEventTransportHost, CliEventTransportStats, event_retry_delay
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server.events import QdEventCatalog
+from qodalis_server.events.memory_transport import MAX_HELD_EVENTS as MEMORY_HELD, MemoryEventTransport
+from qodalis_server.services.qd_event_bus import EVENT_HISTORY_SIZE, MAX_HELD_EVENTS, QdEventBus
+from qodalis_server_abstractions import QdEvent, QdEventAudience, QdEventDeclaration, QdEventPublishOptions, QdEventSubscribeOptions
+from qodalis_server_abstractions.events import QdEventGroup, QdEventTransportHost, QdEventTransportStats, event_retry_delay
 
 
 async def wait_for(cond, seconds: float = 2.0) -> None:
@@ -26,18 +26,18 @@ async def wait_for(cond, seconds: float = 2.0) -> None:
         await asyncio.sleep(0.005)
 
 
-def bus_with(transport: Any = None, **extra: Any) -> CliEventBus:
-    catalog = CliEventCatalog()
+def bus_with(transport: Any = None, **extra: Any) -> QdEventBus:
+    catalog = QdEventCatalog()
     catalog.add("core", [
-        CliEventDeclaration("a:one", "x", "T", audience="authenticated"),
-        CliEventDeclaration("a:two", "x", "T", audience="authenticated"),
-        CliEventDeclaration("a:local", "x", "T", audience="authenticated", local=True),
+        QdEventDeclaration("a:one", "x", "T", audience="authenticated"),
+        QdEventDeclaration("a:two", "x", "T", audience="authenticated"),
+        QdEventDeclaration("a:local", "x", "T", audience="authenticated", local=True),
     ])
-    return CliEventBus(catalog=lambda: catalog, transport=transport, **extra)
+    return QdEventBus(catalog=lambda: catalog, transport=transport, **extra)
 
 
-def options(group: str, **kw: Any) -> CliEventSubscribeOptions:
-    return CliEventSubscribeOptions(group=group, **kw)
+def options(group: str, **kw: Any) -> QdEventSubscribeOptions:
+    return QdEventSubscribeOptions(group=group, **kw)
 
 
 def test_retry_delays_are_fixed():
@@ -74,7 +74,7 @@ class TestGroups:
         await bus.start()
         ids: list[str] = []
 
-        def handler(e: CliEvent) -> None:
+        def handler(e: QdEvent) -> None:
             ids.append(e.id)
             if len(ids) < 3:
                 raise RuntimeError("not yet")
@@ -93,7 +93,7 @@ class TestGroups:
         state = {"fail": True}
         calls: list[str] = []
 
-        def handler(e: CliEvent) -> None:
+        def handler(e: QdEvent) -> None:
             calls.append(e.id)
             if state["fail"]:
                 raise RuntimeError("x" * 3000)
@@ -121,7 +121,7 @@ class TestGroups:
         await bus.start()
         calls = [0]
 
-        async def handler(e: CliEvent) -> None:
+        async def handler(e: QdEvent) -> None:
             calls[0] += 1
             if calls[0] == 1:
                 await asyncio.sleep(0.2)
@@ -135,7 +135,7 @@ class TestGroups:
         await bus.start()
         calls = [0]
 
-        def first(e: CliEvent) -> None:
+        def first(e: QdEvent) -> None:
             calls[0] += 1
             if calls[0] == 1:
                 raise RuntimeError("first fails")
@@ -154,11 +154,11 @@ async def test_publish_awaits_the_broadcast_subscribers_in_order_then_starts_eac
     bus = bus_with()
     order: list[str] = []
 
-    async def first(e: CliEvent) -> None:
+    async def first(e: QdEvent) -> None:
         await asyncio.sleep(0.01)
         order.append("broadcast-1")
 
-    async def slow_group(e: CliEvent) -> None:
+    async def slow_group(e: QdEvent) -> None:
         await asyncio.sleep(0.03)
         order.append("group-async")
 
@@ -180,13 +180,13 @@ class FakeTransport:
     durable = True
 
     def __init__(self) -> None:
-        self.published: list[list[CliEvent]] = []
-        self.groups: list[CliEventGroup] = []
-        self.host: CliEventTransportHost | None = None
+        self.published: list[list[QdEvent]] = []
+        self.groups: list[QdEventGroup] = []
+        self.host: QdEventTransportHost | None = None
         self.refuse = False
         self.started = False
 
-    async def start(self, host: CliEventTransportHost) -> None:
+    async def start(self, host: QdEventTransportHost) -> None:
         self.host, self.started = host, True
 
     async def stop(self) -> None:
@@ -197,14 +197,14 @@ class FakeTransport:
             raise RuntimeError("broker down")
         self.published.append(events)
 
-    async def add_group(self, group: CliEventGroup) -> None:
+    async def add_group(self, group: QdEventGroup) -> None:
         self.groups.append(group)
 
     async def remove_group(self, name: str) -> None:
         self.groups = [g for g in self.groups if g.name != name]
 
-    async def stats(self) -> CliEventTransportStats:
-        return CliEventTransportStats(name=self.name, durable=True, groups=[])
+    async def stats(self) -> QdEventTransportStats:
+        return QdEventTransportStats(name=self.name, durable=True, groups=[])
 
     async def dead_letters(self, group: str, page: int, size: int) -> tuple:
         return [], 0
@@ -238,7 +238,7 @@ class TestLocalEventsAndHistory:
         bus.subscribe("a:*", lambda e: broadcast.append(e.type))
         bus.subscribe("a:*", lambda e: group.append(e.type), options("test.local"))
         await bus.publish("a:local")
-        await bus.publish("a:two", {}, None, options=CliEventPublishOptions(local=True))
+        await bus.publish("a:two", {}, None, options=QdEventPublishOptions(local=True))
         await bus.publish("a:one")
         assert broadcast == ["a:local", "a:two", "a:one"]
         assert group == ["a:one"]
@@ -314,7 +314,7 @@ class TestStartStopAndAnotherTransport:
         await bus.start()
         seen: list[str] = []
         bus.subscribe("a:*", lambda e: seen.append(e.id))
-        remote = CliEvent(id="remote-1", type="a:one", timestamp=datetime.now(timezone.utc).isoformat(), data={}, audience=CliEventAudience(authenticated=True), source="x", hops=0)
+        remote = QdEvent(id="remote-1", type="a:one", timestamp=datetime.now(timezone.utc).isoformat(), data={}, audience=QdEventAudience(authenticated=True), source="x", hops=0)
         await t.host.deliver_broadcast(remote)  # type: ignore[union-attr]
         assert seen == ["remote-1"]
         assert any(e.id == "remote-1" for e in bus.history())
@@ -333,17 +333,17 @@ def test_instance_id_is_the_option_else_a_uuid_and_is_given_to_the_transport():
 
 class TestTheServer:
     def test_instance_id_the_option_wins_then_the_environment_else_a_uuid_and_it_is_the_socket_hello_and_the_bus_id(self, monkeypatch):
-        a = create_cli_server(CliServerOptions(instance_id="opt-1"))
+        a = create_qd_server(QdServerOptions(instance_id="opt-1"))
         assert a.event_bus.instance_id == "opt-1" and a.event_socket_manager.instance_id == "opt-1"
-        monkeypatch.setenv("QCLI_INSTANCE_ID", "env-2")
-        assert create_cli_server().event_bus.instance_id == "env-2"
-        monkeypatch.delenv("QCLI_INSTANCE_ID")
-        assert len(create_cli_server().event_bus.instance_id) == 36
+        monkeypatch.setenv("QD_INSTANCE_ID", "env-2")
+        assert create_qd_server().event_bus.instance_id == "env-2"
+        monkeypatch.delenv("QD_INSTANCE_ID")
+        assert len(create_qd_server().event_bus.instance_id) == 36
 
     def test_a_transport_the_environment_names_without_its_plugin_fails_the_start(self):
         from fastapi.testclient import TestClient
 
-        cli = create_cli_server(CliServerOptions(events={"transport": "rabbitmq"}))
+        cli = create_qd_server(QdServerOptions(events={"transport": "rabbitmq"}))
         with pytest.raises(RuntimeError, match="rabbitmq"):
             with TestClient(cli.app):
                 pass
@@ -355,14 +355,14 @@ class TestPublishDurable:
         bus = bus_with(transport)
         await bus.start()
         bus.trust("orders", ["o:one", "o:two", "o:three"])
-        seen: list[CliEvent] = []
+        seen: list[QdEvent] = []
         bus.subscribe("o:*", lambda e: seen.append(e))
-        await bus.publish_durable("o:one", {"n": 1}, None, CliEventPublishOptions(id="fixed-id", source="orders"))
+        await bus.publish_durable("o:one", {"n": 1}, None, QdEventPublishOptions(id="fixed-id", source="orders"))
         assert (transport.published[0][0].id, transport.published[0][0].source) == ("fixed-id", "orders")
         assert [e.id for e in seen] == ["fixed-id"]
         transport.refuse = True
         with pytest.raises(RuntimeError, match="broker down"):
-            await bus.publish_durable("o:two", {}, None, CliEventPublishOptions(id="second"))
+            await bus.publish_durable("o:two", {}, None, QdEventPublishOptions(id="second"))
         assert len(seen) == 1
         stopped = bus_with(FakeTransport())
         with pytest.raises(Exception, match="not started"):
@@ -422,22 +422,22 @@ class TestBatchGroups:
 
 
 class TestTheMemoryTransportKeepsTheContractOfAGroup:
-    HOST = CliEventTransportHost(instance_id="x", deliver_broadcast=lambda e: asyncio.sleep(0), log_warn=lambda *a: None, log_error=lambda *a: None, health_ok=lambda: None, health_failing=lambda m: None)
+    HOST = QdEventTransportHost(instance_id="x", deliver_broadcast=lambda e: asyncio.sleep(0), log_warn=lambda *a: None, log_error=lambda *a: None, health_ok=lambda: None, health_failing=lambda m: None)
 
     @staticmethod
-    def group(name: str, handler: Any, **kw: Any) -> CliEventGroup:
-        return CliEventGroup(name=name, pattern="a:*", max_attempts=kw.pop("max_attempts", 1), handler=handler, source="test", **kw)
+    def group(name: str, handler: Any, **kw: Any) -> QdEventGroup:
+        return QdEventGroup(name=name, pattern="a:*", max_attempts=kw.pop("max_attempts", 1), handler=handler, source="test", **kw)
 
     @staticmethod
-    def event(n: int) -> CliEvent:
-        return CliEvent(id=f"e{n}", type="a:one", timestamp=datetime.now(timezone.utc).isoformat(), source="test", data={"n": n}, audience=CliEventAudience(), hops=0)
+    def event(n: int) -> QdEvent:
+        return QdEvent(id=f"e{n}", type="a:one", timestamp=datetime.now(timezone.utc).isoformat(), source="test", data={"n": n}, audience=QdEventAudience(), hops=0)
 
     async def test_honours_parallel_never_more_deliveries_of_a_group_at_once_and_all_of_them_finish(self):
         transport = MemoryEventTransport()
         await transport.start(self.HOST)
         state = {"running": 0, "peak": 0, "done": 0}
 
-        async def handler(e: CliEvent) -> None:
+        async def handler(e: QdEvent) -> None:
             state["running"] += 1
             state["peak"] = max(state["peak"], state["running"])
             await asyncio.sleep(0.015)
@@ -454,7 +454,7 @@ class TestTheMemoryTransportKeepsTheContractOfAGroup:
         transport = MemoryEventTransport()
         await transport.start(self.HOST)
 
-        def boom(e: CliEvent) -> None:
+        def boom(e: QdEvent) -> None:
             raise RuntimeError("no")
 
         await transport.add_group(self.group("p.fail", boom))
@@ -494,7 +494,7 @@ class TestTransportPlugins:
         from fastapi import APIRouter
 
         class Plugin:
-            cli_routes = False
+            qd_routes = False
             prefix = f"/{name}"
             router = APIRouter()
             installed_plugin = {"id": name, "name": name}
@@ -503,15 +503,15 @@ class TestTransportPlugins:
         return Plugin()
 
     def test_two_plugins_setting_the_transport_fail_the_mount_naming_both_memory_ignores_transport_plugins(self):
-        cli = create_cli_server(CliServerOptions(cli_routes=False))
+        cli = create_qd_server(QdServerOptions(qd_routes=False))
         cli.mount_plugin(self.fake("first"))
         with pytest.raises(ValueError, match="second.*first"):
             cli.mount_plugin(self.fake("second"))
-        memory = create_cli_server(CliServerOptions(cli_routes=False, events={"transport": "memory"}))
+        memory = create_qd_server(QdServerOptions(qd_routes=False, events={"transport": "memory"}))
         memory.mount_plugin(self.fake("first"))
         assert memory.event_bus.transport_name == "memory"
 
     def test_the_mounted_transport_plugin_is_used(self):
-        cli = create_cli_server(CliServerOptions(cli_routes=False))
+        cli = create_qd_server(QdServerOptions(qd_routes=False))
         cli.mount_plugin(self.fake("first"))
         assert cli.event_bus.transport_name == "fake"

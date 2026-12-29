@@ -1,13 +1,13 @@
-# qodalis-cli-server-plugin-docker
+# qodalis-server-plugin-docker
 
-Docker for the [Qodalis server for Python](https://github.com/qodalis-solutions/cli-server-python): containers, images,
+Docker for the [Qodalis server for Python](https://github.com/qodalis-solutions/server-python): containers, images,
 compose stacks, volumes and networks of one or more Docker hosts, through the Docker Engine API, from the Qodalis Console
 (a Docker page), the web terminal (`docker`), MCP and a REST API, with an interactive exec session in the Console. The
 design and the contract shared with the Node and .NET servers is
 `web-cli/docs/superpowers/specs/2026-12-04-docker-plugin-design.md`.
 
 ```bash
-pip install qodalis-cli-server-plugin-docker
+pip install qodalis-server-plugin-docker
 ```
 
 The plugin is opt-in and has no default endpoint: the Docker socket is root-equivalent, so the server's owner says which
@@ -16,10 +16,10 @@ engine to use. Without an `endpoint` the plugin is **needs configuration** (it r
 ## Use
 
 ```python
-from qodalis_cli import create_cli_server
-from qodalis_cli_docker import plugin as docker
+from qodalis_server import create_qd_server
+from qodalis_server_docker import plugin as docker
 
-result = create_cli_server(CliServerOptions(
+result = create_qd_server(QdServerOptions(
     configure=lambda builder: builder.add_plugin(docker, {"endpoint": "unix:///var/run/docker.sock", "protect": ["postgres*"]}),
 ))
 ```
@@ -27,10 +27,10 @@ result = create_cli_server(CliServerOptions(
 or without the plugin loader:
 
 ```python
-from qodalis_cli_docker import CliDockerBuilder, DockerSettings
+from qodalis_server_docker import QdDockerBuilder, DockerSettings
 
 plugin = (
-    CliDockerBuilder()
+    QdDockerBuilder()
     .set_settings(lambda: DockerSettings(endpoint="unix:///var/run/docker.sock", protect=["postgres*"]))
     .set_audit(record)  # optional: an async function of the audit entry (a dict)
     .build()
@@ -38,8 +38,8 @@ plugin = (
 result.mount_plugin(plugin)  # routes, commands, permissions, the Console page, the MCP tools and the exec socket
 ```
 
-The demo server enables the plugin only when `QCLI_DOCKER_ENDPOINT` is set (its value is the endpoint); it is protected
-(users plugin), so the plugin serves signed-in callers; `QCLI_DOCKER_ALLOW_UNPROTECTED=true` turns `allowUnprotected` on.
+The demo server enables the plugin only when `QD_DOCKER_ENDPOINT` is set (its value is the endpoint); it is protected
+(users plugin), so the plugin serves signed-in callers; `QD_DOCKER_ALLOW_UNPROTECTED=true` turns `allowUnprotected` on.
 
 ## Settings
 
@@ -81,10 +81,10 @@ name without the leading `/`), or `label:<key>` / `label:<key>=<value>`. Every r
 | `docker:admin` | Remove containers and images, prune, create and remove volumes and networks, take stacks down |
 
 On a protected server the route gate maps GET to the first permission and other methods to the second of each path:
-`/api/v1/qcli/docker` `docker:read` / `docker:manage`, `/exec` `docker:exec`, `/admin` `docker:admin`. The exec socket needs
+`/api/v1/qd/docker` `docker:read` / `docker:manage`, `/exec` `docker:exec`, `/admin` `docker:admin`. The exec socket needs
 `docker:exec` (the plugin checks it itself); the root command `docker` needs `docker:read` and each sub-command adds its own.
 
-## REST API (`/api/v1/qcli/docker`)
+## REST API (`/api/v1/qd/docker`)
 
 Errors are `{ "error": "<text>" }`: 400 invalid input or an ambiguous container reference, 403 `the Docker plugin is
 read-only` or `the Docker plugin needs a protected server (sign-in); see its allowUnprotected setting`, 404 unknown host,
@@ -137,9 +137,9 @@ and at most once a second while its progress changes.
 
 ## Exec socket
 
-`WS /ws/v1/qcli/docker/exec?host=&container=&cmd=&user=&cols=&rows=&ticket=` (also `/ws/qcli/docker/exec`): an
+`WS /ws/v1/qd/docker/exec?host=&container=&cmd=&user=&cols=&rows=&ticket=` (also `/ws/qd/docker/exec`): an
 interactive session with a TTY. `cmd` defaults to `/bin/sh -c 'command -v bash >/dev/null 2>&1 && exec bash || exec sh'`.
-The messages are those of `/ws/v1/qcli/shell`: the client sends `{ "type": "stdin", "data" }` and
+The messages are those of `/ws/v1/qd/shell`: the client sends `{ "type": "stdin", "data" }` and
 `{ "type": "resize", "cols", "rows" }`; the server `{ "type": "ready", "shell", "os" }` (`shell` is a short label: `sh` for
 the default shell, else the first word of `cmd`), `{ "type": "stdout", "data" }`, `{ "type": "exit", "code" }` and
 `{ "type": "error", "message" }`. Closing the socket ends the exec. Hidden and protected containers, read-only mode, an
@@ -283,7 +283,7 @@ text of `GET /compose`).
 - Rules for the file: after `config --quiet`, `PUT .../compose` and every `up` run `<composeCommand> -p <name> -f <file> config --format json` and check each service like a container spec: `privileged`, `cap_add`, `devices`, `security_opt`, `network_mode`/`pid`/`ipc`/`userns_mode`/`cgroup` `host` need `allowPrivileged` (400 `service <s>: <field> needs the allowPrivileged setting`); `container:` modes and `volumes_from` containers are resolved like references (404 hidden/unknown, 409 protected) and `service:` modes are free; bind sources must be under `bindMounts` or the stack's own folder (400 `service <s>: bind mount <path> is outside the allowed folders`); volumes follow the volume rules above; `container_name` (or the default `<project>-<service>-1`) and labels must not match `hide`/`protect` (409 `service <s>: container <name> would be hidden or protected`). A refused write changes nothing; a refused `up` starts nothing and creates no operation (audited). `stop`, `start` and `down` still work.
 - Second review, compose: more fields need `allowPrivileged` (`device_cgroup_rules`, `uts: host`, `runtime`, `cgroup_parent`, `gpus`, `deploy.resources.reservations.devices`; a compose network named `host` or the host network's id is `network_mode`; a top-level volume with `driver_opts` or a driver other than `local`: 400 `volume <name>: driver options need the allowPrivileged setting`). Top-level `secrets` and `configs` with `file` are bind mounts (400 `secret <name>: file <path> is outside the allowed folders`, `config <name>: ...`). The stack's own folder is a bind root only when the file's real folder is exactly `<root>/<name>` and the host is `local`; a source is resolved with its real path on the server, must exist and stay under the folder (or `bindMounts`). `build`: the context and every `additional_contexts` path must be under the stack's own folder (400 `service <s>: build context <path> is outside the stack folder`; `service:` and `docker-image://` contexts are fine), and `build.ssh`, `build.secrets`, `build.entitlements`, `build.privileged`, `build.network: host` are 400 `service <s>: build.<field> is not allowed` (also with `allowPrivileged`). `volumes_from: container:<x>` is refused when `<x>` has a bind outside the allowed folders or any power the setting gates (400 `service <s>: volumes_from <x> needs the allowPrivileged setting`). Replicas: `<project>-<service>-<n>` for n up to `scale` or `deploy.replicas` (100 at most) are checked against hide and protect.
 - Third review, compose: the file is checked against the keys that are allowed (`compose_rules.py`): top level `name`, `services`, `networks`, `volumes`, `secrets`, `configs` (and inert `x-` extensions; anything else is 400 `<key> is not supported`), the service keys compose's `config` writes for ordinary services, the `build` keys (`cache_from`/`cache_to` only of the registry type) and the `networks`/`volumes` entry keys. Any other service key (`use_api_socket`, `provider`, `models`, `isolation`, `group_add`, future keys, a hook with `privileged: true` reported as `post_start`/`pre_stop`, `deploy.<unlisted>`) is 400 `service <s>: <key> needs the allowPrivileged setting`; `build.<key>` outside the list is 400 `service <s>: build.<key> is not allowed` (also with `allowPrivileged`); a network with `driver_opts` or a driver other than `bridge` is 400 `network <name>: driver options need the allowPrivileged setting`. A second `config --format json --no-env-resolution` (compose 2.24 or newer, else 409 `compose <version> is too old (2.24 or newer)`) keeps `env_file`, `label_file` and `build.dockerfile` as paths: each must resolve under the stack's own folder (400 `service <s>: <key> <path> is outside the stack folder`). The stack folder itself is never a bind source (400 `service <s>: bind mount <source> would expose the stack folder`) and no bind of the stack lies inside another read-write bind of it. A compose error in a 400 is its first line, 300 characters at most.
-- Fourth review, one resolution checked and run: the plugin runs `config --format json --no-env-resolution` once on the stack's file and checks the paths in it (`env_file`, `label_file`, `build.dockerfile`, build contexts); it then inlines what `up` would read again (each `label_file` merged into `labels` and removed, explicit labels win; the Dockerfile read through its real path, 1 MB at most, into `build.dockerfile_inline` with `dockerfile` removed; 400 `service <s>: build.dockerfile <path> is not a file of 1 MB or less`), writes that to a private file and runs `config --format json` on it (`--project-directory=<stack folder> --env-file=/dev/null`: it reads only the env files that were checked), runs every key check on that output and writes it to a second private file: `up` runs exactly that (`--project-name=<name> --file=<second file> --project-directory=<stack folder> --env-file=/dev/null up -d --remove-orphans`), so changing the compose file, `.env`, an env file, a label file, a Dockerfile or an included file after the check changes nothing. Verified with Docker Compose v5.7.1 (parse only): `env_file` paths in the private file are read and merged into `environment`, `labels` and `dockerfile_inline` survive, and the original files are not needed again. Files the plugin reads for a stack (Dockerfile, label files, env files) are opened with `O_NOFOLLOW`, checked on the open file (regular, 1 MB at most), their real path is checked again under the stack folder and against the open file's device and inode, and they are read from that open file. Text put into `dockerfile_inline` and `labels` has every `$` doubled (compose interpolates the private file again and prints the escaped form, which `up` reads once more, so the text arrives literal; verified with `docker compose config`); env files are copied into the private folder and `env_file` points at the copies. The private files live in `<dataDir>/plugin-data/docker/tmp/c-<random>` (0700; files 0600), never the system temporary folder (without a data folder: a fresh 0700 `qcli-docker-<random>` straight under it; a data-folder `tmp` that the server's user does not own is refused), and are removed afterwards.
+- Fourth review, one resolution checked and run: the plugin runs `config --format json --no-env-resolution` once on the stack's file and checks the paths in it (`env_file`, `label_file`, `build.dockerfile`, build contexts); it then inlines what `up` would read again (each `label_file` merged into `labels` and removed, explicit labels win; the Dockerfile read through its real path, 1 MB at most, into `build.dockerfile_inline` with `dockerfile` removed; 400 `service <s>: build.dockerfile <path> is not a file of 1 MB or less`), writes that to a private file and runs `config --format json` on it (`--project-directory=<stack folder> --env-file=/dev/null`: it reads only the env files that were checked), runs every key check on that output and writes it to a second private file: `up` runs exactly that (`--project-name=<name> --file=<second file> --project-directory=<stack folder> --env-file=/dev/null up -d --remove-orphans`), so changing the compose file, `.env`, an env file, a label file, a Dockerfile or an included file after the check changes nothing. Verified with Docker Compose v5.7.1 (parse only): `env_file` paths in the private file are read and merged into `environment`, `labels` and `dockerfile_inline` survive, and the original files are not needed again. Files the plugin reads for a stack (Dockerfile, label files, env files) are opened with `O_NOFOLLOW`, checked on the open file (regular, 1 MB at most), their real path is checked again under the stack folder and against the open file's device and inode, and they are read from that open file. Text put into `dockerfile_inline` and `labels` has every `$` doubled (compose interpolates the private file again and prints the escaped form, which `up` reads once more, so the text arrives literal; verified with `docker compose config`); env files are copied into the private folder and `env_file` points at the copies. The private files live in `<dataDir>/plugin-data/docker/tmp/c-<random>` (0700; files 0600), never the system temporary folder (without a data folder: a fresh 0700 `qd-docker-<random>` straight under it; a data-folder `tmp` that the server's user does not own is refused), and are removed afterwards.
 - Build contexts, `additional_contexts` and secret/config files must not lie inside a read-write bind source of the stack (400 `service <s>: build context <path> lies inside the read-write bind <outer>`, `secret <name>: file <path> lies inside the read-write bind <outer>`, `config <name>: ...`). Logging: without `allowPrivileged` only the drivers `json-file`, `local`, `journald` and `none` (400 `service <s>: logging driver <driver> needs the allowPrivileged setting`; a spec's `logDriver`: 400 `logDriver <driver> needs the allowPrivileged setting`; kept when the container already has it). Annotations starting `run.oci.` or `io.containerd.`: 400 `service <s>: annotation <key> needs the allowPrivileged setting`. An external compose network, or a spec network (by name or id), whose engine driver is not `bridge` or `overlay` (the built-in `none` excepted): 400 `network <name>: driver <driver> needs the allowPrivileged setting`. A `bindMounts` entry that covers the server's data folder is ignored and logged.
 - `POST .../up` is an operation of kind `stack-up` (`--project-name=<name> --file=<real path> up -d --remove-orphans`,
   `--pull always` with `pull`, in the file's folder, killed at `composeTimeoutSeconds`). `file` only serves a stack with no
@@ -304,7 +304,7 @@ text of `GET /compose`).
 - `up` and compose `down` are refused (409) when the stack has a protected container (`container <name> is protected`) or
   a hidden one (`stack <name> has containers this plugin may not change`). Changes are audited (`docker.stack.up`,
   `docker.stack.down`, `docker.stack.compose.write`, `docker.stack.compose.remove`; the content is not recorded).
-- The demo reads `QCLI_DOCKER_COMPOSE_ROOTS` (comma separated).
+- The demo reads `QD_DOCKER_COMPOSE_ROOTS` (comma separated).
 
 ## Stacks and registries
 
@@ -341,7 +341,7 @@ available (the `GET /compose` error: `the docker compose CLI was not found on th
 enabled for host <name>`), `stack <name> has no compose file under composeRoots` (no label file, no file in a root),
 `the compose file of stack <name> is outside the compose folders (composeRoots): <file>` (the label names a file the rule refuses),
 `stack <name> has a protected container`, `stack <name> has containers this plugin may not change` (a hidden one). `configFiles` and
-`composeFile` never name the plugin's private files: a label that points into the private folder (`<data dir>/tmp/...`, or `qcli-docker-*`
+`composeFile` never name the plugin's private files: a label that points into the private folder (`<data dir>/tmp/...`, or `qd-docker-*`
 under the system temporary folder, where an `up` ran) is reported as the stack's managed file or left out. The same holds for the `com.docker.compose.project.config_files` label in every Container shape (lists, details, a stack's containers) and in event attributes: the managed file, or no label.
 
 **Rules found in review**: a stack folder (directly under a root) that is the server's data folder or the plugin's, lies inside one, or
@@ -396,7 +396,7 @@ The structured provider has no remove or prune tool.
 ## Console page
 
 The page is the Console module `@qodalis/console-module-docker` (group Operations, `docker:read`, with an Overview card),
-embedded into the wheel by `scripts/copy_console.py` and served at `/qcli/modules/docker`; `set_console_dir(False)` leaves
+embedded into the wheel by `scripts/copy_console.py` and served at `/qd/modules/docker`; `set_console_dir(False)` leaves
 it out (as does a build without the module: the plugin works without the page).
 
 ## Engine client

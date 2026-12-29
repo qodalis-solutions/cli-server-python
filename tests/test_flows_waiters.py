@@ -8,11 +8,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from qodalis_cli_server_abstractions.events import CliEventPublishOptions, create_cli_event
-from qodalis_cli_flows.memory_store import MemoryFlowsStore
-from qodalis_cli_flows.subflow import SubflowService
-from qodalis_cli_flows.wait_for_event import EventWaiters
-from qodalis_cli.services.cli_event_bus import CliEventBus
+from qodalis_server_abstractions.events import QdEventPublishOptions, create_qd_event
+from qodalis_server_flows.memory_store import MemoryFlowsStore
+from qodalis_server_flows.subflow import SubflowService
+from qodalis_server_flows.wait_for_event import EventWaiters
+from qodalis_server.services.qd_event_bus import QdEventBus
 
 from .test_flows_store import at, flow, run, step
 
@@ -40,7 +40,7 @@ def wait_row(id_: str, type_: str, stored: dict | None = None, *, run_id: str = 
 
 
 def event_of(type_: str, data: dict | None = None, id_: str = "e1"):
-    return create_cli_event(type_, data or {}, None, CliEventPublishOptions(id=id_, source="x"))
+    return create_qd_event(type_, data or {}, None, QdEventPublishOptions(id=id_, source="x"))
 
 
 def waiters_for(store, signals: list, events=None) -> EventWaiters:
@@ -48,7 +48,7 @@ def waiters_for(store, signals: list, events=None) -> EventWaiters:
         async def signal(self, run_id, node_id, visit, result):
             signals.append((run_id, node_id, visit))
 
-    return EventWaiters(service=lambda: Service(), store=store, event_bus=CliEventBus(), clock=lambda: NOW, events=events)
+    return EventWaiters(service=lambda: Service(), store=store, event_bus=QdEventBus(), clock=lambda: NOW, events=events)
 
 
 @pytest.mark.asyncio
@@ -168,7 +168,7 @@ async def test_a_signal_that_fails_on_a_store_blip_keeps_the_wait_and_fails_the_
                 raise RuntimeError("store blip")
             return True
 
-    waiters = EventWaiters(service=lambda: Service(), store=store, event_bus=CliEventBus(), clock=lambda: NOW)
+    waiters = EventWaiters(service=lambda: Service(), store=store, event_bus=QdEventBus(), clock=lambda: NOW)
     with pytest.raises(RuntimeError, match="store blip"):
         await waiters._process([event_of("acme:go")])
     assert [w["id"] for w in await store.event_waits_of_types(["acme:go"])] == ["w1"]  # b was delivered and went; a stays for the redelivery
@@ -178,6 +178,6 @@ async def test_a_signal_that_fails_on_a_store_blip_keeps_the_wait_and_fails_the_
         async def signal(self, *a):
             return True
 
-    waiters2 = EventWaiters(service=lambda: Healthy(), store=store, event_bus=CliEventBus(), clock=lambda: NOW)
+    waiters2 = EventWaiters(service=lambda: Healthy(), store=store, event_bus=QdEventBus(), clock=lambda: NOW)
     await waiters2._process([event_of("acme:go")])
     assert await store.event_waits_of_types(["acme:go"]) == []

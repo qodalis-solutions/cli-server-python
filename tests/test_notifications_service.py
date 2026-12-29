@@ -11,17 +11,17 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from qodalis_cli import CliEventBus
-from qodalis_cli.notifications import (
-    CliNotificationService,
-    CliNotificationViewer,
+from qodalis_server import QdEventBus
+from qodalis_server.notifications import (
+    QdNotificationService,
+    QdNotificationViewer,
     flush_all_notification_services,
 )
-from qodalis_cli_server_abstractions import CLI_NOTIFICATION_CHANGED_EVENT
+from qodalis_server_abstractions import QD_NOTIFICATION_CHANGED_EVENT
 
 
-def viewer(user_id: str, permissions: tuple[str, ...] = ()) -> CliNotificationViewer:
-    return CliNotificationViewer(user_id, lambda p: "*" in permissions or p in permissions)
+def viewer(user_id: str, permissions: tuple[str, ...] = ()) -> QdNotificationViewer:
+    return QdNotificationViewer(user_id, lambda p: "*" in permissions or p in permissions)
 
 
 ALICE = viewer("alice", ("admin:access",))
@@ -45,11 +45,11 @@ class Clock:
 
 
 async def test_dedupes_by_key_identical_content_changes_nothing_changed_content_is_unread_again():
-    bus = CliEventBus()
+    bus = QdEventBus()
     events = []
-    bus.subscribe(CLI_NOTIFICATION_CHANGED_EVENT, events.append)
+    bus.subscribe(QD_NOTIFICATION_CHANGED_EVENT, events.append)
     clock = Clock("2026-11-26T10:00:00Z")
-    s = CliNotificationService(event_bus=lambda: bus, now=clock)
+    s = QdNotificationService(event_bus=lambda: bus, now=clock)
     first = s.notify(note("a"))
     assert first["key"] == "a" and first["kind"] == "test" and first["title"] == "Title a" and first["read"] is False
     assert re.fullmatch(r"n_[0-9a-f]{16}", first["id"])
@@ -80,7 +80,7 @@ async def _settle() -> None:
 
 
 def test_resolve_removes_a_key_and_resolve_missing_keeps_only_the_listed_keys_of_a_prefix():
-    s = CliNotificationService()
+    s = QdNotificationService()
     s.notify(note("update:a"))
     s.notify(note("update:b"))
     s.notify(note("other"))
@@ -93,7 +93,7 @@ def test_resolve_removes_a_key_and_resolve_missing_keeps_only_the_listed_keys_of
 
 
 def test_filters_by_required_permission_and_hidden_ones_cannot_be_read_dismissed_or_cleared():
-    s = CliNotificationService()
+    s = QdNotificationService()
     s.notify(note("public"))
     s.notify(note("admin", requiredPermission="admin:access"))
     assert sorted(n["key"] for n in s.list(ALICE)["items"]) == ["admin", "public"]
@@ -108,7 +108,7 @@ def test_filters_by_required_permission_and_hidden_ones_cannot_be_read_dismissed
 
 
 def test_keeps_the_read_state_per_user_read_all_and_dismiss_affect_only_that_user():
-    s = CliNotificationService()
+    s = QdNotificationService()
     a = s.notify(note("a"))
     s.notify(note("b"))
     s.mark_read(ALICE, a["id"])
@@ -128,7 +128,7 @@ def test_keeps_the_read_state_per_user_read_all_and_dismiss_affect_only_that_use
 
 
 def test_a_dismissed_notification_comes_back_when_its_content_changes():
-    s = CliNotificationService()
+    s = QdNotificationService()
     a = s.notify(note("a"))
     s.dismiss(ALICE, a["id"])
     assert s.list(ALICE)["items"] == []
@@ -144,7 +144,7 @@ def test_lists_newest_first_and_filters_by_severity_and_limit():
         clock.now += timedelta(seconds=1)
         return clock.now
 
-    s = CliNotificationService(now=tick)
+    s = QdNotificationService(now=tick)
     s.notify(note("a"))
     s.notify(note("b", severity="error"))
     s.notify(note("c"))
@@ -156,7 +156,7 @@ def test_lists_newest_first_and_filters_by_severity_and_limit():
 
 def test_persists_across_a_restart_read_and_dismissed_state_included(tmp_path):
     file = str(tmp_path / "data" / "notifications.json")
-    s1 = CliNotificationService(file=file)
+    s1 = QdNotificationService(file=file)
     a = s1.notify(note("a", requiredPermission="admin:access", link="/plugins", data={"n": 1}))
     b = s1.notify(note("b"))
     s1.mark_read(ALICE, a["id"])
@@ -167,20 +167,20 @@ def test_persists_across_a_restart_read_and_dismissed_state_included(tmp_path):
     assert saved["version"] == 1 and len(saved["items"]) == 2
     assert next(i for i in saved["items"] if i["key"] == "a")["readBy"] == ["alice"]
 
-    s2 = CliNotificationService(file=file)
+    s2 = QdNotificationService(file=file)
     item = next(n for n in s2.list(ALICE)["items"] if n["key"] == "a")
     assert (item["id"], item["read"], item["link"], item["data"]) == (a["id"], True, "/plugins", {"n": 1})
     assert s2.list(BOB)["items"] == []
     assert s2.resolve("a") is True
     s2.flush()
-    assert CliNotificationService(file=file).get("a") is None
+    assert QdNotificationService(file=file).get("a") is None
     # no temporary file left behind
     assert sorted(p.name for p in (tmp_path / "data").iterdir()) == ["notifications.json"]
 
 
 def test_caps_the_list_and_drops_notifications_30_days_after_their_last_change():
     clock = Clock("2026-11-01T00:00:00Z")
-    s = CliNotificationService(max_items=3, now=clock)
+    s = QdNotificationService(max_items=3, now=clock)
     for k in ("a", "b", "c", "d"):
         clock.now += timedelta(minutes=1)
         s.notify(note(k))
@@ -193,26 +193,26 @@ def test_caps_the_list_and_drops_notifications_30_days_after_their_last_change()
 
 def test_options_are_checked():
     with pytest.raises(ValueError, match="max_items"):
-        CliNotificationService(max_items=0)
+        QdNotificationService(max_items=0)
     with pytest.raises(ValueError, match="max_age_days"):
-        CliNotificationService(max_age_days=0)
+        QdNotificationService(max_age_days=0)
 
 
 def test_ignores_a_damaged_file_and_damaged_entries(tmp_path):
     bad = tmp_path / "bad.json"
     bad.write_text("{ not json")
-    assert CliNotificationService(file=str(bad)).list(ALICE)["items"] == []
+    assert QdNotificationService(file=str(bad)).list(ALICE)["items"] == []
     partial = tmp_path / "partial.json"
     now = datetime.now(timezone.utc).isoformat()
     partial.write_text(json.dumps({"version": 1, "items": [
         {"id": "n_1", "key": "ok", "kind": "k", "severity": "info", "title": "T", "message": "", "createdAt": now, "updatedAt": now},
         {"key": "broken"},
     ]}))
-    assert [n["key"] for n in CliNotificationService(file=str(partial)).list(ALICE)["items"]] == ["ok"]
+    assert [n["key"] for n in QdNotificationService(file=str(partial)).list(ALICE)["items"]] == ["ok"]
 
 
 def test_refuses_invalid_input():
-    s = CliNotificationService()
+    s = QdNotificationService()
     with pytest.raises(ValueError, match="key"):
         s.notify(note("bad key with spaces"))
     with pytest.raises(ValueError, match="kind"):
@@ -243,8 +243,8 @@ async def test_publishes_notification_changed_with_the_item_to_the_permission_or
 
     bus = bus_with_core_events()
     events = []
-    bus.subscribe(CLI_NOTIFICATION_CHANGED_EVENT, events.append)
-    s = CliNotificationService(event_bus=lambda: bus)
+    bus.subscribe(QD_NOTIFICATION_CHANGED_EVENT, events.append)
+    s = QdNotificationService(event_bus=lambda: bus)
     n = s.notify(note("a", requiredPermission="admin:access"))
     s.mark_read(ALICE, n["id"])
     s.resolve("a")
@@ -266,10 +266,10 @@ async def test_publishes_notification_changed_with_the_item_to_the_permission_or
 
 
 def test_publishes_from_synchronous_code_without_an_event_loop():
-    bus = CliEventBus()
+    bus = QdEventBus()
     events = []
-    bus.subscribe(CLI_NOTIFICATION_CHANGED_EVENT, events.append)
-    s = CliNotificationService(event_bus=lambda: bus)
+    bus.subscribe(QD_NOTIFICATION_CHANGED_EVENT, events.append)
+    s = QdNotificationService(event_bus=lambda: bus)
     s.notify(note("sync"))
     assert [e.data["action"] for e in events] == ["created"]
 
@@ -294,7 +294,7 @@ class Ticking:
 
 def test_keeps_the_newest_200_of_each_recipient_without_pushing_out_others_or_the_notices_for_everyone():
     clock = Ticking()
-    s = CliNotificationService(now=clock)
+    s = QdNotificationService(now=clock)
     s.notify(note("notice:1"))
     s.notify(note("notice:2"))
     for i in range(250):
@@ -315,7 +315,7 @@ def test_keeps_the_newest_200_of_each_recipient_without_pushing_out_others_or_th
 
 def test_keeps_500_addressed_to_everyone_separately_from_the_per_recipient_limit():
     clock = Ticking()
-    s = CliNotificationService(now=clock, max_items=5, max_items_per_user=2)
+    s = QdNotificationService(now=clock, max_items=5, max_items_per_user=2)
     for i in range(8):
         clock.tick()
         s.notify(note(f"e:{i}"))
@@ -324,7 +324,7 @@ def test_keeps_500_addressed_to_everyone_separately_from_the_per_recipient_limit
 
 
 def test_the_defaults_are_200_per_recipient_and_500_for_everyone():
-    s = CliNotificationService()
+    s = QdNotificationService()
     for i in range(520):
         s.notify(note(f"e:{i}"))
     assert len(s.list(ALICE)["items"]) == 500
@@ -335,7 +335,7 @@ def test_the_defaults_are_200_per_recipient_and_500_for_everyone():
 
 def test_a_notification_for_two_people_stays_while_one_of_them_still_keeps_it():
     clock = Ticking()
-    s = CliNotificationService(now=clock, max_items_per_user=1)
+    s = QdNotificationService(now=clock, max_items_per_user=1)
     s.notify(note("both", audienceUsers=["ann", "bob"]))
     clock.tick()
     s.notify(note("ann-only", **to("ann")))
@@ -345,9 +345,9 @@ def test_a_notification_for_two_people_stays_while_one_of_them_still_keeps_it():
 
 def test_the_limits_must_be_integers_of_at_least_one():
     with pytest.raises(ValueError):
-        CliNotificationService(max_items_per_user=0)
+        QdNotificationService(max_items_per_user=0)
     with pytest.raises(ValueError):
-        CliNotificationService(max_items_per_user=True)
+        QdNotificationService(max_items_per_user=True)
 
 
 # ---------------------------------------------------------------- saving
@@ -384,7 +384,7 @@ class FakeScheduler:
 def test_saves_250_ms_after_the_first_change_waiting_once_for_several_changes(tmp_path):
     file = str(tmp_path / "notifications.json")
     clock = FakeScheduler()
-    s = CliNotificationService(file=file, scheduler=clock)
+    s = QdNotificationService(file=file, scheduler=clock)
 
     def keys() -> list[str]:
         with open(file, encoding="utf-8") as f:
@@ -410,7 +410,7 @@ def test_saves_250_ms_after_the_first_change_waiting_once_for_several_changes(tm
 def test_flush_writes_at_once_and_cancels_the_pending_save_nothing_pending_writes_nothing(tmp_path):
     file = str(tmp_path / "notifications.json")
     clock = FakeScheduler()
-    s = CliNotificationService(file=file, scheduler=clock)
+    s = QdNotificationService(file=file, scheduler=clock)
     s.flush()
     assert not os.path.exists(file)
     s.notify(note("a"))
@@ -423,7 +423,7 @@ def test_flush_writes_at_once_and_cancels_the_pending_save_nothing_pending_write
 def test_the_default_wait_writes_off_the_call_and_never_keeps_the_process_alive(tmp_path):
     file = str(tmp_path / "notifications.json")
     before = threading.active_count()
-    s = CliNotificationService(file=file)
+    s = QdNotificationService(file=file)
     s.notify(note("a"))
     assert not os.path.exists(file)
     # Without a running loop the wait is a daemon timer thread
@@ -437,7 +437,7 @@ async def test_with_a_running_loop_the_save_waits_on_the_loop(tmp_path):
     import asyncio
 
     file = str(tmp_path / "notifications.json")
-    s = CliNotificationService(file=file)
+    s = QdNotificationService(file=file)
     s.notify(note("a"))
     assert not os.path.exists(file)
     await asyncio.sleep(0.4)
@@ -446,7 +446,7 @@ async def test_with_a_running_loop_the_save_waits_on_the_loop(tmp_path):
 
 def test_a_service_that_was_never_flushed_still_writes_when_the_process_exits(tmp_path):
     file = str(tmp_path / "notifications.json")
-    s = CliNotificationService(file=file, scheduler=FakeScheduler())
+    s = QdNotificationService(file=file, scheduler=FakeScheduler())
     s.notify(note("a"))
     assert not os.path.exists(file)
     flush_all_notification_services()
@@ -458,10 +458,10 @@ def test_a_service_that_was_never_flushed_still_writes_when_the_process_exits(tm
 def test_the_server_flushes_the_notifications_when_it_shuts_down(tmp_path):
     from fastapi.testclient import TestClient
 
-    from qodalis_cli import CliServerOptions, create_cli_server
+    from qodalis_server import QdServerOptions, create_qd_server
 
     file = str(tmp_path / "n" / "notifications.json")
-    cli = create_cli_server(CliServerOptions(data_dir=str(tmp_path / "data"), notifications={"file": file}))
+    cli = create_qd_server(QdServerOptions(data_dir=str(tmp_path / "data"), notifications={"file": file}))
     with TestClient(cli.app):
         cli.notifications.notify(note("a"))
         assert not os.path.exists(file)
