@@ -709,6 +709,107 @@ class CliSecrets:
     async def put(self, name: str, put: CliSecretPut) -> CliSecretInfo:
         return await self._write(lambda: self._put_now(name, put))
 
+    async def preview_put(self, key: str, put: CliSecretPut) -> dict[str, Any]:
+        """What a put would do, without doing it: ``{"action": create|update|same, "type", "fields"}`` (field names, never a value); raises what the put would raise."""
+        return await self._write(lambda: self._put_now(key, put, True))
+
+    async def put_many(self, items: list[tuple[str, CliSecretPut]]) -> list[CliSecretInfo]:
+        """Several puts as one: in order (a base before the environment values that need it); when one fails, the ones before it are put back as they were
+        (records, values and the store) and the error is raised."""
+
+        async def run() -> list[CliSecretInfo]:
+            done: list[tuple[str, Optional[CliSecretRecord], Optional[str]]] = []
+            out: list[CliSecretInfo] = []
+            try:
+                for key, put in items:
+                    before = self._records.get(key)
+                    before_value = self._values.get(key)
+                    out.append(await self._put_now(key, put))
+                    done.append((key, before, before_value))
+            except BaseException:
+                for key, before, before_value in reversed(done):
+                    try:
+                        await self._undo_put(key, before, before_value)
+                    except Exception as err:  # noqa: BLE001
+                        self._logger.warning(f"secrets: could not undo the write of {key}: {err}")
+                raise
+            return out
+
+        return await self._write(run)
+
+    async def _undo_put(self, key: str, before: Optional[CliSecretRecord], before_value: Optional[str]) -> None:
+        """Puts a record back as it was before a write that is being undone (a new one is deleted)."""
+        name = split_secret_key(key)["name"]
+        now = self._records.get(key)
+        if before is None:
+            await self._store.delete(key)
+            self._records.pop(key, None)
+            self._values.pop(key, None)
+        else:
+            await self._store.put(before, now.version if now is not None else 0)
+            self._records[key] = before
+            if before_value is not None:
+                self._values[key] = before_value
+        self._field_cache.pop(key, None)
+        self._reindex()
+        owner = before.owner if before is not None else (now.owner if now is not None else None)
+        managed = before.managed if before is not None else (now.managed if now is not None else False)
+        self._emit(name, "set" if before is not None else "deleted", owner, managed)
+        if self._publish is not None:
+            self._publish(name, "set" if before is not None else "deleted")
+
+    def export_items(self, paths: Optional[list[str]] = None, history: bool = False, visible: Optional[Callable[[CliSecretRecord], bool]] = None) -> dict[str, Any]:
+        """The records an export holds, with their values (the caller seals them at once and keeps nothing): managed secrets are left out, ``paths`` keep a
+        secret that is one of them or below one, ``visible`` the ones a caller may read; a record this server cannot open is counted in ``skipped``.
+        ``{"items": [...], "skipped": n}``; the items are plain dicts in the order of Node's export items."""
+        wanted_paths = [p for p in (re.sub(r"^/+|/+$", "", p) for p in (paths or [])) if p]
+
+        def wanted(name: str) -> bool:
+            return not wanted_paths or any(name == p or name.startswith(p + "/") for p in wanted_paths)
+
+        items: list[dict[str, Any]] = []
+        skipped = 0
+        records = [r for r in self._records.values() if not r.managed and wanted(r.name) and (visible(r) if visible is not None else True)]
+        records.sort(key=lambda r: (r.name, r.environment or ""))
+        for record in records:
+            sealed = self._values.get(_key_of(record))
+            type_ = record.type or "text"
+            fields = fields_of_sealed(type_, sealed) if sealed is not None else None
+            if fields is None:
+                skipped += 1
+                continue
+            item: dict[str, Any] = {"name": record.name}
+            if record.environment:
+                item["environment"] = record.environment
+            item["type"] = type_
+            item["fields"] = fields
+            if record.description:
+                item["description"] = record.description
+            item["owner"] = record.owner
+            if record.expires_at:
+                item["expiresAt"] = record.expires_at
+            if record.rotate_every_days:
+                item["rotateEveryDays"] = record.rotate_every_days
+            if record.on_expiry:
+                item["onExpiry"] = record.on_expiry
+            item.update({"version": record.version, "createdAt": record.created_at, "updatedAt": record.updated_at, "rotatedAt": record.rotated_at})
+            if history and record.history:
+                hist: list[dict[str, Any]] = []
+                for h in record.history:
+                    old = self._try_open(record, h)
+                    old_fields = fields_of_sealed(type_, old) if old is not None else None
+                    if old_fields is not None:
+                        entry: dict[str, Any] = {"version": h["version"], "fields": old_fields, "createdAt": h["createdAt"]}
+                        if h.get("createdBy"):
+                            entry["createdBy"] = h["createdBy"]
+                        if h.get("comment"):
+                            entry["comment"] = h["comment"]
+                        hist.append(entry)
+                if hist:
+                    item["history"] = hist
+            items.append(item)
+        return {"items": items, "skipped": skipped}
+
     async def put_with_change(self, name: str, put: CliSecretPut) -> tuple[CliSecretInfo, str]:
         """:meth:`put`, and what it did: ``created``, ``value`` (a new version), ``metadata``, ``both``, or ``none`` (nothing differed).  A caller decides what to
         audit from this and never from timestamps (two writes can share a millisecond)."""
@@ -749,7 +850,7 @@ class CliSecrets:
             raise SecretNoKeyError("the secrets vault is read-only: the master key was generated on this copy; set QCLI_SECRETS_KEY (the same on every copy)")
         return key
 
-    async def _put_now(self, key: str, put: CliSecretPut) -> CliSecretInfo:
+    async def _put_now(self, key: str, put: CliSecretPut, dry: bool = False) -> Any:
         parts = split_secret_key(key)
         name, environment = parts["name"], parts.get("environment")
         if not is_valid_secret_name(name):
@@ -810,6 +911,17 @@ class CliSecrets:
                 current = self._fields_of(key, type_, sealed)
             content = build_secret_content(type_, {"value": put.value} if type_ == "text" else put.fields, current)
         changed = content is not None and (existing is None or self._values.get(key) != content.sealed)
+        if dry:
+            if existing is not None and existing.managed:
+                raise SecretValueError(f"{name} is managed by the server", "managed")
+            dates = self._dates_of(put, existing)
+            meta_same = existing is not None and (
+                base_record is not None or put.description is None or put.description == (existing.description or "")
+            ) and dates["expires_at"] == existing.expires_at and dates["rotate_every_days"] == existing.rotate_every_days and dates["on_expiry"] == existing.on_expiry
+            return {
+                "action": "create" if existing is None else ("update" if changed or not meta_same else "same"), "type": type_,
+                "fields": list(content.field_names) if content is not None else list(existing.fields or []) if existing is not None else [],
+            }
         return await self._commit(key, existing, type_, managed, put, content if changed else None, base_record)
 
     def _fields_of(self, name: str, type_: str, sealed: str) -> Optional[dict[str, Any]]:

@@ -55,10 +55,40 @@ class TestTheShapesTheConsoleReads:
             assert a.call("get", "/live/db/key", "admin").status_code == 200
             assert a.call("post", "/folders/live/-/unknown", "admin", {}).status_code == 404
 
-    def test_get_environments_answers_current_and_known(self, tmp_path):
+    def test_get_environments_answers_current_and_known_the_empty_previews_answer_400(self, tmp_path):
         with served(tmp_path) as parts:
             a = Api(*parts)
             assert a.call("get", "/environments", "writer").json() == {"current": "dev", "known": ["dev", "staging", "prod"]}
+            assert a.call("post", "/import/preview", "writer", {}).status_code == 400
+            assert a.call("post", "/restore/preview", "admin", {}).status_code == 400
+
+    def test_restore_takes_the_text_of_the_file_as_content(self, tmp_path):
+        with served(tmp_path) as parts:
+            a = Api(*parts)
+            a.call("put", "/db", "admin", {"value": "db-secret-value-1"})
+            exported = a.call("post", "/export", "admin", {"passphrase": "correct horse battery staple"})
+            assert exported.status_code == 200
+            content = exported.text
+            a.call("delete", "/db", "admin")
+            preview = a.call("post", "/restore/preview", "admin", {"content": content, "passphrase": "correct horse battery staple"})
+            assert preview.status_code == 200
+            assert [(i["name"], i["action"]) for i in preview.json()["items"]] == [("db", "create")]
+            done = a.call("post", "/restore", "admin", {"content": content, "passphrase": "correct horse battery staple", "names": ["db"]})
+            assert done.json()["created"] == 1
+
+    def test_restore_says_the_history_of_a_file_is_not_restored_in_the_preview_and_the_result(self, tmp_path):
+        with served(tmp_path) as parts:
+            a = Api(*parts)
+            a.call("put", "/db", "admin", {"value": "db-secret-value-1"})
+            a.call("put", "/db", "admin", {"value": "db-secret-value-2"})
+            exported = a.call("post", "/export", "admin", {"passphrase": "correct horse battery staple", "history": True})
+            content = exported.text
+            a.call("delete", "/db", "admin")
+            body = {"content": content, "passphrase": "correct horse battery staple", "names": ["db"]}
+            assert a.call("post", "/restore/preview", "admin", body).json()["historyRestored"] is False
+            done = a.call("post", "/restore", "admin", body).json()
+            assert done["created"] == 1 and done["historyRestored"] is False
+            assert a.call("get", "/db/-/versions", "admin").json()["total"] == 1
 
     def test_the_choice_lists_plugins_and_tokens_exist_with_their_permissions_and_a_token_list_never_holds_the_token(self, tmp_path):
         with served(tmp_path) as parts:
