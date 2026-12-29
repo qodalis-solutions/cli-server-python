@@ -40,12 +40,16 @@ def test_a_hidden_secret_answers_not_found_on_every_sub_command(tmp_path):
     with rig(str(tmp_path), USERS) as (cli, c, t, audit):
         _prepare(cli, c, t)
         for line in (
-            "secrets set prod/db --value x-value-123456", "secrets rm prod/db", "secrets reveal prod/db --reason testing", "secrets versions prod/db",
+            "secrets rm prod/db", "secrets reveal prod/db --reason testing", "secrets versions prod/db",
             "secrets activity prod/db", "secrets access prod/db", "secrets rules prod/db", "secrets rotate prod/db --generate token", "secrets restore prod/db --version 1",
         ):
             res = run_command(c, cli, line, t["outsider"])
             assert res.status == 200 and res.exit_code == 1, line
             assert "no secret" in res.text or "not found" in res.text.lower(), (line, res.text)
+        # writing a name only the folders above can judge answers as a name that is not there does (re-review finding 2)
+        hidden = run_command(c, cli, "secrets set prod/db --value x-value-123456", t["outsider"])
+        missing = run_command(c, cli, "secrets set prod/not-there --value x-value-123456", t["outsider"])
+        assert (hidden.exit_code, hidden.text.replace("prod/db", "N")) == (missing.exit_code, missing.text.replace("prod/not-there", "N"))
         assert VALUE not in run_command(c, cli, "secrets list", t["other"]).text
         assert _json(run_command(c, cli, "secrets list --json", t["other"]))["total"] == 1
         folders = _json(run_command(c, cli, "secrets folders --json", t["other"]))

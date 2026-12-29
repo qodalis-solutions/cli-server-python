@@ -92,7 +92,8 @@ class TestTheVaultWithRules:
     async def test_without_a_right_the_view_answers_not_found_read_or_forbidden_write_reveal_delete_and_changes_nothing(self, tmp_path):
         s = await seeded(str(tmp_path))
         for_bob, for_ann = s.for_caller(BOB), s.for_caller(ANN)
-        assert await code_of(for_bob.put("prod/db", CliSecretPut(value="changed-by-bob-1"))) == "not_found"
+        # a secret that bob may not read is judged like a name that is not there: the folders above it refuse him, as they refuse a new name (re-review finding 2)
+        assert await code_of(for_bob.put("prod/db", CliSecretPut(value="changed-by-bob-1"))) == "forbidden"
         assert await code_of(for_ann.put("prod/db", CliSecretPut(value="changed-by-ann-1"))) == "forbidden"
         assert await code_of(for_ann.delete("prod/db")) == "forbidden"
         assert await code_of(for_ann.get("prod/db")) == "forbidden"

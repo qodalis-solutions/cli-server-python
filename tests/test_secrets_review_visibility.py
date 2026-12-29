@@ -101,11 +101,13 @@ class TestAHiddenSecretAndAMissingOneAnswerAlike:
         assert '"path": "prod"' not in json.dumps(access.json()["rules"]) and '"path":"prod"' not in json.dumps(access.json()["rules"])
         assert "prod" in q("prod/inner/s", "admin").json()["effective"]
 
-    def test_import_preview_a_name_the_caller_may_create_reads_create_whether_or_not_a_hidden_secret_has_it(self, r):
+    def test_import_preview_a_name_the_caller_may_create_reads_create_a_hidden_secret_that_has_the_name_reads_what_the_apply_step_does_a_refusal(self, r):
         preview = lambda name: r.call("post", "/import/preview", "writer", {"format": "json", "content": json.dumps({name: "imported-value-12"}), "folder": "prod", "keepNames": True})  # noqa: E731
         hidden = preview("locked").json()["items"][0]
         missing = preview("fresh").json()["items"][0]
-        assert (hidden["action"], hidden.get("reason")) == (missing["action"], missing.get("reason"))
+        # The preview and the apply step use one decision: a row the apply step refuses is not previewed as ``create`` (a holder of ``write`` on the folder learns the name is taken; accepted)
+        assert (missing["action"], missing.get("reason")) == ("create", None)
+        assert (hidden["action"], hidden.get("reason")) == ("invalid", "you may not write here")
         rows = r.call("post", "/import/preview", "reader", {"format": "json", "content": json.dumps({"db": "imported-value-12", "fresh": "imported-value-13"}), "folder": "prod", "keepNames": True})
         assert [[x["action"], x.get("reason")] for x in rows.json()["items"]] == [["invalid", "you may not write here"], ["invalid", "you may not write here"]]
 
