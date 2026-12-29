@@ -77,9 +77,10 @@ def plain(name: str, type_: str, settings: dict[str, Any]) -> dict[str, Any]:
 
 
 def seed(dir_: str, connections: dict[str, Any] | None = None, settings: dict[str, dict[str, Any]] | None = None, existing: list[str] | None = None) -> None:
-    """``existing``: the plugins that ran before this version: their data folders exist (an empty setting of theirs becomes an explicit value)."""
+    """``existing``: the server existed before connections (no era marker yet): an empty setting of every plugin becomes an explicit value.  Without it the
+    era marker is recorded: the plugins are new."""
     if connections is not None:
-        upgraded = connections.get("upgraded", [])
+        upgraded = connections.get("upgraded", [] if existing else ["format:2", "era:2026-12-29T00:00:00.000Z"])
         with open(file(dir_, "connections.json"), "w", encoding="utf-8") as f:
             json.dump({"format": 1, "items": connections["items"], "defaults": connections.get("defaults", {}), "upgraded": upgraded}, f)
     for id_ in existing or []:

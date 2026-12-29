@@ -65,7 +65,8 @@ async def upgrade_plugin_settings(
     secrets: Optional[Any] = None,
     existed: bool = True,
 ) -> bool:
-    """Returns ``False`` when the step failed (the next start tries again).  ``existed``: whether the plugin ran before this version (its data folder existed).  A plugin that did keeps what it used: an empty connection setting becomes an explicit value.  A plugin installed later has
+    """Returns ``False`` when the step failed (the next start tries again).  ``existed``: whether the plugin ran before this version (decided for the whole
+    server, see ``decide_era``).  A plugin that did keeps what it used: an empty connection setting becomes an explicit value.  A plugin installed later has
     nothing to keep: an empty setting means the default of its kind, as designed."""
     code = dict(code_options or {})
     synthetic = False
@@ -100,11 +101,7 @@ async def upgrade_plugin_settings(
         def stored_of(section: str, key: Optional[str]) -> str:
             return _str(raw.get(section, {}).get(key)) if key else ""
 
-        # A data folder says the plugin ran before; so does a value stored under one of its old keys (a folder that was removed, a copy of the settings)
-        old_keys_of_all = {k for _s, _set, lg in decls for k in (lg.get("from"), lg.get("typeFrom"), lg.get("nameFrom"), *(lg.get("extra") or {}).keys()) if k}
-        if legacy_source:
-            old_keys_of_all |= {k for k in (legacy_source.get("nameFrom"), legacy_source.get("descriptionFrom"), *(legacy_source.get("options") or {}).keys()) if k}
-        ran = existed or any(k in old_keys_of_all and v not in ("", None) for values in raw.values() for k, v in values.items())
+        ran = existed
 
         items: list[_Item] = []
         for section, setting, legacy in decls:

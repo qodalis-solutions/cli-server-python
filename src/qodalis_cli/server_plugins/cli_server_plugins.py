@@ -155,6 +155,8 @@ class CliServerPlugins:
 
     def __init__(self, data_dir: str = DEFAULT_DATA_DIR, options: Any = None) -> None:
         self.data_dir = os.path.abspath(data_dir)
+        #: The server's data folder held more than the feature's files before this start (see ``server_existed_before``).
+        self._server_existed = server_existed_before(self.data_dir)
         #: An upgrade of a plugin's connection settings failed in this start: the next start tries again, and no default is chosen before every plugin
         #: holds its explicit value.
         self._upgrade_failed = False
@@ -579,8 +581,6 @@ class CliServerPlugins:
             **_installed_fields(fields),
         ))
         data_dir = os.path.join(self.data_dir, "plugin-data", re.sub(r"[^A-Za-z0-9._-]", "-", candidate.name))
-        # A data folder that already exists says the plugin ran before this start: its upgrade keeps what it used (a plugin installed later has none)
-        existed = os.path.isdir(data_dir)
         os.makedirs(data_dir, exist_ok=True)
         options = candidate.options
         missing: list[list[str]] = []
@@ -611,6 +611,9 @@ class CliServerPlugins:
             # The per-plugin upgrade of old connection settings: only for a version that declares it, once the connections service exists
             connections = getattr(host.builder, "connections", None)
             if connections is not None and (legacy_source or legacy_connection_settings(provider_sections)):
+                # Decided once for the whole server: before the feature (every plugin of this start keeps what it used) or fresh / a plugin installed later
+                decide = getattr(connections, "decide_era", None)
+                existed = decide(self._server_existed) if callable(decide) else True
                 upgraded = await upgrade_plugin_settings(
                     existed=existed, plugin_id=candidate.name, provider=provider, sections=provider_sections, legacy_source=legacy_source, code_options=options,
                     connections=connections,
@@ -838,6 +841,19 @@ def _is_config_value(value: Any) -> bool:
     if isinstance(value, dict):
         return all(isinstance(k, str) and _is_config_value(v) for k, v in value.items())
     return False
+
+
+#: What the connections and secrets features write into the data folder: it does not tell that the server existed before them.
+_FEATURE_FILES = frozenset({"connections.json", "secrets.json", "secrets.key", "secrets-usage.json"})
+
+
+def server_existed_before(data_dir: str) -> bool:
+    """Whether the server existed before the connections feature: its data folder holds a file or folder other than what the feature itself writes.  A
+    folder that does not exist or is empty is a fresh server.  Taken before the start writes anything."""
+    try:
+        return any(name not in _FEATURE_FILES for name in os.listdir(data_dir))
+    except OSError:
+        return False
 
 
 def with_code_defaults(sections: list[Any], options: dict[str, Any]) -> list[Any]:

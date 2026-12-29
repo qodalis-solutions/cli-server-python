@@ -47,6 +47,8 @@ _RESERVED_NAMES = {"none", "default"}
 UPGRADE_FORMAT = "format:2"
 #: Recorded once the defaults were chosen after the upgrade of every plugin (a start that stopped before it chooses them again).
 UPGRADE_SETTLED = "settled"
+#: ``era:<ISO time>``: the connections era began (the one global marker, written once).  From then on a plugin without an upgrade record is new.
+UPGRADE_ERA = "era:"
 _TYPE_ID = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,63}\Z")
 
 
@@ -112,8 +114,11 @@ class CliConnections(ICliConnections):
         self._defaults: dict[str, str] = {}
         self._upgraded: list[str] = []
         self._settled = False
-        #: Settled with nothing stored: not written yet (a server with no connections creates no file), the first connection or upgraded plugin writes it.
-        self._settled_pending = False
+        #: Something to record is not written yet (a server with no connections creates no file): the first connection or upgraded plugin writes it.
+        self._record_pending = False
+        self._era_since: Optional[str] = None
+        self._era_persisted = False
+        self._era_decided: Optional[bool] = None
         self._externals: dict[str, _External] = {}
         self._code_defaults: dict[str, str] = {}
         self._types: dict[str, CliConnectionTypeDescriptor] = {t.id: t for t in builtin_connection_types()}
@@ -159,8 +164,12 @@ class CliConnections(ICliConnections):
         self._stored = {r.name: r for r in doc.items}
         self._defaults = doc.defaults
         formatted = UPGRADE_FORMAT in doc.upgraded
-        self._upgraded = [i for i in doc.upgraded if i != UPGRADE_FORMAT and i != UPGRADE_SETTLED] if formatted else []
+        self._upgraded = [i for i in doc.upgraded if i != UPGRADE_FORMAT and i != UPGRADE_SETTLED and not i.startswith(UPGRADE_ERA)] if formatted else []
         self._settled = formatted and UPGRADE_SETTLED in doc.upgraded
+        era = next((i for i in doc.upgraded if i.startswith(UPGRADE_ERA)), None) if formatted else None
+        if era is not None:
+            self._era_since = era[len(UPGRADE_ERA):]
+            self._era_persisted = True
         if not notify:
             return
         for name, record in self._stored.items():
@@ -442,9 +451,8 @@ class CliConnections(ICliConnections):
             if id in self._upgraded:
                 return
             nxt = [*self._upgraded, id]
-            await self._store.put_upgraded(self._upgraded_record(nxt, self._settled))
+            await self._write_record(nxt)
             self._upgraded = nxt
-            self._settled_pending = False
 
         await self._write(run)
 
@@ -452,43 +460,72 @@ class CliConnections(ICliConnections):
         """True once the upgrade of every plugin of a start has finished and the defaults were chosen (``settle_upgrade``); recorded with the upgraded plugins."""
         return self._settled
 
+    def decide_era(self, server_existed: bool) -> bool:
+        """Whether the plugins loading in this start predate connections, decided once for the whole server.  ``server_existed`` is the snapshot of the data
+        folder taken before the start wrote anything.  With the era marker recorded, a plugin without an upgrade record was installed after the feature (new).
+        Without it: a fresh server begins its era now (the marker goes out with the first write; every plugin is new), a server that existed before the feature
+        is in its first start with the feature: every plugin of it keeps what it used, and the marker is written after ``settle_upgrade``."""
+        if self._era_decided is not None:
+            return self._era_decided
+        if self._era_since is not None:
+            self._era_decided = False
+        elif not server_existed:
+            self._era_since = datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+            self._era_decided = False
+        else:
+            self._era_decided = True
+        return self._era_decided
+
+    def era(self) -> Optional[dict[str, str]]:
+        """The time the connections era began, once recorded or decided."""
+        return None if self._era_since is None else {"since": self._era_since}
+
     async def settle_upgrade(self) -> None:
         """The end of the upgrade of every plugin of a start: every kind that has stored connections and no default gets the first created one as its default.
         The upgrade made its connections without promoting them (see ``create``), so no plugin that was still waiting for its upgrade could resolve to one;
-        every plugin that existed holds an explicit value by now, the default only serves plugins installed later.  Recorded: it runs once."""
+        every plugin that existed holds an explicit value by now, the default only serves plugins installed later.  Recorded: it runs once.  On a server that
+        existed before the feature this is also where the era marker is written."""
         async def run() -> None:
-            if self._settled:
+            if self._settled and self._era_persisted and not self._record_pending:
                 return
-            if not self._stored:
-                # Nothing to choose a default for: a server that has no connections writes no file for it
-                self._settled = True
-                self._settled_pending = True
-                return
-            nxt = dict(self._defaults)
+            first = not self._settled
             promoted: list[str] = []
-            first_of_kind: dict[str, CliStoredConnection] = {}
-            for rec in sorted(self._stored.values(), key=lambda r: (r.created_at, r.name)):
-                first_of_kind.setdefault(rec.kind, rec)
-            for kind, rec in first_of_kind.items():
-                if self._default_name(kind) or kind in self._code_defaults:
-                    continue
-                nxt[kind] = rec.name
-                promoted.append(rec.name)
-            if promoted:
-                await self._store.put_defaults(nxt)
-                self._defaults = nxt
-            await self._store.put_upgraded(self._upgraded_record(self._upgraded, True))
+            if first and self._stored:
+                nxt = dict(self._defaults)
+                first_of_kind: dict[str, CliStoredConnection] = {}
+                for rec in sorted(self._stored.values(), key=lambda r: (r.created_at, r.name)):
+                    first_of_kind.setdefault(rec.kind, rec)
+                for kind, rec in first_of_kind.items():
+                    if self._default_name(kind) or kind in self._code_defaults:
+                        continue
+                    nxt[kind] = rec.name
+                    promoted.append(rec.name)
+                if promoted:
+                    await self._store.put_defaults(nxt)
+                    self._defaults = nxt
             self._settled = True
-            self._settled_pending = False
+            if self._era_decided is True and self._era_since is None:
+                self._era_since = datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+            # A server with nothing to record writes no file (a data folder that does not exist stays missing), unless the server existed before
+            must_write = self._era_decided is True or bool(self._stored) or (
+                self._era_since is not None and not self._era_persisted and bool(self._data_dir) and os.path.isdir(self._data_dir))
+            if must_write:
+                await self._write_record(self._upgraded)
+            else:
+                self._record_pending = True
             for name in promoted:
                 self._changed(name, "default")
 
         await self._write(run)
 
-    @staticmethod
-    def _upgraded_record(ids: list[str], settled: bool) -> list[str]:
-        """What the store keeps of the upgrade: the format, whether the defaults were chosen, the upgraded plugins."""
-        return [UPGRADE_FORMAT, *([UPGRADE_SETTLED] if settled else []), *ids]
+    def _upgraded_record(self, ids: list[str]) -> list[str]:
+        """What the store keeps of the upgrade: the format, the era marker, whether the defaults were chosen, the upgraded plugins."""
+        return [UPGRADE_FORMAT, *([UPGRADE_ERA + self._era_since] if self._era_since is not None else []), *([UPGRADE_SETTLED] if self._settled else []), *ids]
+
+    async def _write_record(self, ids: list[str]) -> None:
+        await self._store.put_upgraded(self._upgraded_record(ids))
+        self._era_persisted = self._era_since is not None
+        self._record_pending = False
 
     # --- writes -------------------------------------------------------------------------------------------------------------------------------------
 
@@ -624,9 +661,8 @@ class CliConnections(ICliConnections):
                     raise CliConnectionError("exists", f"there is already a connection {input.name}") from err
                 raise
             self._stored[record.name] = record
-            if self._settled_pending:
-                await self._store.put_upgraded(self._upgraded_record(self._upgraded, True))
-                self._settled_pending = False
+            if self._record_pending:
+                await self._write_record(self._upgraded)
             # resolving makes the folder of a relative sqlite file
             self._resolve_record(record.name)
             default_change = False if (promote is False and not self._settled) else await self._default_after_create(record, input.default is True)
