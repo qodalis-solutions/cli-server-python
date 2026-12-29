@@ -334,3 +334,47 @@ class TestAPluginCreatesItsOwnSecretsOnlyWhereTheRulesLetIt:
         assert call(lambda: err(vault.scoped("weather").set("free/x", "weather-value-12"))) is None
         assert r.sec("post", "/-/mounts", "adm", {"id": "v", "path": "vault/v", "backend": "fake", "settings": {"address": "https://vault.example", "token": TOKEN}}).status_code == 201
         assert call(lambda: err(vault.scoped("weather").set("vault/v/new", "weather-value-12"))) == "scope"
+
+
+class TestTheFieldDataSaysWhichFieldsCountAsTheAddress:
+    """``endpoint: true`` rides in the data of every form field that the fixture marks (omitted when false, after ``group`` / ``visibleWhen``)."""
+
+    def test_the_connection_types_route_emits_the_fixtures_endpoint_fields(self, r):
+        types = r.con("get", "/types", "adm")
+        assert types.status_code == 200
+        body = types.json()
+        got = {t["id"]: [f["key"] for f in t["fields"] if f.get("endpoint")] for t in body}
+        assert got == REF["connectionEndpointFields"]
+        for t in body:
+            for f in t["fields"]:
+                assert f.get("endpoint", True) is True, (t["id"], f["key"])
+
+    def test_the_backends_route_emits_the_fixtures_endpoint_fields(self, tmp_path):
+        from qodalis_cli_secrets_aws import aws_secrets_backend
+        from qodalis_cli_secrets_azure import azure_key_vault_backend
+        from qodalis_cli_secrets_hashicorp import hashicorp_vault_backend
+
+        with rig(str(tmp_path), USERS) as (cli, client, tokens, _audit):
+            for backend in (hashicorp_vault_backend(), aws_secrets_backend(), azure_key_vault_backend()):
+                cli.builder.add_secret_backend(backend)
+            res = client.get(f"{V1}/secrets/-/backends", headers=bearer(tokens["adm"]))
+            assert res.status_code == 200
+            got = {b["id"]: [f["key"] for f in b["fields"] if f.get("endpoint")] for b in res.json()}
+            assert got == REF["backendEndpointFields"]
+            for b in res.json():
+                for f in b["fields"]:
+                    assert f.get("endpoint", True) is True, (b["id"], f["key"])
+
+    def test_the_key_comes_after_group_and_visible_when(self):
+        from qodalis_cli.connections.connections_controller import field_data
+        from qodalis_cli_server_abstractions.config import CliConfigSettingDefinition
+
+        f = CliConfigSettingDefinition(key="host", type="string", group="g", endpoint=True)
+        assert list(field_data(f))[-2:] == ["group", "endpoint"]
+
+    def test_a_setting_definition_carries_it_the_same_way_for_the_source_types(self):
+        from qodalis_cli_server_abstractions.config import CliConfigSettingDefinition
+        from qodalis_cli_server_abstractions.config.stored_config_provider import cli_config_setting_data
+
+        assert cli_config_setting_data(CliConfigSettingDefinition(key="host", type="string", endpoint=True))["endpoint"] is True
+        assert "endpoint" not in cli_config_setting_data(CliConfigSettingDefinition(key="host", type="string"))
