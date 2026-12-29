@@ -73,8 +73,11 @@ class TestExportAndRestoreThroughTheApi:
             assert res.headers["cache-control"] == "no-store"
             assert res.headers["x-qcli-secrets-count"] == "4"
             text = res.text
-            for v in ["db-password-2", "api-key-value-1", "api-key-prod-1", "notes-value-123", "ann"]:
+            # The file is base64 of random bytes: a short bare value ("ann", the username) is found in it by chance about once in 400 files, so the values
+            # are looked for in the quoted forms a plaintext JSON would hold (quotes are not in the base64 alphabet), and the file is only its four parts
+            for v in ['"db-password-2"', '"api-key-value-1"', '"api-key-prod-1"', '"notes-value-123"', '"ann"', "db-password-2", "api-key-value-1", "api-key-prod-1", "notes-value-123"]:
                 assert v not in text
+            assert list(json.loads(text)) == ["format", "kdf", "iv", "data"]
             plain = json.loads(await open_export_file(text, PASS))
             assert plain["format"] == 1
             assert sorted((i["name"], i.get("environment") or "") for i in plain["items"]) == [("api-key", ""), ("api-key", "prod"), ("docs/notes", ""), ("prod/db", "")]
