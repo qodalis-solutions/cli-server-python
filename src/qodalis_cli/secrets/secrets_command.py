@@ -51,6 +51,7 @@ from .secrets_controller import (
     CliSecretsApiOptions,
     _list_item,
     secret_audit_entry,
+    secret_of_audit,
 )
 from .secret_transfer import SECRET_EXPORT_MIN_PASSPHRASE, SecretExportFileError, open_export_file, seal_export_file
 from .secrets_transfer import TransferPlan, TransferRequestError, apply_transfer, build_import, build_restore, count_rows, items_of_export
@@ -707,7 +708,7 @@ class SecretsActivityProcessor(_SecretsProcessor):
         if kind != "usage" and options.audit_entries is not None:
             for e in await options.audit_entries(name):
                 details = str(getattr(e, "details", None) or "")
-                if details != name and not details.startswith((f"{name} ", f"{name}#", f"{name}:")):
+                if secret_of_audit(e) != name:
                     continue
                 stamp = getattr(e, "timestamp", None)
                 items.append({
