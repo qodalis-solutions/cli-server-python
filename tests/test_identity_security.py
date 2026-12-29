@@ -298,7 +298,7 @@ class TestCookieCompatibilityWithNode:
     SECRET = "vector-secret-ü"
     KEY_HEX = "2393b523697703858e7b36f8286ecade3303c5d98fb6acb557d4737e2e74b733"
     PAYLOAD = dict(state="S" * 43, verifier="V" * 43, provider="github", return_to="/qd/admin/account?tab=é#x", mode="link", user_id="user-1", exp=1798061046603)
-    #: ``PAYLOAD`` sealed with a fixed iv (3.1.0 regenerated these under the new key info and cookie name; the Node server's test holds the pair it seals).
+    #: ``PAYLOAD`` sealed with a fixed iv by Node's crypto (``cookie.ts``, key info ``qd-identity-cookie-v1``): the bytes this server seals too.
     FROM_NODE = "v1.DA0ODxAREhMUFRYX0BGSnhmUQwpl7L3kWLKjzoI-pdFeEiXrYqq711kfdlxEabcGBSA3Rv0bZvEVdn-FHXBl-OyU6NxNxtH5VTHKfwYpKMbpKK2PSOvmvbDECvBUzz7Zf7RIugcRNbe2ej9YQZnfXtctid6GLWpXfIzMSL3Hd_g0X6HuoscuRuttPK6SXZcJaulEP6y5h5K_7KAwOOQ7K3RQiZ_SEUK7wb3I0oddH7Kl4XpzlpIrwd4e0od1xW9nL3eZnycFIfPvmu18lSoSw5cDEF0vxBaxlg33EldcvqGYl7HjBZ-Y5I71tOwiY2X6euoaVoLaVxBjrbvP"
     #: Node, a second vector (no ``userId``).
     FROM_NODE_SIGNIN = "v1.GBkaGxwdHh8gISIjBRrXeSD94xB2qnkmwxLaju-J5PwXcA2jZ_6df6edN6FK8OOqekhsF7eJov-2Ldyq-LKlhu9NmOS8sj3PZ6NJG4GPCBfDdIIDFjDUlWpUUanaEixjDjx-p0U4vWr9DBDMS7mB82HB4z8I4I1rnQuDcU4EN5E"

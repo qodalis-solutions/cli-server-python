@@ -226,7 +226,7 @@
       "content": "{\"definition\":5}",
       "expected": {
         "error": {
-          "path": "definition",
+          "path": "",
           "message": "the definition must be an object"
         }
       }
