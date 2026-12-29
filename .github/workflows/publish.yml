@@ -36,7 +36,7 @@ jobs:
           pip install ./plugins/audit
           pip install ./plugins/users
           pip install ./plugins/identity ./plugins/identity-github
-          pip install ./plugins/secrets-hashicorp
+          pip install ./plugins/secrets-hashicorp ./plugins/secrets-aws ./plugins/secrets-azure
           pip install ./plugins/admin
           pip install ./plugins/public-api
           pip install ./plugins/docs
@@ -401,6 +401,30 @@ jobs:
         with:
           password: ${{ secrets.PYPI_TOKEN }}
           packages-dir: dist-plugin-secrets-hashicorp/
+          skip-existing: true
+          verbose: true
+          attestations: false
+
+      - name: Build secrets-aws plugin
+        run: python -m build plugins/secrets-aws/ --outdir dist-plugin-secrets-aws/
+
+      - name: Publish secrets-aws plugin to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          password: ${{ secrets.PYPI_TOKEN }}
+          packages-dir: dist-plugin-secrets-aws/
+          skip-existing: true
+          verbose: true
+          attestations: false
+
+      - name: Build secrets-azure plugin
+        run: python -m build plugins/secrets-azure/ --outdir dist-plugin-secrets-azure/
+
+      - name: Publish secrets-azure plugin to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          password: ${{ secrets.PYPI_TOKEN }}
+          packages-dir: dist-plugin-secrets-azure/
           skip-existing: true
           verbose: true
           attestations: false
