@@ -924,12 +924,13 @@ def create_secrets_router(options: CliSecretsApiOptions) -> APIRouter:
                     person = person_of(request)
                     if any(f["path"] == path for f in secrets.folder_records()) and not secrets.permit_folder(path, person, "read").allowed:
                         return _bad(f"no folder {path}", "not_found", 404)
-                    rules_change = "rules" in body or "inherit" in body
+                    # ``rules: null`` is no change, here and in what is written below
+                    rules_change = body.get("rules") is not None or "inherit" in body
                     allowed = secrets.explicitly_granted(path, person, "admin", True) if rules_change else secrets.permit_folder(path, person, "write").allowed
                     if not allowed:
                         return _bad("changing the rules of a folder needs secrets:admin or the admin right on it" if rules_change else f"you may not change the folder {path}", "forbidden", 403)
                     known = any(f["path"] == path for f in secrets.folders())
-                    await secrets.put_folder(path, {k: body[k] for k in ("description", "rules", "inherit") if k in body})
+                    await secrets.put_folder(path, {k: body[k] for k in ("description", "rules", "inherit") if k in body and not (k == "rules" and body[k] is None)})
                     await audit(request, "secrets.folder.put", f"{path} (rules)" if rules_change else path)
                     return respond(await folder_detail(request, path), 200 if known else 201)
                 if method == "DELETE":

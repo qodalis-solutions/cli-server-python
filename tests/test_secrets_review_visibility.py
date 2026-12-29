@@ -202,3 +202,11 @@ class TestANameWithAtIsNoReference:
         assert vault.scoped("weather").resolve_sync("secret://app/key@prod") is None
         assert vault.resolve_sync("secret://app/key@prod") is None
 
+
+
+class TestAFolderBodyWithRulesNullChangesNoRules:
+    def test_is_judged_like_a_body_without_rules_a_writer_may_change_the_description_and_the_rules_stay(self, r):
+        put = r.call("put", "/-/folders/prod", "writer", {"description": "Production", "rules": None})
+        assert put.status_code == 200, put.text
+        assert len(next(f for f in r.cli.builder.secrets.folder_records() if f["path"] == "prod")["rules"]) == 3
+        assert r.call("put", "/-/folders/prod", "writer", {"rules": []}).status_code == 403

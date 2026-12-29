@@ -39,7 +39,8 @@ def aws_setting_definitions() -> list[CliConfigSettingDefinition]:
     D = CliConfigSettingDefinition
     settings = [
         D(key="region", label="Region", description="The AWS region of the secrets (eu-north-1)", type="string", default="", validation={"required": True, "max": 40}),
-        D(key="accessKeyId", label="Access key id", description="The access key of an IAM user or role. Empty: the environment variables AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY of the server", type="string", default="", validation={"max": 128}),
+        D(key="accessKeyId", label="Access key id", description="The access key of an IAM user or role. Leave it empty only with \"Use the server's AWS credentials\"", type="string", default="", validation={"max": 128}),
+        D(key="useServerCredentials", label="Use the server's AWS credentials", description="Sign with the credentials the server itself runs with (the environment variables AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY), so this mount can reach everything the server's account can. Off: the keys above are required", type="boolean", default=False),
         D(key="secretAccessKey", label="Secret access key", description="Its secret. Kept as a managed secret, never returned", type="secret", default=None),
         D(key="sessionToken", label="Session token", description="The token of temporary credentials (STS). Kept as a managed secret, never returned", type="secret", default=None),
         D(key="namePrefix", label="Name prefix", description="Only the secrets whose name starts with this appear, and the prefix is dropped from the names (prod/)", type="string", default="", validation={"max": 200}),
@@ -140,12 +141,14 @@ def _config_of(settings: Mapping[str, Any], env: Mapping[str, Optional[str]]) ->
         raise ValueError("region is required")
     if not re.fullmatch(r"[a-z]{2}(-[a-z]+)+-\d", region):
         raise ValueError("region is not an AWS region (eu-north-1)")
-    access_key = _text(settings, "accessKeyId") or (env.get("AWS_ACCESS_KEY_ID") or "").strip()
-    secret_key = _text(settings, "secretAccessKey") if _text(settings, "accessKeyId") else (_text(settings, "secretAccessKey") or (env.get("AWS_SECRET_ACCESS_KEY") or "").strip())
+    # The server's own credentials are used only when the form says so: empty keys never fall back to them silently
+    use_server = settings.get("useServerCredentials") is True and not _text(settings, "accessKeyId")
+    access_key = _text(settings, "accessKeyId") or ((env.get("AWS_ACCESS_KEY_ID") or "").strip() if use_server else "")
+    secret_key = _text(settings, "secretAccessKey") if _text(settings, "accessKeyId") else ((env.get("AWS_SECRET_ACCESS_KEY") or "").strip() if use_server else "")
     if not access_key:
-        raise ValueError("accessKeyId is required (or the environment variables AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY)")
+        raise ValueError("accessKeyId is required (or turn on Use the server's AWS credentials)")
     if not secret_key:
-        raise ValueError("secretAccessKey is required (or the environment variable AWS_SECRET_ACCESS_KEY)")
+        raise ValueError("the server has no AWS_SECRET_ACCESS_KEY" if use_server else "secretAccessKey is required")
     raw = _text(settings, "endpoint") or f"https://secretsmanager.{region}.amazonaws.com"
     try:
         parts = urlsplit(raw)
@@ -160,7 +163,7 @@ def _config_of(settings: Mapping[str, Any], env: Mapping[str, Optional[str]]) ->
     endpoint = f"{parts.scheme}://{_host_of(parts)}{parts.path or '/'}"
     return _Config(
         region=region, endpoint=endpoint, access_key=access_key, secret_key=secret_key,
-        session_token=_text(settings, "sessionToken") or ("" if _text(settings, "accessKeyId") else (env.get("AWS_SESSION_TOKEN") or "").strip()), prefix=_text(settings, "namePrefix"),
+        session_token=_text(settings, "sessionToken") or ((env.get("AWS_SESSION_TOKEN") or "").strip() if use_server else ""), prefix=_text(settings, "namePrefix"),
     )
 
 
