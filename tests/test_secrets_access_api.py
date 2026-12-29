@@ -56,7 +56,6 @@ class TestTheRoutesWithRules:
             assert [f["path"] for f in a.call("get", "/folders", "other").json() if not f["path"].startswith("$")] == ["public"]
             for method, url, body in [
                 ("get", "/prod/db", None),
-                ("put", "/prod/db", {"value": "x-value-123456"}),
                 ("delete", "/prod/db", None),
                 ("post", "/prod/db/-/reveal", {"reason": "testing"}),
                 ("get", "/prod/db/-/versions", None),
@@ -67,6 +66,10 @@ class TestTheRoutesWithRules:
             ]:
                 res = a.call(method, url, "outsider", body)
                 assert res.status_code == 404, f"{method} {url}: {res.status_code} {res.text}"
+            # writing a name only the folders above can judge answers as a name that is not there does (re-review finding 2)
+            hidden_put = a.call("put", "/prod/db", "outsider", {"value": "x-value-123456"})
+            missing_put = a.call("put", "/prod/not-there", "outsider", {"value": "x-value-123456"})
+            assert (hidden_put.status_code, hidden_put.json()["code"]) == (missing_put.status_code, missing_put.json()["code"])
             reader = a.call("get", "", "reader").json()
             assert [i["name"] for i in reader["items"]] == ["prod/api", "prod/db", "public/info"]
             assert a.call("get", "/prod/db", "reader").status_code == 200

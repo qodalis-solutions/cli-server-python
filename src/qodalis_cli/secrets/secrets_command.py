@@ -352,7 +352,8 @@ class SecretsStatusProcessor(_SecretsProcessor):
     parameters = [_JSON]
 
     async def run(self, command: CliProcessCommand, out: CliOutput, options: CliSecretsApiOptions) -> int:
-        s = options.secrets.status()
+        # What the route tells: the unreadable secrets this person may see
+        s = _view(options).status()
         plain = await options.plain_text_settings()
         if _flag(command, "json"):
             out.text(json.dumps({
@@ -880,11 +881,9 @@ class SecretsFolderProcessor(_SecretsProcessor):
                 out.info(f"{_printable(path)}{suffix} ({detail['count']} secret(s))")
                 _rules_text(out, detail["inherit"], [{**r, "origin": {"kind": "folder", "path": path}} for r in detail["rules"]])
             return 0
-        if any(f["path"] == path for f in options.secrets.folder_records()) and not options.secrets.permit_folder(path, person, "read").allowed:
-            return _fail(out, f"no folder {_printable(path)}")
-        allowed = options.secrets.explicitly_granted(path, person, "admin", True) if changes_rules else options.secrets.permit_folder(path, person, "write").allowed
-        if not allowed:
-            return _fail(out, "changing the rules of a folder needs secrets:admin or the admin right on it" if changes_rules else f"you may not change the folder {_printable(path)}")
+        refusal = _view(options).folder_change_refusal(path, changes_rules)
+        if refusal is not None:
+            return _fail(out, f"no folder {_printable(path)}" if refusal["status"] == 404 else refusal["message"].replace(path, _printable(path)))
         put: dict[str, Any] = {}
         if description is not None:
             put["description"] = None if description == "none" else description
@@ -982,7 +981,8 @@ class SecretsRulesProcessor(_SecretsProcessor):
                 return _fail(out, "changing the rules of a secret needs secrets:admin or the admin right on it")
             await options.secrets.set_rules(name, rules or [], _inherit_arg(command))
             await _audit(options, "secrets.rules", f"{name}: {len(rules or [])} rule(s){', not inherited' if _flag(command, 'no-inherit') else ''}")
-        access = options.secrets.explain_access(name)
+        # What the route tells: only the folders this person may read
+        access = _view(options).readable_access(name, options.secrets.explain_access(name))
         if _flag(command, "json"):
             out.text(json.dumps(access, ensure_ascii=False, separators=(",", ":")))
         else:
@@ -1013,20 +1013,24 @@ class SecretsAccessProcessor(_SecretsProcessor):
         name = _name_of(command, out, "secrets access <name> [--check <kind:id>] [--action <action>]")
         if not name:
             return 1
-        if options.secrets.describe_sync(name) is not None and await _view(options).describe(name) is None:
-            return _fail(out, f"no secret {_printable(name)}")
         check = _text(command, "check")
         if check is not None:
             action = _text(command, "action") or "read"
             if action not in CLI_SECRET_ACTIONS:
                 return _fail(out, f"action is one of {', '.join(CLI_SECRET_ACTIONS)}")
-            answer = {"name": name, "action": action, **options.secrets.check_subject(name, check, action)}
+            # The route's decision: not found for a secret that is hidden or not there (an administrator may check a name that is not there yet)
+            checked = _view(options).check_access(name, check, action)
+            if checked is None:
+                return _fail(out, f"no secret {_printable(name)}")
+            answer = {"name": name, "action": action, **checked}
             if _flag(command, "json"):
                 out.text(json.dumps(answer, ensure_ascii=False, separators=(",", ":")))
             else:
                 out.info(f"{check} {'may' if answer['allowed'] else 'may not'} {action} {_printable(name)} ({answer['reason']})")
             return 0
-        access = options.secrets.explain_access(name)
+        access = await _view(options).explain_access(name)
+        if access is None:
+            return _fail(out, f"no secret {_printable(name)}")
         if _flag(command, "json"):
             out.text(json.dumps(access, ensure_ascii=False, separators=(",", ":")))
         else:
@@ -1304,7 +1308,9 @@ class SecretsMountsProcessor(_SecretsProcessor):
         mounts = _mounts_of(options, out)
         if mounts is None:
             return 1
-        result = mounts.list()
+        # What the route tells: the mounts under folders this person may read, without their addresses and credentials
+        shown = [mine for info in mounts.list()["items"] if (mine := await _view(options).mount_seen(info)) is not None]
+        result = {"items": shown, "total": len(shown)}
         if _flag(command, "json"):
             out.text(_json_text(result))
             return 0

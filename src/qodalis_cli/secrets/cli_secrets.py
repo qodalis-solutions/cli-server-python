@@ -719,13 +719,14 @@ class CliSecrets:
             levels.append(SecretLevel(SECRET_ROOT_FOLDER, root.get("rules", []), root.get("inherit") is not False))
         return levels
 
-    def _folder_levels(self, path: str) -> list[SecretLevel]:
+    def _folder_levels(self, path: str, as_new: bool = False) -> list[SecretLevel]:
         """The levels of a folder: itself and the folders above it."""
         levels: list[SecretLevel] = []
         parts = [p for p in path.split("/") if p]
         for i in range(len(parts), 0, -1):
             p = "/".join(parts[:i])
-            folder = self._folder_recs.get(p)
+            # ``as_new``: the folder itself as if it had no record (only the folders above it speak)
+            folder = None if as_new and i == len(parts) else self._folder_recs.get(p)
             levels.append(SecretLevel(p, folder.get("rules", []) if folder is not None else [], not (folder is not None and folder.get("inherit") is False)))
         root = self._folder_recs.get(SECRET_ROOT_FOLDER)
         if root is not None and path != SECRET_ROOT_FOLDER:
@@ -755,17 +756,17 @@ class CliSecrets:
             return self._free(subject)
         return evaluate_secret_access(self._levels_of(base)[1:], subject, action)
 
-    def permit_folder(self, path: str, subject: SecretSubject, action: str) -> SecretAccessDecision:
+    def permit_folder(self, path: str, subject: SecretSubject, action: str, as_new: bool = False) -> SecretAccessDecision:
         """The same decision for a folder (rules of the folder and the ones above it)."""
         if not self._ruled and not (isinstance(subject, SecretPerson) and subject.admin):
             return self._free(subject)
-        return evaluate_secret_access(self._folder_levels(path), subject, action)
+        return evaluate_secret_access(self._folder_levels(path, as_new), subject, action)
 
-    def explicitly_granted(self, path: str, person: SecretPerson, action: str, is_folder: bool) -> bool:
+    def explicitly_granted(self, path: str, person: SecretPerson, action: str, is_folder: bool, as_new: bool = False) -> bool:
         """True when a rule of this chain names the person and gives the action (the fallback of "no rule for people here" does not count): who may edit rules."""
         if person.admin:
             return True
-        levels = self._folder_levels(path) if is_folder else self._levels_of(split_secret_key(path)["name"])
+        levels = self._folder_levels(path, as_new) if is_folder else self._levels_of(split_secret_key(path)["name"])
         return evaluate_secret_access(levels, replace(person, admin=False), action).reason == "rule"
 
     def inherited_rules(self, path: str) -> list[dict[str, Any]]:
