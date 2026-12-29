@@ -185,7 +185,7 @@ def tasks_migrations(table_prefix: Optional[str] = None, schema: Optional[str] =
         QdMigration(id="1", name="tasks tables", up=up_tables, down=drop_tables([b for b in TASKS_TABLES if b != "ReminderRuns"])),
         QdMigration(id="2", name="reminder runs", up=up_reminder_runs, down=drop_tables(["ReminderRuns"])),
         QdMigration(id="3", name="flow steps: source references and memberships by subject", up=up_flow_steps, down=down_flow_steps),
-    ])
+    ]).owning(names.values())
 
 
 # -- value helpers ---------------------------------------------------------------------------------------------------------

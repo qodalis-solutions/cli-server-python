@@ -6,7 +6,7 @@ import hashlib
 import os
 import re
 from dataclasses import dataclass, replace
-from typing import Any, Awaitable, Callable, Mapping, Protocol, Sequence, Union
+from typing import Any, Awaitable, Callable, Mapping, Optional, Protocol, Sequence, Union
 
 from .connection import QdSqlSession
 
@@ -112,6 +112,17 @@ class CodeSource:
     def __init__(self, name: str, migrations: Sequence[QdMigration]) -> None:
         self.name = name
         self._migrations = list(migrations)
+        #: The tables the source creates (their names with the store's prefix): the 3.1.0 start renames the ``Qcli<Base>`` of those that
+        #: have the default prefix before the history is read.
+        self.tables: list[str] = []
+        #: Run by the 3.1.0 upgrade after the tables were renamed, before the history is read (rewrites names stored inside rows).
+        self.upgrade: Optional[Callable[[QdSqlSession], Awaitable[None]]] = None
+
+    def owning(self, tables: Sequence[str], upgrade: Optional[Callable[[QdSqlSession], Awaitable[None]]] = None) -> "CodeSource":
+        """Names the tables this source creates (and the upgrade of what is stored in them); returns the source."""
+        self.tables = list(tables)
+        self.upgrade = upgrade
+        return self
 
     async def load(self) -> list[QdMigration]:
         return [replace(m, id=str(m.id)) for m in self._migrations]

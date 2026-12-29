@@ -1,0 +1,157 @@
+"""The 3.1.0 first start renames the ``Qcli<Base>`` tables of a database written by 3.0.0 (``tests/fixtures/upgrade/sqlite-3.0.0.sql``: the
+real sources of every plugin applied by 3.0.0's runner, plus a few rows) with their indexes, rewrites the migration history, the config provider ids
+and the stored event sources, and does it once."""
+
+from __future__ import annotations
+
+import sqlite3
+from pathlib import Path
+
+import pytest
+
+from qodalis_server_content.migrations import content_migrations, table_names as content_names
+from qodalis_server_data_explorer.saved_queries.sql_store import saved_queries_migrations
+from qodalis_server_databases import (
+    QdMigrationDatabaseOptions,
+    QdMigrationRunner,
+    QdMigrationRunOptions,
+    QdTableRenameConflict,
+    sqlite_connection,
+)
+from qodalis_server_databases.config_store import config_store_migrations
+from qodalis_server_databases.outbox import outbox_migrations
+from qodalis_server_databases.scheduled_events import scheduled_events_migrations
+from qodalis_server_events_database.transport import events_migrations, table_names as events_names
+from qodalis_server_flows.sql_store import flows_migrations, table_names as flows_names
+from qodalis_server_jobs.definitions.sql_store import jobs_migrations, table_names as jobs_names
+from qodalis_server_messaging.migrations import messaging_migrations, table_names as messaging_names
+from qodalis_server_reports.migrations import reports_migrations, table_names as reports_names
+from qodalis_server_tasks.sql_store import tasks_migrations
+
+DUMP = Path(__file__).parent / "fixtures" / "upgrade" / "sqlite-3.0.0.sql"
+
+
+def database(path: Path) -> sqlite3.Connection:
+    conn = sqlite3.connect(path)
+    conn.isolation_level = None
+    return conn
+
+
+def written_by_3_0_0(tmp_path: Path) -> Path:
+    path = tmp_path / "server.db"
+    conn = database(path)
+    conn.executescript(DUMP.read_text(encoding="utf-8"))
+    conn.close()
+    return path
+
+
+def runner_for(conn: sqlite3.Connection, **options) -> QdMigrationRunner:
+    opts = QdMigrationDatabaseOptions(sqlite_connection(conn), **options)
+    r = QdMigrationRunner("main", opts)
+    r.add_source(config_store_migrations("QdConfig"))
+    r.add_source(outbox_migrations(opts))
+    r.add_source(scheduled_events_migrations())
+    r.add_source(jobs_migrations(jobs_names()))
+    r.add_source(flows_migrations(flows_names()))
+    r.add_source(tasks_migrations())
+    r.add_source(content_migrations(content_names()))
+    r.add_source(messaging_migrations(messaging_names()))
+    r.add_source(reports_migrations(reports_names()))
+    r.add_source(events_migrations(events_names()))
+    r.add_source(saved_queries_migrations())
+    return r
+
+
+def tables(conn: sqlite3.Connection) -> list[str]:
+    return sorted(r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'"))
+
+
+async def test_a_3_0_0_database_is_renamed_with_its_rows_indexes_and_history_and_no_migration_runs_again(tmp_path):
+    path = written_by_3_0_0(tmp_path)
+    conn = database(path)
+    before = {t: conn.execute(f'SELECT COUNT(*) FROM "{t}"').fetchone()[0] for t in tables(conn)}
+    old_indexes = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'index'")}
+    assert any("Qcli" in t for t in before) and not any(t.startswith("Qd") for t in before)
+
+    run = await runner_for(conn).up(QdMigrationRunOptions(trigger="startup", wait=True))
+
+    assert run.status == "succeeded" and run.applied == []  # nothing ran again: the history was carried over
+    after = tables(conn)
+    assert not [t for t in after if t.startswith("Qcli")]
+    counts = {t: conn.execute(f'SELECT COUNT(*) FROM "{t}"').fetchone()[0] for t in after}
+    renamed = {t.replace("Qcli", "Qd", 1): n for t, n in before.items()}
+    renamed["QdMigrationRuns"] += 1  # the start itself is a run
+    assert renamed == counts
+    indexes = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'index'")}
+    assert not [i for i in indexes if "Qcli" in i] and "IX_QdEvents_CreatedAt" in indexes
+    assert {i.replace("Qcli", "Qd") for i in old_indexes} <= indexes
+    sources = {r[0] for r in conn.execute('SELECT DISTINCT "Source" FROM "QdMigrations"')}
+    assert sources and all(s.startswith("qd-") for s in sources)
+    conn.close()
+
+
+async def test_the_stored_names_inside_rows_follow(tmp_path):
+    conn = database(written_by_3_0_0(tmp_path))
+    await runner_for(conn).up(QdMigrationRunOptions(trigger="startup", wait=True))
+
+    config = {(r[0], r[1]) for r in conn.execute('SELECT "Provider", "Section" FROM "QdConfig"')}
+    assert config == {("qd.secrets", "items"), ("qd.data-sources", "items"), ("app", "general")}
+    assert dict(conn.execute('SELECT "Id", "Source" FROM "QdEvents"').fetchall()) == {
+        "e1": "qd/core", "e2": "qodalis-server-plugin-flows", "e3": "third-party",
+    }
+    assert conn.execute('SELECT "Source" FROM "QdEventGroups"').fetchone()[0] == "qodalis-server-plugin-jobs"
+    runs = conn.execute('SELECT "Applied" FROM "QdMigrationRuns"').fetchall()
+    assert runs and not any("qcli-" in (r[0] or "") for r in runs)
+    conn.close()
+
+
+async def test_a_second_start_changes_nothing(tmp_path):
+    conn = database(written_by_3_0_0(tmp_path))
+    await runner_for(conn).up(QdMigrationRunOptions(trigger="startup", wait=True))
+    def snapshot() -> list[str]:  # every table but the log of runs, which gains the run itself
+        return [line for line in conn.iterdump() if "QdMigrationRuns" not in line]
+
+    first = snapshot()
+    run = await runner_for(conn).up(QdMigrationRunOptions(trigger="startup", wait=True))
+    assert run.applied == [] and snapshot() == first
+    conn.close()
+
+
+async def test_a_custom_table_prefix_is_left_alone(tmp_path):
+    conn = database(written_by_3_0_0(tmp_path))
+    before = tables(conn)
+    r = QdMigrationRunner("main", QdMigrationDatabaseOptions(sqlite_connection(conn), table_prefix="Acme"))
+    r.add_source(jobs_migrations(jobs_names("Acme")))
+    await r.up(QdMigrationRunOptions(trigger="startup", wait=True))
+    assert [t for t in tables(conn) if t in before] == before  # every Qcli table is still there
+    assert "AcmeJobDefinitions" in tables(conn) and "QdJobDefinitions" not in tables(conn)
+    conn.close()
+
+
+async def test_a_host_that_owns_the_schema_renames_nothing(tmp_path):
+    conn = database(written_by_3_0_0(tmp_path))
+    before = tables(conn)
+    r = QdMigrationRunner("main", QdMigrationDatabaseOptions(sqlite_connection(conn), owns_schema=True))
+    r.add_source(jobs_migrations(jobs_names()))
+    await r.status()
+    assert tables(conn) == before
+    conn.close()
+
+
+async def test_both_tables_present_stops_and_names_both(tmp_path):
+    conn = database(written_by_3_0_0(tmp_path))
+    conn.execute('CREATE TABLE "QdJobDefinitions" ("Id" TEXT)')
+    with pytest.raises(QdTableRenameConflict) as err:
+        await runner_for(conn).up(QdMigrationRunOptions(trigger="startup", wait=True))
+    assert "QcliJobDefinitions" in str(err.value) and "QdJobDefinitions" in str(err.value)
+    assert "QcliJobDefinitions" in tables(conn)  # nothing was renamed
+    assert not [t for t in tables(conn) if t == "QdEvents"]
+    conn.close()
+
+
+async def test_a_rename_interrupted_halfway_resumes_at_the_next_start(tmp_path):
+    conn = database(written_by_3_0_0(tmp_path))
+    conn.execute('ALTER TABLE "QcliMigrations" RENAME TO "QdMigrations"')  # as if the first start died after one table
+    await runner_for(conn).up(QdMigrationRunOptions(trigger="startup", wait=True))
+    assert not [t for t in tables(conn) if t.startswith("Qcli")]
+    conn.close()

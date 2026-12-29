@@ -11,6 +11,10 @@ from typing import Any
 #: The prefix every plugin table gets unless told otherwise.
 DEFAULT_TABLE_PREFIX = "Qd"
 
+#: The default prefix of 3.0.0 and earlier.  Only the upgrade reads it: a table ``Qcli<Base>`` of a store with the default prefix is renamed to
+#: ``Qd<Base>`` at the first start of 3.1.0 (``qodalis_server_databases.table_renames``).
+OLD_DEFAULT_TABLE_PREFIX = "Qcli"
+
 _IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,62}$")
 
 
@@ -53,3 +57,10 @@ def qd_table_name(base: str, options: QdTableNameOptions | None = None, legacy: 
     if options.schema is not None and not is_sql_identifier(options.schema):
         raise ValueError(f"invalid schema name: {options.schema}")
     return name
+
+
+def old_table_name(new_name: str) -> str | None:
+    """The 3.0.0 name of a table that has the default prefix now (``QdFiles`` -> ``QcliFiles``); ``None`` for a name with another prefix."""
+    if new_name.startswith(DEFAULT_TABLE_PREFIX) and len(new_name) > len(DEFAULT_TABLE_PREFIX):
+        return OLD_DEFAULT_TABLE_PREFIX + new_name[len(DEFAULT_TABLE_PREFIX):]
+    return None

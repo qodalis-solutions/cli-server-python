@@ -144,12 +144,19 @@ def events_migrations(names: dict[str, str], schema: Optional[str] = None, table
     async def nothing(db: QdSqlSession) -> None:
         return None
 
+    async def upgrade_sources(db: QdSqlSession) -> None:
+        # The ``source`` of stored events and groups (``qcli/…``, the official package names) decides who may claim ``system``
+        from qodalis_server_databases import rewrite_stored_sources
+
+        for base in ("Events", "EventGroups"):
+            await rewrite_stored_sources(db, names[base], "Source", schema)
+
     return code_source(EVENTS_MIGRATION_SOURCE, [
         QdMigration(id="1", name="events tables", up=up, down=down),
         QdMigration(id="2", name="group state (pause)", up=up2, down=nothing),
         QdMigration(id="3", name="scheduled events and the time an event was asked for", up=up3, down=nothing),
         QdMigration(id="4", name="group declaration", up=up4, down=nothing),
-    ])
+    ]).owning(names.values(), upgrade_sources)
 
 
 def _chunks(items: list, size: int) -> list[list]:

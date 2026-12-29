@@ -8,6 +8,8 @@ import sys
 import uuid
 from collections.abc import AsyncIterator
 
+from .upgrade import pre_start_upgrade, reinstall_official_plugins
+
 logger = logging.getLogger(__name__)
 
 ANONYMOUS_ADMIN_WARNING = (
@@ -982,6 +984,8 @@ def create_qd_server(options: QdServerOptions | None = None) -> QdServerResult:
         A ``QdServerResult`` containing the FastAPI app and all services.
     """
     opts = options or QdServerOptions()
+    # The first start after the upgrade from 3.0.0: an old variable stops the server, the old data folder is moved, before anything is opened or created
+    pre_start_upgrade(opts.data_dir)
     # A malformed master key stops the server first, with the variable named, before anything runs; nothing is created on disk
     secret_keys = load_secret_keys(
         os.environ, resolve_data_dir(opts.data_dir),
@@ -1131,6 +1135,10 @@ def create_qd_server(options: QdServerOptions | None = None) -> QdServerResult:
             # At startup, as the other startup warnings: the admin plugin's log buffer is installed by then
             log_startup_warning(ANONYMOUS_ADMIN_WARNING)
         if server_ref:
+            # The first start after the upgrade from 3.0.0: the official plugins installed at run time are installed again under their new names
+            # (and a third-party plugin built for 3.0 is reported) before the installed list is loaded
+            sp = server_ref[0].builder.server_plugins
+            await reinstall_official_plugins(sp.dir, sp.upgrade_install, sp.upgrade_uninstall, server_ref[0].builder.notifications.notify)
             # Server plugins installed at runtime, after the host's own mounts
             await server_ref[0].builder.server_plugins.ready()
         if server_ref:

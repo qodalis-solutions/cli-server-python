@@ -96,7 +96,7 @@ def scheduled_events_migrations(table_prefix: Optional[str] = None, schema: Opti
     async def down(db: QdSqlSession) -> None:
         await db.exec(f"DROP TABLE IF EXISTS {quote_table(db.dialect, table, schema)}")
 
-    return code_source(SCHEDULED_MIGRATION_SOURCE, [QdMigration(id="1", name="scheduled events", up=up, down=down)])
+    return code_source(SCHEDULED_MIGRATION_SOURCE, [QdMigration(id="1", name="scheduled events", up=up, down=down)]).owning([table])
 
 
 def _marks(n: int) -> str:

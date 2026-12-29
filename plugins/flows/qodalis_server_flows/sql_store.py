@@ -269,7 +269,7 @@ def flows_migrations(names: dict[str, str], schema: Optional[str] = None) -> Cod
         QdMigration(id="8", name="what a waiting run waits for, kept for the list", up=up_wait_text, down=down_wait_text),
         QdMigration(id="9", name="runs waiting for an event", up=up_event_waits, down=down_event_waits),
         QdMigration(id="10", name="the facts of a wait as data", up=up_wait_data, down=down_wait_data),
-        QdMigration(id="11", name="the last trigger error of a flow", up=up_trigger_error, down=down_trigger_error)])
+        QdMigration(id="11", name="the last trigger error of a flow", up=up_trigger_error, down=down_trigger_error)]).owning(names.values())
 
 
 # -- value helpers ---------------------------------------------------------------------------------------------------------

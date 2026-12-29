@@ -78,7 +78,7 @@ def outbox_migrations(options: QdMigrationDatabaseOptions) -> CodeSource:
     async def down(db: QdSqlSession) -> None:
         await db.exec(f"DROP TABLE IF EXISTS {quote_table(db.dialect, table, schema)}")
 
-    return code_source(OUTBOX_MIGRATION_SOURCE, [QdMigration(id="1", name="event outbox", up=up, down=down)])
+    return code_source(OUTBOX_MIGRATION_SOURCE, [QdMigration(id="1", name="event outbox", up=up, down=down)]).owning([table])
 
 
 class _PluginHandle:

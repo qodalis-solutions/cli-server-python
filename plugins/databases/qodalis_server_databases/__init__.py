@@ -32,6 +32,7 @@ from .config_store import (
 )
 from .controller import create_databases_router
 from .commands import CliDatabasesCommandProcessor
+from .table_renames import QdTableRenameConflict, rename_old_prefix_tables, rewrite_config_provider_ids, rewrite_history_sources, rewrite_stored_sources
 from .dialects import (
     adopt_legacy_table,
     column_exists,
@@ -89,6 +90,11 @@ __all__ = [
     "create_databases_router",
     "CliDatabasesCommandProcessor",
     "adopt_legacy_table",
+    "QdTableRenameConflict",
+    "rename_old_prefix_tables",
+    "rewrite_config_provider_ids",
+    "rewrite_history_sources",
+    "rewrite_stored_sources",
     "column_exists",
     "quote_ident",
     "quote_table",
