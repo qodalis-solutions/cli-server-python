@@ -708,6 +708,13 @@ class CliSecrets:
             levels = levels[1:]
         return evaluate_secret_access(levels, subject, action, record.owner if record is not None else None, record is not None and record.managed is True)
 
+    def permit_new(self, name: str, subject: SecretSubject, action: str) -> SecretAccessDecision:
+        """The decision for a name as if it were not there yet: only the folders above it speak (what a person may create, whether or not a hidden secret has the name)."""
+        base = split_secret_key(name)["name"]
+        if not self._ruled and not (isinstance(subject, SecretPerson) and subject.admin):
+            return self._free(subject)
+        return evaluate_secret_access(self._levels_of(base)[1:], subject, action)
+
     def permit_folder(self, path: str, subject: SecretSubject, action: str) -> SecretAccessDecision:
         """The same decision for a folder (rules of the folder and the ones above it)."""
         if not self._ruled and not (isinstance(subject, SecretPerson) and subject.admin):

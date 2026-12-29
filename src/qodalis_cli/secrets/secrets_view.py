@@ -7,6 +7,7 @@ from __future__ import annotations
 from typing import Any, Optional
 
 from qodalis_cli_server_abstractions import (
+    CLI_SECRET_ANY_OWNER,
     CliSecretFilter,
     CliSecretInfo,
     CliSecretPut,
@@ -42,6 +43,20 @@ class CliSecretsView:
                 raise SecretNotFoundError(f"no secret {base}")
             raise SecretForbiddenError(f"you may not {'change' if action == 'write' else action} {base}")
 
+    def _require_owner_change(self, name: str, owner: Any) -> None:
+        """The owner of a secret decides which plugin may use it whatever the rules say, so changing it is a change of the rules: it needs what editing the
+        rules needs (``secrets:admin`` or the admin right on it).  Where no rule applies there is nothing to get around."""
+        if owner is CLI_SECRET_ANY_OWNER:
+            return
+        base = split_secret_key(name)["name"]
+        current = self._vault.describe_sync(base)
+        if (current.owner if current is not None else None) == owner:
+            return
+        if not self._vault.explain_access(base)["rules"]:
+            return
+        if not self._vault.explicitly_granted(base, self.person, "admin", False):
+            raise SecretForbiddenError("changing the owner of a secret needs secrets:admin or the admin right on it")
+
     def can(self, name: str, action: str) -> bool:
         """May the caller do the action (for the routes that decide before they act)."""
         return self._vault.permit(name, self.person, action).allowed
@@ -74,22 +89,32 @@ class CliSecretsView:
 
     async def put(self, name: str, put: CliSecretPut) -> CliSecretInfo:
         self._require(name, "write")
+        self._require_owner_change(name, put.owner)
         return await self._vault.put(name, put)
 
     async def put_with_change(self, name: str, put: CliSecretPut) -> tuple[CliSecretInfo, str]:
         """:meth:`put` with what it did (created, value, metadata, both, none)."""
         self._require(name, "write")
+        self._require_owner_change(name, put.owner)
         return await self._vault.put_with_change(name, put)
 
     async def preview_put(self, name: str, put: CliSecretPut) -> dict[str, Any]:
         """What a write would do (the caller needs the right to write there; the answer holds no value)."""
+        base = split_secret_key(name)["name"]
+        # A secret the caller cannot see is judged like a name that is not there, so the preview does not tell the two apart
+        if self._vault.describe_sync(base) is not None and not self.sees(base):
+            if not self._vault.permit_new(base, self.person, "write").allowed:
+                raise SecretForbiddenError(f"you may not change {base}")
+            return {"action": "create", "type": put.type or "text", "fields": list((put.fields or {}).keys())}
         self._require(name, "write")
+        self._require_owner_change(name, put.owner)
         return await self._vault.preview_put(name, put)
 
     async def put_many(self, items: list[tuple[str, CliSecretPut]]) -> list[CliSecretInfo]:
         """Several writes as one (all or nothing); every one needs the right to write there, checked before the first is written."""
-        for key, _ in items:
+        for key, item in items:
             self._require(key, "write")
+            self._require_owner_change(key, item.owner)
         return await self._vault.put_many(items)
 
     def export_items(self, paths: Optional[list[str]] = None, history: bool = False) -> dict[str, Any]:
@@ -98,6 +123,7 @@ class CliSecretsView:
 
     async def set(self, name: str, value: str, options: Optional[CliSecretSetOptions] = None) -> CliSecretInfo:
         self._require(name, "write")
+        self._require_owner_change(name, options.owner if options is not None else CLI_SECRET_ANY_OWNER)
         return await self._vault.set(name, value, options)
 
     async def delete(self, name: str) -> bool:

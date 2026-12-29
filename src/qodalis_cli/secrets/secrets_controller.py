@@ -109,7 +109,35 @@ def secret_audit_entry(event: str, actor: str, details: str) -> Any:
     """The audit entry of a change: the event, who did it and what (a name, a reason), never a value."""
     from qodalis_cli_server_abstractions.audit import AuditEntry
 
-    return AuditEntry(event=event, username=actor, details=details, actor=actor, timestamp=int(time.time() * 1000))
+    secret = _secret_of_details(event, details)
+    # The secret an entry is about is a field of its own, so the activity of a secret never has to guess it from the text
+    return AuditEntry(event=event, username=actor, details=details, actor=actor, timestamp=int(time.time() * 1000), **({"properties": {"secret": secret}} if secret else {}))
+
+
+#: Events whose details start with the name of the secret they are about (``name``, ``name v3``, ``name#field: reason``, ``name: 2 rule(s)``).
+_SECRET_EVENTS = frozenset({
+    "secrets.create", "secrets.set", "secrets.update", "secrets.delete", "secrets.rotate", "secrets.rules", "secrets.restore", "secrets.version.delete", "secrets.reveal",
+})
+
+
+def _secret_of_details(event: str, details: str) -> Optional[str]:
+    """The name at the start of the details of an event of :data:`_SECRET_EVENTS`: up to the first space, without a ``#field`` or a closing ``:``."""
+    if event not in _SECRET_EVENTS:
+        return None
+    token = re.split(r"\s", details, maxsplit=1)[0]
+    token = token[:-1] if token.endswith(":") else token
+    token = token.split("#")[0]
+    return token if is_valid_secret_name(split_secret_key(token)["name"]) else None
+
+
+def secret_of_audit(entry: Any) -> Optional[str]:
+    """The secret an audit entry is about: its field, or for an entry written before the field existed the strict reading of its details; never a prefix match."""
+    get = (lambda k: entry.get(k)) if isinstance(entry, dict) else (lambda k: getattr(entry, k, None))
+    properties = get("properties")
+    field_ = properties.get("secret") if isinstance(properties, dict) else None
+    if isinstance(field_, str):
+        return field_
+    return _secret_of_details(str(get("event") or ""), str(get("details") or ""))
 
 
 def _iso_of(ms: float) -> str:
@@ -205,6 +233,39 @@ def create_secrets_router(options: CliSecretsApiOptions) -> APIRouter:
         if options.caller_person is not None:
             return options.caller_person(request)
         return SecretPerson(admin=True)
+
+    def readable_access(person: SecretPerson, name: str, access: dict[str, Any]) -> dict[str, Any]:
+        """An explanation of access without the folders the person may not read: their names are not theirs to learn (an administrator sees all)."""
+        if person.admin:
+            return access
+        base = split_secret_key(name)["name"]
+
+        def ok(p: str) -> bool:
+            return p == "" or p == base or p == SECRET_ROOT_FOLDER or secrets.permit_folder(p, person, "read").allowed
+
+        out = {k: v for k, v in access.items() if k != "cutAt"}
+        if "effective" in access:
+            out["effective"] = [p for p in access["effective"] if ok(p)]
+        if "rules" in access:
+            out["rules"] = [r for r in access["rules"] if ok(r["origin"]["path"])]
+        if "cutAt" in access and ok(access["cutAt"]):
+            out["cutAt"] = access["cutAt"]
+        return out
+
+    async def mount_as(request: Request, info: dict[str, Any]) -> Optional[dict[str, Any]]:
+        """A mount as the caller may see it: none under a folder they may not read; what they may read is counted from their own view, and the address and credential
+        names (``settings``, ``secretRef``) and the last error stay with ``secrets:admin``."""
+        person = person_of(request)
+        if person.admin:
+            return info
+        if not secrets.permit_folder(info["path"], person, "read").allowed:
+            return None
+        rest = {k: v for k, v in info.items() if k not in ("lastError", "lastTest", "settings", "secrets")}
+        shown: dict[str, Any] = {**rest, "settings": {}, "secrets": {k: {"isSet": v.get("isSet")} for k, v in (info.get("secrets") or {}).items()}}
+        shown["count"] = (await view_of(request).list(CliSecretFilter(folder=info["path"], size=1)))["total"]
+        if info.get("lastTest"):
+            shown["lastTest"] = {"ok": info["lastTest"].get("ok"), "at": info["lastTest"].get("at")}
+        return shown
 
     def view_of(request: Request) -> Any:
         """The vault as the caller of this request sees it (the rules of the vault, spec 1b.4)."""
@@ -352,7 +413,7 @@ def create_secrets_router(options: CliSecretsApiOptions) -> APIRouter:
         if (refused := need(request, SECRETS_READ)) is not None:
             return seal(refused)
         plain = await options.plain_text_settings()
-        return seal(respond({**view_of(request).overview(), "environment": secrets.environment or None, "environments": secrets.known_environments(), "plainTextSettings": len(plain), "mounts": options.mounts.summaries() if options.mounts is not None else []}))
+        return seal(respond({**view_of(request).overview(), "environment": secrets.environment or None, "environments": secrets.known_environments(), "plainTextSettings": len(plain), "mounts": await shown_summaries(request)}))
 
     @router.post("/generate")
     async def generate(request: Request) -> Any:
@@ -664,6 +725,16 @@ def create_secrets_router(options: CliSecretsApiOptions) -> APIRouter:
                 out["updatedAt"] = record["updatedAt"]
         return out
 
+    async def shown_summaries(request: Request) -> list[dict[str, Any]]:
+        """The mounts of the overview: the ones under folders the caller may read, counted from their own view."""
+        shown: list[dict[str, Any]] = []
+        for m in options.mounts.summaries() if options.mounts is not None else []:
+            info = options.mounts.get(m["id"])
+            mine = await mount_as(request, info) if info is not None else None
+            if mine is not None:
+                shown.append({**m, "count": mine["count"]})
+        return shown
+
     async def mount_routes(request: Request, tail: list[str], method: str, body: dict[str, Any]) -> JSONResponse:
         """The routes of the mounts behind ``/-/mounts``: reads need secrets:read, everything else secrets:admin.  No answer holds a value."""
         mounts = options.mounts
@@ -685,7 +756,9 @@ def create_secrets_router(options: CliSecretsApiOptions) -> APIRouter:
                     return refused
                 page, size = parse_page_required(request.query_params)
                 q = request.query_params.get("q")
-                return respond(mounts.list(page=page, size=size, q=q or None))
+                mine = [shown for info in mounts.list(q=q or None)["items"] if (shown := await mount_as(request, info)) is not None]
+                start = (page - 1) * size
+                return respond({"items": mine[start:start + size], "total": len(mine)})
             if len(tail) == 0 and method == "POST":
                 if (refused := need(request, SECRETS_ADMIN)) is not None:
                     return refused
@@ -733,7 +806,8 @@ def create_secrets_router(options: CliSecretsApiOptions) -> APIRouter:
             if len(tail) == 1 and method == "GET":
                 if (refused := need(request, SECRETS_READ)) is not None:
                     return refused
-                info = mounts.get(id_)
+                found = mounts.get(id_)
+                info = await mount_as(request, found) if found is not None else None
                 return respond(info) if info is not None else _bad(f"there is no mount {id_}", "not_found", 404)
             if len(tail) == 1 and method == "PUT":
                 if (refused := need(request, SECRETS_ADMIN)) is not None:
@@ -803,11 +877,13 @@ def create_secrets_router(options: CliSecretsApiOptions) -> APIRouter:
                 if action not in CLI_SECRET_ACTIONS:
                     return _bad(f"action is one of {', '.join(CLI_SECRET_ACTIONS)}", "invalid", 400, fields={"action": f"must be one of {', '.join(CLI_SECRET_ACTIONS)}"})
                 view = view_of(request)
-                if secrets.describe_sync(name) is not None and not view.sees(name):
+                # A secret that is hidden and one that is not there answer alike (an administrator may check a name that is not there yet)
+                person = person_of(request)
+                if not person.admin and (secrets.describe_sync(name) is None or not view.sees(name)):
                     return _bad(f"no secret {name}", "not_found", 404)
                 checked = secrets.check_subject(name, q.get("subject") or "", action)
                 [with_label] = await labelled([{"subject": checked["subject"]}])
-                return respond({"name": name, "action": action, **checked, "subject": with_label["subject"]})
+                return respond({"name": name, "action": action, **readable_access(person, name, checked), "subject": with_label["subject"]})
             if verb == "backends" and len(tail) == 0 and method == "GET":
                 if (refused := need(request, SECRETS_READ)) is not None:
                     return refused
@@ -1008,7 +1084,7 @@ def create_secrets_router(options: CliSecretsApiOptions) -> APIRouter:
                 if kind != "usage" and options.audit_entries is not None:
                     for e in await options.audit_entries(name):
                         details = str(getattr(e, "details", None) or "")
-                        if details != name and not details.startswith((f"{name} ", f"{name}#", f"{name}:")):
+                        if secret_of_audit(e) != name:
                             continue
                         stamp = getattr(e, "timestamp", None)
                         at = _iso_of(stamp if stamp is not None else time.time() * 1000)
@@ -1033,13 +1109,13 @@ def create_secrets_router(options: CliSecretsApiOptions) -> APIRouter:
                     return _bad("rules is a list", "invalid", 400, fields={"rules": "must be a list"})
                 info = await secrets.set_rules(name, body["rules"], body.get("inherit"))
                 await audit(request, "secrets.rules", f"{name}: {len(body['rules'])} rule(s){', not inherited' if body.get('inherit') is False else ''}")
-                return respond({**_list_item(info, []), "access": await labelled_access(secrets.explain_access(name))})
+                return respond({**_list_item(info, []), "access": await labelled_access(readable_access(person_of(request), name, secrets.explain_access(name)))})
             if verb == "access" and len(action) == 1 and method == "GET":
                 if (refused := need(request, SECRETS_READ)) is not None:
                     return refused
                 if await view.describe(name) is None:
                     return _bad(f"no secret {name}", "not_found", 404)
-                return respond(await labelled_access(secrets.explain_access(name)))
+                return respond(await labelled_access(readable_access(person_of(request), name, secrets.explain_access(name))))
             if verb == "versions":
                 if len(action) == 1 and method == "GET":
                     if (refused := need(request, SECRETS_READ)) is not None:
