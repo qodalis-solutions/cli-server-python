@@ -49,9 +49,9 @@ def azure_setting_definitions() -> list[CliConfigSettingDefinition]:
         "vaultUrl": {"placeholder": "https://my-vault.vault.azure.net", "endpoint": True},
         "tenantId": {"placeholder": "00000000-0000-0000-0000-000000000000"},
         "clientId": {"placeholder": "00000000-0000-0000-0000-000000000000"},
-        "separator": {"advanced": True},
-        "authorityHost": {"advanced": True, "endpoint": True},
-        "scope": {"advanced": True},
+        "separator": {"advanced": True, "group": "advanced"},
+        "authorityHost": {"advanced": True, "group": "advanced", "endpoint": True},
+        "scope": {"advanced": True, "group": "advanced"},
     })
 
 

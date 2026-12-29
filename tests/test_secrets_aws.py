@@ -157,7 +157,7 @@ class TestTheAwsSecretsManagerBackend:
     async def test_refuses_settings_it_cannot_use_with_no_credential_in_the_message_the_environment_variables_stand_in_for_missing_keys(self, fake):
         backend = aws_secrets_backend(env={})
         for settings, pattern in [({"accessKeyId": ACCESS, "secretAccessKey": SECRET}, "region"), ({"region": "mars", "accessKeyId": ACCESS, "secretAccessKey": SECRET}, "region"),
-                                  ({"region": "eu-north-1"}, "accessKeyId"), ({"region": "eu-north-1", "accessKeyId": ACCESS}, "secretAccessKey")]:
+                                  ({"region": "eu-north-1"}, "no credentials: enter keys or turn on"), ({"region": "eu-north-1", "accessKeyId": ACCESS}, "secretAccessKey")]:
             with pytest.raises(Exception, match=pattern):
                 backend.connect(settings, context())
         with pytest.raises(Exception) as e:
