@@ -1901,6 +1901,12 @@ class CliSecrets:
                 return False
             return isinstance(data, dict) and data.get("instance") == self._instance and data.get("phase") == phase
 
+        async def journal_is_mine_safe(phase: str) -> bool:
+            try:
+                return await journal_is_mine(phase)
+            except Exception:  # noqa: BLE001
+                return False
+
         async def beat() -> None:
             """Tells the other copies this rename is alive (between writes, not more often than the heartbeat)."""
             if journaled and self._now_ms() - last_beat >= _RENAME_HEARTBEAT_MS:
@@ -1939,97 +1945,112 @@ class CliSecrets:
 
         references: dict[str, Any] = {"updated": 0}
         self._renaming = True
+        # Released on every way out, an unexpected throw included: a stale journal is recovered by ``refresh()`` only while no rename of this copy is under way
         try:
-            # First on record: a restart that finds this knows what a half-done rename has to undo
-            await write_journal("writing")
-            for _, nxt in plans:
-                await self._store.put(nxt, 0)
-                done.append(nxt)
-                await beat()
+            try:
+                # First on record: a restart that finds this knows what a half-done rename has to undo
+                await write_journal("writing")
+                for _, nxt in plans:
+                    await self._store.put(nxt, 0)
+                    done.append(nxt)
+                    await beat()
+                for f in moving_folders:
+                    moved = {**f, "path": renamed(f["path"])}
+                    await self._store.put_folder(moved)
+                    done_folders.append(moved["path"])
+                    await beat()
+                # The new names are in memory beside the old ones while the references are rewritten (they are checked against the vault)
+                for record, nxt in plans:
+                    self._records[_key_of(nxt)] = nxt
+                    self._values[_key_of(nxt)] = self._values.get(_key_of(record), "")
+                self._reindex()
+                # Another copy may have taken the journal for a dead one and undone the rename: then the new names are gone and the old ones must stay
+                if journaled and not await journal_is_mine("writing"):
+                    raise CliSecretError("conflict", "the folder rename was interrupted by another copy of the server: nothing was changed")
+                # From here on the new names are complete: a restart finishes by removing the old ones (and the references follow them)
+                await write_journal("deleting")
+                # A copy that took this rename for a dead one may have undone it between the check and the write above: the old names go only when every new one is still there
+                try:
+                    present = {f["path"] for f in await self._store.list_folders()} if journaled else set()
+                except Exception:  # noqa: BLE001
+                    present = set()
+                intact = all(p in present for p in done_folders)
+                for _, nxt in plans:
+                    intact = intact and await self._store.get(_key_of(nxt)) is not None
+                if not intact:
+                    raise CliSecretError("conflict", "the folder rename was interrupted by another copy of the server: nothing was changed")
+                # The references follow the names only now that a restart would complete the rename (and rewrite them: see ``_pending_renames``), so no rollback or
+                # restart leaves a reference on a name that is gone.  A rewrite that fails undoes the others and the rename
+                for rewriter in self._rename_rewriters:
+                    result = await rewriter(renames)
+                    if result.get("undo"):
+                        undos.append(result["undo"])
+                    references["updated"] = references["updated"] + result["updated"]
+                    if result.get("kind"):
+                        references[result["kind"]] = references.get(result["kind"], 0) + result["updated"]
+            except BaseException:
+                # The journal is no longer this copy's (another copy took the rename over): it decides what the store ends as, so this copy touches neither the
+                # journal nor the keys and only undoes its own reference rewrites and forgets the new names in its memory
+                if journaled and not await journal_is_mine_safe("writing") and not await journal_is_mine_safe("deleting"):
+                    for undo in reversed(undos):
+                        try:
+                            await undo()
+                        except Exception:  # noqa: BLE001
+                            pass
+                    for n in done:
+                        self._records.pop(_key_of(n), None)
+                        self._values.pop(_key_of(n), None)
+                    self._reindex()
+                    raise
+                # Back to "undo" before the new names go: a restart in the middle of this must not complete a rename that is being given up
+                try:
+                    if journaled and await journal_is_mine("deleting"):
+                        await write_journal("writing")
+                except Exception:  # noqa: BLE001
+                    pass
+                await rollback()
+                raise
+            # Everything new is in place: the old names go
+            for record, _ in plans:
+                try:
+                    await self._store.delete(_key_of(record))
+                except Exception as err:  # noqa: BLE001
+                    self._logger.warning(f"secrets: could not remove {_key_of(record)} after the rename: {err}")
             for f in moving_folders:
-                moved = {**f, "path": renamed(f["path"])}
-                await self._store.put_folder(moved)
-                done_folders.append(moved["path"])
-                await beat()
-            # The new names are in memory beside the old ones while the references are rewritten (they are checked against the vault)
+                try:
+                    await self._store.delete_folder(f["path"])
+                except Exception as err:  # noqa: BLE001
+                    self._logger.warning(f"secrets: could not remove the folder {f['path']} after the rename: {err}")
+            if journaled:
+                try:
+                    await self._store.delete_folder(_RENAME_JOURNAL)
+                except Exception:  # noqa: BLE001
+                    pass
             for record, nxt in plans:
-                self._records[_key_of(nxt)] = nxt
-                self._values[_key_of(nxt)] = self._values.get(_key_of(record), "")
+                self._records.pop(_key_of(record), None)
+                self._values.pop(_key_of(record), None)
+                self._field_cache.pop(_key_of(record), None)
+                if not record.environment and self._usage is not None:
+                    self._usage.rename(record.name, nxt.name)
+            for f in moving_folders:
+                self._folder_recs.pop(f["path"], None)
+                self._folder_recs[renamed(f["path"])] = {**f, "path": renamed(f["path"])}
             self._reindex()
-            # Another copy may have taken the journal for a dead one and undone the rename: then the new names are gone and the old ones must stay
-            if journaled and not await journal_is_mine("writing"):
-                raise CliSecretError("conflict", "the folder rename was interrupted by another copy of the server: nothing was changed")
-            # From here on the new names are complete: a restart finishes by removing the old ones (and the references follow them)
-            await write_journal("deleting")
-            # A copy that took this rename for a dead one may have undone it between the check and the write above: the old names go only when every new one is still there
-            try:
-                present = {f["path"] for f in await self._store.list_folders()} if journaled else set()
-            except Exception:  # noqa: BLE001
-                present = set()
-            intact = all(p in present for p in done_folders)
-            for _, nxt in plans:
-                intact = intact and await self._store.get(_key_of(nxt)) is not None
-            if not intact:
-                raise CliSecretError("conflict", "the folder rename was interrupted by another copy of the server: nothing was changed")
-            # The references follow the names only now that a restart would complete the rename (and rewrite them: see ``_pending_renames``), so no rollback or
-            # restart leaves a reference on a name that is gone.  A rewrite that fails undoes the others and the rename
-            for rewriter in self._rename_rewriters:
-                result = await rewriter(renames)
-                if result.get("undo"):
-                    undos.append(result["undo"])
-                references["updated"] = references["updated"] + result["updated"]
-                if result.get("kind"):
-                    references[result["kind"]] = references.get(result["kind"], 0) + result["updated"]
-        except BaseException:
-            # Back to "undo" before the new names go: a restart in the middle of this must not complete a rename that is being given up
-            try:
-                if journaled and await journal_is_mine("deleting"):
-                    await write_journal("writing")
-            except Exception:  # noqa: BLE001
-                pass
-            await rollback()
+            for record, nxt in plans:
+                self._emit(record.name, "deleted", record.owner, record.managed)
+                self._emit(nxt.name, "set", nxt.owner, nxt.managed)
+                if not record.environment and self._publish is not None:
+                    self._publish(record.name, "deleted")
+                    self._publish(nxt.name, "set")
+            unrewritten: list[dict[str, Any]] = []
+            for scanner in self._reference_scanners:
+                try:
+                    unrewritten.extend(await scanner(list(renames.keys())))
+                except Exception:  # noqa: BLE001 - a failed scan only reports less
+                    pass
+            return {"renamed": len(plans), "from": from_, "to": to, "references": references, "unrewritten": unrewritten}
+        finally:
             self._renaming = False
-            raise
-        # Everything new is in place: the old names go
-        for record, _ in plans:
-            try:
-                await self._store.delete(_key_of(record))
-            except Exception as err:  # noqa: BLE001
-                self._logger.warning(f"secrets: could not remove {_key_of(record)} after the rename: {err}")
-        for f in moving_folders:
-            try:
-                await self._store.delete_folder(f["path"])
-            except Exception as err:  # noqa: BLE001
-                self._logger.warning(f"secrets: could not remove the folder {f['path']} after the rename: {err}")
-        if journaled:
-            try:
-                await self._store.delete_folder(_RENAME_JOURNAL)
-            except Exception:  # noqa: BLE001
-                pass
-        for record, nxt in plans:
-            self._records.pop(_key_of(record), None)
-            self._values.pop(_key_of(record), None)
-            self._field_cache.pop(_key_of(record), None)
-            if not record.environment and self._usage is not None:
-                self._usage.rename(record.name, nxt.name)
-        for f in moving_folders:
-            self._folder_recs.pop(f["path"], None)
-            self._folder_recs[renamed(f["path"])] = {**f, "path": renamed(f["path"])}
-        self._reindex()
-        for record, nxt in plans:
-            self._emit(record.name, "deleted", record.owner, record.managed)
-            self._emit(nxt.name, "set", nxt.owner, nxt.managed)
-            if not record.environment and self._publish is not None:
-                self._publish(record.name, "deleted")
-                self._publish(nxt.name, "set")
-        unrewritten: list[dict[str, Any]] = []
-        for scanner in self._reference_scanners:
-            try:
-                unrewritten.extend(await scanner(list(renames.keys())))
-            except Exception:  # noqa: BLE001 - a failed scan only reports less
-                pass
-        self._renaming = False
-        return {"renamed": len(plans), "from": from_, "to": to, "references": references, "unrewritten": unrewritten}
 
     # --- scopes -------------------------------------------------------------------------------------------------------------------------------------
 
