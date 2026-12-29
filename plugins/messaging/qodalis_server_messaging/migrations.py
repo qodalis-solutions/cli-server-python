@@ -128,4 +128,4 @@ def messaging_migrations(names: dict[str, str], schema: Optional[str] = None) ->
     return code_source(MESSAGING_MIGRATION_SOURCE, [
         QdMigration("1", "messaging tables", up, down),
         QdMigration("2", "attachments", up_attachments, down_attachments),
-    ])
+    ]).owning(names.values())

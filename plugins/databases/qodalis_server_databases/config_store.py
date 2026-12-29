@@ -57,7 +57,13 @@ def config_store_migrations(table: str, schema: Optional[str] = None) -> CodeSou
         ])
         await db.exec(f"CREATE TABLE {quote_table(d, table, schema)} ({columns})")
 
-    return code_source(CONFIG_STORE_MIGRATION_SOURCE, [QdMigration("1", "config table", config_table)])
+    return code_source(CONFIG_STORE_MIGRATION_SOURCE, [QdMigration("1", "config table", config_table)]).owning([table], lambda db: _upgrade(db, table, schema))
+
+
+async def _upgrade(db: QdSqlSession, table: str, schema: Optional[str]) -> None:
+    from .table_renames import rewrite_config_provider_ids
+
+    await rewrite_config_provider_ids(db, table, schema)
 
 
 def _parse(row: Optional[Mapping[str, Any]]) -> QdConfigStoredSection:

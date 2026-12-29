@@ -33,6 +33,7 @@ from .controllers.updates_controller import create_updates_router
 from .services.console_marketplace import (
     CONSOLE_INSTALL_PERMISSION,
     ConsoleMarketplace,
+    ConsoleMarketplaceActor,
     ConsoleMarketplaceAssetRoute,
     ConsoleMarketplaceDeps,
     ConsoleMarketplaceOptions,
@@ -46,6 +47,7 @@ from .services.server_plugin_marketplace import (
     ServerPluginMarketplaceDeps,
     ServerPluginMarketplaceOptions,
     default_wheel_fetch,
+    uninstall_from,
 )
 from .services.update_checker import UPDATES_FILE, UpdateChecker, UpdateCheckerDeps, UpdateCheckOptions
 from .services.updates_mcp import UpdatesMcpToolProvider
@@ -569,6 +571,8 @@ class QdAdminBuilder:
                 anonymous_allowed=anonymous_admin_allowed,
                 folder_hint=server_folder_hint,
             ))
+            server_plugins.upgrade_install = lambda name: server_marketplace.install_plugin(name, None, ConsoleMarketplaceActor(user_name="upgrade"))
+            server_plugins.upgrade_uninstall = lambda package: uninstall_from(server_plugins.dir, package)
             router.include_router(
                 create_server_marketplace_router(server_marketplace, auth_dep), prefix="/server/marketplace",
             )

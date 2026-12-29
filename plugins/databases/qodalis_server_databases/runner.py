@@ -23,6 +23,7 @@ from .dialects import (
     release_lock,
     table_exists,
 )
+from .table_renames import rename_old_prefix_tables, rewrite_history_sources
 from .sources import QdMigration, QdMigrationSource, checksum_of, id_sort_key, step_sql
 
 #: Where a migration stands in a database.
@@ -150,6 +151,8 @@ class QdMigrationDatabaseOptions:
     table_prefix: str | None = None
     schema: str | None = None
     tables: dict[str, str] = field(default_factory=dict)
+    #: The host owns the schema (its own migrations rename the tables): the 3.1.0 table rename is skipped.
+    owns_schema: bool = False
 
 
 @dataclass
@@ -177,6 +180,7 @@ class QdMigrationRunner:
         self._sources: list[QdMigrationSource] = []
         self._running: asyncio.Future[Any] | None = None
         self._current_run: str | None = None
+        self._renamed = False
 
     @property
     def dialect(self) -> str:
@@ -213,7 +217,26 @@ class QdMigrationRunner:
     def _c(self, name: str) -> str:
         return quote_ident(self.dialect, name)
 
+    async def _ensure_renamed(self, db: QdSqlSession) -> None:
+        """The 3.1.0 upgrade, once per runner and before any history is read: the ``Qcli<Base>`` tables of the history and of every source
+        become ``Qd<Base>`` (keys and indexes with them) and the history's ``qcli-<x>`` sources become ``qd-<x>``, so no migration runs again.
+        Skipped when the host owns the schema (``owns_schema``) and for a table with another prefix or an explicit name."""
+        if self._renamed or self.options.owns_schema:
+            return
+        names = [self.tables.migrations, self.tables.runs]
+        for source in self._sources:
+            names.extend(getattr(source, "tables", ()) or ())
+        schema = self.options.schema
+        await rename_old_prefix_tables(db, names, schema)
+        await rewrite_history_sources(db, self.tables.migrations, self.tables.runs, schema)
+        for source in self._sources:
+            upgrade = getattr(source, "upgrade", None)
+            if upgrade is not None:
+                await upgrade(db)
+        self._renamed = True
+
     async def _history(self, db: QdSqlSession) -> list[dict[str, Any]]:
+        await self._ensure_renamed(db)
         if not await table_exists(db, self.tables.migrations, self.options.schema):
             return []
         return await db.query(
@@ -265,6 +288,7 @@ class QdMigrationRunner:
             return await self._runs_on(db, limit, offset)
 
     async def _runs_on(self, db: QdSqlSession, limit: int, offset: int) -> tuple[list[QdMigrationRun], int]:
+        await self._ensure_renamed(db)
         if not await table_exists(db, self.tables.runs, self.options.schema):
             return [], 0
         table = self._table(self.tables.runs)
@@ -348,6 +372,7 @@ class QdMigrationRunner:
                 if not await acquire_lock(db, key, options.wait):
                     raise QdMigrationError(f"a migration run is in progress on {self.name}", 409)
                 try:
+                    await self._ensure_renamed(db)
                     await ensure_history_tables(db, self.tables, self.options.schema)
                     return await fn(db, loaded)
                 finally:

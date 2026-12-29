@@ -253,6 +253,8 @@ from .cli_output import (
 )
 from .table_names import (
     DEFAULT_TABLE_PREFIX,
+    OLD_DEFAULT_TABLE_PREFIX,
+    old_table_name,
     QdTableNameOptions,
     is_sql_identifier,
     qd_table_name,
@@ -327,6 +329,8 @@ __all__ = [
     *_plugin_dependencies_all,
     *_permission_names_all,
     "DEFAULT_TABLE_PREFIX",
+    "OLD_DEFAULT_TABLE_PREFIX",
+    "old_table_name",
     "QdTableNameOptions",
     "is_sql_identifier",
     "qd_table_name",

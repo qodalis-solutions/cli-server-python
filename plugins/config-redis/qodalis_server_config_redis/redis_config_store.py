@@ -20,6 +20,9 @@ from qodalis_server_abstractions.config import (
 
 #: The key prefix when none is given: ``qd:config:<provider>:<section>``.
 DEFAULT_REDIS_CONFIG_KEY_PREFIX = "qd:config:"
+#: The default prefix of 3.0.0 and the provider ids it stored settings under: only the 3.1.0 upgrade reads them (``QdRedisConfigStore.upgrade_old_keys``).
+OLD_REDIS_CONFIG_KEY_PREFIX = "qcli:config:"
+OLD_PROVIDER_IDS = {"qcli.secrets": "qd.secrets", "qcli.data-sources": "qd.data-sources"}
 #: Connections the store opens to Redis at most, and the milliseconds a connect, a read or a wait for a free connection may take.
 REDIS_CONFIG_POOL_CONNECTIONS = 32
 REDIS_CONFIG_COMMAND_TIMEOUT_MS = 2000
@@ -143,6 +146,7 @@ class QdRedisConfigStore(IQdConfigStore):
         self.max_retries = max(0, max_retries)
         #: After a command was not answered or the connection was refused, every call answers 503 at once for this long (default 1 second; 0: off; contract 40).
         self._gate = RedisFailFast(fail_fast_seconds)
+        self._upgraded = False
 
     def _connection(self) -> dict[str, Any]:
         """Where the client connects (its pool's connection arguments); never shown whole."""
@@ -186,13 +190,39 @@ class QdRedisConfigStore(IQdConfigStore):
                 raise QdConfigStoreUnavailableError(f"the settings store (Redis) cannot be reached: {_reason(err)}") from err
             raise
 
+    async def upgrade_old_keys(self) -> int:
+        """The 3.1.0 upgrade: ``qcli:config:<provider>:<section>`` becomes ``qd:config:<provider>:<section>`` (``qcli.secrets`` and ``qcli.data-sources``
+        providers get their new ids) when the store has the default prefix; a key whose new name exists is left, nothing is merged.  Once per store;
+        returns the keys it renamed.  A client without ``scan`` (a minimal fake) is skipped."""
+        if self._upgraded or self.key_prefix != DEFAULT_REDIS_CONFIG_KEY_PREFIX or not hasattr(self.client, "scan"):
+            self._upgraded = True
+            return 0
+        moved = 0
+        cursor: Any = 0
+        while True:
+            cursor, keys = await self._call(lambda c=cursor: self.client.scan(c, match=f"{OLD_REDIS_CONFIG_KEY_PREFIX}*", count=200))
+            for raw in keys:
+                key = raw.decode("utf-8") if isinstance(raw, bytes) else str(raw)
+                rest = key[len(OLD_REDIS_CONFIG_KEY_PREFIX):]
+                for old, new in OLD_PROVIDER_IDS.items():
+                    if rest.startswith(f"{old}:"):
+                        rest = f"{new}:{rest[len(old) + 1:]}"
+                if await self._call(lambda k=key, r=rest: self.client.renamenx(k, f"{DEFAULT_REDIS_CONFIG_KEY_PREFIX}{r}")):
+                    moved += 1
+            if str(cursor) == "0":
+                break
+        self._upgraded = True
+        return moved
+
     async def read(self, provider: str, section: str) -> QdConfigStoredSection:
+        await self.upgrade_old_keys()
         return _parse_hash(await self._call(lambda: self.client.hgetall(self.key_of(provider, section))))
 
     async def versions(self, sections: Sequence[tuple[str, str]]) -> list[int]:
         """The versions of the sections asked for, in one script call over their keys (``0`` for a section with nothing stored)."""
         if not sections:
             return []
+        await self.upgrade_old_keys()
         reply = await self._call(lambda: self.client.eval(REDIS_CONFIG_VERSIONS_SCRIPT, len(sections), *[self.key_of(p, s) for p, s in sections]))
         if not isinstance(reply, (list, tuple)):
             return [0] * len(sections)
@@ -211,6 +241,7 @@ class QdRedisConfigStore(IQdConfigStore):
         changes: Mapping[str, Optional[QdConfigValue]],
         expected_version: Optional[int] = None,
     ) -> QdConfigStoredSection:
+        await self.upgrade_old_keys()
         key = self.key_of(provider, section)
         attempt = 0
         while True:

@@ -1,0 +1,147 @@
+{
+  "comment": "Variables a 3.0.0 server read. A 3.1.0 server refuses to start while one is set. Identical in the three server repositories. Variables the server sets for child processes (QD_SHELL_ID, QD_SHELL_TOKEN), test and demo variables are renamed but not listed.",
+  "variables": [
+    {
+      "old": "QCLI_ADMIN_USERNAME",
+      "new": "QD_ADMIN_USERNAME"
+    },
+    {
+      "old": "QCLI_ADMIN_PASSWORD",
+      "new": "QD_ADMIN_PASSWORD"
+    },
+    {
+      "old": "QCLI_ADMIN_JWT_SECRET",
+      "new": "QD_ADMIN_JWT_SECRET"
+    },
+    {
+      "old": "QCLI_ALLOWED_HOSTS",
+      "new": "QD_ALLOWED_HOSTS"
+    },
+    {
+      "old": "QCLI_ALLOWED_ORIGINS",
+      "new": "QD_ALLOWED_ORIGINS"
+    },
+    {
+      "old": "QCLI_APP_VERSION",
+      "new": "QD_APP_VERSION"
+    },
+    {
+      "old": "QCLI_APP_BUILT_AT",
+      "new": "QD_APP_BUILT_AT"
+    },
+    {
+      "old": "QCLI_CACHE_BACKEND",
+      "new": "QD_CACHE_BACKEND"
+    },
+    {
+      "old": "QCLI_CACHE_REDIS_URL",
+      "new": "QD_CACHE_REDIS_URL"
+    },
+    {
+      "old": "QCLI_CACHE_MAX_ENTRIES",
+      "new": "QD_CACHE_MAX_ENTRIES"
+    },
+    {
+      "old": "QCLI_CACHE_MAX_BYTES",
+      "new": "QD_CACHE_MAX_BYTES"
+    },
+    {
+      "old": "QCLI_CACHE_DEFAULT_TTL",
+      "new": "QD_CACHE_DEFAULT_TTL"
+    },
+    {
+      "old": "QCLI_CONNECTIONS_FILE",
+      "new": "QD_CONNECTIONS_FILE"
+    },
+    {
+      "old": "QCLI_DATA_DIR",
+      "new": "QD_DATA_DIR"
+    },
+    {
+      "old": "QCLI_DEPLOYMENT_ID",
+      "new": "QD_DEPLOYMENT_ID"
+    },
+    {
+      "old": "QCLI_ENVIRONMENT",
+      "new": "QD_ENVIRONMENT"
+    },
+    {
+      "old": "QCLI_ENV",
+      "new": "QD_ENV"
+    },
+    {
+      "old": "QCLI_INSTANCE_ID",
+      "new": "QD_INSTANCE_ID"
+    },
+    {
+      "old": "QCLI_READ_ONLY",
+      "new": "QD_READ_ONLY"
+    },
+    {
+      "old": "QCLI_DOCKER_ENDPOINT",
+      "new": "QD_DOCKER_ENDPOINT"
+    },
+    {
+      "old": "QCLI_DOCKER_ALLOW_UNPROTECTED",
+      "new": "QD_DOCKER_ALLOW_UNPROTECTED"
+    },
+    {
+      "old": "QCLI_DOCKER_COMPOSE_ROOTS",
+      "new": "QD_DOCKER_COMPOSE_ROOTS"
+    },
+    {
+      "old": "QCLI_EVENT_STATS",
+      "new": "QD_EVENT_STATS"
+    },
+    {
+      "old": "QCLI_EVENTS_SECRET",
+      "new": "QD_EVENTS_SECRET"
+    },
+    {
+      "old": "QCLI_EVENTS_TRANSPORT",
+      "new": "QD_EVENTS_TRANSPORT"
+    },
+    {
+      "old": "QCLI_RABBITMQ_URL",
+      "new": "QD_RABBITMQ_URL"
+    },
+    {
+      "old": "QCLI_IDENTITY_PUBLIC_URL",
+      "new": "QD_IDENTITY_PUBLIC_URL"
+    },
+    {
+      "old": "QCLI_IDENTITY_SECRET",
+      "new": "QD_IDENTITY_SECRET"
+    },
+    {
+      "old": "QCLI_IDENTITY_RETURN_ORIGINS",
+      "new": "QD_IDENTITY_RETURN_ORIGINS"
+    },
+    {
+      "old": "QCLI_SECRETS_KEY",
+      "new": "QD_SECRETS_KEY"
+    },
+    {
+      "old": "QCLI_SECRETS_KEY_PREVIOUS",
+      "new": "QD_SECRETS_KEY_PREVIOUS"
+    },
+    {
+      "old": "QCLI_SECRETS_KEY_FILE",
+      "new": "QD_SECRETS_KEY_FILE"
+    },
+    {
+      "old": "QCLI_SECRETS_FILE",
+      "new": "QD_SECRETS_FILE"
+    },
+    {
+      "old": "QCLI_CONTENT_SALT",
+      "new": "QD_CONTENT_SALT"
+    }
+  ],
+  "prefixes": [
+    {
+      "old": "QCLI_FLOW_SECRET_",
+      "new": "QD_FLOW_SECRET_"
+    }
+  ]
+}

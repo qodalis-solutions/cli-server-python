@@ -84,7 +84,7 @@ def filesystem_sqlite_migrations(table: str, legacy: bool = False) -> CodeSource
     return code_source("qd-filesystem", [
         QdMigration("1", "files table", files_table),
         QdMigration("2", "index on the parent path", parent_index),
-    ])
+    ]).owning([] if legacy else [table])
 
 
 @dataclass

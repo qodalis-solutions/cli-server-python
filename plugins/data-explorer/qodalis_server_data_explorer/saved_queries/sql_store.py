@@ -81,7 +81,7 @@ def saved_queries_migrations(
         if await table_exists(db, table, schema):
             await db.exec(f"DROP TABLE {quote_table(db.dialect, table, schema)}")
 
-    return code_source(SAVED_QUERIES_MIGRATION_SOURCE, [QdMigration("1", "saved queries table", up, down)])
+    return code_source(SAVED_QUERIES_MIGRATION_SOURCE, [QdMigration("1", "saved queries table", up, down)]).owning([table])
 
 
 def _json(value: Any) -> Optional[dict[str, Any]]:

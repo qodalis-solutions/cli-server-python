@@ -165,6 +165,10 @@ class QdServerPlugins:
         if isinstance(options, dict):
             custom = options.get("dir")
         self.dir = os.path.abspath(custom or os.path.join(self.data_dir, QD_SERVER_PLUGINS_DIR))
+        #: Set by the admin plugin: installs an official plugin again under its new package name (``await upgrade_install(name)``) and removes the old
+        #: package (``upgrade_uninstall(package)``): the first start after the upgrade from 3.0.0 uses them (``qodalis_server.upgrade``).
+        self.upgrade_install: Any = None
+        self.upgrade_uninstall: Any = None
         self._states: list[QdServerPluginState] = []
         self._host: Optional[QdServerPluginsHost] = None
         self._loaded = False

@@ -72,7 +72,7 @@ def jobs_migrations(names: dict[str, str], schema: Optional[str] = None) -> Any:
 
     from qodalis_server_databases import QdMigration
 
-    return code_source(JOBS_MIGRATION_SOURCE, [QdMigration(id="1", name="job definition tables", up=up, down=down)])
+    return code_source(JOBS_MIGRATION_SOURCE, [QdMigration(id="1", name="job definition tables", up=up, down=down)]).owning(names.values())
 
 
 def _str(v: Any) -> Optional[str]:

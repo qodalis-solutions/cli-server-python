@@ -107,4 +107,4 @@ def reports_migrations(names: dict[str, str], schema: Optional[str] = None) -> C
             await db.exec(f"DROP TABLE {quote_table(db.dialect, names['ReportSettings'], schema)}")
 
     return code_source(REPORTS_MIGRATION_SOURCE, [QdMigration("1", "reports tables", up, down), QdMigration("2", "work handed to workers", up2, down2),
-                                                  QdMigration("3", "shared settings", up3, down3)])
+                                                  QdMigration("3", "shared settings", up3, down3)]).owning(names.values())

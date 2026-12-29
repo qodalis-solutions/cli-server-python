@@ -136,5 +136,5 @@ def content_migrations(names: dict[str, str], schema: Optional[str] = None) -> C
     return code_source(CONTENT_MIGRATION_SOURCE, [
         QdMigration("1", "content tables", up, down),
         QdMigration("2", "source import options", up_import_options, down_import_options),
-    ])
+    ]).owning(names.values())
 
