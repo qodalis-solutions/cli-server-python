@@ -36,6 +36,14 @@ class CliConfigChoices:
             raise ValueError(f"choice provider already registered: {id}")
         self._providers[id] = (provider, opts.permissions)
 
+    async def lookup(self, id: str, q: Optional[str] = None) -> list[CliConfigChoice]:  # noqa: A002
+        """The options of a provider for no caller in particular, unfiltered by permission and not capped: to name ids (labels), never to show a list."""
+        entry = self._providers.get(id)
+        if entry is None:
+            return []
+        raw = await maybe_await(entry[0](CliConfigChoiceRequest(q=q, params={}, caller=None)))
+        return [c for c in (CliConfigChoice.of(i) for i in raw or []) if c is not None]
+
     def permissions_of(self, id: str) -> list[str]:  # noqa: A002
         """The permissions of which the caller needs any one (empty: a signed-in caller is enough)."""
         entry = self._providers.get(id)

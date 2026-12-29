@@ -57,6 +57,8 @@ def config_context_of_auth(auth: Any, via: str) -> CliConfigContext:
         user_id=getattr(user, "id", None) or getattr(auth, "user_id", None),
         user_name=getattr(user, "name", None) or getattr(auth, "user_name", None),
         permissions=tuple(getattr(auth, "permissions", None) or ()),
+        groups=tuple(getattr(auth, "groups", None) or ()),
+        token_id=getattr(auth, "token_id", None),
     )
     return cli_config_context(caller, via, has_permission=lambda p: auth_can(auth, p))
 

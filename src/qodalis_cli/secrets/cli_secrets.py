@@ -15,7 +15,9 @@ from qodalis_cli_server_abstractions import (
     CLI_SECRET_ON_EXPIRY,
     CLI_SECRET_RESERVED_NAMES,
     CLI_SECRET_UNSET,
+    CLI_SECRET_SEGMENT_PATTERN,
     CLI_SECRET_TYPES,
+    CliSecretError,
     CliSecretFilter,
     CliSecretInfo,
     CliSecretPut,
@@ -24,6 +26,7 @@ from qodalis_cli_server_abstractions import (
     CliSecretVersionInfo,
     ICliSecretStore,
     SecretFieldsError,
+    SecretForbiddenError,
     SecretNoKeyError,
     SecretNotFoundError,
     SecretScopeError,
@@ -31,14 +34,29 @@ from qodalis_cli_server_abstractions import (
     SecretUnreadableError,
     SecretValueError,
     SecretVersionConflictError,
+    is_valid_secret_environment,
     is_valid_secret_name,
     parse_secret_reference,
     secret_folder_of,
+    secret_key,
+    split_secret_key,
 )
 from qodalis_cli_server_abstractions.js_compat import ordered_keys
 from qodalis_cli_server_abstractions.paging import matches, slice_page
 
+from .secret_access import (
+    SecretAccessDecision,
+    SecretLevel,
+    SecretMachine,
+    SecretPerson,
+    SecretSubject,
+    check_secret_rules,
+    effective_levels,
+    evaluate_secret_access,
+    subject_of_consumer,
+)
 from .secret_crypto import open_secret, rewrap_secret, seal_secret, secret_kid
+from .secret_environments import DEFAULT_SECRET_ENVIRONMENTS, parse_known_environments
 from .secret_expiry import DEFAULT_DUE_SOON_DAYS, iso_of_ms, ms_of_iso, secret_status_of
 from .secret_generate import default_secret_random, generate_secret
 from .secret_key import CliSecretKeys
@@ -50,11 +68,29 @@ _RESERVED_PREFIXES = ("config:", "connection:")
 _DEFAULT_KEEP_VERSIONS = 10
 _DATE_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?\Z")
 _DATE_ZONE = re.compile(r"(Z|[+-]\d{2}:?\d{2})\Z")
+#: The record that holds the rules of the root folder (everything), kept among the folder records under this internal path.
+SECRET_ROOT_FOLDER = "$root"
 _NAME_MESSAGE = "a secret name is a path of 1 to 8 segments of letters, digits and _ . - (at most 64 characters each, 200 in all), or a first-round name with letters, digits and _ . : -"
 
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def _key_of(record: CliSecretRecord) -> str:
+    """The key a record is held under."""
+    return secret_key(record.name, record.environment)
+
+
+def _folder_path_problem(path: Any) -> Optional[str]:
+    """A folder path is 1 to 8 segments of a name."""
+    message = "a folder is a path of 1 to 8 segments of letters, digits and _ . - (at most 64 characters each, 200 in all)"
+    if not isinstance(path, str) or path == "":
+        return "a folder is a path of 1 to 8 segments of letters, digits and _ . -"
+    parts = path.split("/")
+    if len(parts) > 8 or len(path) > 200 or not all(CLI_SECRET_SEGMENT_PATTERN.match(p) and p not in ("-", ".", "..") for p in parts):
+        return message
+    return None
 
 
 def _no_value_marker(value: Any) -> bool:
@@ -77,10 +113,10 @@ def _is_js_falsy(v: Any) -> bool:
     return v is None or v is False or v == "" or (isinstance(v, (int, float)) and not isinstance(v, bool) and v == 0)
 
 
-def _entry_record(name: str, entry: dict[str, Any]) -> CliSecretRecord:
-    """A history entry as a record the envelope functions can open (its name and version are the AAD)."""
+def _entry_record(record: CliSecretRecord, entry: dict[str, Any]) -> CliSecretRecord:
+    """A history entry as a record the envelope functions can open (its name, environment and version are the AAD)."""
     return CliSecretRecord(
-        name=name, owner=None, managed=False, version=int(entry.get("version", 0)), created_at="", updated_at="", rotated_at="", kid=str(entry.get("kid", "")),
+        name=record.name, environment=record.environment, owner=None, managed=False, version=int(entry.get("version", 0)), created_at="", updated_at="", rotated_at="", kid=str(entry.get("kid", "")),
         wrapped_key=str(entry.get("wrappedKey", "")), value=str(entry.get("value", "")),
     )
 
@@ -110,6 +146,8 @@ class CliSecrets:
         now: Optional[Callable[[], float]] = None,
         usage: Any = None,
         random: Any = None,
+        environment: Optional[str] = None,
+        environments: Optional[Callable[[], list[str]]] = None,
     ) -> None:
         self._store = store
         self._keys = keys
@@ -123,6 +161,9 @@ class CliSecrets:
         self._clock = now
         self._usage = usage
         self._random = random
+        #: The server's environment (spec 1b.6): ``secret://name`` resolves to the value of this environment when it has one, else the base.
+        self.environment = environment
+        self._environments = environments
         self._records: dict[str, CliSecretRecord] = {}
         self._values: dict[str, str] = {}
         self._listeners: list[Callable[[str, str, Optional[str], bool], None]] = []
@@ -131,6 +172,13 @@ class CliSecrets:
         self._redacted: set[str] = set()
         self._usage_providers: list[Callable[[str], list[dict[str, Any]]]] = []
         self._field_cache: dict[str, tuple[str, Optional[dict[str, Any]]]] = {}
+        #: Base name to the environments that have a record of their own.
+        self._env_index: dict[str, list[str]] = {}
+        self._folder_recs: dict[str, dict[str, Any]] = {}
+        #: True while any folder or secret has rules or does not inherit: without it nothing is checked (a server with no rules is as before).
+        self._ruled = False
+        self._rename_rewriters: list[Callable[[dict[str, str]], Awaitable[dict[str, Any]]]] = []
+        self._reference_scanners: list[Callable[[list[str]], Awaitable[list[dict[str, Any]]]]] = []
         #: What the last write of :meth:`put_with_change` did (writes run one after the other).
         self._last_change = "none"
 
@@ -188,38 +236,67 @@ class CliSecrets:
 
     async def _load(self, notify: bool) -> None:
         stored = await self._store.list()
+        folders = {f["path"]: f for f in (await self._store.list_folders() if self._store.folders_supported else [])}
         records: dict[str, CliSecretRecord] = {}
         values: dict[str, str] = {}
         for record in stored:
-            records[record.name] = record
+            key = _key_of(record)
+            records[key] = record
             try:
-                values[record.name] = open_secret(record, self._keys.keys)
+                values[key] = open_secret(record, self._keys.keys)
             except SecretUnreadableError as err:
-                previous = self._records.get(record.name)
+                previous = self._records.get(key)
                 if previous is None or previous.version != record.version or not notify:
                     self._logger.warning(
-                        f"secrets: {record.name} is unreadable: it needs the master key {err.kid} (QCLI_SECRETS_KEY or QCLI_SECRETS_KEY_PREVIOUS)"
+                        f"secrets: {key} is unreadable: it needs the master key {err.kid} (QCLI_SECRETS_KEY or QCLI_SECRETS_KEY_PREVIOUS)"
                         if err.reason == "unknown_key"
-                        else f"secrets: {record.name} is unreadable: it failed authentication"
+                        else f"secrets: {key} is unreadable: it failed authentication"
                     )
         before = self._records
         self._records = records
         self._values = values
+        self._folder_recs = folders
+        self._reindex()
         self._field_cache.clear()
-        for name, value in values.items():
-            self._redact_sealed(records[name].type or "text", value)
+        for key, value in values.items():
+            self._redact_sealed(records[key].type or "text", value)
         if not notify:
             return
 
         def same(a: Optional[CliSecretRecord], b: Optional[CliSecretRecord]) -> bool:
-            return a is not None and b is not None and (a.version, a.kid, a.value, a.wrapped_key) == (b.version, b.kid, b.value, b.wrapped_key)
+            return a is not None and b is not None and (a.version, a.kid, a.value, a.wrapped_key, a.updated_at) == (b.version, b.kid, b.value, b.wrapped_key, b.updated_at)
 
-        for name, record in records.items():
-            if not same(before.get(name), record):
-                self._emit(name, "set", record.owner, record.managed)
-        for name, record in before.items():
-            if name not in records:
-                self._emit(name, "deleted", record.owner, record.managed)
+        for key, record in records.items():
+            if not same(before.get(key), record):
+                self._emit(record.name, "set", record.owner, record.managed)
+        for key, record in before.items():
+            if key not in records:
+                self._emit(record.name, "deleted", record.owner, record.managed)
+
+    def _reindex(self) -> None:
+        """Rebuilds what is derived from the records: the environments of each secret and whether any rule exists."""
+        index: dict[str, list[str]] = {}
+        ruled = False
+        for record in self._records.values():
+            if record.environment:
+                index.setdefault(record.name, []).append(record.environment)
+            if (record.rules and len(record.rules) > 0) or record.inherit is False:
+                ruled = True
+        for environments in index.values():
+            environments.sort()
+        for folder in self._folder_recs.values():
+            if len(folder.get("rules", [])) > 0 or folder.get("inherit") is False:
+                ruled = True
+        self._env_index = index
+        self._ruled = ruled
+
+    def known_environments(self) -> list[str]:
+        """The environments the server knows: the setting plus its own."""
+        listed = self._environments() if self._environments is not None else parse_known_environments(DEFAULT_SECRET_ENVIRONMENTS)
+        out = [e for e in listed if is_valid_secret_environment(e)]
+        if self.environment and self.environment not in out:
+            out.append(self.environment)
+        return out
 
     def _redact(self, value: str) -> None:
         if len(value) >= _REDACT_MIN_LENGTH and self._redact_fn is not None and value not in self._redacted:
@@ -285,12 +362,15 @@ class CliSecrets:
 
     def _info(self, record: CliSecretRecord) -> CliSecretInfo:
         dated = self._dated(record)
+        # An environment value shares the description and the owner of its secret
+        shared = self._records.get(record.name) if record.environment else None
         return CliSecretInfo(
-            name=record.name, owner=record.owner, managed=record.managed, version=record.version, created_at=record.created_at,
-            updated_at=record.updated_at, rotated_at=record.rotated_at, kid=record.kid, readable=record.name in self._values,
-            description=record.description, type=record.type or "text", fields=list(record.fields or []), certificate=record.certificate, file=record.file,
-            expires_at=self._expires_of(record), rotate_every_days=record.rotate_every_days, rotation_due_at=dated.get("rotationDueAt"),
-            on_expiry=record.on_expiry or "warn", status=dated["status"], last_used_at=self._last_used(record.name),
+            name=record.name, owner=shared.owner if shared is not None else record.owner, managed=record.managed, version=record.version, created_at=record.created_at,
+            updated_at=record.updated_at, rotated_at=record.rotated_at, kid=record.kid, readable=_key_of(record) in self._values,
+            description=(shared.description or None) if shared is not None else record.description, type=record.type or "text", fields=list(record.fields or []),
+            certificate=record.certificate, file=record.file, expires_at=self._expires_of(record), rotate_every_days=record.rotate_every_days,
+            rotation_due_at=dated.get("rotationDueAt"), on_expiry=record.on_expiry or "warn", status=dated["status"], last_used_at=self._last_used(record.name),
+            environments=None if record.environment else list(self._env_index.get(record.name, [])), environment=record.environment,
             order=list(record.to_json().keys()),
         )
 
@@ -299,24 +379,149 @@ class CliSecrets:
     async def get(self, name: str, field: Optional[str] = None) -> Optional[str]:
         return self.get_sync(name, field)
 
-    def get_sync(self, name: str, field: Optional[str] = None) -> Optional[str]:
-        sealed = self._values.get(name)
-        if sealed is None or self._blocked(name):
+    def get_sync(self, name: str, field: Optional[str] = None, exact: bool = False) -> Optional[str]:
+        key = name if exact else self._resolve_key(name)
+        sealed = self._values.get(key)
+        if sealed is None or self._blocked(key):
             return None
-        record = self._records.get(name)
+        record = self._records.get(key)
         type_ = (record.type if record is not None else None) or "text"
         if type_ == "text":
             return sealed if field is None else None
         return read_secret_field(type_, sealed, field)
 
+    def _resolve_key(self, name: str) -> str:
+        """The record a name resolves to on this server: the value of its environment when it has one (even one that cannot be opened: no silent
+        fallback to the base), else the base.  A key that names an environment (``name@env``) is itself."""
+        if self.environment and "@" not in name:
+            own = secret_key(name, self.environment)
+            if own in self._records:
+                return own
+        return name
+
+    # --- access rules (spec 1b.4) -------------------------------------------------------------------------------------------------------------------
+
+    def _levels_of(self, name: str) -> list[SecretLevel]:
+        """The chain of levels a secret's rules come from: the secret itself, then the explicit folders above it, deepest first."""
+        record = self._records.get(name)
+        levels = [SecretLevel(name, (record.rules or []) if record is not None else [], not (record is not None and record.inherit is False))]
+        parts = [p for p in secret_folder_of(name).split("/") if p]
+        for i in range(len(parts), 0, -1):
+            path = "/".join(parts[:i])
+            folder = self._folder_recs.get(path)
+            if folder is not None:
+                levels.append(SecretLevel(path, folder.get("rules", []), folder.get("inherit") is not False))
+        root = self._folder_recs.get(SECRET_ROOT_FOLDER)
+        if root is not None:
+            levels.append(SecretLevel(SECRET_ROOT_FOLDER, root.get("rules", []), root.get("inherit") is not False))
+        return levels
+
+    def _folder_levels(self, path: str) -> list[SecretLevel]:
+        """The levels of a folder: itself and the folders above it."""
+        levels: list[SecretLevel] = []
+        parts = [p for p in path.split("/") if p]
+        for i in range(len(parts), 0, -1):
+            p = "/".join(parts[:i])
+            folder = self._folder_recs.get(p)
+            levels.append(SecretLevel(p, folder.get("rules", []) if folder is not None else [], not (folder is not None and folder.get("inherit") is False)))
+        root = self._folder_recs.get(SECRET_ROOT_FOLDER)
+        if root is not None and path != SECRET_ROOT_FOLDER:
+            levels.append(SecretLevel(SECRET_ROOT_FOLDER, root.get("rules", []), root.get("inherit") is not False))
+        return levels
+
+    @staticmethod
+    def _free(subject: SecretSubject) -> SecretAccessDecision:
+        return SecretAccessDecision(True, "no_person_rules" if subject.kind == "person" else "baseline", [])
+
+    def permit(self, name: str, subject: SecretSubject, action: str) -> SecretAccessDecision:
+        """The one decision (spec 1b.4): may the subject do the action on the secret (an environment key counts as its secret).  A name that does not
+        exist is judged by the folders above it (for creating).  A server with no rules allows everything."""
+        base = split_secret_key(name)["name"]
+        if not self._ruled and not (isinstance(subject, SecretPerson) and subject.admin):
+            return self._free(subject)
+        record = self._records.get(base)
+        levels = self._levels_of(base)
+        if record is None:
+            levels = levels[1:]
+        return evaluate_secret_access(levels, subject, action, record.owner if record is not None else None, record is not None and record.managed is True)
+
+    def permit_folder(self, path: str, subject: SecretSubject, action: str) -> SecretAccessDecision:
+        """The same decision for a folder (rules of the folder and the ones above it)."""
+        if not self._ruled and not (isinstance(subject, SecretPerson) and subject.admin):
+            return self._free(subject)
+        return evaluate_secret_access(self._folder_levels(path), subject, action)
+
+    def explicitly_granted(self, path: str, person: SecretPerson, action: str, is_folder: bool) -> bool:
+        """True when a rule of this chain names the person and gives the action (the fallback of "no rule for people here" does not count): who may edit rules."""
+        if person.admin:
+            return True
+        levels = self._folder_levels(path) if is_folder else self._levels_of(split_secret_key(path)["name"])
+        return evaluate_secret_access(levels, replace(person, admin=False), action).reason == "rule"
+
+    def inherited_rules(self, path: str) -> list[dict[str, Any]]:
+        """The effective rules a folder gets from the folders above it (and the root), nearest first, each with where it comes from."""
+        levels = self._folder_levels(SECRET_ROOT_FOLDER if path == "" else path)
+        above = [] if path in ("", SECRET_ROOT_FOLDER) else effective_levels(levels)[1:]
+        return [
+            {"subject": dict(r["subject"]), "actions": list(r["actions"]), "origin": {"kind": "folder", "path": "" if level.path == SECRET_ROOT_FOLDER else level.path}}
+            for level in above for r in level.rules
+        ]
+
+    def explain_access(self, name: str) -> dict[str, Any]:
+        """The rules that apply to a secret and where each comes from."""
+        base = split_secret_key(name)["name"]
+        levels = self._levels_of(base)
+        effective = effective_levels(levels)
+        cut = next((level for level in effective if level.inherit is False), None)
+        record = self._records.get(base)
+        out: dict[str, Any] = {
+            "inherit": not (record is not None and record.inherit is False),
+            "rules": [
+                {"subject": dict(r["subject"]), "actions": list(r["actions"]),
+                 "origin": {"kind": "secret" if level.path == base else "folder", "path": "" if level.path == SECRET_ROOT_FOLDER else level.path}}
+                for level in effective for r in level.rules
+            ],
+            "effective": [level.path for level in effective],
+        }
+        if cut is not None:
+            out["cutAt"] = cut.path
+        return out
+
+    def check_subject(self, name: str, subject: str, action: str) -> dict[str, Any]:
+        """The decision for a subject written as ``kind:id`` (``user:ann``, ``group:dev``, ``plugin:weather``, ``flow:f-1``, ``token:t``): the "who can use this" view."""
+        colon = subject.find(":")
+        kind = "" if colon < 0 else subject[:colon]
+        id_ = "" if colon < 0 else subject[colon + 1:]
+        if kind not in ("user", "group", "plugin", "flow", "token") or id_ == "":
+            raise SecretFieldsError({"subject": "is kind:id with kind one of user, group, plugin, flow, token"})
+        if kind in ("plugin", "flow"):
+            who: SecretSubject = SecretMachine(kind, id_)
+        elif kind == "user":
+            who = SecretPerson(admin=False, user_id=id_, user_name=id_)
+        elif kind == "group":
+            who = SecretPerson(admin=False, groups=[id_])
+        else:
+            who = SecretPerson(admin=False, token_id=id_)
+        d = self.permit(name, who, action)
+        return {"allowed": d.allowed, "reason": d.reason, "effective": d.effective, "subject": {"kind": kind, "id": id_}}
+
+    def for_caller(self, person: SecretPerson) -> Any:
+        """A view for one caller (a person): every read and write goes through the rules of the vault."""
+        from .secrets_view import CliSecretsView
+
+        return CliSecretsView(self, person)
+
     def use(self, consumer: str) -> "CliConsumerSecrets":
         """A view for one consumer (``flow:<name>``, ``setting:...``, ``connection:<name>``, ``plugin:<id>``): reads like the service and counts each use."""
         return CliConsumerSecrets(self, consumer)
 
-    def _counted(self, name: str, field: Optional[str], consumer: str) -> Optional[str]:
+    def _counted(self, name: str, field: Optional[str], consumer: str, subject: Optional[SecretSubject] = None) -> Optional[str]:
+        """A read for a consumer: refused where the rules do not let the subject use the secret; counted (under the secret's name) when it succeeds."""
+        if subject is not None and not self.permit(name, subject, "use").allowed:
+            return None
         value = self.get_sync(name, field)
         if value is not None and self._usage is not None:
-            self._usage.record(name, consumer)
+            self._usage.record(split_secret_key(name)["name"], consumer)
         return value
 
     def usage_of(self, name: str) -> list[dict[str, Any]]:
@@ -327,13 +532,13 @@ class CliSecrets:
         """Every record as the list shows it (unpaged; the expiry check reads this)."""
         return [self._info(r) for r in self._records.values()]
 
-    def overview(self) -> dict[str, Any]:
+    def overview(self, visible: Optional[Callable[[CliSecretRecord], bool]] = None) -> dict[str, Any]:
         """The counts of the page header (managed secrets are not counted: they belong to settings and connections)."""
         by_type = {t: 0 for t in CLI_SECRET_TYPES}
         by_status = {"ok": 0, "due_soon": 0, "overdue": 0, "expired": 0}
         total = unreadable = never_used = 0
         for record in self._records.values():
-            if record.managed:
+            if record.managed or record.environment or (visible is not None and not visible(record)):
                 continue
             total += 1
             by_type[record.type or "text"] += 1
@@ -342,7 +547,7 @@ class CliSecrets:
                 unreadable += 1
             if self._last_used(record.name) is None:
                 never_used += 1
-        status = self.status()
+        status = self.status(visible)
         key: dict[str, Any] = {"keySource": status.key_source}
         if status.kid:
             key["kid"] = status.kid
@@ -357,7 +562,7 @@ class CliSecrets:
         return self.get_sync(ref["name"], ref.get("field")) if ref is not None else value_or_reference
 
     def describe_sync(self, name: str) -> Optional[CliSecretInfo]:
-        """:meth:`describe` without waiting (the records are in memory)."""
+        """:meth:`describe` without waiting (the records are in memory); ``name`` is a key (``name@environment`` for an environment value)."""
         record = self._records.get(name)
         return self._info(record) if record is not None else None
 
@@ -380,6 +585,10 @@ class CliSecrets:
 
     async def list(self, filter: Optional[CliSecretFilter] = None) -> dict[str, Any]:
         return self._list_where(filter or CliSecretFilter(), lambda r: True)
+
+    def list_visible(self, filter: CliSecretFilter, visible: Callable[[CliSecretRecord], bool]) -> dict[str, Any]:
+        """:meth:`list` for the records the predicate lets through (a caller's view: a secret it may not read is not listed and not counted)."""
+        return self._list_where(filter, visible)
 
     def _sort_key(self, record: CliSecretRecord, key: str) -> Optional[str]:
         """The key a list is sorted on (a text, so dates sort as they read); ``None`` sorts last."""
@@ -415,13 +624,18 @@ class CliSecrets:
     def _list_where(self, flt: CliSecretFilter, visible: Callable[[CliSecretRecord], bool]) -> dict[str, Any]:
         sort = flt.sort or "name"
         sign = -1 if flt.dir == "desc" else 1
+        resolved = flt.resolved is True and flt.environment is not None
+        if resolved:
+            source = [self._records.get(secret_key(r.name, flt.environment), r) for r in self._records.values() if not r.environment]
+        else:
+            source = [r for r in self._records.values() if (not r.environment if flt.environment is None else r.environment == flt.environment)]
         rows = [
-            r for r in self._records.values()
+            r for r in source
             if visible(r) and matches(flt.q, r.name, r.description)
             and (flt.owner is CLI_SECRET_ANY_OWNER or r.owner == flt.owner)
             and (flt.managed is None or r.managed == flt.managed)
             and (flt.type is None or (r.type or "text") == flt.type)
-            and (flt.readable is None or (r.name in self._values) == flt.readable)
+            and (flt.readable is None or (_key_of(r) in self._values) == flt.readable)
             and (flt.folder is None or self._in_folder(r, flt.folder, flt.direct is True))
             and self._passes(r, flt)
         ]
@@ -438,22 +652,40 @@ class CliSecrets:
             return (-1 if a.name < b.name else 1 if a.name > b.name else 0) * (sign if sort == "name" else 1)
 
         rows.sort(key=functools.cmp_to_key(compare))
-        infos = [self._info(r) for r in rows]
+        infos = [replace(self._info(r), fallback=True) if resolved and not r.environment else self._info(r) for r in rows]
         if flt.page is None and flt.size is None:
             return {"items": infos, "total": len(infos)}
         return slice_page(infos, flt.page if flt.page is not None else 1, flt.size if flt.size is not None else 20)
 
-    def folders(self) -> list[dict[str, Any]]:
-        """The folders the secrets live in (every prefix of a name, with how many secrets are below it), the managed ones left out."""
+    def folders(self, visible: Optional[Callable[[CliSecretRecord], bool]] = None, folder_visible: Optional[Callable[[str], bool]] = None) -> list[dict[str, Any]]:
+        """The folders: every prefix of a secret's path (with how many secrets are below it) and every folder with a record of its own, even an empty one, with
+        its description.  Managed secrets are not counted.  ``visible`` leaves out what a caller may not read, and a folder it would then show empty."""
         counts: dict[str, int] = {}
         for record in self._records.values():
-            if record.managed:
+            if record.managed or record.environment or (visible is not None and not visible(record)):
                 continue
             parts = [p for p in secret_folder_of(record.name).split("/") if p]
             for i in range(1, len(parts) + 1):
                 path = "/".join(parts[:i])
                 counts[path] = counts.get(path, 0) + 1
-        return [{"path": path, "count": count} for path, count in sorted(counts.items(), key=lambda kv: kv[0])]
+        out: dict[str, dict[str, Any]] = {path: {"path": path, "count": count} for path, count in counts.items()}
+        for folder in self._folder_recs.values():
+            path = folder["path"]
+            if path == SECRET_ROOT_FOLDER:
+                continue
+            if counts.get(path, 0) == 0 and folder_visible is not None and not folder_visible(path):
+                continue
+            parts = path.split("/")
+            for i in range(1, len(parts)):
+                above = "/".join(parts[:i])
+                if above not in out:
+                    out[above] = {"path": above, "count": 0}
+            entry: dict[str, Any] = {"path": path, "count": counts.get(path, 0)}
+            if folder.get("description"):
+                entry["description"] = folder["description"]
+            entry["explicit"] = True
+            out[path] = entry
+        return sorted(out.values(), key=lambda f: f["path"])
 
     def managed_counts(self) -> dict[str, int]:
         """How many managed secrets the two built-in folders hold."""
@@ -517,14 +749,27 @@ class CliSecrets:
             raise SecretNoKeyError("the secrets vault is read-only: the master key was generated on this copy; set QCLI_SECRETS_KEY (the same on every copy)")
         return key
 
-    async def _put_now(self, name: str, put: CliSecretPut) -> CliSecretInfo:
+    async def _put_now(self, key: str, put: CliSecretPut) -> CliSecretInfo:
+        parts = split_secret_key(key)
+        name, environment = parts["name"], parts.get("environment")
         if not is_valid_secret_name(name):
             raise SecretValueError(_NAME_MESSAGE)
-        existing = self._records.get(name)
-        managed = put.managed if put.managed is not None else (existing.managed if existing is not None else False)
-        if not managed and any(name.startswith(p) for p in _RESERVED_PREFIXES):
+        base_record: Optional[CliSecretRecord] = None
+        if environment is not None:
+            if not is_valid_secret_environment(environment):
+                raise SecretFieldsError({"env": "an environment is lower case letters, digits and - (1 to 32 characters)"})
+            if environment not in self.known_environments():
+                raise SecretFieldsError({"env": f"unknown environment {environment}: the known ones are {', '.join(self.known_environments()) or '(none)'} (setting secrets.environments)"})
+            base_record = self._records.get(name)
+            if base_record is None:
+                raise CliSecretError("no_base", f"there is no secret {name}: create it before giving it a value for {environment}")
+            if base_record.managed:
+                raise SecretValueError(f"{name} is managed by the server and has no environment values", "managed")
+        existing = self._records.get(key)
+        managed = False if environment is not None else (put.managed if put.managed is not None else (existing.managed if existing is not None else False))
+        if not managed and environment is None and any(name.startswith(p) for p in _RESERVED_PREFIXES):
             raise SecretValueError(f"names starting with {' or '.join(_RESERVED_PREFIXES)} are reserved for managed secrets")
-        if existing is None and name in CLI_SECRET_RESERVED_NAMES:
+        if existing is None and environment is None and name in CLI_SECRET_RESERVED_NAMES:
             raise SecretValueError(f"{name} is the name of a route of the API: choose another name")
         if put.value is not None and not isinstance(put.value, str):
             raise SecretValueError("a secret value is a string")
@@ -534,8 +779,11 @@ class CliSecrets:
             raise SecretFieldsError({"type": f"must be one of {', '.join(CLI_SECRET_TYPES)}"})
         existing_type = (existing.type or "text") if existing is not None else None
         writes_content = put.value is not None or put.fields is not None
-        type_ = put.type or existing_type or "text"
-        if existing is None and put.type is None and put.fields is not None and put.value is None:
+        # An environment value has the type of its secret
+        type_ = (base_record.type or "text") if base_record is not None else (put.type or existing_type or "text")
+        if base_record is not None and put.type is not None and put.type != type_:
+            raise SecretTypeChangeError(name, type_, put.type)
+        if existing is None and base_record is None and put.type is None and put.fields is not None and put.value is None:
             raise SecretFieldsError({"type": "a type is required to create a secret from fields"})
         if existing is not None and existing_type != type_:
             raise SecretTypeChangeError(name, str(existing_type), type_)
@@ -556,13 +804,13 @@ class CliSecrets:
         if writes_content:
             current: Optional[dict[str, Any]] = None
             if type_ != "text" and existing is not None:
-                sealed = self._values.get(name)
+                sealed = self._values.get(key)
                 if sealed is None:
                     raise SecretUnreadableError("unknown_key", existing.kid)
-                current = self._fields_of(name, type_, sealed)
+                current = self._fields_of(key, type_, sealed)
             content = build_secret_content(type_, {"value": put.value} if type_ == "text" else put.fields, current)
-        changed = content is not None and (existing is None or self._values.get(name) != content.sealed)
-        return await self._commit(name, existing, type_, managed, put, content if changed else None)
+        changed = content is not None and (existing is None or self._values.get(key) != content.sealed)
+        return await self._commit(key, existing, type_, managed, put, content if changed else None, base_record)
 
     def _fields_of(self, name: str, type_: str, sealed: str) -> Optional[dict[str, Any]]:
         """The fields of a record's sealed text, parsed once."""
@@ -591,11 +839,19 @@ class CliSecrets:
         return record
 
     async def _commit(
-        self, name: str, existing: Optional[CliSecretRecord], type_: str, managed: bool, options: CliSecretSetOptions, content: Optional[SecretContent]
+        self, key: str, existing: Optional[CliSecretRecord], type_: str, managed: bool, options: CliSecretSetOptions, content: Optional[SecretContent],
+        base_record: Optional[CliSecretRecord] = None,
     ) -> CliSecretInfo:
         """Stores the record: a new version when ``content`` is given (the replaced envelope goes to the history), else only its metadata, and only when that changed."""
-        description = (options.description or None) if options.description is not None else (existing.description if existing is not None else None)
-        owner = options.owner if options.owner is not CLI_SECRET_ANY_OWNER else (existing.owner if existing is not None else None)
+        parts = split_secret_key(key)
+        name, environment = parts["name"], parts.get("environment")
+        # What an environment value shares with its secret: description and owner
+        if base_record is not None:
+            description = None
+            owner = base_record.owner
+        else:
+            description = (options.description or None) if options.description is not None else (existing.description if existing is not None else None)
+            owner = options.owner if options.owner is not CLI_SECRET_ANY_OWNER else (existing.owner if existing is not None else None)
         dates = self._dates_of(options, existing)
         if (
             existing is not None and content is None and description == existing.description and owner == existing.owner and managed == existing.managed
@@ -607,18 +863,18 @@ class CliSecrets:
             description != existing.description or owner != existing.owner or managed != existing.managed or dates["expires_at"] != existing.expires_at
             or dates["rotate_every_days"] != existing.rotate_every_days or dates["on_expiry"] != existing.on_expiry
         )
-        key = self._sealing_key()
+        seal_key = self._sealing_key()
         now = iso_of_ms(self._now_ms())
         if existing is not None:
             base = replace(existing, name=name, owner=owner, managed=managed, updated_at=now, format=2, type=type_, description=description, **dates)
         else:
             base = CliSecretRecord(
-                name=name, owner=owner, managed=managed, version=0, created_at=now, updated_at=now, rotated_at="", kid="", wrapped_key="", value="",
+                name=name, environment=environment, owner=owner, managed=managed, version=0, created_at=now, updated_at=now, rotated_at="", kid="", wrapped_key="", value="",
                 format=2, type=type_, description=description, **dates,
             )
         if content is not None:
             version = (existing.version if existing is not None else 0) + 1
-            sealed = seal_secret(name, version, content.sealed, key)
+            sealed = seal_secret(key, version, content.sealed, seal_key)
             keep = self._keep()
             history = ([self._history_entry_of(existing)] + list(existing.history or []))[:keep] if existing is not None else []
             record = replace(
@@ -631,10 +887,12 @@ class CliSecrets:
             record = replace(base, version=existing.version, rotated_at=existing.rotated_at, fields=list(existing.fields or []))
         self._settled(record)
         await self._store.put(record, existing.version if existing is not None else 0)
-        self._records[name] = record
+        self._records[key] = record
+        if environment and existing is None:
+            self._reindex()
         if content is not None:
-            self._values[name] = content.sealed
-            self._field_cache.pop(name, None)
+            self._values[key] = content.sealed
+            self._field_cache.pop(key, None)
             self._redact_sealed(type_, content.sealed)
         self._emit(name, "set", record.owner, record.managed)
         if self._publish is not None:
@@ -708,13 +966,24 @@ class CliSecrets:
             return await self.put(name, CliSecretPut(fields={target: text}, by=by, comment=comment))
         return bad({"field": f"a {type_} secret cannot be rotated here: replace its content"})
 
-    async def _delete_now(self, name: str) -> bool:
-        existing = self._records.get(name)
-        deleted = await self._store.delete(name)
-        self._records.pop(name, None)
-        self._values.pop(name, None)
-        self._field_cache.pop(name, None)
-        if self._usage is not None:
+    async def _delete_now(self, key: str) -> bool:
+        parts = split_secret_key(key)
+        name, environment = parts["name"], parts.get("environment")
+        existing = self._records.get(key)
+        # The base takes its environment values with it
+        if environment is None:
+            for env in list(self._env_index.get(name, [])):
+                env_key = secret_key(name, env)
+                await self._store.delete(env_key)
+                self._records.pop(env_key, None)
+                self._values.pop(env_key, None)
+                self._field_cache.pop(env_key, None)
+        deleted = await self._store.delete(key)
+        self._records.pop(key, None)
+        self._values.pop(key, None)
+        self._field_cache.pop(key, None)
+        self._reindex()
+        if self._usage is not None and environment is None:
             self._usage.forget(name)
         if deleted or existing is not None:
             self._emit(name, "deleted", existing.owner if existing is not None else None, existing.managed if existing is not None else False)
@@ -737,11 +1006,11 @@ class CliSecrets:
         entry = next((h for h in (record.history or []) if h.get("version") == version), None)
         if entry is None:
             raise SecretNotFoundError(f"{name} has no version {version}")
-        return record, open_secret(_entry_record(name, entry), self._keys.keys)
+        return record, open_secret(_entry_record(record, entry), self._keys.keys)
 
-    def _try_open(self, name: str, entry: dict[str, Any]) -> Optional[str]:
+    def _try_open(self, record: CliSecretRecord, entry: dict[str, Any]) -> Optional[str]:
         try:
-            return open_secret(_entry_record(name, entry), self._keys.keys)
+            return open_secret(_entry_record(record, entry), self._keys.keys)
         except SecretUnreadableError:
             return None
 
@@ -774,7 +1043,7 @@ class CliSecrets:
             raise SecretNotFoundError(f"no secret {name}")
         type_ = record.type or "text"
         chain: list[tuple[dict[str, Any], Optional[str], bool]] = [(self._history_entry_of(record), self._values.get(name), True)]
-        chain.extend((entry, self._try_open(name, entry), False) for entry in (record.history or []))
+        chain.extend((entry, self._try_open(record, entry), False) for entry in (record.history or []))
         everything: list[CliSecretVersionInfo] = []
         for i, (entry, sealed, current) in enumerate(chain):
             before = chain[i + 1] if i + 1 < len(chain) else None
@@ -839,13 +1108,15 @@ class CliSecrets:
 
     # --- status, rekey ------------------------------------------------------------------------------------------------------------------------------
 
-    def status(self) -> CliSecretsStatus:
+    def status(self, visible: Optional[Callable[[CliSecretRecord], bool]] = None) -> CliSecretsStatus:
         """What the Console and ``GET /secrets/status`` show about the keys and the records."""
         kid = secret_kid(self._current) if self._current is not None else None
         unreadable = 0
         needs_rekey = 0
         for record in self._records.values():
-            if record.name not in self._values:
+            if visible is not None and not visible(record):
+                continue
+            if _key_of(record) not in self._values:
                 unreadable += 1
             elif kid is not None and (record.kid != kid or any(h.get("kid") != kid and h.get("kid") in self._keys.keys for h in (record.history or []))):
                 needs_rekey += 1
@@ -866,7 +1137,7 @@ class CliSecrets:
         rewrapped = 0
         unreadable = 0
         for record in list(self._records.values()):
-            if record.name not in self._values:
+            if _key_of(record) not in self._values:
                 unreadable += 1
                 continue
             nxt = record
@@ -880,7 +1151,7 @@ class CliSecrets:
                     history.append(h)
                     continue
                 try:
-                    wrapped = rewrap_secret(_entry_record(record.name, h), self._keys.keys, key)
+                    wrapped = rewrap_secret(_entry_record(record, h), self._keys.keys, key)
                     history.append({**h, "kid": wrapped.kid, "wrappedKey": wrapped.wrapped_key})
                     history_changed = True
                 except SecretUnreadableError:
@@ -891,9 +1162,268 @@ class CliSecrets:
                 nxt = replace(nxt, history=history)
             self._settled(nxt)
             await self._store.put(nxt, record.version)
-            self._records[record.name] = nxt
+            self._records[_key_of(record)] = nxt
             rewrapped += 1
         return {"rewrapped": rewrapped, "unreadable": unreadable}
+
+    # --- folders and rules (spec 1b.4) --------------------------------------------------------------------------------------------------------------
+
+    def folder_records(self) -> list[dict[str, Any]]:
+        """The folders with a record of their own, by path."""
+        out = [{**f, "rules": [{"subject": dict(r["subject"]), "actions": list(r["actions"])} for r in f.get("rules", [])]} for f in self._folder_recs.values()]
+        return sorted(out, key=lambda f: f["path"])
+
+    def _need_folder_store(self) -> None:
+        if not self._store.folders_supported:
+            raise CliSecretError("no_folder_store", "this secrets store cannot keep folders")
+
+    async def put_folder(self, path: str, input: dict[str, Any]) -> dict[str, Any]:  # noqa: A002
+        """Makes or changes a folder record: a description, the rules of everything below it, whether the rules above still count.  Keys left out of ``input`` stay;
+        ``description`` ``None`` removes it.  Returns ``{"folder": record, "created": bool}``."""
+
+        async def run() -> dict[str, Any]:
+            problem = None if path == SECRET_ROOT_FOLDER else _folder_path_problem(path)
+            if problem:
+                raise SecretValueError(problem)
+            problems: dict[str, str] = {}
+            rules: Optional[list[dict[str, Any]]] = None
+            if input.get("rules") is not None:
+                checked = check_secret_rules(input["rules"])
+                if "problem" in checked:
+                    problems["rules"] = checked["problem"]
+                else:
+                    rules = checked["rules"]
+            description = input.get("description", CLI_SECRET_UNSET)
+            if description is not CLI_SECRET_UNSET and description is not None and (not isinstance(description, str) or len(description) > 500):
+                problems["description"] = "must be text of at most 500 characters"
+            if input.get("inherit") is not None and not isinstance(input["inherit"], bool):
+                problems["inherit"] = "must be true or false"
+            if problems:
+                raise SecretFieldsError(problems)
+            self._need_folder_store()
+            existing = self._folder_recs.get(path)
+            now = iso_of_ms(self._now_ms())
+            folder: dict[str, Any] = {"path": path}
+            if description is None:
+                pass
+            elif description is not CLI_SECRET_UNSET:
+                if description:
+                    folder["description"] = description
+            elif existing is not None and existing.get("description"):
+                folder["description"] = existing["description"]
+            folder["rules"] = rules if rules is not None else (existing["rules"] if existing is not None else [])
+            folder["inherit"] = input["inherit"] if input.get("inherit") is not None else (existing["inherit"] if existing is not None and "inherit" in existing else True)
+            folder["createdAt"] = existing["createdAt"] if existing is not None and "createdAt" in existing else now
+            folder["updatedAt"] = now
+            await self._store.put_folder(folder)
+            self._folder_recs[path] = folder
+            self._reindex()
+            if self._publish is not None:
+                self._publish(path, "set")
+            return {"folder": folder, "created": existing is None}
+
+        return await self._write(run)
+
+    async def delete_folder(self, path: str) -> bool:
+        """Deletes a folder record: only an empty one (no secret below it, no folder below it).  ``False`` when there is none."""
+
+        async def run() -> bool:
+            if path not in self._folder_recs:
+                return False
+            for r in self._records.values():
+                own = secret_folder_of(r.name)
+                if not r.managed and (own == path or own.startswith(f"{path}/")):
+                    raise CliSecretError("not_empty", f"the folder {path} still holds secrets")
+            if any(p.startswith(f"{path}/") for p in self._folder_recs):
+                raise CliSecretError("not_empty", f"the folder {path} still holds folders")
+            self._need_folder_store()
+            await self._store.delete_folder(path)
+            self._folder_recs.pop(path, None)
+            self._reindex()
+            if self._publish is not None:
+                self._publish(path, "deleted")
+            return True
+
+        return await self._write(run)
+
+    async def set_rules(self, name: str, rules: list[dict[str, Any]], inherit: Optional[bool] = None) -> CliSecretInfo:
+        """Sets the rules of a secret (and whether the rules above still count).  A metadata change: no version."""
+
+        async def run() -> CliSecretInfo:
+            existing = self._records.get(name)
+            if existing is None or existing.environment:
+                raise SecretNotFoundError(f"no secret {name}")
+            if existing.managed:
+                raise SecretValueError(f"{name} is managed by the server and takes no rules", "managed")
+            checked = check_secret_rules(rules)
+            if "problem" in checked:
+                raise SecretFieldsError({"rules": checked["problem"]})
+            if inherit is not None and not isinstance(inherit, bool):
+                raise SecretFieldsError({"inherit": "must be true or false"})
+            nxt = replace(existing, format=2, updated_at=iso_of_ms(self._now_ms()))
+            nxt.rules = checked["rules"] or None
+            keep = inherit if inherit is not None else existing.inherit is not False
+            nxt.inherit = None if keep else False
+            self._settled(nxt)
+            await self._store.put(nxt, existing.version)
+            self._records[name] = nxt
+            self._reindex()
+            self._emit(name, "set", nxt.owner, nxt.managed)
+            if self._publish is not None:
+                self._publish(name, "set")
+            return self._info(nxt)
+
+        return await self._write(run)
+
+    def add_rename_rewriter(self, rewriter: Callable[[dict[str, str]], Awaitable[dict[str, Any]]]) -> Callable[[], None]:
+        """Adds a rewriter of the references to renamed secrets (settings, connections): it gets ``{old: new}`` and answers ``{"updated": n, "kind"?: "settings" | "connections", "undo"?: async fn}``."""
+        self._rename_rewriters.append(rewriter)
+        return lambda: self._rename_rewriters.remove(rewriter) if rewriter in self._rename_rewriters else None
+
+    def add_reference_scanner(self, scanner: Callable[[list[str]], Awaitable[list[dict[str, Any]]]]) -> Callable[[], None]:
+        """Adds a scan for what still refers to a renamed secret and cannot be rewritten (flow definitions): ``[{"kind", "name", "id"?}]``."""
+        self._reference_scanners.append(scanner)
+        return lambda: self._reference_scanners.remove(scanner) if scanner in self._reference_scanners else None
+
+    async def rename_folder(self, from_: str, to: str) -> dict[str, Any]:
+        """Renames a folder (spec 1b.4): every secret below it (versions and environment values too) is sealed again under its new name, since the name is part
+        of what the envelope authenticates; folder records move; the references in settings and connections are rewritten; what still mentions an old name (flow
+        definitions) is reported.  All or nothing: a failure puts everything back."""
+        return await self._write(lambda: self._rename_folder_now(from_, to))
+
+    async def _rename_folder_now(self, from_: str, to: str) -> dict[str, Any]:
+        for p in (from_, to):
+            problem = _folder_path_problem(p)
+            if problem:
+                raise SecretValueError(problem)
+        if to == from_ or to.startswith(f"{from_}/"):
+            raise SecretValueError("the new path cannot be the folder itself or inside it")
+
+        def inside(name: str) -> bool:
+            return name.startswith(f"{from_}/")
+
+        def renamed(name: str) -> str:
+            return f"{to}{name[len(from_):]}"
+
+        moving = [r for r in self._records.values() if not r.managed and inside(r.name)]
+        moving_folders = [f for f in self._folder_recs.values() if f["path"] == from_ or inside(f["path"])]
+        if not moving and not moving_folders:
+            raise SecretNotFoundError(f"no folder {from_}")
+        for r in moving:
+            if not is_valid_secret_name(renamed(r.name)):
+                raise SecretValueError(f"{renamed(r.name)} would not be a valid secret name")
+            if not r.environment and renamed(r.name) in self._records:
+                raise CliSecretError("exists", f"there is already a secret {renamed(r.name)}")
+        for f in moving_folders:
+            target = renamed(f["path"])
+            if target in self._folder_recs and not any(m["path"] == target for m in moving_folders):
+                raise CliSecretError("exists", f"there is already a folder {target}")
+        seal_key = self._sealing_key()
+        if moving_folders:
+            self._need_folder_store()
+        # Open everything first: a record that cannot be opened cannot be moved
+        plans: list[tuple[CliSecretRecord, CliSecretRecord]] = []
+        for record in moving:
+            plain = self._values.get(_key_of(record))
+            if plain is None:
+                raise CliSecretError("unreadable", f"{_key_of(record)} cannot be read with this server's keys, so it cannot be renamed")
+            new_name = renamed(record.name)
+            new_key = secret_key(new_name, record.environment)
+            history: list[dict[str, Any]] = []
+            for h in record.history or []:
+                old = self._try_open(record, h)
+                if old is None:
+                    raise CliSecretError("unreadable", f"version {h.get('version')} of {_key_of(record)} cannot be read with this server's keys, so it cannot be renamed")
+                sealed_h = seal_secret(new_key, int(h["version"]), old, seal_key)
+                history.append({**h, "kid": sealed_h.kid, "wrappedKey": sealed_h.wrapped_key, "value": sealed_h.value})
+            sealed = seal_secret(new_key, record.version, plain, seal_key)
+            nxt = replace(record, name=new_name, kid=sealed.kid, wrapped_key=sealed.wrapped_key, value=sealed.value)
+            if history:
+                nxt = replace(nxt, history=history)
+            plans.append((record, nxt))
+        renames = {r.name: renamed(r.name) for r in moving if not r.environment}
+        done: list[CliSecretRecord] = []
+        done_folders: list[str] = []
+        undos: list[Callable[[], Awaitable[None]]] = []
+
+        async def rollback() -> None:
+            for undo in reversed(undos):
+                try:
+                    await undo()
+                except Exception:  # noqa: BLE001 - a failed undo must not hide the first error
+                    pass
+            for n in done:
+                self._records.pop(_key_of(n), None)
+                self._values.pop(_key_of(n), None)
+                try:
+                    await self._store.delete(_key_of(n))
+                except Exception:  # noqa: BLE001
+                    pass
+            self._reindex()
+            for path in done_folders:
+                try:
+                    await self._store.delete_folder(path)
+                except Exception:  # noqa: BLE001
+                    pass
+
+        references: dict[str, Any] = {"updated": 0}
+        try:
+            for _, nxt in plans:
+                await self._store.put(nxt, 0)
+                done.append(nxt)
+            for f in moving_folders:
+                moved = {**f, "path": renamed(f["path"])}
+                await self._store.put_folder(moved)
+                done_folders.append(moved["path"])
+            # The new names are in memory beside the old ones while the references are rewritten (they are checked against the vault)
+            for record, nxt in plans:
+                self._records[_key_of(nxt)] = nxt
+                self._values[_key_of(nxt)] = self._values.get(_key_of(record), "")
+            self._reindex()
+            for rewriter in self._rename_rewriters:
+                result = await rewriter(renames)
+                if result.get("undo"):
+                    undos.append(result["undo"])
+                references["updated"] = references["updated"] + result["updated"]
+                if result.get("kind"):
+                    references[result["kind"]] = references.get(result["kind"], 0) + result["updated"]
+        except BaseException:
+            await rollback()
+            raise
+        # Everything new is in place: the old names go
+        for record, _ in plans:
+            try:
+                await self._store.delete(_key_of(record))
+            except Exception as err:  # noqa: BLE001
+                self._logger.warning(f"secrets: could not remove {_key_of(record)} after the rename: {err}")
+        for f in moving_folders:
+            try:
+                await self._store.delete_folder(f["path"])
+            except Exception as err:  # noqa: BLE001
+                self._logger.warning(f"secrets: could not remove the folder {f['path']} after the rename: {err}")
+        for record, nxt in plans:
+            self._records.pop(_key_of(record), None)
+            self._values.pop(_key_of(record), None)
+            self._field_cache.pop(_key_of(record), None)
+            if not record.environment and self._usage is not None:
+                self._usage.rename(record.name, nxt.name)
+        for f in moving_folders:
+            self._folder_recs.pop(f["path"], None)
+            self._folder_recs[renamed(f["path"])] = {**f, "path": renamed(f["path"])}
+        self._reindex()
+        for record, nxt in plans:
+            self._emit(record.name, "deleted", record.owner, record.managed)
+            self._emit(nxt.name, "set", nxt.owner, nxt.managed)
+            if not record.environment and self._publish is not None:
+                self._publish(record.name, "deleted")
+                self._publish(nxt.name, "set")
+        unrewritten: list[dict[str, Any]] = []
+        for scanner in self._reference_scanners:
+            try:
+                unrewritten.extend(await scanner(list(renames.keys())))
+            except Exception:  # noqa: BLE001 - a failed scan only reports less
+                pass
+        return {"renamed": len(plans), "from": from_, "to": to, "references": references, "unrewritten": unrewritten}
 
     # --- scopes -------------------------------------------------------------------------------------------------------------------------------------
 
@@ -910,7 +1440,11 @@ class CliScopedSecrets:
         self._plugin_id = plugin_id
 
     def _mine(self, record: Optional[CliSecretRecord]) -> bool:
-        return record is not None and (record.owner == self._plugin_id or (record.owner is None and not record.managed))
+        # A plugin sees what it owns and what is shared, unless a rule cuts it off (spec 1b.4)
+        return (
+            record is not None and (record.owner == self._plugin_id or (record.owner is None and not record.managed))
+            and self._vault.permit(record.name, SecretMachine("plugin", self._plugin_id), "use").allowed
+        )
 
     def _record(self, name: str) -> Optional[CliSecretRecord]:
         return self._vault._records.get(name)
@@ -919,7 +1453,8 @@ class CliScopedSecrets:
         record = self._record(name)
         return record if self._mine(record) else None
 
-    def _must_own(self, name: str) -> None:
+    def _must_own(self, key: str) -> None:
+        name = split_secret_key(key)["name"]
         existing = self._record(name)
         if existing is not None and (existing.owner != self._plugin_id or existing.managed):
             raise SecretScopeError(name)
@@ -1005,10 +1540,11 @@ class CliConsumerSecrets:
     def __init__(self, vault: CliSecrets, consumer: str) -> None:
         self._vault = vault
         self._consumer = consumer
+        self._subject = subject_of_consumer(consumer)
 
     def get_sync(self, name: str, field: Optional[str] = None) -> Optional[str]:
-        return self._vault._counted(name, field, self._consumer)
+        return self._vault._counted(name, field, self._consumer, self._subject)
 
     def resolve_sync(self, value_or_reference: str) -> Optional[str]:
         ref = parse_secret_reference(value_or_reference)
-        return self._vault._counted(ref["name"], ref.get("field"), self._consumer) if ref is not None else value_or_reference
+        return self._vault._counted(ref["name"], ref.get("field"), self._consumer, self._subject) if ref is not None else value_or_reference

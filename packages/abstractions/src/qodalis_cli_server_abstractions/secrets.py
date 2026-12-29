@@ -91,13 +91,38 @@ def secret_reference(name: str) -> str:
     return f"{CLI_SECRET_REFERENCE_PREFIX}{name}"
 
 
+#: An environment's name (spec 1b.6): lower case letters, digits and ``-``, 1 to 32 characters.
+CLI_SECRET_ENVIRONMENT_PATTERN = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}\Z")
+
+
+def is_valid_secret_environment(env: Any) -> bool:
+    """Whether a value is an environment name."""
+    return isinstance(env, str) and CLI_SECRET_ENVIRONMENT_PATTERN.match(env) is not None
+
+
+def secret_key(name: str, environment: Optional[str] = None) -> str:
+    """The key a record is stored under: the name for the base, ``<name>@<environment>`` for the value of an environment (``@`` is no character of a name, so keys never collide)."""
+    return f"{name}@{environment}" if environment else name
+
+
+def split_secret_key(key: str) -> dict[str, str]:
+    """A key taken apart: ``{"name": ...}`` and, for an environment record, ``"environment"``."""
+    at = key.rfind("@")
+    return {"name": key} if at < 0 else {"name": key[:at], "environment": key[at + 1:]}
+
+
+#: Who a rule is for, and what a rule can give: ``use`` (resolve at run time), ``read`` (see it listed), ``reveal``, ``write``, ``admin`` (rules and deletion).
+CLI_SECRET_SUBJECT_KINDS: tuple[str, ...] = ("user", "group", "plugin", "flow", "token")
+CLI_SECRET_ACTIONS: tuple[str, ...] = ("use", "read", "reveal", "write", "admin")
+
+
 #: The keys of a record in the order a new record is written (an existing one keeps the order of its file; a key it did not have is appended in this order).
 _RECORD_ORDER = (
-    "name", "owner", "managed", "createdAt", "updatedAt", "format", "type", "description", "expiresAt", "rotateEveryDays", "onExpiry", "version", "rotatedAt",
-    "kid", "wrappedKey", "value", "fields", "certificate", "file", "versionBy", "versionComment", "history",
+    "name", "environment", "owner", "managed", "createdAt", "updatedAt", "format", "type", "description", "expiresAt", "rotateEveryDays", "onExpiry", "version", "rotatedAt",
+    "kid", "wrappedKey", "value", "fields", "certificate", "file", "versionBy", "versionComment", "history", "rules", "inherit",
 )
 #: What the info of a secret leaves out of its record.
-_NOT_IN_INFO = frozenset({"wrappedKey", "value", "history", "format", "versionBy", "versionComment", "onExpiry"})
+_NOT_IN_INFO = frozenset({"wrappedKey", "value", "history", "format", "versionBy", "versionComment", "onExpiry", "rules", "inherit"})
 
 
 @dataclass
@@ -140,6 +165,12 @@ class CliSecretInfo:
     status: str = "ok"
     #: The last time anything used it (from the usage counters, 90 days back).
     last_used_at: Optional[str] = None
+    #: The environments that have a value of their own besides the base (a base record only).
+    environments: Optional[list[str]] = None
+    #: The environment this record is the value of (an environment record only; ``name`` is the secret's name).
+    environment: Optional[str] = None
+    #: True in a list of what an environment resolves: this row is the base value, the environment has none of its own.
+    fallback: bool = False
     #: The keys of the record this describes, in its order (the API answers in it).
     order: list[str] = _field(default_factory=list, repr=False, compare=False)
 
@@ -157,13 +188,20 @@ class CliSecretInfo:
             values["file"] = self.file
         if self.rotate_every_days is not None:
             values["rotateEveryDays"] = self.rotate_every_days
+        if self.environment is not None:
+            values["environment"] = self.environment
         out: dict[str, Any] = {}
         for key in self.order or _RECORD_ORDER:
             if key in values and key not in _NOT_IN_INFO:
                 out[key] = values[key]
+        # An environment value shares the description of its secret: it follows the keys of its own record
+        if "description" in values and "description" not in out:
+            out["description"] = values["description"]
         for key in ("type", "fields", "readable"):
             if key not in out:
                 out[key] = values[key]
+        if self.environments is not None and self.environment is None:
+            out["environments"] = list(self.environments)
         # After these: the dates the info derives, in the order the other servers append them
         if self.expires_at is not None:
             values["expiresAt"] = self.expires_at
@@ -176,6 +214,8 @@ class CliSecretInfo:
         for key in values:
             if key not in out:
                 out[key] = values[key]
+        if self.fallback:
+            out["fallback"] = True
         return out
 
 
@@ -212,6 +252,12 @@ class CliSecretRecord:
     rotate_every_days: Optional[int] = None
     #: ``block`` (``warn``, the default, is not stored).
     on_expiry: Optional[str] = None
+    #: The environment this record is the value of (the base record has none); its key is ``<name>@<environment>``.
+    environment: Optional[str] = None
+    #: The access rules of the secret (a base record only; managed secrets take none): ``[{"subject": {"kind", "id"}, "actions": [...]}]``.
+    rules: Optional[list[dict[str, Any]]] = None
+    #: False: the rules of the folders above are ignored for this secret.
+    inherit: Optional[bool] = None
     #: The keys of the stored record in their order, and the ones this version does not know (kept as they are).
     order: list[str] = _field(default_factory=list, repr=False, compare=False)
     extra: dict[str, Any] = _field(default_factory=dict, repr=False, compare=False)
@@ -225,6 +271,7 @@ class CliSecretRecord:
         optional = {
             "format": self.format, "type": self.type, "description": self.description, "fields": self.fields, "certificate": self.certificate, "file": self.file,
             "expiresAt": self.expires_at, "rotateEveryDays": self.rotate_every_days, "onExpiry": self.on_expiry, "versionBy": self.version_by, "versionComment": self.version_comment, "history": self.history,
+            "environment": self.environment, "rules": self.rules, "inherit": self.inherit,
         }
         values.update({k: v for k, v in optional.items() if v is not None})
         values.update(self.extra)
@@ -257,7 +304,7 @@ class CliSecretRecord:
         fields = data.get("fields")
         history = data.get("history")
         known = {"name", "owner", "managed", "version", "createdAt", "updatedAt", "rotatedAt", "kid", "wrappedKey", "value", "description", "format", "type", "fields",
-                 "certificate", "file", "versionBy", "versionComment", "history", "expiresAt", "rotateEveryDays", "onExpiry"}
+                 "certificate", "file", "versionBy", "versionComment", "history", "expiresAt", "rotateEveryDays", "onExpiry", "environment", "rules", "inherit"}
         return CliSecretRecord(
             name=data["name"],
             owner=data.get("owner") if isinstance(data.get("owner"), str) else None,
@@ -280,6 +327,9 @@ class CliSecretRecord:
             on_expiry=text("onExpiry"),
             version_by=text("versionBy"),
             version_comment=text("versionComment"),
+            environment=text("environment"),
+            rules=[dict(r) for r in data["rules"] if isinstance(r, dict)] if isinstance(data.get("rules"), list) else None,
+            inherit=data["inherit"] if isinstance(data.get("inherit"), bool) else None,
             history=[dict(h) for h in history if isinstance(h, dict)] if isinstance(history, list) else None,
             order=list(data.keys()),
             extra={k: v for k, v in data.items() if k not in known},
@@ -337,6 +387,10 @@ class CliSecretFilter:
     status: Optional[str] = None
     #: Only the secrets nothing used in the last 90 days.
     never_used: bool = False
+    #: Lists the values of this environment (each with its own state) instead of the base values.
+    environment: Optional[str] = None
+    #: With ``environment``: every secret once, as this environment resolves it (its own value, else the base one marked ``fallback``).
+    resolved: bool = False
     #: ``name`` (default), ``updatedAt``, ``lastUsedAt`` or ``expiresAt``.
     sort: Optional[str] = None
     #: ``asc`` (default) or ``desc``.
@@ -438,7 +492,21 @@ class ICliSecretStore(abc.ABC):
         """``expected_version``: the version the stored record must have now (0: it must not exist); else :class:`SecretConflictError`."""
 
     @abc.abstractmethod
-    async def delete(self, name: str) -> bool: ...
+    async def delete(self, name: str) -> bool:
+        """By key: the name for a base record, ``<name>@<environment>`` for an environment one (see :func:`secret_key`)."""
+
+    #: True when the store keeps folder records (rules and descriptions): :meth:`list_folders`, :meth:`put_folder`, :meth:`delete_folder`.
+    folders_supported: bool = False
+
+    async def list_folders(self) -> list[dict[str, Any]]:
+        """The folder records ``{"path", "description"?, "rules", "inherit", "createdAt", "updatedAt"}``."""
+        return []
+
+    async def put_folder(self, folder: dict[str, Any]) -> None:
+        raise NotImplementedError("this secrets store cannot keep folders")
+
+    async def delete_folder(self, path: str) -> bool:
+        raise NotImplementedError("this secrets store cannot keep folders")
 
 
 class CliSecretError(Exception):
@@ -518,6 +586,13 @@ class SecretVersionConflictError(CliSecretError):
         super().__init__("version_conflict", f"the secret {name} is at version {actual}, not {expected}")
 
 
+class SecretForbiddenError(CliSecretError):
+    """The rules give the caller no right to do this (code ``forbidden``; a secret the caller may not read answers ``not_found``)."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__("forbidden", message)
+
+
 class SecretNotFoundError(CliSecretError):
     """A secret, a version or a field that does not exist (code ``not_found``)."""
 
@@ -564,7 +639,8 @@ def has_secret_redactions() -> bool:
 
 __all__ = [
     "CLI_SECRETS_SERVICE", "CLI_SECRET_REFERENCE_PREFIX", "CLI_SECRET_NAME_PATTERN", "CLI_SECRET_MAX_VALUE_BYTES", "CLI_SECRET_MAX_LARGE_BYTES",
-    "CLI_SECRET_SEGMENT_PATTERN", "CLI_SECRET_MAX_SEGMENTS", "CLI_SECRET_MAX_PATH_LENGTH", "CLI_SECRET_RESERVED_NAMES", "CLI_SECRET_TYPES", "CLI_SECRET_STATUSES",
+    "CLI_SECRET_ENVIRONMENT_PATTERN", "CLI_SECRET_SUBJECT_KINDS", "CLI_SECRET_ACTIONS", "is_valid_secret_environment", "secret_key", "split_secret_key",
+    "SecretForbiddenError", "CLI_SECRET_SEGMENT_PATTERN", "CLI_SECRET_MAX_SEGMENTS", "CLI_SECRET_MAX_PATH_LENGTH", "CLI_SECRET_RESERVED_NAMES", "CLI_SECRET_TYPES", "CLI_SECRET_STATUSES",
     "CLI_SECRETS_CHANGED_EVENT", "CLI_SECRET_MASK", "CLI_SECRET_ANY_OWNER", "CLI_SECRET_UNSET", "CLI_SECRET_ON_EXPIRY", "is_valid_secret_name", "secret_folder_of", "secret_leaf_of", "is_secret_reference",
     "secret_reference_name", "parse_secret_reference", "secret_reference", "CliSecretInfo", "CliSecretRecord", "CliSecretVersionInfo", "CliSecretFilter",
     "CliSecretSetOptions", "CliSecretPut", "ICliSecrets", "ICliSecretStore", "CliSecretError", "SecretUnreadableError", "SecretScopeError", "SecretNoKeyError",

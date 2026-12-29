@@ -5,12 +5,13 @@ from __future__ import annotations
 
 import math
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Awaitable, Callable, Optional
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 from qodalis_cli_server_abstractions import (
+    CLI_SECRET_ACTIONS,
     CLI_SECRET_ON_EXPIRY,
     CLI_SECRET_STATUSES,
     CLI_SECRET_TYPES,
@@ -22,13 +23,18 @@ from qodalis_cli_server_abstractions import (
     SecretFieldsError,
     SecretNotFoundError,
     SecretUnreadableError,
+    is_valid_secret_environment,
     is_valid_secret_name,
+    secret_key,
+    split_secret_key,
 )
 from qodalis_cli_server_abstractions.js_compat import utf16_length
 
 from ..connections.rate_limit import ActorRateLimit
 from ..paging import parse_page_required
 from ..security import get_auth_context
+from .cli_secrets import SECRET_ROOT_FOLDER
+from .secret_access import SecretPerson
 from .secret_generate import SECRET_GENERATE_KINDS, generate_secret
 
 SECRETS_READ = "secrets:read"
@@ -70,6 +76,16 @@ class CliSecretsApiOptions:
     input_dir: Optional[str] = None
     #: The audit entries about a secret (its name in the details), newest first; without it the activity has no audit part.
     audit_entries: Optional[Callable[[str], Awaitable[list[Any]]]] = None
+    #: Who the rules of the vault judge: the signed-in person (or the token's owner) of a request, or, without one, of the command being run
+    #: (a :class:`~qodalis_cli.secrets.secret_access.SecretPerson`); without it the caller holds ``secrets:admin``.
+    caller_person: Optional[Callable[..., Any]] = None
+    #: Names for the subjects of rules: the labels of the ids of one kind (``user``, ``group``, ``plugin``, ``flow``, ``token``); an id it cannot resolve is left out.
+    #: Read-only, never stored.  ``async (kind, ids) -> {id: label}``.
+    subject_labels: Optional[Callable[[str, list[str]], Awaitable[dict[str, str]]]] = None
+    #: The environment of this server, as ``GET /environments`` and ``status`` say it.
+    environment: Optional[str] = None
+    #: The limit of exports per person (default 3 an hour): ``{"max": n, "window_ms": ms}``.
+    export_rate_limit: Optional[dict[str, float]] = None
 
 
 def secret_audit_entry(event: str, actor: str, details: str) -> Any:
@@ -104,7 +120,7 @@ def _fail(err: BaseException) -> JSONResponse:
     if isinstance(err, SecretFieldsError):
         return _bad(str(err), "invalid", 400, fields=err.fields)
     if isinstance(err, CliSecretError):
-        status = {"invalid": 400, "scope": 403, "too_large": 413, "not_found": 404}.get(err.code, 409)
+        status = {"invalid": 400, "scope": 403, "forbidden": 403, "too_large": 413, "not_found": 404}.get(err.code, 409)
         return _bad(str(err), err.code, status)
     raise err
 
@@ -152,6 +168,25 @@ def create_secrets_router(options: CliSecretsApiOptions) -> APIRouter:
             await audit_now(request, event, details)
         except Exception:  # noqa: BLE001
             pass
+
+    def person_of(request: Request) -> SecretPerson:
+        """Who the rules judge: the signed-in person (or the token's owner) and whether they hold ``secrets:admin``."""
+        if options.caller_person is not None:
+            return options.caller_person(request)
+        return SecretPerson(admin=True)
+
+    def view_of(request: Request) -> Any:
+        """The vault as the caller of this request sees it (the rules of the vault, spec 1b.4)."""
+        return secrets.for_caller(person_of(request))
+
+    def env_of(request: Request) -> Any:
+        """``?env=``: the environment named (``""`` for none), or the answer (400)."""
+        raw = request.query_params.get("env")
+        if raw is None or raw == "":
+            return ""
+        if not is_valid_secret_environment(raw):
+            return _bad("env is an environment name: lower case letters, digits and - (1 to 32 characters)", "invalid", 400, fields={"env": "must be an environment name"})
+        return raw
 
     def need(request: Request, permission: str) -> Optional[JSONResponse]:
         if options.can is None or options.can(request, permission):
@@ -221,17 +256,25 @@ def create_secrets_router(options: CliSecretsApiOptions) -> APIRouter:
             if q["dir"] not in ("asc", "desc"):
                 return seal(_bad("dir is asc or desc"))
             flt.dir = q["dir"]
-        result = await secrets.list(flt)
+        env = env_of(request)
+        if isinstance(env, JSONResponse):
+            return seal(env)
+        if env:
+            flt.environment = env
+            if q.get("resolved") == "true":
+                flt.resolved = True
+        result = await view_of(request).list(flt)
         return seal(respond({"items": [_list_item(i, options.used_by(i.name)) for i in result["items"]], "total": result["total"]}))
+
 
     @router.get("/status")
     async def status(request: Request) -> Any:
         if (refused := need(request, SECRETS_READ)) is not None:
             return seal(refused)
-        s = secrets.status()
+        s = view_of(request).status()
         plain = await options.plain_text_settings()
         return seal(respond({
-            "backend": options.backend, "keySource": s.key_source, **({"kid": s.kid} if s.kid else {}),
+            "backend": options.backend, "environment": secrets.environment or None, "keySource": s.key_source, **({"kid": s.kid} if s.kid else {}),
             "previousKids": list(s.previous_kids), "unreadable": s.unreadable, "needsRekey": s.needs_rekey, "writable": s.writable,
             "plainTextSettings": plain,
         }))
@@ -242,17 +285,33 @@ def create_secrets_router(options: CliSecretsApiOptions) -> APIRouter:
             return seal(refused)
         managed = secrets.managed_counts()
         return seal(respond([
-            *secrets.folders(),
+            *view_of(request).folders(),
             {"path": "$settings", "count": managed["settings"], "builtin": "settings"},
             {"path": "$connections", "count": managed["connections"], "builtin": "connections"},
         ]))
+
+    # Create a folder: the body names the path (the same as PUT on the folder)
+    @router.post("/folders")
+    async def create_folder(request: Request) -> Any:
+        body = await body_of(request)
+        path = body.get("path")
+        if not isinstance(path, str) or path == "":
+            return seal(_bad("path is the path of the folder", "invalid", 400, fields={"path": "is required"}))
+        rest = {k: v for k, v in body.items() if k != "path"}
+        return seal(await collection(request, ["folders", *path.split("/")], rest, "PUT"))
+
+    @router.get("/environments")
+    async def environments(request: Request) -> Any:
+        if (refused := need(request, SECRETS_READ)) is not None:
+            return seal(refused)
+        return seal(respond({"current": secrets.environment or None, "known": secrets.known_environments()}))
 
     @router.get("/overview")
     async def overview(request: Request) -> Any:
         if (refused := need(request, SECRETS_READ)) is not None:
             return seal(refused)
         plain = await options.plain_text_settings()
-        return seal(respond({**secrets.overview(), "plainTextSettings": len(plain), "mounts": []}))
+        return seal(respond({**view_of(request).overview(), "environment": secrets.environment or None, "environments": secrets.known_environments(), "plainTextSettings": len(plain), "mounts": []}))
 
     @router.post("/generate")
     async def generate(request: Request) -> Any:
@@ -347,20 +406,23 @@ def create_secrets_router(options: CliSecretsApiOptions) -> APIRouter:
         if "field" in body and (not isinstance(body["field"], str) or body["field"] == ""):
             return _bad("field is the name of a field")
         field = body["field"] if isinstance(body.get("field"), str) else None
-        info = await secrets.describe(name)
+        view = view_of(request)
+        info = await view.describe(name)
         if info is None:
             return _bad(f"no secret {name}", "not_found", 404)
+        if not view.can(name, "reveal"):
+            return _bad(f"you may not reveal {split_secret_key(name)['name']}", "forbidden", 403)
         if (limited := slot(request)) is not None:
             return limited
         try:
             if version is None:
-                value = await secrets.get(name, field)
+                value = await view.get(name, field, True)
                 if value is None:
                     if not info.readable:
                         raise SecretUnreadableError("unknown_key", info.kid)
                     raise SecretNotFoundError(f"{name} has no field {field}")
             else:
-                value = await secrets.reveal_version(name, version, field)
+                value = await view.reveal_version(name, version, field)
         except CliSecretError as err:
             return _fail(err)
         # The value leaves only when the reveal is on record
@@ -370,30 +432,173 @@ def create_secrets_router(options: CliSecretsApiOptions) -> APIRouter:
             return _bad("the reveal could not be audited, so the value is not returned", "audit_failed", 500)
         return respond({"value": value})
 
+    async def labelled(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """The rules (or one subject) with a read-only ``label`` beside each subject the server can name."""
+        if options.subject_labels is None or not items:
+            return items
+        by_kind: dict[str, list[str]] = {}
+        for i in items:
+            ids = by_kind.setdefault(i["subject"]["kind"], [])
+            if i["subject"]["id"] not in ids:
+                ids.append(i["subject"]["id"])
+        names: dict[str, dict[str, str]] = {}
+        for kind, ids in by_kind.items():
+            try:
+                names[kind] = await options.subject_labels(kind, ids)
+            except Exception:  # noqa: BLE001
+                names[kind] = {}
+        out: list[dict[str, Any]] = []
+        for i in items:
+            label = names.get(i["subject"]["kind"], {}).get(i["subject"]["id"])
+            out.append({**i, "subject": {**i["subject"], "label": label}} if label else i)
+        return out
+
+    async def labelled_access(access: dict[str, Any]) -> dict[str, Any]:
+        return {**access, "rules": await labelled(access["rules"])}
+
+    async def folder_detail(request: Request, given: str) -> Optional[dict[str, Any]]:
+        """What a folder is as the API shows it."""
+        view = view_of(request)
+        person = person_of(request)
+        path = SECRET_ROOT_FOLDER if given == "" else given
+        shown = "" if path == SECRET_ROOT_FOLDER else path
+        record = next((f for f in secrets.folder_records() if f["path"] == path), None)
+        listed = next((f for f in view.folders() if f["path"] == path), None)
+        if record is None and listed is None and path != SECRET_ROOT_FOLDER:
+            return None
+        if record is not None and listed is None and not secrets.permit_folder(path, person, "read").allowed:
+            return None
+        rules = await labelled(record.get("rules", []) if record is not None else [])
+        inherited = await labelled(secrets.inherited_rules(path))
+        out: dict[str, Any] = {"path": shown}
+        if record is not None and record.get("description"):
+            out["description"] = record["description"]
+        out["rules"] = rules
+        out["inherit"] = not (record is not None and record.get("inherit") is False)
+        out["count"] = view.overview()["total"] if path == SECRET_ROOT_FOLDER else (listed["count"] if listed is not None else 0)
+        out["inherited"] = inherited
+        if record is not None:
+            out["explicit"] = True
+            if record.get("createdAt"):
+                out["createdAt"] = record["createdAt"]
+            if record.get("updatedAt"):
+                out["updatedAt"] = record["updatedAt"]
+        return out
+
+    async def collection(request: Request, rest: list[str], body: dict[str, Any], as_method: Optional[str] = None) -> JSONResponse:
+        """The routes of the vault as a whole that sit behind ``/-/``: folders and the access check."""
+        method = as_method or request.method
+        verb, tail = (rest[0] if rest else None), rest[1:]
+        try:
+            if verb == "access" and len(tail) == 1 and tail[0] == "check" and method == "GET":
+                if (refused := need(request, SECRETS_READ)) is not None:
+                    return refused
+                q = request.query_params
+                name = q.get("name") or ""
+                if not is_valid_secret_name(name):
+                    return _bad("name is the name of a secret", "invalid", 400, fields={"name": "must be a secret name"})
+                action = q.get("action") or "read"
+                if action not in CLI_SECRET_ACTIONS:
+                    return _bad(f"action is one of {', '.join(CLI_SECRET_ACTIONS)}", "invalid", 400, fields={"action": f"must be one of {', '.join(CLI_SECRET_ACTIONS)}"})
+                view = view_of(request)
+                if secrets.describe_sync(name) is not None and not view.sees(name):
+                    return _bad(f"no secret {name}", "not_found", 404)
+                checked = secrets.check_subject(name, q.get("subject") or "", action)
+                [with_label] = await labelled([{"subject": checked["subject"]}])
+                return respond({"name": name, "action": action, **checked, "subject": with_label["subject"]})
+            if verb == "folders" and len(tail) >= 1:
+                renaming = method == "POST" and len(tail) >= 2 and tail[-1] == "rename"
+                path = "/".join(tail[:-1] if renaming else tail)
+                if renaming:
+                    if (refused := need(request, SECRETS_ADMIN)) is not None:
+                        return refused
+                    to = body.get("to")
+                    if not isinstance(to, str) or to == "":
+                        return _bad("to is the new path of the folder", "invalid", 400, fields={"to": "is required"})
+                    result = await secrets.rename_folder(path, to)
+                    await audit(request, "secrets.folder.rename", f"{path} -> {to} ({result['renamed']} renamed)")
+                    return respond(result)
+                if method == "GET":
+                    if (refused := need(request, SECRETS_READ)) is not None:
+                        return refused
+                    detail = await folder_detail(request, path)
+                    return respond(detail) if detail is not None else _bad(f"no folder {path}", "not_found", 404)
+                if method == "PUT":
+                    if (refused := need(request, SECRETS_WRITE)) is not None:
+                        return refused
+                    person = person_of(request)
+                    if any(f["path"] == path for f in secrets.folder_records()) and not secrets.permit_folder(path, person, "read").allowed:
+                        return _bad(f"no folder {path}", "not_found", 404)
+                    rules_change = "rules" in body or "inherit" in body
+                    allowed = secrets.explicitly_granted(path, person, "admin", True) if rules_change else secrets.permit_folder(path, person, "write").allowed
+                    if not allowed:
+                        return _bad("changing the rules of a folder needs secrets:admin or the admin right on it" if rules_change else f"you may not change the folder {path}", "forbidden", 403)
+                    known = any(f["path"] == path for f in secrets.folders())
+                    await secrets.put_folder(path, {k: body[k] for k in ("description", "rules", "inherit") if k in body})
+                    await audit(request, "secrets.folder.put", f"{path} (rules)" if rules_change else path)
+                    return respond(await folder_detail(request, path), 200 if known else 201)
+                if method == "DELETE":
+                    if (refused := need(request, SECRETS_WRITE)) is not None:
+                        return refused
+                    person = person_of(request)
+                    if not any(f["path"] == path for f in secrets.folder_records()) or not secrets.permit_folder(path, person, "read").allowed:
+                        return _bad(f"no folder {path}", "not_found", 404)
+                    if not secrets.permit_folder(path, person, "admin").allowed:
+                        return _bad(f"you may not delete the folder {path}", "forbidden", 403)
+                    await secrets.delete_folder(path)
+                    await audit(request, "secrets.folder.delete", path)
+                    return respond({"deleted": True})
+        except CliSecretError as err:
+            return _fail(err)
+        return _bad("no such route", "not_found", 404)
+
     @router.api_route("/{path:path}", methods=_METHODS)
     async def one(request: Request, path: str) -> Any:
+        return seal(await dispatch(request, path))
+
+    async def dispatch(request: Request, path: str) -> JSONResponse:
         segments = path.split("/")
+        method = request.method
+        if segments[0] == "-":
+            return await collection(request, segments[1:], await body_of(request))
+        # The folder routes as the Console writes them: /folders/<path>, the root at /folders/-/root, an action after /-/ (rename)
+        if segments[0] == "folders" and len(segments) >= 2:
+            tail = segments[1:]
+            body = await body_of(request)
+            if tail == ["-", "root"]:
+                return await collection(request, ["folders", SECRET_ROOT_FOLDER], body)
+            if "-" in tail:
+                d = tail.index("-")
+                if "/".join(tail[d + 1:]) == "rename":
+                    return await collection(request, ["folders", *tail[:d], "rename"], body)
+                return _bad("no such route", "not_found", 404)
+            return await collection(request, ["folders", *tail], body)
         dash = segments.index("-") if "-" in segments else -1
         name_parts = segments if dash < 0 else segments[:dash]
         action = [] if dash < 0 else segments[dash + 1:]
         legacy_reveal = False
-        method = request.method
         # The first-round form: POST /secrets/<name>/reveal with a reason
         if dash < 0 and method == "POST" and len(segments) >= 2 and segments[-1] == "reveal":
             name_parts = segments[:-1]
             action = ["reveal"]
             legacy_reveal = True
-        name = "/".join(name_parts)
+        base_name = "/".join(name_parts)
         known = method in ("GET", "PUT", "DELETE") if not action else True
         if not known:
-            return seal(_bad("no such route", "not_found", 404))
-        if not is_valid_secret_name(name):
-            return seal(_bad("not a valid secret name", "invalid_name"))
+            return _bad("no such route", "not_found", 404)
+        if not is_valid_secret_name(base_name):
+            return _bad("not a valid secret name", "invalid_name")
+        env = env_of(request)
+        if isinstance(env, JSONResponse):
+            return env
+        # The key of the record the route is about: the secret, or its value in an environment
+        name = secret_key(base_name, env or None)
+        view = view_of(request)
         version: Optional[int] = None
         if len(action) >= 2 and action[0] == "versions":
             number = _js_number(action[1])
             if number is None or number != int(number) or number < 1:
-                return seal(_bad("a version is a whole number from 1", "invalid_request"))
+                return _bad("a version is a whole number from 1", "invalid_request")
             version = int(number)
 
         try:
@@ -401,83 +606,88 @@ def create_secrets_router(options: CliSecretsApiOptions) -> APIRouter:
             if not action:
                 if method == "GET":
                     if (refused := need(request, SECRETS_READ)) is not None:
-                        return seal(refused)
-                    info = await secrets.describe(name)
+                        return refused
+                    info = await view.describe(name)
+                    # ``resolved``: an environment without a value of its own answers the base value, marked
+                    if info is None and env and request.query_params.get("resolved") == "true":
+                        base = await view.describe(base_name)
+                        if base is not None:
+                            info = replace(base, fallback=True)
                     if info is None:
-                        return seal(_bad(f"no secret {name}", "not_found", 404))
-                    return seal(respond({**_list_item(info, []), "usedBy": options.used_by(name)}))
+                        return _bad(f"no secret {name}", "not_found", 404)
+                    return respond({**_list_item(info, []), "usedBy": [] if env else options.used_by(name)})
                 if method == "PUT":
                     if (refused := need(request, SECRETS_WRITE)) is not None:
-                        return seal(refused)
+                        return refused
                     put = put_of(await body_of(request), actor_of(request))
                     if isinstance(put, JSONResponse):
-                        return seal(put)
-                    existing = await secrets.describe(name)
+                        return put
+                    existing = await view.describe(name)
                     if existing is not None and existing.managed:
-                        return seal(_bad(f"{name} is managed by the server: change the setting or connection it belongs to", "managed", 409))
+                        return _bad(f"{name} is managed by the server: change the setting or connection it belongs to", "managed", 409)
                     # What the service says it did decides the audit entry, never a comparison of timestamps
-                    info, change = await secrets.put_with_change(name, put)
+                    info, change = await view.put_with_change(name, put)
                     if change == "created":
                         await audit(request, "secrets.create", name)
                     elif change in ("value", "both"):
                         await audit(request, "secrets.set", name)
                     elif change == "metadata":
                         await audit(request, "secrets.update", name)
-                    return seal(respond(_list_item(info, []), 200 if existing is not None else 201))
+                    return respond(_list_item(info, []), 200 if existing is not None else 201)
                 # DELETE
                 if (refused := need(request, SECRETS_WRITE)) is not None:
-                    return seal(refused)
-                existing = await secrets.describe(name)
+                    return refused
+                existing = await view.describe(name)
                 if existing is None:
-                    return seal(_bad(f"no secret {name}", "not_found", 404))
+                    return _bad(f"no secret {name}", "not_found", 404)
                 if existing.managed:
-                    return seal(_bad(f"{name} is managed by the server: it is removed with the setting or connection it belongs to", "managed", 409))
-                uses = options.used_by(name)
+                    return _bad(f"{name} is managed by the server: it is removed with the setting or connection it belongs to", "managed", 409)
+                uses = [] if env else options.used_by(name)
                 if uses and request.query_params.get("force") != "true":
-                    return seal(respond({"error": f"{name} is used by {len(uses)} setting(s) or connection(s)", "code": "in_use", "usedBy": uses}, 409))
-                await secrets.delete(name)
+                    return respond({"error": f"{name} is used by {len(uses)} setting(s) or connection(s)", "code": "in_use", "usedBy": uses}, 409)
+                await view.delete(name)
                 await audit(request, "secrets.delete", f"{name} (forced, used by {len(uses)})" if uses else name)
-                return seal(respond({"deleted": True}))
+                return respond({"deleted": True})
 
             # The actions behind /-/
             verb = action[0]
             if verb == "reveal" and len(action) == 1 and method == "POST":
-                return seal(await reveal(request, name, None, legacy_reveal))
+                return await reveal(request, name, None, legacy_reveal)
             if verb == "rotate" and len(action) == 1 and method == "POST":
                 if (refused := need(request, SECRETS_WRITE)) is not None:
-                    return seal(refused)
+                    return refused
                 body = await body_of(request)
-                existing = await secrets.describe(name)
+                existing = await view.describe(name)
                 if existing is None:
-                    return seal(_bad(f"no secret {name}", "not_found", 404))
+                    return _bad(f"no secret {name}", "not_found", 404)
                 if existing.managed:
-                    return seal(_bad(f"{name} is managed by the server", "managed", 409))
+                    return _bad(f"{name} is managed by the server", "managed", 409)
                 if "comment" in body and (not isinstance(body["comment"], str) or utf16_length(body["comment"]) > 200):
-                    return seal(_bad("comment is text of at most 200 characters", "invalid", 400, fields={"comment": "at most 200 characters"}))
+                    return _bad("comment is text of at most 200 characters", "invalid", 400, fields={"comment": "at most 200 characters"})
                 if "field" in body and not isinstance(body["field"], str):
-                    return seal(_bad("field is the name of a field", "invalid", 400, fields={"field": "must be text"}))
+                    return _bad("field is the name of a field", "invalid", 400, fields={"field": "must be text"})
                 if "generate" in body and not isinstance(body["generate"], dict):
-                    return seal(_bad("generate is an object", "invalid", 400, fields={"generate": "must be an object"}))
+                    return _bad("generate is an object", "invalid", 400, fields={"generate": "must be an object"})
                 if "value" in body and not isinstance(body["value"], str):
-                    return seal(_bad("value is text", "invalid", 400, fields={"value": "must be text"}))
+                    return _bad("value is text", "invalid", 400, fields={"value": "must be text"})
                 rotation: dict[str, Any] = {k: body[k] for k in ("generate", "value", "field", "comment") if k in body}
                 rotation["by"] = actor_of(request)
-                info = await secrets.rotate(name, rotation)
+                info = await view.rotate(name, rotation)
                 await audit(request, "secrets.rotate", name)
                 # Never a value: a generated one is in the vault only
-                return seal(respond(_list_item(info, [])))
+                return respond(_list_item(info, []))
             if verb == "activity" and len(action) == 1 and method == "GET":
                 if (refused := need(request, SECRETS_READ)) is not None:
-                    return seal(refused)
+                    return refused
                 kind = request.query_params.get("kind")
                 if kind is not None and kind not in ("audit", "usage"):
-                    return seal(_bad("kind is audit or usage"))
+                    return _bad("kind is audit or usage")
                 page, size = parse_page_required(request.query_params)
-                if await secrets.describe(name) is None:
-                    return seal(_bad(f"no secret {name}", "not_found", 404))
+                if await view.describe(name) is None:
+                    return _bad(f"no secret {name}", "not_found", 404)
                 items: list[dict[str, Any]] = []
                 if kind != "audit":
-                    for u in secrets.usage_of(name):
+                    for u in secrets.usage_of(base_name):
                         items.append({"kind": "usage", "at": u["lastUsedAt"], "consumer": u["consumer"], "firstUsedAt": u["firstUsedAt"], "lastUsedAt": u["lastUsedAt"], "count": u["count"]})
                 if kind != "usage" and options.audit_entries is not None:
                     for e in await options.audit_entries(name):
@@ -489,35 +699,59 @@ def create_secrets_router(options: CliSecretsApiOptions) -> APIRouter:
                         items.append({"kind": "audit", "at": at, "event": e.event, "actor": getattr(e, "actor", None) or getattr(e, "username", None), "details": details})
                 items.sort(key=lambda i: i["at"], reverse=True)
                 start = (page - 1) * size
-                return seal(respond({"items": items[start:start + size], "total": len(items)}))
+                return respond({"items": items[start:start + size], "total": len(items)})
+            if verb == "rules" and len(action) == 1 and method == "PUT":
+                if (refused := need(request, SECRETS_WRITE)) is not None:
+                    return refused
+                if env:
+                    return _bad("rules belong to the secret, not to one of its environments", "invalid", 400, fields={"env": "rules take no environment"})
+                existing = await view.describe(name)
+                if existing is None:
+                    return _bad(f"no secret {name}", "not_found", 404)
+                if existing.managed:
+                    return _bad(f"{name} is managed by the server and takes no rules", "managed", 409)
+                if not secrets.explicitly_granted(name, person_of(request), "admin", False):
+                    return _bad("changing the rules of a secret needs secrets:admin or the admin right on it", "forbidden", 403)
+                body = await body_of(request)
+                if not isinstance(body.get("rules"), list):
+                    return _bad("rules is a list", "invalid", 400, fields={"rules": "must be a list"})
+                info = await secrets.set_rules(name, body["rules"], body.get("inherit"))
+                await audit(request, "secrets.rules", f"{name}: {len(body['rules'])} rule(s){', not inherited' if body.get('inherit') is False else ''}")
+                return respond({**_list_item(info, []), "access": await labelled_access(secrets.explain_access(name))})
+            if verb == "access" and len(action) == 1 and method == "GET":
+                if (refused := need(request, SECRETS_READ)) is not None:
+                    return refused
+                if await view.describe(name) is None:
+                    return _bad(f"no secret {name}", "not_found", 404)
+                return respond(await labelled_access(secrets.explain_access(name)))
             if verb == "versions":
                 if len(action) == 1 and method == "GET":
                     if (refused := need(request, SECRETS_READ)) is not None:
-                        return seal(refused)
+                        return refused
                     page, size = parse_page_required(request.query_params)
-                    result = await secrets.versions(name, page, size)
-                    return seal(respond({"items": [v.to_dict() for v in result["items"]], "total": result["total"]}))
+                    result = await view.versions(name, page, size)
+                    return respond({"items": [v.to_dict() for v in result["items"]], "total": result["total"]})
                 if len(action) == 3 and action[2] == "reveal" and method == "POST":
-                    return seal(await reveal(request, name, version, False))
+                    return await reveal(request, name, version, False)
                 if len(action) == 3 and action[2] == "restore" and method == "POST":
                     if (refused := need(request, SECRETS_WRITE)) is not None:
-                        return seal(refused)
-                    existing = await secrets.describe(name)
+                        return refused
+                    existing = await view.describe(name)
                     if existing is None:
-                        return seal(_bad(f"no secret {name}", "not_found", 404))
+                        return _bad(f"no secret {name}", "not_found", 404)
                     if existing.managed:
-                        return seal(_bad(f"{name} is managed by the server", "managed", 409))
-                    info = await secrets.restore(name, int(version or 0), CliSecretSetOptions(by=actor_of(request)))
+                        return _bad(f"{name} is managed by the server", "managed", 409)
+                    info = await view.restore(name, int(version or 0), CliSecretSetOptions(by=actor_of(request)))
                     await audit(request, "secrets.restore", f"{name} v{version}")
-                    return seal(respond(_list_item(info, [])))
+                    return respond(_list_item(info, []))
                 if len(action) == 2 and method == "DELETE":
                     if (refused := need(request, SECRETS_ADMIN)) is not None:
-                        return seal(refused)
-                    await secrets.delete_version(name, int(version or 0))
+                        return refused
+                    await view.delete_version(name, int(version or 0))
                     await audit(request, "secrets.version.delete", f"{name} v{version}")
-                    return seal(respond({"deleted": True}))
-            return seal(_bad("no such route", "not_found", 404))
+                    return respond({"deleted": True})
+            return _bad("no such route", "not_found", 404)
         except CliSecretError as err:
-            return seal(_fail(err))
+            return _fail(err)
 
     return router

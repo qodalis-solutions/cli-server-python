@@ -19,6 +19,8 @@ class SecretSettings:
 
     keep_versions: float = 10
     due_soon_days: float = 14
+    #: The environments a secret can have a value for (spec 1b.6), comma separated.
+    environments: str = "dev, staging, prod"
 
 
 DEFAULT_SECRET_SETTINGS = SecretSettings()
@@ -32,6 +34,9 @@ def create_secrets_config_provider(live: SecretSettings) -> Any:
 
     def apply_soon(value: Any) -> None:
         live.due_soon_days = value if isinstance(value, (int, float)) and not isinstance(value, bool) else DEFAULT_SECRET_SETTINGS.due_soon_days
+
+    def apply_environments(value: Any) -> None:
+        live.environments = value if isinstance(value, str) else DEFAULT_SECRET_SETTINGS.environments
 
     return CliStoredConfigProvider(
         id="secrets",
@@ -62,6 +67,16 @@ def create_secrets_config_provider(live: SecretSettings) -> Any:
                 placeholder="14",
                 group="Expiry",
                 apply=apply_soon,
+            ),
+            CliConfigSettingDefinition(
+                key="environments",
+                label="Environments",
+                description="The environments a secret can have its own value for (comma separated, lower case). The server runs in one of them (QCLI_ENVIRONMENT) and reads its value, else the base value",
+                type="string",
+                default=DEFAULT_SECRET_SETTINGS.environments,
+                placeholder="dev, staging, prod",
+                group="Environments",
+                apply=apply_environments,
             ),
         ])],
     )

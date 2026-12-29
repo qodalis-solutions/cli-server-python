@@ -145,7 +145,8 @@ from .server_health import CliAttentionCommandProcessor
 from .secrets import (
     CliSecretCodeKeys, CliSecrets, CliSecretsApiOptions, CliSecretsCommandProcessor, ConfigStoreSecretStore, JsonFileSecretStore,
     create_config_secret_resolver, create_secrets_router, find_plain_text_settings, generate_secret_key, load_secret_keys,
-    migrate_plain_text_settings, secret_audit_entry, settings_using,
+    migrate_plain_text_settings, secret_audit_entry, settings_rename_rewriter, settings_using,
+    SecretPerson, parse_known_environments, resolve_secret_environment,
     DEFAULT_SECRET_SETTINGS, SECRET_EXPIRING_EVENT, SECRET_EXPIRY_HEALTH_ID, SecretExpiryMonitor, SecretSettings, SecretUsageStore, create_secrets_config_provider,
 )
 from .connections import (
@@ -265,6 +266,9 @@ class CliServerOptions:
     #: or into the default settings store when that one is shared (Redis, database), or into the host's ``store``.
     #: A dict: ``{"key", "previous_keys", "store", "file", "reveal_rate_limit"}`` (``reveal_rate_limit``: ``{"max": n, "window_ms": ms}``, default 30 a minute per caller).
     secrets: dict[str, Any] | None = None
+    #: The environment this server runs in (``dev``, ``staging``, ``prod``: lower case letters, digits and ``-``; default ``QCLI_ENVIRONMENT``, else none).
+    #: A secret can have a value of its own per environment; this server reads its own environment's value, else the base value.
+    environment: str | None = None
     #: Connections (named, typed ways to reach a database, Redis or a broker; one default per kind).  Records go to ``file`` (``QCLI_CONNECTIONS_FILE``,
     #: default ``<data_dir>/connections.json``) or, when the default settings store is a shared one, into it; ``store`` is a host's own.  Secret fields
     #: live in the vault.  A dict: ``{"store", "file", "test_timeout_ms", "rate_limit"}``
@@ -1008,6 +1012,8 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
         CliSecretCodeKeys(key=(opts.secrets or {}).get("key"), previous_keys=list((opts.secrets or {}).get("previous_keys") or [])),
         allow_generated=False,
     )
+    # A wrong environment name stops the server before anything runs
+    secret_environment = resolve_secret_environment(opts.environment)
     install_log_redaction()
     set_trust_proxy(bool(opts.shell.trust_proxy))
 
@@ -1473,7 +1479,10 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
                 allowed = builder.anonymous_admin_allowed
                 return cli_config_context(None, "api", has_permission=lambda p: p not in ANONYMOUS_ADMIN_PERMISSIONS or bool(allowed()))
             user = getattr(ctx, "user", None)
-            caller = CliConfigCaller(user_id=getattr(user, "id", None), user_name=getattr(user, "name", None), permissions=tuple(getattr(ctx, "permissions", None) or ()))
+            caller = CliConfigCaller(
+                user_id=getattr(user, "id", None), user_name=getattr(user, "name", None), permissions=tuple(getattr(ctx, "permissions", None) or ()),
+                groups=tuple(getattr(ctx, "groups", None) or ()), token_id=getattr(ctx, "token_id", None),
+            )
             return cli_config_context(caller, "api", has_permission=lambda p: auth_can(ctx, p))
 
         app.include_router(create_choices_router(lambda: builder.choices, choices_caller), prefix="/api/v1/qcli/choices")
@@ -1842,6 +1851,7 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
         secrets = CliSecrets(
             store=store, keys=secret_keys, logger=logging.getLogger("qcli.secrets"),
             keep_versions=lambda: secret_settings.keep_versions, due_soon_days=lambda: secret_settings.due_soon_days, usage=usage,
+            environment=secret_environment, environments=lambda: parse_known_environments(secret_settings.environments),
             # The key file is created on the first write, never before, and only where this copy alone uses it
             generate_key=None if store.shared else (lambda: generate_secret_key(resolve_data_dir(opts.data_dir))),
             redact=register_secret_redaction,
@@ -1909,6 +1919,29 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
         # Secret settings: stored providers keep them in the vault as references (those registered before the vault get the resolver now)
         builder.config_registry.set_secret_resolver(create_config_secret_resolver(secrets))
         secrets.add_usage_provider(lambda name: settings_using(builder.config_registry, name))
+        secrets.add_rename_rewriter(settings_rename_rewriter(builder.config_registry))
+
+        def caller_person(request: Any = None) -> SecretPerson:
+            """Who the rules of the vault judge: the signed-in person (or the token's owner) of the request, or of the command being run, and whether they hold ``secrets:admin``."""
+            ctx = get_auth_context(request) if request is not None else command_auth.get()
+            if ctx is None:
+                return SecretPerson(admin=anonymous_can("secrets:admin"))
+            user = getattr(ctx, "user", None)
+            groups = getattr(ctx, "groups", None)
+            return SecretPerson(
+                admin=auth_can(ctx, "secrets:admin"), user_id=getattr(user, "id", None), user_name=getattr(user, "name", None),
+                groups=list(groups) if groups else None, token_id=getattr(ctx, "token_id", None),
+            )
+
+        async def subject_labels(kind: str, ids: list[str]) -> dict[str, str]:
+            provider = {"user": "users", "plugin": "plugins", "flow": "flows", "token": "tokens", "group": "groups"}.get(kind)
+            out: dict[str, str] = {}
+            if provider is None:
+                return out
+            for c in await builder.choices.lookup(provider):
+                if c.label and c.value in ids:
+                    out[c.value] = c.label
+            return out
 
         async def audit(entry: Any) -> None:
             sink = builder.audit_sink
@@ -1938,7 +1971,8 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
             plain_text_settings=lambda: find_plain_text_settings(builder.config_registry),
             migrate=lambda: migrate_plain_text_settings(builder.config_registry, secrets),
             reveal_rate_limit=secret_options.get("reveal_rate_limit"), input_dir=os.path.join(resolve_data_dir(opts.data_dir), "secrets-input"),
-            audit_entries=_secret_audit_entries,
+            audit_entries=_secret_audit_entries, caller_person=caller_person, subject_labels=subject_labels,
+            environment=secret_environment,
         )
         if opts.cli_routes:
             before = list(app.router.routes)
@@ -1984,6 +2018,7 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
         builder.connection_hook = create_connection_hook(connections)
         connections.add_usage_provider(lambda name: settings_using_connection(builder.config_registry, connections, name))
         secrets.add_usage_provider(lambda name: connections.secret_usage(name))
+        secrets.add_rename_rewriter(_connections_rewriter(connections))
 
         async def connection_audit(entry: Any) -> None:
             sink = builder.audit_sink
@@ -2119,7 +2154,17 @@ def _register_choice_providers(builder: CliBuilder, mcp_tools: McpToolRegistry, 
         secrets = builder.secrets
         if secrets is None or (request.caller is not None and not request.caller.has_permission("secrets:read")):
             return []
-        listed = await secrets.list(CliSecretFilter(owner=None, managed=False))
+        # Only what the caller may read (the rules of the vault); a caller with no identity (no sign-in) sees all
+        context = request.caller
+        if context is not None:
+            who = getattr(context, "caller", None)
+            person = SecretPerson(
+                admin=context.has_permission("secrets:admin"), user_id=getattr(who, "user_id", None), user_name=getattr(who, "user_name", None),
+                groups=list(getattr(who, "groups", ()) or ()) or None, token_id=getattr(who, "token_id", None),
+            )
+        else:
+            person = SecretPerson(admin=True)
+        listed = await secrets.for_caller(person).list(CliSecretFilter(owner=None, managed=False))
         return [
             CliConfigChoice(value=s.name, description=s.description or None, **({} if s.readable else {"disabled": True, "badge": "unreadable"}))
             for s in listed["items"]
@@ -2131,6 +2176,18 @@ def _register_choice_providers(builder: CliBuilder, mcp_tools: McpToolRegistry, 
     builder.choices.add("time-zones", time_zones)
     builder.choices.add("event-types", event_types)
     builder.choices.add("secrets", shared_secrets)
+
+    def plugin_choices(request: Any) -> list[CliConfigChoice]:
+        """The plugins a secret rule can name (the subject ``plugin:<id>``): the server plugins by name, and the installed packages."""
+        seen: dict[str, CliConfigChoice] = {}
+        for state in builder.server_plugins.states():
+            seen[state.name] = CliConfigChoice(value=state.name, description=getattr(state, "package", None))
+        for p in builder.installed_plugins:
+            if p.id not in seen:
+                seen[p.id] = CliConfigChoice(value=p.id, label=p.name, **({"description": p.description} if getattr(p, "description", None) else {}))
+        return sorted(seen.values(), key=lambda c: c.value)
+
+    builder.choices.add("plugins", plugin_choices, {"permission": ["secrets:read", "secrets:admin", "config:read"]})
 
     def connection_choices(request: Any) -> list[CliConfigChoice]:
         """The connections a ``connection`` setting or a picker offers: the params ``kind`` and ``types`` (comma separated) narrow the list."""
@@ -2155,6 +2212,13 @@ def _register_choice_providers(builder: CliBuilder, mcp_tools: McpToolRegistry, 
         ]
 
     builder.choices.add("connections", connection_choices)
+
+
+def _connections_rewriter(connections: Any) -> Any:
+    async def rewrite(renames: Any) -> dict[str, Any]:
+        return {"kind": "connections", **(await connections.rewrite_secret_refs(renames))}
+
+    return rewrite
 
 
 def _routes_first(app: FastAPI, routes: list[Any]) -> None:

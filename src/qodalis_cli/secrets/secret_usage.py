@@ -89,6 +89,16 @@ class SecretUsageStore:
         rows = self.consumers(name)
         return rows[0]["lastUsedAt"] if rows else None
 
+    def rename(self, source: str, target: str) -> None:
+        """The counters of a renamed secret move with it."""
+        with self._lock:
+            entry = self._data.pop(source, None)
+            if entry is None:
+                return
+            self._data[target] = entry
+            self._dirty = True
+        self._schedule()
+
     def forget(self, name: str) -> None:
         with self._lock:
             if self._data.pop(name, None) is not None:
