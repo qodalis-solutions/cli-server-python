@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import json
 import time
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, Optional
@@ -19,6 +20,7 @@ from ..request_keys import refuse_unknown_keys
 from ..security import get_auth_context
 from .cli_connections import CliConnections
 from .rate_limit import ActorRateLimit
+from ..utils.body_limit import read_capped
 
 CONNECTIONS_READ = "connections:read"
 CONNECTIONS_WRITE = "connections:write"
@@ -142,7 +144,7 @@ def create_connections_router(options: CliConnectionsApiOptions) -> APIRouter:
 
     async def body_of(request: Request) -> dict[str, Any]:
         try:
-            body = await request.json()
+            body = json.loads(await read_capped(request))
         except ValueError:
             return {}
         return body if isinstance(body, dict) else {}

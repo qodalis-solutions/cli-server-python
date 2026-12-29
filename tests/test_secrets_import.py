@@ -163,9 +163,14 @@ class TestImportThroughTheApi:
 
     def test_content_that_is_too_large_is_refused(self, tmp_path):
         with served(tmp_path) as a:
-            res = a.call("post", "/import/preview", "writer", {"format": "env", "content": "A=" + "x" * (5 * 1024 * 1024)})
-            assert res.status_code in (400, 413)
+            # over the route's own limit (1,000,000 characters) but inside what the body may hold: the route says which field
+            res = a.call("post", "/import/preview", "writer", {"format": "env", "content": "A=" + "x" * 1_500_000})
+            assert res.status_code == 400
             assert res.json()["fields"] == {"content": "is too large"}
+            # a body of 5 MB is refused before it is read in full, as Node's body parser does
+            res = a.call("post", "/import/preview", "writer", {"format": "env", "content": "A=" + "x" * (5 * 1024 * 1024)})
+            assert res.status_code == 413
+            assert res.json() == {"error": "request body too large"}
 
     def test_a_row_that_fails_is_invalid_with_the_reason_of_the_vault_and_the_import_needs_write(self, tmp_path):
         with served(tmp_path) as a:
