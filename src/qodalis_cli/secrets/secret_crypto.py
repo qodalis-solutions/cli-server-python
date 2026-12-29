@@ -8,7 +8,7 @@ import binascii
 import hashlib
 import os
 from dataclasses import dataclass, replace
-from typing import Callable, Mapping, Optional
+from typing import Any, Callable, Mapping, Optional
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -72,10 +72,16 @@ class SealedSecret:
 
 
 def seal_secret(name: str, version: int, value: str, master_key: bytes, random: SecretRandom = os.urandom) -> SealedSecret:
-    """Seals a value: a random data key wrapped under the master key, the value under the data key."""
+    """Seals a value: a random data key wrapped under the master key, the value under the data key.  ``name`` is the record's key (``name@environment`` for an environment record)."""
     data_key = random(32)
     wrapped = _encrypt(data_key, master_key, _wrap_aad(name), random(_IV_BYTES))
     return SealedSecret(secret_kid(master_key), wrapped, _encrypt(utf8(value), data_key, _value_aad(name, version), random(_IV_BYTES)))
+
+
+def _aad_name(record: Any) -> str:
+    """The name in the AAD of a record: its key, so an environment record never opens as the base or as another environment (spec 1b.6)."""
+    environment = getattr(record, "environment", None)
+    return f"{record.name}@{environment}" if environment else record.name
 
 
 def _unwrap(record: CliSecretRecord, keys: Mapping[str, bytes]) -> bytes:
@@ -83,7 +89,7 @@ def _unwrap(record: CliSecretRecord, keys: Mapping[str, bytes]) -> bytes:
     master = keys.get(record.kid)
     if master is None:
         raise SecretUnreadableError("unknown_key", record.kid)
-    data_key = _decrypt(record.wrapped_key, master, _wrap_aad(record.name))
+    data_key = _decrypt(record.wrapped_key, master, _wrap_aad(_aad_name(record)))
     if data_key is None or len(data_key) != 32:
         raise SecretUnreadableError("tampered", record.kid)
     return data_key
@@ -92,7 +98,7 @@ def _unwrap(record: CliSecretRecord, keys: Mapping[str, bytes]) -> bytes:
 def open_secret(record: CliSecretRecord, keys: Mapping[str, bytes]) -> str:
     """Opens a record with the keys known (by kid); raises :class:`SecretUnreadableError`."""
     data_key = _unwrap(record, keys)
-    plain = _decrypt(record.value, data_key, _value_aad(record.name, record.version))
+    plain = _decrypt(record.value, data_key, _value_aad(_aad_name(record), record.version))
     if plain is None:
         raise SecretUnreadableError("tampered", record.kid)
     try:
@@ -104,4 +110,4 @@ def open_secret(record: CliSecretRecord, keys: Mapping[str, bytes]) -> str:
 def rewrap_secret(record: CliSecretRecord, keys: Mapping[str, bytes], master_key: bytes, random: SecretRandom = os.urandom) -> CliSecretRecord:
     """Wraps the record's data key under the current master key; the ``value`` field is not touched.  Draws one IV (12 bytes)."""
     data_key = _unwrap(record, keys)
-    return replace(record, kid=secret_kid(master_key), wrapped_key=_encrypt(data_key, master_key, _wrap_aad(record.name), random(_IV_BYTES)))
+    return replace(record, kid=secret_kid(master_key), wrapped_key=_encrypt(data_key, master_key, _wrap_aad(_aad_name(record)), random(_IV_BYTES)))

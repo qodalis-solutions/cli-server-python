@@ -39,6 +39,8 @@ def config_context_of(request: Request, user: Any) -> CliConfigContext:
             user_id=getattr(gate.user, "id", None),
             user_name=getattr(gate.user, "name", None),
             permissions=tuple(getattr(gate, "permissions", None) or ()),
+            groups=tuple(getattr(gate, "groups", None) or ()),
+            token_id=getattr(gate, "token_id", None),
         )
         return cli_config_context(caller, "api", has_permission=lambda p: bool(gate.can(p)))
     session = user if isinstance(user, dict) else {}

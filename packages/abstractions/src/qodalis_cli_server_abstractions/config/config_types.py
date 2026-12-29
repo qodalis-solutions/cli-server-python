@@ -276,6 +276,9 @@ class CliConfigCaller:
     user_id: Optional[str] = None
     user_name: Optional[str] = None
     permissions: tuple[str, ...] = ()
+    #: The groups of the signed-in person (the rules of the secrets vault name them) and the API token that signed the request in.
+    groups: tuple[str, ...] = ()
+    token_id: Optional[str] = None
 
 
 #: Where a config request comes from: the HTTP API, the terminal (``config`` command) or MCP.

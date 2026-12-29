@@ -1,4 +1,4 @@
-"""``secrets``: list, status, set, rm, reveal, versions, restore, migrate and rekey.  Each sub-command needs the permission of its API route; only ``reveal``
+"""``secrets``: list, status, set, rm, reveal, versions, restore, rotate, generate, activity, folders, rules, access, envs, migrate and rekey.  Each sub-command needs the permission of its API route; only ``reveal``
 prints a value.  ``set`` asks for the value without echo when the terminal can; otherwise ``--value`` (the history keeps it) or ``--file``."""
 
 from __future__ import annotations
@@ -12,6 +12,7 @@ from typing import Any, Callable, Optional
 
 from qodalis_cli_server_abstractions import (
     CLI_SECRET_MAX_LARGE_BYTES,
+    CLI_SECRET_ACTIONS,
     CLI_SECRET_ON_EXPIRY,
     CLI_SECRET_STATUSES,
     CLI_SECRET_TYPES,
@@ -28,11 +29,15 @@ from qodalis_cli_server_abstractions import (
     SecretFieldsError,
     col,
     get_positionals,
+    is_valid_secret_environment,
     is_valid_secret_name,
+    secret_key,
+    split_secret_key,
 )
 from qodalis_cli_server_abstractions.config import has_cli_permission
 
 from ..services.cli_command_executor_service import get_cli_caller
+from .secret_access import SecretPerson
 from .secret_expiry import iso_of_ms
 from .secret_generate import SECRET_GENERATE_KINDS, generate_secret
 from .secrets_controller import (
@@ -109,7 +114,33 @@ def _name_of(command: CliProcessCommand, out: CliOutput, usage: str) -> Optional
     if not is_valid_secret_name(name):
         _fail(out, f"{_printable(name)} is not a valid secret name")
         return None
-    return name
+    return secret_key(name, _env_arg(command))
+
+
+def _env_arg(command: CliProcessCommand) -> Optional[str]:
+    """``--env <name>``: none without it; a name that is no environment name is an error of the vault (one line)."""
+    raw = (command.args or {}).get("env")
+    if raw is None or raw == "" or raw is False:
+        return None
+    if not isinstance(raw, str) or not is_valid_secret_environment(raw):
+        raise CliSecretError("invalid", "env is an environment name: lower case letters, digits and - (1 to 32 characters)")
+    return raw
+
+
+def _person_of(options: CliSecretsApiOptions) -> SecretPerson:
+    """The caller of the command as the rules of the vault judge them."""
+    if options.caller_person is not None:
+        return options.caller_person()
+    caller = get_cli_caller()
+    return SecretPerson(
+        admin=True, user_id=getattr(caller, "user_id", None), user_name=getattr(caller, "user_name", None),
+        groups=list(getattr(caller, "groups", None) or []) or None, token_id=getattr(caller, "token_id", None),
+    )
+
+
+def _view(options: CliSecretsApiOptions) -> Any:
+    """The vault as the person of this command sees it."""
+    return options.secrets.for_caller(_person_of(options))
 
 
 def _flag(command: CliProcessCommand, name: str) -> bool:
@@ -118,6 +149,7 @@ def _flag(command: CliProcessCommand, name: str) -> bool:
 
 
 _NAME = CliCommandParameterDescriptor("name", "The secret name (a path such as prod/db/password)", True, "string")
+_ENV = CliCommandParameterDescriptor("env", "The value of this environment (dev, staging, prod, ...) instead of the base value", False, "string")
 _JSON = CliCommandParameterDescriptor("json", "Print the answer as JSON (what the API answers)", False, "boolean")
 
 
@@ -235,6 +267,7 @@ class SecretsListProcessor(_SecretsProcessor):
     description = "Lists the secrets: names, types, owners and state, never values"
     required_permissions = [SECRETS_READ]
     parameters = [
+        _ENV,
         CliCommandParameterDescriptor("folder", "Only the secrets in this folder and below (`$settings` and `$connections`: the managed ones)", False, "string"),
         CliCommandParameterDescriptor("type", f"Only secrets of this type ({', '.join(CLI_SECRET_TYPES)})", False, "string"),
         CliCommandParameterDescriptor("owner", "Only the secrets of this plugin (`none`: the shared ones)", False, "string"),
@@ -255,18 +288,21 @@ class SecretsListProcessor(_SecretsProcessor):
         if status is not None and status not in CLI_SECRET_STATUSES:
             return _fail(out, f"status is one of {', '.join(CLI_SECRET_STATUSES)}")
         raw_folder = (command.args or {}).get("folder")
+        env = _env_arg(command)
         flt = CliSecretFilter(page=_int_arg(command, "page", 1, 1_000_000), size=_int_arg(command, "size", 20, 100), q=_text(command, "q"))
         if owner is not None:
             flt.owner = None if owner == "none" else owner
         if type_ is not None:
             flt.type = type_
+        if env:
+            flt.environment = env
         if isinstance(raw_folder, str):
             flt.folder = raw_folder.strip("/")
         if status is not None:
             flt.status = status
         if _flag(command, "never-used"):
             flt.never_used = True
-        result = await options.secrets.list(flt)
+        result = await _view(options).list(flt)
         if _flag(command, "json"):
             out.text(json.dumps({"items": [_list_item(i, options.used_by(i.name)) for i in result["items"]], "total": result["total"]}, ensure_ascii=False, separators=(",", ":")))
             return 0
@@ -326,6 +362,7 @@ class SecretsSetProcessor(_SecretsProcessor):
     description = "Creates or changes a secret; the value is asked for without echo or read from a file, never taken from an argument"
     required_permissions = [SECRETS_WRITE]
     parameters = [
+        _ENV,
         _NAME,
         CliCommandParameterDescriptor("type", f"The type of a new secret: {', '.join(CLI_SECRET_TYPES)} (default text)", False, "string"),
         CliCommandParameterDescriptor("field", "A field of a login, keyvalue or certificate secret: its name (asked without echo) or name=@file (a file of the secrets-input folder); several with commas", False, "string"),
@@ -397,7 +434,7 @@ class SecretsSetProcessor(_SecretsProcessor):
         name = _name_of(command, out, "secrets set <name> [--type <type>] [--field <name>[,<name>]] [--file <name>] [--description <text>]")
         if not name:
             return 1
-        existing = await options.secrets.describe(name)
+        existing = await _view(options).describe(name)
         if existing is not None and existing.managed:
             return _fail(out, f"{_printable(name)} is managed by the server: change the setting or connection it belongs to")
         asked_type = _text(command, "type")
@@ -428,7 +465,7 @@ class SecretsSetProcessor(_SecretsProcessor):
             value=content.get("value"), fields=content.get("fields"), type=type_ if asked_type is not None or existing is None else None,
             description=_text(command, "description"), comment=_text(command, "comment"), by=getattr(caller, "user_name", None) or "anonymous", **dates,
         )
-        info = await options.secrets.put(name, put)
+        info = await _view(options).put(name, put)
         await _audit(options, "secrets.set" if existing else "secrets.create", name)
         if _flag(command, "json"):
             out.text(_info_json(options, info))
@@ -441,13 +478,13 @@ class SecretsRmProcessor(_SecretsProcessor):
     command = "rm"
     description = "Deletes a secret (refused while a setting or connection uses it, unless --force)"
     required_permissions = [SECRETS_WRITE]
-    parameters = [_NAME, CliCommandParameterDescriptor("force", "Delete although it is used", False, "boolean")]
+    parameters = [_ENV, _NAME, CliCommandParameterDescriptor("force", "Delete although it is used", False, "boolean")]
 
     async def run(self, command: CliProcessCommand, out: CliOutput, options: CliSecretsApiOptions) -> int:
         name = _name_of(command, out, "secrets rm <name> [--force]")
         if not name:
             return 1
-        existing = await options.secrets.describe(name)
+        existing = await _view(options).describe(name)
         if existing is None:
             return _fail(out, f"no secret {_printable(name)}")
         if existing.managed:
@@ -455,7 +492,7 @@ class SecretsRmProcessor(_SecretsProcessor):
         uses = options.used_by(name)
         if uses and (command.args or {}).get("force") is not True:
             return _fail(out, f"{_printable(name)} is used by {len(uses)} setting(s) or connection(s): add --force to delete it anyway")
-        await options.secrets.delete(name)
+        await _view(options).delete(name)
         await _audit(options, "secrets.delete", f"{name} (forced, used by {len(uses)})" if uses else name)
         out.success(f"Deleted {_printable(name)}.")
         return 0
@@ -466,6 +503,7 @@ class SecretsRevealProcessor(_SecretsProcessor):
     description = "Shows the value of a secret, or of one field (needs a reason; audited)"
     required_permissions = [SECRETS_REVEAL]
     parameters = [
+        _ENV,
         _NAME,
         CliCommandParameterDescriptor("reason", "Why the value is needed (3 to 200 characters)", True, "string"),
         CliCommandParameterDescriptor("field", "One field of a typed secret (a json secret takes a dot path)", False, "string"),
@@ -480,10 +518,10 @@ class SecretsRevealProcessor(_SecretsProcessor):
         if len(reason) < 3 or len(reason) > 200:
             return _fail(out, "give --reason <text>: 3 to 200 characters")
         field = _text(command, "field")
-        info = await options.secrets.describe(name)
+        info = await _view(options).describe(name)
         if info is None:
             return _fail(out, f"no secret {_printable(name)}")
-        value = await options.secrets.get(name, field)
+        value = await _view(options).get(name, field, True)
         if value is None:
             return _fail(out, f"{_printable(name)} has no field {_printable(field)}" if info.readable else f"{_printable(name)} cannot be read with this server's keys (it needs {info.kid})")
         await _audit(options, "secrets.reveal", f"{name}{f'#{field}' if field else ''}: {reason}")
@@ -499,6 +537,7 @@ class SecretsVersionsProcessor(_SecretsProcessor):
     description = "Lists the versions of a secret: who changed it, when and which fields, never values"
     required_permissions = [SECRETS_READ]
     parameters = [
+        _ENV,
         _NAME,
         CliCommandParameterDescriptor("page", "Page, from 1", False, "number", None, 1),
         CliCommandParameterDescriptor("size", "Rows per page (1 to 100)", False, "number", None, 20),
@@ -509,7 +548,7 @@ class SecretsVersionsProcessor(_SecretsProcessor):
         name = _name_of(command, out, "secrets versions <name>")
         if not name:
             return 1
-        result = await options.secrets.versions(name, _int_arg(command, "page", 1, 1_000_000), _int_arg(command, "size", 20, 100))
+        result = await _view(options).versions(name, _int_arg(command, "page", 1, 1_000_000), _int_arg(command, "size", 20, 100))
         if _flag(command, "json"):
             out.text(json.dumps({"items": [v.to_dict() for v in result["items"]], "total": result["total"]}, ensure_ascii=False, separators=(",", ":")))
             return 0
@@ -528,7 +567,7 @@ class SecretsRestoreProcessor(_SecretsProcessor):
     command = "restore"
     description = "Makes an old version of a secret the current one again, as a new version"
     required_permissions = [SECRETS_WRITE]
-    parameters = [_NAME, CliCommandParameterDescriptor("version", "The version to restore", True, "number"), _JSON]
+    parameters = [_ENV, _NAME, CliCommandParameterDescriptor("version", "The version to restore", True, "number"), _JSON]
 
     async def run(self, command: CliProcessCommand, out: CliOutput, options: CliSecretsApiOptions) -> int:
         name = _name_of(command, out, "secrets restore <name> --version <n>")
@@ -538,13 +577,13 @@ class SecretsRestoreProcessor(_SecretsProcessor):
         version = raw if isinstance(raw, int) and not isinstance(raw, bool) else int(raw) if isinstance(raw, str) and raw.isdigit() else None
         if version is None or version < 1:
             return _fail(out, "give --version <n>: the version to restore")
-        existing = await options.secrets.describe(name)
+        existing = await _view(options).describe(name)
         if existing is None:
             return _fail(out, f"no secret {_printable(name)}")
         if existing.managed:
             return _fail(out, f"{_printable(name)} is managed by the server")
         caller = get_cli_caller()
-        info = await options.secrets.restore(name, version, CliSecretSetOptions(by=getattr(caller, "user_name", None) or "anonymous"))
+        info = await _view(options).restore(name, version, CliSecretSetOptions(by=getattr(caller, "user_name", None) or "anonymous"))
         await _audit(options, "secrets.restore", f"{name} v{version}")
         if _flag(command, "json"):
             out.text(_info_json(options, info))
@@ -588,6 +627,7 @@ class SecretsRotateProcessor(_SecretsProcessor):
     description = "Gives a secret a new value as a new version: generated here, read from a file or asked without echo (the value is not printed; the service itself is not changed)"
     required_permissions = [SECRETS_WRITE]
     parameters = [
+        _ENV,
         _NAME,
         CliCommandParameterDescriptor("generate", f"Generate the new value: {', '.join(SECRET_GENERATE_KINDS)}", False, "string"),
         CliCommandParameterDescriptor("length", "Characters of a generated password, bytes of a token, hex or base64 value", False, "number"),
@@ -602,7 +642,7 @@ class SecretsRotateProcessor(_SecretsProcessor):
         name = _name_of(command, out, "secrets rotate <name> [--generate <kind>] [--field <name>] [--file <name>] [--comment <text>]")
         if not name:
             return 1
-        existing = await options.secrets.describe(name)
+        existing = await _view(options).describe(name)
         if existing is None:
             return _fail(out, f"no secret {_printable(name)}")
         if existing.managed:
@@ -624,7 +664,7 @@ class SecretsRotateProcessor(_SecretsProcessor):
         if _text(command, "comment"):
             rotation["comment"] = _text(command, "comment")
         rotation["by"] = getattr(caller, "user_name", None) or "anonymous"
-        info = await options.secrets.rotate(name, rotation)
+        info = await _view(options).rotate(name, rotation)
         await _audit(options, "secrets.rotate", name)
         if _flag(command, "json"):
             out.text(_info_json(options, info))
@@ -638,6 +678,7 @@ class SecretsActivityProcessor(_SecretsProcessor):
     description = "Shows who changed or revealed a secret (the audit) and which consumers used it, never values"
     required_permissions = [SECRETS_READ]
     parameters = [
+        _ENV,
         _NAME,
         CliCommandParameterDescriptor("kind", "Only audit entries or only usage (audit, usage)", False, "string"),
         CliCommandParameterDescriptor("page", "Page, from 1", False, "number", None, 1),
@@ -652,11 +693,11 @@ class SecretsActivityProcessor(_SecretsProcessor):
         kind = _text(command, "kind")
         if kind is not None and kind not in ("audit", "usage"):
             return _fail(out, "kind is audit or usage")
-        if await options.secrets.describe(name) is None:
+        if await _view(options).describe(name) is None:
             return _fail(out, f"no secret {_printable(name)}")
         items: list[dict[str, Any]] = []
         if kind != "audit":
-            for u in options.secrets.usage_of(name):
+            for u in options.secrets.usage_of(split_secret_key(name)["name"]):
                 items.append({"kind": "usage", "at": u["lastUsedAt"], "consumer": u["consumer"], "firstUsedAt": u["firstUsedAt"], "lastUsedAt": u["lastUsedAt"], "count": u["count"]})
         if kind != "usage" and options.audit_entries is not None:
             for e in await options.audit_entries(name):
@@ -687,6 +728,293 @@ class SecretsActivityProcessor(_SecretsProcessor):
             [col.text("When"), col.text("Kind"), col.text("Who or what"), col.text("Detail"), col.text("Details")],
         )
         out.info(f"{len(items)} entr{'y' if len(items) == 1 else 'ies'}")
+        return 0
+
+
+def _parse_rules(command: CliProcessCommand, out: CliOutput) -> Optional[list[dict[str, Any]]]:
+    """``--rule user:ann=read,write`` (repeatable, or several separated by ``;``): who and which actions.  ``None`` without ``--rule``; an entry that is
+    not ``kind:id=action[,action]`` is an error of the vault (one line)."""
+    raw = (command.args or {}).get("rule")
+    items = raw if isinstance(raw, list) else [raw] if isinstance(raw, str) else []
+    entries = [e.strip() for v in items for e in str(v).split(";") if e.strip()]
+    if not entries:
+        return None
+    rules: list[dict[str, Any]] = []
+    for entry in entries:
+        eq = entry.rfind("=")
+        colon = entry.find(":")
+        if eq < 0 or colon < 1 or colon > eq:
+            raise CliSecretError("invalid", f"a rule is kind:id=action[,action] (for example user:ann=read,write), not {_printable(entry)}")
+        rules.append({"subject": {"kind": entry[:colon], "id": entry[colon + 1:eq]}, "actions": [a.strip() for a in entry[eq + 1:].split(",") if a.strip()]})
+    return rules
+
+
+_RULE_PARAMS = [
+    CliCommandParameterDescriptor("rule", f"A rule kind:id=action[,action] (kind: user, group, token, plugin, flow; actions: {', '.join(CLI_SECRET_ACTIONS)}); several separated by ; (or repeated); replaces the rules", False, "string"),
+    CliCommandParameterDescriptor("clear", "Remove all rules", False, "boolean"),
+    CliCommandParameterDescriptor("inherit", "The rules of the folders above still count (default)", False, "boolean"),
+    CliCommandParameterDescriptor("no-inherit", "Only these rules count: the rules above are cut off", False, "boolean"),
+]
+
+
+def _changes_rules(command: CliProcessCommand, rules: Optional[list[dict[str, Any]]]) -> bool:
+    return rules is not None or _flag(command, "clear") or _flag(command, "no-inherit") or (command.args or {}).get("inherit") is True
+
+
+def _inherit_arg(command: CliProcessCommand) -> Optional[bool]:
+    return False if _flag(command, "no-inherit") else True if (command.args or {}).get("inherit") is True else None
+
+
+def _rules_text(out: CliOutput, inherit: bool, rules: list[dict[str, Any]]) -> None:
+    if not rules:
+        out.info("No rules apply: the permissions decide." if inherit else "No rules apply, and the rules above are cut off.")
+    else:
+        out.table(
+            [[f"{r['subject']['kind']}:{_printable(r['subject']['id'])}", ", ".join(r["actions"]), f"{r['origin']['kind']} {_printable(r['origin']['path'])}"] for r in rules],
+            [col.code("Who"), col.text("Actions"), col.text("From")],
+        )
+    if not inherit:
+        out.info("The rules of the folders above do not apply here.")
+
+
+def _path_arg(command: CliProcessCommand) -> str:
+    positionals = get_positionals(command)
+    return (_text(command, "path") or (positionals[0] if positionals else "")).strip("/")
+
+
+class SecretsFoldersProcessor(_SecretsProcessor):
+    command = "folders"
+    description = "Lists the folders: how many secrets each holds (only what you may read)"
+    required_permissions = [SECRETS_READ]
+    parameters = [_JSON]
+
+    async def run(self, command: CliProcessCommand, out: CliOutput, options: CliSecretsApiOptions) -> int:
+        managed = options.secrets.managed_counts()
+        items = [*_view(options).folders(), {"path": "$settings", "count": managed["settings"], "builtin": "settings"}, {"path": "$connections", "count": managed["connections"], "builtin": "connections"}]
+        if _flag(command, "json"):
+            out.text(json.dumps(items, ensure_ascii=False, separators=(",", ":")))
+            return 0
+        out.table([[_printable(f["path"]), f["count"], _printable(f.get("description") or "")] for f in items], [col.code("Folder"), col.number("Secrets"), col.text("Description")])
+        return 0
+
+
+def _folder_detail(options: CliSecretsApiOptions, path: str) -> Optional[dict[str, Any]]:
+    """What a folder is, as the API shows it."""
+    record = next((f for f in options.secrets.folder_records() if f["path"] == path), None)
+    listed = next((f for f in _view(options).folders() if f["path"] == path), None)
+    if record is None and listed is None:
+        return None
+    if record is not None and listed is None and not options.secrets.permit_folder(path, _person_of(options), "read").allowed:
+        return None
+    detail: dict[str, Any] = {"path": path}
+    if record is not None and record.get("description"):
+        detail["description"] = record["description"]
+    detail.update({"rules": record.get("rules", []) if record is not None else [], "inherit": not (record is not None and record.get("inherit") is False), "count": listed["count"] if listed is not None else 0})
+    if record is not None:
+        detail["explicit"] = True
+    return detail
+
+
+class SecretsFolderProcessor(_SecretsProcessor):
+    command = "folder"
+    description = "Shows a folder: its description, rules and how many secrets it holds"
+    required_permissions = [SECRETS_READ]
+    #: True for ``folder-set``, which changes the folder.
+    writes = False
+    parameters = [
+        CliCommandParameterDescriptor("path", "The folder (a path such as prod/db)", True, "string"),
+        CliCommandParameterDescriptor("description", "What the folder is for (none removes it)", False, "string"),
+        *_RULE_PARAMS,
+        _JSON,
+    ]
+
+    async def run(self, command: CliProcessCommand, out: CliOutput, options: CliSecretsApiOptions) -> int:
+        path = _path_arg(command)
+        if not path:
+            return _fail(out, "usage: secrets folder <path> [--description <text>] [--rule kind:id=actions] [--clear] [--no-inherit]")
+        rules = _parse_rules(command, out)
+        description = _text(command, "description")
+        person = _person_of(options)
+        changes_rules = _changes_rules(command, rules)
+        if not self.writes and (description is not None or changes_rules):
+            return _fail(out, "to change a folder use folder-set")
+        if not self.writes:
+            detail = _folder_detail(options, path)
+            if detail is None:
+                return _fail(out, f"no folder {_printable(path)}")
+            if _flag(command, "json"):
+                out.text(json.dumps(detail, ensure_ascii=False, separators=(",", ":")))
+            else:
+                suffix = f": {_printable(detail['description'])}" if detail.get("description") else ""
+                out.info(f"{_printable(path)}{suffix} ({detail['count']} secret(s))")
+                _rules_text(out, detail["inherit"], [{**r, "origin": {"kind": "folder", "path": path}} for r in detail["rules"]])
+            return 0
+        if any(f["path"] == path for f in options.secrets.folder_records()) and not options.secrets.permit_folder(path, person, "read").allowed:
+            return _fail(out, f"no folder {_printable(path)}")
+        allowed = options.secrets.explicitly_granted(path, person, "admin", True) if changes_rules else options.secrets.permit_folder(path, person, "write").allowed
+        if not allowed:
+            return _fail(out, "changing the rules of a folder needs secrets:admin or the admin right on it" if changes_rules else f"you may not change the folder {_printable(path)}")
+        put: dict[str, Any] = {}
+        if description is not None:
+            put["description"] = None if description == "none" else description
+        if rules is not None:
+            put["rules"] = rules
+        elif _flag(command, "clear"):
+            put["rules"] = []
+        inherit = _inherit_arg(command)
+        if inherit is not None:
+            put["inherit"] = inherit
+        await options.secrets.put_folder(path, put)
+        await _audit(options, "secrets.folder.put", f"{path} (rules)" if changes_rules else path)
+        if _flag(command, "json"):
+            out.text(json.dumps(_folder_detail(options, path), ensure_ascii=False, separators=(",", ":")))
+        else:
+            out.success(f"Saved the folder {_printable(path)}.")
+        return 0
+
+
+class SecretsFolderSetProcessor(SecretsFolderProcessor):
+    command = "folder-set"
+    description = "Makes or changes a folder: a description and the rules of everything below it (rules need secrets:admin or the admin right)"
+    required_permissions = [SECRETS_WRITE]
+    writes = True
+
+
+class SecretsFolderRmProcessor(_SecretsProcessor):
+    command = "folder-rm"
+    description = "Deletes an empty folder (no secret and no folder below it)"
+    required_permissions = [SECRETS_WRITE]
+    parameters = [CliCommandParameterDescriptor("path", "The folder", True, "string")]
+
+    async def run(self, command: CliProcessCommand, out: CliOutput, options: CliSecretsApiOptions) -> int:
+        path = _path_arg(command)
+        if not path:
+            return _fail(out, "usage: secrets folder-rm <path>")
+        person = _person_of(options)
+        if not any(f["path"] == path for f in options.secrets.folder_records()) or not options.secrets.permit_folder(path, person, "read").allowed:
+            return _fail(out, f"no folder {_printable(path)}")
+        if not options.secrets.permit_folder(path, person, "admin").allowed:
+            return _fail(out, f"you may not delete the folder {_printable(path)}")
+        await options.secrets.delete_folder(path)
+        await _audit(options, "secrets.folder.delete", path)
+        out.success(f"Deleted the folder {_printable(path)}.")
+        return 0
+
+
+class SecretsFolderRenameProcessor(_SecretsProcessor):
+    command = "folder-rename"
+    description = "Renames a folder: its secrets move with it and the settings and connections that refer to them are rewritten"
+    required_permissions = [SECRETS_ADMIN]
+    parameters = [CliCommandParameterDescriptor("path", "The folder", True, "string"), CliCommandParameterDescriptor("to", "The new path", True, "string"), _JSON]
+
+    async def run(self, command: CliProcessCommand, out: CliOutput, options: CliSecretsApiOptions) -> int:
+        path = _path_arg(command)
+        to = (_text(command, "to") or "").strip("/")
+        if not path or not to:
+            return _fail(out, "usage: secrets folder-rename <path> --to <new path>")
+        result = await options.secrets.rename_folder(path, to)
+        await _audit(options, "secrets.folder.rename", f"{path} -> {to} ({result['renamed']} renamed)")
+        if _flag(command, "json"):
+            out.text(json.dumps(result, ensure_ascii=False, separators=(",", ":")))
+        else:
+            out.success(f"Renamed {_printable(path)} to {_printable(to)}: {result['renamed']} secret(s) moved, {result['references']['updated']} reference(s) rewritten.")
+            for u in result["unrewritten"]:
+                out.info(f"{u['kind']} {_printable(u['name'])} still mentions an old name: change it by hand.")
+        return 0
+
+
+class SecretsRulesProcessor(_SecretsProcessor):
+    command = "rules"
+    description = "Shows who may use, read, reveal, change and administer a secret"
+    required_permissions = [SECRETS_READ]
+    #: True for ``rules-set``, which changes the rules.
+    writes = False
+    parameters = [_NAME, *_RULE_PARAMS, _JSON]
+
+    async def run(self, command: CliProcessCommand, out: CliOutput, options: CliSecretsApiOptions) -> int:
+        name = _name_of(command, out, "secrets rules <name> [--rule kind:id=actions] [--clear] [--no-inherit]")
+        if not name:
+            return 1
+        rules = _parse_rules(command, out)
+        changes = _changes_rules(command, rules)
+        if not self.writes and changes:
+            return _fail(out, "to change the rules use rules-set")
+        if self.writes and not changes:
+            return _fail(out, "give --rule kind:id=actions, --clear or --no-inherit")
+        existing = await _view(options).describe(name)
+        if existing is None:
+            return _fail(out, f"no secret {_printable(name)}")
+        if changes:
+            if existing.managed:
+                return _fail(out, f"{_printable(name)} is managed by the server and takes no rules")
+            if not options.secrets.explicitly_granted(name, _person_of(options), "admin", False):
+                return _fail(out, "changing the rules of a secret needs secrets:admin or the admin right on it")
+            await options.secrets.set_rules(name, rules or [], _inherit_arg(command))
+            await _audit(options, "secrets.rules", f"{name}: {len(rules or [])} rule(s){', not inherited' if _flag(command, 'no-inherit') else ''}")
+        access = options.secrets.explain_access(name)
+        if _flag(command, "json"):
+            out.text(json.dumps(access, ensure_ascii=False, separators=(",", ":")))
+        else:
+            _rules_text(out, access["inherit"], access["rules"])
+        return 0
+
+
+class SecretsRulesSetProcessor(SecretsRulesProcessor):
+    command = "rules-set"
+    description = "Sets who may use, read, reveal, change and administer a secret (needs secrets:admin or the admin right on it)"
+    required_permissions = [SECRETS_WRITE]
+    writes = True
+
+
+class SecretsAccessProcessor(_SecretsProcessor):
+    command = "access"
+    description = "Who can do what with a secret: the rules that apply, or --check <kind:id> --action <action> for one subject"
+    required_permissions = [SECRETS_READ]
+    parameters = [
+        _NAME,
+        CliCommandParameterDescriptor("check", "Ask for one subject: user:ann, group:dev, token:<id>, plugin:<id>, flow:<id>", False, "string"),
+        CliCommandParameterDescriptor("action", f"The action asked about: {', '.join(CLI_SECRET_ACTIONS)} (default read)", False, "string"),
+        _JSON,
+    ]
+
+    async def run(self, command: CliProcessCommand, out: CliOutput, options: CliSecretsApiOptions) -> int:
+        name = _name_of(command, out, "secrets access <name> [--check <kind:id>] [--action <action>]")
+        if not name:
+            return 1
+        if options.secrets.describe_sync(name) is not None and await _view(options).describe(name) is None:
+            return _fail(out, f"no secret {_printable(name)}")
+        check = _text(command, "check")
+        if check is not None:
+            action = _text(command, "action") or "read"
+            if action not in CLI_SECRET_ACTIONS:
+                return _fail(out, f"action is one of {', '.join(CLI_SECRET_ACTIONS)}")
+            answer = {"name": name, "action": action, **options.secrets.check_subject(name, check, action)}
+            if _flag(command, "json"):
+                out.text(json.dumps(answer, ensure_ascii=False, separators=(",", ":")))
+            else:
+                out.info(f"{check} {'may' if answer['allowed'] else 'may not'} {action} {_printable(name)} ({answer['reason']})")
+            return 0
+        access = options.secrets.explain_access(name)
+        if _flag(command, "json"):
+            out.text(json.dumps(access, ensure_ascii=False, separators=(",", ":")))
+        else:
+            _rules_text(out, access["inherit"], access["rules"])
+        return 0
+
+
+class SecretsEnvsProcessor(_SecretsProcessor):
+    command = "envs"
+    description = "The environment this server runs in and the environments a secret can have a value for"
+    required_permissions = [SECRETS_READ]
+    parameters = [_JSON]
+
+    async def run(self, command: CliProcessCommand, out: CliOutput, options: CliSecretsApiOptions) -> int:
+        answer = {"environment": options.secrets.environment or None, "environments": options.secrets.known_environments()}
+        if _flag(command, "json"):
+            out.text(json.dumps(answer, ensure_ascii=False, separators=(",", ":")))
+        else:
+            out.info(f"This server runs in {answer['environment']}." if answer["environment"] else "This server has no environment: it reads the base values.")
+            out.info(f"Environments: {', '.join(answer['environments']) or '(none)'}")
         return 0
 
 
@@ -729,7 +1057,9 @@ class CliSecretsCommandProcessor(CliCommandProcessor):
         self._processors: list[ICliCommandProcessor] = [
             SecretsListProcessor(options), self._status, SecretsSetProcessor(options), SecretsRmProcessor(options), SecretsRevealProcessor(options),
             SecretsVersionsProcessor(options), SecretsRestoreProcessor(options), SecretsRotateProcessor(options), SecretsGenerateProcessor(options),
-            SecretsActivityProcessor(options), SecretsMigrateProcessor(options), SecretsRekeyProcessor(options),
+            SecretsActivityProcessor(options),
+            SecretsFoldersProcessor(options), SecretsFolderProcessor(options), SecretsFolderSetProcessor(options), SecretsFolderRmProcessor(options), SecretsFolderRenameProcessor(options),
+            SecretsRulesProcessor(options), SecretsRulesSetProcessor(options), SecretsAccessProcessor(options), SecretsEnvsProcessor(options), SecretsMigrateProcessor(options), SecretsRekeyProcessor(options),
         ]
 
     @property

@@ -110,6 +110,48 @@ def settings_using(registry: Any, name: str) -> list[dict[str, Any]]:
     ]
 
 
+def settings_rename_rewriter(registry: Any) -> Any:
+    """Points the settings that refer to a renamed shared secret (``name`` or ``name#field``) at its new name; ``undo`` puts the old references back."""
+
+    async def rewrite(renames: Any) -> dict[str, Any]:
+        try:
+            await registry.ready()
+        except Exception:  # noqa: BLE001
+            pass
+        done: list[dict[str, Any]] = []
+
+        async def write(provider: Any, section: str, key: str, reference: str) -> None:
+            if not is_cli_config_writer(provider):
+                raise RuntimeError(f"{provider.id} cannot be changed")
+            await provider.update(section, {key: {"secretRef": reference}}, None, cli_config_context(None, "api"))
+
+        async def undo() -> None:
+            for d in reversed(done):
+                try:
+                    await write(d["provider"], d["section"], d["key"], secret_reference_name(d["before"]))
+                except Exception:  # noqa: BLE001
+                    pass
+
+        try:
+            for s in _stored(registry):
+                if not is_secret_reference(s["stored"]):
+                    continue
+                ref = secret_reference_name(s["stored"])
+                hash_at = ref.find("#")
+                base = ref if hash_at < 0 else ref[:hash_at]
+                to = renames.get(base)
+                if not to:
+                    continue
+                await write(s["provider"], s["section"], s["key"], f"{to}{'' if hash_at < 0 else ref[hash_at:]}")
+                done.append({"provider": s["provider"], "section": s["section"], "key": s["key"], "before": s["stored"]})
+        except BaseException:
+            await undo()
+            raise
+        return {"updated": len(done), "kind": "settings", "undo": undo}
+
+    return rewrite
+
+
 async def find_plain_text_settings(registry: Any) -> list[dict[str, str]]:
     """The secret settings that hold a literal (not a reference) in their store."""
     try:

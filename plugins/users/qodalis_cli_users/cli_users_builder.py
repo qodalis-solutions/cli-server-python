@@ -911,7 +911,7 @@ class CliUsersBuilder:
             audit_plugin=audit_plugin,
             api_tokens=ApiTokenManager(auth_service),
             guard_only=self._guard_only,
-            choices=create_users_choices(auth_service.user_store, auth_service.group_store),
+            choices=create_users_choices(auth_service.user_store, auth_service.group_store, auth_service.api_token_store),
             config_providers=[create_users_config_provider(auth_service, UsersConfigFacts(
                 protect_server=self._protect_server and not self._guard_only,
                 sign_in="guard-only" if self._guard_only else "external" if self._auth_adapter is not None else "users",

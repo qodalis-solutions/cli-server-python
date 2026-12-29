@@ -593,6 +593,50 @@ class CliConnections(ICliConnections):
         self._defaults = nxt
         return True
 
+    async def rewrite_secret_refs(self, renames: Mapping[str, str]) -> dict[str, Any]:
+        """Points the connections that refer to a renamed shared secret at its new name (a folder of secrets was renamed).  Does not wait for the write queue: the
+        vault holds its own while it calls this.  ``undo`` puts the records back.  Answers ``{"updated": n, "undo": fn}``."""
+        changed: list[tuple[CliStoredConnection, CliStoredConnection]] = []
+
+        async def rollback() -> None:
+            for before, after in reversed(changed):
+                back = CliStoredConnection(
+                    name=before.name, type=before.type, kind=before.kind, description=before.description, settings=before.settings, secrets=before.secrets,
+                    version=after.version + 1, created_at=before.created_at, updated_at=before.updated_at, last_test=before.last_test,
+                )
+                try:
+                    await self._store.put_item(back, after.version)
+                except Exception:  # noqa: BLE001 - an undo that fails leaves the record as it is
+                    pass
+                self._stored[back.name] = back
+                self._resolve_record(back.name)
+                self._changed(back.name, "updated")
+            changed.clear()
+
+        try:
+            for rec in list(self._stored.values()):
+                secrets: dict[str, dict[str, Any]] = {}
+                touched = False
+                for key, own in rec.secrets.items():
+                    to = renames.get(own["secretRef"]) if own.get("secretRef") else None
+                    secrets[key] = {"secretRef": to} if to else own
+                    touched = touched or bool(to)
+                if not touched:
+                    continue
+                after = CliStoredConnection(
+                    name=rec.name, type=rec.type, kind=rec.kind, description=rec.description, settings=rec.settings, secrets=secrets, version=rec.version + 1,
+                    created_at=rec.created_at, updated_at=self._stamp(), last_test=rec.last_test,
+                )
+                await self._store.put_item(after, rec.version)
+                self._stored[rec.name] = after
+                self._resolve_record(rec.name)
+                self._changed(rec.name, "updated")
+                changed.append((rec, after))
+        except BaseException:
+            await rollback()
+            raise
+        return {"updated": len(changed), "undo": rollback}
+
     async def update(
         self, name: str, settings: Optional[Mapping[str, Any]], expected_version: int, description: Optional[str] = None,
     ) -> tuple[CliConnectionRecord, list[CliConnectionUse]]:

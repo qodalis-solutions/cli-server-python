@@ -67,7 +67,7 @@ class TestSecretsWithPaths:
             a = Api(*parts)
             created = a.call("put", "/k", "writer", {"value": PW, "description": "d"}).json()
             assert list(created.keys()) == [
-                "name", "owner", "managed", "createdAt", "updatedAt", "type", "description", "version", "rotatedAt", "kid", "fields", "readable", "onExpiry", "status", "usedBy",
+                "name", "owner", "managed", "createdAt", "updatedAt", "type", "description", "version", "rotatedAt", "kid", "fields", "readable", "environments", "onExpiry", "status", "usedBy",
             ]
             assert list(a.call("get", "/k", "reader").json().keys())[-1] == "usedBy"
 
@@ -324,7 +324,7 @@ class TestExpiryRotateGenerateActivityAndTheOverview:
             assert (body["unreadable"], body["neverUsed"], body["mounts"]) == (0, 2, [])
             assert isinstance(body["plainTextSettings"], int)
             assert isinstance(body["key"]["keySource"], str) and body["key"]["needsRekey"] == 0
-            assert list(body.keys()) == ["total", "byType", "byStatus", "unreadable", "neverUsed", "key", "plainTextSettings", "mounts"]
+            assert list(body.keys()) == ["total", "byType", "byStatus", "unreadable", "neverUsed", "key", "environment", "environments", "plainTextSettings", "mounts"]
             assert res.headers["cache-control"] == "no-store"
 
     def test_put_takes_expires_at_rotate_every_days_and_on_expiry_answers_them_with_rotation_due_at_and_status_null_clears_the_list_filters_by_status(self, tmp_path):

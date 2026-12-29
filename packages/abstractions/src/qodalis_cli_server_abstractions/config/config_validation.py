@@ -9,7 +9,7 @@ import re
 from typing import Any, Optional
 from urllib.parse import urlsplit
 
-from ..secrets import CLI_SECRET_NAME_PATTERN
+from ..secrets import is_valid_secret_name
 from .config_choices import CLI_CONNECTION_NAME_PATTERN
 from .config_types import CliConfigValidation, CliConfigValue
 
@@ -157,7 +157,7 @@ def validate_cli_config_value(entry: Any, value: Any) -> Optional[str]:
         if entry_type == "secret" and isinstance(value, dict):
             if not is_cli_config_secret_ref(value):
                 return 'must be a string or { "secretRef": "<name>" }'
-            return None if CLI_SECRET_NAME_PATTERN.match(value["secretRef"]) else "secretRef must be the name of a secret"
+            return None if is_valid_secret_name(value["secretRef"].split("#")[0]) else "secretRef must be the name of a secret"
         if not isinstance(value, str):
             return "must be a string"
         error = length_rules(value)
