@@ -8,14 +8,17 @@ through ``old_table_name``).  A host that owns the schema through its own migrat
 
 from __future__ import annotations
 
-from typing import Optional, Sequence
+from typing import Callable, Optional, Sequence
 
-from qodalis_server_abstractions import old_table_name
+from qodalis_server_abstractions import old_table_name, previous_names
 
 from .connection import QdSqlSession
 from .dialects import TRANSACTION, quote_ident, quote_table, rename_table, table_exists
 
-__all__ = ["QdTableRenameConflict", "rename_old_prefix_tables", "rewrite_config_provider_ids", "rewrite_history_sources", "rewrite_stored_sources"]
+__all__ = [
+    "QdTableRenameConflict", "rename_old_prefix_tables", "rewrite_column", "rewrite_config_provider_ids", "rewrite_event_types", "rewrite_history_sources",
+    "rewrite_origin_sources", "rewrite_stored_documents", "rewrite_stored_sources",
+]
 
 
 class QdTableRenameConflict(Exception):
@@ -128,75 +131,61 @@ async def rewrite_history_sources(db: QdSqlSession, migrations_table: str, runs_
     return changed
 
 
-#: The stored names the first start rewrites where a reader validates them: ``(old prefix, new prefix)``.
-_SOURCE_REWRITES = (("qcli/", "qd/"), ("qodalis-cli-server-plugin-", "qodalis-server-plugin-"), ("qodalis-cli-server", "qodalis-server"))
-
-
-async def rewrite_stored_sources(db: QdSqlSession, table: str, column: str = "Source", schema: Optional[str] = None) -> int:
-    """Rewrites a column that stores an event ``source`` (``qcli/…`` and the official package names) with the new names, so the official
-    plugins keep their standing (who may claim ``system``).  A no-op when the table is absent."""
+async def rewrite_column(
+    db: QdSqlSession, table: str, column: str, rename: Callable[[str], str], like: Sequence[str] = (), schema: Optional[str] = None,
+) -> int:
+    """Gives every distinct value of ``table.column`` the name ``rename`` returns for it, with bound parameters (a value is matched whole, as the column holds
+    it).  ``like`` narrows what is read to the values that match one of the patterns.  Returns the number of distinct values changed; a no-op when the table
+    is absent."""
     if not await table_exists(db, table, schema):
         return 0
     d = db.dialect
     t = quote_table(d, table, schema)
     c = quote_ident(d, column)
-    total = 0
-    for old, new in _SOURCE_REWRITES:
-        rows = await db.query(f"SELECT COUNT(*) AS n FROM {t} WHERE {c} LIKE '{old}%'")
-        n = int(rows[0]["n"]) if rows else 0
-        if n:
-            await db.exec(f"UPDATE {t} SET {c} = REPLACE({c}, '{old}', '{new}') WHERE {c} LIKE '{old}%'")
-            total += n
-    return total
+    where = f"{c} IS NOT NULL" + (f" AND ({' OR '.join(f'{c} LIKE ?' for _ in like)})" if like else "")
+    seen: set[str] = set()
+    changed = 0
+    for row in await db.query(f"SELECT {c} AS v FROM {t} WHERE {where}", list(like)):
+        value = row["v"]
+        if not isinstance(value, str) or value in seen:
+            continue
+        seen.add(value)
+        renamed = rename(value)
+        if renamed != value:
+            await db.query(f"UPDATE {t} SET {c} = ? WHERE {c} = ?", [renamed, value])
+            changed += 1
+    return changed
 
 
-
-async def rewrite_stored_text(db: QdSqlSession, table: str, columns: Sequence[str], schema: Optional[str] = None) -> int:
-    """Rewrites the old names inside a text or JSON column (a flow's trigger filter and definition, the options of a queued event): the event sources
-    ``qcli/…``, the official package names and the ``/qcli/`` of a route.  Anything else in the text stays.  A no-op when the table is absent."""
-    if not await table_exists(db, table, schema):
-        return 0
-    d = db.dialect
-    t = quote_table(d, table, schema)
-    total = 0
-    for column in columns:
-        c = quote_ident(d, column)
-        for old, new in (("qcli/", "qd/"), ("qodalis-cli-server", "qodalis-server")):
-            rows = await db.query(f"SELECT COUNT(*) AS n FROM {t} WHERE {c} LIKE '%{old}%'")
-            n = int(rows[0]["n"]) if rows else 0
-            if n:
-                await db.exec(f"UPDATE {t} SET {c} = REPLACE({c}, '{old}', '{new}') WHERE {c} LIKE '%{old}%'")
-                total += n
-    return total
+#: What can start a stored event source of 3.0.0 (the narrowing of the read; the rule itself is ``previous_names.source``).
+_SOURCE_LIKE = ("qcli/%", "@qodalis/cli-server%", "qodalis-cli-server%", "Qodalis.Cli%")
+_DASHBOARD_LIKE = ("%ashboard%", "%ASHBOARD%")
 
 
-async def rewrite_permission_names(db: QdSqlSession, table: str, columns: Sequence[str], schema: Optional[str] = None) -> int:
-    """Grants stored under a removed permission name (``dashboard:install``) get the current name (``console:install``) in the JSON of the given
-    columns.  A no-op when the table is absent."""
-    from qodalis_server_abstractions import REMOVED_PERMISSION_NAMES
-
-    if not await table_exists(db, table, schema):
-        return 0
-    d = db.dialect
-    t = quote_table(d, table, schema)
-    total = 0
-    for column in columns:
-        c = quote_ident(d, column)
-        for old, new in REMOVED_PERMISSION_NAMES.items():
-            rows = await db.query(f"SELECT COUNT(*) AS n FROM {t} WHERE {c} LIKE '%\"{old}\"%'")
-            n = int(rows[0]["n"]) if rows else 0
-            if n:
-                await db.exec(f"UPDATE {t} SET {c} = REPLACE({c}, '\"{old}\"', '\"{new}\"') WHERE {c} LIKE '%\"{old}\"%'")
-                total += n
-    return total
+async def rewrite_stored_sources(db: QdSqlSession, table: str, column: str = "Source", schema: Optional[str] = None) -> int:
+    """Rewrites a column that stores an event ``source`` (``qcli/…`` and the official package names) with the new names, so the official plugins keep their
+    standing (who may claim ``system``).  Only a value that starts with an old name changes."""
+    return await rewrite_column(db, table, column, previous_names.source, _SOURCE_LIKE, schema)
 
 
-#: The provider ids the 3.0.0 server stored settings under, and their new ids.
-CONFIG_PROVIDER_IDS = (("qcli.secrets", "qd.secrets"), ("qcli.data-sources", "qd.data-sources"))
+async def rewrite_origin_sources(db: QdSqlSession, table: str, column: str = "OriginSource", schema: Optional[str] = None) -> int:
+    """Rewrites a column that stores the id of a code source (``embedded.qodalis.cli.<x>``)."""
+    return await rewrite_column(db, table, column, previous_names.origin_source, ("embedded.qodalis.cli%",), schema)
+
+
+async def rewrite_event_types(db: QdSqlSession, table: str, column: str, schema: Optional[str] = None) -> int:
+    """Rewrites a column that stores an event type or pattern (``dashboard:x`` -> ``console:x``): a value whose whole text is the type."""
+    return await rewrite_column(db, table, column, previous_names.event_type, _DASHBOARD_LIKE, schema)
+
+
+async def rewrite_stored_documents(db: QdSqlSession, table: str, columns: Sequence[str], schema: Optional[str] = None) -> int:
+    """Rewrites the JSON documents of the columns (a flow's draft, its runners, a published or custom action definition, the stored settings): only the keys
+    ``event``, ``permission`` and ``permissions`` change; a text that is not JSON stays."""
+    return sum([await rewrite_column(db, table, column, previous_names.rewrite_document_text, _DASHBOARD_LIKE, schema) for column in columns])
 
 
 async def rewrite_config_provider_ids(db: QdSqlSession, table: str, schema: Optional[str] = None) -> int:
-    """Moves the settings stored under the provider ids ``qcli.secrets`` and ``qcli.data-sources`` to ``qd.secrets`` / ``qd.data-sources`` in a
+    """Moves the settings stored under a provider id of 3.0.0 (``qcli.secrets``, ``qcli.data-sources``, ``qcli.connections``) to the new id (``qd.<x>``) in a
     config table (``Provider``, ``Section``), so the vault, its mounts and the data sources are found.  A section that already exists under the new id
     is left (nothing is merged)."""
     if not await table_exists(db, table, schema):
@@ -205,11 +194,11 @@ async def rewrite_config_provider_ids(db: QdSqlSession, table: str, schema: Opti
     t = quote_table(d, table, schema)
     p, s = quote_ident(d, "Provider"), quote_ident(d, "Section")
     moved = 0
-    for old, new in CONFIG_PROVIDER_IDS:
-        rows = await db.query(f"SELECT {s} AS s FROM {t} WHERE {p} = ?", [old])
-        for r in rows:
-            if await db.query(f"SELECT 1 AS x FROM {t} WHERE {p} = ? AND {s} = ?", [new, r["s"]]):
-                continue
-            await db.query(f"UPDATE {t} SET {p} = ? WHERE {p} = ? AND {s} = ?", [new, old, r["s"]])
-            moved += 1
+    for row in await db.query(f"SELECT {p} AS p, {s} AS s FROM {t} WHERE {p} LIKE ?", [previous_names.CONFIG_PROVIDER_PREFIX + "%"]):
+        old, section = row["p"], row["s"]
+        new = previous_names.config_provider(old)
+        if new == old or await db.query(f"SELECT 1 AS x FROM {t} WHERE {p} = ? AND {s} = ?", [new, section]):
+            continue
+        await db.query(f"UPDATE {t} SET {p} = ? WHERE {p} = ? AND {s} = ?", [new, old, section])
+        moved += 1
     return moved

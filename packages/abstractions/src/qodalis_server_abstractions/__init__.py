@@ -262,6 +262,7 @@ from .table_names import (
 from .route_permissions import QdRoutePermission
 from .permission_names import *  # noqa: F401,F403
 from .permission_names import __all__ as _permission_names_all
+from . import previous_names  # noqa: F401
 from .secrets import *  # noqa: F401,F403 (the secrets vault)
 from .secrets import __all__ as _secrets_all
 from .secret_backends import *  # noqa: F401,F403 (external secret backends and mounts)

@@ -68,12 +68,18 @@ def table_names(table_prefix: Optional[str] = None, schema: Optional[str] = None
 def _upgrade_names(names: dict[str, str], schema: Optional[str]):
     """The first start of 3.1: the old names inside a flow (its trigger filter, the draft and every published definition, the source of a flow from code)."""
     async def upgrade(db: QdSqlSession) -> None:
-        from qodalis_server_databases import rewrite_permission_names, rewrite_stored_text
+        from qodalis_server_abstractions import previous_names
+        from qodalis_server_databases import rewrite_column, rewrite_event_types, rewrite_stored_documents
 
-        await rewrite_stored_text(db, names["Flows"], ["TriggerFilter", "TriggerEvent", "DraftJson", "OriginSource"], schema)
-        await rewrite_stored_text(db, names["FlowVersions"], ["DefinitionJson"], schema)
-        await rewrite_permission_names(db, names["Flows"], ["RunnersJson", "DraftJson"], schema)
-        await rewrite_permission_names(db, names["FlowVersions"], ["DefinitionJson"], schema)
+        # Only a field whose whole value is a name the server assigned, and the keys event, permission and permissions of a document; TriggerFilter is
+        # an expression an author wrote and stays
+        await rewrite_event_types(db, names["Flows"], "TriggerEvent", schema)
+        await rewrite_column(db, names["Flows"], "OriginSource", lambda v: previous_names.origin_source(previous_names.source(v)),
+                             ("qcli/%", "@qodalis/cli-server%", "qodalis-cli-server%", "Qodalis.Cli%", "embedded.qodalis.cli%"), schema)
+        await rewrite_stored_documents(db, names["Flows"], ["DraftJson", "RunnersJson"], schema)
+        await rewrite_stored_documents(db, names["FlowVersions"], ["DefinitionJson"], schema)
+        await rewrite_stored_documents(db, names["FlowActions"], ["DefinitionJson"], schema)
+        await rewrite_event_types(db, names["FlowEventWaits"], "Type", schema)
 
     return upgrade
 

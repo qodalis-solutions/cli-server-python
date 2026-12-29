@@ -307,24 +307,16 @@ class JsonFileConfigStore(IQdConfigStore):
         self._data = _parse_stored_data(self._section_of(root) if self.section_path else root)
         # The first start after 3.0.0: the settings of the vault and the data sources were kept under ``qcli.<name>``; a section already stored under
         # the new id is left (the old one is dropped at the next write, nothing is merged)
-        for old, new in (("qcli.secrets", "qd.secrets"), ("qcli.data-sources", "qd.data-sources")):
-            if old in self._data and new not in self._data:
+        from .. import previous_names
+
+        for old in [p for p in self._data if p.startswith(previous_names.CONFIG_PROVIDER_PREFIX)]:
+            new = previous_names.config_provider(old)
+            if new not in self._data:
                 self._data[new] = self._data.pop(old)
-        # Grants of a removed permission name (``dashboard:install``) in stored values: the current name
-        from ..permission_names import REMOVED_PERMISSION_NAMES
-
-        def renamed(v: Any) -> Any:
-            if isinstance(v, str):
-                return REMOVED_PERMISSION_NAMES.get(v, v)
-            if isinstance(v, list):
-                return [renamed(i) for i in v]
-            if isinstance(v, dict):
-                return {k: renamed(i) for k, i in v.items()}
-            return v
-
+        # Grants of a removed permission name (``dashboard:install``) in stored values: the current name (the keys permission and permissions only)
         for sections in self._data.values():
             for stored in sections.values():
-                stored.values = renamed(stored.values)
+                previous_names.rewrite_document(stored.values)
         return self._data
 
     def _save(self, data: _StoredData) -> None:
