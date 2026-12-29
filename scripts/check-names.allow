@@ -39,3 +39,5 @@ plugins/portal/package-lock.json
 # The check itself
 scripts/check-names.py
 scripts/check-names.allow
+# The check's own test: a leak it must refuse and a listed line it must allow
+tests/test_check_names_script.py :: qcli-new-leak|Qcli<Base>

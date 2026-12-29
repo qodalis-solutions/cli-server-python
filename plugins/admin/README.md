@@ -214,6 +214,8 @@ build (development).
 
 **Framing.** Everything under `/qd/admin` (pages and assets) answers `Content-Security-Policy: frame-ancestors 'self'` and `X-Frame-Options: SAMEORIGIN`: only the Console's own origin may put it in a frame. `set_allow_framing(["https://store.example"])` (origins, no paths) replaces `'self'` with `'self' <origins>` and drops `X-Frame-Options`.
 
+**The Console at the server's address.** For an app that serves only the Console, `set_redirect_root(True)` makes `GET` and `HEAD` of exactly `/` (with or without a query string) answer `302` to `/qd/admin/` (under the request's proxy path, `root_path`, when it has one). Nothing else is handled: with it off (the default) `/` falls through to the host, which answers 404 when it serves nothing there. The builder call is only the default: the setting `redirectRoot` in the section `address` of the `console` config provider ("Open the Console at the server's address", editable on the Console's Settings page) wins once it is stored, and a change applies without a restart.
+
 ## Console plugins from the plugin store
 
 A *Console plugin* is an npm package whose bundle is a Console extension (`extension.js`, optional

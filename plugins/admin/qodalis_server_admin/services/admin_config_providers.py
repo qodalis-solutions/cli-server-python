@@ -125,6 +125,10 @@ class ConsoleConfigProvider(QdStoredConfigProvider):
         value = self.value("navigation", "hiddenPages")
         return {i for i in value if isinstance(i, str)} if isinstance(value, list) else set()
 
+    def redirect_root(self) -> bool:
+        """Whether the server's root address (``/``) opens the Console now (the stored setting, else the builder's default)."""
+        return self.value("address", "redirectRoot") is True
+
 
 def _validate_hidden_pages(value: Any) -> str | None:
     if not isinstance(value, list):
@@ -137,8 +141,9 @@ def _validate_hidden_pages(value: Any) -> str | None:
     return None
 
 
-def create_console_config_provider() -> ConsoleConfigProvider:
-    """``console``: settings of the Qodalis Console for every user.  One section, ``navigation``, with ``hiddenPages``: the
+def create_console_config_provider(redirect_root: bool = False) -> ConsoleConfigProvider:
+    """``console``: settings of the Qodalis Console for every user.  Section ``address`` has ``redirectRoot`` (default ``redirect_root``, the builder's
+    ``set_redirect_root``; a stored value wins): the server's root address redirects to the Console.  Section ``navigation`` has ``hiddenPages``: the
     Console pages (plugin ids) left out of the left menu; they stay reachable from the Plugins page and by their
     address.  At most 100 ids, each 1 to 100 characters of ``[A-Za-z0-9._-]``; duplicates stay in the stored value and
     are removed when it is read (:meth:`ConsoleConfigProvider.hidden_pages`)."""
@@ -157,6 +162,12 @@ def create_console_config_provider() -> ConsoleConfigProvider:
                 type="string[]", default=[], choices={"provider": "console-pages", "allowCustom": True},
                 validation=QdConfigValidation(max=CONSOLE_HIDDEN_PAGES_MAX, pattern="^[A-Za-z0-9._-]+$"),
                 validate=_validate_hidden_pages,
+            ),
+        ]), QdConfigSectionDefinition(id="address", title="Address", settings=[
+            QdConfigSettingDefinition(
+                key="redirectRoot", label="Open the Console at the server's address",
+                description="For a server that only serves the Console: its root address (/) redirects to the Console.",
+                type="boolean", default=bool(redirect_root),
             ),
         ])],
     )

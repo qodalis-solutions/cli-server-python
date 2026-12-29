@@ -15,6 +15,7 @@ from fastapi import APIRouter
 from qodalis_server_abstractions import QdRoutePermission, redact_url
 from qodalis_server_abstractions.config import QD_CONFIG_CHANGED_EVENT, QdChoiceRegistration, QdConfigChoice, QdConfigPermissions
 from .framing import FramingHeaders, checked_framing_origins
+from .root_redirect import RootRedirect
 from .spa_static_files import SPAStaticFiles
 
 from .auth.jwt_service import JwtService
@@ -174,6 +175,8 @@ class QdAdminPlugin:
     mcp_providers: list[Any] = field(default_factory=list)
     #: Origins that may frame the Console, besides itself (``set_allow_framing``); none by default.
     allow_framing: list[str] = field(default_factory=list)
+    #: Whether the server's root address redirects to the Console now (the ``console`` config provider's ``address.redirectRoot``).
+    redirect_root: Callable[[], bool] | None = None
     #: Holds the server options read by ``GET /auth/mode`` (see on_mount).
     _server: dict = field(default_factory=dict, repr=False)
 
@@ -218,6 +221,13 @@ class QdAdminPlugin:
             ))
             app.middleware_stack = None
             self._server["framing"] = True
+        if self.redirect_root is not None and hasattr(app, "user_middleware") and not self._server.get("redirect_root"):
+            # Outermost, so a server protected by the users plugin still sends a visitor of ``/`` to the Console's sign-in
+            from starlette.middleware import Middleware
+
+            app.user_middleware.insert(0, Middleware(RootRedirect, enabled=self.redirect_root, prefix=self.console_prefix))
+            app.middleware_stack = None
+            self._server["redirect_root"] = True
         if self.status_history is not None and router is not None and not self._server.get("sampling"):
             # Sample while the app runs; cancelled on shutdown.
             router.lifespan_context = self.status_history.wrap_lifespan(router.lifespan_context)
@@ -237,6 +247,7 @@ class QdAdminBuilder:
         self._jwt_secret: str = ""
         self._console_path: str | None = None
         self._allow_framing: list[str] = []
+        self._redirect_root = False
         self._trust_proxy = False
         self._users_plugin: Any = None
         self._theme: dict[str, Any] = validate_admin_theme(None)
@@ -308,6 +319,12 @@ class QdAdminBuilder:
         ``Content-Security-Policy: frame-ancestors 'self' <origins>`` and no ``X-Frame-Options``.  Without origins:
         ``frame-ancestors 'self'`` and ``X-Frame-Options: SAMEORIGIN``.  Each is an origin (``https://host[:port]``)."""
         self._allow_framing = checked_framing_origins(origins)
+        return self
+
+    def set_redirect_root(self, value: bool) -> QdAdminBuilder:
+        """For an app that serves only the Console: ``GET`` and ``HEAD`` of the server's root address (``/``) answer ``302`` to the Console (default
+        off).  This is the default of the Console setting ``address.redirectRoot``; a value stored from the Console wins and applies without a restart."""
+        self._redirect_root = bool(value)
         return self
 
     def set_trust_proxy(self, trust: bool | int = True) -> QdAdminBuilder:
@@ -635,7 +652,7 @@ class QdAdminBuilder:
 
         # The ``console`` config provider (settings of the Console for every user): ``navigation.hiddenPages`` marks
         # pages ``menu: false`` in the extensions list
-        console_config = create_console_config_provider().set_store(self._config_store)
+        console_config = create_console_config_provider(self._redirect_root).set_store(self._config_store)
 
         plugins_router = create_plugins_router(
             module_registry, auth_dep, deps.builder, marketplace, hidden_pages=console_config.hidden_pages,
@@ -711,6 +728,7 @@ class QdAdminBuilder:
             health_entries=health_entries,
             status_history=status_history,
             allow_framing=list(self._allow_framing),
+            redirect_root=console_config.redirect_root,
             route_permissions=[
                 QdRoutePermission(path="/api/v1/qd/status/services", read="admin:access", write="admin:access"),
                 QdRoutePermission(path="/api/v1/qd/attention", read="admin:access", write="admin:access"),
