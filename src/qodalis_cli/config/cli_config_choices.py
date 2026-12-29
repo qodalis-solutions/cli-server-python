@@ -23,7 +23,7 @@ class CliConfigChoices:
     """The registered choice providers."""
 
     def __init__(self) -> None:
-        self._providers: dict[str, tuple[CliConfigChoiceProvider, list[str]]] = {}
+        self._providers: dict[str, tuple[CliConfigChoiceProvider, list[str], Any]] = {}
 
     def add(self, id: str, provider: CliConfigChoiceProvider, options: Any = None) -> None:  # noqa: A002
         """Registers a provider.  Raises ``ValueError`` on an invalid id or one already taken (unless ``options.replace``)."""
@@ -34,7 +34,31 @@ class CliConfigChoices:
             raise ValueError(f"invalid choice provider: {id}")
         if id in self._providers and not opts.replace:
             raise ValueError(f"choice provider already registered: {id}")
-        self._providers[id] = (provider, opts.permissions)
+        self._providers[id] = (provider, opts.permissions, opts.has if callable(opts.has) else None)
+
+    async def offers(self, id: str, value: str, request: CliConfigChoiceRequest) -> bool:  # noqa: A002
+        """Whether the provider offers exactly the value (an option that is not disabled): its own ``has`` when it has one, else its whole answer scanned
+        without the cap of 50 (asked with the value as ``q``, then without).  A caller without the provider's permission gets False, as from ``list``."""
+        entry = self._providers.get(id)
+        if entry is None:
+            raise ValueError(f"unknown choice provider: {id}")
+        provider, permissions, has = entry
+        caller = request.caller
+        if permissions and caller is not None and not any(caller.has_permission(p) for p in permissions):
+            return False
+        if has is not None:
+            return (await maybe_await(has(value, CliConfigChoiceRequest(q=request.q, params=dict(request.params), caller=request.caller)))) is True
+
+        def found(raw: Any) -> bool:
+            for item in raw or []:
+                c = CliConfigChoice.of(item)
+                if c is not None and c.value == value and c.disabled is not True:
+                    return True
+            return False
+
+        if found(await maybe_await(provider(CliConfigChoiceRequest(q=value, params=dict(request.params), caller=request.caller)))):
+            return True
+        return found(await maybe_await(provider(CliConfigChoiceRequest(q=None, params=dict(request.params), caller=request.caller))))
 
     async def lookup(self, id: str, q: Optional[str] = None) -> list[CliConfigChoice]:  # noqa: A002
         """The options of a provider for no caller in particular, unfiltered by permission and not capped: to name ids (labels), never to show a list."""
@@ -63,7 +87,7 @@ class CliConfigChoices:
         entry = self._providers.get(id)
         if entry is None:
             raise ValueError(f"unknown choice provider: {id}")
-        provider, permissions = entry
+        provider, permissions, _has = entry
         caller = request.caller
         if permissions and caller is not None and not any(caller.has_permission(p) for p in permissions):
             return [], 0

@@ -282,8 +282,7 @@ class CliConfigService(ICliConfigService):
         for item in [value] if isinstance(value, str) else value if isinstance(value, list) else []:
             if not isinstance(item, str) or item == "":
                 continue
-            offered, _ = await choices.list(declaration.provider, CliConfigChoiceRequest(q=item, params=params, caller=context))
-            if not any(c.value == item and c.disabled is not True for c in offered):
+            if not await choices.offers(declaration.provider, item, CliConfigChoiceRequest(params=params, caller=context)):
                 return f"'{item}' is not one of the options of {declaration.provider}"
         return None
 
