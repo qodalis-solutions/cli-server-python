@@ -404,6 +404,8 @@ class CliServerResult:
     event_bus: CliEventBus = field(default_factory=CliEventBus)
     #: The plugin that set the event transport (at most one).
     event_transport_owner: list = field(default_factory=list)
+    #: The sets of databases added in code that were mounted before the connections service existed (they announce themselves to it when it starts).
+    code_database_sets: list = field(default_factory=list)
     #: The event catalog the host declares types in (plugins get a read-only view as the service ``events.catalog``).
     event_catalog: Any = None
     #: Who reacts to events (the plugin service ``events.subscribers``): plugins register what their catch-all groups do; ``GET /events/subscribers``.
@@ -2014,6 +2016,9 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
         )
         restart.on_shutdown("connections", connections.stop)
         builder.set_connections(connections)
+        for code_set in result.code_database_sets[:]:
+            code_set.announce_to(connections)
+        result.code_database_sets.clear()
         builder.plugin_services.set(CLI_CONNECTIONS_SERVICE, connections)
         builder.connection_hook = create_connection_hook(connections)
         connections.add_usage_provider(lambda name: settings_using_connection(builder.config_registry, connections, name))
@@ -2203,7 +2208,10 @@ def _register_choice_providers(builder: CliBuilder, mcp_tools: McpToolRegistry, 
             return []
         types = [t.strip() for t in (params.get("types") or "").split(",") if t.strip()]
         titles = {t.id: t.title for t in connections.types()}
-        return [
+        # ``none=<label>`` (the ``connection.noneLabel`` of the setting, ``true`` for "None"): the value ``none`` of a ``connection`` setting, first in the list
+        none = [] if params.get("none") is None else [CliConfigChoice(
+            value="none", label=params["none"] if params["none"] and params["none"] != "true" else "None", description="No connection", group="none")]
+        return none + [
             CliConfigChoice(
                 value=c.name, label=c.name, group=c.kind, description=" · ".join(x for x in (titles.get(c.type, c.type), c.description) if x),
                 **({"badge": "default"} if c.is_default else {}),

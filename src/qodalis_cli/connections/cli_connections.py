@@ -42,6 +42,11 @@ from .connection_probe import check_reachable, scrub_message
 from .connection_types import _text, builtin_connection_types, compose_connection_string, with_field_defaults
 
 _RESERVED_NAMES = {"none", "default"}
+#: The format of the ``upgraded`` record.  Its meaning changed once (2: an upgraded plugin holds an explicit value in every connection setting, never an empty
+#: one): a record without this entry is read as empty, so an install that ran the first format upgrades again.
+UPGRADE_FORMAT = "format:2"
+#: Recorded once the defaults were chosen after the upgrade of every plugin (a start that stopped before it chooses them again).
+UPGRADE_SETTLED = "settled"
 _TYPE_ID = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,63}\Z")
 
 
@@ -106,6 +111,9 @@ class CliConnections(ICliConnections):
         self._stored: dict[str, CliStoredConnection] = {}
         self._defaults: dict[str, str] = {}
         self._upgraded: list[str] = []
+        self._settled = False
+        #: Settled with nothing stored: not written yet (a server with no connections creates no file), the first connection or upgraded plugin writes it.
+        self._settled_pending = False
         self._externals: dict[str, _External] = {}
         self._code_defaults: dict[str, str] = {}
         self._types: dict[str, CliConnectionTypeDescriptor] = {t.id: t for t in builtin_connection_types()}
@@ -150,7 +158,9 @@ class CliConnections(ICliConnections):
         before, before_defaults = self._stored, self._defaults
         self._stored = {r.name: r for r in doc.items}
         self._defaults = doc.defaults
-        self._upgraded = doc.upgraded
+        formatted = UPGRADE_FORMAT in doc.upgraded
+        self._upgraded = [i for i in doc.upgraded if i != UPGRADE_FORMAT and i != UPGRADE_SETTLED] if formatted else []
+        self._settled = formatted and UPGRADE_SETTLED in doc.upgraded
         if not notify:
             return
         for name, record in self._stored.items():
@@ -432,10 +442,53 @@ class CliConnections(ICliConnections):
             if id in self._upgraded:
                 return
             nxt = [*self._upgraded, id]
-            await self._store.put_upgraded(nxt)
+            await self._store.put_upgraded(self._upgraded_record(nxt, self._settled))
             self._upgraded = nxt
+            self._settled_pending = False
 
         await self._write(run)
+
+    def upgrade_settled(self) -> bool:
+        """True once the upgrade of every plugin of a start has finished and the defaults were chosen (``settle_upgrade``); recorded with the upgraded plugins."""
+        return self._settled
+
+    async def settle_upgrade(self) -> None:
+        """The end of the upgrade of every plugin of a start: every kind that has stored connections and no default gets the first created one as its default.
+        The upgrade made its connections without promoting them (see ``create``), so no plugin that was still waiting for its upgrade could resolve to one;
+        every plugin that existed holds an explicit value by now, the default only serves plugins installed later.  Recorded: it runs once."""
+        async def run() -> None:
+            if self._settled:
+                return
+            if not self._stored:
+                # Nothing to choose a default for: a server that has no connections writes no file for it
+                self._settled = True
+                self._settled_pending = True
+                return
+            nxt = dict(self._defaults)
+            promoted: list[str] = []
+            first_of_kind: dict[str, CliStoredConnection] = {}
+            for rec in sorted(self._stored.values(), key=lambda r: (r.created_at, r.name)):
+                first_of_kind.setdefault(rec.kind, rec)
+            for kind, rec in first_of_kind.items():
+                if self._default_name(kind) or kind in self._code_defaults:
+                    continue
+                nxt[kind] = rec.name
+                promoted.append(rec.name)
+            if promoted:
+                await self._store.put_defaults(nxt)
+                self._defaults = nxt
+            await self._store.put_upgraded(self._upgraded_record(self._upgraded, True))
+            self._settled = True
+            self._settled_pending = False
+            for name in promoted:
+                self._changed(name, "default")
+
+        await self._write(run)
+
+    @staticmethod
+    def _upgraded_record(ids: list[str], settled: bool) -> list[str]:
+        """What the store keeps of the upgrade: the format, whether the defaults were chosen, the upgraded plugins."""
+        return [UPGRADE_FORMAT, *([UPGRADE_SETTLED] if settled else []), *ids]
 
     # --- writes -------------------------------------------------------------------------------------------------------------------------------------
 
@@ -542,7 +595,9 @@ class CliConnections(ICliConnections):
             except Exception:  # noqa: BLE001 - best effort
                 pass
 
-    async def create(self, input: CliConnectionInput) -> CliConnectionRecord:  # noqa: A002
+    async def create(self, input: CliConnectionInput, promote: bool = True) -> CliConnectionRecord:  # noqa: A002
+        """``promote=False`` (the upgrade, until ``settle_upgrade`` ran): the connection does not become the default of its kind, ``settle_upgrade`` decides that
+        for every plugin at once."""
         async def run() -> CliConnectionRecord:
             problem = connection_name_problem(getattr(input, "name", None))
             if problem:
@@ -569,9 +624,12 @@ class CliConnections(ICliConnections):
                     raise CliConnectionError("exists", f"there is already a connection {input.name}") from err
                 raise
             self._stored[record.name] = record
+            if self._settled_pending:
+                await self._store.put_upgraded(self._upgraded_record(self._upgraded, True))
+                self._settled_pending = False
             # resolving makes the folder of a relative sqlite file
             self._resolve_record(record.name)
-            default_change = await self._default_after_create(record, input.default is True)
+            default_change = False if (promote is False and not self._settled) else await self._default_after_create(record, input.default is True)
             self._changed(record.name, "created")
             if default_change:
                 self._changed(record.name, "default")

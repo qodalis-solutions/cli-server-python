@@ -205,7 +205,7 @@ async def test_a_file_written_by_node_is_read(rig, dir_):
         "items": [{"name": "legacy", "type": "redis", "kind": "redis", "settings": {"host": "cache"}, "secrets": {}, "version": 3,
                    "createdAt": "2026-12-28T10:00:00.000Z", "updatedAt": "2026-12-28T10:00:00.000Z", "lastTest": {"ok": True, "at": "2026-12-28T10:01:00.000Z"}}],
         "defaults": {"redis": "legacy"},
-        "upgraded": ["databases"],
+        "upgraded": ["format:2", "databases"],
     }
     with open(os.path.join(dir_, "connections.json"), "w", encoding="utf-8") as f:
         json.dump(stored, f)

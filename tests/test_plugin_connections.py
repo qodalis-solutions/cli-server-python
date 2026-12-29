@@ -76,10 +76,14 @@ def plain(name: str, type_: str, settings: dict[str, Any]) -> dict[str, Any]:
     return {"name": name, "type": type_, "kind": "sql" if type_ == "postgres" else type_, "settings": settings, "secrets": {}, "version": 1, "createdAt": NOW, "updatedAt": NOW}
 
 
-def seed(dir_: str, connections: dict[str, Any] | None = None, settings: dict[str, dict[str, Any]] | None = None) -> None:
+def seed(dir_: str, connections: dict[str, Any] | None = None, settings: dict[str, dict[str, Any]] | None = None, existing: list[str] | None = None) -> None:
+    """``existing``: the plugins that ran before this version: their data folders exist (an empty setting of theirs becomes an explicit value)."""
     if connections is not None:
+        upgraded = connections.get("upgraded", [])
         with open(file(dir_, "connections.json"), "w", encoding="utf-8") as f:
-            json.dump({"format": 1, "items": connections["items"], "defaults": connections.get("defaults", {}), "upgraded": connections.get("upgraded", [])}, f)
+            json.dump({"format": 1, "items": connections["items"], "defaults": connections.get("defaults", {}), "upgraded": upgraded}, f)
+    for id_ in existing or []:
+        os.makedirs(file(dir_, f"plugin-data/{id_}"), exist_ok=True)
     if settings:
         with open(file(dir_, "plugin-settings.json"), "w", encoding="utf-8") as f:
             json.dump({id_: {"settings": {"values": values, "version": 1}} for id_, values in settings.items()}, f)
@@ -114,7 +118,7 @@ SQL = [
     ("jobs", "jobs-definitions", jobs_entry, True, "none", [databases_entry]),
     ("flows", "flows", flows_entry, True, "none", [databases_entry, jobs_entry]),
     ("reports", "reports", reports_entry, True, "none", [databases_entry, jobs_entry]),
-    ("tasks", "tasks", tasks_entry, False, "main", [users_entry, databases_entry, jobs_entry]),
+    ("tasks", "tasks", tasks_entry, True, "none", [users_entry, databases_entry, jobs_entry]),
     ("events-database", "events-database", events_database_entry, False, "main", [databases_entry]),
 ]
 IDS = [row[0] for row in SQL]
@@ -124,7 +128,7 @@ def sql_server(dir_, servers, row, seeded: dict[str, Any]):
     id_, provider, entry, _optional, _empty, before = row
     # The jobs plugin next to it would take the default connection too: it is kept out of the probe
     others = {"jobs-definitions": {"database": "none"}} if jobs_entry in before and id_ != "jobs" else {}
-    seed(dir_, seeded.get("connections"), {**others, **seeded.get("settings", {})})
+    seed(dir_, seeded.get("connections"), {**others, **seeded.get("settings", {})}, seeded.get("existing"))
 
     def configure(b):
         for e in before:
@@ -160,7 +164,7 @@ async def test_none_keeps_the_storage_the_plugin_has_without_a_database(dir_, se
 
 @pytest.mark.parametrize("row", [r for r in SQL if r[3]], ids=[r[0] for r in SQL if r[3]])
 async def test_an_install_upgraded_from_an_empty_setting_stays_without_a_database_the_value_becomes_none(dir_, servers, row):
-    cli = await sql_server(dir_, servers, row, {"connections": two(dir_), "settings": {row[1]: {"database": ""}}})
+    cli = await sql_server(dir_, servers, row, {"connections": two(dir_), "existing": [row[0]], "settings": {row[1]: {"database": ""}}})
     assert opened(cli) == []
     assert stored_settings(dir_, row[1])["database"] == "none"
     assert row[0] in cli.builder.connections.upgraded()
@@ -169,7 +173,7 @@ async def test_an_install_upgraded_from_an_empty_setting_stays_without_a_databas
 @pytest.mark.parametrize("row", [r for r in SQL if not r[3]], ids=[r[0] for r in SQL if not r[3]])
 async def test_upgraded_from_an_empty_setting_it_uses_the_connection_main_its_old_default_name(dir_, servers, row):
     with_main = {"items": [sqlite(dir_, "other"), sqlite(dir_, "main")], "defaults": {"sql": "other"}}
-    cli = await sql_server(dir_, servers, row, {"connections": with_main, "settings": {row[1]: {"database": ""}}})
+    cli = await sql_server(dir_, servers, row, {"connections": with_main, "existing": [row[0]], "settings": {row[1]: {"database": ""}}})
     assert opened(cli) == ["main"]
     assert stored_settings(dir_, row[1])["database"] == "main"
 
@@ -180,7 +184,8 @@ def test_the_setting_is_a_connection_of_kind_sql_no_longer_a_string(row):
     setting = next(s for s in entry.settings() if s.key == "database")
     assert setting.type == "connection"
     assert setting.connection.kind == "sql"
-    assert bool(setting.connection.optional) == optional
+    # ``none`` is a value of every connection setting: every one of them is offered by the form
+    assert setting.connection.optional is True
     assert setting.connection.legacy["emptyMeans"] == empty
     assert setting.default is None
 
@@ -188,8 +193,8 @@ def test_the_setting_is_a_connection_of_kind_sql_no_longer_a_string(row):
 # --- data explorer saved queries --------------------------------------------------------------------------------------------------------------------
 
 
-async def explorer(dir_, servers, settings=None):
-    seed(dir_, two(dir_), {"data-explorer": settings} if settings else None)
+async def explorer(dir_, servers, settings=None, existing=None):
+    seed(dir_, two(dir_), {"data-explorer": settings} if settings else None, existing)
 
     def configure(b):
         b.add_plugin(databases_entry, {})
@@ -219,7 +224,7 @@ async def test_data_explorer_none_keeps_them_in_a_file(dir_, servers):
 
 
 async def test_data_explorer_upgraded_from_an_empty_setting_stays_in_the_file_the_value_becomes_none(dir_, servers):
-    _cli, store = await explorer(dir_, servers, {"database": ""})
+    _cli, store = await explorer(dir_, servers, {"database": ""}, ["data-explorer"])
     assert store.kind != "database"
     assert stored_settings(dir_, "data-explorer")["database"] == "none"
 

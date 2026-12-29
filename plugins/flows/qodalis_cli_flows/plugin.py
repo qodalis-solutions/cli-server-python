@@ -34,7 +34,7 @@ def _settings() -> list[CliConfigSettingDefinition]:
     return [
         CliConfigSettingDefinition(key="database", label="Database", type="connection", requires_restart=True,
                                    description="The database that keeps flows and runs; empty: the default SQL connection; None: in memory (lost on a restart)",
-                                   connection=CliConfigConnectionDeclaration(kind="sql", optional=True, legacy={"emptyMeans": "none"})),
+                                   connection=CliConfigConnectionDeclaration(kind="sql", optional=True, none_label="None (in memory)", legacy={"emptyMeans": "none"})),
         CliConfigSettingDefinition(key="definitionFiles", label="Definition files", description="Paths or globs (*, **) of *.flow.yaml files, relative to the server data directory; flows are reloaded when the files change",
                                    type="string[]", default=[]),
         CliConfigSettingDefinition(key="definitionDirectory", label="Definition directory", description="A directory whose *.flow.yaml files are flows (relative to the server data directory); empty: none",

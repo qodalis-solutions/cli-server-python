@@ -26,7 +26,7 @@ def _settings() -> list[CliConfigSettingDefinition]:
     return [
         CliConfigSettingDefinition(key="database", label="Database", type="connection", required=True, requires_restart=True,
                                    description="The database that keeps the events, groups and deliveries; empty: the default SQL connection",
-                                   connection=CliConfigConnectionDeclaration(kind="sql", legacy={"emptyMeans": "main"})),
+                                   connection=CliConfigConnectionDeclaration(kind="sql", optional=True, none_label="None (needs a database)", legacy={"emptyMeans": "main"})),
         CliConfigSettingDefinition(key="pollMs", label="Poll interval (ms)", description="How often a copy looks for events to deliver (a publish in the same process is delivered at once)",
                                    type="number", default=1000, validation=CliConfigValidation(min=50, max=60000), **restart),
         CliConfigSettingDefinition(key="retentionHours", label="Retention (hours)", description="Events older than this that no group still has to deliver are deleted hourly",
@@ -71,13 +71,19 @@ async def create_plugin(context: Any) -> Any:
     # The connection the setting names (empty: the default SQL one, else the old default name main); a server without connections reads the old name
     named = str(provider.value("settings", "database") or "").strip()
     connections = getattr(context, "connections", None)
-    database = chosen_sql_name(connections, named) or "main" if connections is not None else named
+    # ``none`` is no database at all: the events stay in memory (needs configuration); empty with no default connection is the old default name main
+    if connections is None:
+        database = named
+    elif named == "none":
+        database = ""
+    else:
+        database = chosen_sql_name(connections, named) or "main"
     databases = context.services.get("databases")
     runner = databases.database(database) if databases is not None and database else None
     if runner is None:
         context.logger.warning("events-database: %s: the events stay in memory",
                                f"the databases plugin has no database named {database or '(none)'}" if databases is not None else "the databases plugin is not loaded")
-        return context.needs_configuration(provider.missing_required())
+        return context.needs_configuration(["settings.database: no connection chosen"] if named == "none" else provider.missing_required())
 
     def number(key: str, fallback: float) -> float:
         value = provider.value("settings", key)

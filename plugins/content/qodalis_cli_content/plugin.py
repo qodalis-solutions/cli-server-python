@@ -27,7 +27,7 @@ def _settings() -> list[CliConfigSettingDefinition]:
     return [
         CliConfigSettingDefinition(key="database", label="Database", type="connection", requires_restart=True,
                                    description="The database that keeps the content; empty: the default SQL connection; None: in memory (lost on a restart)",
-                                   connection=CliConfigConnectionDeclaration(kind="sql", optional=True, legacy={"emptyMeans": "none"})),
+                                   connection=CliConfigConnectionDeclaration(kind="sql", optional=True, none_label="None (in memory)", legacy={"emptyMeans": "none"})),
         CliConfigSettingDefinition(key="publicBaseUrl", label="Public base URL",
                                    description="Where the articles live on the site (https://example.com/blog): feed and sitemap links are <url>/<slug>",
                                    type="string", default="", validation=CliConfigValidation(pattern=r"^(|https?://\S+)$"), **restart),

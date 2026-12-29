@@ -45,7 +45,7 @@ def _settings() -> list[CliConfigSettingDefinition]:
             key="connection", label="Database", type="connection", requires_restart=True,
             description='The database the migrations folder and "apply on startup" apply to; empty: the default SQL connection',
             connection=CliConfigConnectionDeclaration(
-                kind="sql", legacy={"from": "connectionString", "typeFrom": "dialect", "typeDefault": "postgres", "nameFrom": "name", "nameDefault": "main"},
+                kind="sql", optional=True, none_label="None (needs a connection)", legacy={"from": "connectionString", "typeFrom": "dialect", "typeDefault": "postgres", "nameFrom": "name", "nameDefault": "main"},
             ),
         ),
         CliConfigSettingDefinition(key="migrationsFolder", label="Migrations folder",
@@ -275,6 +275,7 @@ async def create_plugin(context: Any) -> Any:
         folder = text("migrationsFolder")
         if folder:
             builder.add_sql_folder(legacy_name, folder if os.path.isabs(folder) else os.path.join(context.data_dir, folder))
+    # ``none`` (or empty with no default): no database to migrate; the plugin still hosts the stored connections the other plugins name
     if callable(configure):
         configure(builder)
     result = builder.build()

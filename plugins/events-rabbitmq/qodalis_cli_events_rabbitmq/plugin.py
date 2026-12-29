@@ -28,7 +28,7 @@ def _settings() -> list[CliConfigSettingDefinition]:
     return [
         CliConfigSettingDefinition(key="connection", label="Broker", type="connection", required=True, **restart,
                                    description="The RabbitMQ connection (kind rabbitmq). Empty: the environment variable QCLI_RABBITMQ_URL, else the default RabbitMQ connection",
-                                   connection=CliConfigConnectionDeclaration(kind="rabbitmq", legacy={"from": "url", "type": "rabbitmq"})),
+                                   connection=CliConfigConnectionDeclaration(kind="rabbitmq", optional=True, none_label="None (the events stay in memory)", legacy={"from": "url", "type": "rabbitmq"})),
         CliConfigSettingDefinition(key="secret", label="Signing secret", type="secret", required=True, **restart,
                                    description="Signs every event message (HMAC-SHA256) so a copy never acts on a message it did not get from a copy of this server; at least 32 characters, "
                                                "the same on every copy. Default: the environment variable QCLI_EVENTS_SECRET"),
@@ -38,7 +38,7 @@ def _settings() -> list[CliConfigSettingDefinition]:
         CliConfigSettingDefinition(key="scheduleDatabase", label="Database for delayed events", type="connection", requires_restart=True,
                                    description="The database where delayed events (publish with a delay) wait until they are due; empty: the default SQL connection; None: a delayed "
                                                "publish is refused (409 delay_needs_database)",
-                                   connection=CliConfigConnectionDeclaration(kind="sql", optional=True, legacy={"emptyMeans": "none"})),
+                                   connection=CliConfigConnectionDeclaration(kind="sql", optional=True, none_label="None (delayed events refused)", legacy={"emptyMeans": "none"})),
         CliConfigSettingDefinition(key="prefetch", label="Prefetch", type="number", default=10, validation=CliConfigValidation(min=1, max=200), **restart,
                                    description="Deliveries of a group one copy handles at the same time when the group sets no limit of its own"),
     ]
@@ -149,7 +149,9 @@ async def create_plugin(context: Any) -> Any:
         context.logger.warning("events-rabbitmq: %s: the events stay in memory",
                                "no broker url (setting url or QCLI_RABBITMQ_URL)" if not url else "the signing secret (setting secret or QCLI_EVENTS_SECRET) must be at least 32 characters")
         missing = provider.missing_required()
-        return context.needs_configuration(missing or ([("connection" if connections is not None else "url")] if not url else ["secret"]))
+        none = not url and connections is not None and text("connection") == "none"
+        return context.needs_configuration(
+            ["settings.connection: no connection chosen"] if none else missing or ([("connection" if connections is not None else "url")] if not url else ["secret"]))
     prefetch = provider.value("settings", "prefetch")
     options: dict[str, Any] = {"exchange": events_exchange(text("exchange"), getattr(context, "deployment_id", "") or "")}
     if isinstance(prefetch, (int, float)) and prefetch > 0:

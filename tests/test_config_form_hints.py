@@ -145,11 +145,11 @@ class TestConnectionTypeSyntax:
     optional = CliConfigSettingDefinition(key="x", type="connection", connection=CliConfigConnectionDeclaration(optional=True))
     required = CliConfigSettingDefinition(key="x", type="connection", connection=CliConfigConnectionDeclaration(kind="sql"))
 
-    def test_accepts_empty_and_a_name_and_none_only_when_optional(self):
+    def test_accepts_empty_and_a_name_and_none_whether_the_setting_is_optional_or_not(self):
         for value in ("", "main", "db-1.prod_a"):
             assert validate_cli_config_value(self.required, value) is None
         assert validate_cli_config_value(self.optional, "none") is None
-        assert validate_cli_config_value(self.required, "none") == "a connection is required"
+        assert validate_cli_config_value(self.required, "none") is None
         assert "connection name" in validate_cli_config_value(self.required, "default")
         for bad in ("-x", "has space", "x" * 65, "a/b"):
             assert "connection name" in validate_cli_config_value(self.required, bad)
