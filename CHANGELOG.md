@@ -13,6 +13,8 @@ The version line follows Qodalis CLI 3 and the Qodalis Console: the servers, the
 - **External vault backends**: mounts for external stores, with the plugins `secrets-hashicorp` (HashiCorp Vault), `secrets-aws` (AWS Secrets Manager) and `secrets-azure` (Azure Key Vault).
 - **Data explorer sources**: source types and testers registered by the providers, stored sources, a live registry, the sources admin API and the `data sources` commands.
 - **Choice providers**: choices for settings, flow step inputs, command parameters and page filters; a choice value is checked against the whole list.
+- **Request bodies**: a JSON body is read up to 1 MB (2 MB for a secrets import, 3 MB for a restore); a key given twice in a body of the secrets, connections and data source routes is refused with 400 `invalid`.
+- **Console**: the admin plugin embeds the Qodalis Console `3.0.0` (Connections, the secrets vault and API tokens on the System page).
 
 ## 1.0.0b59
 
