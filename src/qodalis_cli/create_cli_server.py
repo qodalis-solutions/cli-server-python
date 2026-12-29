@@ -1244,6 +1244,12 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
             docs_url=None, redoc_url=None, openapi_url=None,
         )
 
+    from .utils.duplicate_keys import DuplicateKeyMiddleware
+
+    # A write body with a key given twice (json keeps the last) is refused before authentication on the vault, connections and data explorer source routes;
+    # added first, so the CORS middleware below wraps its answer
+    app.add_middleware(DuplicateKeyMiddleware)
+
     from .paging import install_paging_error_handler
 
     install_paging_error_handler(app)  # a PagingError raised in any list route answers 400 { error, field }

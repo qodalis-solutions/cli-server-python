@@ -60,6 +60,54 @@ class TestReservedFirstSegments:
             assert cli.builder.secrets.describe_sync("overview/x") is None
 
 
+class TestReservedWordsIgnoreCase:
+    CASED = ["Status", "STATUS", "Overview", "Folders", "Environments", "Import", "Export", "Restore", "Generate", "Migrate", "Rekey"]
+
+    def test_put_on_a_route_word_in_any_case_creates_nothing(self, tmp_path):
+        with served(tmp_path) as (cli, _t, call, _c):
+            for word in self.CASED:
+                as_segment = word.lower() in WORDS
+                for name in ([word, f"{word}/x"] if as_segment else [word]):
+                    if word == "Folders" and name == word:
+                        continue  # PUT /folders/<path> is the folder route
+                    res = call("put", f"/{name}", {"value": "some-value-123"})
+                    assert res.status_code in (400, 403, 404), (name, res.status_code)
+                    assert cli.builder.secrets.describe_sync(name) is None, name
+
+    def test_the_vault_an_import_a_folder_create_a_folder_rename_and_the_command_refuse_it(self, tmp_path):
+        with served(tmp_path) as (cli, t, call, c):
+            for name in ("Status", "Overview/x"):
+                with pytest.raises(Exception, match="route of the API"):
+                    c.portal.call(lambda n=name: cli.builder.secrets.set(n, "some-value-123"))
+            assert call("post", "/import", {"format": "env", "content": "DBPASS=abc-12345\n", "folder": "Import"}).status_code == 400
+            assert call("put", "/folders/Export", {}).status_code == 400
+            assert call("put", "/a/b", {"value": "some-value-123"}).status_code == 201
+            assert call("post", "/-/folders/a/rename", {"to": "Export"}).status_code == 400
+            assert cli.builder.secrets.describe_sync("a/b") is not None
+            cmd = run_command(c, cli, "secrets set Generate/x --value some-value-123", t)
+            assert cmd.exit_code == 1
+            assert cli.builder.secrets.describe_sync("Generate/x") is None
+
+    def test_a_folder_create_with_a_reserved_first_segment_is_refused_a_deeper_word_is_not(self, tmp_path):
+        with served(tmp_path) as (_cli, _t, call, _c):
+            res = call("put", "/folders/import", {})
+            assert res.status_code == 400
+            assert "route of the API" in res.json()["error"]
+            assert call("put", "/folders/prod/import", {}).status_code in (200, 201)
+
+    def test_every_vector_of_the_fixture_is_refused_or_accepted_as_listed(self, tmp_path):
+        with served(tmp_path) as (cli, _t, _call, c):
+            cases = FIXTURE["reservedFirstSegments"]["cases"]
+            assert {"Folders/x", "Import/x", "STATUS", "Imports"} <= {x["name"] for x in cases}
+            for case in cases:
+                attempt = lambda n=case["name"]: c.portal.call(lambda: cli.builder.secrets.set(n, "some-value-123"))
+                if case["refused"]:
+                    with pytest.raises(Exception):
+                        attempt()
+                else:
+                    attempt()
+
+
 class TestRuleSubjectsOfKindGroup:
     def test_carry_the_label_of_the_group_like_users_do(self, tmp_path):
         with served(tmp_path) as (_cli, _t, call, _c):

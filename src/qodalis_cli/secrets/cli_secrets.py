@@ -68,6 +68,16 @@ from .secret_types import SecretContent, build_secret_content, canonical_json, f
 #: Values shorter than this are not passed to ``redact`` (they would mask ordinary text).
 _REDACT_MIN_LENGTH = 8
 _RESERVED_PREFIXES = ("config:", "connection:", "mount:")
+
+
+def _is_reserved_name(name: str) -> bool:
+    """The words of the routes are compared in lower case, so every server accepts the same names (Express routes ignore case)."""
+    return name.lower() in CLI_SECRET_RESERVED_NAMES
+
+
+def _is_reserved_first_segment(segment: str) -> bool:
+    return segment.lower() in CLI_SECRET_RESERVED_FIRST_SEGMENTS
+
 _DEFAULT_KEEP_VERSIONS = 10
 _DATE_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?\Z")
 _DATE_ZONE = re.compile(r"(Z|[+-]\d{2}:?\d{2})\Z")
@@ -1236,9 +1246,9 @@ class CliSecrets:
         managed = False if environment is not None else (put.managed if put.managed is not None else (existing.managed if existing is not None else False))
         if not managed and environment is None and any(name.startswith(p) for p in _RESERVED_PREFIXES):
             raise SecretValueError(f"names starting with {' or '.join(_RESERVED_PREFIXES)} are reserved for managed secrets")
-        if existing is None and environment is None and name in CLI_SECRET_RESERVED_NAMES:
+        if existing is None and environment is None and _is_reserved_name(name):
             raise SecretValueError(f"{name} is the name of a route of the API: choose another name")
-        if existing is None and environment is None and name.split("/")[0] in CLI_SECRET_RESERVED_FIRST_SEGMENTS:
+        if existing is None and environment is None and _is_reserved_first_segment(name.split("/")[0]):
             raise SecretValueError(f"{name.split('/')[0]} is the name of a route of the API: a secret's name cannot start with it, choose another name")
         if put.value is not None and not isinstance(put.value, str):
             raise SecretValueError("a secret value is a string")
@@ -1709,6 +1719,8 @@ class CliSecrets:
                 raise SecretFieldsError(problems)
             self._need_folder_store()
             existing = self._folder_recs.get(path)
+            if existing is None and path != SECRET_ROOT_FOLDER and _is_reserved_first_segment(path.split("/")[0]):
+                raise SecretValueError(f"{path.split('/')[0]} is the name of a route of the API: a folder's path cannot start with it")
             now = iso_of_ms(self._now_ms())
             folder: dict[str, Any] = {"path": path}
             if description is None:
@@ -1821,7 +1833,7 @@ class CliSecrets:
                 raise SecretValueError(problem)
         if to == from_ or to.startswith(f"{from_}/"):
             raise SecretValueError("the new path cannot be the folder itself or inside it")
-        if to.split("/")[0] in CLI_SECRET_RESERVED_FIRST_SEGMENTS:
+        if _is_reserved_first_segment(to.split("/")[0]):
             raise SecretValueError(f"{to.split('/')[0]} is the name of a route of the API: a folder cannot be moved to a path that starts with it")
         if self._mount_host is not None:
             crossing = [*self._mount_host.overlapping(from_), *self._mount_host.overlapping(to)]
