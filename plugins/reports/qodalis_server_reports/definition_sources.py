@@ -142,7 +142,7 @@ def definitions_of_content(value: Any) -> List[Json]:
         items = [(f"[{i}]", v) for i, v in enumerate(value["definitions"])]
     elif isinstance(value, dict) and "id" not in value and "definition" in value:
         if not isinstance(value["definition"], dict):
-            raise SourceContentError("the definition must be an object", "definition")
+            raise SourceContentError("the definition must be an object", "")
         items = [("", value["definition"])]
     else:
         items = [("", value)]

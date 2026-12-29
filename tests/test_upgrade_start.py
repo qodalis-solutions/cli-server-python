@@ -175,3 +175,19 @@ def test_pre_start_refuses_before_it_moves(tmp_path):
     with pytest.raises(QdUpgradeRefused):
         pre_start_upgrade(None, {"QCLI_DATA_DIR": "x"}, str(tmp_path))
     assert (tmp_path / "qcli-data").exists()
+
+
+async def test_a_settings_file_of_3_0_0_keeps_the_vault_settings_and_the_grants_under_their_new_names(tmp_path):
+    from qodalis_server_abstractions import JsonFileConfigStore
+
+    file = tmp_path / "config.json"
+    file.write_text(json.dumps({
+        "qcli.secrets": {"items": {"version": 3, "values": {"x": 1}}},
+        "qcli.data-sources": {"items": {"version": 1, "values": {"y": 2}}},
+        "custom": {"perms": {"version": 1, "values": {"installers": ["dashboard:install", "logs:read"], "all": "dashboard:*"}}},
+    }))
+    store = JsonFileConfigStore(file)
+
+    assert (await store.read("qd.secrets", "items")).values == {"x": 1} and (await store.read("qcli.secrets", "items")).values == {}
+    assert (await store.read("qd.data-sources", "items")).version == 1
+    assert (await store.read("custom", "perms")).values == {"installers": ["console:install", "logs:read"], "all": "console:*"}

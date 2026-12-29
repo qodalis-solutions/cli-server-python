@@ -14,6 +14,7 @@ plugins/events-database/qodalis_server_events_database/transport.py
 plugins/config-redis/qodalis_server_config_redis/redis_config_store.py
 plugins/config-redis/tests/test_config_redis_upgrade.py
 packages/abstractions/src/qodalis_server_abstractions/table_names.py
+packages/abstractions/src/qodalis_server_abstractions/config/config_store.py
 src/qodalis_server/server_plugins/qd_server_plugins.py
 # The changelog names the old packages, routes and variables in its upgrade table
 CHANGELOG.md

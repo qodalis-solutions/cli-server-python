@@ -155,3 +155,41 @@ async def test_a_rename_interrupted_halfway_resumes_at_the_next_start(tmp_path):
     await runner_for(conn).up(QdMigrationRunOptions(trigger="startup", wait=True))
     assert not [t for t in tables(conn) if t.startswith("Qcli")]
     conn.close()
+
+
+def put_3_0_0_rows(conn: sqlite3.Connection) -> None:
+    """Rows 3.0.0 wrote that hold a renamed name: a flow (trigger filter on an event source, a runner grant of ``dashboard:install``, a definition), a scheduled
+    event, a queued event and settings that grant ``dashboard:install``."""
+    now = "2026-12-28T10:00:00.000Z"
+    conn.execute(
+        'INSERT INTO "QcliFlows" ("Id","Name","Title","Description","Enabled","DraftJson","DraftRevision","DraftChanged","TriggerType","TriggerEvent","TriggerFilter",'
+        '"MaxConcurrentRuns","Overlap","MaxQueued","Origin","OriginSource","Missing","EnabledBySource","CreatedAt","UpdatedAt","RunnersJson") '
+        "VALUES ('f1','on-flows','On flows','',1,?,1,0,'event','a:b',?,1,'skip',0,'code','qodalis-cli-server-plugin-flows',0,0,?,?,?)",
+        ('{"filter":"event.source == \'qcli/flows\'"}', "event.source == 'qcli/core'", now, now, '["dashboard:install","jobs:read"]'),
+    )
+    conn.execute('INSERT INTO "QcliFlowVersions" ("FlowId","Version","DefinitionJson","PublishedAt") VALUES (\'f1\',1,?,?)',
+                 ('{"nodes":[{"filter":"event.source.startsWith(\'qodalis-cli-server-plugin-\')"}],"runners":["dashboard:*"]}', now))
+    conn.execute('INSERT INTO "QcliScheduledEvents" ("Id","Type","Source","DataJson","AudienceJson","Hops","NotBefore","RequestedAt","CreatedAt") VALUES (\'s1\',\'t\',\'qcli/core\',\'{}\',\'{}\',0,?,?,?)',
+                 (now, now, now))
+    conn.execute('INSERT INTO "QcliEventOutbox" ("Id","Type","DataJson","AudienceJson","OptionsJson","CreatedAt") VALUES (\'o1\',\'t\',\'{}\',\'{}\',?,?)',
+                 ('{"source":"qodalis-cli-server-plugin-jobs"}', now))
+    conn.execute('INSERT INTO "QcliConfig" ("Provider","Section","Version","Data","UpdatedAt") VALUES (\'custom\',\'perms\',1,?,?)',
+                 ('{"values":{"installers":["dashboard:install","logs:read"]}}', now))
+
+
+async def test_flows_events_and_grants_that_hold_an_old_name_are_rewritten_once(tmp_path):
+    conn = database(written_by_3_0_0(tmp_path))
+    put_3_0_0_rows(conn)
+    await runner_for(conn).up(QdMigrationRunOptions(trigger="startup", wait=True))
+
+    flow = conn.execute('SELECT "TriggerFilter","DraftJson","OriginSource","RunnersJson" FROM "QdFlows"').fetchone()
+    assert flow == ("event.source == 'qd/core'", '{"filter":"event.source == \'qd/flows\'"}', "qodalis-server-plugin-flows", '["console:install","jobs:read"]')
+    version = conn.execute('SELECT "DefinitionJson" FROM "QdFlowVersions"').fetchone()[0]
+    assert "qodalis-server-plugin-" in version and "qodalis-cli" not in version and '"console:*"' in version
+    assert conn.execute('SELECT "Source" FROM "QdScheduledEvents"').fetchone()[0] == "qd/core"
+    assert "qodalis-server-plugin-jobs" in conn.execute('SELECT "OptionsJson" FROM "QdEventOutbox"').fetchone()[0]
+    assert '"console:install"' in conn.execute('SELECT "Data" FROM "QdConfig" WHERE "Provider" = \'custom\'').fetchone()[0]
+    first = [line for line in conn.iterdump() if "QdMigrationRuns" not in line]
+    await runner_for(conn).up(QdMigrationRunOptions(trigger="startup", wait=True))
+    assert [line for line in conn.iterdump() if "QdMigrationRuns" not in line] == first
+    conn.close()

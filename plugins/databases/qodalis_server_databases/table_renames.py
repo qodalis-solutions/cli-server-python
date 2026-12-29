@@ -151,6 +151,46 @@ async def rewrite_stored_sources(db: QdSqlSession, table: str, column: str = "So
 
 
 
+async def rewrite_stored_text(db: QdSqlSession, table: str, columns: Sequence[str], schema: Optional[str] = None) -> int:
+    """Rewrites the old names inside a text or JSON column (a flow's trigger filter and definition, the options of a queued event): the event sources
+    ``qcli/…``, the official package names and the ``/qcli/`` of a route.  Anything else in the text stays.  A no-op when the table is absent."""
+    if not await table_exists(db, table, schema):
+        return 0
+    d = db.dialect
+    t = quote_table(d, table, schema)
+    total = 0
+    for column in columns:
+        c = quote_ident(d, column)
+        for old, new in (("qcli/", "qd/"), ("qodalis-cli-server", "qodalis-server")):
+            rows = await db.query(f"SELECT COUNT(*) AS n FROM {t} WHERE {c} LIKE '%{old}%'")
+            n = int(rows[0]["n"]) if rows else 0
+            if n:
+                await db.exec(f"UPDATE {t} SET {c} = REPLACE({c}, '{old}', '{new}') WHERE {c} LIKE '%{old}%'")
+                total += n
+    return total
+
+
+async def rewrite_permission_names(db: QdSqlSession, table: str, columns: Sequence[str], schema: Optional[str] = None) -> int:
+    """Grants stored under a removed permission name (``dashboard:install``) get the current name (``console:install``) in the JSON of the given
+    columns.  A no-op when the table is absent."""
+    from qodalis_server_abstractions import REMOVED_PERMISSION_NAMES
+
+    if not await table_exists(db, table, schema):
+        return 0
+    d = db.dialect
+    t = quote_table(d, table, schema)
+    total = 0
+    for column in columns:
+        c = quote_ident(d, column)
+        for old, new in REMOVED_PERMISSION_NAMES.items():
+            rows = await db.query(f"SELECT COUNT(*) AS n FROM {t} WHERE {c} LIKE '%\"{old}\"%'")
+            n = int(rows[0]["n"]) if rows else 0
+            if n:
+                await db.exec(f"UPDATE {t} SET {c} = REPLACE({c}, '\"{old}\"', '\"{new}\"') WHERE {c} LIKE '%\"{old}\"%'")
+                total += n
+    return total
+
+
 #: The provider ids the 3.0.0 server stored settings under, and their new ids.
 CONFIG_PROVIDER_IDS = (("qcli.secrets", "qd.secrets"), ("qcli.data-sources", "qd.data-sources"))
 

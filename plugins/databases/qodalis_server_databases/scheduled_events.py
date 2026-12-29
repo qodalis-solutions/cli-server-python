@@ -86,6 +86,13 @@ async def create_scheduled_events_table(db: QdSqlSession, table_prefix: Optional
     await db.exec(f"CREATE INDEX {q(f'IX_{table}_NotBefore')} ON {quote_table(d, table, schema)} ({q('NotBefore')})")
 
 
+async def _upgrade(db: QdSqlSession, table: str, schema: Optional[str]) -> None:
+    from .table_renames import rewrite_stored_sources, rewrite_stored_text
+
+    await rewrite_stored_sources(db, table, "Source", schema)
+    await rewrite_stored_text(db, table, ["DataJson"], schema)
+
+
 def scheduled_events_migrations(table_prefix: Optional[str] = None, schema: Optional[str] = None, tables: Optional[dict] = None) -> CodeSource:
     """The table as a migration source of its own (a database that does not hold the events)."""
     table = qd_table_name("ScheduledEvents", _table_options(table_prefix, schema, tables))
@@ -96,7 +103,7 @@ def scheduled_events_migrations(table_prefix: Optional[str] = None, schema: Opti
     async def down(db: QdSqlSession) -> None:
         await db.exec(f"DROP TABLE IF EXISTS {quote_table(db.dialect, table, schema)}")
 
-    return code_source(SCHEDULED_MIGRATION_SOURCE, [QdMigration(id="1", name="scheduled events", up=up, down=down)]).owning([table])
+    return code_source(SCHEDULED_MIGRATION_SOURCE, [QdMigration(id="1", name="scheduled events", up=up, down=down)]).owning([table], lambda db: _upgrade(db, table, schema))
 
 
 def _marks(n: int) -> str:
