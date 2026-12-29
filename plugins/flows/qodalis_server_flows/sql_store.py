@@ -65,6 +65,19 @@ def table_names(table_prefix: Optional[str] = None, schema: Optional[str] = None
     return {base: qd_table_name(base, options) for base in FLOWS_TABLES}
 
 
+def _upgrade_names(names: dict[str, str], schema: Optional[str]):
+    """The first start of 3.1: the old names inside a flow (its trigger filter, the draft and every published definition, the source of a flow from code)."""
+    async def upgrade(db: QdSqlSession) -> None:
+        from qodalis_server_databases import rewrite_permission_names, rewrite_stored_text
+
+        await rewrite_stored_text(db, names["Flows"], ["TriggerFilter", "TriggerEvent", "DraftJson", "OriginSource"], schema)
+        await rewrite_stored_text(db, names["FlowVersions"], ["DefinitionJson"], schema)
+        await rewrite_permission_names(db, names["Flows"], ["RunnersJson", "DraftJson"], schema)
+        await rewrite_permission_names(db, names["FlowVersions"], ["DefinitionJson"], schema)
+
+    return upgrade
+
+
 def flows_migrations(names: dict[str, str], schema: Optional[str] = None) -> CodeSource:
     """The plugin's tables as migrations (source ``qd-flows``, migration ``1``)."""
 
@@ -269,7 +282,7 @@ def flows_migrations(names: dict[str, str], schema: Optional[str] = None) -> Cod
         QdMigration(id="8", name="what a waiting run waits for, kept for the list", up=up_wait_text, down=down_wait_text),
         QdMigration(id="9", name="runs waiting for an event", up=up_event_waits, down=down_event_waits),
         QdMigration(id="10", name="the facts of a wait as data", up=up_wait_data, down=down_wait_data),
-        QdMigration(id="11", name="the last trigger error of a flow", up=up_trigger_error, down=down_trigger_error)]).owning(names.values())
+        QdMigration(id="11", name="the last trigger error of a flow", up=up_trigger_error, down=down_trigger_error)]).owning(names.values(), _upgrade_names(names, schema))
 
 
 # -- value helpers ---------------------------------------------------------------------------------------------------------

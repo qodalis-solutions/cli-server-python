@@ -61,9 +61,10 @@ def config_store_migrations(table: str, schema: Optional[str] = None) -> CodeSou
 
 
 async def _upgrade(db: QdSqlSession, table: str, schema: Optional[str]) -> None:
-    from .table_renames import rewrite_config_provider_ids
+    from .table_renames import rewrite_config_provider_ids, rewrite_permission_names
 
     await rewrite_config_provider_ids(db, table, schema)
+    await rewrite_permission_names(db, table, ["Data"], schema)
 
 
 def _parse(row: Optional[Mapping[str, Any]]) -> QdConfigStoredSection:
