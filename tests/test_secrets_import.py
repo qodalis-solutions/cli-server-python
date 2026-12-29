@@ -44,9 +44,9 @@ class TestImportThroughTheApi:
             assert res.status_code == 200
             body = res.json()
             assert body["items"] == [
-                {"name": "prod/db-host", "action": "update", "type": "text", "fields": []},
-                {"name": "prod/db-password", "action": "create", "type": "text", "fields": []},
-                {"name": "prod/api-key", "action": "same", "type": "text", "fields": []},
+                {"name": "prod/db-host", "originalName": "DB_HOST", "action": "update", "type": "text", "fields": []},
+                {"name": "prod/db-password", "originalName": "DB_PASSWORD", "action": "create", "type": "text", "fields": []},
+                {"name": "prod/api-key", "originalName": "API_KEY", "action": "same", "type": "text", "fields": []},
                 {"name": "(line 4)", "action": "invalid", "reason": "not KEY=value", "type": "text", "fields": []},
             ]
             assert [list(r) for r in body["items"]][3] == ["name", "action", "reason", "type", "fields"]
@@ -113,9 +113,9 @@ class TestImportThroughTheApi:
             assert (body["created"], body["updated"], body["same"], body["total"]) == (1, 1, 1, 3)
             assert list(body) == ["created", "updated", "same", "total", "items"]
             assert body["items"] == [
-                {"name": "prod/db-host", "action": "update"},
-                {"name": "prod/db-password", "action": "create"},
-                {"name": "prod/api-key", "action": "same"},
+                {"name": "prod/db-host", "originalName": "DB_HOST", "action": "update"},
+                {"name": "prod/db-password", "originalName": "DB_PASSWORD", "action": "create"},
+                {"name": "prod/api-key", "originalName": "API_KEY", "action": "same"},
             ]
             s = a.vault
             assert s.get_sync("prod/db-host") == "db.example.com"

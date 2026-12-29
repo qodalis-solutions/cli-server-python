@@ -158,7 +158,7 @@ async def build_import(view: Any, raw: dict[str, Any], by: str, comment: Optiona
         key = secret_key(name, body.env)
         put = put_of(type="text", value=entry.value)
         j = await _judge(view, key, put)
-        add({"name": name, **({"environment": body.env} if body.env else {}), **j, "fields": []}, (key, put))
+        add({"name": name, **({"originalName": entry.key} if name.rsplit("/", 1)[-1] != entry.key else {}), **({"environment": body.env} if body.env else {}), **j, "fields": []}, (key, put))
     return plan
 
 
@@ -229,7 +229,7 @@ async def apply_transfer(view: Any, plan: TransferPlan, names: Optional[list[str
             result["updated"] += 1
         else:
             result["same"] += 1
-        result["items"].append({"name": row["name"], **({"environment": row["environment"]} if row.get("environment") else {}), "action": row["action"]})
+        result["items"].append({"name": row["name"], **({"originalName": row["originalName"]} if row.get("originalName") else {}), **({"environment": row["environment"]} if row.get("environment") else {}), "action": row["action"]})
     return result
 
 

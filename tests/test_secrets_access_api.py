@@ -107,7 +107,7 @@ class TestTheRoutesWithRules:
             assert access.json()["inherit"] is True
             rules = access.json()["rules"]
             assert {"subject": {"kind": "user", "id": "other"}, "actions": ["read"], "origin": {"kind": "secret", "path": "prod/api"}} in rules
-            assert {"subject": {"kind": "group", "id": "readers"}, "actions": ["read"], "origin": {"kind": "folder", "path": "prod"}} in rules
+            assert {"subject": {"kind": "group", "id": "readers", "label": "readers"}, "actions": ["read"], "origin": {"kind": "folder", "path": "prod"}} in rules
             assert a.call("put", "/prod/api/-/rules", "admin", {"rules": [{"subject": {"kind": "robot", "id": "x"}, "actions": ["read"]}]}).status_code == 400
             assert a.call("put", "/prod/api/-/rules", "admin", {}).status_code == 400
             assert a.call("put", "/prod/api/-/rules", "admin", {"rules": []}).status_code == 200

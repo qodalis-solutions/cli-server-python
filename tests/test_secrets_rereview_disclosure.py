@@ -88,8 +88,13 @@ def of_command(res: Any) -> Seen:
     return {"kind": "not_found" if re.search(r"no (secret|folder)", text) else "forbidden" if re.search(r"you may not|needs secrets", text) else "other", "text": text}
 
 
+def unlabelled(value: Any) -> str:
+    """The routes name the subjects of rules (a read-only ``label``), the commands print ids: the same rules otherwise."""
+    return re.sub(r',"label":"[^"]*"', "", json.dumps(value, separators=(",", ":")))
+
+
 def scrub(value: Any, name: str) -> str:
-    return json.dumps(value, separators=(",", ":")).replace(name, "<NAME>")
+    return unlabelled(value).replace(name, "<NAME>")
 
 
 NAMES = {"hidden": "prod/db", "missingHidden": "prod/nope", "missingOpen": "open/nope", "visible": "open/shared"}
@@ -209,7 +214,7 @@ def test_the_commands_without_a_name_show_a_person_only_what_their_routes_show(t
             cmd = of_command(r.run(f"secrets folder {folder} --json", "cw"))
             assert cmd["kind"] == of_route(res)["kind"], folder
             if res.status_code == 200:
-                assert cmd["body"]["rules"] == res.json()["rules"], folder
+                assert unlabelled(cmd["body"]["rules"]) == unlabelled(res.json()["rules"]), folder
 
 
 def test_the_import_preview_says_what_the_apply_step_does_and_the_command_and_the_route_preview_alike(tmp_path):

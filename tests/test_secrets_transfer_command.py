@@ -87,7 +87,7 @@ class TestImportCommand:
             put_input(tmp_path, "e.env", "X=base-1234567890\n")
             run_command(c, cli, "secrets import --file e.env --apply", t["writer"])
             env = json.loads(run_command(c, cli, "secrets import --file e.env --env prod --apply --json", t["writer"]).text)
-            assert env["items"] == [{"name": "x", "environment": "prod", "action": "create"}]
+            assert env["items"] == [{"name": "x", "originalName": "X", "environment": "prod", "action": "create"}]
             assert cli.builder.secrets.get_sync("x@prod", None, True) == "X=base-1234567890\n".split("=")[1].strip()
             bad_env = run_command(c, cli, "secrets import --file e.env --env UPPER", t["writer"])
             assert "environment name" in bad_env.plain and bad_env.exit_code == 1

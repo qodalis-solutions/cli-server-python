@@ -30,6 +30,8 @@ CLI_SECRET_MAX_PATH_LENGTH = 200
 #: administrator: one message, so a reference tells nothing.
 CLI_SECRET_REFERENCE_REFUSAL = "that secret does not exist or you may not use it"
 CLI_SECRET_RESERVED_NAMES: tuple[str, ...] = ("status", "folders", "overview", "generate", "migrate", "rekey", "import", "export", "restore")
+#: The words of the routes of the API: no new secret's name starts with one as its first segment (``folders/x``), nor is one a name by itself.
+CLI_SECRET_RESERVED_FIRST_SEGMENTS: tuple[str, ...] = ("folders", "environments", "overview", "import", "export", "restore", "generate", "-")
 #: The event that tells the other copies of a server a secret changed (``{ name, change, origin }``, never a value).
 CLI_SECRETS_CHANGED_EVENT = "secrets:changed"
 #: What a registered value is replaced with in log output.
@@ -666,7 +668,7 @@ def has_secret_redactions() -> bool:
 __all__ = [
     "CLI_SECRETS_SERVICE", "CLI_SECRET_REFERENCE_PREFIX", "CLI_SECRET_NAME_PATTERN", "CLI_SECRET_MAX_VALUE_BYTES", "CLI_SECRET_MAX_LARGE_BYTES",
     "CLI_SECRET_ENVIRONMENT_PATTERN", "CLI_SECRET_SUBJECT_KINDS", "CLI_SECRET_ACTIONS", "is_valid_secret_environment", "secret_key", "split_secret_key",
-    "SecretForbiddenError", "CLI_SECRET_SEGMENT_PATTERN", "CLI_SECRET_MAX_SEGMENTS", "CLI_SECRET_MAX_PATH_LENGTH", "CLI_SECRET_RESERVED_NAMES", "CLI_SECRET_REFERENCE_REFUSAL", "CLI_SECRET_TYPES", "CLI_SECRET_STATUSES",
+    "SecretForbiddenError", "CLI_SECRET_SEGMENT_PATTERN", "CLI_SECRET_MAX_SEGMENTS", "CLI_SECRET_MAX_PATH_LENGTH", "CLI_SECRET_RESERVED_NAMES", "CLI_SECRET_RESERVED_FIRST_SEGMENTS", "CLI_SECRET_REFERENCE_REFUSAL", "CLI_SECRET_TYPES", "CLI_SECRET_STATUSES",
     "CLI_SECRETS_CHANGED_EVENT", "CLI_SECRET_MASK", "CLI_SECRET_ANY_OWNER", "CLI_SECRET_UNSET", "CLI_SECRET_ON_EXPIRY", "is_valid_secret_name", "secret_folder_of", "secret_leaf_of", "is_secret_reference",
     "secret_reference_name", "parse_secret_reference", "secret_reference", "CliSecretInfo", "CliSecretRecord", "CliSecretVersionInfo", "CliSecretFilter",
     "CliSecretSetOptions", "CliSecretPut", "ICliSecrets", "ICliSecretStore", "CliSecretError", "SecretUnreadableError", "SecretScopeError", "SecretNoKeyError",

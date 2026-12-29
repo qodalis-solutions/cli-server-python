@@ -162,5 +162,6 @@ class TestTheActivityReadsTheUsersPluginAudit:
             assert c.get(f"{V1}/secrets/prod/db/-/activity?kind=audit", headers=bearer(t["writer"])).status_code == 200
             assert queries
             for q in queries:
-                assert q.q == "prod/db"
+                # the secret, and the folders above it (their rule changes are part of its activity)
+                assert q.q in ("prod/db", "prod")
                 assert isinstance(q.limit, int) and q.limit <= 500

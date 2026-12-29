@@ -113,12 +113,18 @@ def secret_audit_entry(event: str, actor: str, details: str) -> Any:
 
     secret = _secret_of_details(event, details)
     # The secret an entry is about is a field of its own, so the activity of a secret never has to guess it from the text
-    return AuditEntry(event=event, username=actor, details=details, actor=actor, timestamp=int(time.time() * 1000), **({"properties": {"secret": secret}} if secret else {}))
+    if secret:
+        properties: Optional[dict[str, Any]] = {"secret": secret}
+    else:
+        folders = _folders_of_details(event, details)
+        properties = {"folders": folders} if folders else None
+    return AuditEntry(event=event, username=actor, details=details, actor=actor, timestamp=int(time.time() * 1000), **({"properties": properties} if properties else {}))
 
 
 #: Events whose details start with the name of the secret they are about (``name``, ``name v3``, ``name#field: reason``, ``name: 2 rule(s)``).
 _SECRET_EVENTS = frozenset({
     "secrets.create", "secrets.set", "secrets.update", "secrets.delete", "secrets.rotate", "secrets.rules", "secrets.restore", "secrets.version.delete", "secrets.reveal",
+    "secrets.import.item", "secrets.export.item", "secrets.restore.file.item",
 })
 
 
@@ -130,6 +136,69 @@ def _secret_of_details(event: str, details: str) -> Optional[str]:
     token = token[:-1] if token.endswith(":") else token
     token = token.split("#")[0]
     return token if is_valid_secret_name(split_secret_key(token)["name"]) else None
+
+
+def _folders_of_details(event: str, details: str) -> list[str]:
+    """The folders a folder event changed the rules of, as far as the secrets below them are concerned: a rules change (``path (rules)``), a delete, and the new path of
+    a rename (what is below the old one is below the new one now).  A change of the description is none."""
+    if event == "secrets.folder.put":
+        return [details[: -len(" (rules)")]] if details.endswith(" (rules)") else []
+    if event == "secrets.folder.delete":
+        return [details] if details else []
+    if event == "secrets.folder.rename":
+        m = re.match(r"^.+? -> (.+) \(\d+ renamed\)$", details)
+        return [m.group(1)] if m else []
+    return []
+
+
+def folders_of_audit(entry: Any) -> list[str]:
+    """The folders an audit entry of a folder event is about (its field, or for an older entry its details)."""
+    get = (lambda k: entry.get(k)) if isinstance(entry, dict) else (lambda k: getattr(entry, k, None))
+    properties = get("properties")
+    field_ = properties.get("folders") if isinstance(properties, dict) else None
+    if isinstance(field_, list):
+        return [f for f in field_ if isinstance(f, str)]
+    return _folders_of_details(str(get("event") or ""), str(get("details") or ""))
+
+
+async def secret_audit_activity(options: "CliSecretsApiOptions", name: str, person: SecretPerson) -> list[dict[str, Any]]:
+    """The audit part of the activity of a secret: the entries about it, and the rule changes of the folders above it, marked ``inherited`` with the folder, for a caller
+    who may read that folder."""
+    if options.audit_entries is None:
+        return []
+
+    def item(e: Any, **extra: Any) -> dict[str, Any]:
+        stamp = getattr(e, "timestamp", None)
+        return {"kind": "audit", "at": _iso_of(stamp if stamp is not None else time.time() * 1000), "event": e.event, "actor": getattr(e, "actor", None) or getattr(e, "username", None),
+                "details": str(getattr(e, "details", None) or ""), **extra}
+
+    items: list[dict[str, Any]] = []
+    for e in await options.audit_entries(name):
+        if secret_of_audit(e) == name:
+            items.append(item(e))
+    parts = split_secret_key(name)["name"].split("/")
+    for i in range(1, len(parts)):
+        folder = "/".join(parts[:i])
+        if not options.secrets.permit_folder(folder, person, "read").allowed:
+            continue
+        for e in await options.audit_entries(folder):
+            if folder in folders_of_audit(e):
+                items.append(item(e, inherited=True, folder=folder))
+    return items
+
+
+async def _swallow(awaitable: Awaitable[Any]) -> None:
+    """The per-item entries never fail the change that was made (like the entry of the whole)."""
+    try:
+        await awaitable
+    except Exception:  # noqa: BLE001
+        pass
+
+
+async def audit_transfer_items(write: Callable[[str, str], Awaitable[None]], event: str, items: list[dict[str, Any]]) -> None:
+    """One audit entry per secret an import, an export or a restore took (``name created``), so the activity of a secret shows it."""
+    for i in items:
+        await write(event, f"{secret_key(i['name'], i.get('environment'))} {i['what']}")
 
 
 def secret_of_audit(entry: Any) -> Optional[str]:
@@ -457,6 +526,7 @@ def create_secrets_router(options: CliSecretsApiOptions) -> APIRouter:
             env = f", environment {body['env']}" if isinstance(body.get("env"), str) and body["env"] else ""
             result = await apply_transfer(view_of(request), plan, body.get("names"))
             await audit(request, "secrets.import", f"{result['created']} created, {result['updated']} updated, {result['same']} unchanged{folder}{env}")
+            await _swallow(audit_transfer_items(lambda e, d: audit_now(request, e, d), "secrets.import.item", [{**i, "what": "created" if i["action"] == "create" else "updated"} for i in result["items"] if i["action"] in ("create", "update")]))
             return seal(respond(result))
         except Exception as err:  # noqa: BLE001
             return seal(_fail(err))
@@ -490,6 +560,7 @@ def create_secrets_router(options: CliSecretsApiOptions) -> APIRouter:
             file = await seal_export_file(plain, passphrase)
             try:
                 await audit_now(request, "secrets.export", f"{len(items)} secret(s){f', {skipped} unreadable left out' if skipped else ''}{f', paths {chr(32).join(paths)}' if paths else ''}{', with history' if history is True else ''}")
+                await audit_transfer_items(lambda e, d: audit_now(request, e, d), "secrets.export.item", [{"name": str(i["name"]), **({"environment": i["environment"]} if i.get("environment") else {}), "what": "exported"} for i in items])
             except Exception:  # noqa: BLE001
                 return seal(_bad("the export could not be audited, so the file is not returned", "audit_failed", 500))
             return seal(Response(content=file, headers={
@@ -555,6 +626,7 @@ def create_secrets_router(options: CliSecretsApiOptions) -> APIRouter:
             plan, _ = opened
             result = await apply_transfer(view_of(request), plan, body["names"] if "names" in body else None)
             await audit(request, "secrets.restore.file", f"{result['created']} created, {result['updated']} overwritten, {result['same']} unchanged")
+            await _swallow(audit_transfer_items(lambda e, d: audit_now(request, e, d), "secrets.restore.file.item", [{**i, "what": "created" if i["action"] == "create" else "overwritten"} for i in result["items"] if i["action"] in ("create", "update")]))
             return seal(respond({**result, "historyRestored": False}))
         except Exception as err:  # noqa: BLE001
             return seal(_fail(err))
@@ -1050,14 +1122,8 @@ def create_secrets_router(options: CliSecretsApiOptions) -> APIRouter:
                 if kind != "audit":
                     for u in secrets.usage_of(base_name):
                         items.append({"kind": "usage", "at": u["lastUsedAt"], "consumer": u["consumer"], "firstUsedAt": u["firstUsedAt"], "lastUsedAt": u["lastUsedAt"], "count": u["count"]})
-                if kind != "usage" and options.audit_entries is not None:
-                    for e in await options.audit_entries(name):
-                        details = str(getattr(e, "details", None) or "")
-                        if secret_of_audit(e) != name:
-                            continue
-                        stamp = getattr(e, "timestamp", None)
-                        at = _iso_of(stamp if stamp is not None else time.time() * 1000)
-                        items.append({"kind": "audit", "at": at, "event": e.event, "actor": getattr(e, "actor", None) or getattr(e, "username", None), "details": details})
+                if kind != "usage":
+                    items.extend(await secret_audit_activity(options, name, person_of(request)))
                 items.sort(key=lambda i: i["at"], reverse=True)
                 start = (page - 1) * size
                 return respond({"items": items[start:start + size], "total": len(items)})
