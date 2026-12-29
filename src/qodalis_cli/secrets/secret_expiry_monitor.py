@@ -87,7 +87,7 @@ class SecretExpiryMonitor:
                 continue
             severity, title, message = _TEXT[info.status]
             self._notifications.notify({
-                "key": key, "kind": "secret", "severity": severity, "title": title, "message": message(info.name), "link": "/system?tab=secrets",
+                "key": key, "kind": "secret", "severity": severity, "title": title, "message": message(info.name), "link": f"/system/secrets?status={info.status}",
                 "requiredPermission": "secrets:admin", "data": {"name": info.name, "status": info.status},
             })
             self._publish({"name": info.name, "status": info.status, "at": at})

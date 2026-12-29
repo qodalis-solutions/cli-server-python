@@ -25,7 +25,7 @@ from .engine import FlowEngine
 from .events import FLOWS_EVENTS
 from .memory_store import MemoryFlowsStore
 from .plugin_steps import PluginSteps, step_name_problem
-from .secrets import create_secret_resolver
+from .secrets import call_with_flow, create_secret_resolver
 from .service import FlowsPermissions as P
 from .service import FlowsService
 from .sources import FlowSources, flow_directory, flow_files, package_flows, plugin_sources_from_services
@@ -853,7 +853,7 @@ class CliFlowsBuilder:
         plugin_steps.collect()
 
         compiled = CompiledCache(registry)
-        secrets = create_secret_resolver(self._secret_host, service=lambda name: (lambda s: s.get(name) if s is not None else None)(self._secret_service()))
+        secrets = create_secret_resolver(self._secret_host, service=lambda name, flow=None: (lambda s: (s.get(name) if flow is None else call_with_flow(s.get, name, flow)) if s is not None else None)(self._secret_service()))
         holder: dict[str, Any] = {}
         engine = FlowEngine(store, registry, compiled, self._clock, bus, {}, logger=self._logger, secrets=secrets, wake=lambda ms: holder["worker"].wake(ms))
         engine.settings = live

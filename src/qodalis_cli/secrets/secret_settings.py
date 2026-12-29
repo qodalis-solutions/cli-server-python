@@ -12,6 +12,7 @@ from qodalis_cli_server_abstractions import (
     secret_reference_name,
 )
 from qodalis_cli_server_abstractions.config import (
+    CliConfigSecretContext,
     CliConfigSecretResolver,
     CliConfigValidationError,
     cli_config_context,
@@ -33,11 +34,14 @@ def managed_setting_secret_name(provider: str, section: str, key: str) -> str:
 class _ConfigSecretResolver:
     def __init__(self, secrets: CliSecrets) -> None:
         self._secrets = secrets
-        # A setting's read of a secret is counted as the consumer ``setting``
-        self._view = secrets.use("setting")
 
-    def resolve(self, stored: str) -> Optional[str]:
-        return self._view.resolve_sync(stored)
+
+    def resolve(self, stored: str, setting: Optional[CliConfigSecretContext] = None) -> Optional[str]:
+        # A setting's read of a secret is counted as the consumer ``setting:<provider>/<section>/<key>`` (a caller that does not say which setting: ``setting``)
+        if setting is not None and setting.probe:
+            return self._secrets.resolve_sync(stored)
+        consumer = f"setting:{setting.provider}/{setting.section}/{setting.key}" if setting is not None else "setting"
+        return self._secrets.use(consumer).resolve_sync(stored)
 
     def check(self, reference: str) -> Optional[str]:
         # A setting may point at one field of a typed secret: ``prod/db#password``

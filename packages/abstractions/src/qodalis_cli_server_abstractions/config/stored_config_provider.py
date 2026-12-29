@@ -22,6 +22,7 @@ from .config_types import (
     CliConfigContext,
     CliConfigEntry,
     CliConfigErrors,
+    CliConfigSecretContext,
     CliConfigSecretResolver,
     CliConfigSection,
     CliConfigUpdateResult,
@@ -268,7 +269,7 @@ class CliStoredConfigProvider(ICliConfigProvider, ICliConfigWriter):
             self._cache[section.id] = stored
             for setting in section.settings:
                 if setting.mutable and setting.key in stored.values and setting.apply is not None:
-                    setting.apply(self._read_secret(stored.values[setting.key]) if setting.type == "secret" else clone_cli_config_value(stored.values[setting.key]))
+                    setting.apply(self._read_secret(stored.values[setting.key], section.id, setting.key) if setting.type == "secret" else clone_cli_config_value(stored.values[setting.key]))
 
     def set_secret_resolver(self, resolver: Optional[CliConfigSecretResolver]) -> "CliStoredConfigProvider":
         """Keeps this provider's ``secret`` settings in the secrets vault: the store holds ``secret://<name>`` for each, a literal written is moved into
@@ -284,19 +285,19 @@ class CliStoredConfigProvider(ICliConfigProvider, ICliConfigWriter):
                         continue
                     try:
                         if setting.apply is not None:
-                            setting.apply(self._read_secret(values[setting.key]))
+                            setting.apply(self._read_secret(values[setting.key], section.id, setting.key))
                     except Exception:  # noqa: BLE001 - a setting that cannot take the resolved value keeps what it had
                         pass
         return self
 
-    def _read_secret(self, stored: CliConfigValue) -> CliConfigValue:
+    def _read_secret(self, stored: CliConfigValue, section: str, key: str, probe: bool = False) -> CliConfigValue:
         """What a stored value of a secret setting stands for: a reference gives the secret's value, or ``None`` when it is missing or unreadable (or
         no vault yet); anything else is itself."""
         if not isinstance(stored, str) or not is_secret_reference(stored):
             return clone_cli_config_value(stored)
         if self._secret_resolver is None:
             return None
-        return self._secret_resolver.resolve(stored)
+        return self._secret_resolver.resolve(stored, CliConfigSecretContext(provider=self.id, section=section, key=key, probe=probe))
 
     def stored_secrets(self) -> list[dict[str, str]]:
         """The secret settings that hold a string in the store (a reference or a literal), for the vault's usage list and its plain-text scan."""
@@ -338,7 +339,7 @@ class CliStoredConfigProvider(ICliConfigProvider, ICliConfigWriter):
 
         def effective(values: Optional[Mapping[str, CliConfigValue]], setting: CliConfigSettingDefinition) -> CliConfigValue:
             if values is not None and setting.key in values:
-                return self._read_secret(values[setting.key]) if setting.type == "secret" else clone_cli_config_value(values[setting.key])
+                return self._read_secret(values[setting.key], section_id, setting.key) if setting.type == "secret" else clone_cli_config_value(values[setting.key])
             return clone_cli_config_value(setting.default)
 
         old_values = old.values if old is not None else None
@@ -402,7 +403,7 @@ class CliStoredConfigProvider(ICliConfigProvider, ICliConfigWriter):
             if not setting.mutable:
                 return setting.value() if setting.value is not None else setting.default
             if stored is not None and key in stored:
-                return self._read_secret(stored[key]) if setting.type == "secret" else clone_cli_config_value(stored[key])
+                return self._read_secret(stored[key], section_id, key) if setting.type == "secret" else clone_cli_config_value(stored[key])
             return clone_cli_config_value(setting.default)
         if section is not None and section.allow_custom_keys and stored is not None and key in stored:
             return clone_cli_config_value(stored[key])
@@ -497,7 +498,7 @@ class CliStoredConfigProvider(ICliConfigProvider, ICliConfigWriter):
                 sensitive = setting.sensitive or setting.type == "secret"
                 # A secret setting kept in the vault: set when its reference resolves; a shared secret's name is shown, a managed one's is not
                 reference = secret_reference_name(value) if setting.type == "secret" and isinstance(value, str) and is_secret_reference(value) else None
-                is_set = (self._read_secret(value) is not None) if reference is not None else (value is not None and value != "")
+                is_set = (self._read_secret(value, section.id, setting.key, True) is not None) if reference is not None else (value is not None and value != "")
                 entries.append(CliConfigEntry(
                     key=setting.key,
                     type=setting.type,

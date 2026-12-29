@@ -372,8 +372,9 @@ class _FlowSecrets:
     def __init__(self, secrets: CliSecrets) -> None:
         self._secrets = secrets
 
-    def get(self, name: str) -> Optional[str]:
-        return self._secrets.use("flow").resolve_sync(f"secret://{name}")
+    def get(self, name: str, flow: Optional[dict[str, Any]] = None) -> Optional[str]:
+        flow_id = flow.get("id") if flow else None
+        return self._secrets.use(f"flow:{flow_id}" if flow_id else "flow").resolve_sync(f"secret://{name}")
 
 
 @dataclass
@@ -1920,7 +1921,14 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
                 return []
             from qodalis_cli_server_abstractions.audit import AuditQueryOptions
 
-            return list(await reader(AuditQueryOptions(q=name, limit=500)))
+            # The filter goes to the store (``q``), a bounded page at a time: never the whole log
+            out: list[Any] = []
+            for offset in range(0, 2000, 200):
+                chunk = list(await reader(AuditQueryOptions(q=name, limit=200, offset=offset)))
+                out.extend(chunk)
+                if len(chunk) < 200:
+                    break
+            return out
 
         secrets_api[0] = CliSecretsApiOptions(
             secrets=secrets,
@@ -2298,7 +2306,7 @@ def _configure_config_providers(
         add_builtin(create_filesystem_config_provider(fs_storage_name, fs_limits, roots))
     add_builtin(create_custom_config_provider())
     # The server's audit log (the audit plugin, mounted by the users plugin), unless set_config_audit_store set one
-    builder.attach_config_audit(lambda: _audit_log_sink(result))
+    builder.attach_config_audit(lambda: _audit_log_sink(result), lambda: _audit_log_reader(result))
     builder.config.attach(event_bus=lambda: result.event_bus)
     builder.config_registry.start()
     if opts.cli_routes and config_options.command is not False and result.registry.find_processor("config") is None:
@@ -2310,6 +2318,13 @@ def _configure_config_providers(
 def _requires_authentication(result: CliServerResult) -> bool:
     check = getattr(result.event_socket_manager, "_requires_authentication", None)
     return bool(check()) if callable(check) else False
+
+
+def _audit_log_reader(server: Any) -> Any:
+    """Reads the server's audit log (the one the Audit page lists), or ``None`` without one."""
+    plugin = getattr(server, "_qcli_audit_plugin", None)
+    getter = getattr(getattr(plugin, "store", None), "get_entries", None)
+    return getter if callable(getter) else None
 
 
 def _audit_log_sink(server: Any) -> Any:

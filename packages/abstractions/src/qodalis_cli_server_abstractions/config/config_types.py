@@ -401,13 +401,25 @@ class CliConfigValidationError(Exception):
         self.errors = dict(errors)
 
 
+@dataclass
+class CliConfigSecretContext:
+    """The setting that reads a secret; ``probe`` asks only whether the reference resolves (a status check, not a use)."""
+
+    provider: str
+    section: str
+    key: str
+    probe: bool = False
+
+
 @runtime_checkable
 class CliConfigSecretResolver(Protocol):
     """How a stored provider keeps its ``secret`` settings in the vault (the server sets it once the vault exists, see
     ``CliStoredConfigProvider.set_secret_resolver``): the config store holds ``secret://<name>``, never the value."""
 
-    def resolve(self, stored: str) -> Optional[str]:
-        """The value a stored string stands for: a reference gives the secret's value (``None`` when missing or unreadable), anything else itself."""
+    def resolve(self, stored: str, setting: Optional[CliConfigSecretContext] = None) -> Optional[str]:
+        """The value a stored string stands for: a reference gives the secret's value (``None`` when missing or unreadable), anything else itself.
+        ``setting`` says which setting reads it, so the vault counts the use as ``setting:<provider>/<section>/<key>`` and applies access rules to it;
+        a resolver written for the old signature ignores it."""
 
     async def store(self, provider: str, section: str, key: str, value: Any) -> Optional[str]:
         """What the config store keeps for a write: a literal goes into the vault as the managed secret ``config:<provider>:<section>:<key>`` (the

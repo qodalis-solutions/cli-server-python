@@ -480,7 +480,7 @@ class FlowEngine:
             try:
                 context = self._context(w).to_dict()
                 if step.secrets:
-                    context["secrets"] = w.masker.reader(self.secrets)
+                    context["secrets"] = w.masker.reader(self.secrets, {"id": w.run["flowId"], "name": w.run["flowName"]})
                 rendered = node.render(context, self._now)
                 problems = [i for i in check_rendered_config(node.schema, rendered) if i.get("severity") == "error"] if node.schema else []
                 if problems:
@@ -540,7 +540,7 @@ class FlowEngine:
     def _step_context(self, w: _Work, node: CompiledNode, config: dict[str, Any], cancellation: asyncio.Event) -> FlowStepContext:
         name = f"flow:{w.run['flowName']}"
         return FlowStepContext(
-            config=config, raw_config=node.config, context=self._context(w), secrets=w.masker.reader(self.secrets), idempotency_key=f"{w.run['id']}:{node.id}:{w.state['visits'].get(node.id)}",
+            config=config, raw_config=node.config, context=self._context(w), secrets=w.masker.reader(self.secrets, {"id": w.run["flowId"], "name": w.run["flowName"]}), idempotency_key=f"{w.run['id']}:{node.id}:{w.state['visits'].get(node.id)}",
             cancellation_event=cancellation, timeout_ms=int(node.policy.timeout_ms), visit=w.state["visits"].get(node.id),
             # ``flow`` says that a command or a tool this step runs acts as the flow (plugins that know flows, tasks among them, check its
             # memberships and count one more level of depth)

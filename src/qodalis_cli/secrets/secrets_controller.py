@@ -415,12 +415,13 @@ def create_secrets_router(options: CliSecretsApiOptions) -> APIRouter:
                     existing = await secrets.describe(name)
                     if existing is not None and existing.managed:
                         return seal(_bad(f"{name} is managed by the server: change the setting or connection it belongs to", "managed", 409))
-                    info = await secrets.put(name, put)
-                    if existing is None:
+                    # What the service says it did decides the audit entry, never a comparison of timestamps
+                    info, change = await secrets.put_with_change(name, put)
+                    if change == "created":
                         await audit(request, "secrets.create", name)
-                    elif info.version != existing.version:
+                    elif change in ("value", "both"):
                         await audit(request, "secrets.set", name)
-                    elif info.updated_at != existing.updated_at or (info.description, info.owner) != (existing.description, existing.owner):
+                    elif change == "metadata":
                         await audit(request, "secrets.update", name)
                     return seal(respond(_list_item(info, []), 200 if existing is not None else 201))
                 # DELETE
