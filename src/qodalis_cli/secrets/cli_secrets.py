@@ -131,6 +131,8 @@ class CliSecrets:
         self._redacted: set[str] = set()
         self._usage_providers: list[Callable[[str], list[dict[str, Any]]]] = []
         self._field_cache: dict[str, tuple[str, Optional[dict[str, Any]]]] = {}
+        #: What the last write of :meth:`put_with_change` did (writes run one after the other).
+        self._last_change = "none"
 
     # --- keys ---------------------------------------------------------------------------------------------------------------------------------------
 
@@ -475,6 +477,16 @@ class CliSecrets:
     async def put(self, name: str, put: CliSecretPut) -> CliSecretInfo:
         return await self._write(lambda: self._put_now(name, put))
 
+    async def put_with_change(self, name: str, put: CliSecretPut) -> tuple[CliSecretInfo, str]:
+        """:meth:`put`, and what it did: ``created``, ``value`` (a new version), ``metadata``, ``both``, or ``none`` (nothing differed).  A caller decides what to
+        audit from this and never from timestamps (two writes can share a millisecond)."""
+
+        async def run() -> tuple[CliSecretInfo, str]:
+            info = await self._put_now(name, put)
+            return info, self._last_change
+
+        return await self._write(run)
+
     async def delete(self, name: str) -> bool:
         return await self._write(lambda: self._delete_now(name))
 
@@ -589,7 +601,12 @@ class CliSecrets:
             existing is not None and content is None and description == existing.description and owner == existing.owner and managed == existing.managed
             and dates["expires_at"] == existing.expires_at and dates["rotate_every_days"] == existing.rotate_every_days and dates["on_expiry"] == existing.on_expiry
         ):
+            self._last_change = "none"
             return self._info(existing)
+        metadata_changed = existing is not None and (
+            description != existing.description or owner != existing.owner or managed != existing.managed or dates["expires_at"] != existing.expires_at
+            or dates["rotate_every_days"] != existing.rotate_every_days or dates["on_expiry"] != existing.on_expiry
+        )
         key = self._sealing_key()
         now = iso_of_ms(self._now_ms())
         if existing is not None:
@@ -622,6 +639,7 @@ class CliSecrets:
         self._emit(name, "set", record.owner, record.managed)
         if self._publish is not None:
             self._publish(name, "set")
+        self._last_change = "created" if existing is None else (("both" if metadata_changed else "value") if content is not None else "metadata")
         return self._info(record)
 
     def _dates_of(self, options: CliSecretSetOptions, existing: Optional[CliSecretRecord]) -> dict[str, Any]:

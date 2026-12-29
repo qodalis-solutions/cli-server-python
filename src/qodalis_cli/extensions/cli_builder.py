@@ -104,6 +104,7 @@ class CliBuilder:
         self.config_registry = CliConfigRegistry()
         self._config_audit_store: Any = None
         self._config_audit: Any = None
+        self._config_audit_read: Any = None
         #: The server's configuration (``GET/PATCH /api/v1/qcli/config``, the
         #: ``config`` command, the ``config_*`` MCP tools): providers filtered
         #: by permission, secrets masked, changes validated, audited
@@ -500,17 +501,20 @@ class CliBuilder:
         self._config_audit_store = store
         return self
 
-    def attach_config_audit(self, audit: Any) -> None:
-        """Used by ``create_cli_server``: the default audit sink (a function returning one or ``None``)."""
+    def attach_config_audit(self, audit: Any, read: Any = None) -> None:
+        """Used by ``create_cli_server``: the default audit sink (a function returning one or ``None``) and the reader of the server's own log."""
         self._config_audit = audit
+        self._config_audit_read = read
 
     @property
     def audit_reader(self) -> Any:
-        """Reads the audit entries of the store set with :meth:`set_config_audit_store` (an async function taking an ``AuditQueryOptions``, newest first);
-        ``None`` when there is none or it cannot be read."""
+        """Reads the audit entries of the store set with :meth:`set_config_audit_store`, else of the server's audit log (the audit plugin's, the one the Audit
+        page lists); an async function taking an ``AuditQueryOptions``, newest first; ``None`` when there is neither or it cannot be read."""
         store = self._config_audit_store
-        getter = getattr(store, "get_entries", None) if store is not None else None
-        return getter if callable(getter) else None
+        if store is not None:
+            getter = getattr(store, "get_entries", None)
+            return getter if callable(getter) else None
+        return self._config_audit_read() if self._config_audit_read is not None else None
 
     @property
     def audit_sink(self) -> Any:
