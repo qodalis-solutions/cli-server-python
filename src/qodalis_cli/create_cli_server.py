@@ -47,6 +47,7 @@ from fastapi import FastAPI, WebSocket
 from starlette.routing import Match, Mount
 
 from qodalis_cli_server_abstractions import (
+    is_valid_secret_name,
     CLI_CONNECTIONS_CHANGED_EVENT,
     CLI_CONNECTIONS_SERVICE,
     CLI_SECRETS_CHANGED_EVENT,
@@ -1928,9 +1929,11 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
             builder.plugin_services.set("flows.secrets", _FlowSecrets(secrets))
 
         def _secret_use(caller: Any, name: str) -> bool:
-            """Whether the person who saves a flow or a job may use the secret it reads (the rules of the vault in their own view): a name that is no reference
-            (``name@env``) or that the vault does not have is no refusal, there is nothing to read."""
-            if "@" in name or secrets.describe_sync(name) is None:
+            """Whether the person who saves a flow or a job may use the secret it reads (the rules of the vault in their own view).  Judged by the rules whether or
+            not the secret exists (the folders above a missing name speak for it), so no answer tells a missing name from a hidden one.  Only what is no vault path
+            (an environment record never resolves; a host's own source) is decided by the reference alone."""
+            name = name.split("#")[0]
+            if "@" in name or not is_valid_secret_name(name):
                 return True
             can = getattr(caller, "can", None)
             person = SecretPerson(

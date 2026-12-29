@@ -38,6 +38,17 @@ MAX_DEFINITION_BYTES = 64 * 1024
 JOBS_PERMISSIONS = {"read": "jobs:read", "manage": "jobs:manage", "edit": "jobs:edit"}
 
 
+def _stable_text(value: Any) -> str:
+    """A value as text with its keys in order (two values with the same content give the same text)."""
+    if isinstance(value, list):
+        return "[" + ",".join(_stable_text(v) for v in value) + "]"
+    if isinstance(value, dict):
+        return "{" + ",".join(f"{json.dumps(k, ensure_ascii=False)}:{_stable_text(value[k])}" for k in sorted(value)) + "}"
+    if isinstance(value, float) and value == int(value):
+        value = int(value)
+    return json.dumps(value, ensure_ascii=False)
+
+
 @dataclass
 class JobsCaller:
     """Who is calling: a signed-in user with their permissions, or the system (files, code)."""
@@ -187,14 +198,18 @@ class JobDefinitionsService:
         return names
 
     def _check_secret_use(self, caller: JobsCaller, definition: Record, before: Optional[Record] = None) -> None:
-        """A person who saves a job may only add a read of a secret they may use themselves (the rules of the vault); existing reads stay.  One message for every refusal."""
+        """A person who saves a job may only keep a read of a secret they may not use themselves (the rules of the vault) where it was: every input of the run
+        (all of ``run``, which holds the templates) unchanged.  A new, edited, moved or copied read is judged like a new one, by the rules whether or not the
+        secret exists.  One message for every refusal."""
         may = self.secret_use
         if may is None or caller is SYSTEM_JOBS_CALLER:
             return
-        known = self._secrets_read(before) if before is not None else set()
-        for name in sorted(self._secrets_read(definition)):
-            if name not in known and not may(caller, name):
-                raise JobDefinitionError.invalid_field("definition", f"{CLI_SECRET_REFERENCE_REFUSAL}: {name}")
+        refused = [name for name in sorted(self._secrets_read(definition)) if not may(caller, name)]
+        if not refused:
+            return
+        if before is not None and _stable_text(before.get("run")) == _stable_text(definition.get("run")):
+            return
+        raise JobDefinitionError.invalid_field("definition", f"{CLI_SECRET_REFERENCE_REFUSAL}: {refused[0]}")
 
     async def _check_escalation(self, caller: JobsCaller, definition: Record, before: Optional[Record] = None) -> None:
         """A user may not save a job that can do more than they can (files and code are trusted)."""
